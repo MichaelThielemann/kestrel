@@ -195,7 +195,7 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
       let lastId: string | undefined;
       for (;;) {
         const filter: Filter = lastId === undefined ? { state: { in: [...ACTIVE_STATES] } } : { state: { in: [...ACTIVE_STATES] }, id: { gt: lastId } };
-        const page = await db.findMany<QueueRow>(QUEUE, filter, { sort: { id: "asc" }, limit: DISCOVERY_PAGE });
+        const page = await db.findMany<QueueRow>(QUEUE, filter, { sort: { id: "asc" }, limit: DISCOVERY_PAGE, withTotal: false });
         if (isErr(page)) {
           logger.error("events/queue: cannot scan for a lane an earlier configuration left rows in", { error: page.error.message });
           return [];
@@ -297,7 +297,7 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
 
   async function fanOutUnfanned(): Promise<number> {
     if (!delivery || quiesced) return 0;
-    const stale = await db.findMany<QueueRow>(QUEUE, { pipeline: null, state: { in: ["pending", "running"] } }, { sort: { createdAt: "asc" }, limit: config.batch });
+    const stale = await db.findMany<QueueRow>(QUEUE, { pipeline: null, state: { in: ["pending", "running"] } }, { sort: { createdAt: "asc" }, limit: config.batch, withTotal: false });
     if (isErr(stale)) {
       logger.error("events/queue: cannot list unfanned rows", { error: stale.error.message });
       return 0;
@@ -364,7 +364,7 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
     if (!delivery || quiesced) return [];
     const at = now();
     await reclaimExpiredLocks({});
-    const due = await db.findMany<QueueRow>(QUEUE, { state: "pending", pipeline: { ne: null }, lane: MAIN_LANE, availableAt: { lte: at } }, { sort: { availableAt: "asc", createdAt: "asc" }, limit: config.batch });
+    const due = await db.findMany<QueueRow>(QUEUE, { state: "pending", pipeline: { ne: null }, lane: MAIN_LANE, availableAt: { lte: at } }, { sort: { availableAt: "asc", createdAt: "asc" }, limit: config.batch, withTotal: false });
     if (isErr(due)) throw new Error(due.error.message);
     const claimed: Claimed[] = [];
     for (const row of due.value.items) {
@@ -390,7 +390,7 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
     if (!delivery || quiesced) return undefined;
     const at = now();
     await reclaimExpiredLocks({ lane: name });
-    const due = await db.findMany<QueueRow>(QUEUE, { state: "pending", lane: name, availableAt: { lte: at } }, { sort: { availableAt: "asc", createdAt: "asc" }, limit: 1 });
+    const due = await db.findMany<QueueRow>(QUEUE, { state: "pending", lane: name, availableAt: { lte: at } }, { sort: { availableAt: "asc", createdAt: "asc" }, limit: 1, withTotal: false });
     if (isErr(due)) throw new Error(due.error.message);
     const row = due.value.items[0];
     if (!row || quiesced) return undefined;

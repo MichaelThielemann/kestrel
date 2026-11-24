@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Changed
+
+- `events-queue`: the worker tick no longer asks the store to count the matches of its lane discovery, fan-out and claim
+  queries, so a full page no longer costs an extra `COUNT(*)` per query.
+
 ## 6.0.1 – 2026-11-18
 
 ### Fixed

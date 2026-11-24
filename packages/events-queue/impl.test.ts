@@ -1927,3 +1927,33 @@ describe("events/queue quiesce", () => {
     expect(deliveredBy).toEqual(["a:pa", "b:pb"]);
   });
 });
+
+describe("events/queue tick queries", () => {
+  function label(filter: Filter): string {
+    const keys = Object.keys(filter).sort().join(",");
+    if (keys === "pipeline,state" && filter.pipeline === null) return "fanOut";
+    if (keys === "availableAt,lane,pipeline,state" && filter.lane === "main") return "claim";
+    if (keys === "availableAt,lane,state") return "claimLane";
+    if (keys === "state" || keys === "id,state") return "discover";
+    return `unexpected ${keys}`;
+  }
+
+  it("every paged query of a tick skips the total count", async () => {
+    const db = createFakePersistence();
+    const spy = vi.spyOn(db, "findMany");
+    const clock = { t: 1_000_000 };
+    const queue = await createEventsQueue({ ...CONFIG, lanes: { pages: ["render"] } }, { db, logger: silentLogger, now: () => clock.t, instanceId: "test@host" });
+    queue.setDelivery([{ event: "x", pipeline: "p1" }, { event: "x", pipeline: "render" }], async () => OK);
+    const base = { name: "x", payload: {}, state: "pending" as const, attempts: 0, createdAt: 1_000_000, availableAt: 1_000_000, lockedAt: null, lockedBy: null, finishedAt: null, error: null, coalesceKey: null };
+    await db.createOne<QueueRow>(QUEUE, { ...base, pipeline: null, lane: "main" });
+    await db.createOne<QueueRow>(QUEUE, { ...base, pipeline: "p1", lane: "main" });
+    await db.createOne<QueueRow>(QUEUE, { ...base, pipeline: "render", lane: "pages" });
+    spy.mockClear();
+    await queue.tick();
+    await queue.tickLane("pages");
+
+    const paged = spy.mock.calls.filter(([, , options]) => options?.limit !== undefined);
+    expect([...new Set(paged.map(([, filter]) => label(filter)))].sort()).toEqual(["claim", "claimLane", "discover", "fanOut"]);
+    for (const [, , options] of paged) expect(options).toMatchObject({ withTotal: false });
+  });
+});
