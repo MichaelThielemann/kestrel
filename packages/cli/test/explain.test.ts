@@ -112,6 +112,29 @@ describe("kestrel explain", { timeout: 60_000 }, () => {
     ]);
   });
 
+  describe("depth limit", () => {
+    const DIAMOND = join(FIXTURES, "explain-diamond");
+
+    it("keeps a pipeline within the limit that was first reached over a longer path", async () => {
+      const graph = await explainJson(DIAMOND, ["origin", "--depth", "2"]);
+      expect(graph.pipelines.map((p) => p.name)).toEqual(["origin", "left", "right", "tail"]);
+      const text = await runCli(["explain", "origin", "--depth", "2", "--root", DIAMOND, ...CONSENT]);
+      expect(graph.pipelines.find((p) => p.name === "tail")?.steps.map((step) => step.spec)).toEqual(["things.note", "events.emit:fan.out"]);
+      expect(text.stdout).toMatch(/\n {6,}tail {2}.*\n {6,}1 {2}things\.note/);
+    });
+
+    it("terminates on a cycle that is reached again over a shorter path", async () => {
+      const graph = await explainJson(DIAMOND, ["origin", "--depth", "6"]);
+      expect(graph.pipelines.map((p) => p.name)).toEqual(["origin", "left", "right", "tail"]);
+      expect(graph.events.find((e) => e.name === "fan.out")?.listeners.map((l) => [l.pipeline, l.cycle ?? false])).toEqual([
+        ["left", true],
+        ["right", true],
+      ]);
+      const chart = await runCli(["explain", "origin", "--depth", "6", "--mermaid", "--root", DIAMOND, ...CONSENT]);
+      expect(chart.stdout.split("\n").filter((line) => line.startsWith("  subgraph "))).toHaveLength(4);
+    });
+  });
+
   it("lists the senders and listeners of an event", async () => {
     const graph = await explainJson(FIXTURE, ["--event", "thing.done"]);
     expect(graph.root).toEqual({ kind: "event", name: "thing.done" });

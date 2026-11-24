@@ -13,6 +13,11 @@
   whenever `relayPipelines` was `"all"`. It now marks a pipeline as relayed only when it is eligible for the relay:
   lane `main`, no delay, and listed or default. A lane the manifest redacts is shown as unknown instead of
   as lane `main` and relayed.
+- `cli`: `kestrel explain --depth` left out pipelines within the depth limit when a listener was first reached over a
+  longer path, for example over a shorter and a longer path to the same pipeline. A pipeline is now expanded again
+  when it is reached at a smaller depth, so every pipeline within `--depth` appears with its steps. Where a pipeline
+  is reachable over several paths, the order in `--json` and which back edges carry `cycle` follow the traversal and
+  can differ from before.
 
 ## 6.0.1 – 2026-11-18
 

@@ -157,6 +157,7 @@ class GraphBuilder {
   private readonly raw = new Map<string, PipelineDefinition>();
   private readonly nodes = new Map<string, GraphPipeline>();
   private readonly reached = new Set<string>();
+  private readonly bestDepth = new Map<string, number>();
   private readonly events = new Map<string, GraphEvent>();
 
   private readonly input: GraphInput;
@@ -295,9 +296,11 @@ class GraphBuilder {
         listener.cycle = true;
         continue;
       }
-      const seen = this.reached.has(listener.pipeline);
       this.reach(listener.pipeline);
-      if (!seen) this.visitPipeline(listener.pipeline, [...path, listener.pipeline], depth + 1, maxDepth);
+      if (depth + 1 < (this.bestDepth.get(listener.pipeline) ?? Infinity)) {
+        this.bestDepth.set(listener.pipeline, depth + 1);
+        this.visitPipeline(listener.pipeline, [...path, listener.pipeline], depth + 1, maxDepth);
+      }
     }
   }
 
