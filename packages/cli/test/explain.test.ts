@@ -64,6 +64,54 @@ describe("kestrel explain", { timeout: 60_000 }, () => {
     ]);
   });
 
+  it("does not report a listener in another lane as relayed when relayPipelines is the default", async () => {
+    const dir = withConfig("explain-lane-default", (source) => source.replace('config: { lanes: { slow: ["onB"] }, relayPipelines: ["onA"] }', 'config: { lanes: { slow: ["onB"] } }'));
+    const graph = await explainJson(dir, ["makeThing"]);
+    expect(graph.events.find((e) => e.name === "thing.done")?.listeners.map((l) => l.delivery)).toEqual([
+      { mode: "queue", lane: "main", relayed: true },
+      { mode: "queue", lane: "slow", relayed: false },
+    ]);
+    const text = await runCli(["explain", "makeThing", "--root", dir, ...CONSENT]);
+    expect(text.stdout).toContain("relays in the request: onA\n");
+    expect(text.stdout).not.toContain("relays in the request: onA, onB");
+  });
+
+  it("does not report a delayed listener as relayed when relayPipelines is the default", async () => {
+    const dir = withConfig("explain-delay-default", (source) => source.replace('config: { lanes: { slow: ["onB"] }, relayPipelines: ["onA"] }', 'config: { delayMs: { onA: 1000 } }'));
+    const graph = await explainJson(dir, ["makeThing"]);
+    expect(graph.events.find((e) => e.name === "thing.done")?.listeners.map((l) => l.delivery)).toEqual([
+      { mode: "queue", lane: "main", relayed: false },
+      { mode: "queue", lane: "main", relayed: true },
+    ]);
+    const text = await runCli(["explain", "makeThing", "--root", dir, ...CONSENT]);
+    expect(text.stdout).toContain("relays in the request: onB");
+    expect(text.stdout).not.toContain("relays in the request: onA");
+  });
+
+  it("treats a delay of 0 as relayed", async () => {
+    const dir = withConfig("explain-delay-zero", (source) => source.replace('config: { lanes: { slow: ["onB"] }, relayPipelines: ["onA"] }', "config: { delayMs: { onA: 0 } }"));
+    const graph = await explainJson(dir, ["makeThing"]);
+    expect(graph.events.find((e) => e.name === "thing.done")?.listeners[0]?.delivery).toEqual({ mode: "queue", lane: "main", relayed: true });
+  });
+
+  it("reports neither lane nor relayed for a pipeline in a lane the manifest redacts", async () => {
+    const dir = withConfig("explain-lane-redacted", (source) => source.replace('config: { lanes: { slow: ["onB"] }, relayPipelines: ["onA"] }', 'config: { lanes: { auth: ["onB"] } }'));
+    const graph = await explainJson(dir, ["makeThing"]);
+    expect(graph.events.find((e) => e.name === "thing.done")?.listeners.map((l) => l.delivery)).toEqual([{ mode: "queue" }, { mode: "queue" }]);
+    const text = await runCli(["explain", "makeThing", "--root", dir, ...CONSENT]);
+    expect(text.stdout).toContain("→ onB                  queue · lane unknown · relay unknown");
+    expect(text.stdout).not.toContain("relays in the request: onB");
+  });
+
+  it("still reports a readable lane beside a redacted one", async () => {
+    const dir = withConfig("explain-lane-mixed", (source) => source.replace('config: { lanes: { slow: ["onB"] }, relayPipelines: ["onA"] }', 'config: { lanes: { auth: ["onB"], slow: ["onA"] } }'));
+    const graph = await explainJson(dir, ["makeThing"]);
+    expect(graph.events.find((e) => e.name === "thing.done")?.listeners.map((l) => l.delivery)).toEqual([
+      { mode: "queue", lane: "slow", relayed: false },
+      { mode: "queue" },
+    ]);
+  });
+
   it("lists the senders and listeners of an event", async () => {
     const graph = await explainJson(FIXTURE, ["--event", "thing.done"]);
     expect(graph.root).toEqual({ kind: "event", name: "thing.done" });

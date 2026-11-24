@@ -69,7 +69,9 @@ const RELAY = "events.relay";
 interface Provider {
   name: string | null;
   mode: DeliveryMode;
-  lanes: Record<string, readonly string[]>;
+  lanes: Map<string, readonly string[]>;
+  lanesUnreadable: boolean;
+  delayMs: Map<string, number>;
   relayPipelines: "all" | readonly string[];
 }
 
@@ -83,22 +85,45 @@ function stringList(value: unknown): string[] {
 
 function deliveryProvider(manifest: Manifest | undefined): Provider {
   const hook = manifest?.modules.find((m) => m.eventHook);
-  if (hook === undefined) return { name: null, mode: "none", lanes: {}, relayPipelines: "all" };
-  if (hook.name === "events/direct") return { name: hook.name, mode: "direct", lanes: {}, relayPipelines: "all" };
-  if (hook.name !== "events/queue") return { name: hook.name, mode: "unknown", lanes: {}, relayPipelines: "all" };
+  if (hook === undefined) return { name: null, mode: "none", lanes: new Map(), lanesUnreadable: false, delayMs: new Map(), relayPipelines: "all" };
+  if (hook.name === "events/direct") return { name: hook.name, mode: "direct", lanes: new Map(), lanesUnreadable: false, delayMs: new Map(), relayPipelines: "all" };
+  if (hook.name !== "events/queue") return { name: hook.name, mode: "unknown", lanes: new Map(), lanesUnreadable: false, delayMs: new Map(), relayPipelines: "all" };
   const value = (path: string): unknown => hook.config.variables.find((v) => v.path === path)?.value;
   const rawLanes = value("lanes");
-  const lanes: Record<string, readonly string[]> = {};
-  if (isRecord(rawLanes)) for (const [lane, names] of Object.entries(rawLanes)) lanes[lane] = stringList(names);
+  const lanes = new Map<string, readonly string[]>();
+  let lanesUnreadable = rawLanes !== undefined && !isRecord(rawLanes);
+  if (isRecord(rawLanes)) {
+    for (const [lane, names] of Object.entries(rawLanes)) {
+      if (Array.isArray(names)) lanes.set(lane, stringList(names));
+      else lanesUnreadable = true;
+    }
+  }
+  const rawDelay = value("delayMs");
+  const delayMs = new Map<string, number>();
+  if (isRecord(rawDelay)) {
+    for (const [name, ms] of Object.entries(rawDelay)) if (typeof ms === "number") delayMs.set(name, ms);
+  }
   const rawRelay = value("relayPipelines");
-  return { name: hook.name, mode: "queue", lanes, relayPipelines: Array.isArray(rawRelay) ? stringList(rawRelay) : "all" };
+  return { name: hook.name, mode: "queue", lanes, lanesUnreadable, delayMs, relayPipelines: Array.isArray(rawRelay) ? stringList(rawRelay) : "all" };
 }
 
 function deliveryFor(provider: Provider, pipeline: string): Delivery {
   if (provider.mode !== "queue") return { mode: provider.mode };
-  const lane = Object.entries(provider.lanes).find(([, names]) => names.includes(pipeline))?.[0] ?? "main";
-  const relayed = provider.relayPipelines === "all" || provider.relayPipelines.includes(pipeline);
-  return { mode: "queue", lane, relayed };
+  let lane: string | undefined;
+  for (const [name, members] of provider.lanes) {
+    if (members.includes(pipeline)) {
+      lane = name;
+      break;
+    }
+  }
+  if (lane === undefined) {
+    if (provider.lanesUnreadable) return { mode: "queue" };
+    lane = "main";
+  }
+  const listed = provider.relayPipelines === "all" || provider.relayPipelines.includes(pipeline);
+  if (lane !== "main" || !listed) return { mode: "queue", lane, relayed: false };
+  const delay = provider.delayMs.get(pipeline);
+  return { mode: "queue", lane, relayed: (delay ?? 0) <= 0 };
 }
 
 function emittedEvent(spec: string): string | undefined {

@@ -49,8 +49,9 @@ kestrel help [<command>] | kestrel --help | kestrel --version
   check could not run.
 - `explain` shows a pipeline's triggers and steps (with atomic groups, the events each step emits
   and the relay), then every pipeline listening to those events with its delivery (direct, or queue
-  with lane and whether the request relays it), following listeners up to `--depth` levels
-  (default 4). `--mermaid` prints the same graph as a Mermaid flowchart.
+  with lane and whether the request relays it; unknown where the manifest redacts the lane),
+  following listeners up to `--depth` levels (default 4). `--mermaid` prints the same graph
+  as a Mermaid flowchart.
 - `manifest` prints what `describe()` returns for the checked project: modules, contracts,
   pipelines and triggers, as tables or `--json`.
 - `openapi` boots the project without HTTP inside the same sandbox and writes an OpenAPI 3.1

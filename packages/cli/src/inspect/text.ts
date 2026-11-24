@@ -1,8 +1,9 @@
 import type { Delivery, ExplainGraph, GraphPipeline, GraphStep } from "./graph.ts";
 
-function deliveryText(delivery: Delivery): string {
-  if (delivery.mode === "queue") return `queue · lane ${delivery.lane ?? "main"}${delivery.relayed === true ? " · relayed" : ""}`;
-  return delivery.mode;
+export function deliveryText(delivery: Delivery): string {
+  if (delivery.mode !== "queue") return delivery.mode;
+  const relay = delivery.relayed === true ? " · relayed" : delivery.relayed === undefined ? " · relay unknown" : "";
+  return `queue · lane ${delivery.lane ?? "unknown"}${relay}`;
 }
 
 function triggerText(pipeline: GraphPipeline): string {

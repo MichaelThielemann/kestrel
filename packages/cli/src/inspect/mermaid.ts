@@ -1,12 +1,8 @@
-import type { Delivery, ExplainGraph } from "./graph.ts";
+import type { ExplainGraph } from "./graph.ts";
+import { deliveryText } from "./text.ts";
 
 function label(text: string): string {
   return `"${text.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}"`;
-}
-
-function edgeLabel(delivery: Delivery): string {
-  if (delivery.mode === "queue") return `queue · lane ${delivery.lane ?? "main"}${delivery.relayed === true ? " · relayed" : ""}`;
-  return delivery.mode;
 }
 
 /** A Mermaid `flowchart LR` of an explain graph: one subgraph per pipeline, atomic groups nested, events as hexagons. */
@@ -46,7 +42,7 @@ export function renderMermaid(graph: ExplainGraph): string {
       const target = firstStep.get(listener.pipeline);
       if (target === undefined) continue;
       const arrow = listener.cycle === true ? "-.->" : "-->";
-      lines.push(`  ${id} ${arrow}|${label(edgeLabel(listener.delivery))}| ${target}`);
+      lines.push(`  ${id} ${arrow}|${label(deliveryText(listener.delivery))}| ${target}`);
     }
   });
   return lines.join("\n");

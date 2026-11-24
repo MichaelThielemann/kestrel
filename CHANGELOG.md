@@ -7,6 +7,13 @@
 - `events-queue`: the worker tick no longer asks the store to count the matches of its lane discovery, fan-out and claim
   queries, so a full page no longer costs an extra `COUNT(*)` per query.
 
+### Fixed
+
+- `cli`: `kestrel explain` reported a listener pipeline in another lane, or with a `delayMs` above 0, as relayed
+  whenever `relayPipelines` was `"all"`. It now marks a pipeline as relayed only when it is eligible for the relay:
+  lane `main`, no delay, and listed or default. A lane the manifest redacts is shown as unknown instead of
+  as lane `main` and relayed.
+
 ## 6.0.1 – 2026-11-18
 
 ### Fixed
