@@ -94,8 +94,9 @@ describe("bins", () => {
 });
 
 describe("the frozen contract surface and the changelog", () => {
-  const released: Surface = { "store.ts": { hash: "a", addedIn: "6.0.1" } };
-  const withSection = (body: string): string => `# Changelog\n\n## Unreleased\n\n${body}\n## 6.0.1 – 2026-11-18\n\n### Fixed\n\n- something\n`;
+  const released: Surface = { typescript: "5.9.3", entries: { "store.ts": { hash: "a", addedIn: "6.0.1" } } };
+  const withEntries = (extra: Surface["entries"]): Surface => ({ ...released, entries: { ...released.entries, ...extra } });
+  const section = (body: string): string => `# Changelog\n\n## Unreleased\n\n${body}\n## 6.0.1 – 2026-11-18\n\n### Fixed\n\n- something\n`;
 
   it("lists a recorded change of a released contract file under ### Breaking in ## Unreleased", () => {
     const changelog = readFileSync(join(root, "CHANGELOG.md"), "utf-8");
@@ -103,20 +104,26 @@ describe("the frozen contract surface and the changelog", () => {
   });
 
   it("accepts a new contract file without a ### Breaking entry", () => {
-    const added: Surface = { ...released, "media.ts": { hash: "m", addedIn: "Unreleased" } };
-    expect(changelogProblems(added, withSection("### Added\n\n- `media@1`\n"))).toEqual([]);
+    const added = withEntries({ "media.ts": { hash: "m", addedIn: "Unreleased" } });
+    expect(changelogProblems(added, section("### Added\n\n- `media@1`\n"))).toEqual([]);
   });
 
-  it("refuses a change to a released entry without a ### Breaking entry and accepts it with one", () => {
-    const changed: Surface = { "store.ts": { hash: "z", addedIn: "6.0.1", changedIn: "Unreleased" } };
-    expect(changelogProblems(changed, withSection("### Fixed\n\n- something\n"))).toEqual([expect.stringMatching(/needs a ### Breaking entry/)]);
-    expect(changelogProblems(changed, withSection("### Breaking\n\n- `store@1` takes a `force` flag\n"))).toEqual([]);
-    expect(changelogProblems(changed, withSection("### Breaking\n\n### Fixed\n\n- something\n"))).toHaveLength(1);
+  it("refuses a recorded change to a released entry without a ### Breaking entry and accepts it with one naming the contract", () => {
+    const changed = withEntries({ "store.contract.test.ts": { hash: "z", addedIn: "6.0.1", changedIn: "Unreleased" } });
+    expect(changelogProblems(changed, section("### Fixed\n\n- something\n"))).toEqual([expect.stringMatching(/needs a ### Breaking entry/)]);
+    expect(changelogProblems(changed, section("### Breaking\n\n- `store@1`'s suite also asserts the order\n"))).toEqual([]);
+    expect(changelogProblems(changed, section("### Breaking\n\n### Fixed\n\n- something\n"))).toHaveLength(1);
+  });
+
+  it("refuses a ### Breaking entry that does not name the changed contract", () => {
+    const changed = withEntries({ "store.contract.test.ts": { hash: "z", addedIn: "6.0.1", changedIn: "Unreleased" } });
+    expect(changelogProblems(changed, section("### Breaking\n\n- `media@2` replaces `media@1`\n"))).toEqual([expect.stringMatching(/do not name store/)]);
+    expect(changelogProblems(changed, section("### Breaking\n\n- the storehouse is gone\n"))).toHaveLength(1);
   });
 
   it("refuses an Unreleased marker while ## Unreleased is empty", () => {
-    const added: Surface = { ...released, "media.ts": { hash: "m", addedIn: "Unreleased" } };
-    expect(changelogProblems(added, withSection(""))).toEqual([expect.stringMatching(/pnpm contracts:freeze --release/)]);
-    expect(changelogProblems(released, withSection(""))).toEqual([]);
+    const added = withEntries({ "media.ts": { hash: "m", addedIn: "Unreleased" } });
+    expect(changelogProblems(added, section(""))).toEqual([expect.stringMatching(/pnpm contracts:freeze --release/)]);
+    expect(changelogProblems(released, section(""))).toEqual([]);
   });
 });

@@ -1,146 +1,149 @@
 {
-  "atomic.contract.test.ts": {
-    "hash": "596c1b8e2e97751cc96bd2521b765aaf40203503aa3516948234ad1758cff70a",
-    "addedIn": "6.0.1"
-  },
-  "authn.contract.test.ts": {
-    "hash": "8c5a3705cc1a5c2390ec6ff234a0c6c981149631c7dead92ecb8c1dee5836979",
-    "addedIn": "6.0.1"
-  },
-  "authn.steps.contract.test.ts": {
-    "hash": "1ad06c7a45bb524fa86f126ae8e75cabbb91c7cc7474de119616ab92ece5add3",
-    "addedIn": "6.0.1"
-  },
-  "authn.steps.ts": {
-    "hash": "ffd78075cc925552906f7b56b36f1ed40715b2932dda4f43af26a6e112e61f76",
-    "addedIn": "6.0.1"
-  },
-  "authn.ts": {
-    "hash": "23886ce9d821ad79217a87e772f16466db5d08c10c98ede876e57a1753387231",
-    "addedIn": "6.0.1"
-  },
-  "authz.contract.test.ts": {
-    "hash": "2c8291124bc11e0dd89e5b8fd2c52b1457afb8919f2e2c2c8e51b30b5ff587d2",
-    "addedIn": "6.0.1"
-  },
-  "authz.ts": {
-    "hash": "e9d9b8be6a766d55fcc12d590079adcdcd6c684b2cfe76966ce6c9e7915ceb0a",
-    "addedIn": "6.0.1"
-  },
-  "blobstore.contract.test.ts": {
-    "hash": "4f4dba342189cbdab12c25e50f051e610e374eb7096f3266274093a3db81e38d",
-    "addedIn": "6.0.1"
-  },
-  "blobstore.ts": {
-    "hash": "49205aadf529b0c747a546733a338fb1769f9c7ab024373fa3b91c6d70ce7de5",
-    "addedIn": "6.0.1"
-  },
-  "content.contract.test.ts": {
-    "hash": "7ddc55f88bbca44965fab11cf95ae865bf8adacf265628cfbe438170ba093c72",
-    "addedIn": "6.0.1"
-  },
-  "content.ts": {
-    "hash": "841fdaa371fabdd6b943479126e65d712e05e078861e75220aefa428058e57de",
-    "addedIn": "6.0.1"
-  },
-  "events.contract.test.ts": {
-    "hash": "0b36fec7da1c6344053fcd7363e24f32531f09e9cafefaffa46123d9f2a31198",
-    "addedIn": "6.0.1"
-  },
-  "events.steps.contract.test.ts": {
-    "hash": "8e498bdf480c218c91c31d663bc5abe9063c6743ad38e6e569713b308beb1843",
-    "addedIn": "6.0.1"
-  },
-  "events.steps.ts": {
-    "hash": "98e8363b9175692c598c175ad7bd32ac68a94d378770cfb1cfe33576dd9f5359",
-    "addedIn": "6.0.1"
-  },
-  "events.ts": {
-    "hash": "a630b6060cb2dce800b11d9b853e100cb6245850279003c8383b67203a75cfdc",
-    "addedIn": "6.0.1"
-  },
-  "insights.contract.test.ts": {
-    "hash": "9455a967ca212738b670cadb78864523846035b2d46b70a0960169a20c5bf760",
-    "addedIn": "6.0.1"
-  },
-  "insights.ts": {
-    "hash": "2fc7aad16f0b97ad8ff9316fed10323e130450e958c899156aff1a5f62a4f31d",
-    "addedIn": "6.0.1"
-  },
-  "knownDevice.ts": {
-    "hash": "28e9a6a893d70a3e2acdc4f000eed6ea14ac3b0e845ed1af64380468cf9f7e79",
-    "addedIn": "6.0.1"
-  },
-  "links.ts": {
-    "hash": "0e01ec94a0154a95bee9a9cf4e29931555e0df857f9dfd3ce7f4dfba2aaf8a44",
-    "addedIn": "6.0.1"
-  },
-  "media.contract.test.ts": {
-    "hash": "45cbf22c16db4dffdef23cb29ea9b8b9619632ab40366433420d5269f24c6ac0",
-    "addedIn": "6.0.1"
-  },
-  "media.ts": {
-    "hash": "a834398f29a05b03721dafe7bbe237a83ca5e121bc06c77eb255e593f687eb72",
-    "addedIn": "6.0.1"
-  },
-  "migrations.contract.test.ts": {
-    "hash": "0bf67ec1f904ee25a9474b5fb10fe3fcc9c09d8d4f72cd5bbdbe9c26375cf73e",
-    "addedIn": "6.0.1"
-  },
-  "migrations.ts": {
-    "hash": "5e3553b8fa9f586c75a9cf6230427d78645d92846435be74c8daabac4580cb6e",
-    "addedIn": "6.0.1"
-  },
-  "persistence.contract.test.ts": {
-    "hash": "fb069911cbeefaf57ae575b99d9198dc30ae96f30dddb3f94ba2b3093428bbb2",
-    "addedIn": "6.0.1"
-  },
-  "persistence.ts": {
-    "hash": "d875b543cb498db7eebbd5509cf78e38167c6d75a0bd82ef86fbff9fa30a2717",
-    "addedIn": "6.0.1"
-  },
-  "query.ts": {
-    "hash": "8130760702a0c8c2b2c2547d82f4628caa6d990a221d1bfa01fdae9cbc92e52f",
-    "addedIn": "6.0.1"
-  },
-  "renderer.contract.test.ts": {
-    "hash": "3f58615b73d08aa8286e013e9424828515f41bd1f7c17169e9f5288a5002d58b",
-    "addedIn": "6.0.1"
-  },
-  "renderer.ts": {
-    "hash": "a1eb29012483374880b43d945a6636ad0f949d1e15c7fa67220420bc8c6164dc",
-    "addedIn": "6.0.1"
-  },
-  "revisions.contract.test.ts": {
-    "hash": "022982e76d1345a3679e7d21046080fec8ae8672ab0dbcdea4d32cd00fa64af8",
-    "addedIn": "6.0.1"
-  },
-  "revisions.ts": {
-    "hash": "1f99d56125fb53ed82e2aab95dd8113a2c9e2e0281b1eea17fddc353d804e99d",
-    "addedIn": "6.0.1"
-  },
-  "site.contract.test.ts": {
-    "hash": "76a7a344d786519cc06ec5a3616a8de7929f79b23b1a44d2872090455f3e83d4",
-    "addedIn": "6.0.1"
-  },
-  "site.ts": {
-    "hash": "a0409941235915c04bc5e65df819446d5935fd36213b1d61c86278a74186dbbe",
-    "addedIn": "6.0.1"
-  },
-  "stepSet.ts": {
-    "hash": "0323edc5b2f3ef828e196b642ca9b93dd7b1a666291a4a8fe82b71cec0b08f7c",
-    "addedIn": "6.0.1"
-  },
-  "validate.contract.test.ts": {
-    "hash": "bf8d31c54440918b682dc05f355ade52c94a3ef80aaa015ab0accc2d08ebab75",
-    "addedIn": "6.0.1"
-  },
-  "validate.ts": {
-    "hash": "504faf1ba6256e39dd0902c77c4c9b5c3894ac810448659669c851649ac0ac11",
-    "addedIn": "6.0.1"
-  },
-  "verifiedUser.ts": {
-    "hash": "b9d27b5d300484a7adc36cde0fa926f467f2952eeb17a10da63ea59cd0cfeb85",
-    "addedIn": "6.0.1"
+  "typescript": "5.9.3",
+  "entries": {
+    "atomic.contract.test.ts": {
+      "hash": "596c1b8e2e97751cc96bd2521b765aaf40203503aa3516948234ad1758cff70a",
+      "addedIn": "6.0.1"
+    },
+    "authn.contract.test.ts": {
+      "hash": "8c5a3705cc1a5c2390ec6ff234a0c6c981149631c7dead92ecb8c1dee5836979",
+      "addedIn": "6.0.1"
+    },
+    "authn.steps.contract.test.ts": {
+      "hash": "1ad06c7a45bb524fa86f126ae8e75cabbb91c7cc7474de119616ab92ece5add3",
+      "addedIn": "6.0.1"
+    },
+    "authn.steps.ts": {
+      "hash": "ffd78075cc925552906f7b56b36f1ed40715b2932dda4f43af26a6e112e61f76",
+      "addedIn": "6.0.1"
+    },
+    "authn.ts": {
+      "hash": "23886ce9d821ad79217a87e772f16466db5d08c10c98ede876e57a1753387231",
+      "addedIn": "6.0.1"
+    },
+    "authz.contract.test.ts": {
+      "hash": "2c8291124bc11e0dd89e5b8fd2c52b1457afb8919f2e2c2c8e51b30b5ff587d2",
+      "addedIn": "6.0.1"
+    },
+    "authz.ts": {
+      "hash": "e9d9b8be6a766d55fcc12d590079adcdcd6c684b2cfe76966ce6c9e7915ceb0a",
+      "addedIn": "6.0.1"
+    },
+    "blobstore.contract.test.ts": {
+      "hash": "4f4dba342189cbdab12c25e50f051e610e374eb7096f3266274093a3db81e38d",
+      "addedIn": "6.0.1"
+    },
+    "blobstore.ts": {
+      "hash": "49205aadf529b0c747a546733a338fb1769f9c7ab024373fa3b91c6d70ce7de5",
+      "addedIn": "6.0.1"
+    },
+    "content.contract.test.ts": {
+      "hash": "7ddc55f88bbca44965fab11cf95ae865bf8adacf265628cfbe438170ba093c72",
+      "addedIn": "6.0.1"
+    },
+    "content.ts": {
+      "hash": "841fdaa371fabdd6b943479126e65d712e05e078861e75220aefa428058e57de",
+      "addedIn": "6.0.1"
+    },
+    "events.contract.test.ts": {
+      "hash": "0b36fec7da1c6344053fcd7363e24f32531f09e9cafefaffa46123d9f2a31198",
+      "addedIn": "6.0.1"
+    },
+    "events.steps.contract.test.ts": {
+      "hash": "8e498bdf480c218c91c31d663bc5abe9063c6743ad38e6e569713b308beb1843",
+      "addedIn": "6.0.1"
+    },
+    "events.steps.ts": {
+      "hash": "98e8363b9175692c598c175ad7bd32ac68a94d378770cfb1cfe33576dd9f5359",
+      "addedIn": "6.0.1"
+    },
+    "events.ts": {
+      "hash": "a630b6060cb2dce800b11d9b853e100cb6245850279003c8383b67203a75cfdc",
+      "addedIn": "6.0.1"
+    },
+    "insights.contract.test.ts": {
+      "hash": "9455a967ca212738b670cadb78864523846035b2d46b70a0960169a20c5bf760",
+      "addedIn": "6.0.1"
+    },
+    "insights.ts": {
+      "hash": "2fc7aad16f0b97ad8ff9316fed10323e130450e958c899156aff1a5f62a4f31d",
+      "addedIn": "6.0.1"
+    },
+    "knownDevice.ts": {
+      "hash": "28e9a6a893d70a3e2acdc4f000eed6ea14ac3b0e845ed1af64380468cf9f7e79",
+      "addedIn": "6.0.1"
+    },
+    "links.ts": {
+      "hash": "0e01ec94a0154a95bee9a9cf4e29931555e0df857f9dfd3ce7f4dfba2aaf8a44",
+      "addedIn": "6.0.1"
+    },
+    "media.contract.test.ts": {
+      "hash": "45cbf22c16db4dffdef23cb29ea9b8b9619632ab40366433420d5269f24c6ac0",
+      "addedIn": "6.0.1"
+    },
+    "media.ts": {
+      "hash": "a834398f29a05b03721dafe7bbe237a83ca5e121bc06c77eb255e593f687eb72",
+      "addedIn": "6.0.1"
+    },
+    "migrations.contract.test.ts": {
+      "hash": "0bf67ec1f904ee25a9474b5fb10fe3fcc9c09d8d4f72cd5bbdbe9c26375cf73e",
+      "addedIn": "6.0.1"
+    },
+    "migrations.ts": {
+      "hash": "5e3553b8fa9f586c75a9cf6230427d78645d92846435be74c8daabac4580cb6e",
+      "addedIn": "6.0.1"
+    },
+    "persistence.contract.test.ts": {
+      "hash": "fb069911cbeefaf57ae575b99d9198dc30ae96f30dddb3f94ba2b3093428bbb2",
+      "addedIn": "6.0.1"
+    },
+    "persistence.ts": {
+      "hash": "d875b543cb498db7eebbd5509cf78e38167c6d75a0bd82ef86fbff9fa30a2717",
+      "addedIn": "6.0.1"
+    },
+    "query.ts": {
+      "hash": "8130760702a0c8c2b2c2547d82f4628caa6d990a221d1bfa01fdae9cbc92e52f",
+      "addedIn": "6.0.1"
+    },
+    "renderer.contract.test.ts": {
+      "hash": "3f58615b73d08aa8286e013e9424828515f41bd1f7c17169e9f5288a5002d58b",
+      "addedIn": "6.0.1"
+    },
+    "renderer.ts": {
+      "hash": "a1eb29012483374880b43d945a6636ad0f949d1e15c7fa67220420bc8c6164dc",
+      "addedIn": "6.0.1"
+    },
+    "revisions.contract.test.ts": {
+      "hash": "022982e76d1345a3679e7d21046080fec8ae8672ab0dbcdea4d32cd00fa64af8",
+      "addedIn": "6.0.1"
+    },
+    "revisions.ts": {
+      "hash": "1f99d56125fb53ed82e2aab95dd8113a2c9e2e0281b1eea17fddc353d804e99d",
+      "addedIn": "6.0.1"
+    },
+    "site.contract.test.ts": {
+      "hash": "76a7a344d786519cc06ec5a3616a8de7929f79b23b1a44d2872090455f3e83d4",
+      "addedIn": "6.0.1"
+    },
+    "site.ts": {
+      "hash": "a0409941235915c04bc5e65df819446d5935fd36213b1d61c86278a74186dbbe",
+      "addedIn": "6.0.1"
+    },
+    "stepSet.ts": {
+      "hash": "0323edc5b2f3ef828e196b642ca9b93dd7b1a666291a4a8fe82b71cec0b08f7c",
+      "addedIn": "6.0.1"
+    },
+    "validate.contract.test.ts": {
+      "hash": "bf8d31c54440918b682dc05f355ade52c94a3ef80aaa015ab0accc2d08ebab75",
+      "addedIn": "6.0.1"
+    },
+    "validate.ts": {
+      "hash": "504faf1ba6256e39dd0902c77c4c9b5c3894ac810448659669c851649ac0ac11",
+      "addedIn": "6.0.1"
+    },
+    "verifiedUser.ts": {
+      "hash": "b9d27b5d300484a7adc36cde0fa926f467f2952eeb17a10da63ea59cd0cfeb85",
+      "addedIn": "6.0.1"
+    }
   }
 }

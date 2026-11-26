@@ -118,16 +118,28 @@ step-set declaration above, frozen with them though it declares no data of its o
 
 `surface.json` (in the repository, not published) pins that surface mechanically: for every top-level file of
 `src` except `errors.ts` it holds a hash of the declarations the file emits without comments, and for every shared
-suite a hash of the module it emits without comments, with the version since which the file is tracked (`addedIn`).
-`pnpm test` fails when a hash differs, naming the file and the version it is frozen since; a change to a comment or
-to whitespace does not alter a hash. `pnpm contracts:freeze` records the current hashes. A new file is recorded as
-`Unreleased` and may be rehashed until the release. A changed or removed file that was released is recorded as
-`changedIn: "Unreleased"`, and `pnpm test` then requires a `### Breaking` entry under `## Unreleased` in
-`CHANGELOG.md`: such a change is a new major, or a new contract next to the old one. A restructuring of a shared suite
-that asserts the same is recorded with `pnpm contracts:freeze --unchanged "<why the meaning is the same>"`, which keeps
-the reason in the entry until the release and needs no `### Breaking` entry. After a version bump,
-`pnpm contracts:freeze --release` replaces every `Unreleased` marker with the version. For a major, run
-`pnpm contracts:freeze` for the changes, list them under `### Breaking`, and release as above.
+suite a hash of the module it emits without comments, with the version since which the file is tracked (`addedIn`)
+and the TypeScript version the hashes come from. `pnpm test` fails when a hash differs, naming the file and the
+version it is frozen since; a change to a comment or to whitespace does not alter a hash.
+
+A frozen contract file never changes in place, in no release: a different shape is a new contract file next to the
+old one (`persistence@2` beside `persistence@1`), and a request to change a frozen contract goes to the owner.
+`pnpm contracts:freeze` therefore refuses a changed released declaration file. What it records:
+
+- A file new to the surface is recorded as `Unreleased` and may be rehashed until the release.
+- A released file that is removed, which only a major release does, is recorded as `changedIn: "Unreleased"`.
+- A released shared suite that changed is recorded the same way, since a suite tightens a contract's meaning only in
+  a major release. `pnpm contracts:freeze --unchanged "<why the meaning is the same>"` records a restructuring that
+  asserts the same instead, keeps the reason in the entry until the release and needs no `### Breaking` entry.
+
+`pnpm test` requires, for every `changedIn: "Unreleased"` entry, a `### Breaking` entry under `## Unreleased` in
+`CHANGELOG.md` that names the contract. After a version bump, `pnpm contracts:freeze --release` replaces every
+`Unreleased` marker with the version.
+
+A TypeScript update can print the same declarations differently. When the recorded compiler version differs from the
+installed one and a hash is off, `pnpm contracts:freeze --toolchain` rehashes every entry and the recorded version
+without touching a marker; it refuses to run when the versions match or when files were added or removed, so run it
+on its own, before any other change to the contracts.
 
 Everything under `@michaelthielemann/kestrel-contracts/helpers/<name>` is a runtime helper, not a
 contract: it may gain new exports within a major (additive only), but never breaks one. The helpers
