@@ -121,6 +121,14 @@ describe("the frozen contract surface and the changelog", () => {
     expect(changelogProblems(changed, section("### Breaking\n\n- the storehouse is gone\n"))).toHaveLength(1);
   });
 
+  it("does not take a neighbouring contract, a file name without backticks or a plain word for the changed one", () => {
+    const changed = withEntries({ "authn.ts": { hash: null, addedIn: "6.0.1", changedIn: "Unreleased" } });
+    expect(changelogProblems(changed, section("### Breaking\n\n- `authn.steps@1` drops a step\n"))).toEqual([expect.stringMatching(/do not name authn/)]);
+    expect(changelogProblems(changed, section("### Breaking\n\n- authn is gone, as the authn contract said\n"))).toHaveLength(1);
+    expect(changelogProblems(changed, section("### Breaking\n\n- `authn@1` is removed\n"))).toEqual([]);
+    expect(changelogProblems(changed, section("### Breaking\n\n- `authn.ts` is removed\n"))).toEqual([]);
+  });
+
   it("refuses an Unreleased marker while ## Unreleased is empty", () => {
     const added = withEntries({ "media.ts": { hash: "m", addedIn: "Unreleased" } });
     expect(changelogProblems(added, section(""))).toEqual([expect.stringMatching(/pnpm contracts:freeze --release/)]);

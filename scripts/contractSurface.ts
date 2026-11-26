@@ -298,8 +298,9 @@ function contractStem(file: string): string {
 }
 
 function names(text: string, file: string): boolean {
-  const stem = contractStem(file).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`(?<![\\w.-])${stem}(?![\\w-])`).test(text);
+  const escape = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const contract = new RegExp(`(?<![\\w.-])${escape(contractStem(file))}@\\d+(?![\\w.-])`);
+  return contract.test(text) || text.includes(`\`${file}\``);
 }
 
 /** What a surface and the changelog's `## Unreleased` section must agree on before a release. */
