@@ -3,6 +3,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join, resolve } from "node:path";
 import { describe, it, expect } from "vitest";
 import type { ModuleDefinition } from "../packages/core/src/defineModule.ts";
+import { changelogProblems, readSurface, type Surface } from "./contractSurface.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -89,5 +90,33 @@ describe("bins", () => {
   it("the CLI package has core's version, so kestrel --version names the kestrel release", () => {
     const byName = new Map(manifests().map(({ pkg }) => [pkg.name, pkg.version]));
     expect(byName.get("@michaelthielemann/kestrel-cli")).toBe(byName.get("@michaelthielemann/kestrel"));
+  });
+});
+
+describe("the frozen contract surface and the changelog", () => {
+  const released: Surface = { "store.ts": { hash: "a", addedIn: "6.0.1" } };
+  const withSection = (body: string): string => `# Changelog\n\n## Unreleased\n\n${body}\n## 6.0.1 – 2026-11-18\n\n### Fixed\n\n- something\n`;
+
+  it("lists a recorded change of a released contract file under ### Breaking in ## Unreleased", () => {
+    const changelog = readFileSync(join(root, "CHANGELOG.md"), "utf-8");
+    expect(changelogProblems(readSurface(), changelog)).toEqual([]);
+  });
+
+  it("accepts a new contract file without a ### Breaking entry", () => {
+    const added: Surface = { ...released, "media.ts": { hash: "m", addedIn: "Unreleased" } };
+    expect(changelogProblems(added, withSection("### Added\n\n- `media@1`\n"))).toEqual([]);
+  });
+
+  it("refuses a change to a released entry without a ### Breaking entry and accepts it with one", () => {
+    const changed: Surface = { "store.ts": { hash: "z", addedIn: "6.0.1", changedIn: "Unreleased" } };
+    expect(changelogProblems(changed, withSection("### Fixed\n\n- something\n"))).toEqual([expect.stringMatching(/needs a ### Breaking entry/)]);
+    expect(changelogProblems(changed, withSection("### Breaking\n\n- `store@1` takes a `force` flag\n"))).toEqual([]);
+    expect(changelogProblems(changed, withSection("### Breaking\n\n### Fixed\n\n- something\n"))).toHaveLength(1);
+  });
+
+  it("refuses an Unreleased marker while ## Unreleased is empty", () => {
+    const added: Surface = { ...released, "media.ts": { hash: "m", addedIn: "Unreleased" } };
+    expect(changelogProblems(added, withSection(""))).toEqual([expect.stringMatching(/pnpm contracts:freeze --release/)]);
+    expect(changelogProblems(released, withSection(""))).toEqual([]);
   });
 });

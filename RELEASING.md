@@ -11,6 +11,10 @@ All packages share one version and are published together from the workspace.
 3. Bump the version in every `packages/*/package.json` (same number everywhere) and
    `packages/core/src/version.ts` (the workspace test fails when they differ), add an entry to
    `CHANGELOG.md` and run `pnpm docs:generate` (the committed manifest carries the versions).
+   Run `pnpm contracts:freeze --release`, which stamps the `Unreleased` markers in
+   `packages/contracts/surface.json` with the version (`pnpm test` fails while one is left after the
+   `## Unreleased` section of `CHANGELOG.md` was emptied for the release). A major release that changes a frozen
+   contract file is recorded first with `pnpm contracts:freeze`; see the contracts package's README.
 4. Commit, tag `v<version>`, push the commit and the tag.
 5. The `release` workflow runs on the tag in two jobs:
    - `build` (read-only token, no id token) checks out without keeping the token, installs, verifies

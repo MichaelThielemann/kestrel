@@ -17,6 +17,7 @@
     "build": "tsc -b tsconfig.build.json",
     "clean": "rm -rf packages/*/dist packages/*/tsconfig.tsbuildinfo",
     "docs:generate": "node --disable-warning=ExperimentalWarning scripts/docs.ts",
+    "contracts:freeze": "node --disable-warning=ExperimentalWarning scripts/contractsFreeze.ts",
     "docs:check": "node --disable-warning=ExperimentalWarning scripts/docs.ts --check"
   },
   "devDependencies": {

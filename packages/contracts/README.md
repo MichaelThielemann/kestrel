@@ -116,6 +116,19 @@ surface is: every contract listed above; `query`'s shared vocabulary (`Condition
 `RELAY_SCHEMA`, `RelayEntry`, `RelayReport`); and `stepSet`'s `StepSet` type, the shape of every
 step-set declaration above, frozen with them though it declares no data of its own.
 
+`surface.json` (in the repository, not published) pins that surface mechanically: for every top-level file of
+`src` except `errors.ts` it holds a hash of the declarations the file emits without comments, and for every shared
+suite a hash of the module it emits without comments, with the version since which the file is tracked (`addedIn`).
+`pnpm test` fails when a hash differs, naming the file and the version it is frozen since; a change to a comment or
+to whitespace does not alter a hash. `pnpm contracts:freeze` records the current hashes. A new file is recorded as
+`Unreleased` and may be rehashed until the release. A changed or removed file that was released is recorded as
+`changedIn: "Unreleased"`, and `pnpm test` then requires a `### Breaking` entry under `## Unreleased` in
+`CHANGELOG.md`: such a change is a new major, or a new contract next to the old one. A restructuring of a shared suite
+that asserts the same is recorded with `pnpm contracts:freeze --unchanged "<why the meaning is the same>"`, which keeps
+the reason in the entry until the release and needs no `### Breaking` entry. After a version bump,
+`pnpm contracts:freeze --release` replaces every `Unreleased` marker with the version. For a major, run
+`pnpm contracts:freeze` for the changes, list them under `### Breaking`, and release as above.
+
 Everything under `@michaelthielemann/kestrel-contracts/helpers/<name>` is a runtime helper, not a
 contract: it may gain new exports within a major (additive only), but never breaks one. The helpers
 are `helpers/stepSet` (`defineStepSet`, `stepSets` — the builder functions behind a step set, as
