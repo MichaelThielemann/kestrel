@@ -31,9 +31,11 @@ module then logs a warning at every boot.
 the slashes separating them are not.
 
 `pnpm test:s3` runs the `blobstore@1` contract test and the admin client against a real MinIO instance in
-a container (Podman, or Docker with `KESTREL_S3_CONTAINER_RUNTIME=docker`; the image is the one pinned by release and
-digest in `scripts/minio/Dockerfile`). It starts the container, creates the bucket, runs every
-`packages/*/minio.test.ts` with `KESTREL_S3_REQUIRED=1` and always stops the container. Without
+a container (Podman, or Docker with `KESTREL_S3_CONTAINER_RUNTIME=docker`). MinIO no longer publishes an image or a
+binary that can be pulled anonymously, so the script builds the pinned release from its source with
+`scripts/minio/Dockerfile` (a Go build stage and a small runtime stage, both pinned by tag and digest) and reuses
+the image once it exists; the first run takes a few minutes. It then starts the container, creates the bucket,
+runs every `packages/*/minio.test.ts` with `KESTREL_S3_REQUIRED=1` and always stops the container. Without
 `KESTREL_S3_ENDPOINT` those suites are skipped, and with `KESTREL_S3_REQUIRED=1` they fail instead.
 Only a real S3-compatible target exercises the `CopySource` encoding, the `NoSuchKey`/404 detection on
 `CopyObject` and the 412 answers of a conditional copy, which a fake says nothing about. `@aws-sdk/client-s3` is a dependency of this package

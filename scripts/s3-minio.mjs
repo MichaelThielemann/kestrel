@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { createHash } from "node:crypto";
+import { dirname, join } from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
@@ -25,11 +26,22 @@ const BUCKET = "kestrel-test";
 const CONTAINER_NAME = `kestrel-s3-minio-${process.pid}`;
 const ENDPOINT = `http://127.0.0.1:${PORT}`;
 
+const DOCKERFILE = fileURLToPath(new URL("./minio/Dockerfile", import.meta.url));
+
 function minioImage() {
-  const dockerfile = readFileSync(fileURLToPath(new URL("./minio/Dockerfile", import.meta.url)), "utf8");
-  const from = dockerfile.split("\n").filter((line) => line.startsWith("FROM "));
-  if (from.length !== 1) throw new Error("scripts/minio/Dockerfile must hold exactly one FROM line");
-  return from[0].slice("FROM ".length).trim();
+  const dockerfile = readFileSync(DOCKERFILE, "utf8");
+  const release = /go install github\.com\/minio\/minio@(RELEASE\.[\w-]+)/.exec(dockerfile)?.[1];
+  if (release === undefined) throw new Error("scripts/minio/Dockerfile must install a fixed MinIO release");
+  return `kestrel-minio:${release.toLowerCase()}-${createHash("sha256").update(dockerfile).digest("hex").slice(0, 12)}`;
+}
+
+function ensureImage(image) {
+  if (spawnSync(RUNTIME, ["image", "inspect", image], { stdio: "ignore" }).status === 0) {
+    console.log(`== reusing ${image}`);
+    return;
+  }
+  console.log(`== building ${image} from source (scripts/minio/Dockerfile)`);
+  run(RUNTIME, ["build", "-t", image, "-f", DOCKERFILE, dirname(DOCKERFILE)]);
 }
 
 function run(cmd, args, options = {}) {
@@ -72,6 +84,8 @@ async function ensureBucket() {
 }
 
 async function main() {
+  const image = minioImage();
+  ensureImage(image);
   console.log(`== starting MinIO container ${CONTAINER_NAME}`);
   run(RUNTIME, [
     "run", "-d", "--rm",
@@ -79,7 +93,7 @@ async function main() {
     "-p", `127.0.0.1:${PORT}:9000`,
     "-e", `MINIO_ROOT_USER=${ROOT_USER}`,
     "-e", `MINIO_ROOT_PASSWORD=${ROOT_PASSWORD}`,
-    minioImage(),
+    image,
     "server", "/data",
   ]);
 
