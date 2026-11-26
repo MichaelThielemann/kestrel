@@ -117,6 +117,12 @@ describe("the ci workflow", () => {
     expect(topLevel(ci, "on")).toEqual(["  push:", "    branches: [main, 'v[0-9]*', 'hotfix/**']", "  pull_request:", "  workflow_dispatch:"]);
   });
 
+  it("runs the verify job on Node 22 and 24, each leg reporting on its own", () => {
+    const matrixJob = job(ci, "verify");
+    expect(matrixJob).toMatch(/strategy:\n\s+fail-fast: false\n\s+matrix:\n\s+node: \[22, 24\]\n/);
+    expect(matrixJob).toMatch(/node-version: \$\{\{ matrix\.node \}\}\n/);
+  });
+
   it("checks out without persisting the token", () => {
     for (const name of jobs(ci).keys()) expect(job(ci, name), name).toMatch(/actions\/checkout@[0-9a-f]{40}.*\n\s+with:\n\s+persist-credentials: false/);
   });
