@@ -31,7 +31,10 @@ module then logs a warning at every boot.
 the slashes separating them are not.
 
 `pnpm test:s3` runs the `blobstore@1` contract test and the admin client against a real MinIO instance in
-Podman (starts it, creates the bucket, runs every `packages/*/minio.test.ts`, always stops the container).
+a container (Podman, or Docker with `KESTREL_S3_CONTAINER_RUNTIME=docker`; the image is the one pinned by release and
+digest in `scripts/minio/Dockerfile`). It starts the container, creates the bucket, runs every
+`packages/*/minio.test.ts` with `KESTREL_S3_REQUIRED=1` and always stops the container. Without
+`KESTREL_S3_ENDPOINT` those suites are skipped, and with `KESTREL_S3_REQUIRED=1` they fail instead.
 Only a real S3-compatible target exercises the `CopySource` encoding, the `NoSuchKey`/404 detection on
 `CopyObject` and the 412 answers of a conditional copy, which a fake says nothing about. `@aws-sdk/client-s3` is a dependency of this package
 alone and not of the workspace root, so the script resolves it from here.

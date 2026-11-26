@@ -11,6 +11,7 @@ import { FakeCloudFoundry, type FakeCfApp } from "./src/fakeCloudFoundry.fixture
 import { StandInApp, type StandInPrefixes } from "./src/standInApp.fixture.ts";
 
 const endpoint = process.env.KESTREL_S3_ENDPOINT;
+if (process.env.KESTREL_S3_REQUIRED === "1" && !endpoint) throw new Error("KESTREL_S3_REQUIRED=1 needs KESTREL_S3_ENDPOINT; pnpm test:s3 starts MinIO and sets it");
 const bucket = process.env.KESTREL_S3_BUCKET ?? "kestrel-test";
 const accessKeyId = process.env.KESTREL_S3_ACCESS_KEY ?? "";
 const secretAccessKey = process.env.KESTREL_S3_SECRET_KEY ?? "";

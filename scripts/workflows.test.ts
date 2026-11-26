@@ -120,6 +120,14 @@ describe("the ci workflow", () => {
     expect(published).toMatch(/runs-on: ubuntu-latest/);
     expect(published).toMatch(/- run: pnpm install --frozen-lockfile\n\s+- run: pnpm test:published-runtime/);
   });
+
+  it("runs the S3 suites against MinIO in a job of its own, which fails rather than skips without an endpoint", () => {
+    const s3 = job(ci, "s3");
+    expect(s3).toMatch(/runs-on: ubuntu-latest/);
+    expect(s3).toMatch(/KESTREL_S3_REQUIRED: "1"/);
+    expect(s3).toMatch(/KESTREL_S3_CONTAINER_RUNTIME: docker/);
+    expect(s3).toMatch(/- run: pnpm install --frozen-lockfile\n\s+- run: pnpm test:s3$/m);
+  });
 });
 
 describe("every workflow", () => {

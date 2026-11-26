@@ -2,7 +2,8 @@
 
 All packages share one version and are published together from the workspace.
 
-1. `pnpm lint && pnpm typecheck && pnpm test && pnpm build`
+1. `pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm test:s3` (`test:s3` starts MinIO in Podman or,
+   with `KESTREL_S3_CONTAINER_RUNTIME=docker`, Docker, and runs the S3 suites that `pnpm test` skips)
 2. `./scripts/smoke-consumer.sh` – installs the packed tarballs into a throwaway project outside the
    workspace and boots it. This is the only check that sees the published shape (`publishConfig`,
    `files`, peer dependencies). The install runs without install scripts and resolves third-party

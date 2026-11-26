@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
@@ -17,12 +17,20 @@ function minioTestFiles() {
 const require = createRequire(fileURLToPath(new URL("../packages/blobstore-s3/package.json", import.meta.url)));
 const { S3Client, CreateBucketCommand, HeadBucketCommand } = require("@aws-sdk/client-s3");
 
+const RUNTIME = process.env.KESTREL_S3_CONTAINER_RUNTIME ?? "podman";
 const PORT = 9000;
 const ROOT_USER = "kestrel";
 const ROOT_PASSWORD = "kestrel-test-password";
 const BUCKET = "kestrel-test";
 const CONTAINER_NAME = `kestrel-s3-minio-${process.pid}`;
 const ENDPOINT = `http://127.0.0.1:${PORT}`;
+
+function minioImage() {
+  const dockerfile = readFileSync(fileURLToPath(new URL("./minio/Dockerfile", import.meta.url)), "utf8");
+  const from = dockerfile.split("\n").filter((line) => line.startsWith("FROM "));
+  if (from.length !== 1) throw new Error("scripts/minio/Dockerfile must hold exactly one FROM line");
+  return from[0].slice("FROM ".length).trim();
+}
 
 function run(cmd, args, options = {}) {
   const result = spawnSync(cmd, args, { stdio: "inherit", ...options });
@@ -65,13 +73,13 @@ async function ensureBucket() {
 
 async function main() {
   console.log(`== starting MinIO container ${CONTAINER_NAME}`);
-  run("podman", [
+  run(RUNTIME, [
     "run", "-d", "--rm",
     "--name", CONTAINER_NAME,
     "-p", `127.0.0.1:${PORT}:9000`,
     "-e", `MINIO_ROOT_USER=${ROOT_USER}`,
     "-e", `MINIO_ROOT_PASSWORD=${ROOT_PASSWORD}`,
-    "quay.io/minio/minio:latest",
+    minioImage(),
     "server", "/data",
   ]);
 
@@ -86,6 +94,7 @@ async function main() {
     console.log(`== running ${files.join(", ")} against MinIO`);
     const env = {
       ...process.env,
+      KESTREL_S3_REQUIRED: "1",
       KESTREL_S3_ENDPOINT: ENDPOINT,
       KESTREL_S3_BUCKET: BUCKET,
       KESTREL_S3_ACCESS_KEY: ROOT_USER,
@@ -104,7 +113,7 @@ async function main() {
     console.log("== s3-minio verification passed");
   } finally {
     console.log(`== stopping MinIO container ${CONTAINER_NAME}`);
-    spawnSync("podman", ["stop", CONTAINER_NAME], { stdio: "inherit" });
+    spawnSync(RUNTIME, ["stop", CONTAINER_NAME], { stdio: "inherit" });
   }
 }
 

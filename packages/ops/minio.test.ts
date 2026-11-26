@@ -7,6 +7,7 @@ import { PreconditionFailed } from "./src/store.ts";
 import { updateEndToEnd } from "./src/update/endToEnd.fixture.ts";
 
 const endpoint = process.env.KESTREL_S3_ENDPOINT;
+if (process.env.KESTREL_S3_REQUIRED === "1" && !endpoint) throw new Error("KESTREL_S3_REQUIRED=1 needs KESTREL_S3_ENDPOINT; pnpm test:s3 starts MinIO and sets it");
 
 describe.skipIf(!endpoint)("kestrel-ops against MinIO", () => {
   const config = {

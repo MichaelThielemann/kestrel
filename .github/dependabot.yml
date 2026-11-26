@@ -14,7 +14,9 @@ updates:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
   - package-ecosystem: docker
-    directory: /examples/nginx-njs
+    directories:
+      - /examples/nginx-njs
+      - /scripts/minio
     schedule:
       interval: weekly
     cooldown:

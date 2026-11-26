@@ -16,6 +16,11 @@ describe("the dependabot configuration", () => {
     expect(blocks.map((block) => /^package-ecosystem: (\S+)/.exec(block)?.[1])).toEqual(["github-actions", "docker"]);
   });
 
+  it("watches the base images of both containers", () => {
+    const docker = blocks.find((block) => block.startsWith("package-ecosystem: docker")) ?? "";
+    expect(/^ {4}directories:\n((?: {6}- \S+\n)+)/m.exec(docker)?.[1]?.split("\n").map((line) => line.trim())).toEqual(["- /examples/nginx-njs", "- /scripts/minio", ""]);
+  });
+
   it("holds every update back for at least three days after a release", () => {
     for (const block of blocks) {
       const days = /^ {4}cooldown:\n {6}default-days: (\d+)$/m.exec(block)?.[1];
