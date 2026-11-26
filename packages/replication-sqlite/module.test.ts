@@ -115,7 +115,20 @@ describe("replication/sqlite module via runPipeline", () => {
     const pipeline = definePipeline({ name: "readStatus", steps: ["replication.readStatus"] });
     const result = await runPipeline(pipeline, {}, { modules: [{ module, instance }] });
     expect(result.status).toBe(200);
-    expect(result.result).toMatchObject({ walBytes: expect.any(Number) as unknown });
+    expect(result.result).toMatchObject({ walBytes: expect.any(Number) as unknown, note: null });
+  });
+
+  it("readStatus carries the health note, here a prepared restore", async () => {
+    const { instance } = await boot();
+    const snapshot = definePipeline({ name: "snapshot", steps: ["replication.snapshot"] });
+    await runPipeline(snapshot, {}, { modules: [{ module, instance }] });
+    const prepare = definePipeline({ name: "prepareRestore", steps: ["replication.prepareRestore"] });
+    await runPipeline(prepare, { body: {} }, { modules: [{ module, instance }] });
+    const pipeline = definePipeline({ name: "readStatus", steps: ["replication.readStatus"] });
+    const result = await runPipeline(pipeline, {}, { modules: [{ module, instance }] });
+    const health = module.health?.(instance);
+    expect(health?.ok === true ? health.note : undefined).toEqual(expect.stringContaining("a restore is prepared"));
+    expect(result.result).toMatchObject({ note: health?.ok === true ? health.note : undefined });
   });
 
   it("prepareRestore rebuilds the database at the latest point after a snapshot", async () => {

@@ -3959,7 +3959,7 @@
       "module": "replication/sqlite",
       "factory": false,
       "description": {
-        "summary": "Replication status",
+        "summary": "Replication status; `note` carries the same hint as the module health, null when there is none",
         "reads": [],
         "writes": [
           "result"
@@ -4005,6 +4005,12 @@
                 "string",
                 "null"
               ]
+            },
+            "note": {
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [
@@ -4015,7 +4021,8 @@
             "lastSnapshotAt",
             "lastCheckpointAt",
             "walBytes",
-            "pendingRestore"
+            "pendingRestore",
+            "note"
           ]
         }
       }
@@ -27422,7 +27429,7 @@
           "name": "replication.readStatus",
           "module": "replication/sqlite",
           "description": {
-            "summary": "Replication status",
+            "summary": "Replication status; `note` carries the same hint as the module health, null when there is none",
             "reads": [],
             "writes": [
               "result"
@@ -27468,6 +27475,12 @@
                     "string",
                     "null"
                   ]
+                },
+                "note": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
               },
               "required": [
@@ -27478,7 +27491,8 @@
                 "lastSnapshotAt",
                 "lastCheckpointAt",
                 "walBytes",
-                "pendingRestore"
+                "pendingRestore",
+                "note"
               ]
             }
           }

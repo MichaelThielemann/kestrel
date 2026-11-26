@@ -222,7 +222,11 @@ export default defineModule({
       if (isErr(result)) return ctx.fail(result.error);
       return ok({ ...ctx, result: result.value });
     },
-    readStatus: async (ctx: Context) => ok({ ...ctx, result: await replication.status() }),
+    readStatus: async (ctx: Context) => {
+      const health = withLockHealth(replication.lock, replication.health());
+      const note = health.ok ? (health.note ?? null) : health.reason;
+      return ok({ ...ctx, result: { ...(await replication.status()), note } });
+    },
     prepareRestore: async (ctx: Context) => {
       const target: { generation?: string; at?: number } = {};
       const generation = first(ctx.payload.generation);
@@ -253,13 +257,13 @@ export default defineModule({
     snapshot: { summary: "Start a new generation with a full snapshot", reads: [], writes: ["result"], output: { type: "object", properties: { generation: { type: "string" }, bytes: { type: "number" } }, required: ["generation", "bytes"] } },
     listPoints: { summary: "Restore points (snapshots and WAL segments)", reads: [], writes: ["result"], output: { type: "array", items: POINT } },
     readStatus: {
-      summary: "Replication status",
+      summary: "Replication status; `note` carries the same hint as the module health, null when there is none",
       reads: [],
       writes: ["result"],
       output: {
         type: "object",
-        properties: { generation: { type: ["string", "null"] }, lineage: { type: "number" }, shippedFrames: { type: "number" }, lastSyncAt: { type: ["number", "null"] }, lastSnapshotAt: { type: ["number", "null"] }, lastCheckpointAt: { type: ["number", "null"] }, walBytes: { type: "number" }, pendingRestore: { type: ["string", "null"] } },
-        required: ["generation", "lineage", "shippedFrames", "lastSyncAt", "lastSnapshotAt", "lastCheckpointAt", "walBytes", "pendingRestore"],
+        properties: { generation: { type: ["string", "null"] }, lineage: { type: "number" }, shippedFrames: { type: "number" }, lastSyncAt: { type: ["number", "null"] }, lastSnapshotAt: { type: ["number", "null"] }, lastCheckpointAt: { type: ["number", "null"] }, walBytes: { type: "number" }, pendingRestore: { type: ["string", "null"] }, note: { type: ["string", "null"] } },
+        required: ["generation", "lineage", "shippedFrames", "lastSyncAt", "lastSnapshotAt", "lastCheckpointAt", "walBytes", "pendingRestore", "note"],
       },
     },
     prepareRestore: { summary: "Rebuild the database at a point in time next to the live file; applied on the next start on the same disk, lost on an ephemeral disk", reads: [], writes: ["result"], input: { type: "object", properties: { generation: { type: "string" }, at: { type: ["number", "string"], description: "milliseconds or ISO-8601; default latest" } }, additionalProperties: false }, output: { type: "object", properties: { generation: { type: "string" }, at: { type: "number" }, file: { type: "string" }, restartRequired: { type: "boolean", enum: [true] } }, required: ["generation", "at", "file", "restartRequired"] }, errors: { 400: 'invalid "at" value', 404: "no snapshot before the requested point" } },

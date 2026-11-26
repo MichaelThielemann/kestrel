@@ -160,6 +160,15 @@ successful sync, or the start of the process when there was none, says whether a
 gives the error of the last failed one. A restart in that state on a fresh disk restores the replica as of the
 last successful sync, so alert on the note or on failed runs of the sync pipeline. The note goes once a sync
 succeeds again. Before the second call there is no gap to compare with, and no note.
+
+The note reaches an operator in two ways. `replication.readStatus` returns it as `note` (`null` when there is
+none), with the same text as `health()` including the note of the instance lock; a consumer that serves the
+status to an administrator can show it there. The module also writes one warning when the syncs fall behind and
+one info line when a sync succeeds again, with the fixed message texts `replication/sqlite: no sync has succeeded for
+several sync intervals; …` and `replication/sqlite: syncs succeed again` and the fields `since` (the last successful
+sync, or the start of the process) and, on the warning, `lastSyncError`. The check runs on a timer, so the warning
+also appears when a sync hangs and no further sync is called, and before the first sync has succeeded. Alert on the
+warning text when no administrator looks at the status.
 Every step returns a `Result`. A blobstore `Err` (`Err(TRANSIENT)`, 503, `retryable`) passes
 through unchanged; `replication.prepareRestore` for a point with no snapshot before it, or an
 unknown `generation`, is `Err(NOT_FOUND)`; an unparsable `at` in the payload is `Err(VALIDATION)`.
@@ -350,7 +359,7 @@ keys, and nothing keeps a second process from writing.
 | `replication.sync` | Ship new WAL frames, checkpoint, snapshot and prune when due | – | `result` | – | { generation: string, shippedBytes: number, frames: number, checkpointed: boolean, pruned: number, … } | – | – | no |
 | `replication.snapshot` | Start a new generation with a full snapshot | – | `result` | – | { generation: string, bytes: number, … } | – | – | no |
 | `replication.listPoints` | Restore points (snapshots and WAL segments) | – | `result` | – | object[] | – | – | no |
-| `replication.readStatus` | Replication status | – | `result` | – | { generation: string \| null, lineage: number, shippedFrames: number, lastSyncAt: number \| null, lastSnapshotAt: number \| null, lastCheckpointAt: number \| null, walBytes: number, pendingRestore: string \| null, … } | – | – | no |
+| `replication.readStatus` | Replication status; `note` carries the same hint as the module health, null when there is none | – | `result` | – | { generation: string \| null, lineage: number, shippedFrames: number, lastSyncAt: number \| null, lastSnapshotAt: number \| null, lastCheckpointAt: number \| null, walBytes: number, pendingRestore: string \| null, note: string \| null, … } | – | – | no |
 | `replication.prepareRestore` | Rebuild the database at a point in time next to the live file; applied on the next start on the same disk, lost on an ephemeral disk | – | `result` | { generation?: string, at?: number \| string } | { generation: string, at: number, file: string, restartRequired: true, … } | 400 invalid "at" value; 404 no snapshot before the requested point | – | no |
 
 Pipelines in `examples/minimal` using these steps:

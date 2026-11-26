@@ -7,8 +7,15 @@ import type { Blobstore, BlobstoreError } from "@michaelthielemann/kestrel-contr
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import type { ModuleHealth } from "@michaelthielemann/kestrel/defineModule";
 import { failure } from "@michaelthielemann/kestrel/errors";
+import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import { err, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { createReplicationSqlite, type Replication } from "./impl.ts";
+
+interface LogLine {
+  level: "warn" | "info";
+  message: string;
+  data: Record<string, unknown> | undefined;
+}
 
 type Mode = "working" | "failing" | "stalled";
 
@@ -56,13 +63,16 @@ function setup() {
   app.exec("PRAGMA journal_mode = WAL; CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)");
   let t = Date.UTC(2026, 0, 1);
   const blobs = switchableBlobs();
-  const repl = createReplicationSqlite({ file, prefix: "replica/", checkpointBytes: 4 * 1024 * 1024, checkpointSeconds: 300, snapshotSeconds: 24 * 3600, retentionSeconds: 48 * 3600, restoreOnStart: true }, blobs, () => t);
+  const lines: LogLine[] = [];
+  const logger = { ...silentLogger, warn: (message: string, data?: Record<string, unknown>) => lines.push({ level: "warn", message, data }), info: (message: string, data?: Record<string, unknown>) => lines.push({ level: "info", message, data }) };
+  const repl = createReplicationSqlite({ file, prefix: "replica/", checkpointBytes: 4 * 1024 * 1024, checkpointSeconds: 300, snapshotSeconds: 24 * 3600, retentionSeconds: 48 * 3600, restoreOnStart: true }, blobs, () => t, { logger, checkIntervalMs: 5 });
   open.push(repl, app);
   const insert = () => app.prepare("INSERT INTO t (v) VALUES ('x')").run();
   const advance = (ms: number) => {
     t += ms;
   };
-  return { repl, blobs, insert, advance };
+  const lagLines = () => lines.filter((line) => line.message.startsWith("replication/sqlite: no sync has succeeded") || line.message.startsWith("replication/sqlite: syncs succeed again"));
+  return { repl, blobs, insert, advance, lagLines };
 }
 
 const MINUTE = 60_000;
@@ -120,5 +130,81 @@ describe("replication/sqlite health while syncs do not succeed", () => {
     const { repl, advance } = setup();
     advance(60 * MINUTE);
     expect(repl.health()).toEqual({ ok: true });
+  });
+});
+
+const timerTicks = () => new Promise((resolve) => setTimeout(resolve, 40));
+
+describe("replication/sqlite log lines when syncs fall behind", () => {
+  it("logs one warning when syncs start failing for several intervals and one line when they succeed again", async () => {
+    const { repl, blobs, insert, advance, lagLines } = setup();
+    insert();
+    expectOk(await repl.sync());
+    advance(MINUTE);
+    expectOk(await repl.sync());
+    blobs.mode = "failing";
+    for (let i = 0; i < 5; i++) {
+      advance(MINUTE);
+      insert();
+      expectErr(await repl.sync(), "TRANSIENT");
+    }
+    await timerTicks();
+    expect(lagLines()).toEqual([{ level: "warn", message: expect.stringContaining("no sync has succeeded") as unknown, data: { since: "2026-01-01T00:01:00.000Z", lastSyncError: "store answered 503 Slow Down" } }]);
+    blobs.mode = "working";
+    advance(MINUTE);
+    expectOk(await repl.sync());
+    await timerTicks();
+    expect(lagLines().map((line) => [line.level, line.message])).toEqual([
+      ["warn", expect.stringContaining("no sync has succeeded") as unknown],
+      ["info", "replication/sqlite: syncs succeed again"],
+    ]);
+    expect(lagLines()[1]?.data).toEqual({ since: "2026-01-01T00:01:00.000Z" });
+  });
+
+  it("logs the warning while a sync hangs and no further sync is called", async () => {
+    const { repl, blobs, insert, advance, lagLines } = setup();
+    insert();
+    expectOk(await repl.sync());
+    advance(MINUTE);
+    expectOk(await repl.sync());
+    blobs.mode = "stalled";
+    advance(MINUTE);
+    insert();
+    void repl.sync();
+    await timerTicks();
+    expect(lagLines()).toEqual([]);
+    advance(10 * MINUTE);
+    await timerTicks();
+    await timerTicks();
+    expect(lagLines()).toHaveLength(1);
+    expect(lagLines()[0]).toMatchObject({ level: "warn", data: { since: "2026-01-01T00:01:00.000Z", lastSyncError: null } });
+  });
+
+  it("logs the warning before the first sync of the process has succeeded", async () => {
+    const { repl, blobs, insert, advance, lagLines } = setup();
+    blobs.mode = "failing";
+    insert();
+    expectErr(await repl.sync(), "TRANSIENT");
+    advance(MINUTE);
+    expectErr(await repl.sync(), "TRANSIENT");
+    expect(lagLines()).toEqual([]);
+    advance(5 * MINUTE);
+    await timerTicks();
+    expect(lagLines()).toHaveLength(1);
+    expect(lagLines()[0]).toMatchObject({ level: "warn", data: { since: "2026-01-01T00:00:00.000Z", lastSyncError: "store answered 503 Slow Down" } });
+    blobs.mode = "working";
+    expectOk(await repl.sync());
+    expect(lagLines().map((line) => line.level)).toEqual(["warn", "info"]);
+  });
+
+  it("logs nothing while syncs keep succeeding", async () => {
+    const { repl, insert, advance, lagLines } = setup();
+    for (let i = 0; i < 6; i++) {
+      insert();
+      expectOk(await repl.sync());
+      advance(MINUTE);
+    }
+    await timerTicks();
+    expect(lagLines()).toEqual([]);
   });
 });

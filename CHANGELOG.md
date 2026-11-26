@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Added
+
+- `replication-sqlite`: `replication.readStatus` returns `note`: `null` without a hint, otherwise the text of the
+  module's health, including the note of the instance lock. The note covers syncs that have fallen behind, a second
+  process writing to the replica and a prepared restore; the health itself stays `ok`.
+- `replication-sqlite`: when syncs fall behind, the module writes one warning, and when a sync succeeds again one
+  info line, each with a fixed message text and the field `since`. The check runs on a timer, so it also fires when
+  a sync hangs and no further sync is called, and before the first sync has succeeded.
+
 ### Changed
 
 - `events-queue`: the worker tick no longer asks the store to count the matches of its lane discovery, fan-out and claim

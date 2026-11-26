@@ -219,6 +219,8 @@ export async function readOriginNonce(blobs: Blobstore, prefix: string, generati
 
 const SYNC_INTERVALS_BEHIND = 3;
 const SYNC_CALLS_KEPT = 5;
+const SYNC_BEHIND_LOG = "replication/sqlite: no sync has succeeded for several sync intervals; changes since the last successful sync are lost if this disk is lost";
+const SYNC_CAUGHT_UP_LOG = "replication/sqlite: syncs succeed again";
 
 export function restoreMarker(file: string): string {
   return `${file}.restore`;
@@ -562,6 +564,7 @@ export function createReplicationSqlite(config: Config, blobs: Blobstore, now: (
   let seq = 0;
   let lastSyncAt: number | null = null;
   let lastSyncError: string | null = null;
+  let lag: { since: string; lastSyncAt: number | null } | null = null;
   const syncCalls: number[] = [];
   let lastSnapshotAt: number | null = null;
   let lastCheckpointAt: number | null = null;
@@ -898,6 +901,7 @@ export function createReplicationSqlite(config: Config, blobs: Blobstore, now: (
   };
   const timer = setInterval(() => {
     if (closed || stopping || sealedAs !== null) return;
+    watchSyncLag();
     if (generation === null) {
       if (!reading && settling === null) checkpointBeforeGeneration();
       return;
@@ -1005,6 +1009,7 @@ export function createReplicationSqlite(config: Config, blobs: Blobstore, now: (
     if (isErr(pruned)) return pruned;
     if (acknowledging) await acknowledge();
     lastSyncAt = t;
+    watchSyncLag();
     if (generation === null) throw new Error("replication/sqlite: sync ended without a generation");
     return ok({ generation, shippedBytes, frames, checkpointed, pruned: pruned.value });
   };
@@ -1016,10 +1021,12 @@ export function createReplicationSqlite(config: Config, blobs: Blobstore, now: (
       .then(
         (outcome) => {
           lastSyncError = isErr(outcome) ? outcome.error.message : null;
+          watchSyncLag();
           return outcome;
         },
         (cause: unknown) => {
           lastSyncError = cause instanceof Error ? cause.message : String(cause);
+          watchSyncLag();
           throw cause;
         },
       )
@@ -1029,6 +1036,18 @@ export function createReplicationSqlite(config: Config, blobs: Blobstore, now: (
     current = { run, result };
     return result;
   };
+
+  function watchSyncLag(): void {
+    if (lag === null) {
+      if (syncBehind() === null) return;
+      lag = { since: new Date(lastSyncAt ?? startedAt).toISOString(), lastSyncAt };
+      logWarn(logger, SYNC_BEHIND_LOG, { since: lag.since, lastSyncError });
+      return;
+    }
+    if (lastSyncAt === lag.lastSyncAt || syncBehind() !== null) return;
+    logger.info(SYNC_CAUGHT_UP_LOG, { since: lag.since });
+    lag = null;
+  }
 
   const syncBehind = (): string | null => {
     if (syncCalls.length < 2) return null;

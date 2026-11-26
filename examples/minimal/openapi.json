@@ -7145,7 +7145,7 @@
     "/admin/replication/status": {
       "get": {
         "operationId": "replicationStatus",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission system.manage → Replication status",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission system.manage → Replication status; `note` carries the same hint as the module health, null when there is none",
         "tags": [
           "admin"
         ],
@@ -7203,6 +7203,12 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "note": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -7213,7 +7219,8 @@
                     "lastSnapshotAt",
                     "lastCheckpointAt",
                     "walBytes",
-                    "pendingRestore"
+                    "pendingRestore",
+                    "note"
                   ]
                 }
               }
