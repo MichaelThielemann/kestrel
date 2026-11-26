@@ -1,8 +1,9 @@
 name: ci
 on:
   push:
-    branches: [main]
+    branches: [main, 'v[0-9]*', 'hotfix/**']
   pull_request:
+  workflow_dispatch:
 permissions: {}
 jobs:
   verify:

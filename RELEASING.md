@@ -19,8 +19,15 @@ All packages share one version and are published together from the workspace.
    contract file or tightens a shared suite is recorded first with `pnpm contracts:freeze` and listed under
    `### Breaking`; see the contracts package's README.
 4. Commit, tag `v<version>`, push the commit and the tag.
-5. The `release` workflow runs on the tag in two jobs:
-   - `build` (read-only token, no id token) checks out without keeping the token, installs, verifies
+5. The `release` workflow runs on the tag in three jobs:
+   - `gate` (read-only token and `actions: read`, no id token) waits with `node scripts/wait-for-ci.mjs` until every
+     `ci` workflow run of the tagged commit (pushes and manual runs; pull request runs do not count) has finished
+     and fails when one did not succeed, when none appears within ten minutes or when one is still running after
+     ninety. The commit and the tag usually arrive together, so the `ci` run starts a few seconds after the release
+     run. A flaky job is re-run with `gh run rerun <id> --failed`, and the failed `release` run after it with
+     `gh run rerun <id>`. `ci` also starts on pushes to `v[0-9]*` and `hotfix/**` branches and with `gh workflow run
+     ci.yml --ref <branch>`, so a commit that is not on `main` can get a run before it is tagged.
+   - `build` (read-only token, no id token, after `gate`) checks out without keeping the token, installs, verifies
      that the tag matches the workspace version, repeats lint, typecheck, tests, docs check and build,
      and packs every package with `node scripts/release.mjs plan`. The plan refuses a tag unless every
      publishable package carries its version. The tarballs, `release.json` (name, version, file,

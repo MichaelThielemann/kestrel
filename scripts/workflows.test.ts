@@ -78,6 +78,18 @@ describe("the release workflow", () => {
     expect(publish).toContain("node scripts/release.mjs publish");
   });
 
+  it("waits for the ci workflow of the tagged commit in a job before the build, without an id token or a checkout token", () => {
+    const gate = job(release, "gate");
+    expect(gate).toMatch(/permissions:\n\s+contents: read\n\s+actions: read\n/);
+    expect(gate).not.toContain("id-token");
+    expect(gate).not.toMatch(/pnpm|npm /);
+    expect(gate).toContain("node scripts/wait-for-ci.mjs");
+    expect(gate).toMatch(/GITHUB_TOKEN: \$\{\{ secrets\.GITHUB_TOKEN \}\}/);
+    expect(gate).toMatch(/timeout-minutes: 100\n/);
+    expect(job(release, "build")).toMatch(/needs: gate\n/);
+    expect(job(release, "publish")).toMatch(/needs: build\n/);
+  });
+
   it("installs no dependency in the publish job", () => {
     const publish = job(release, "publish");
     expect(publish).not.toMatch(/pnpm (?:install|i|add)\b|npm (?:install|ci|i)\b|yarn install|pnpm run|pnpm (?:lint|test|build)/);
@@ -99,6 +111,10 @@ describe("the ci workflow", () => {
   it("grants no permission at the top level and read-only contents to its job", () => {
     expect(topLevel(ci, "permissions")).toEqual(["{}"]);
     for (const name of jobs(ci).keys()) expect(job(ci, name), name).toMatch(/permissions:\n\s+contents: read\n/);
+  });
+
+  it("runs on pushes to main and to release lines, on pull requests and on demand", () => {
+    expect(topLevel(ci, "on")).toEqual(["  push:", "    branches: [main, 'v[0-9]*', 'hotfix/**']", "  pull_request:", "  workflow_dispatch:"]);
   });
 
   it("checks out without persisting the token", () => {
