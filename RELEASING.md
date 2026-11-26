@@ -27,6 +27,8 @@ All packages share one version and are published together from the workspace.
      run. A flaky job is re-run with `gh run rerun <id> --failed`, and the failed `release` run after it with
      `gh run rerun <id>`. `ci` also starts on pushes to `v[0-9]*` and `hotfix/**` branches and with `gh workflow run
      ci.yml --ref <branch>`, so a commit that is not on `main` can get a run before it is tagged.
+     A hotfix branch cut from a release before the `gate` job carries neither the triggers nor the job: cherry-pick
+     the commits that add them onto that line before its first release.
    - `build` (read-only token, no id token, after `gate`) checks out without keeping the token, installs, verifies
      that the tag matches the workspace version, repeats lint, typecheck, tests, docs check and build,
      and packs every package with `node scripts/release.mjs plan`. The plan refuses a tag unless every

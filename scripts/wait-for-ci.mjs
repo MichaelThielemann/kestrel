@@ -31,6 +31,8 @@ async function readRuns(repository, sha) {
   } catch (error) {
     return { retry: `the request failed: ${error instanceof Error ? error.message : String(error)}` };
   }
+  const rateLimited = response.status === 403 && (response.headers.has("retry-after") || response.headers.get("x-ratelimit-remaining") === "0");
+  if (rateLimited) return { retry: "GET workflow runs was rate limited" };
   if ([401, 403, 404].includes(response.status)) fail(`GET workflow runs answered ${response.status}; the token needs actions: read on ${repository}`);
   if (!response.ok) return { retry: `GET workflow runs answered ${response.status}` };
   const body = await response.json();

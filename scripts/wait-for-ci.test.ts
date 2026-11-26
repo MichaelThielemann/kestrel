@@ -26,7 +26,7 @@ const running = (id: number, event = "push"): Run => ({ id, event, status: "in_p
 
 let server: Server | undefined;
 let apiUrl = "";
-let answers: Array<{ status: number; runs?: Run[] }> = [];
+let answers: Array<{ status: number; runs?: Run[]; headers?: Record<string, string> }> = [];
 let requests: Array<{ url: string; authorization: string | undefined }> = [];
 
 beforeEach(async () => {
@@ -36,7 +36,7 @@ beforeEach(async () => {
     requests.push({ url: request.url ?? "", authorization: request.headers.authorization });
     const answer = answers.length > 1 ? answers.shift() : answers[0];
     if (answer === undefined || answer.status !== 200) {
-      response.writeHead(answer?.status ?? 404).end("{}");
+      response.writeHead(answer?.status ?? 404, answer?.headers).end("{}");
       return;
     }
     response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ workflow_runs: answer.runs ?? [] }));
@@ -131,6 +131,23 @@ describe("waiting for the ci workflow of a commit", () => {
   it("retries a server error and passes once the API answers", async () => {
     answers = [{ status: 502 }, { status: 200, runs: [done(1, "success")] }];
     expect((await wait(["--interval", "0.02", "--timeout", "60"])).code).toBe(0);
+  });
+
+  it("retries a 403 that is a rate limit and fails on one that is not", async () => {
+    const limited: Array<Record<string, string>> = [{ "retry-after": "1" }, { "x-ratelimit-remaining": "0" }];
+    for (const headers of limited) {
+      answers = [{ status: 403, headers }, { status: 200, runs: [done(1, "success")] }];
+      expect((await wait(["--interval", "0.02", "--timeout", "60"])).code, JSON.stringify(headers)).toBe(0);
+    }
+    answers = [{ status: 403, headers: { "x-ratelimit-remaining": "42" } }];
+    expect((await wait(["--interval", "0.02", "--timeout", "60"])).code).toBe(1);
+  });
+
+  it("gives up on a rate limit that lasts beyond the timeout", async () => {
+    answers = [{ status: 403, headers: { "retry-after": "60" } }];
+    const outcome = await wait();
+    expect(outcome.code).toBe(1);
+    expect(outcome.stderr).toMatch(/rate limited.*gave up/);
   });
 
   it("needs the commit and the repository", async () => {
