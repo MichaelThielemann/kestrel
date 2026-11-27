@@ -4,6 +4,13 @@
 
 ### Added
 
+- `kestrel-ops`: a deploy records the value of an app variable only as a fingerprint when its name contains `SECRET`,
+  `TOKEN`, `PASSWORD`, `KEY` or `HASH` in any case, or is listed in the new optional `update.secretEnvNames` of
+  `kestrel.environments.json` (a list of names, in addition to the names the host lists). Earlier, every other variable
+  stood verbatim in the recorded configuration. A rollback leaves such a variable as it is and reports it as not
+  restorable when the release changed its value. A `kestrel.environments.json` that sets `update.secretEnvNames` needs
+  this kestrel-ops version or later.
+
 - `kestrel-ops`: the new optional `backups.retention.maxAgeDays` (a positive whole number) makes `backup prune`
   remove a backup older than that many days even when the count of its kind or the newest-of-its-major rule would keep
   it. The newest complete verified backup of the environment that holds a database, backups an update or an open run
@@ -35,6 +42,12 @@
 
 ### Changed
 
+- `kestrel-ops`: `update cleanup` and the `retire` step of a later verified deploy delete the recorded configuration
+  (`updates/<env>/runs/<run>/configuration.json`) of a run together with its saved droplet bits, under the same
+  conditions: the run is closed, holds no update pin and, for `retire`, a later deploy superseded it. A configuration
+  that cannot be deleted stays with a warning. `savedCode` of `update status` and `backup prune --json`, the
+  `leftovers` of the `retire` entry and the text of both commands now also name these files, and the `unpin` entry of
+  `update cleanup` carries `configuration`, whether it deleted one.
 - `kestrel-ops`: `status` now also ends with exit 1, without any new configuration, for a store clock more than 30 s
   off this machine's, a held lock without a heartbeat for 30 minutes and an update run in an open state that no live
   process continues (the output names the command it needs next). A running scheduled backup or update, whose lock

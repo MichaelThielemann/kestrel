@@ -2,13 +2,14 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { readManifest } from "../backup.ts";
 import { messageOf, recordQuietly } from "../context.ts";
 import { fromJsonl, jsonBytes, keys, type BlobEntry } from "../layout.ts";
+import { Interrupted } from "../interrupt.ts";
 import { confirm } from "../questions.ts";
 import { buildDatabase, completeGeneration, stableGenerations } from "../replica.ts";
 import { referencedBlobs } from "../sqlite.ts";
 import { stableList } from "../store.ts";
 import { listUpdateRuns, readUpdateRun, reportOf } from "./journal.ts";
 import { updateKeys } from "./layout.ts";
-import { holdsUpdatePin, removeSavedDroplets } from "./savedCode.ts";
+import { holdsUpdatePin, removeRecordedConfiguration, removeSavedDroplets } from "./savedCode.ts";
 import { UPDATE_EXIT, type UpdateContext, type UpdateExitCode, type UpdateOutcome, type UpdateRun, type UpdateRunState } from "./types.ts";
 import { fixedText, literal } from "../redact.ts";
 
@@ -68,7 +69,8 @@ async function pinnedElsewhere(ctx: UpdateContext, runId: string): Promise<strin
  * their cutover backup), `cleanup-delete` (originals under the media
  * prefix that no row of the current replica references and that the cutover backup holds, after the `cleanup-delete`
  * answer) and `unpin` (releases the update pin of the cutover backup, so prune treats it like any other, and deletes
- * the droplet bits the run saved). An original
+ * the droplet bits and the configuration the run recorded; a configuration that cannot be deleted is warned about and
+ * left for `backup prune`). An original
  * whose live bytes differ from the cutover backup's copy, or whose copy is gone, stays.
  */
 export async function cleanup(ctx: UpdateContext, run: UpdateRun, options: CleanupOptions): Promise<UpdateOutcome> {
@@ -100,6 +102,14 @@ export async function cleanup(ctx: UpdateContext, run: UpdateRun, options: Clean
   }
   await releaseUpdatePin(ctx, cutover, run.runId);
   const bits = await removeSavedDroplets(ctx, run.runId);
-  await ctx.journal.record("unpin", "done", { backupId: cutover, droplets: bits.length });
+  const configuration = await removeRecordedConfiguration(ctx, run.runId).then(
+    (key) => key !== null,
+    (error: unknown) => {
+      if (error instanceof Interrupted) throw error;
+      ctx.out.warn(fixedText`the recorded configuration of run ${literal(run.runId)} stays: deleting it failed (${messageOf(error)}); kestrel backup prune --env ${literal(ctx.envName)} removes it with credentials that may delete under ${ctx.location}${literal("updates/")} once it is a day old`);
+      return false;
+    },
+  );
+  await ctx.journal.record("unpin", "done", { backupId: cutover, droplets: bits.length, configuration });
   return outcome(ctx, run.runId, UPDATE_EXIT.done, fixedText`cleaned: deleted ${candidates.length} original(s); the cutover backup ${literal(cutover)} is no longer pinned`, "cleaned");
 }

@@ -8,13 +8,14 @@ export const UPDATE_PIN_PREFIX = "update-";
 
 /**
  * Keys an update writes in the backup location, besides the journal (`runs/<run>/…`), the lock trace and the cutover
- * backup itself. Every key is written once and never overwritten; only saved droplet bits are deleted again.
+ * backup itself. Every key is written once and never overwritten; only saved droplet bits and recorded configurations
+ * are deleted again.
  */
 export const updateKeys = {
   /** The receipt of a prepare run, found by the plan hash it rehearsed. */
   receipt: (env: string, planHash: string, runId: string) => `updates/${env}/receipts/${planHash}/${runId}.json`,
   receipts: (env: string, planHash: string) => `updates/${env}/receipts/${planHash}/`,
-  /** The configuration a deploy recorded before it changed the app. */
+  /** The configuration a deploy recorded before it changed the app; deleted together with the droplet bits of its run. */
   configuration: (env: string, runId: string) => `updates/${env}/runs/${runId}/configuration.json`,
   /** The bits of the droplet a deploy replaced, saved before the droplet was deleted. */
   droplet: (env: string, runId: string, guid: string) => `updates/${env}/runs/${runId}/droplet-${guid}.tgz`,

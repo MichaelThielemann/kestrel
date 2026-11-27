@@ -128,6 +128,7 @@ describe("retiring the previous releases after an update", () => {
     expect(second.end.verdict).toBe("passed");
     await retire(second.ctx, await runOf(s, second.runId));
     expect(await s.h.store.head(bits)).not.toBeNull();
+    expect(await s.h.store.head(LOCATION + updateKeys.configuration("prod", first.runId))).not.toBeNull();
   });
 
   it("removes the droplet bits of earlier deploy runs that are no longer open and hold no pin once a later deploy passed verification", async () => {
@@ -140,6 +141,8 @@ describe("retiring the previous releases after an update", () => {
     expect(second.end.verdict).toBe("passed");
     await retire(second.ctx, await runOf(s, second.runId));
     expect(await s.h.store.head(bits)).toBeNull();
+    expect(await s.h.store.head(LOCATION + updateKeys.configuration("prod", first.runId))).toBeNull();
+    expect(await s.h.store.head(LOCATION + updateKeys.configuration("prod", second.runId))).not.toBeNull();
     const replaced = (await runOf(s, first.runId)).stagedDroplet ?? "";
     expect(await s.h.store.head(LOCATION + updateKeys.droplet("prod", second.runId, replaced))).not.toBeNull();
   });
@@ -152,13 +155,15 @@ describe("retiring the previous releases after an update", () => {
     const second = await deployUntil(s, "verify");
     const warned = s.h.output.warn.length;
     const result = await retire(withoutDeleteRights(second.ctx), await runOf(s, second.runId));
-    expect(result.leftovers).toEqual([LOCATION + bits]);
+    const configuration = LOCATION + updateKeys.configuration("prod", first.runId);
+    expect(result.leftovers).toEqual([LOCATION + bits, configuration]);
     expect((await s.h.target.listDroplets()).map((d) => d.guid)).toEqual([s.h.target.current]);
     const warnings = s.h.output.warn.slice(warned);
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain(`AccessDenied: no delete on ${LOCATION}${bits}`);
-    expect(warnings[0]).toContain(`kestrel backup prune --env prod removes it with credentials that may delete under ${LOCATION}updates/ once it is a day old: ${LOCATION}${bits}`);
+    expect(warnings[0]).toContain(`kestrel backup prune --env prod removes it with credentials that may delete under ${LOCATION}updates/ once it is a day old: ${LOCATION}${bits}, ${configuration}`);
     expect(await s.h.store.head(LOCATION + bits)).not.toBeNull();
+    expect(await s.h.store.head(configuration)).not.toBeNull();
     expect((await obsoleteSavedCode(second.ctx)).map((info) => info.key)).toEqual([]);
   });
 
@@ -178,6 +183,7 @@ describe("the droplet bits no rollback needs any more", () => {
     const s = await scenario();
     const first = await deployUntil(s, "retire");
     const firstBits = LOCATION + updateKeys.droplet("prod", first.runId, s.previousDroplet);
+    const firstConfiguration = LOCATION + updateKeys.configuration("prod", first.runId);
     await releaseUpdatePin(first.ctx, (await runOf(s, first.runId)).cutoverBackup ?? "", first.runId);
     const second = await deployUntil(s, "verify");
     expect((await obsoleteSavedCode(second.ctx)).map((info) => info.key)).toEqual([]);
@@ -185,7 +191,7 @@ describe("the droplet bits no rollback needs any more", () => {
     await retired.ctx.journal.record("retire", "started", { phase: "deploy" });
     const result = await retire(withoutDeleteRights(retired.ctx), await runOf(s, second.runId));
     await retired.ctx.journal.record("retire", "done", { phase: "deploy", leftovers: result.leftovers });
-    expect((await obsoleteSavedCode(retired.ctx)).map((info) => info.key)).toEqual([firstBits]);
+    expect((await obsoleteSavedCode(retired.ctx)).map((info) => info.key)).toEqual([firstConfiguration, firstBits]);
     const secondBits = (await s.h.store.list(LOCATION + updateKeys.droplets("prod", second.runId))).map((info) => info.key);
     expect(secondBits).toHaveLength(1);
     await first.ctx.journal.finish(true, {});
@@ -195,10 +201,11 @@ describe("the droplet bits no rollback needs any more", () => {
     expect(today.savedCode).toEqual([]);
     const later = { ...retired.ctx, clock: () => Date.now() + 3 * 24 * 60 * 60 * 1000 };
     const listed = await prune(later, true);
-    expect(listed.savedCode).toEqual([firstBits]);
+    expect(listed.savedCode).toEqual([firstConfiguration, firstBits]);
     const pruned = await prune(later, false);
-    expect(pruned.savedCode).toEqual([firstBits]);
+    expect(pruned.savedCode).toEqual([firstConfiguration, firstBits]);
     expect(await s.h.store.head(firstBits)).toBeNull();
+    expect(await s.h.store.head(firstConfiguration)).toBeNull();
     expect(await s.h.store.head(secondBits[0] ?? "")).not.toBeNull();
   });
 });

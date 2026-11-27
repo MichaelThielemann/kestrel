@@ -6,7 +6,7 @@ import { fixedText, literal } from "../redact.ts";
 import { stableList } from "../store.ts";
 import { listUpdateRuns, readUpdateRun } from "./journal.ts";
 import { updateKeys } from "./layout.ts";
-import { holdsUpdatePin } from "./savedCode.ts";
+import { holdsUpdatePin, removeRecordedConfiguration } from "./savedCode.ts";
 import { OPEN_STATES, type RetireResult, type UpdateContext, type UpdateRun } from "./types.ts";
 
 const verifiedPassed = (run: UpdateRun): boolean => (run.state === "verified" || run.state === "accepted") && run.records.some((r) => r.step === "verify" && r.state === "done" && (r.phase === "deploy" || r.phase === "verify") && r.data.verdict === "passed");
@@ -55,8 +55,9 @@ async function removeObsoleteCode(ctx: UpdateContext, runIds: readonly string[])
       continue;
     }
     for (const key of saved) await ctx.backups.delete(key).catch((error: unknown) => leave(key, error));
+    await removeRecordedConfiguration(ctx, runId).catch((error: unknown) => leave(ctx.location + updateKeys.configuration(ctx.envName, runId), error));
   }
-  if (refusal !== null) ctx.out.warn(fixedText`the saved code of earlier releases, which no rollback needs any more, stays: deleting it failed (${refusal}); kestrel backup prune --env ${literal(ctx.envName)} removes it with credentials that may delete under ${ctx.location}${literal("updates/")} once it is a day old: ${left.join(", ")}`);
+  if (refusal !== null) ctx.out.warn(fixedText`what earlier releases saved (code and recorded configuration), which no rollback needs any more, stays: deleting it failed (${refusal}); kestrel backup prune --env ${literal(ctx.envName)} removes it with credentials that may delete under ${ctx.location}${literal("updates/")} once it is a day old: ${left.join(", ")}`);
   return left;
 }
 
@@ -67,11 +68,11 @@ async function removeObsoleteCode(ctx: UpdateContext, runIds: readonly string[])
  * old release on the converted data.
  * Refuses unless the run's journal shows `verify` done with verdict `passed`, and while the app runs another droplet
  * than the one the run deployed. A droplet that another open deploy run of the environment recorded as its previous or
- * staged droplet stays. The droplet bits that earlier deploy runs of the environment saved are deleted once those runs
- * are no longer open and hold no update pin on their cutover backup; a pinned run keeps them until `update cleanup`,
- * so its rollback can start the release before it. A failure to delete those bits, such as credentials without delete
- * rights in the backup location, does not fail the step: it warns once, naming the keys left behind and `backup prune`,
- * which removes them, and returns them as `leftovers`.
+ * staged droplet stays. The droplet bits and the recorded configuration that earlier deploy runs of the
+ * environment saved are deleted once those runs are no longer open and hold no update pin on their cutover backup; a
+ * pinned run keeps them until `update cleanup`, so its rollback can start the release before it. A failure to delete
+ * them, such as credentials without delete rights in the backup location, does not fail the step: it warns once,
+ * naming the keys left behind and `backup prune`, which removes them, and returns them as `leftovers`.
  */
 export async function retire(ctx: UpdateContext, run: UpdateRun): Promise<RetireResult> {
   if (!verifiedPassed(run)) throw new OpsError(fixedText`refusing to retire the previous releases of run ${literal(run.runId)}: its verification has not passed (the run is ${literal(run.state)}); a rollback still needs them`, 1, "retire");

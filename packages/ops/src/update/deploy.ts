@@ -62,7 +62,9 @@ async function acceptImplicitly(ctx: UpdateContext, runId: string): Promise<void
   ctx.out.info(fixedText`update run ${literal(runId)} is accepted by this deploy${pinned && earlier.cutoverBackup !== null ? fixedText`; its cutover backup ${literal(earlier.cutoverBackup)} stays pinned until kestrel update cleanup --env ${literal(ctx.envName)} --run ${literal(runId)}` : literal("")}`);
 }
 
-function fingerprintSecrets(redactor: Redactor, recorded: RecordedConfiguration): RecordedConfiguration {
+const SECRET_NAME_PATTERN = /SECRET|TOKEN|PASSWORD|KEY|HASH/i;
+
+function fingerprintSecrets(redactor: Redactor, recorded: RecordedConfiguration, secretNames: ReadonlySet<string>): RecordedConfiguration {
   const verbatim: Array<[string, string, string | null]> = [
     ["start command", "command", recorded.command],
     ["health check endpoint", "healthCheck.endpoint", recorded.healthCheck.endpoint],
@@ -71,7 +73,7 @@ function fingerprintSecrets(redactor: Redactor, recorded: RecordedConfiguration)
     if (value !== null && redactor.holds(value)) throw new OpsError(fixedText`the ${literal(field)} of the app holds a credential of the tool; the recorded configuration would keep it in the backup location, and a rollback restores it verbatim, so no fingerprint can stand in for it; move the credential into an environment variable of the app and deploy again`, 2, element);
   }
   const env: RecordedConfiguration["env"] = {};
-  for (const [name, value] of Object.entries(recorded.env)) env[name] = "value" in value && redactor.holds(value.value) ? { fingerprint: createHash("sha256").update(recorded.salt + value.value).digest("hex") } : value;
+  for (const [name, value] of Object.entries(recorded.env)) env[name] = "value" in value && (redactor.holds(value.value) || secretNames.has(name) || SECRET_NAME_PATTERN.test(name)) ? { fingerprint: createHash("sha256").update(recorded.salt + value.value).digest("hex") } : value;
   return { ...recorded, env };
 }
 
@@ -131,7 +133,8 @@ export async function deploy(ctx: UpdateContext): Promise<UpdateOutcome> {
 
     step = "configuration";
     const droplet = await ctx.target.currentDroplet();
-    const recorded = fingerprintSecrets(ctx.redactor, await ctx.target.readConfiguration(new Set(ctx.host.secretEnvNames ?? [])));
+    const secretNames = new Set([...(ctx.host.secretEnvNames ?? []), ...(ctx.update.secretEnvNames ?? [])]);
+    const recorded = fingerprintSecrets(ctx.redactor, await ctx.target.readConfiguration(secretNames), secretNames);
     const key = updateKeys.configuration(ctx.envName, ctx.run.id);
     await putOnce(ctx, ctx.location + key, ctx.redactor.document(recorded, 2) + "\n");
     await record(ctx, "configuration", "done", { droplet, key });

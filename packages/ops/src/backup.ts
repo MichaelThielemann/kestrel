@@ -477,7 +477,7 @@ export interface PruneResult {
   dryRun: boolean;
   backups: string[];
   objects: string[];
-  /** Keys of droplet bits saved by update runs that no rollback needs any more (see `obsoleteSavedCode`). */
+  /** Keys of droplet bits and recorded configurations of update runs that no rollback needs any more (see `obsoleteSavedCode`). */
   savedCode: string[];
   kept: string[];
 }
@@ -565,8 +565,8 @@ async function backupIdsAtLocation(ctx: Pick<OpsContext, "backups" | "location">
  * another run holds the lock. Unless `dryRun` is set, it then also removes the clock and protection probes older than
  * {@link PROBE_MAX_AGE_MS} that a refused delete left in the backup location, and below the replica prefix when the
  * backups live in a store of their own; a probe it cannot list or delete there is warned about once and left in place.
- * It also removes the droplet bits of update runs of the environment that no rollback needs any more
- * (`obsoleteSavedCode`), which the `retire` step of a later deploy could not delete, once they are a day old.
+ * It also removes the droplet bits and the recorded configuration of update runs of the environment that no rollback
+ * needs any more (`obsoleteSavedCode`), which the `retire` step of a later deploy could not delete, once they are a day old.
  *
  * With `backups.retention.maxAgeDays` set, a backup older than that (by the time in its id, not by its verification)
  * is kept neither by the count of its kind nor as the newest of its Kestrel major, so a deleted account or original
@@ -641,7 +641,7 @@ export async function prune(ctx: OpsContext, dryRun: boolean): Promise<PruneResu
   }
   const due = remove.length > 0 || objects.length > 0 || savedCode.length > 0;
   if (due) {
-    await confirm(ctx.answers, "prune-delete", fixedText`prune removes ${remove.length} backup(s) and ${objects.length} object(s)${savedCode.length > 0 ? fixedText`, and ${savedCode.length} file(s) of saved code no rollback needs any more` : literal("")}`);
+    await confirm(ctx.answers, "prune-delete", fixedText`prune removes ${remove.length} backup(s) and ${objects.length} object(s)${savedCode.length > 0 ? fixedText`, and ${savedCode.length} file(s) of saved code or recorded configuration no rollback needs any more` : literal("")}`);
     for (const id of remove) for (const info of await ctx.backups.list(ctx.location + keys.backupDir(id))) await ctx.backups.delete(info.key);
     for (const key of objects) await ctx.backups.delete(key);
     for (const key of savedCode) await ctx.backups.delete(key);

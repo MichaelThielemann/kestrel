@@ -6,7 +6,8 @@ import { UPDATE_EXIT } from "./types.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-const savedKeys = (bucket: MemoryBucket, runId: string): string[] => [...bucket.objects.keys()].filter((key) => key.startsWith(`${RUN_LOCATION}updates/prod/runs/${runId}/droplet-`));
+const savedKeys = (bucket: MemoryBucket, runId: string): string[] =>
+  [...bucket.objects.keys()].filter((key) => key.startsWith(`${RUN_LOCATION}updates/prod/runs/${runId}/`) && (key.includes("/droplet-") || key.endsWith("/configuration.json"))).sort();
 
 const deployKey = (store: ObjectStore): ObjectStore => ({
   ...store,
@@ -28,7 +29,8 @@ describe("the saved code of earlier releases when the deploy key may not delete 
       }
       const [, previous] = deployed;
       const left = savedKeys(bucket, previous ?? "");
-      expect(left).toHaveLength(1);
+      expect(left).toHaveLength(2);
+      expect(left.some((key) => key.endsWith("/configuration.json"))).toBe(true);
 
       s.addRelease({ version: "6.0.3" });
       expect((await s.update(["prepare"])).code).toBe(UPDATE_EXIT.done);
@@ -45,15 +47,15 @@ describe("the saved code of earlier releases when the deploy key may not delete 
       const newest = String(Reflect.get(Object(status.json.run), "runId"));
       expect(status.json.run).toMatchObject({ state: "verified", next: `kestrel update accept --env prod --run ${newest}` });
       expect(status.json.savedCode).toEqual(left);
-      expect((await s.run(newest)).records.filter((r) => r.step === "retire").map((r) => [r.state, r.data.leftovers])).toEqual([["started", undefined], ["done", left]]);
+      expect((await s.run(newest)).records.filter((r) => r.step === "retire").map((r) => [r.state, Array.isArray(r.data.leftovers) ? r.data.leftovers.map(String).sort() : r.data.leftovers])).toEqual([["started", undefined], ["done", left]]);
       const lines = await s.update(["status"], { json: false });
-      expect(lines.stdout).toContain(`saved code of earlier releases that no rollback needs any more: ${left[0] ?? ""}; kestrel backup prune --env prod removes it`);
+      expect(lines.stdout).toContain(`saved code and recorded configuration of earlier releases that no rollback needs any more: ${left.join(", ")}; kestrel backup prune --env prod removes it`);
 
       const kept = savedKeys(bucket, newest);
-      expect(kept).toHaveLength(1);
+      expect(kept).toHaveLength(2);
       const listed = await s.ops(["backup", "prune", "--dry-run", "--json"], { clock: () => Date.now() + 2 * DAY_MS });
       expect(listed.code, listed.stderr).toBe(0);
-      expect(listed.json.savedCode).toEqual(left);
+      expect(Array.isArray(listed.json.savedCode) ? listed.json.savedCode.map(String).sort() : null).toEqual(left);
       const pruned = await s.ops(["backup", "prune", "--yes", "--json"], { clock: () => Date.now() + 2 * DAY_MS });
       expect(pruned.code, pruned.stderr).toBe(0);
       expect(savedKeys(bucket, previous ?? "")).toEqual([]);

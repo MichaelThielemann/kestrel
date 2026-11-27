@@ -50,6 +50,7 @@ const update = z
     renderTimeoutSeconds: seconds(7200).default(UPDATE_DEFAULTS.renderTimeoutSeconds),
     readyTimeoutSeconds: seconds(3600).default(UPDATE_DEFAULTS.readyTimeoutSeconds),
     cleanupAfterDays: z.number().int().min(0).max(365).default(UPDATE_DEFAULTS.cleanupAfterDays),
+    secretEnvNames: z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/)).optional(),
   })
   .strict();
 
@@ -92,7 +93,9 @@ export type CredentialConfig = z.infer<typeof credential>;
 /**
  * The `update` block of an environment: the directory staged as the new release (`release.dir`, relative to the
  * environments file), the local start of a release on a database copy that runs content migrations (`localBoot`), and
- * the waits of an update run in seconds.
+ * the waits of an update run in seconds. `secretEnvNames` lists names of environment variables of the app whose values a
+ * deploy records only as a fingerprint, besides the names the host lists and every name that contains `SECRET`,
+ * `TOKEN`, `PASSWORD`, `KEY` or `HASH` in any case.
  */
 export type UpdateSettings = z.infer<typeof update>;
 /** `update.localBoot`: the command that starts a release on this machine, its directory, its environment and readiness path. */

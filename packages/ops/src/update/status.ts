@@ -30,7 +30,7 @@ export interface UpdateStatusReport {
   latestAttempt: UpdateRunStatus | null;
   /** Every update run of the environment that is in an open state. */
   open: UpdateRunStatus[];
-  /** Keys of droplet bits that no rollback needs any more but a `retire` could not delete, which `backup prune` removes (see `obsoleteSavedCode`). */
+  /** Keys of droplet bits and recorded configurations that no rollback needs any more but a `retire` could not delete, which `backup prune` removes (see `obsoleteSavedCode`). */
   savedCode: string[];
 }
 
@@ -189,6 +189,6 @@ export function renderStatus(report: UpdateStatusReport): string[] {
   if (report.latestAttempt !== null) lines.push(fixedText`newest attempt ${literal(report.latestAttempt.runId)} is ${literal(report.latestAttempt.state)}: it changed nothing`);
   const others = report.open.filter((status) => status.runId !== report.run?.runId);
   if (others.length > 0) lines.push(fixedText`open runs besides it: ${others.length}`, ...others.flatMap(runLines));
-  if (report.savedCode.length > 0) lines.push(fixedText`saved code of earlier releases that no rollback needs any more: ${report.savedCode.join(", ")}; kestrel backup prune --env ${literal(report.env)} removes it once it is a day old, with credentials that may delete there`);
+  if (report.savedCode.length > 0) lines.push(fixedText`saved code and recorded configuration of earlier releases that no rollback needs any more: ${report.savedCode.join(", ")}; kestrel backup prune --env ${literal(report.env)} removes it once it is a day old, with credentials that may delete there`);
   return lines;
 }

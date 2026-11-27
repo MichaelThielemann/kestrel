@@ -88,7 +88,7 @@ describe("update cleanup", () => {
     expect(records.slice(last).map((r) => `${r.step} ${r.state} ${r.phase}`)).toEqual(["run started cleanup", "cleanup-check done cleanup", "cleanup-delete done cleanup", "unpin done cleanup"]);
   });
 
-  it("removes the droplet bits the run saved when it releases the pin", async () => {
+  it("removes the droplet bits and the configuration the run recorded when it releases the pin", async () => {
     const s = await createScenario({ from: { renders: false } });
     scenarios.push(s);
     const deployed = await deployUntil(s, "retire");
@@ -99,6 +99,22 @@ describe("update cleanup", () => {
     ctx.clock = later(15);
     expect(await cleanup(ctx, run, { dryRun: false })).toMatchObject({ exitCode: UPDATE_EXIT.done, state: "cleaned" });
     expect(await s.h.store.head(bits)).toBeNull();
-    expect(await s.h.store.head(LOCATION + updateKeys.configuration("prod", deployed.runId))).not.toBeNull();
+    expect(await s.h.store.head(LOCATION + updateKeys.configuration("prod", deployed.runId))).toBeNull();
+    const unpin = (await runOf(s, deployed.runId)).records.filter((r) => r.step === "unpin" && r.state === "done").at(-1);
+    expect(unpin?.data).toMatchObject({ droplets: 1, configuration: true });
+  });
+
+  it("warns and still ends cleaned when the recorded configuration cannot be deleted, and leaves it to prune", async () => {
+    const s = await createScenario({ from: { renders: false } });
+    scenarios.push(s);
+    const deployed = await deployUntil(s, "retire");
+    const configuration = LOCATION + updateKeys.configuration("prod", deployed.runId);
+    await acceptRun(s, deployed.runId);
+    const { ctx, run } = await continueRun(s, deployed.runId, "update cleanup", { answers: { "cleanup-delete": "accept" } });
+    ctx.clock = later(15);
+    const refusing = { ...ctx, backups: { ...ctx.backups, delete: (key: string) => (key === configuration ? Promise.reject(new Error("AccessDenied: no delete")) : ctx.backups.delete(key)) } };
+    expect(await cleanup(refusing, run, { dryRun: false })).toMatchObject({ exitCode: UPDATE_EXIT.done, state: "cleaned" });
+    expect(await s.h.store.head(configuration)).not.toBeNull();
+    expect(s.h.output.warn.join("\n")).toContain("the recorded configuration of run");
   });
 });

@@ -22,11 +22,19 @@ export async function removeSavedDroplets(ctx: SavedCodeContext, runId: string):
   return saved;
 }
 
+/** Deletes the configuration run `runId` recorded and resolves to its key, or to null when the run recorded none. */
+export async function removeRecordedConfiguration(ctx: Pick<OpsContext, "backups" | "location" | "envName">, runId: string): Promise<string | null> {
+  const key = ctx.location + updateKeys.configuration(ctx.envName, runId);
+  if ((await ctx.backups.head(key)) === null) return null;
+  await ctx.backups.delete(key);
+  return key;
+}
+
 /**
- * The droplet bits deploy runs of `ctx.envName` saved into the backup location that no rollback can use any more:
+ * The droplet bits and recorded configurations deploy runs of `ctx.envName` saved into the backup location that no rollback can use any more:
  * those of a run that is not open, holds no update pin on its cutover backup, and that a later deploy run superseded
  * by retiring the previous releases (its retire is done and it is verified, accepted or cleaned). The `retire` step of
- * that later run deletes them; they are still there when its credentials may not delete in the backup location.
+ * that later run deletes them, and `update cleanup` those of its own run; they are still there when its credentials may not delete in the backup location.
  */
 export async function obsoleteSavedCode(ctx: SavedCodeContext): Promise<ObjectInfo[]> {
   const deploys: UpdateRun[] = [];
@@ -39,7 +47,7 @@ export async function obsoleteSavedCode(ctx: SavedCodeContext): Promise<ObjectIn
   if (obsolete.size === 0) return [];
   const runs = ctx.location + updateKeys.runs(ctx.envName);
   return (await stableList(ctx.backups, runs, ctx.poll)).filter((info) => {
-    const runId = /^([^/]+)\/droplet-[^/]+$/.exec(info.key.slice(runs.length))?.[1];
+    const runId = /^([^/]+)\/(?:droplet-[^/]+|configuration\.json)$/.exec(info.key.slice(runs.length))?.[1];
     return runId !== undefined && obsolete.has(runId);
   });
 }

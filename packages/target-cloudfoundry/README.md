@@ -103,8 +103,12 @@ The target implements the update interface of `kestrel-ops`, which `kestrel upda
 - **Staging** uploads the release directory (`update.release.dir`) as a package of the app and stages it into a
   droplet while the app keeps running; a staging failure leaves the app as it was.
 - **Configuration**: the app's variables, health check, memory, disk, start command and instance count are read
-  before the update changes them, the values of secret variables (those the host names and those `vars` fills)
-  only as salted fingerprints. The release's configuration is applied from `manifest` while the app is stopped,
+  before the update changes them, the values of secret variables (those the host names, those `vars` fills, those
+  `update.secretEnvNames` of `kestrel.environments.json` lists and every variable whose name contains `SECRET`,
+  `TOKEN`, `PASSWORD`, `KEY` or `HASH` in any case) only as salted fingerprints, and every other value as the app
+  has it, also one set with `cf set-env` and one a placeholder filled before the manifest dropped it. The record
+  stays in the backup location until `update cleanup`, or a later verified deploy, deletes it once its run is
+  closed and holds no pin. The release's configuration is applied from `manifest` while the app is stopped,
   and a rollback puts the recorded configuration back verbatim. Before anything changes, `update prepare` checks
   that every placeholder of the manifest has a source in `vars`, and the gate of a deploy also resolves every
   source, so a missing source or an unset variable ends with exit 2 while the app still runs; `update resume`

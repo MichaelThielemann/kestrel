@@ -145,6 +145,31 @@ describe("project and storage configuration", () => {
   });
 });
 
+describe("update.secretEnvNames", () => {
+  const load = (names: unknown): { names: readonly string[] | undefined; error: string | null } => {
+    const h = createHarness({ store: memoryStore(new MemoryBucket("secret-env-names")) });
+    try {
+      h.editEnvironments((file) => Reflect.set(Object(file.environments.prod), "update", names === undefined ? {} : { secretEnvNames: names }));
+      try {
+        return { names: loadEnvironments(h.root).prod?.update?.secretEnvNames, error: null };
+      } catch (cause) {
+        return { names: undefined, error: cause instanceof Error ? cause.message : String(cause) };
+      }
+    } finally {
+      rmSync(h.root, { recursive: true, force: true });
+    }
+  };
+
+  it("accepts a list of variable names and loads a file without it", () => {
+    expect(load(["ANALYTICS_ID", "smtp_user"])).toEqual({ names: ["ANALYTICS_ID", "smtp_user"], error: null });
+    expect(load(undefined)).toEqual({ names: undefined, error: null });
+  });
+
+  it("rejects a value that is not a list of variable names and names the field", () => {
+    for (const value of ["ANALYTICS_ID", { name: "X" }, [1], ["with space"], [""]]) expect(load(value).error, JSON.stringify(value)).toContain("environments.prod.update.secretEnvNames");
+  });
+});
+
 describe("age limits", () => {
   const load = (change: (prod: Record<string, unknown>) => void): { loaded: Environment | undefined; error: string | null } => {
     const h = createHarness({ store: memoryStore(new MemoryBucket("age-limits")) });

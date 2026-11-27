@@ -827,6 +827,56 @@ describe("the configuration a deploy records", { timeout: 30_000 }, () => {
     expect(h.target.configuration.env).toMatchObject({ STORAGE_SECRET: SHARED, STORAGE_URL: `https://user:${SHARED}@store.example.net`, SITE_NAME: "Studio" });
   });
 
+  async function recordedEnv(prepare: (ctx: UpdateContext) => void, env: Record<string, string>): Promise<{ env: unknown; text: string; harness: ReturnType<typeof createUpdateHarness> }> {
+    const h = createUpdateHarness({ to: { ready: "not-ready" } });
+    harnesses.push(h);
+    Object.assign(h.target.configuration.env, env);
+    await h.target.start();
+    await h.target.app?.seed();
+    const steps = fakes();
+    const ctx = await h.context({ answers: ANSWERS, steps: { retire: steps.retire, migrateCopy: steps.migrateCopy } });
+    prepare(ctx);
+    await receiptFor(ctx);
+    const outcome = await deploy(ctx);
+    expect(outcome.exitCode, outcome.message).toBe(3);
+    const text = new TextDecoder().decode((await h.store.get(LOCATION + updateKeys.configuration("prod", ctx.run.id))) ?? new Uint8Array());
+    const recorded: unknown = JSON.parse(text);
+    return { env: typeof recorded === "object" && recorded !== null ? Reflect.get(recorded, "env") : null, text, harness: h };
+  }
+
+  it("keeps a variable whose name contains SECRET, TOKEN, PASSWORD, KEY or HASH in any case only as a fingerprint and every other one verbatim, so the rollback leaves the secrets as they are", async () => {
+    const secrets = { API_TOKEN: "tok-91c2-live", DB_password: "pw-7731-live", MAIL_PASSWORD: "mail-5512-live", SESSION_KEY: "key-4410-live", ADMIN_PASSWORD_HASH: "hash-3302-live", CLIENT_SECRET: "sec-2209-live" };
+    const { env, text, harness } = await recordedEnv(() => undefined, { ...secrets, SITE_NAME: "Studio", KESTREL_MIGRATIONS: "off" });
+    for (const [name, value] of Object.entries(secrets)) {
+      expect(JSON.stringify(env), name).toMatch(new RegExp(`"${name}":\\{"fingerprint":"[0-9a-f]{64}"\\}`));
+      expect(text, name).not.toContain(value);
+    }
+    expect(env).toMatchObject({ SITE_NAME: { value: "Studio" }, KESTREL_MIGRATIONS: { value: "off" } });
+    expect(harness.target.configuration.env).toMatchObject(secrets);
+  });
+
+  it("keeps the names the host lists and update.secretEnvNames lists only as a fingerprint, both passed to the target", async () => {
+    let asked: ReadonlySet<string> = new Set();
+    const { env, text, harness } = await recordedEnv(
+      (ctx) => {
+        ctx.host = { secretEnvNames: ["SMTP_USER"] };
+        ctx.update = { ...ctx.update, secretEnvNames: ["ANALYTICS_ID"] };
+        const read = ctx.target.readConfiguration.bind(ctx.target);
+        ctx.target.readConfiguration = async (names) => {
+          asked = names;
+          return read(names);
+        };
+      },
+      { SMTP_USER: "mailer-user-77", ANALYTICS_ID: "ua-1234-live", SITE_NAME: "Studio" },
+    );
+    expect([...asked].sort()).toEqual(["ANALYTICS_ID", "SMTP_USER"]);
+    for (const name of ["SMTP_USER", "ANALYTICS_ID"]) expect(JSON.stringify(env), name).toMatch(new RegExp(`"${name}":\\{"fingerprint":"[0-9a-f]{64}"\\}`));
+    expect(text).not.toContain("mailer-user-77");
+    expect(text).not.toContain("ua-1234-live");
+    expect(env).toMatchObject({ SITE_NAME: { value: "Studio" } });
+    expect(harness.target.configuration.env).toMatchObject({ SMTP_USER: "mailer-user-77", ANALYTICS_ID: "ua-1234-live" });
+  });
+
   it("records a plain value that only contains a short credential of the tool verbatim, so the automatic rollback restores it", async () => {
     const h = createUpdateHarness({ to: { ready: "not-ready", env: { S3_BUCKET: "kestrel-media-next" } } });
     harnesses.push(h);

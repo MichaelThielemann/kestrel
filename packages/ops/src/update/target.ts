@@ -58,8 +58,10 @@ export type RecordedValue = { value: string } | { fingerprint: string };
 
 /**
  * The app's configuration before an update changed it, written once into the backup location. Plain values are kept
- * verbatim; a secret value (a name the host lists as secret, or one the target fills from a credential source) only
- * as `sha256(salt + value)` in hex.
+ * verbatim; a secret value only as `sha256(salt + value)` in hex. A value is secret when its name is one the host or
+ * `update.secretEnvNames` lists, or contains `SECRET`, `TOKEN`, `PASSWORD`, `KEY` or `HASH` in any case, or when the
+ * target fills it from a credential source or it holds a credential of the tool. Every other value stays in the
+ * backup location as the app has it, until the run is closed and nothing pins it.
  */
 export interface RecordedConfiguration {
   schema: "kestrel-ops/configuration@1";
