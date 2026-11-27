@@ -56,7 +56,10 @@ async function exampleOutputs(): Promise<ExampleOutputs> {
   const kestrel = await boot({ config: { ...config, http: null }, modules, pipelines, logger: collectingLogger(logged), root: example });
   try {
     const unexpectedWarnings = unexpectedBootWarnings(kestrel.warnings, ALLOWED_BOOT_WARNINGS);
-    const unexpectedLogs = unexpectedLogEntries(logged, kestrel.warnings).filter((entry) => !entry.message.startsWith(DEMO_ADMIN_WARNING_PREFIX));
+    const remaining = unexpectedLogEntries(logged, kestrel.warnings);
+    const demoAdminWarnings = remaining.filter((entry) => entry.message.startsWith(DEMO_ADMIN_WARNING_PREFIX));
+    if (demoAdminWarnings.length !== 1) throw new UnexpectedBootWarnings(`example config must log the single-admin warning exactly once, it logged it ${demoAdminWarnings.length} times`);
+    const unexpectedLogs = remaining.filter((entry) => !demoAdminWarnings.includes(entry));
     if (unexpectedWarnings.length > 0 || unexpectedLogs.length > 0) {
       const lines = [...unexpectedWarnings.map((w) => `  ${formatBootWarning(w)}`), ...unexpectedLogs.map((e) => `  ${e.level}: ${e.message}`)];
       throw new UnexpectedBootWarnings(`example config produced unexpected boot warnings:\n${lines.join("\n")}`);

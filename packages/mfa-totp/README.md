@@ -71,19 +71,25 @@ Node.js that runs the server (22.18 or later, `node:sqlite` needs no flag) and t
 This procedure has run against a local instance. It has not run on Cloud Foundry yet, where the process
 would start in the container through `cf ssh <app>`.
 
-1. Make the new password hash outside the host, so the password never reaches the shell of the server: in a
-   project that has `@michaelthielemann/kestrel-authn-multi`, run
-   `node -e "import('@michaelthielemann/kestrel-authn-multi/impl').then(m => console.log(m.hashPassword(process.argv[1])))" -- '<new password>'`.
+1. Make the new password hash outside the host, so the password never reaches the shell of the server and
+   stays out of the shell history of both machines. The password must still meet `minPasswordLength` of
+   `authn-multi` (default 12): the script does not check it, so a shorter password would be accepted here
+   and then break the minimum that the product enforces everywhere else. In a Bash shell, `read` types the password without
+   echo and `printf` is built in, so it appears in no process list either:
+
+   `read -rs PW && printf '%s' "$PW" | node -e 'const c = require("node:crypto"); const s = c.randomBytes(16); console.log("scrypt$" + s.toString("hex") + "$" + c.scryptSync(require("node:fs").readFileSync(0, "utf8"), s, 64).toString("hex"))'; unset PW`
+
    The hash is not a secret, but keep it as private as the database. Skip the step when only the factor is
    lost.
 2. Save the script below as `recover.mjs` on the host, for example with a heredoc in the shell, and list the
    accounts with `node recover.mjs <database file>` to find the account's id.
 3. Run it for that account. `FACTOR` is one of `delete` (removes the factor; the account sets up a new one at
-   its next sign-in), `clear` (empties the factor but keeps its row; use it instead of `delete` with
+   its next sign-in), `clear` (empties the factor and its lock but keeps its row; use it instead of `delete` with
    `requireEnrollmentCode` while another account has a confirmed factor, since a missing row would then ask for
    an enrollment code nobody can issue) and `unlock` (lifts the lock after wrong codes, keeps the factor).
-   `NEW_PASSWORD_HASH` sets the password and ends the account's sessions in the same transaction. Either
-   variable alone is fine.
+   `delete` and `clear` also end the account's sessions, in case the lost device was stolen, and answer an
+   account without a second factor with an error and no change. `NEW_PASSWORD_HASH` sets the password and ends
+   the sessions too. Either variable alone is fine.
 
    `FACTOR=delete NEW_PASSWORD_HASH='scrypt$…' node recover.mjs <database file> <user id>`
 
@@ -115,10 +121,14 @@ if (!db.prepare('SELECT 1 FROM authn_users WHERE "id" = ?').get(userId)) throw n
 const audited = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'audit_entries'").get() !== undefined;
 if (!audited) console.log("no audit_entries collection: the changes are not recorded");
 
+function endSessions() {
+  db.prepare('DELETE FROM authn_sessions WHERE "userId" = ?').run(userId);
+}
+
 function change(event, work) {
   db.exec("BEGIN IMMEDIATE");
   try {
-    work();
+    if (work() === 0) throw new Error("the account has no second factor");
     if (audited) {
       db.prepare('INSERT INTO audit_entries ("id", "eventId", "event", "at", "identityId", "ip", "params") VALUES (?, NULL, ?, ?, NULL, NULL, ?)').run(randomUUID(), event, Date.now(), JSON.stringify({ id: userId, via: "database" }));
     }
@@ -130,13 +140,28 @@ function change(event, work) {
   console.log(`done: ${event}`);
 }
 
-if (factor === "delete") change("user.secondFactorReset", () => db.prepare('DELETE FROM mfa_factors WHERE "userId" = ?').run(userId));
-if (factor === "clear") change("user.secondFactorReset", () => db.prepare(`UPDATE mfa_factors SET "secret" = '', "confirmed" = 0, "recovery" = '[]', "enrollment" = NULL, "rev" = "rev" + 1 WHERE "userId" = ?`).run(userId));
-if (factor === "unlock") change("user.secondFactorUnlocked", () => db.prepare('UPDATE mfa_factors SET "failures" = 0, "locks" = 0, "lockedUntil" = 0, "rev" = "rev" + 1 WHERE "userId" = ?').run(userId));
+if (factor === "delete") {
+  change("user.secondFactorReset", () => {
+    const { changes } = db.prepare('DELETE FROM mfa_factors WHERE "userId" = ?').run(userId);
+    endSessions();
+    return changes;
+  });
+}
+if (factor === "clear") {
+  change("user.secondFactorReset", () => {
+    const { changes } = db.prepare(`UPDATE mfa_factors SET "secret" = '', "confirmed" = 0, "lastStep" = 0, "recovery" = '[]', "failures" = 0, "locks" = 0, "lockedUntil" = 0, "enrollment" = NULL, "rev" = "rev" + 1 WHERE "userId" = ?`).run(userId);
+    endSessions();
+    return changes;
+  });
+}
+if (factor === "unlock") {
+  change("user.secondFactorUnlocked", () => db.prepare('UPDATE mfa_factors SET "failures" = 0, "locks" = 0, "lockedUntil" = 0, "rev" = "rev" + 1 WHERE "userId" = ?').run(userId).changes);
+}
 if (hash) {
   change("user.passwordSet", () => {
-    db.prepare('UPDATE authn_users SET "passwordHash" = ? WHERE "id" = ?').run(hash, userId);
-    db.prepare('DELETE FROM authn_sessions WHERE "userId" = ?').run(userId);
+    const { changes } = db.prepare('UPDATE authn_users SET "passwordHash" = ? WHERE "id" = ?').run(hash, userId);
+    endSessions();
+    return changes;
   });
 }
 ```
