@@ -217,6 +217,7 @@ interface HarnessOptions {
   blobs?: ReturnType<typeof memoryBlobs>;
   renderer?: Renderer;
   formats?: string[];
+  model?: ContentModel;
 }
 
 const instances: Delivery[] = [];
@@ -227,7 +228,7 @@ afterEach(async () => {
 
 async function harness(options: HarnessOptions = {}) {
   const db = options.db ?? createFakePersistence();
-  const content = options.content ?? (await createContentDefault(model, db));
+  const content = options.content ?? (await createContentDefault(options.model ?? model, db));
   const site = createSiteDefault(content);
   const reading = readingRenderer(content);
   const blobs = options.blobs ?? memoryBlobs();
@@ -1388,7 +1389,7 @@ describe("delivery/static dependencies: markAll, checkBuild and the recovery pas
   it("readStaleStatus counts waiting, failed, rendering and unknown outputs and the oldest mark", async () => {
     const h = await harness();
     const ids = await seed(h);
-    expect(expectOk(await h.delivery.readStaleStatus())).toEqual({ stale: 0, failed: 0, rendering: 0, unknown: 0, oldestStaleAt: null, abandoned: 0, exports: { indexes: null, llmsFull: null } });
+    expect(expectOk(await h.delivery.readStaleStatus())).toEqual({ stale: 0, failed: 0, rendering: 0, unknown: 0, oldestStaleAt: null, abandoned: 0, exports: { indexes: null, llmsFull: null }, undelivered: null });
     const kontakt = (await h.row(ids.kontakt))!;
     expectOk(await h.db.updateMany<StatusRow>(STATUS, { id: kontakt.id }, { depSet: null }));
     const before = Date.now();
@@ -1549,6 +1550,137 @@ describe("delivery/static dependencies: rows the loop cannot render", () => {
     expectOk(await h.db.createOne<StatusRow>(STATUS, { id: `posts/${ids.programm}/de`, type: "posts", docId: ids.programm, locale: "de", state: "live", path: "/posts/x", error: null, publishedAt: at, updatedAt: at, version: 0, depSet: null, depCount: null, staleAt: null, staleToken: null, staleRetryAt: null, staleAttempts: 0, staleError: null, claimedBy: null, claimedAt: null }));
     expectOk(await h.delivery.markDependents("lineups", ["nothing"]));
     expect(await h.marked()).toEqual([]);
+  });
+});
+
+function liveRow(type: string, docId: string, locale: string, path: string): StatusRow {
+  const at = Date.now() - 1000;
+  return { id: `${type}/${docId}/${locale}`, type, docId, locale, state: "live", path, writtenKeys: { html: keyFor("site/", path, "html") }, error: null, publishedAt: at, updatedAt: at, version: 1, depSet: null, depCount: null, staleAt: null, staleToken: null, staleRetryAt: null, staleAttempts: 0, staleError: null, claimedBy: null, claimedAt: null };
+}
+
+async function injectLive(h: Harness, row: StatusRow): Promise<void> {
+  expectOk(await h.db.createOne<StatusRow>(STATUS, row));
+  h.blobs.files.set(keyFor("site/", row.path ?? "/", "html"), `<h1>${row.docId}</h1>`);
+}
+
+const CLAIM_TTL_MS = 301_000;
+
+describe("delivery/static: outputs of types and locales that are no longer delivered", () => {
+  it("unpublishes the outputs of a locale the model dropped and removes their files on the next sweep", async () => {
+    const db = createFakePersistence();
+    const blobs = memoryBlobs();
+    const before = await harness({ db, blobs });
+    const ids = await seed(before);
+    const served = expectOk(await db.count(STATUS, { locale: "en", path: { ne: null } }));
+    expect(served).toBeGreaterThan(0);
+    expect(before.html("/en/program")).not.toBeNull();
+
+    const h = await harness({ db, blobs, model: { ...model, locales: ["de"] } });
+    expect(expectOk(await h.delivery.resumeStale()).undelivered).toEqual([{ type: "pages", locale: "en", count: served }]);
+    expect(h.logger.warnings.some((w) => w.includes(`${served} output(s) of pages in locale en are no longer delivered`))).toBe(true);
+    const reported = expectOk(await h.delivery.readStaleStatus()).undelivered;
+    expect(reported?.outputs).toEqual([{ type: "pages", locale: "en", count: served }]);
+    expect(reported?.at).toBeGreaterThan(0);
+    expect((await h.row(ids.programm, "en"))?.state).toBe("deleted");
+    expect(expectOk(await h.delivery.status("pages", ids.programm)).map((s) => s.locale)).toEqual(["de"]);
+
+    h.advance(CLAIM_TTL_MS);
+    expect(expectOk(await h.delivery.resumeStale()).undelivered).toEqual([]);
+    expect(h.html("/en/program")).toBeNull();
+    expect(await h.row(ids.programm, "en")).toBeNull();
+    expect(h.html("/programm")).not.toBeNull();
+    expect(h.html("/kontakt")).not.toBeNull();
+  });
+
+  it("delivers a dropped locale in full again once the model has it back and every page is published again", async () => {
+    const db = createFakePersistence();
+    const blobs = memoryBlobs();
+    const first = await harness({ db, blobs });
+    const ids = await seed(first);
+    const program = first.html("/en/program");
+    const dropped = await harness({ db, blobs, model: { ...model, locales: ["de"] } });
+    expectOk(await dropped.delivery.resumeStale());
+    dropped.advance(CLAIM_TTL_MS);
+    expectOk(await dropped.delivery.resumeStale());
+    expect(dropped.html("/en/program")).toBeNull();
+
+    const back = await harness({ db, blobs });
+    expectOk(await back.delivery.publishAll("pages"));
+    expect(back.html("/en/program")).toBe(program);
+    expect((await back.row(ids.programm, "en"))?.state).toBe("live");
+    expect(expectOk(await back.delivery.resumeStale()).undelivered).toEqual([]);
+    expect((await back.row(ids.programm, "en"))?.state).toBe("live");
+    expect(expectOk(await back.delivery.readStaleStatus()).undelivered).toBeNull();
+  });
+
+  it("unpublishes the outputs of a type that is no longer delivered and removes their files on the next sweep", async () => {
+    const h = await harness();
+    await seed(h);
+    await injectLive(h, liveRow("posts", "p1", "de", "/posts/eins"));
+    expect(expectOk(await h.delivery.resumeStale()).undelivered).toEqual([{ type: "posts", locale: "de", count: 1 }]);
+    expect(h.logger.warnings.some((w) => w.includes("1 output(s) of posts in locale de are no longer delivered"))).toBe(true);
+    expect(expectOk(await h.delivery.readStaleStatus()).undelivered?.outputs).toEqual([{ type: "posts", locale: "de", count: 1 }]);
+    expect(h.html("/posts/eins")).not.toBeNull();
+    h.advance(CLAIM_TTL_MS);
+    expectOk(await h.delivery.resumeStale());
+    expect(h.html("/posts/eins")).toBeNull();
+    expect(expectOk(await h.db.count(STATUS, { type: "posts" }))).toBe(0);
+    expect(h.html("/programm")).not.toBeNull();
+  });
+
+  it("an unchanged set of delivered types and locales unpublishes nothing", async () => {
+    const h = await harness();
+    await seed(h);
+    expect(expectOk(await h.delivery.resumeStale()).undelivered).toEqual([]);
+    await injectLive(h, liveRow("posts", "p1", "de", "/posts/eins"));
+    expect(expectOk(await h.delivery.resumeStale()).undelivered).toEqual([]);
+    expect(expectOk(await h.db.findOne<StatusRow>(STATUS, { type: "posts" }))?.state).toBe("live");
+    expect(expectOk(await h.delivery.readStaleStatus()).undelivered).toBeNull();
+  });
+
+  it("keeps the delivered set unrecorded while one unpublish loses its write, and the next pass catches the row up", async () => {
+    const fake = createFakePersistence();
+    let lose = true;
+    const db: Persistence = {
+      ...fake,
+      updateMany: (collection, filter, patch) => {
+        if (lose && collection === STATUS && Reflect.get(patch, "state") === "deleted" && filter.id === "posts/p2/de") {
+          lose = false;
+          return Promise.resolve(ok(0));
+        }
+        return fake.updateMany(collection, filter, patch);
+      },
+    };
+    const h = await harness({ db });
+    await seed(h);
+    await injectLive(h, liveRow("posts", "p1", "de", "/posts/eins"));
+    await injectLive(h, liveRow("posts", "p2", "de", "/posts/zwei"));
+    expect(expectOk(await h.delivery.resumeStale()).undelivered).toEqual([{ type: "posts", locale: "de", count: 1 }]);
+    expect(expectOk(await h.db.findOne<StatusRow>(STATUS, { id: "posts/p2/de" }))?.state).toBe("live");
+    expect(expectOk(await h.delivery.resumeStale()).undelivered).toEqual([{ type: "posts", locale: "de", count: 1 }]);
+    expect(expectOk(await h.db.findOne<StatusRow>(STATUS, { id: "posts/p2/de" }))?.state).toBe("deleted");
+    expect(expectOk(await h.delivery.readStaleStatus()).undelivered?.outputs).toEqual([{ type: "posts", locale: "de", count: 2 }]);
+    expect(expectOk(await h.delivery.resumeStale()).undelivered).toEqual([]);
+  });
+
+  it("a switch from no locales to a locale at the same path keeps the file until the new output is live", async () => {
+    const h = await harness();
+    const ids = await seed(h);
+    await injectLive(h, liveRow("pages", ids.kontakt, "", "/kontakt"));
+    expectOk(await h.delivery.markAll("pages"));
+    expect(expectOk(await h.delivery.resumeStale()).undelivered).toEqual([]);
+    expect((await h.row(ids.kontakt, ""))?.state).toBe("live");
+
+    for (const output of await h.marked()) {
+      const [docId = "", locale = ""] = output.split("/");
+      expectOk(await h.delivery.republishOutput({ type: "pages", docId, locale }));
+    }
+    expect(await h.marked()).toEqual([]);
+    expect(expectOk(await h.delivery.resumeStale()).undelivered).toEqual([{ type: "pages", locale: "", count: 1 }]);
+    h.advance(CLAIM_TTL_MS);
+    expectOk(await h.delivery.resumeStale());
+    expect(await h.row(ids.kontakt, "")).toBeNull();
+    expect(h.html("/kontakt")).toContain("Kontakt");
   });
 });
 

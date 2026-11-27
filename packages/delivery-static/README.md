@@ -314,7 +314,7 @@ A render that fails keeps the previous output (`state: "error"`), records `stale
 delivery's own values. A failed render of `delivery.publish` or `delivery.publishAll` marks its output the same
 way, as its first attempt: the loop renders it after the first backoff, and with `"events"` `delivery.resumeStale`
 raises its job once that backoff has passed. A render that throws counts as a failed attempt. Rows of a type or a locale that is no longer
-delivered are never marked. The loop claims up to five marked outputs at a time and renews the claim before each
+delivered are never marked; the recovery pass unpublishes them (see `delivery.resumeStale`). The loop claims up to five marked outputs at a time and renews the claim before each
 render; a row whose claim another process took over in the meantime is left to that process. Every render is bounded by `dependencies.renderTimeoutSeconds` per format (times the
 number of formats, it must stay below `claimTtlSeconds`): a
 render abandoned at the timeout is never written, but keeps its memory until it settles, and
@@ -427,7 +427,18 @@ database.
 `delivery.resumeStale` (a recovery net, not the render path) releases expired claims, removes the files a status row
 recorded as still to be removed at least `claimTtlSeconds` ago, removes tombstones and orphaned sets, re-raises marks
 that are older than a minute, due and unclaimed, for example after a process stopped, and asks for the index exports
-(see above). Once per database that held status rows when the process set up
+(see above).
+
+Whenever the delivered types (`types`) or locales (the content model's `locales`) differ from those it last recorded
+in `delivery_state`, the recovery pass turns every status row of a type or locale outside them into a `deleted` row,
+and the tombstone sweep of a pass at least `claimTtlSeconds` later removes its files, except at a path a delivered
+output serves by then. It waits while a delivered output is marked or rendering, so that a page that moves to another
+locale at the same path (a site that adds its first locale, for example) keeps its file. It logs a warning with the
+number of unpublished outputs per type and locale and records the new set only once every such row is `deleted`; a
+row that changed meanwhile is caught up on the next pass. Adding the type or locale back and running
+`delivery.publishAll` delivers its pages again.
+
+Once per database that held status rows when the process set up
 (one from an older version), it also removes page outputs under `prefix` at paths no status row has, which older
 versions could leave behind after a failed render followed by a slug change. A new or empty database records the
 removal as done at setup, so it never runs there, whatever files the prefix holds. A page output is an `index.<ext>`
@@ -450,9 +461,12 @@ completed run is recorded in `delivery_state`, so it runs once. A restore that `
 records it as done as well, so a restored database never runs it. A restore it does not learn of (see above) of a
 backup taken before the removal completed runs it again on the restored database. A failure of this
 removal (a file that cannot be deleted, a listing that fails) is logged and retried on the next run; the recovery pass
-still succeeds and answers `orphans: 0`. It answers `{ released, swept, dispatched, aged, orphans }`. `delivery.retryStale` gives outputs that failed
-`maxAttempts` times new attempts. `delivery.readStaleStatus` answers
-`{ stale, failed, rendering, unknown, oldestStaleAt, abandoned, exports }`.
+still succeeds and answers `orphans: 0`. It answers `{ released, swept, dispatched, aged, orphans, undelivered }`, with
+`undelivered` listing `{ type, locale, count }` for the outputs this pass unpublished (`locale` is `""` on a site
+without locales). `delivery.retryStale` gives outputs that failed `maxAttempts` times new attempts.
+`delivery.readStaleStatus` answers `{ stale, failed, rendering, unknown, oldestStaleAt, abandoned, exports,
+undelivered }`, with `undelivered` as `{ at, outputs }` for the outputs unpublished since the delivered types or
+locales last changed, or `null` when that change unpublished none.
 
 Not included: CDN invalidation, a sitemap index for more than 50 000 URLs.
 
@@ -505,9 +519,9 @@ Not included: CDN invalidation, a sitemap index for more than 50 000 URLs.
 | `delivery.checkBuild` | Mark every delivered output for a re-render when payload.build differs from the stored build or result._databaseRestoredAt, set by an earlier step, names a database restore not handled yet, then store both | `payload`, `result._databaseRestoredAt?` | `result` | { build: string, … } | { changed: boolean, restored: boolean, marked: integer, … } | 400 payload.build is missing; 503 the marks could not be written; the build is not stored | – | no |
 | `delivery.republishOutput` | Render one marked output (payload type, docId, locale) under a claim; a failed render is recorded on the output and answered as an error so the event delivery retries it | `payload` | `result` | { type: string, docId: string, locale: string, … } | { rendered: boolean, state: "live" \| "error" \| "draft" \| null, … } | 400 payload needs type, docId and locale; 503 the render failed or another render holds the output | – | no |
 | `delivery.requestIndexes` | Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full`) without running it here | – | – | – | – | 503 with dependencies.render "events": the export request could not be queued | – | no |
-| `delivery.resumeStale` | Release expired render claims, remove old tombstones and orphaned dependency sets, start the re-renders a stopped process or a lost job left marked, and ask for an index export | – | `result` | – | { released: integer, swept: integer, dispatched: integer, aged: integer, orphans: integer, … } | – | – | no |
+| `delivery.resumeStale` | Release expired render claims, unpublish the outputs of types and locales that are no longer delivered, remove old tombstones and orphaned dependency sets, start the re-renders a stopped process or a lost job left marked, and ask for an index export | – | `result` | – | { released: integer, swept: integer, dispatched: integer, aged: integer, orphans: integer, undelivered: object[], … } | – | – | no |
 | `delivery.retryStale` | Reset the attempts of every output whose re-render failed maxAttempts times and start it again (adds `retried` to the result) | – | `result` | – | { retried: integer, … } | – | – | no |
-| `delivery.readStaleStatus` | How many outputs wait for a re-render, failed it, are rendering or have unknown dependencies, the oldest mark, the renders this process abandoned at the timeout, and the last index and llms-full.txt exports | – | `result` | – | { stale: integer, failed: integer, rendering: integer, unknown: integer, oldestStaleAt: number \| null, abandoned: integer, exports: object, … } | – | – | yes |
+| `delivery.readStaleStatus` | How many outputs wait for a re-render, failed it, are rendering or have unknown dependencies, the oldest mark, the renders this process abandoned at the timeout, the last index and llms-full.txt exports, and the outputs unpublished because their type or locale is no longer delivered | – | `result` | – | { stale: integer, failed: integer, rendering: integer, unknown: integer, oldestStaleAt: number \| null, abandoned: integer, exports: object, undelivered: object \| null, … } | – | – | yes |
 | `delivery.readIndexFile:<arg>` | Answer <arg> as the last export stored it under the prefix, with the content type the export writes it with, its sha256 as ETag and `cache-control: no-cache`; no permission check (the file is public) and it never starts an export | – | `result` | – | – | 404 no <arg> has been exported; 503 the blob store could not be read | – | no |
 
 Pipelines in `examples/minimal` using these steps:

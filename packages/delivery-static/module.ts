@@ -148,6 +148,8 @@ const MARKED = { type: "object", properties: { marked: { type: "integer" } }, re
 
 const EXPORT_OUTCOME = { type: ["object", "null"], properties: { at: { type: "number" }, entries: { type: "integer" }, error: NULLABLE_STRING, skipped: { type: "boolean" } }, required: ["at", "entries", "error", "skipped"] };
 
+const UNDELIVERED_COUNTS = { type: "array", items: { type: "object", properties: { type: { type: "string" }, locale: { type: "string" }, count: { type: "integer" } }, required: ["type", "locale", "count"] } };
+
 const STALE_STATUS_SCHEMA = {
   type: "object",
   properties: {
@@ -158,8 +160,9 @@ const STALE_STATUS_SCHEMA = {
     oldestStaleAt: NULLABLE_NUMBER,
     abandoned: { type: "integer" },
     exports: { type: "object", properties: { indexes: EXPORT_OUTCOME, llmsFull: EXPORT_OUTCOME }, required: ["indexes", "llmsFull"] },
+    undelivered: { type: ["object", "null"], properties: { at: { type: "number" }, outputs: UNDELIVERED_COUNTS }, required: ["at", "outputs"] },
   },
-  required: ["stale", "failed", "rendering", "unknown", "oldestStaleAt", "abandoned", "exports"],
+  required: ["stale", "failed", "rendering", "unknown", "oldestStaleAt", "abandoned", "exports", "undelivered"],
 };
 
 const ENTRIES = { type: "object", properties: { entries: { type: "integer" } }, required: ["entries"] };
@@ -369,10 +372,10 @@ export default defineModule({
       errors: { 503: 'with dependencies.render "events": the export request could not be queued' },
     },
     resumeStale: {
-      summary: "Release expired render claims, remove old tombstones and orphaned dependency sets, start the re-renders a stopped process or a lost job left marked, and ask for an index export",
+      summary: "Release expired render claims, unpublish the outputs of types and locales that are no longer delivered, remove old tombstones and orphaned dependency sets, start the re-renders a stopped process or a lost job left marked, and ask for an index export",
       reads: [],
       writes: ["result"],
-      output: { type: "object", properties: { released: { type: "integer" }, swept: { type: "integer" }, dispatched: { type: "integer" }, aged: { type: "integer" }, orphans: { type: "integer" } }, required: ["released", "swept", "dispatched", "aged", "orphans"] },
+      output: { type: "object", properties: { released: { type: "integer" }, swept: { type: "integer" }, dispatched: { type: "integer" }, aged: { type: "integer" }, orphans: { type: "integer" }, undelivered: UNDELIVERED_COUNTS }, required: ["released", "swept", "dispatched", "aged", "orphans", "undelivered"] },
     },
     retryStale: {
       summary: "Reset the attempts of every output whose re-render failed maxAttempts times and start it again (adds `retried` to the result)",
@@ -381,7 +384,7 @@ export default defineModule({
       extendsOutput: { type: "object", properties: { retried: { type: "integer" } }, required: ["retried"] },
     },
     readStaleStatus: {
-      summary: "How many outputs wait for a re-render, failed it, are rendering or have unknown dependencies, the oldest mark, the renders this process abandoned at the timeout, and the last index and llms-full.txt exports",
+      summary: "How many outputs wait for a re-render, failed it, are rendering or have unknown dependencies, the oldest mark, the renders this process abandoned at the timeout, the last index and llms-full.txt exports, and the outputs unpublished because their type or locale is no longer delivered",
       reads: [],
       writes: ["result"],
       output: STALE_STATUS_SCHEMA,

@@ -101,6 +101,13 @@ export interface ExportOutcome {
   skipped: boolean;
 }
 
+/** How many served outputs of one type and locale were unpublished because the type or the locale is no longer delivered; `locale` is `""` on a site without locales. */
+export interface UndeliveredCount {
+  type: string;
+  locale: string;
+  count: number;
+}
+
 export interface StaleStatus {
   stale: number;
   failed: number;
@@ -110,6 +117,8 @@ export interface StaleStatus {
   abandoned: number;
   /** The last index export (sitemap.xml, robots.txt, llms.txt) and the last llms-full.txt export; `null` before the first run. */
   exports: { indexes: ExportOutcome | null; llmsFull: ExportOutcome | null };
+  /** The outputs unpublished since the delivered types or locales last changed, and when; `null` when that change unpublished none. */
+  undelivered: { at: number; outputs: UndeliveredCount[] } | null;
 }
 
 export interface OutputTarget {
@@ -139,8 +148,8 @@ export interface Delivery {
   republishOutput(target: OutputTarget): Promise<Result<{ rendered: boolean; state: State | null }, DeliveryError>>;
   /** Asks for an index export and, with `llms.full`, an llms-full.txt export, without running either here. */
   requestIndexes(): Promise<Result<void, DeliveryError>>;
-  /** The recovery pass; it also asks for an index export every time, and for llms-full.txt while its last export failed. */
-  resumeStale(): Promise<Result<{ released: number; swept: number; dispatched: number; aged: number; orphans: number }, DeliveryError>>;
+  /** The recovery pass; it also asks for an index export every time, and for llms-full.txt while its last export failed. `undelivered` lists the outputs this pass unpublished because their type or locale is no longer delivered. */
+  resumeStale(): Promise<Result<{ released: number; swept: number; dispatched: number; aged: number; orphans: number; undelivered: UndeliveredCount[] }, DeliveryError>>;
   retryStale(): Promise<Result<{ retried: number }, DeliveryError>>;
   readStaleStatus(): Promise<Result<StaleStatus, DeliveryError>>;
   /** Reads one index file under the prefix as the last export stored it, `null` when none is there; it never starts an export. */
@@ -249,6 +258,7 @@ const RESTORE = "restore";
 const ORPHAN_CANDIDATES = "orphans:candidates";
 const INDEXES_OUTCOME = "export:indexes";
 const LLMS_FULL_OUTCOME = "export:llmsFull";
+const DELIVERED_CONFIG = "delivered-config";
 const INDEX_FILE = /^index\.([A-Za-z0-9]+)$/;
 const SITE_FILES = new Set([ROBOTS_KEY, SITEMAP_KEY, LLMS_KEY]);
 const SEQUENCE = "changes";
@@ -1668,6 +1678,83 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
     return isErr(recordedDone) ? recordedDone : ok(removed);
   };
 
+  const isCount = (value: unknown): value is UndeliveredCount => isRecord(value) && typeof value.type === "string" && typeof value.locale === "string" && typeof value.count === "number";
+  const isStringList = (value: unknown): value is string[] => Array.isArray(value) && value.every((v) => typeof v === "string");
+
+  const readDelivered = async (): Promise<Result<{ types: string[]; locales: string[]; settled: boolean; at: number; outputs: UndeliveredCount[] } | null, DeliveryError>> => {
+    const row = await db.findOne<StateRow>(STATE, { id: DELIVERED_CONFIG });
+    if (isErr(row)) return err(dbFailure(row.error));
+    const raw = row.value?.value;
+    if (raw === null || raw === undefined) return ok(null);
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (!isRecord(parsed) || !isStringList(parsed.types) || !isStringList(parsed.locales) || typeof parsed.at !== "number" || !Array.isArray(parsed.outputs)) return ok(null);
+      return ok({ types: parsed.types, locales: parsed.locales, settled: parsed.settled === true, at: parsed.at, outputs: parsed.outputs.filter(isCount) });
+    } catch {
+      return ok(null);
+    }
+  };
+
+  const deliveredOutputsWait = async (): Promise<Result<boolean, DeliveryError>> => {
+    if (rendersInFlight > 0) return ok(true);
+    const delivered = { type: { in: deliveredTypes }, locale: { in: deliveredLocales } };
+    for (const filter of [{ ...delivered, staleToken: { ne: null }, staleAttempts: { lt: dependencies.maxAttempts } }, { ...delivered, claimedBy: { ne: null } }]) {
+      const busy = await db.count(STATUS, filter);
+      if (isErr(busy)) return err(dbFailure(busy.error));
+      if (busy.value > 0) return ok(true);
+    }
+    return ok(rendersInFlight > 0);
+  };
+
+  const sameList = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((v, i) => v === b[i]);
+  const countKey = (count: Pick<UndeliveredCount, "type" | "locale">): string => `${count.type}\u0000${count.locale}`;
+  const addCounts = (into: Map<string, UndeliveredCount>, counts: readonly UndeliveredCount[]): void => {
+    for (const count of counts) {
+      const key = countKey(count);
+      into.set(key, { ...count, count: (into.get(key)?.count ?? 0) + count.count });
+    }
+  };
+  const sortedCounts = (counts: Map<string, UndeliveredCount>): UndeliveredCount[] => [...counts.values()].sort((a, b) => (a.type === b.type ? (a.locale < b.locale ? -1 : 1) : a.type < b.type ? -1 : 1));
+
+  const retireUndelivered = async (): Promise<Result<UndeliveredCount[], DeliveryError>> => {
+    const types = [...deliveredTypes].sort();
+    const localeList = [...deliveredLocales].sort();
+    const stored = await readDelivered();
+    if (isErr(stored)) return stored;
+    const same = stored.value !== null && sameList(stored.value.types, types) && sameList(stored.value.locales, localeList);
+    if (same && stored.value?.settled === true) return ok([]);
+    const waiting = await deliveredOutputsWait();
+    if (isErr(waiting)) return waiting;
+    if (waiting.value) return ok([]);
+    const retired = new Map<string, UndeliveredCount>();
+    let missed = 0;
+    const walked = await pagedRows({ state: { ne: "deleted" } }, async (rows) => {
+      for (const row of rows) {
+        if (deliveredTypes.includes(row.type) && deliveredLocales.includes(row.locale)) continue;
+        const output: OutputRef = { type: row.type, docId: row.docId, locale: row.locale };
+        const swapped = await db.updateMany<StatusRow>(STATUS, { id: row.id, version: row.version }, { state: "deleted", version: (row.version ?? 0) + 1, updatedAt: now(), depSet: null, depCount: null, staleToken: null, staleAt: null, staleRetryAt: null, staleAttempts: 0, staleError: null, claimedBy: null, claimedAt: null });
+        if (isErr(swapped) || swapped.value === 0) {
+          if (isErr(swapped)) logger.error("delivery/static: could not unpublish an output that is no longer delivered, the next recovery pass tries again", { ...output, error: swapped.error.message });
+          missed += 1;
+          continue;
+        }
+        if (row.depSet !== null) logged("could not remove the dependency set of an output that is no longer delivered, the sweep removes it", output)(await retireSet(row.depSet, false));
+        if (row.path !== null) addCounts(retired, [{ type: row.type, locale: row.locale, count: 1 }]);
+      }
+      return ok();
+    });
+    if (isErr(walked)) return walked;
+    const thisPass = sortedCounts(retired);
+    for (const { type, locale, count } of thisPass) logWarn(logger, `delivery/static: ${count} output(s) of ${type}${locale === "" ? "" : ` in locale ${locale}`} are no longer delivered, so they are unpublished and their files are removed`, { type, locale, count });
+    const total = new Map<string, UndeliveredCount>();
+    if (same && stored.value !== null) addCounts(total, stored.value.outputs);
+    addCounts(total, thisPass);
+    const at = thisPass.length === 0 && same && stored.value !== null ? stored.value.at : now();
+    const recorded = await writeState(DELIVERED_CONFIG, JSON.stringify({ types, locales: localeList, settled: missed === 0, at, outputs: sortedCounts(total) }));
+    if (isErr(recorded)) return recorded;
+    return ok(thisPass);
+  };
+
   const unpublishOutputs = async (type: string, id: string): Promise<Result<number, DeliveryError>> => {
     const rows = await db.findMany<StatusRow>(STATUS, { type, docId: id }, { sort: { locale: "asc" } });
     if (isErr(rows)) return err(dbFailure(rows.error));
@@ -1820,6 +1907,8 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
       let swept = 0;
       const resumed = await resumePending(at);
       if (isErr(resumed)) return resumed;
+      const undelivered = await retireUndelivered();
+      if (isErr(undelivered)) logger.error("delivery/static: could not unpublish the outputs that are no longer delivered, the next recovery pass tries again", { error: undelivered.error.message });
       const tombstones = await db.findMany<StatusRow>(STATUS, { state: "deleted", updatedAt: { lte: at - claimTtlMs }, pendingRemoval: null }, { limit: ROW_PAGE });
       if (isErr(tombstones)) return err(dbFailure(tombstones.error));
       for (const row of tombstones.value.items) {
@@ -1867,7 +1956,7 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
       else if (llmsFull.value?.error !== null && llmsFull.value?.error !== undefined) logged("could not request an llms-full.txt export from the recovery pass", {})(await requestLlmsFull());
       const orphans = await removeOrphans();
       if (isErr(orphans)) logger.error("delivery/static: the one-time removal of orphaned output files failed, the next recovery pass tries again", { error: orphans.error.message });
-      return ok({ released: released.value, swept, dispatched, aged, orphans: isErr(orphans) ? 0 : orphans.value });
+      return ok({ released: released.value, swept, dispatched, aged, orphans: isErr(orphans) ? 0 : orphans.value, undelivered: isErr(undelivered) ? [] : undelivered.value });
     },
     async retryStale() {
       const failed: string[] = [];
@@ -1899,7 +1988,10 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
       if (isErr(indexes)) return indexes;
       const llmsFull = await readOutcome(LLMS_FULL_OUTCOME);
       if (isErr(llmsFull)) return llmsFull;
-      return ok({ stale, failed: failedCount, rendering, unknown, oldestStaleAt: oldest.value.items[0]?.staleAt ?? null, abandoned, exports: { indexes: indexes.value, llmsFull: llmsFull.value } });
+      const delivered = await readDelivered();
+      if (isErr(delivered)) return delivered;
+      const undelivered = delivered.value === null || delivered.value.outputs.length === 0 ? null : { at: delivered.value.at, outputs: delivered.value.outputs };
+      return ok({ stale, failed: failedCount, rendering, unknown, oldestStaleAt: oldest.value.items[0]?.staleAt ?? null, abandoned, exports: { indexes: indexes.value, llmsFull: llmsFull.value }, undelivered });
     },
     async close() {
       stopping = true;

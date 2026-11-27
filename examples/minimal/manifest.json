@@ -12363,7 +12363,7 @@
       "module": "delivery/static",
       "factory": false,
       "description": {
-        "summary": "Release expired render claims, remove old tombstones and orphaned dependency sets, start the re-renders a stopped process or a lost job left marked, and ask for an index export",
+        "summary": "Release expired render claims, unpublish the outputs of types and locales that are no longer delivered, remove old tombstones and orphaned dependency sets, start the re-renders a stopped process or a lost job left marked, and ask for an index export",
         "reads": [],
         "writes": [
           "result"
@@ -12385,6 +12385,28 @@
             },
             "orphans": {
               "type": "integer"
+            },
+            "undelivered": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string"
+                  },
+                  "locale": {
+                    "type": "string"
+                  },
+                  "count": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "type",
+                  "locale",
+                  "count"
+                ]
+              }
             }
           },
           "required": [
@@ -12392,7 +12414,8 @@
             "swept",
             "dispatched",
             "aged",
-            "orphans"
+            "orphans",
+            "undelivered"
           ]
         }
       }
@@ -12425,7 +12448,7 @@
       "module": "delivery/static",
       "factory": false,
       "description": {
-        "summary": "How many outputs wait for a re-render, failed it, are rendering or have unknown dependencies, the oldest mark, the renders this process abandoned at the timeout, and the last index and llms-full.txt exports",
+        "summary": "How many outputs wait for a re-render, failed it, are rendering or have unknown dependencies, the oldest mark, the renders this process abandoned at the timeout, the last index and llms-full.txt exports, and the outputs unpublished because their type or locale is no longer delivered",
         "reads": [],
         "writes": [
           "result"
@@ -12520,6 +12543,43 @@
                 "indexes",
                 "llmsFull"
               ]
+            },
+            "undelivered": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "at": {
+                  "type": "number"
+                },
+                "outputs": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string"
+                      },
+                      "locale": {
+                        "type": "string"
+                      },
+                      "count": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "locale",
+                      "count"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "at",
+                "outputs"
+              ]
             }
           },
           "required": [
@@ -12529,7 +12589,8 @@
             "unknown",
             "oldestStaleAt",
             "abandoned",
-            "exports"
+            "exports",
+            "undelivered"
           ]
         },
         "atomicSafe": true
@@ -28871,7 +28932,7 @@
           "name": "delivery.resumeStale",
           "module": "delivery/static",
           "description": {
-            "summary": "Release expired render claims, remove old tombstones and orphaned dependency sets, start the re-renders a stopped process or a lost job left marked, and ask for an index export",
+            "summary": "Release expired render claims, unpublish the outputs of types and locales that are no longer delivered, remove old tombstones and orphaned dependency sets, start the re-renders a stopped process or a lost job left marked, and ask for an index export",
             "reads": [],
             "writes": [
               "result"
@@ -28893,6 +28954,28 @@
                 },
                 "orphans": {
                   "type": "integer"
+                },
+                "undelivered": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string"
+                      },
+                      "locale": {
+                        "type": "string"
+                      },
+                      "count": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "locale",
+                      "count"
+                    ]
+                  }
                 }
               },
               "required": [
@@ -28900,7 +28983,8 @@
                 "swept",
                 "dispatched",
                 "aged",
-                "orphans"
+                "orphans",
+                "undelivered"
               ]
             }
           }

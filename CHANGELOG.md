@@ -4,6 +4,14 @@
 
 ### Added
 
+- `delivery-static`: `delivery.resumeStale` unpublishes the outputs of a type that left `types` or a locale that
+  left the content model's `locales`, once per change of that set, and the tombstone sweep removes their files a
+  `claimTtlSeconds` later, except at a path a delivered output serves by then. It waits while delivered outputs are
+  marked or rendering, logs a warning with the count per type and locale, and records the set in `delivery_state`
+  only once every such row is unpublished. Its result has the new field `undelivered` (`{ type, locale, count }` per
+  type and locale), and `delivery.readStaleStatus` has `undelivered: { at, outputs } | null`. Earlier, such pages
+  stayed online under their old paths. Adding the type or locale back and running `delivery.publishAll` delivers them
+  again.
 - `content-default`: building a `content.*` step checks its argument against the model and logs one warning naming
   the step, the type and the field for an unknown type, a fixed filter on an unknown field, or an `enum` filter value
   outside the field's `options`, such as `content.list:pages?status=publishd`, which answers every call with an empty
