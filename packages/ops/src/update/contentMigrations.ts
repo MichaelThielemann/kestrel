@@ -143,6 +143,6 @@ export async function runContentMigrations(ctx: UpdateContext, input: ContentMig
   const unplanned = after.filter((id) => !input.expected.includes(id));
   if (unplanned.length > 0) throw new OpsError(`the local start applied content migrations the plan does not name: ${unplanned.join(", ")}`, 1, "content-migrations");
   const missing = pending.filter((id) => !after.includes(id));
-  if (missing.length > 0) throw new OpsError(`the local start became ready without applying ${missing.join(", ")}; check that update.localBoot.env switches the content migrations to apply`, 1, "content-migrations");
+  if (missing.length > 0) throw new OpsError(`the local start became ready without applying ${missing.join(", ")}; check that update.localBoot.env switches the content migrations to apply, and that the migrations module is given the list of the project's migration files`, 1, "content-migrations");
   return { ran: true, applied: pending.filter((id) => after.includes(id)), bootMs };
 }

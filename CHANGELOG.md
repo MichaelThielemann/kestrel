@@ -121,6 +121,9 @@
 
 ### Fixed
 
+- `kestrel update` names a second cause when its local start becomes ready without applying a pending content
+  migration: besides the environment of `update.localBoot`, the migrations module may not have been given the list of
+  the project's migration files.
 - `core`: under `http.trustProxy` without `http.trustedHeader`, a `GET` of `http.healthPath` from a trusted proxy
   that sends no `X-Forwarded-For` is checked against `http.allow` by its peer address, as a probe without the trusted
   header already is. Earlier, such a probe had no client address and `http.allow` refused it with 403 whatever the

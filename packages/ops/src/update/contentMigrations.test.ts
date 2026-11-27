@@ -27,7 +27,7 @@ if (!db.prepare("SELECT 1 AS hit FROM content_migrations WHERE id = 'count-hits'
     writeFileSync(process.env.CRASH_MARK, "crashed");
     process.kill(process.pid, "SIGKILL");
   }
-  db.exec("INSERT INTO content_migrations VALUES ('count-hits', 0, 1, 0)");
+  if (process.env.SKIP !== "yes") db.exec("INSERT INTO content_migrations VALUES ('count-hits', 0, 1, 0)");
   if (process.env.EXTRA === "yes") db.exec("INSERT INTO content_migrations VALUES ('unplanned', 0, 0, 0)");
 }
 db.close();
@@ -133,5 +133,15 @@ describe("content migrations through a local start of the release", () => {
     const crashing = setup({ CRASH_MARK: join(workDir(), "crashed") });
     const crashed = await runContentMigrations(await crashing.h.context(), { database: crashing.database, blobsDir: crashing.blobsDir, expected: ["count-hits"] }).catch((caught: unknown) => caught);
     expect(crashed instanceof OpsError ? [crashed.exitCode, crashed.message] : []).toEqual([1, expect.stringContaining("signal SIGKILL")]);
+  });
+
+  it("names both causes when the local start became ready without applying a pending migration", async () => {
+    const skipping = setup({ SKIP: "yes" });
+    const error = await runContentMigrations(await skipping.h.context(), { database: skipping.database, blobsDir: skipping.blobsDir, expected: ["count-hits"] }).catch((caught: unknown) => caught);
+    expect(error instanceof OpsError ? [error.exitCode, error.element] : []).toEqual([1, "content-migrations"]);
+    const message = error instanceof Error ? error.message : "";
+    expect(message).toContain("became ready without applying count-hits");
+    expect(message).toContain("update.localBoot.env switches the content migrations to apply");
+    expect(message).toContain("the migrations module is given the list of the project's migration files");
   });
 });
