@@ -1,9 +1,9 @@
 # Runbook
 
-The everyday operations of a deployed instance, with the exact commands. The tool is `kestrel-ops`; `docs/operations.md`
-is the reference. Every command takes `--env <name>`, which is optional when `kestrel.environments.json` names one
+The everyday operations of a deployed instance, with the exact commands. The tool is `kestrel-ops`;
+[`operations.md`](operations.md) is the reference. Every command takes `--env <name>`, which is optional when `kestrel.environments.json` names one
 environment. Where an update stands and what to do next is not listed here: `kestrel update status --env <env>` prints
-the state of every run and ends with `next:`, the command to run.
+the newest deploy run and every run that is still open, each ending with `next:`, the command to run.
 
 ## Check that things are in order
 
@@ -19,11 +19,14 @@ warnings.
 ## Deploy
 
 ```
-node .kestrel-ops/run.mjs deploy --env prod
+kestrel update prepare --env prod              # on a workstation, for a version or storage change
+node .kestrel-ops/run.mjs deploy --env prod    # in the deploy job
 ```
 
-The app stops, the cutover backup is taken and verified, the new release starts on the promoted database and is
-verified, and the app is down from the stop to that start. On exit 0 the new release runs; accept it with
+`prepare` checks the environment, rehearses the migrations on a copy of the newest replica generation and writes the
+receipt a deploy that changes package versions or has a storage migration pending needs; an ordinary deploy runs
+without it. The deploy stages the release before it stops the app, then takes the verified cutover backup, promotes
+the database, starts the new release and verifies it. The app is down from the stop to that start. On exit 0 the new release runs; accept it with
 `kestrel update accept --env prod --run <id>`. On any other exit, `kestrel update status --env prod` names the
 state and the next command.
 
@@ -46,8 +49,8 @@ kestrel restore --backup <id> --env prod
 ```
 
 Pick the newest verified backup from before the damage: a backup holds the state of its moment, and a restore takes
-the app back to it, which discards what was written since. The restore takes a `pre-restore` backup of the current
-state first, stops the app, shows what it would drop and bring back, promotes the backup's database, copies back
+the app back to it, which discards what was written since. The restore verifies the backup, stops the app, compares the stopped state with the backup and shows what it would
+drop and bring back, takes a `pre-restore` backup of the stopped state, promotes the backup's database, copies back
 changed originals and starts the app. It asks for the `access-changes` answer in a production environment.
 A backup of another Kestrel major is refused unless the `other-major` answer accepts it.
 

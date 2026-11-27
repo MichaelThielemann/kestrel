@@ -4,11 +4,9 @@
 
 ### Added
 
-- `kestrel-ops`: `status` reports a newest replica generation older than a limit while the target runs, a store clock
-  more than 30 s off this machine's, a held lock without a heartbeat for 30 minutes, an update run in an open state that
-  no live process continues (with the command it needs next) and, with the new optional `backups.maxAgeHours`, a newest
-  verified backup that is older. Each of these ends `status` with exit 1; a running scheduled backup or update is none.
-  The report carries `warnings` and `replica.ageMs`.
+- `kestrel-ops`: `status` reports a newest replica generation older than a limit while the target runs, and, with the
+  new optional `backups.maxAgeHours`, a newest verified backup that is older. The report carries `warnings` and
+  `replica.ageMs`.
 - `kestrel-ops`: the new optional `app.replicaMaxAgeHours` (a positive whole number) sets how old the newest replica
   generation of a running app may get. Set to 26 or to the snapshot interval of the app plus a margin, a stale replica
   is a problem in `status` and ends `backup create` with exit 1 and `ok: false` after the backup is written and
@@ -16,7 +14,6 @@
   `backup create` document carries `replica` with `generation`, `lastFrameAt` and `ageMs`. Setting the field is
   recommended.
 - `docs/runbook.md`: the everyday operations of a deployed instance with exact commands.
-
 - `replication-sqlite`: `replication.readStatus` returns `note`: `null` without a hint, otherwise the text of the
   module's health, including the note of the instance lock. The note covers syncs that have fallen behind, a second
   process writing to the replica and a prepared restore; the health itself stays `ok`. Once the instance lock is lost,
@@ -30,6 +27,10 @@
 
 ### Changed
 
+- `kestrel-ops`: `status` now also ends with exit 1, without any new configuration, for a store clock more than 30 s
+  off this machine's, a held lock without a heartbeat for 30 minutes and an update run in an open state that no live
+  process continues (the output names the command it needs next). A running scheduled backup or update, whose lock
+  beats, is none.
 - `events-queue`: the worker tick no longer asks the store to count the matches of its lane discovery, fan-out and claim
   queries, so a full page no longer costs an extra `COUNT(*)` per query.
 
