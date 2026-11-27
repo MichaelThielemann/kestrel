@@ -3,6 +3,7 @@ import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import { unknownBodyError, unknownQueryError } from "./cloudControllerRules.fixture.ts";
 
 /** One app in a space of the fake. */
 export interface FakeCfApp {
@@ -380,6 +381,10 @@ export class FakeCloudFoundry {
   private async api(method: string, url: URL, data: string): Promise<Answer> {
     const refused = timestampFilterError(url);
     if (refused !== null) return json({ errors: [{ code: 10005, title: "CF-BadQueryParameter", detail: refused }] });
+    const unknownQuery = unknownQueryError(method, url);
+    if (unknownQuery !== null) return json({ errors: [{ code: 10005, title: "CF-BadQueryParameter", detail: unknownQuery }] });
+    const unknownBody = unknownBodyError(method, url, data);
+    if (unknownBody !== null) return json({ errors: [{ code: 10008, title: "CF-UnprocessableEntity", detail: unknownBody }] });
     const parts = url.pathname.split("/").filter((p) => p !== "");
     const named = parts[1] === "apps" ? this.byGuid(parts[2] ?? "") : undefined;
     for (const route of this.routes) {

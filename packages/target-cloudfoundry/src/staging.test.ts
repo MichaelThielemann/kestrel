@@ -8,6 +8,7 @@ import { OpsError } from "@michaelthielemann/kestrel-ops";
 import type { CfSession } from "./session.ts";
 import { cfRunner, cloudFoundryTarget, type CloudFoundryTarget } from "./index.ts";
 import { FakeCloudFoundry } from "./fakeCloudFoundry.fixture.ts";
+import { FakeDroplets } from "./fakeDroplets.fixture.ts";
 import { installStaging, type FakeStaging } from "./fakeStaging.fixture.ts";
 import { parseConfig } from "./config.ts";
 import { probeReady } from "./staging.ts";
@@ -144,6 +145,119 @@ describe("timestamp filters of the fake Cloud Foundry API", () => {
     cf.app(API.name).events.push({ type: "audit.app.start", created_at: "2026-11-15T01:00:04Z" }, { type: "audit.app.stop", created_at: "2026-11-15T01:00:05Z" });
     expect(await curl(`/v3/audit_events?target_guids=${API.guid}&created_ats[gte]=2026-11-15T01:00:05Z`)).toEqual({ resources: [{ type: "audit.app.stop", created_at: "2026-11-15T01:00:05Z", data: {} }] });
     expect(await curl(`/v3/audit_events?target_guids=${API.guid}&created_ats[lt]=2026-11-15T01:00:05Z`)).toEqual({ resources: [{ type: "audit.app.start", created_at: "2026-11-15T01:00:04Z", data: {} }] });
+  });
+});
+
+describe("query parameters and request bodies of the fake Cloud Foundry API", () => {
+  let fake: FakeDroplets;
+  const run = cfRunner;
+  const curl = async (path: string, method = "GET", body?: unknown): Promise<unknown> => {
+    const args = ["curl", path, ...(method === "GET" ? [] : ["-X", method]), ...(body === undefined ? [] : ["-d", JSON.stringify(body)])];
+    return JSON.parse((await run(cf.env({ ...process.env }))(args)).stdout);
+  };
+  const badQuery = (names: string): unknown => {
+    const detail: unknown = expect.stringContaining(`Unknown query parameter(s): ${names}`);
+    return { errors: [expect.objectContaining({ code: 10005, title: "CF-BadQueryParameter", detail })] };
+  };
+  const unknownField = (names: string): unknown => ({ errors: [expect.objectContaining({ code: 10008, title: "CF-UnprocessableEntity", detail: `Unknown field(s): ${names}` })] });
+
+  beforeEach(() => {
+    fake = new FakeDroplets(cf);
+  });
+
+  it.each([
+    `/v3/deployments?app_guids=${API.guid}&status_values=ACTIVE`,
+    `/v3/audit_events?target_guids=${API.guid}&order_by=-created_at&per_page=20`,
+    `/v3/apps/${API.guid}/droplets?per_page=100&created_ats[gte]=2026-11-15T01:00:05Z&created_ats[lt]=2026-11-15T01:00:06Z&updated_ats[lt]=2026-11-15T01:00:06Z`,
+    `/v3/apps/${API.guid}/revisions?order_by=-created_at&per_page=1`,
+    `/v3/apps/${API.guid}`,
+    `/v3/apps/${API.guid}/processes/web`,
+    `/v3/apps/${API.guid}/processes/web/stats`,
+    `/v3/apps/${API.guid}/droplets/current`,
+    `/v3/apps/${API.guid}/environment_variables`,
+  ])("answers %s", async (path) => {
+    const answer = await curl(path);
+    expect(Reflect.get(Object(answer), "errors")).toBeUndefined();
+  });
+
+  it.each([
+    [`/v3/deployments?app_guids=${API.guid}&status=ACTIVE`, "'status'"],
+    [`/v3/audit_events?target_guids=${API.guid}&order_by=-created_at&limit=20`, "'limit'"],
+    [`/v3/apps/${API.guid}/droplets?per_page=100&names=a`, "'names'"],
+    [`/v3/apps/${API.guid}/revisions?order_by=-created_at&per_page=1&droplet_guids=x`, "'droplet_guids'"],
+    [`/v3/apps/${API.guid}/revisions?created_ats[gte]=2026-11-15T01:00:05Z&names=a`, "'names'"],
+    [`/v3/apps/${API.guid}?fields=guid`, "'fields'"],
+    [`/v3/apps/${API.guid}/processes/web?per_page=1`, "'per_page'"],
+    [`/v3/apps/${API.guid}/processes/web/stats?per_page=1`, "'per_page'"],
+    [`/v3/apps/${API.guid}/droplets/current?per_page=1`, "'per_page'"],
+    [`/v3/apps/${API.guid}/environment_variables?per_page=1&x=1`, "'per_page', 'x'"],
+  ])("refuses an unknown query parameter in %s", async (path, names) => {
+    expect(await curl(path)).toEqual(badQuery(names));
+  });
+
+  it("names the parameters a path accepts and keeps the message of a malformed timestamp first", async () => {
+    const answer = await curl(`/v3/audit_events?created_ats[gte]=2026-11-15&bogus=1`);
+    expect(JSON.stringify(answer)).toContain("invalid timestamp format");
+    expect(JSON.stringify(await curl(`/v3/audit_events?bogus=1`))).toContain("Valid parameters are: 'types', 'target_guids'");
+  });
+
+  it.each([
+    ["PATCH", `/v3/apps/${API.guid}/relationships/current_droplet`, { data: { guid: "d7c1a3e0-0000-4000-8000-000000000001" }, extra: 1 }, "'extra'"],
+    ["PATCH", `/v3/apps/${API.guid}/relationships/current_droplet`, { data: { guid: "d7c1a3e0-0000-4000-8000-000000000001", name: "x" } }, "'name'"],
+    ["PATCH", `/v3/apps/${API.guid}/environment_variables`, { var: { A: "1" }, extra: 1 }, "'extra'"],
+    ["POST", "/v3/droplets", { relationships: { app: { data: { guid: API.guid } } }, process_types: {}, buildpacks: [] }, "'buildpacks'"],
+    ["POST", "/v3/droplets", { relationships: { app: { data: { guid: API.guid }, extra: 1 } } }, "'extra'"],
+    ["PATCH", "/v3/processes/00000000-0000-4000-8000-000000000009", { command: null, timeout: 5 }, "'timeout'"],
+    ["PATCH", "/v3/processes/00000000-0000-4000-8000-000000000009", { health_check: { type: "http", data: { endpoint: "/", path: "/" } } }, "'path'"],
+    ["POST", "/v3/processes/00000000-0000-4000-8000-000000000009/actions/scale", { instances: 1, memory: 512 }, "'memory'"],
+    ["POST", `/v3/apps/${API.guid}/actions/stop`, { force: true }, "'force'"],
+    ["POST", `/v3/apps/${API.guid}/actions/start`, { force: true }, "'force'"],
+  ])("refuses the unknown body key of %s %s", async (method, path, body, names) => {
+    expect(await curl(path, method, body)).toEqual(unknownField(names));
+  });
+
+  it("changes nothing when it refuses a body, and accepts the keys the Cloud Controller knows", async () => {
+    const guid = "d7c1a3e0-0000-4000-8000-000000000002";
+    await curl(`/v3/apps/${API.guid}/relationships/current_droplet`, "PATCH", { data: { guid }, extra: 1 });
+    await curl(`/v3/apps/${API.guid}/environment_variables`, "PATCH", { var: { A: "1" }, extra: 1 });
+    await curl(`/v3/apps/${API.guid}/actions/stop`, "POST", { force: true });
+    expect(cf.actions).toEqual([]);
+    expect(cf.app(API.name).state).toBe("STARTED");
+    expect(cf.app(API.name).env).toEqual({ NODE_ENV: "production" });
+    expect(await curl(`/v3/apps/${API.guid}/relationships/current_droplet`, "PATCH", { data: { guid } })).toEqual({ data: { guid } });
+    expect(await curl(`/v3/apps/${API.guid}/environment_variables`, "PATCH", { var: { A: "1" } })).toEqual({ var: { NODE_ENV: "production", A: "1" } });
+    const created = await curl("/v3/droplets", "POST", { relationships: { app: { data: { guid: API.guid } } }, process_types: { web: "node server.mjs" } });
+    expect(Reflect.get(Object(created), "state")).toBe("AWAITING_UPLOAD");
+    const process = fake.process(cf.app(API.name));
+    expect(Reflect.get(Object(await curl(`/v3/processes/${process.guid}`, "PATCH", { command: "node a.mjs", health_check: { type: "http", data: { endpoint: "/live", timeout: 5, invocation_timeout: 2 } } })), "errors")).toBeUndefined();
+    expect(Reflect.get(Object(await curl(`/v3/processes/${process.guid}/actions/scale`, "POST", { instances: 1, memory_in_mb: 512, disk_in_mb: 1024 })), "errors")).toBeUndefined();
+  });
+});
+
+describe("every read of the Cloud Foundry target against the fake API", () => {
+  it("is answered without a refusal for its query parameters", async () => {
+    const fake = new FakeCloudFoundry();
+    await fake.listen();
+    try {
+      fake.addApp({ ...API });
+      const droplets = new FakeDroplets(fake);
+      droplets.addDroplet(fake.app(API.name), { current: true });
+      const t = await cloudFoundryTarget({ app: API.name, org: "example-org", space: "dev" }, { root, clock: Date.now }, { env: fake.env({ ...process.env }), pollMs: 5, retryDelaysMs: [] });
+      await t.describe();
+      await t.preflight();
+      await t.crashEvents(Date.now() - 60_000);
+      await t.listDroplets();
+      await t.listRevisions();
+      await t.readConfiguration(new Set());
+      await t.probeReady();
+      await t.currentDroplet();
+      await t.status();
+      await t.stopEvidence?.();
+      const paths = fake.calls.filter((argv) => argv[0] === "curl").map((argv) => new URL(argv[1] ?? "", "https://api.example.test").pathname.replace(API.guid, "<app>"));
+      expect(new Set(paths)).toEqual(new Set(["/v3/deployments", "/v3/apps/<app>/processes/web", "/v3/apps/<app>/processes/web/stats", "/v3/apps/<app>/droplets/current", "/v3/apps/<app>/revisions", "/v3/apps/<app>/environment_variables", "/v3/apps/<app>", "/v3/audit_events", "/v3/apps/<app>/droplets"]));
+    } finally {
+      await fake.close();
+    }
   });
 });
 
