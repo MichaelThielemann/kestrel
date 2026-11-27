@@ -8,6 +8,7 @@ import { readConfiguration, restoreConfiguration } from "./configuration.ts";
 import { deleteDroplet, listDroplets, listRevisions, restoreDroplet, saveDroplet } from "./droplets.ts";
 import { appManifest, withManifestFiles } from "./manifest.ts";
 import { installedPackages } from "./packages.ts";
+import { get as getRead, reads, type CfRead } from "./reads.ts";
 import { CfApiError, noJsonMessage, splitHeaders, type CfSession } from "./session.ts";
 import { crashEvents, preflight, probeReady, stagePackage } from "./staging.ts";
 
@@ -50,14 +51,8 @@ export interface CloudFoundryOptions {
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const appSchema = z.object({ state: z.string() });
-const processSchema = z.object({ instances: z.number().int() });
-const statsSchema = z.object({ resources: z.array(z.object({ state: z.string() })) });
-const listSchema = z.object({ resources: z.array(z.unknown()) });
-const dropletSchema = z.object({ guid: z.string() });
+const actionSchema = z.object({ state: z.string() });
 const currentDropletSchema = z.object({ data: z.object({ guid: z.string() }).nullable() });
-const envSchema = z.object({ var: z.record(z.string(), z.unknown()).nullish() });
-const revisionsSchema = z.object({ resources: z.array(z.object({ guid: z.string(), version: z.number().int() })) });
 const eventsSchema = z.object({ resources: z.array(z.object({ type: z.string(), created_at: z.string() })) });
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
@@ -160,11 +155,13 @@ export async function cloudFoundryTarget(raw: Record<string, unknown>, deps: Tar
     }
   };
 
+  const get = <T>(read: CfRead<T>): Promise<T> => getRead({ api }, read);
+
   const requireOneInstance = async (guid: string): Promise<number> => {
-    const deployments = await api(`/v3/deployments?app_guids=${guid}&status_values=ACTIVE`, listSchema);
+    const deployments = await get(reads.activeDeployments(guid));
     if (deployments.resources.length > 0) throw new OpsError(`a deployment of ${app} is in progress, such as a rolling push; wait until it ends or run cf cancel-deployment ${app}`, 1, "target");
-    const process = await api(`/v3/apps/${guid}/processes/web`, processSchema);
-    const stats = await api(`/v3/apps/${guid}/processes/web/stats`, statsSchema);
+    const process = await get(reads.webProcess(guid));
+    const stats = await get(reads.webStats(guid));
     const running = stats.resources.filter((r) => r.state !== "DOWN").length;
     const instances = Math.max(process.instances, running);
     if (instances > 1) throw new OpsError(`${app} is scaled to ${instances} instances; backup and restore need exactly one (cf scale ${app} -i 1)`, 1, "target");
@@ -175,7 +172,7 @@ export async function cloudFoundryTarget(raw: Record<string, unknown>, deps: Tar
   const status = async (): Promise<TargetStatus> => {
     const guid = await appGuid();
     const running = await requireOneInstance(guid);
-    const { state } = await api(`/v3/apps/${guid}`, appSchema);
+    const { state } = await get(reads.app(guid));
     return { state: state === "STARTED" ? "started" : state === "STOPPED" ? "stopped" : "unknown", instances: running };
   };
 
@@ -197,7 +194,7 @@ export async function cloudFoundryTarget(raw: Record<string, unknown>, deps: Tar
   };
 
   const instanceRuns = async (): Promise<boolean> => {
-    const stats = await api(`/v3/apps/${await appGuid()}/processes/web/stats`, statsSchema);
+    const stats = await get(reads.webStats(await appGuid()));
     return stats.resources.some((r) => r.state === "RUNNING");
   };
 
@@ -238,13 +235,13 @@ export async function cloudFoundryTarget(raw: Record<string, unknown>, deps: Tar
     async describe(): Promise<TargetFacts> {
       const guid = await appGuid();
       await requireOneInstance(guid);
-      const droplet = await api(`/v3/apps/${guid}/droplets/current`, dropletSchema).catch((error: unknown) => {
+      const droplet = await get(reads.currentDroplet(guid)).catch((error: unknown) => {
         if (error instanceof CfApiError && error.titles.includes("CF-ResourceNotFound")) return null;
         throw error;
       });
-      const revisions = await api(`/v3/apps/${guid}/revisions?order_by=-created_at&per_page=1`, revisionsSchema);
+      const revisions = await get(reads.newestRevision(guid));
       const latest = revisions.resources[0];
-      const variables = await api(`/v3/apps/${guid}/environment_variables`, envSchema);
+      const variables = await get(reads.environmentVariables(guid));
       return { kind: "cloudfoundry", packages: installedPackages(resolve(deps.root, config.dir)), packagesFrom: resolve(deps.root, config.dir), org: config.org, space: config.space, app, appGuid: guid, droplet: droplet?.guid ?? null, revision: latest === undefined ? null : { guid: latest.guid, version: latest.version }, envNames: Object.keys(variables.var ?? {}).sort() };
     },
 
@@ -254,7 +251,7 @@ export async function cloudFoundryTarget(raw: Record<string, unknown>, deps: Tar
       const before = await status();
       const requestedAt = deps.clock();
       try {
-        await api(`/v3/apps/${await appGuid()}/actions/stop`, appSchema, "POST");
+        await api(`/v3/apps/${await appGuid()}/actions/stop`, actionSchema, "POST");
       } catch (error) {
         const after = await readRepeated().catch(() => null);
         if (after?.state !== "stopped") throw new OpsError(`stopping ${app} failed: ${messageOf(error)}; cf app ${app} shows whether it stopped, and cf start ${app} in ${config.org}/${config.space} starts it again`, 1, "target");
@@ -292,7 +289,7 @@ export async function cloudFoundryTarget(raw: Record<string, unknown>, deps: Tar
       }
       if (now.state === "started" && now.instances > 0) throw new OpsError(`${app} is already running`, 1, "target");
       try {
-        await api(`/v3/apps/${await appGuid()}/actions/start`, appSchema, "POST");
+        await api(`/v3/apps/${await appGuid()}/actions/start`, actionSchema, "POST");
       } catch (error) {
         const after = await status().catch(() => null);
         if (after?.state === "started") return;
@@ -364,7 +361,7 @@ export async function cloudFoundryTarget(raw: Record<string, unknown>, deps: Tar
     },
 
     async currentDroplet() {
-      const droplet = await api(`/v3/apps/${await appGuid()}/droplets/current`, dropletSchema).catch((error: unknown) => {
+      const droplet = await get(reads.currentDroplet(await appGuid())).catch((error: unknown) => {
         if (error instanceof CfApiError && error.titles.includes("CF-ResourceNotFound")) return null;
         throw error;
       });

@@ -75,6 +75,13 @@
 
 ### Changed
 
+- `kestrel-target-cloudfoundry`, `kestrel-ops`: the preflight of the Cloud Foundry target also makes, as reads only,
+  the requests the later steps of an update make before and after the stop (the app, its current droplet, droplets,
+  revisions, environment variables, the web process as the configuration record reads it, and the audit events of the
+  last minute), with the paths, filters and schemas those steps use. `update prepare` ends in its step `preflight`, and
+  every `update deploy`, also an ordinary one without `prepare`, ends in its step `gate` before the stop, with
+  production unchanged, when the platform answers one of these requests with an error or an unexpected document; the
+  message names the path. Such a request would have halted a later step of the deploy or a rollback.
 - `content-default`: every save sets `updatedAt` to at least one millisecond after the stored value, also through
   the plain `content@1` methods, so it always moves forward, for two writes within one millisecond and for a clock
   that goes back.

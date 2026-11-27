@@ -45,7 +45,8 @@ export async function findReceipt(ctx: UpdateContext, planHash: string, to: Read
 }
 
 /**
- * Lets a deploy through or refuses it before anything changes, with exit 2 for a target that cannot check readiness
+ * Lets a deploy through or refuses it before anything changes, with exit 1 when the target's preflight throws because
+ * the platform does not answer a request the later steps make, with exit 2 for a target that cannot check readiness
  * ({@link TargetPreflight.readinessChecked} false), for pending content migrations without `update.localBoot` and for
  * a release configuration the target refuses (`UpdateTarget.checkReleaseConfiguration`, its sources resolved), and
  * otherwise with exit 1: a version change or a pending storage

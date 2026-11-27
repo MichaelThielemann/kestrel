@@ -57,7 +57,7 @@ export function installStaging(cf: FakeCloudFoundry): FakeStaging {
   });
   cf.routes.push(({ method, url, app }) => {
     if (method !== "GET") return undefined;
-    if (app !== undefined && url.pathname === `/v3/apps/${app.guid}/processes/web`) return fakeJson({ type: "web", instances: app.instances, health_check: { type: staging.healthChecks.get(app.name) ?? "port", data: {} } });
+    if (app !== undefined && url.pathname === `/v3/apps/${app.guid}/processes/web`) return fakeJson({ guid: `00000000-0000-4000-8000-${app.guid.slice(-12)}`, type: "web", command: null, instances: app.instances, memory_in_mb: 1024, disk_in_mb: 2048, health_check: { type: staging.healthChecks.get(app.name) ?? "port", data: { timeout: null, invocation_timeout: null } } });
     if (url.pathname !== "/v3/audit_events") return undefined;
     const target = cf.all.find((a) => a.guid === url.searchParams.get("target_guids"));
     if (target === undefined) return fakeJson({ resources: [] });

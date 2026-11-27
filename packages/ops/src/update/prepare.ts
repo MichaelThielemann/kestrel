@@ -219,7 +219,8 @@ async function failed(ctx: UpdateContext, step: string, message: string, exitCod
 }
 
 /**
- * Prepares an update from this machine without changing production: preflight (one instance, no active deployment,
+ * Prepares an update from this machine without changing production: preflight (the target's own checks, which end
+ * with exit 1 when the platform does not answer a request the later steps make, one instance, no active deployment,
  * a readiness check the target can make, with exit 2 otherwise, a release configuration whose every placeholder has a
  * source, with exit 2 otherwise (`UpdateTarget.checkReleaseConfiguration` without resolving the sources, which may
  * exist only in the deploy job), the health check's type, and the clock skew against the store, measured with a probe written into the backup

@@ -6,16 +6,12 @@ import { z } from "zod";
 import type { DropletInfo, RevisionInfo } from "@michaelthielemann/kestrel-ops";
 import { OpsError } from "@michaelthielemann/kestrel-ops";
 import { CfUnfinished } from "./cf.ts";
+import { dropletSchema, get, reads, type CfRead } from "./reads.ts";
 import { CfApiError, noJsonMessage, type CfSession } from "./session.ts";
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
-const pageSchema = <T extends z.ZodType>(item: T) => z.object({ pagination: z.object({ next: z.object({ href: z.string() }).nullish() }).nullish(), resources: z.array(item) });
-
-const dropletSchema = z.object({ guid: z.string(), state: z.string(), created_at: z.string(), process_types: z.record(z.string(), z.string()).nullish(), image: z.string().nullish() });
-
 const DOWNLOAD_ATTEMPTS = 3;
-const revisionSchema = z.object({ guid: z.string(), version: z.number().int(), created_at: z.string(), droplet: z.object({ guid: z.string() }).nullish() });
 const currentSchema = z.object({ guid: z.string() });
 const savedHeader = z.object({ schema: z.literal("kestrel-target-cloudfoundry/droplet@1"), processTypes: z.record(z.string(), z.string()) });
 
@@ -26,11 +22,16 @@ const pathOf = (href: string): string => {
   return url.pathname + url.search;
 };
 
-async function allPages<T>(session: CfSession, first: string, item: z.ZodType<T>): Promise<T[]> {
+interface Page<T> {
+  pagination?: { next?: { href: string } | null | undefined } | null | undefined;
+  resources: T[];
+}
+
+async function allPages<T>(session: CfSession, first: CfRead<Page<T>>): Promise<T[]> {
   const out: T[] = [];
-  let path: string | null = first;
+  let path: string | null = first.path;
   for (let page = 0; path !== null && page < 100; page++) {
-    const answer: { pagination?: { next?: { href: string } | null | undefined } | null | undefined; resources: T[] } = await session.api(path, pageSchema(item));
+    const answer: Page<T> = await session.api(path, first.schema);
     out.push(...answer.resources);
     const next = answer.pagination?.next?.href;
     path = next === undefined ? null : pathOf(next);
@@ -76,7 +77,7 @@ function parseAnswer(path: string, stdout: string): unknown {
 }
 
 async function currentGuid(session: CfSession): Promise<string | null> {
-  const current = await session.api(`/v3/apps/${await session.appGuid()}/droplets/current`, currentSchema).catch((error: unknown) => {
+  const current = await get(session, reads.currentDroplet(await session.appGuid())).catch((error: unknown) => {
     if (error instanceof CfApiError && error.titles.includes("CF-ResourceNotFound")) return null;
     throw error;
   });
@@ -86,14 +87,14 @@ async function currentGuid(session: CfSession): Promise<string | null> {
 /** Every droplet of the app, oldest first, marking the current one. */
 export async function listDroplets(session: CfSession): Promise<DropletInfo[]> {
   const guid = await session.appGuid();
-  const droplets = await allPages(session, `/v3/apps/${guid}/droplets?per_page=100`, dropletSchema);
+  const droplets = await allPages(session, reads.droplets(guid));
   const current = await currentGuid(session);
   return droplets.map((d) => ({ guid: d.guid, createdAt: Date.parse(d.created_at), current: d.guid === current })).sort((a, b) => a.createdAt - b.createdAt || (a.guid < b.guid ? -1 : 1));
 }
 
 /** Every revision of the app, oldest first, with the droplet each names. */
 export async function listRevisions(session: CfSession): Promise<RevisionInfo[]> {
-  const revisions = await allPages(session, `/v3/apps/${await session.appGuid()}/revisions?per_page=100`, revisionSchema);
+  const revisions = await allPages(session, reads.revisions(await session.appGuid()));
   return revisions.map((r) => ({ guid: r.guid, version: r.version, droplet: r.droplet?.guid ?? null, createdAt: Date.parse(r.created_at) })).sort((a, b) => a.version - b.version);
 }
 

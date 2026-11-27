@@ -1,31 +1,19 @@
 import { createHash, randomBytes } from "node:crypto";
 import { resolve } from "node:path";
-import { z } from "zod";
 import type { ConfigurationRestore, RecordedConfiguration } from "@michaelthielemann/kestrel-ops";
 import { curlWithBody } from "./droplets.ts";
 import { appManifest } from "./manifest.ts";
+import { get, reads } from "./reads.ts";
 import { CfApiError, type CfSession } from "./session.ts";
 
 const PLACEHOLDER = /\(\((!?[-/.\w\p{L}]+)\)\)/u;
-
-const envSchema = z.object({ var: z.record(z.string(), z.unknown()).nullish() });
-const processSchema = z.object({
-  guid: z.string(),
-  command: z.string().nullish(),
-  instances: z.number().int(),
-  memory_in_mb: z.number().nullish(),
-  disk_in_mb: z.number().nullish(),
-  health_check: z.object({ type: z.string(), data: z.object({ timeout: z.number().nullish(), invocation_timeout: z.number().nullish(), endpoint: z.string().nullish() }).nullish() }),
-});
-const dropletSchema = z.object({ guid: z.string() });
-const revisionsSchema = z.object({ resources: z.array(z.object({ guid: z.string(), version: z.number().int() })) });
 
 const fingerprint = (salt: string, value: string): string => createHash("sha256").update(salt + value).digest("hex");
 
 const asText = (value: unknown): string => (typeof value === "string" ? value : JSON.stringify(value));
 
 async function variables(session: CfSession): Promise<Record<string, string>> {
-  const answer = await session.api(`/v3/apps/${await session.appGuid()}/environment_variables`, envSchema);
+  const answer = await get(session, reads.environmentVariables(await session.appGuid()));
   return Object.fromEntries(Object.entries(answer.var ?? {}).map(([name, value]) => [name, asText(value)]));
 }
 
@@ -49,12 +37,12 @@ export async function readConfiguration(session: CfSession, secretNames: Readonl
   const salt = randomBytes(16).toString("hex");
   const env: RecordedConfiguration["env"] = {};
   for (const [name, value] of Object.entries(await variables(session))) env[name] = secretNames.has(name) || vaulted.has(name) ? { fingerprint: fingerprint(salt, value) } : { value };
-  const web = await session.api(`/v3/apps/${guid}/processes/web`, processSchema);
-  const droplet = await session.api(`/v3/apps/${guid}/droplets/current`, dropletSchema).catch((error: unknown) => {
+  const web = await get(session, reads.webProcessConfiguration(guid));
+  const droplet = await get(session, reads.currentDroplet(guid)).catch((error: unknown) => {
     if (error instanceof CfApiError && error.titles.includes("CF-ResourceNotFound")) return null;
     throw error;
   });
-  const revision = (await session.api(`/v3/apps/${guid}/revisions?order_by=-created_at&per_page=1`, revisionsSchema)).resources[0];
+  const revision = (await get(session, reads.newestRevision(guid))).resources[0];
   const data = web.health_check.data;
   return {
     schema: "kestrel-ops/configuration@1",
@@ -99,7 +87,7 @@ export async function restoreConfiguration(session: CfSession, recorded: Recorde
   }
   const json = ["Content-Type: application/json"];
   await curlWithBody(session, `/v3/apps/${guid}/environment_variables`, "PATCH", JSON.stringify({ var: body }), json);
-  const web = await session.api(`/v3/apps/${guid}/processes/web`, processSchema);
+  const web = await get(session, reads.webProcessConfiguration(guid));
   const hc = recorded.healthCheck;
   const data: Record<string, unknown> = {};
   if (hc.timeoutSeconds !== null) data.timeout = hc.timeoutSeconds;

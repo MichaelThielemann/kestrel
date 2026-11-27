@@ -1,8 +1,8 @@
-import { z } from "zod";
 import type { CrashEvent, ReadyProbe, ReleaseSource, StagedDroplet, TargetPreflight } from "@michaelthielemann/kestrel-ops";
 import { OpsError } from "@michaelthielemann/kestrel-ops";
 import { CfUnfinished, type CfResult } from "./cf.ts";
-import { cfTimestamp, type CfSession } from "./session.ts";
+import { get, reads } from "./reads.ts";
+import { CfApiError, type CfSession } from "./session.ts";
 
 /** How long one readiness check may take before it counts as unverifiable, in milliseconds. */
 export const PROBE_TIMEOUT_MS = 5000;
@@ -15,22 +15,24 @@ export const STAGING_TIMEOUT_MS = 1_800_000;
 
 const GUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
-const processSchema = z.object({ instances: z.number().int(), health_check: z.object({ type: z.string() }).nullish() });
-const statsSchema = z.object({ resources: z.array(z.object({ state: z.string() })) });
-const deploymentsSchema = z.object({ resources: z.array(z.object({ guid: z.string(), strategy: z.string().nullish() })) });
-const eventsSchema = z.object({ resources: z.array(z.object({ type: z.string(), created_at: z.string(), data: z.record(z.string(), z.unknown()).nullish() })) });
-
 const CRASH_EVENT = /crash/;
+
+const RECENT_EVENTS_MS = 60_000;
 
 /**
  * The desired and running instances of the app's web process, an active deployment, the health check type and whether
- * a `readyUrl` lets {@link probeReady} check readiness, read without refusing.
+ * a `readyUrl` lets {@link probeReady} check readiness. It also makes, as reads only, the requests of the later steps
+ * of an update that run before the stop and in the downtime window, with the same paths, filters and schemas as
+ * those steps (the app, its current droplet, droplets, revisions and environment variables, the web process as the
+ * configuration record reads it, and the audit events of the last minute), and refuses with exit 1 when the platform
+ * answers one of them with an error or an unexpected document. It writes nothing.
  */
 export async function preflight(session: CfSession): Promise<TargetPreflight> {
   const guid = await session.appGuid();
-  const deployments = await session.api(`/v3/deployments?app_guids=${guid}&status_values=ACTIVE`, deploymentsSchema);
-  const process = await session.api(`/v3/apps/${guid}/processes/web`, processSchema);
-  const stats = await session.api(`/v3/apps/${guid}/processes/web/stats`, statsSchema);
+  const deployments = await get(session, reads.activeDeployments(guid));
+  const process = await get(session, reads.webProcess(guid));
+  const stats = await get(session, reads.webStats(guid));
+  await answersLaterReads(session, guid);
   const active = deployments.resources[0];
   return {
     instances: process.instances,
@@ -39,6 +41,32 @@ export async function preflight(session: CfSession): Promise<TargetPreflight> {
     healthCheck: process.health_check?.type ?? "port",
     readinessChecked: session.config.readyUrl !== undefined,
   };
+}
+
+async function answersLaterReads(session: CfSession, guid: string): Promise<void> {
+  const asked: Array<() => Promise<unknown>> = [
+    () => get(session, reads.app(guid)),
+    () => get(session, reads.currentDroplet(guid)).catch(tolerateMissing),
+    () => get(session, reads.droplets(guid)),
+    () => get(session, reads.revisions(guid)),
+    () => get(session, reads.newestRevision(guid)),
+    () => get(session, reads.environmentVariables(guid)),
+    () => get(session, reads.webProcessConfiguration(guid)),
+    () => get(session, reads.events(guid, session.deps.clock() - RECENT_EVENTS_MS)),
+  ];
+  for (const ask of asked) {
+    try {
+      await ask();
+    } catch (error) {
+      if (!(error instanceof CfApiError)) throw error;
+      throw new OpsError(`the platform does not answer a request the update makes later: ${error.message}`, 1, "target");
+    }
+  }
+}
+
+function tolerateMissing(error: unknown): null {
+  if (error instanceof CfApiError && error.titles.includes("CF-ResourceNotFound")) return null;
+  throw error;
 }
 
 async function runStep(session: CfSession, args: readonly string[], timeoutMs: number, what: string): Promise<CfResult> {
@@ -91,7 +119,7 @@ function booting(body: string): boolean {
  * `ready`. `timeoutMs` bounds the request, {@link PROBE_TIMEOUT_MS} by default.
  */
 export async function probeReady(session: CfSession, options: { timeoutMs?: number } = {}): Promise<ReadyProbe> {
-  const stats = await session.api(`/v3/apps/${await session.appGuid()}/processes/web/stats`, statsSchema);
+  const stats = await get(session, reads.webStats(await session.appGuid()));
   if (!stats.resources.some((r) => r.state === "RUNNING")) return { outcome: "unverifiable", status: null, reason: "no instance runs" };
   const url = session.config.readyUrl;
   if (url === undefined) return { outcome: "ready", status: 200 };
@@ -120,7 +148,7 @@ const text = (data: Record<string, unknown> | null | undefined, name: string): s
 /** The app's crash events (`audit.app.process.crash` and failed starts) at or after `since`. */
 export async function crashEvents(session: CfSession, since: number): Promise<CrashEvent[]> {
   const guid = await session.appGuid();
-  const events = await session.api(`/v3/audit_events?target_guids=${guid}&created_ats[gte]=${cfTimestamp(since)}&order_by=-created_at&per_page=100`, eventsSchema);
+  const events = await get(session, reads.events(guid, since));
   return events.resources
     .filter((e) => CRASH_EVENT.test(e.type) && Date.parse(e.created_at) >= since)
     .map((e) => ({ at: Date.parse(e.created_at), type: e.type, reason: text(e.data, "exit_description") ?? text(e.data, "reason") }))

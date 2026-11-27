@@ -111,8 +111,12 @@ its `web` process, to anything but 1, or a manifest without the app ends with ex
 The target implements the update interface of `kestrel-ops`, which `kestrel update` and the deploy job's
 `node .kestrel-ops/run.mjs deploy` drive (see the repository's `docs/operations.md`):
 
-- **Preflight** reports the desired and running instances, an active deployment and the health check type
-  without refusing, so the update's gate can name what is wrong.
+- **Preflight** reports the desired and running instances, an active deployment and the health check type, so the
+  update's gate can name what is wrong. It also makes, as reads that change nothing, the requests the later steps of
+  an update make (the app, its current droplet, droplets, revisions, environment variables, the web process and the
+  audit events of the last minute) and refuses with exit 1, naming the path, when the platform answers one of them
+  with an error or an unexpected document; `update prepare` and the gate of every `update deploy` end there, before
+  anything is stopped.
 - **Staging** uploads the release directory (`update.release.dir`) as a package of the app and stages it into a
   droplet while the app keeps running; a staging failure leaves the app as it was.
 - **Configuration**: the app's variables, health check, memory, disk, start command and instance count are read

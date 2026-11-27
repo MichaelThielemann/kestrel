@@ -80,6 +80,13 @@ describe("staging a release on Cloud Foundry", () => {
 });
 
 describe("the preflight of the Cloud Foundry target", () => {
+  let droplets: FakeDroplets;
+
+  beforeEach(() => {
+    droplets = new FakeDroplets(cf);
+    droplets.addDroplet(cf.app(API.name), { current: true });
+  });
+
   it("reports two instances and an active deployment without refusing", async () => {
     Object.assign(cf.app(API.name), { instances: 2, running: 2, ready: 2 });
     staging.healthChecks.set(API.name, "http");
@@ -98,6 +105,52 @@ describe("the preflight of the Cloud Foundry target", () => {
 
   it("reports that readiness is not checked without a readiness URL", async () => {
     expect((await (await target()).preflight()).readinessChecked).toBe(false);
+  });
+
+  it("only reads: it changes nothing and leaves the events of a stop to the step that needs them", async () => {
+    await (await target()).preflight();
+    expect(cf.actions).toEqual([]);
+    expect(droplets.bodies).toEqual([]);
+    expect(cf.calls.filter((argv) => argv[0] === "curl" && argv.includes("-X"))).toEqual([]);
+    const reads = cf.calls.filter((argv) => argv[0] === "curl").map((argv) => argv[1] ?? "");
+    expect(reads.some((path) => path.includes("per_page=20"))).toBe(false);
+    for (const path of ["/droplets?per_page=100", "/revisions?per_page=100", "/environment_variables", "/droplets/current", "/audit_events?"]) expect(reads.some((read) => read.includes(path))).toBe(true);
+  });
+
+  it("asks for the events of the last minute", async () => {
+    await (await target()).preflight();
+    const path = cf.calls.find((argv) => argv[0] === "curl" && (argv[1] ?? "").includes("/v3/audit_events"))?.[1] ?? "";
+    const since = Date.parse(new URL(path, "https://api.example.test").searchParams.get("created_ats[gte]") ?? "");
+    expect(Date.now() - since).toBeGreaterThanOrEqual(0);
+    expect(Date.now() - since).toBeLessThan(65_000);
+  });
+
+  it("accepts an app without a current droplet", async () => {
+    cf.app(API.name).droplet = null;
+    expect((await (await target()).preflight()).instances).toBe(1);
+  });
+
+  it("refuses with exit 1 and the path when the platform answers a request of a later step with an error", async () => {
+    cf.failingPaths.add(`/v3/apps/${API.guid}/revisions`);
+    const error = await refusal((await target()).preflight());
+    expect(error.exitCode).toBe(1);
+    expect(error.message).toContain(`/v3/apps/${API.guid}/revisions`);
+    expect(cf.actions).toEqual([]);
+  });
+
+  it("refuses when the platform names an error such as a rejected parameter", async () => {
+    cf.routes.unshift(({ url }) => (url.pathname === "/v3/audit_events" ? { code: 0, stdout: JSON.stringify({ errors: [{ code: 10005, title: "CF-BadQueryParameter", detail: "refused" }] }), stderr: "" } : undefined));
+    const error = await refusal((await target()).preflight());
+    expect(error.message).toContain("/v3/audit_events?target_guids=");
+    expect(error.message).toContain("CF-BadQueryParameter");
+  });
+
+  it("refuses when the platform answers a document of another shape", async () => {
+    cf.routes.unshift(({ url }) => (url.pathname === `/v3/apps/${API.guid}/environment_variables` ? { code: 0, stdout: JSON.stringify({ var: "NODE_ENV=production" }), stderr: "" } : undefined));
+    const error = await refusal((await target()).preflight());
+    expect(error.message).toContain(`/v3/apps/${API.guid}/environment_variables`);
+    expect(error.message).toContain("an unexpected document");
+    expect(error.message).not.toContain("NODE_ENV");
   });
 });
 
