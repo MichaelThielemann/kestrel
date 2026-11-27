@@ -352,7 +352,7 @@ logs `forwarding header from <peer> ignored` once per peer and hour, so a proxy 
 shows up in the log (`forwardingWarner` gives a host the same warning). A request with `X-Forwarded-For` to a server
 that sets neither `trustProxy` nor `trustedHeader` is attributed to the peer as well, and the server logs
 `forwarding header from <peer> ignored: no forwarding header is trusted` once per peer and hour, naming `trustProxy` and
-`trustedHeader`; behind a proxy every client then shares the proxy's address, and with it one rate-limit key. An in-process call counts as
+`trustedHeader`; behind a proxy every client then shares the proxy's address, and with it one rate-limit key. On a server without a proxy in front, the line is expected for visitors whose forward proxies send `X-Forwarded-For`, and `trustProxy` must stay off there, since enabling it lets clients set their own address. An in-process call counts as
 loopback, so forwarding headers it passes on are believed; a host that forwards a client's headers into
 such calls should not rely on `ctx.ip` there. `clientIpResolver(options)` compiles the same policy for a
 host of its own and reports these cases as `missingHeader`, `forwardingIgnored` and `forwardingUnconfigured`.
