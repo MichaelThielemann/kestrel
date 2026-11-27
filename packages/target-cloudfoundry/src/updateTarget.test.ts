@@ -24,7 +24,7 @@ afterEach(async () => {
 });
 
 function target(config: Record<string, unknown> = {}): Promise<CloudFoundryTarget> {
-  return cloudFoundryTarget({ app: API.name, org: "example-org", space: "dev", ...config }, { root, clock: Date.now }, { env: cf.env({ ...process.env }), pollMs: 5 });
+  return cloudFoundryTarget({ app: API.name, org: "example-org", space: "dev", ...config }, { root, clock: Date.now }, { env: cf.env({ ...process.env }), pollMs: 5, retryDelaysMs: [1, 1] });
 }
 
 describe("the Cloud Foundry target as an update target", () => {
@@ -62,7 +62,7 @@ describe("the Cloud Foundry target as an update target", () => {
     expect(unresolved).toMatchObject({ exitCode: 2 });
     expect(String(unresolved)).toContain("MISSING_DEVICE_KEY");
     expect(String(unresolved)).not.toContain("secret-device-value");
-    const resolving = await cloudFoundryTarget({ app: API.name, org: "example-org", space: "dev", manifest: "manifest.yml", vars: { "device-key": { env: "DEVICE_KEY" } } }, { root, clock: Date.now }, { env: cf.env({ ...process.env, DEVICE_KEY: "secret-device-value" }), pollMs: 5 });
+    const resolving = await cloudFoundryTarget({ app: API.name, org: "example-org", space: "dev", manifest: "manifest.yml", vars: { "device-key": { env: "DEVICE_KEY" } } }, { root, clock: Date.now }, { env: cf.env({ ...process.env, DEVICE_KEY: "secret-device-value" }), pollMs: 5, retryDelaysMs: [1, 1] });
     const checked = await resolving.checkReleaseConfiguration?.({ dir: root }, { resolveSources: true });
     expect(JSON.stringify(checked)).not.toContain("secret-device-value");
     expect(checked?.fingerprint).not.toBe(statically?.fingerprint);

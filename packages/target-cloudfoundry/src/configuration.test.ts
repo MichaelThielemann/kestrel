@@ -34,7 +34,7 @@ afterEach(async () => {
 });
 
 function target(): Promise<CloudFoundryTarget> {
-  return cloudFoundryTarget({ app: API.name, org: "example-org", space: "dev", manifest: "manifest.yml", vars: { "device-key": { env: "DEVICE_KEY_SOURCE" } } }, { root, clock: Date.now }, { env: cf.env({ ...process.env, DEVICE_KEY_SOURCE: DEVICE }), pollMs: 5 });
+  return cloudFoundryTarget({ app: API.name, org: "example-org", space: "dev", manifest: "manifest.yml", vars: { "device-key": { env: "DEVICE_KEY_SOURCE" } } }, { root, clock: Date.now }, { env: cf.env({ ...process.env, DEVICE_KEY_SOURCE: DEVICE }), pollMs: 5, retryDelaysMs: [1, 1] });
 }
 
 const stop = (): void => {

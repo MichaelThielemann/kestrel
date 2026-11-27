@@ -152,6 +152,17 @@ export function dropOnePut(store: ObjectStore, matches: (key: string) => boolean
   };
 }
 
+/** Wraps `store` so that `then` runs after each `put` for which `matches` holds went through. */
+export function afterPut(store: ObjectStore, matches: (key: string) => boolean, then: () => void): ObjectStore {
+  return {
+    ...store,
+    put: async (key, data, options) => {
+      await store.put(key, data, options);
+      if (matches(key)) then();
+    },
+  };
+}
+
 function files(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? files(join(dir, entry.name)) : [join(dir, entry.name)]));
 }
@@ -342,7 +353,7 @@ export class CloudFoundryRun {
       stderr: (text) => {
         stderr += text;
       },
-      targets: { "@michaelthielemann/kestrel-target-cloudfoundry": (config, deps) => cloudFoundryTarget(config, deps, { env: this.cf.env({ PATH: process.env.PATH ?? "" }), pollMs: 20, stopTimeoutMs: 30_000, readTimeoutMs: 5000, callTimeoutMs: 30_000 }) },
+      targets: { "@michaelthielemann/kestrel-target-cloudfoundry": (config, deps) => cloudFoundryTarget(config, deps, { env: this.cf.env({ PATH: process.env.PATH ?? "" }), pollMs: 20, stopTimeoutMs: 30_000, readTimeoutMs: 5000, callTimeoutMs: 30_000, retryDelaysMs: [20, 20] }) },
       stores: () => store,
       stateRoot: join(this.root, "state"),
       poll: { delayMs: 20, attempts: 150 },
@@ -372,7 +383,7 @@ export class CloudFoundryRun {
       stderr: (text) => {
         stderr += text;
       },
-      targets: { "@michaelthielemann/kestrel-target-cloudfoundry": (config, deps) => cloudFoundryTarget(config, deps, { env: this.cf.env({ PATH: process.env.PATH ?? "" }), pollMs: 20, stopTimeoutMs: 30_000, readTimeoutMs: 5000, callTimeoutMs: 30_000 }) },
+      targets: { "@michaelthielemann/kestrel-target-cloudfoundry": (config, deps) => cloudFoundryTarget(config, deps, { env: this.cf.env({ PATH: process.env.PATH ?? "" }), pollMs: 20, stopTimeoutMs: 30_000, readTimeoutMs: 5000, callTimeoutMs: 30_000, retryDelaysMs: [20, 20] }) },
       stores: () => store,
       stateRoot: join(this.root, "state"),
       poll: { delayMs: 20, attempts: 150 },

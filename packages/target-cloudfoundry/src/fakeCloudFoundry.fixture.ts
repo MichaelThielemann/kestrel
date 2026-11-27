@@ -148,6 +148,25 @@ const json = (value: unknown): Answer => ({ code: 0, stdout: JSON.stringify(valu
 const fail = (stderr: string): Answer => ({ code: 1, stdout: "FAILED\n", stderr });
 const apiError = (title: string): Answer => json({ errors: [{ code: 10008, title, detail: title }] });
 
+const STATUS_OF_TITLE: Record<string, string> = {
+  "CF-BadQueryParameter": "400 Bad Request",
+  "CF-NotAuthorized": "403 Forbidden",
+  "CF-ResourceNotFound": "404 Not Found",
+  "CF-UnprocessableEntity": "422 Unprocessable Entity",
+  "CF-RateLimitExceeded": "429 Too Many Requests",
+  "CF-ServiceUnavailable": "503 Service Unavailable",
+};
+
+function statusLine(body: string): string {
+  let title: unknown;
+  try {
+    title = Reflect.get(Object(Reflect.get(Object(Reflect.get(Object(JSON.parse(body)), "errors")), 0)), "title");
+  } catch {
+    title = undefined;
+  }
+  return `HTTP/1.1 ${(typeof title === "string" ? STATUS_OF_TITLE[title] : undefined) ?? (title === undefined ? "200 OK" : "500 Internal Server Error")}\r\n`;
+}
+
 /**
  * Cloud Foundry spaces in the test process, reached through a stub `cf` executable that forwards its argv over
  * HTTP. Put {@link FakeCloudFoundry.bin} first on `PATH` and {@link FakeCloudFoundry.url} into `CF_STUB_URL`.
@@ -187,6 +206,12 @@ export class FakeCloudFoundry {
   killedPaths: Map<string, number> = new Map();
   /** How many of the next `cf curl` calls of a path, without its query, hang for a minute before they answer. */
   hungPaths: Map<string, number> = new Map();
+  /** How many of the next `cf curl` calls of a path, without its query, exit with 0 and answer {@link FakeCloudFoundry.gatewayPage}, as a gateway in front of the API does. */
+  htmlPaths: Map<string, number> = new Map();
+  /** The HTML page a call of {@link FakeCloudFoundry.htmlPaths} answers, with status 502 and {@link FakeCloudFoundry.gatewayCookie} among the headers `cf curl -i` prints. */
+  gatewayPage: string = `<!DOCTYPE html>\n<html>\n<head><title>502 Bad Gateway</title></head>\n<body>\n<h1>502 Bad Gateway</h1>\n<p>The upstream server did not answer in time. ${"Please try again later. ".repeat(12)}</p>\n</body>\n</html>\n`;
+  /** The `Set-Cookie` value among the headers of {@link FakeCloudFoundry.gatewayPage}. */
+  gatewayCookie: string = "gateway-session=4f7a1c9e2b8d6053a1e7c4b9d2f80615";
   hooks: FakeCfHooks = {};
   /** Extra `cf curl` handlers, tried in order before the built-in API. */
   routes: FakeCfRoute[] = [];
@@ -346,6 +371,13 @@ export class FakeCloudFoundry {
     if (this.failingPaths.has(url.pathname)) return fail(`Request error: ${url.pathname}\n`);
     if (this.takeOne(this.killedPaths, url.pathname)) return { ...fail(""), signal: "SIGKILL" };
     if (this.takeOne(this.hungPaths, url.pathname)) return { ...fail(""), hangMs: 60_000 };
+    const headers = args.includes("-i");
+    if (this.takeOne(this.htmlPaths, url.pathname)) return { code: 0, stdout: `${headers ? `HTTP/1.1 502 Bad Gateway\r\nContent-Type: text/html\r\nSet-Cookie: ${this.gatewayCookie}\r\n\r\n` : ""}${this.gatewayPage}`, stderr: "" };
+    const answer = await this.api(method, url, data);
+    return headers && answer.code === 0 ? { ...answer, stdout: `${statusLine(answer.stdout)}Content-Type: application/json\r\nX-Vcap-Request-Id: 0d6c1e2a-5b4f-4a3e-9c8d-7e6f5a4b3c2d\r\n\r\n${answer.stdout}` } : answer;
+  }
+
+  private async api(method: string, url: URL, data: string): Promise<Answer> {
     const refused = timestampFilterError(url);
     if (refused !== null) return json({ errors: [{ code: 10005, title: "CF-BadQueryParameter", detail: refused }] });
     const parts = url.pathname.split("/").filter((p) => p !== "");

@@ -66,6 +66,15 @@ The `target` block of an environment in `kestrel.environments.json` names this p
   instance in state `RUNNING`, and then `readyUrl` answering 200 when it is set; a failing read during that
   wait counts as not ready yet and is repeated until the wait ends. A `cf curl` that does not finish within
   120 s or ends by a signal counts as a failing read.
+- **Repeated reads.** Every read of the v3 API (a `GET` through `cf curl`), `cf target` and `cf app --guid` is
+  tried up to three times, 2 s and 5 s apart, when cf exits with an error, or when `cf curl` answers no JSON (such
+  as the error page of a gateway, with exit code 0), a document of another shape, `CF-ServiceUnavailable` or
+  `CF-RateLimitExceeded`. So one such answer while the app is stopped for an update, during its verification or
+  during a rollback does not end the step. A call that writes (`POST`, `PATCH`, `DELETE`, `cf apply-manifest`) is
+  never repeated, nor a call that did not finish in time or ended by a signal, nor another error the API names
+  (such as `CF-ResourceNotFound`), nor a `cf target` that names another org or space. A wait with a deadline (stop,
+  start, readiness) can run past it by the pauses of its last read. The last try of a read asks for the response
+  headers (`cf curl -i`), so its error names the HTTP status.
 - **Describe** records the app's guid, its current droplet (null only when the platform answers that the app
   has none), its newest revision (guid and version, or null) and the names of its environment variables,
   never their values, next to the installed package versions. A read that fails ends the description with
@@ -75,8 +84,9 @@ The `target` block of an environment in `kestrel.environments.json` names this p
 - A backup or restore promotes a replica generation: an app instance starts on an empty disk and restores the
   newest generation of its replica.
 
-Messages name the cf command and its exit code, never what cf printed. Colored and trace output are switched
-off, also when `CF_TRACE` is set in the caller's environment. A failing `cf app <app> --guid` is reported as a
+Messages name the cf command and its exit code, never what cf printed; the one exception is an answer of
+`cf curl` that is no JSON, whose first 200 characters the message quotes, never a response header. Colored and
+trace output are switched off, also when `CF_TRACE` is set in the caller's environment. A failing `cf app <app> --guid` is reported as a
 missing app or an expired cf session, which `cf target` does not reveal.
 
 ## Manifest and variables
@@ -130,8 +140,9 @@ The target implements the update interface of `kestrel-ops`, which `kestrel upda
 
 ## API
 `createTarget(config, { root, clock })` is the factory `kestrel-ops` imports. `cloudFoundryTarget(config, deps,
-options)` builds the same target with another environment for cf (`env`) and other waiting intervals
-(`pollMs`, `stopTimeoutMs`, `readTimeoutMs`) and another limit for one `cf curl` (`callTimeoutMs`).
+options)` builds the same target with another environment for cf (`env`), other waiting intervals
+(`pollMs`, `stopTimeoutMs`, `readTimeoutMs`), another limit for one `cf curl` (`callTimeoutMs`) and other pauses
+between the tries of a read (`retryDelaysMs`, `[2000, 5000]` by default; `[]` tries each read once).
 
 ## Testing
 The package's tests put a stub `cf` first on `PATH` that hands each call to a fake space in the test process,

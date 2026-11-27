@@ -5,8 +5,8 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { OpsError, writeBundle } from "@michaelthielemann/kestrel-ops";
-import { cloudFoundryTarget, createTarget, type CloudFoundryOptions, type CloudFoundryTarget } from "./index.ts";
-import { FakeCloudFoundry } from "./fakeCloudFoundry.fixture.ts";
+import { CfApiError, cloudFoundryTarget, createTarget, type CloudFoundryOptions, type CloudFoundryTarget } from "./index.ts";
+import { FakeCloudFoundry, fakeJson } from "./fakeCloudFoundry.fixture.ts";
 
 const API = { name: "site-api", guid: "6f0c2a8e-1b7d-4c3e-9a51-0d2e8f4b7a10" };
 const WEB = { name: "site-web", guid: "c5e9d1b4-73a2-4f08-b6de-91a7c0f2e3d5" };
@@ -46,7 +46,7 @@ afterEach(async () => {
 });
 
 function target(config: Record<string, unknown> = {}, env: NodeJS.ProcessEnv = {}, options: CloudFoundryOptions = {}): Promise<CloudFoundryTarget> {
-  return cloudFoundryTarget({ app: API.name, org: "example-org", space: "dev", ...config }, { root, clock: Date.now }, { env: cf.env({ ...process.env, ...env }), pollMs: 5, ...options });
+  return cloudFoundryTarget({ app: API.name, org: "example-org", space: "dev", ...config }, { root, clock: Date.now }, { env: cf.env({ ...process.env, ...env }), pollMs: 5, retryDelaysMs: [1, 1], ...options });
 }
 
 async function failure(promise: Promise<unknown>): Promise<OpsError> {
@@ -344,6 +344,126 @@ describe("Cloud Foundry target", { timeout: 60_000 }, () => {
     expect(cf.hungPaths.get(`/v3/apps/${API.guid}/processes/web/stats`)).toBe(0);
   });
 
+  describe("a read that fails for a moment", () => {
+    const APP_PATH = `/v3/apps/${API.guid}`;
+    const callsOf = (path: string, from: number): string[][] => cf.calls.slice(from).filter((argv) => argv[0] === "curl" && argv[1] === path);
+
+    it("tries a read once more when it answers the HTML page of a gateway, without the response headers", async () => {
+      const t = await target();
+      await t.status();
+      const from = cf.calls.length;
+      cf.htmlPaths.set(APP_PATH, 1);
+      expect(await t.status()).toEqual({ state: "started", instances: 1 });
+      expect(callsOf(APP_PATH, from)).toEqual([["curl", APP_PATH], ["curl", APP_PATH]]);
+    });
+
+    it("ends after three HTML answers with an error naming the HTTP status and the start of the page, never a response header", async () => {
+      const t = await target();
+      await t.status();
+      const from = cf.calls.length;
+      cf.htmlPaths.set(APP_PATH, 3);
+      const error = await failure(t.status());
+      expect(error).toBeInstanceOf(CfApiError);
+      expect(error.exitCode).toBe(1);
+      expect(error.message).toContain(`cf curl ${APP_PATH} answered no JSON (HTTP 502): "<!DOCTYPE html> <html> <head><title>502 Bad Gateway</title>`);
+      const excerpt: unknown = JSON.parse(error.message.slice(error.message.indexOf(': "') + 2));
+      expect(typeof excerpt === "string" ? excerpt.length : 0).toBe(200);
+      expect(error.message).not.toContain(cf.gatewayCookie.split("=")[1]);
+      expect(error.message).not.toContain("Set-Cookie");
+      expect(callsOf(APP_PATH, from)).toEqual([["curl", APP_PATH], ["curl", APP_PATH], ["curl", APP_PATH, "-i"]]);
+    });
+
+    it("names the status but quotes nothing of a JSON answer of another shape, whose values can be secret", async () => {
+      const path = `/v3/apps/${API.guid}/environment_variables`;
+      cf.routes.push(({ url }) => (url.pathname === path ? fakeJson({ var: SECRET }) : undefined));
+      const t = await target();
+      const from = cf.calls.length;
+      const error = await failure(t.describe());
+      expect(error.message).toBe(`cf curl ${path} answered an unexpected document (HTTP 200)`);
+      expect(callsOf(path, from)).toHaveLength(3);
+    });
+
+    it("tries a read once more when the API answers that it is unavailable or rate limited", async () => {
+      for (const title of ["CF-ServiceUnavailable", "CF-RateLimitExceeded"]) {
+        let left = 1;
+        cf.routes = [({ url }) => (url.pathname === APP_PATH && left-- > 0 ? fakeJson({ errors: [{ code: 10015, title, detail: title }] }) : undefined)];
+        const t = await target();
+        await t.describe();
+        const from = cf.calls.length;
+        left = 1;
+        expect(await t.status()).toEqual({ state: "started", instances: 1 });
+        expect(callsOf(APP_PATH, from)).toHaveLength(2);
+      }
+      cf.routes = [({ url }) => (url.pathname === APP_PATH ? fakeJson({ errors: [{ code: 10015, title: "CF-ServiceUnavailable", detail: "unavailable" }] }) : undefined)];
+      const error = await failure((await target()).status());
+      expect(error.message).toBe(`cf curl ${APP_PATH} answered CF-ServiceUnavailable (HTTP 503)`);
+    });
+
+    it("reads an absent droplet once, since CF-ResourceNotFound is an answer, not a failure", async () => {
+      cf.app(API.name).droplet = null;
+      const t = await target();
+      const from = cf.calls.length;
+      expect(await t.currentDroplet()).toBeNull();
+      expect(callsOf(`${APP_PATH}/droplets/current`, from)).toEqual([["curl", `${APP_PATH}/droplets/current`]]);
+    });
+
+    it("never repeats a start or a droplet change that answered no JSON", async () => {
+      Object.assign(cf.app(API.name), { state: "STOPPED", running: 0, ready: 0 });
+      const t = await target();
+      await t.status();
+      const from = cf.calls.length;
+      cf.htmlPaths.set(`${APP_PATH}/actions/start`, 3);
+      const start = await failure(t.start());
+      expect(start.message).toContain(`starting ${API.name} failed: cf curl ${APP_PATH}/actions/start answered no JSON: "<!DOCTYPE html>`);
+      cf.htmlPaths.set(`${APP_PATH}/relationships/current_droplet`, 3);
+      await failure(t.setDroplet("0b1e9d4c-2f3a-4e5b-8c6d-7a8b9c0d1e2f"));
+      const writes = cf.calls.slice(from).filter((argv) => argv[0] === "curl" && argv.includes("-X"));
+      expect(writes.map((argv) => argv.slice(1, 4))).toEqual([
+        [`${APP_PATH}/actions/start`, "-X", "POST"],
+        [`${APP_PATH}/relationships/current_droplet`, "-X", "PATCH"],
+      ]);
+      expect(cf.actions).toEqual([]);
+    });
+
+    it("never repeats a read that did not finish in time or ended by a signal", async () => {
+      const t = await target({}, {}, { callTimeoutMs: 1500 });
+      await t.status();
+      const from = cf.calls.length;
+      cf.hungPaths.set(APP_PATH, 1);
+      expect((await failure(t.status())).message).toContain("did not finish within 2 s");
+      cf.killedPaths.set(APP_PATH, 1);
+      expect((await failure(t.status())).message).toContain("ended by SIGKILL");
+      expect(callsOf(APP_PATH, from)).toHaveLength(2);
+    });
+
+    it("repeats cf target and cf app --guid once each when they fail once", async () => {
+      cf.failNext.set("target", 1);
+      cf.failNext.set("app", 1);
+      expect(await (await target()).status()).toEqual({ state: "started", instances: 1 });
+      expect(cf.calls.filter((argv) => argv[0] === "target")).toHaveLength(2);
+      expect(cf.calls.filter((argv) => argv[0] === "app")).toHaveLength(2);
+    });
+
+    it("ends at once with exit 2 when cf targets another space or the app has another guid than when the run began", async () => {
+      cf.space = "prod";
+      const from = cf.calls.length;
+      expect((await failure((await target()).status())).exitCode).toBe(2);
+      expect(cf.calls.slice(from)).toEqual([["target"]]);
+      cf.space = "dev";
+      const t = await target();
+      await t.status();
+      const file = join(root, "droplet.saved");
+      writeFileSync(file, `${JSON.stringify({ schema: "kestrel-target-cloudfoundry/droplet@1", processTypes: { web: "node server.js" } })}\nbits`);
+      cf.app(API.name).guid = "9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b";
+      const again = cf.calls.length;
+      if (t.restoreDroplet === undefined) throw new Error("the target restores no droplet");
+      const moved = await failure(t.restoreDroplet(file));
+      expect(moved.exitCode).toBe(2);
+      expect(moved.message).toContain(`not ${API.guid} as when this run began`);
+      expect(cf.calls.slice(again)).toEqual([["target"], ["app", API.name, "--guid"]]);
+    });
+  });
+
   it("answers false when the instances cannot be read before the timeout", async () => {
     const t = await target();
     await t.status();
@@ -443,7 +563,7 @@ describe("Cloud Foundry target", { timeout: 60_000 }, () => {
   });
 
   it("ends with exit 2 when cf is not on PATH", async () => {
-    const t = await cloudFoundryTarget({ app: API.name, org: "example-org", space: "dev" }, { root, clock: Date.now }, { env: { PATH: root }, pollMs: 5 });
+    const t = await cloudFoundryTarget({ app: API.name, org: "example-org", space: "dev" }, { root, clock: Date.now }, { env: { PATH: root }, pollMs: 5, retryDelaysMs: [1, 1] });
     const error = await failure(t.status());
     expect(error.exitCode).toBe(2);
     expect(error.message).toContain("cf");
@@ -485,7 +605,7 @@ describe("Cloud Foundry target", { timeout: 60_000 }, () => {
     expect((await (await target()).describe()).packages).toEqual({ "@michaelthielemann/kestrel-replication-sqlite": "5.8.1" });
     const bundle = writeBundle(root, root);
     expect(bundle.packages["@michaelthielemann/kestrel-replication-sqlite"]).toBe("6.0.0");
-    const inBundle = await cloudFoundryTarget({ app: API.name, org: "example-org", space: "dev" }, { root: bundle.dir, clock: Date.now }, { env: cf.env(), pollMs: 5 });
+    const inBundle = await cloudFoundryTarget({ app: API.name, org: "example-org", space: "dev" }, { root: bundle.dir, clock: Date.now }, { env: cf.env(), pollMs: 5, retryDelaysMs: [1, 1] });
     expect((await inBundle.describe()).packages).toEqual({});
   });
 

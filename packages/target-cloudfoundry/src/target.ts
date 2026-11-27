@@ -9,7 +9,7 @@ import { readConfiguration, restoreConfiguration } from "./configuration.ts";
 import { deleteDroplet, listDroplets, listRevisions, restoreDroplet, saveDroplet } from "./droplets.ts";
 import { appManifest, withManifestFiles } from "./manifest.ts";
 import { installedPackages } from "./packages.ts";
-import { CfApiError, type CfSession } from "./session.ts";
+import { CfApiError, noJsonMessage, splitHeaders, type CfSession } from "./session.ts";
 import { crashEvents, preflight, probeReady, stagePackage } from "./staging.ts";
 
 /** An {@link UpdateTarget} for one app in a Cloud Foundry space, with the steps an update performs while it is stopped. */
@@ -38,6 +38,15 @@ export interface CloudFoundryOptions {
   readTimeoutMs?: number;
   /** How long one `cf curl` may run before it counts as a failed call, in milliseconds. Default 120000. */
   callTimeoutMs?: number;
+  /**
+   * The pauses before each repeat of a failed read, in milliseconds; a read is tried once more than the list is long.
+   * A read is a `GET` of the v3 API through `cf curl`, `cf target` or `cf app --guid`. It is repeated when cf exits
+   * with an error, or when `cf curl` answers no JSON, a document of another shape, `CF-ServiceUnavailable` or
+   * `CF-RateLimitExceeded`; never a call that writes, one that did not finish in time or ended by a signal, nor
+   * another error the API names. The last try of a `GET` asks cf for the response headers (`cf curl -i`), so its
+   * error names the HTTP status. Default `[2000, 5000]`.
+   */
+  retryDelaysMs?: readonly number[];
 }
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -55,6 +64,10 @@ const eventsSchema = z.object({ resources: z.array(z.object({ type: z.string(), 
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 const messageOf = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause));
 
+const RETRIED_TITLES: ReadonlySet<string> = new Set(["CF-ServiceUnavailable", "CF-RateLimitExceeded"]);
+
+type Attempt<T> = { ok: true; value: T } | { ok: false; error: CfApiError; again: boolean };
+
 const EVIDENCE_EVENT = /stop|crash/;
 const TEARDOWN_LINE = /teardown|seal|replication/i;
 const FAILURE_WORD = /error|fail|timeout|timed out|killed/i;
@@ -70,13 +83,24 @@ export async function cloudFoundryTarget(raw: Record<string, unknown>, deps: Tar
 
   const readTimeoutMs = options.readTimeoutMs ?? 30_000;
 
+  const retryDelaysMs = options.retryDelaysMs ?? [2000, 5000];
+
+  const runRepeated = async (args: readonly string[]): Promise<CfResult> => {
+    for (let attempt = 0; ; attempt++) {
+      const result = await run(args);
+      const pause = retryDelaysMs[attempt];
+      if (result.code === 0 || pause === undefined) return result;
+      await sleep(pause);
+    }
+  };
+
   const resolveGuid = async (): Promise<string> => {
-    const current = await run(["target"]);
+    const current = await runRepeated(["target"]);
     if (current.code !== 0) throw new OpsError(`cf is not logged in or has no target (cf target exited with ${current.code}); log in with cf login and run cf target -o ${config.org} -s ${config.space}`, 2, "target");
     const org = /^org:\s*(.*?)\s*$/im.exec(current.stdout)?.[1] ?? "";
     const space = /^space:\s*(.*?)\s*$/im.exec(current.stdout)?.[1] ?? "";
     if (org !== config.org || space !== config.space) throw new OpsError(`cf targets org ${org || "(none)"} and space ${space || "(none)"}, the environment names org ${config.org} and space ${config.space}; run cf target -o ${config.org} -s ${config.space}`, 2, "target");
-    const found = await run(["app", app, "--guid"]);
+    const found = await runRepeated(["app", app, "--guid"]);
     const guid = found.stdout.trim();
     if (found.code !== 0) throw new OpsError(`cf app ${app} --guid exited with ${found.code}: ${config.org}/${config.space} holds no app ${app}, or the cf session has expired (log in again with cf login)`, 2, "target");
     if (!GUID.test(guid)) throw new OpsError(`cf app ${app} --guid answered no app guid`, 2, "target");
@@ -99,26 +123,38 @@ export async function cloudFoundryTarget(raw: Record<string, unknown>, deps: Tar
     if (now !== guid) throw new OpsError(`the app ${app} in ${config.org}/${config.space} has the guid ${now}, not ${guid} as when this run began; check it with cf target -o ${config.org} -s ${config.space} and cf app ${app}`, 2, "target");
   };
 
-  const api = async <T>(path: string, schema: z.ZodType<T>, method = "GET", data?: string): Promise<T> => {
-    const args = method === "GET" ? ["curl", path] : ["curl", path, "-X", method, ...(data === undefined ? [] : ["-d", data])];
+  const callOnce = async <T>(path: string, schema: z.ZodType<T>, method: string, data: string | undefined, withHeaders: boolean): Promise<Attempt<T>> => {
+    const args = method === "GET" ? ["curl", path, ...(withHeaders ? ["-i"] : [])] : ["curl", path, "-X", method, ...(data === undefined ? [] : ["-d", data])];
     const result = await run(args, { timeoutMs: options.callTimeoutMs ?? 120_000 }).catch((error: unknown) => {
       throw error instanceof CfUnfinished ? new CfApiError(error.message) : error;
     });
-    if (result.code !== 0) throw new CfApiError(`cf ${(method === "GET" ? ["curl", path] : ["curl", "-X", method, path]).join(" ")} exited with ${result.code}`);
+    const { status, body: text } = withHeaders ? splitHeaders(result.stdout) : { status: null, body: result.stdout };
+    const http = status === null ? "" : ` (HTTP ${status})`;
+    if (result.code !== 0) return { ok: false, again: true, error: new CfApiError(`cf ${(method === "GET" ? ["curl", path] : ["curl", "-X", method, path]).join(" ")} exited with ${result.code}${http}`) };
     let body: unknown;
     try {
-      body = JSON.parse(result.stdout);
+      body = JSON.parse(text);
     } catch {
-      throw new CfApiError(`cf curl ${path} answered no JSON`);
+      return { ok: false, again: true, error: new CfApiError(noJsonMessage(path, text, status)) };
     }
     const errors: unknown = Reflect.get(Object(body), "errors");
     if (Array.isArray(errors) && errors.length > 0) {
       const titles = errors.map((e: unknown): unknown => Reflect.get(Object(e), "title")).filter((t): t is string => typeof t === "string");
-      throw new CfApiError(`cf curl ${path} answered ${titles.join(", ") || "an error"}`, titles);
+      return { ok: false, again: titles.some((title) => RETRIED_TITLES.has(title)), error: new CfApiError(`cf curl ${path} answered ${titles.join(", ") || "an error"}${http}`, titles) };
     }
     const parsed = schema.safeParse(body);
-    if (!parsed.success) throw new CfApiError(`cf curl ${path} answered an unexpected document`);
-    return parsed.data;
+    if (!parsed.success) return { ok: false, again: true, error: new CfApiError(`cf curl ${path} answered an unexpected document${http}`) };
+    return { ok: true, value: parsed.data };
+  };
+
+  const api = async <T>(path: string, schema: z.ZodType<T>, method = "GET", data?: string): Promise<T> => {
+    for (let attempt = 0; ; attempt++) {
+      const pause = method === "GET" ? retryDelaysMs[attempt] : undefined;
+      const outcome = await callOnce(path, schema, method, data, method === "GET" && pause === undefined);
+      if (outcome.ok) return outcome.value;
+      if (pause === undefined || !outcome.again) throw outcome.error;
+      await sleep(pause);
+    }
   };
 
   const requireOneInstance = async (guid: string): Promise<number> => {

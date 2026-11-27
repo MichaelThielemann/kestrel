@@ -5,7 +5,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { keys } from "../layout.ts";
 import type { ObjectStore } from "../store.ts";
 import { fixture } from "../upgradeFixture.fixture.ts";
-import { CloudFoundryRun, dropOnePut, killAfterPut, RUN_LOCATION, RUN_PREFIXES, type CommandRun, type KilledStore } from "./cloudFoundryRun.fixture.ts";
+import { afterPut, CloudFoundryRun, dropOnePut, killAfterPut, RUN_LOCATION, RUN_PREFIXES, type CommandRun, type KilledStore } from "./cloudFoundryRun.fixture.ts";
 
 type Scenarios = Array<{ run: CloudFoundryRun; store: ScenarioStore }>;
 import { DEPLOY_STEPS, UPDATE_EXIT, type UpdateRun } from "./types.ts";
@@ -198,6 +198,57 @@ export function updateEndToEnd(fresh: () => ScenarioStore): void {
     const resumed = await s.update(["resume"]);
     expectOk(resumed);
     expect((await s.run(ids(deployed))).state).toBe("verified");
+  });
+
+  const gatewayPages = (s: CloudFoundryRun, step: RegExp, path: string, count: number) => (store: ObjectStore) =>
+    afterPut(
+      store,
+      (key) => step.test(key),
+      () => s.cf.htmlPaths.set(path, count),
+    );
+
+  scenarioTest("goes through one HTML answer of the platform while the app is stopped, and rolls back after three in a row; the next deploy goes through", async (task) => {
+    const s = await scenario(task, { version: "6.0.0" }, { version: "6.0.1" });
+    expectOk(await s.update(["prepare"]));
+    const failed = await s.update(["deploy"], { store: gatewayPages(s, /-promote-started\.json$/, "/v3/deployments", 3) });
+    expectOk(failed, UPDATE_EXIT.rolledBack);
+    expect(failed.stderr + failed.stdout).toContain("cf curl /v3/deployments?");
+    expect(failed.stderr + failed.stdout).toContain("answered no JSON (HTTP 502)");
+    await expectCutoverState(s, await s.run(ids(failed)));
+    expect(s.current().version).toBe("6.0.0");
+    const deployed = await s.update(["deploy"], { store: gatewayPages(s, /-promote-started\.json$/, "/v3/deployments", 1) });
+    expectOk(deployed);
+    expect((await s.run(ids(deployed))).state).toBe("verified");
+    expect(s.cf.htmlPaths.get("/v3/deployments")).toBe(0);
+    expect(s.current().version).toBe("6.0.1");
+  });
+
+  scenarioTest("verifies through one HTML answer of the platform in verify, and halts after three in a row until resume verifies the release", async (task) => {
+    const s = await scenario(task, { version: "6.0.0" }, { version: "6.0.1" });
+    expectOk(await s.update(["prepare"]));
+    const halted = await s.update(["deploy"], { store: gatewayPages(s, /-verify-started\.json$/, "/v3/audit_events", 3) });
+    expectOk(halted, UPDATE_EXIT.refused);
+    expect((await s.run(ids(halted))).state).toBe("halted");
+    expect(s.current().version).toBe("6.0.1");
+    const resumed = await s.update(["resume"], { store: gatewayPages(s, /-resume-started\.json$/, "/v3/audit_events", 1) });
+    expectOk(resumed);
+    expect((await s.run(ids(halted))).state).toBe("verified");
+    expect(s.cf.htmlPaths.get("/v3/audit_events")).toBe(0);
+  });
+
+  scenarioTest("rolls back through one HTML answer of the platform, and after three in a row ends the rollback before it stops the new release until resume finishes it", async (task) => {
+    const s = await scenario(task, { version: "6.0.0" }, { version: "6.0.1", ready: "not-ready" });
+    expectOk(await s.update(["prepare"]));
+    const unfinished = await s.update(["deploy"], { store: gatewayPages(s, /-rollback-started\.json$/, "/v3/deployments", 3) });
+    expectOk(unfinished, UPDATE_EXIT.refused);
+    expect(unfinished.stderr + unfinished.stdout).toContain("the automatic rollback did not finish");
+    expect((await s.run(ids(unfinished))).state).toBe("rolling-back");
+    expect(s.current().version).toBe("6.0.1");
+    const resumed = await s.update(["resume"], { store: gatewayPages(s, /-rollback-started\.json$/, "/v3/deployments", 1) });
+    expectOk(resumed, UPDATE_EXIT.rolledBack);
+    expect(s.cf.htmlPaths.get("/v3/deployments")).toBe(0);
+    await expectCutoverState(s, await s.run(ids(unfinished)));
+    expect(s.current().version).toBe("6.0.0");
   });
 
   scenarioTest("starts the previous release again on the unchanged replica and exits 3 when the connection drops while the cutover backup is written", async (task) => {

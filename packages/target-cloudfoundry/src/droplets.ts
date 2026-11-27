@@ -8,7 +8,7 @@ import type { DropletInfo, RevisionInfo } from "@michaelthielemann/kestrel-ops";
 // eslint-disable-next-line no-restricted-imports -- a target adapter reports failures as the errors of the kestrel-ops run that loads it
 import { OpsError } from "@michaelthielemann/kestrel-ops";
 import { CfUnfinished } from "./cf.ts";
-import { CfApiError, type CfSession } from "./session.ts";
+import { CfApiError, noJsonMessage, type CfSession } from "./session.ts";
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
@@ -67,7 +67,7 @@ function parseAnswer(path: string, stdout: string): unknown {
   try {
     answer = JSON.parse(stdout);
   } catch {
-    throw new CfApiError(`cf curl ${path} answered no JSON`);
+    throw new CfApiError(noJsonMessage(path, stdout, null));
   }
   const errors: unknown = Reflect.get(Object(answer), "errors");
   if (Array.isArray(errors) && errors.length > 0) {

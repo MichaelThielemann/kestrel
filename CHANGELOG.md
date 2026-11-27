@@ -70,6 +70,8 @@
 - `replication-sqlite`: the optional config key `databaseSizeNoteBytes`, with no default. When set, the size of the
   database file is measured after each successful sync, and the health adds a note, staying `ok`, while the file is
   larger than that many bytes, because every snapshot holds a full copy of the database in memory.
+- `target-cloudfoundry`: the option `retryDelaysMs` of `cloudFoundryTarget` sets the pauses between the tries of a
+  read, `[2000, 5000]` by default.
 
 ### Changed
 
@@ -97,6 +99,16 @@
 
 ### Fixed
 
+- `target-cloudfoundry`: one failed read of the Cloud Foundry API no longer ends an update step. A read (a `GET`
+  through `cf curl`, `cf target`, `cf app --guid`) that exits with an error, answers no JSON (such as the error page
+  of a gateway, with exit code 0), a document of another shape, `CF-ServiceUnavailable` or `CF-RateLimitExceeded` is
+  tried up to three times, 2 s and 5 s apart. Earlier, a single such answer while the app was stopped for a deploy
+  started the automatic rollback, halted `verify`, or stopped the rollback itself. Writes, calls that ran out of time
+  and other API errors are not repeated. The error after the last try names the HTTP status, and for an answer
+  that is no JSON quotes its first 200 characters.
+- `kestrel-ops`: when the automatic rollback of a failed deploy step started the previous release and then failed, the
+  message says that the previous release runs unverified and not to stop it by hand, instead of saying that the app
+  stays stopped.
 - `delivery-static`: a page switched to draft, renamed, or re-rendered with fewer formats no longer stays online
   when the blob store fails to remove its old files. The status row records the keys still to be removed (the new
   optional `pendingRemoval` of `StatusRow`) in the same write that changes it, and `delivery.resumeStale` removes them

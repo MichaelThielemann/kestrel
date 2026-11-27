@@ -28,7 +28,7 @@ afterEach(async () => {
 });
 
 function target(): Promise<CloudFoundryTarget> {
-  return cloudFoundryTarget({ app: API.name, org: "example-org", space: "dev" }, { root, clock: Date.now }, { env: cf.env({ ...process.env }), pollMs: 5 });
+  return cloudFoundryTarget({ app: API.name, org: "example-org", space: "dev" }, { root, clock: Date.now }, { env: cf.env({ ...process.env }), pollMs: 5, retryDelaysMs: [1, 1] });
 }
 
 describe("droplets and revisions of the Cloud Foundry target", { timeout: 60_000 }, () => {
@@ -60,6 +60,16 @@ describe("droplets and revisions of the Cloud Foundry target", { timeout: 60_000
     expect(fake.droplets.has(current.guid)).toBe(true);
     expect(fake.droplets.has(foreign.guid)).toBe(true);
     expect((await t.listRevisions()).find((r) => r.version === 1)?.droplet).toBe(old.guid);
+  });
+
+  it("never repeats a deletion that answered no JSON, and quotes the start of the answer", async () => {
+    const app = cf.app(API.name);
+    const old = fake.addDroplet(app, { current: true });
+    fake.addDroplet(app, { current: true });
+    const t = await target();
+    cf.htmlPaths.set(`/v3/droplets/${old.guid}`, 3);
+    await expect(t.deleteDroplet(old.guid)).rejects.toThrow(`cf curl /v3/droplets/${old.guid} answered no JSON: "<!DOCTYPE html>`);
+    expect(cf.calls.filter((call) => call.includes("DELETE"))).toHaveLength(1);
   });
 
   it("saves a droplet's bits into a file only this user can read and uploads them again as a new staged droplet", async () => {

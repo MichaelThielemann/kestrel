@@ -227,6 +227,45 @@ describe("deploying 5.8.1 to 6.0 on the stand-in target", { timeout: 30_000 }, (
     expect(outcome.message).toContain("deploy the previous release of prod again the way it was deployed before the update");
   });
 
+  function failSwapOnce(s: Scenario): void {
+    const setDroplet = s.h.target.setDroplet.bind(s.h.target);
+    s.h.target.setDroplet = async () => {
+      s.h.target.setDroplet = setDroplet;
+      throw new Error("cf curl /v3/deployments answered no JSON");
+    };
+  }
+
+  it("names the previous release the automatic rollback started, instead of a stopped app, when its verification fails", async () => {
+    const s = await scenario();
+    failSwapOnce(s);
+    s.steps.rollback.mockImplementation(async (ctx: UpdateContext): Promise<RollbackResult> => {
+      await ctx.journal.record("rollback", "started", { phase: "rollback", reason: "automatic" });
+      await ctx.journal.record("re-promote", "done", { generation: "0000000002", nonce: "n2", marker: "m2" });
+      await ctx.journal.record("start", "started", { generation: "0000000002" });
+      throw new Error("the previous release started but its readiness answers not-ready (503)");
+    });
+    const outcome = await deploy(s.ctx);
+    expect(outcome.exitCode).toBe(1);
+    expect(outcome.message).toContain("the automatic rollback did not finish: the previous release started but its readiness answers not-ready (503)");
+    expect(outcome.message).toContain("the rollback started the previous release, which runs unverified");
+    expect(outcome.message).toContain(`update resume --env prod --run ${s.ctx.run.id}, which verifies it again`);
+    expect(outcome.message).not.toContain("stays stopped");
+  });
+
+  it("says the app stays stopped when the automatic rollback fails before it starts the previous release", async () => {
+    const s = await scenario();
+    failSwapOnce(s);
+    s.steps.rollback.mockImplementation(async (ctx: UpdateContext): Promise<RollbackResult> => {
+      await ctx.journal.record("rollback", "started", { phase: "rollback", reason: "automatic" });
+      throw new Error("cf curl /v3/apps/app-guid/processes/web answered no JSON");
+    });
+    const outcome = await deploy(s.ctx);
+    expect(outcome.exitCode).toBe(1);
+    expect(outcome.message).toContain("the automatic rollback did not finish: cf curl /v3/apps/app-guid/processes/web answered no JSON");
+    expect(outcome.message).toContain("the app stays stopped; do not start it by hand");
+    expect(outcome.message).toContain("which runs the rollback again");
+  });
+
   it("ends with exit 1 and says the app stays stopped when the rollback after a failed step could start no previous droplet", async () => {
     const s = await scenario();
     s.steps.rollback.mockImplementation(async (ctx: UpdateContext): Promise<RollbackResult> => {

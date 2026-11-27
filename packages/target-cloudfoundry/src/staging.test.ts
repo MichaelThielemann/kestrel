@@ -33,7 +33,7 @@ afterEach(async () => {
 });
 
 function target(config: Record<string, unknown> = {}): Promise<CloudFoundryTarget> {
-  return cloudFoundryTarget({ app: API.name, org: "example-org", space: "dev", ...config }, { root, clock: Date.now }, { env: cf.env({ ...process.env }), pollMs: 5 });
+  return cloudFoundryTarget({ app: API.name, org: "example-org", space: "dev", ...config }, { root, clock: Date.now }, { env: cf.env({ ...process.env }), pollMs: 5, retryDelaysMs: [1, 1] });
 }
 
 async function refusal(promise: Promise<unknown>): Promise<OpsError> {
