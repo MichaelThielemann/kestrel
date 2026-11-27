@@ -1571,11 +1571,11 @@ const withPosts: ContentModel = {
   types: { ...model.types, posts: { kind: "multi", fields: { slug: { type: "slug", required: true, unique: true }, title: { type: "text", required: true }, status: { type: "enum", options: ["draft", "published"] } } } },
 };
 
-async function recordedSet(h: Harness): Promise<{ types: string[]; locales: string[] } | null> {
+async function recordedSet(h: Harness): Promise<{ types: string[]; locales: string[]; struckTypes: string[]; struckLocales: string[] } | null> {
   const row = expectOk(await h.db.findOne<{ id: string; value: string | null }>(STATE, { id: "delivered-config" }));
   if (row?.value === null || row?.value === undefined) return null;
   const parsed: unknown = JSON.parse(row.value);
-  return boundaryCast<{ types: string[]; locales: string[] }>(parsed, "json");
+  return boundaryCast<{ types: string[]; locales: string[]; struckTypes: string[]; struckLocales: string[] }>(parsed, "json");
 }
 
 async function postsStruckLater(db: Persistence = createFakePersistence()): Promise<Harness> {
@@ -1693,6 +1693,38 @@ describe("delivery/static: outputs of types and locales that are no longer deliv
     expect(h.html("/programm")).not.toBeNull();
   });
 
+  it("unpublishes a type again that was dropped, delivered again with publishAll and then dropped once more", async () => {
+    const db = createFakePersistence();
+    const blobs = memoryBlobs();
+    const earlier = await harness({ db, blobs, model: withPosts, types: { pages: {}, posts: {} } });
+    await seed(earlier);
+    const post = expectOk(await earlier.content.create("posts", { slug: "eins", title: "Eins", status: "published" }, { locale: "de" })).id;
+    expectOk(await earlier.delivery.publish("posts", post));
+    expect(expectOk(await earlier.delivery.resumeStale()).undelivered).toEqual([]);
+    const posts = expectOk(await db.count(STATUS, { type: "posts", state: "live" }));
+    expect(posts).toBeGreaterThan(0);
+
+    const dropped = await harness({ db, blobs, content: earlier.content });
+    expectOk(await dropped.delivery.resumeStale());
+    expect(expectOk(await db.count(STATUS, { type: "posts", state: "deleted" }))).toBe(posts);
+    dropped.advance(CLAIM_TTL_MS);
+    expectOk(await dropped.delivery.resumeStale());
+    expect(expectOk(await db.count(STATUS, { type: "posts" }))).toBe(0);
+
+    const back = await harness({ db, blobs, content: earlier.content, types: { pages: {}, posts: {} } });
+    expectOk(await back.delivery.publishAll("posts"));
+    expect(expectOk(await db.count(STATUS, { type: "posts", state: "live" }))).toBe(posts);
+    expect(expectOk(await back.delivery.resumeStale()).undelivered).toEqual([]);
+    expect(expectOk(await db.count(STATUS, { type: "posts", state: "live" }))).toBe(posts);
+    expect(await recordedSet(back)).toMatchObject({ types: ["pages", "posts"], struckTypes: [] });
+
+    const again = await harness({ db, blobs, content: earlier.content });
+    expect(expectOk(await again.delivery.resumeStale()).undelivered.reduce((sum, c) => sum + c.count, 0)).toBe(posts);
+    expect(expectOk(await db.count(STATUS, { type: "posts", state: "deleted" }))).toBe(posts);
+    expect(expectOk(await db.count(STATUS, { type: "posts", state: { ne: "deleted" } }))).toBe(0);
+    expect(await recordedSet(again)).toMatchObject({ types: ["pages"], struckTypes: ["posts"] });
+  });
+
   it("an unchanged set of delivered types and locales unpublishes nothing", async () => {
     const h = await harness();
     await seed(h);
@@ -1749,7 +1781,7 @@ describe("delivery/static: outputs of types and locales that are no longer deliv
     await injectLive(h, liveRow("posts", "p2", "de", "/posts/zwei"));
     expect(expectOk(await h.delivery.resumeStale()).undelivered).toEqual([{ type: "posts", locale: "de", count: 1 }]);
     expect(expectOk(await h.db.findOne<StatusRow>(STATUS, { id: "posts/p2/de" }))?.state).toBe("live");
-    expect(await recordedSet(h)).toMatchObject({ types: ["pages"] });
+    expect(await recordedSet(h)).toMatchObject({ types: ["pages"], struckTypes: ["posts"] });
     expect(expectOk(await h.delivery.resumeStale()).undelivered).toEqual([{ type: "posts", locale: "de", count: 1 }]);
     expect(expectOk(await h.db.findOne<StatusRow>(STATUS, { id: "posts/p2/de" }))?.state).toBe("deleted");
     expect(expectOk(await h.delivery.readStaleStatus()).undelivered?.outputs).toEqual([{ type: "posts", locale: "de", count: 2 }]);

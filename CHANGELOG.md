@@ -21,8 +21,8 @@
   `delivery_state`, and when a type leaves `types` or a locale leaves `locales` after that, it unpublishes their
   outputs; the tombstone sweep removes their files a `claimTtlSeconds` later, except at a path a delivered output
   serves by then. The first recovery pass after upgrading only records the delivered set and unpublishes nothing, so
-  nothing that is served changes on upgrade. Outputs of types and locales removed before the upgrade stay online until
-  they are removed by hand or by kestrel 7. The pass waits while delivered outputs are marked or rendering or a
+  nothing that is served changes on upgrade. Outputs of types and locales removed before the first recovery pass of
+  this version recorded the set stay online until they are removed by hand or by kestrel 7. The pass waits while delivered outputs are marked or rendering or a
   published document of a delivered type and locale has no output yet, and logs a warning with the count per type and
   locale. Its result has the new field `undelivered` (`{ type, locale, count }` per type and locale), and
   `delivery.readStaleStatus` has `undelivered: { at, outputs } | null`. Earlier, such pages stayed online under their

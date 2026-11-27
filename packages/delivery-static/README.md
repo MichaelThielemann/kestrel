@@ -433,8 +433,9 @@ that are older than a minute, due and unclaimed, for example after a process sto
 
 The recovery pass records the delivered `types` and the content model's `locales` in `delivery_state`. The first pass
 on a database without a recorded set, such as the first pass after upgrading, only records the current set and
-unpublishes nothing. Outputs of types and locales removed before the upgrade stay online until they are removed by
-hand or by kestrel 7. When a type leaves `types` or a locale leaves `locales` after the set was recorded, the recovery
+unpublishes nothing. Outputs of types and locales removed before the first recovery pass of this version recorded the
+set stay online until they are removed by hand: delete the files under `prefix` that the status rows of that type or
+locale in `delivery_publish_status` name in `writtenKeys`, then those status rows. When a type leaves `types` or a locale leaves `locales` after the set was recorded, the recovery
 pass turns every status row of that type or locale that is not `deleted` into a `deleted` row, and the tombstone sweep
 of a pass at least `claimTtlSeconds` later removes its files, except at a path a delivered output serves by then. Each
 pass counts the rows of the removed types and locales that are not `deleted` and reads them only when there are any,
