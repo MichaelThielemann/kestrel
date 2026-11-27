@@ -340,7 +340,12 @@ knowing about them) are never trusted and are derived afresh the same way; that 
 a row still at the path it was derived for, so a render that lands back on its own recorded path right after the
 move never has its own, correct write overwritten by the stale derivation. A re-render that writes fewer keys at the
 same path removes the difference without recording a path change, so it never marks its own output stale over its
-own cleanup; `delivery.exportLlmsFull` reads each page's own recorded `html` key the same way.
+own cleanup; `delivery.exportLlmsFull` reads each page's own recorded `html` key the same way. A switch to draft, a
+slug or locale change, a re-render that writes fewer keys and a partly failed render at a new path record the keys
+they are about to remove on the status row, in the same write that changes the row, and clear that record only once
+every removal succeeded. When the blob store fails, the record stays, and `delivery.resumeStale` removes those keys
+later with the same checks: nothing at a path another output serves by then, nothing the row has written again since.
+A `deleted` row stays until its recorded keys are removed.
 
 **Changes that overlap a render.** A render reads a document for the first time; the document changes and is
 marked before the render has recorded its dependencies, so the mark finds nothing. To close that gap without
@@ -419,8 +424,8 @@ them, and they are absent from `sitemap.xml` and `llms.txt`. Remove them by hand
 under `prefix` at paths that no `delivery.readStatus` row reports. Every export rebuilds the index files from the
 database.
 
-`delivery.resumeStale` (a recovery net, not the render path) releases expired claims, removes tombstones and
-orphaned sets, re-raises marks that are older than a minute, due and unclaimed, for example after a process
+`delivery.resumeStale` (a recovery net, not the render path) releases expired claims, removes the files a status row
+recorded as still to be removed, removes tombstones and orphaned sets, re-raises marks that are older than a minute, due and unclaimed, for example after a process
 stopped, and asks for the index exports (see above). Once per database that held status rows when the process set up
 (one from an older version), it also removes page outputs under `prefix` at paths no status row has, which older
 versions could leave behind after a failed render followed by a slug change. A new or empty database records the

@@ -65,7 +65,11 @@ export interface StatusRow extends Document {
   staleError: string | null;
   claimedBy: string | null;
   claimedAt: number | null;
+  /** Files this output left that are not removed yet: the keys under `path`, with `own` when the output's own row is left out of the check that no other output serves `path`; `null` when none are pending. */
+  pendingRemoval?: Array<{ path: string; keys: string[]; own: boolean }> | null;
 }
+
+type PendingRemoval = NonNullable<StatusRow["pendingRemoval"]>[number];
 
 /** The publish status of one output (document × locale) as `readStatus` and `_delivery` report it. */
 export interface PublishStatus {
@@ -369,6 +373,7 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
       staleError: "string",
       claimedBy: "string",
       claimedAt: "number",
+      pendingRemoval: "json",
     }),
     await db.ensureCollection(DEPENDENCIES, { type: "string", docId: "string", locale: "string", output: "string", kind: "string", depType: "string", depId: "string", depLocale: "string", filter: "json", rules: "json", path: "string" }),
     await db.ensureCollection(DEPENDENCY_SETS, { output: "string", keys: "json", createdAt: "number", state: "string", replaces: "string" }),
@@ -475,10 +480,18 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
     return ok(owners.value > 0);
   };
 
+  const keysUnderOwnPath = (row: Pick<StatusRow, "path" | "writtenKeys">): Record<string, string> | null => {
+    const path = row.path;
+    if (path === null || row.writtenKeys === null) return null;
+    return Object.values(row.writtenKeys).some((key) => underPath(key, path)) ? row.writtenKeys : null;
+  };
+  const recordedKeys = (row: Pick<StatusRow, "path" | "writtenKeys">): Record<string, string> => (row.path === null ? {} : (keysUnderOwnPath(row) ?? legacyKeysFor(row.path)));
+
   const ownedKeys = async (row: Pick<StatusRow, "id" | "path" | "writtenKeys">): Promise<Record<string, string>> => {
     const path = row.path;
     if (path === null) return {};
-    if (row.writtenKeys !== null && Object.values(row.writtenKeys).some((key) => underPath(key, path))) return row.writtenKeys;
+    const own = keysUnderOwnPath(row);
+    if (own !== null) return own;
     const derived = legacyKeysFor(path);
     const recorded = await db.updateMany<StatusRow>(STATUS, { id: row.id, path, writtenKeys: row.writtenKeys }, { writtenKeys: derived });
     if (isErr(recorded)) logger.error("delivery/static: could not record the keys derived for an output with no keys recorded under its own path, the next removal derives them again", { id: row.id, error: recorded.error.message });
@@ -508,6 +521,38 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
     if (isErr(removed)) return removed;
     return afterRemoval(path);
   };
+
+  const pendingOf = (row: Pick<StatusRow, "pendingRemoval">): PendingRemoval[] | null => (row.pendingRemoval === undefined || row.pendingRemoval === null || row.pendingRemoval.length === 0 ? null : row.pendingRemoval);
+
+  const leftBehind = (path: string, keys: readonly string[], own: boolean): PendingRemoval[] => {
+    const scoped = keys.filter((key) => underPath(key, path));
+    return scoped.length === 0 ? [] : [{ path, keys: scoped, own }];
+  };
+
+  const removePending = async (rowId: string, entries: readonly PendingRemoval[], kept: Record<string, string> | null): Promise<Array<{ entry: PendingRemoval; error: DeliveryError }>> => {
+    const keep = new Set(Object.values(kept ?? {}));
+    const failed: Array<{ entry: PendingRemoval; error: DeliveryError }> = [];
+    for (const entry of entries) {
+      const keys = entry.keys.filter((key) => !keep.has(key));
+      const removed = entry.own ? await removeOwnStaleKeys(entry.path, keys, rowId) : await removeStaleKeys(entry.path, keys);
+      if (isErr(removed)) failed.push({ entry, error: removed.error });
+    }
+    return failed;
+  };
+
+  const resumePending = async (): Promise<Result<void, DeliveryError>> =>
+    pagedRows({ pendingRemoval: { ne: null } }, async (rows) => {
+      for (const row of rows) {
+        const entries = pendingOf(row);
+        if (entries === null) continue;
+        const failed = await removePending(row.id, entries, row.state === "deleted" ? null : row.writtenKeys);
+        for (const { entry, error } of failed) logger.error("delivery/static: could not remove the files an output left, the next recovery pass tries again", { type: row.type, docId: row.docId, locale: row.locale, path: entry.path, error: error.message });
+        if (failed.length > 0) continue;
+        const cleared = await db.updateMany<StatusRow>(STATUS, { id: row.id, version: row.version }, { pendingRemoval: null });
+        if (isErr(cleared)) logger.error("delivery/static: could not record that the files an output left are removed, the next recovery pass removes them again", { id: row.id, error: cleared.error.message });
+      }
+      return ok();
+    });
 
   const deleteDependencyRows = async (ids: readonly string[]): Promise<Result<void, DeliveryError>> => {
     for (const chunk of chunks(ids, MARK_CHUNK)) {
@@ -725,6 +770,14 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
     const at = now();
     const version = (before?.version ?? 0) + 1;
     const newKeys: Record<string, string> | null = target.state === "live" ? work.written : target.path === null ? {} : null;
+    const oldPath = before === null ? null : before.path;
+    const leftPath = before !== null && oldPath !== null && oldPath !== target.path ? leftBehind(oldPath, Object.values(recordedKeys(before)), false) : [];
+    const currentKeys = new Set(Object.values(work.written));
+    const leftFormats = before !== null && oldPath !== null && oldPath === target.path && target.state === "live" ? leftBehind(oldPath, Object.values(recordedKeys(before)).filter((key) => !currentKeys.has(key)), true) : [];
+    const leftPartway = work.renderPath !== null && work.renderPath !== target.path ? leftBehind(work.renderPath, Object.values(work.written), false) : [];
+    const carried = before === null ? null : pendingOf(before);
+    const pendingList = [...(carried ?? []), ...leftPath, ...leftFormats, ...leftPartway];
+    const pending = pendingList.length === 0 ? null : pendingList;
     const fields: Partial<Omit<StatusRow, "id">> = {
       state: target.state,
       path: target.path,
@@ -735,6 +788,7 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
       depCount: set?.count ?? null,
       ...(target.state === "live" ? { publishedAt: at } : {}),
       ...(newKeys === null ? {} : { writtenKeys: newKeys }),
+      pendingRemoval: pending,
     };
     let won: boolean;
     if (before) {
@@ -766,6 +820,7 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
         staleError: null,
         claimedBy: null,
         claimedAt: null,
+        pendingRemoval: pending,
       });
       if (isErr(created) && created.error.code !== "CONFLICT") {
         await dropOwnSet();
@@ -776,18 +831,16 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
 
     if (won) {
       const ownId = before?.id ?? statusIdOf(output.type, output.docId, output.locale);
-      const oldPath = before === null ? null : before.path;
-      if (before !== null && oldPath !== null && oldPath !== target.path) {
-        const staleKeys = Object.values(await ownedKeys(before));
-        logged("could not remove the files of a path this output left", { ...output, path: oldPath })(await removeStaleKeys(oldPath, staleKeys));
-      } else if (before !== null && oldPath !== null && oldPath === target.path && target.state === "live") {
-        const priorKeys = Object.values(await ownedKeys(before));
-        const currentKeys = new Set(Object.values(work.written));
-        const stale = priorKeys.filter((key) => !currentKeys.has(key));
-        if (stale.length > 0) logged("could not remove files a re-render no longer writes", { ...output, path: oldPath })(await removeOwnStaleKeys(oldPath, stale, ownId));
-      }
-      if (work.renderPath !== null && work.renderPath !== target.path && Object.keys(work.written).length > 0) {
-        logged("could not remove the files of a render that failed partway", { ...output, path: work.renderPath })(await removeStaleKeys(work.renderPath, Object.values(work.written)));
+      if (pending !== null) {
+        const failed = await removePending(ownId, pending, newKeys ?? before?.writtenKeys ?? null);
+        for (const { entry, error } of failed) {
+          const what = entry.own ? "files a re-render no longer writes" : leftPartway.includes(entry) ? "the files of a render that failed partway" : "the files of a path this output left";
+          logger.error(`delivery/static: could not remove ${what}, the recovery pass removes them`, { ...output, path: entry.path, error: error.message });
+        }
+        if (failed.length === 0) {
+          const cleared = await db.updateMany<StatusRow>(STATUS, { id: ownId, version }, { pendingRemoval: null });
+          if (isErr(cleared)) logger.error("delivery/static: could not record that the files an output left are removed, the recovery pass removes them again", { ...output, error: cleared.error.message });
+        }
       }
       const previousSet = before?.depSet ?? null;
       if (previousSet !== null && previousSet !== set?.setId) logged("could not retire the previous dependency set, the sweep removes it", output)(await setState(previousSet, "retired"));
@@ -1425,6 +1478,7 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
               ...mark,
               claimedBy: null,
               claimedAt: null,
+              pendingRemoval: null,
             });
             if (isErr(created) && created.error.code !== "CONFLICT") return err(dbFailure(created.error));
           }
@@ -1620,7 +1674,7 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
     const present = new Set(pending.map((r) => r.locale));
     for (const locale of locales.length > 0 ? locales : [""]) {
       if (present.has(locale)) continue;
-      const blocked = await db.createOne<StatusRow>(STATUS, { id: statusIdOf(type, id, locale), type, docId: id, locale, state: "deleted", path: null, writtenKeys: {}, error: null, publishedAt: null, updatedAt: now(), version: 1, depSet: null, depCount: null, staleAt: null, staleToken: null, staleRetryAt: null, staleAttempts: 0, staleError: null, claimedBy: null, claimedAt: null });
+      const blocked = await db.createOne<StatusRow>(STATUS, { id: statusIdOf(type, id, locale), type, docId: id, locale, state: "deleted", path: null, writtenKeys: {}, error: null, publishedAt: null, updatedAt: now(), version: 1, depSet: null, depCount: null, staleAt: null, staleToken: null, staleRetryAt: null, staleAttempts: 0, staleError: null, claimedBy: null, claimedAt: null, pendingRemoval: null });
       if (!isErr(blocked)) continue;
       if (blocked.error.code !== "CONFLICT") return err(dbFailure(blocked.error));
       const raced = await readRow(type, id, locale);
@@ -1763,9 +1817,12 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
       if (isErr(released)) return released;
       const at = now();
       let swept = 0;
+      const resumed = await resumePending();
+      if (isErr(resumed)) return resumed;
       const tombstones = await db.findMany<StatusRow>(STATUS, { state: "deleted", updatedAt: { lte: at - claimTtlMs } }, { limit: ROW_PAGE });
       if (isErr(tombstones)) return err(dbFailure(tombstones.error));
       for (const row of tombstones.value.items) {
+        if (pendingOf(row) !== null) continue;
         if (row.path !== null) {
           const keys = Object.values(await ownedKeys(row));
           const removed = await removeStaleKeys(row.path, keys);
