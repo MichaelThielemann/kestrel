@@ -162,7 +162,8 @@ last successful sync, so alert on the note or on failed runs of the sync pipelin
 succeeds again. Before the second call there is no gap to compare with, and no note.
 
 The note reaches an operator in two ways. `replication.readStatus` returns it as `note` (`null` when there is
-none), with the same text as `health()` including the note of the instance lock; a consumer that serves the
+none), with the same text as `health()` including the note of the instance lock; once the lock is lost,
+`health()` is no longer `ok` and `note` carries the reason it reports instead. A consumer that serves the
 status to an administrator can show it there. The module also writes one warning when the syncs fall behind and
 one info line when a sync succeeds again, with the fixed message texts `replication/sqlite: no sync has succeeded for
 several sync intervals; …` and `replication/sqlite: syncs succeed again` and the fields `since` (the last successful

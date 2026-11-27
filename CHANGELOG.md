@@ -6,7 +6,8 @@
 
 - `replication-sqlite`: `replication.readStatus` returns `note`: `null` without a hint, otherwise the text of the
   module's health, including the note of the instance lock. The note covers syncs that have fallen behind, a second
-  process writing to the replica and a prepared restore; the health itself stays `ok`.
+  process writing to the replica and a prepared restore; the health itself stays `ok`. Once the instance lock is lost,
+  the health is no longer `ok` and `note` carries its reason.
 - `replication-sqlite`: when syncs fall behind, the module writes one warning, and when a sync succeeds again one
   info line, each with a fixed message text and the field `since`. The check runs on a timer, so it also fires when
   a sync hangs and no further sync is called, and before the first sync has succeeded.
