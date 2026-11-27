@@ -9,9 +9,9 @@ import { sha256 } from "../sqlite.ts";
 import { stableList, type ObjectStore } from "../store.ts";
 import { reportOf } from "./journal.ts";
 import { updateKeys } from "./layout.ts";
-import { rollback, rollbackCommand } from "./rollback.ts";
+import { previousReleaseStart, rollback, rollbackCommand } from "./rollback.ts";
 import { acceptRun, blobsOf, continueRun, createScenario, deployUntil, guardStarts, newestOrigin, rowsOf, runOf, type Scenario, type ScenarioOptions } from "./scenario.fixture.ts";
-import { UPDATE_EXIT } from "./types.ts";
+import { UPDATE_EXIT, type UpdateRecord } from "./types.ts";
 
 const scenarios: Scenario[] = [];
 afterEach(async () => {
@@ -63,6 +63,19 @@ async function expectCutoverState(s: Scenario, backupId: string): Promise<void> 
 }
 
 const journalSteps = async (s: Scenario, runId: string): Promise<string[]> => (await runOf(s, runId)).records.map((r) => `${r.step} ${r.state}`);
+
+describe("how far a rollback got with the start of the previous release", () => {
+  const records = (...steps: Array<[string, UpdateRecord["state"]]>): { records: UpdateRecord[] } => ({ records: steps.map(([step, state], i): UpdateRecord => ({ seq: i + 1, step, state, at: i, phase: i < 2 ? "deploy" : "rollback", data: {} })) });
+
+  it("counts a start only after the last rollback began, and a started one only once the readiness wait after it ended", () => {
+    expect(previousReleaseStart(records(["start", "started"], ["start", "done"]))).toBe("none");
+    expect(previousReleaseStart(records(["start", "started"], ["start", "done"], ["rollback", "started"], ["re-promote", "done"]))).toBe("none");
+    expect(previousReleaseStart(records(["start", "started"], ["start", "done"], ["rollback", "started"], ["start", "started"]))).toBe("starting");
+    expect(previousReleaseStart(records(["start", "started"], ["start", "done"], ["rollback", "started"], ["start", "started"], ["start", "done"]))).toBe("started");
+    expect(previousReleaseStart(records(["start", "started"], ["start", "done"], ["rollback", "started"], ["start", "started"], ["start", "failed"]))).toBe("started");
+    expect(previousReleaseStart(records(["start", "started"], ["start", "done"], ["rollback", "started"], ["start", "skipped"]))).toBe("none");
+  });
+});
 
 describe("rolling an update back", () => {
   it("starts the previous release again on the unchanged replica when the run stopped the app but has no cutover backup", async () => {

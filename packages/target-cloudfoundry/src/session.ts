@@ -19,29 +19,35 @@ const EXCERPT_LENGTH = 200;
 /**
  * The error message for a `cf curl` of `path` whose answer `body` is no JSON, such as the error page of a gateway in
  * front of the API: the HTTP status when it is known and the first 200 characters of the body, with its whitespace
- * collapsed. Only such a body is quoted; a JSON answer can hold the values of the app's variables.
+ * collapsed. A body that begins like JSON, with `{` or `[`, is only counted, never quoted: a cut-off JSON answer can
+ * hold the values of the app's variables.
  */
 export function noJsonMessage(path: string, body: string, status: number | null): string {
-  const excerpt = body.replaceAll(/\s+/g, " ").trim().slice(0, EXCERPT_LENGTH);
-  return `cf curl ${path} answered no JSON${status === null ? "" : ` (HTTP ${status})`}: ${excerpt === "" ? "an empty body" : JSON.stringify(excerpt)}`;
+  const trimmed = body.trim();
+  const answered = `cf curl ${path} answered no JSON${status === null ? "" : ` (HTTP ${status})`}`;
+  if (trimmed.startsWith("{") || trimmed.startsWith("[")) return `${answered}: ${trimmed.length} characters that begin like JSON but do not parse`;
+  const excerpt = trimmed.replaceAll(/\s+/g, " ").slice(0, EXCERPT_LENGTH);
+  return `${answered}: ${excerpt === "" ? "an empty body" : JSON.stringify(excerpt)}`;
 }
 
 /**
- * The HTTP status and the body of what `cf curl -i` printed. An output that begins with `HTTP/` loses everything up to
- * the first empty line (LF or CRLF) as its header block, and so does each further block while the status is
- * informational (1xx). An output that does not begin with `HTTP/` is all body, with no status.
+ * The HTTP status and the body of what `cf curl -i` printed. The header block runs from the first line that begins
+ * with `HTTP/` to the next empty line (LF or CRLF); it is left out together with any line before it, and so is each
+ * further block while the status is informational (1xx). An output with no such line is all body, with no status.
  */
 export function splitHeaders(stdout: string): { status: number | null; body: string } {
   let status: number | null = null;
   let rest = stdout;
-  while (rest.startsWith("HTTP/")) {
+  for (;;) {
+    const start = /^HTTP\//m.exec(rest);
+    if (start === null) return { status, body: rest };
+    rest = rest.slice(start.index);
     const code = /^HTTP\/\S*[ \t]+(\d{3})/.exec(rest)?.[1];
     status = code === undefined ? null : Number(code);
     const end = /\r?\n\r?\n/.exec(rest);
     rest = end === null ? "" : rest.slice(end.index + end[0].length);
-    if (status === null || status >= 200) break;
+    if (status === null || status >= 200 || !rest.startsWith("HTTP/")) return { status, body: rest };
   }
-  return { status, body: rest };
 }
 
 /**

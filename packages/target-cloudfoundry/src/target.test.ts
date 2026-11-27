@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { OpsError, writeBundle } from "@michaelthielemann/kestrel-ops";
 import { CfApiError, cloudFoundryTarget, createTarget, type CloudFoundryOptions, type CloudFoundryTarget } from "./index.ts";
 import { FakeCloudFoundry, fakeJson } from "./fakeCloudFoundry.fixture.ts";
+import { splitHeaders } from "./session.ts";
 
 const API = { name: "site-api", guid: "6f0c2a8e-1b7d-4c3e-9a51-0d2e8f4b7a10" };
 const WEB = { name: "site-web", guid: "c5e9d1b4-73a2-4f08-b6de-91a7c0f2e3d5" };
@@ -381,6 +382,16 @@ describe("Cloud Foundry target", { timeout: 60_000 }, () => {
       const error = await failure(t.describe());
       expect(error.message).toBe(`cf curl ${path} answered an unexpected document (HTTP 200)`);
       expect(callsOf(path, from)).toHaveLength(3);
+    });
+
+    it("counts but never quotes a cut-off JSON answer, which can hold the values of the app's variables", async () => {
+      const path = `/v3/apps/${API.guid}/environment_variables`;
+      const cut = `{"var":{"NODE_ENV":"production","STORAGE_SECRET":"${SECRET}","SESS`;
+      cf.routes.push(({ url }) => (url.pathname === path ? { code: 0, stdout: cut, stderr: "" } : undefined));
+      const error = await failure((await target()).describe());
+      expect(error.message).toBe(`cf curl ${path} answered no JSON (HTTP 200): ${cut.length} characters that begin like JSON but do not parse`);
+      expect(error.message).not.toContain(SECRET);
+      expect(error.message).not.toContain("NODE_ENV");
     });
 
     it("tries a read once more when the API answers that it is unavailable or rate limited", async () => {
@@ -857,6 +868,23 @@ await withManifestFiles("applications: []", { storage_secret: ${JSON.stringify(S
       expect((await failure(t.setDroplet("0b1e9d4c-2f3a-4e5b-8c6d-7a8b9c0d1e2f"))).exitCode).toBe(1);
       expect((await failure(t.setDroplet("not a guid"))).exitCode).toBe(2);
     });
+  });
+});
+
+describe("the output of cf curl -i", () => {
+  it("separates the status and the headers from the body at the first empty line, with LF or CRLF", () => {
+    expect(splitHeaders(`HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{"state":"STARTED"}`)).toEqual({ status: 200, body: `{"state":"STARTED"}` });
+    expect(splitHeaders(`HTTP/2 502\nSet-Cookie: gateway-session=4f7a\n\n<html></html>`)).toEqual({ status: 502, body: "<html></html>" });
+  });
+
+  it("leaves out a line before the status line and an informational block before the final one", () => {
+    expect(splitHeaders(`Warning: the API version is newer than this cf\nHTTP/1.1 200 OK\nX-Vcap-Request-Id: 1\n\n{}`)).toEqual({ status: 200, body: "{}" });
+    expect(splitHeaders(`HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 503 Service Unavailable\r\nRetry-After: 5\r\n\r\n{"errors":[]}`)).toEqual({ status: 503, body: `{"errors":[]}` });
+  });
+
+  it("reads an output without a status line as all body, with no status", () => {
+    expect(splitHeaders(`{"state":"STARTED"}`)).toEqual({ status: null, body: `{"state":"STARTED"}` });
+    expect(splitHeaders("<html>HTTP/1.1 is mentioned here</html>")).toEqual({ status: null, body: "<html>HTTP/1.1 is mentioned here</html>" });
   });
 });
 

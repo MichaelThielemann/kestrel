@@ -331,6 +331,20 @@ export function startedPrevious(run: Pick<UpdateRun, "records">): StartedPreviou
 }
 
 /**
+ * How far the last rollback attempt of deploy run `run` got with the start of the previous release: `started` when the
+ * platform took the start, shown by a `start` record in state `done` or `failed`, which the readiness wait following a
+ * start writes; `starting` when the attempt holds only a `start` record in state `started`, so the start may have
+ * failed; `none` when the attempt holds no `start` record in one of those states, or the run has no rollback attempt.
+ */
+export function previousReleaseStart(run: Pick<UpdateRun, "records">): "none" | "starting" | "started" {
+  const begun = run.records.map((r) => r.step === "rollback" && r.state === "started").lastIndexOf(true);
+  if (begun < 0) return "none";
+  const starts = run.records.slice(begun + 1).filter((r) => r.step === "start");
+  if (starts.some((r) => r.state === "done" || r.state === "failed")) return "started";
+  return starts.some((r) => r.state === "started") ? "starting" : "none";
+}
+
+/**
  * Finishes the rollback of deploy run `run` whose last attempt already started the previous release (`started`) on
  * the generation it promoted, without promoting again: once the app runs that attempt's droplet, it waits for the
  * readiness check and verifies the release as the rollback does, then releases the run's update pin on the cutover

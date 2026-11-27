@@ -242,6 +242,8 @@ describe("deploying 5.8.1 to 6.0 on the stand-in target", { timeout: 30_000 }, (
       await ctx.journal.record("rollback", "started", { phase: "rollback", reason: "automatic" });
       await ctx.journal.record("re-promote", "done", { generation: "0000000002", nonce: "n2", marker: "m2" });
       await ctx.journal.record("start", "started", { generation: "0000000002" });
+      await ctx.journal.record("start", "done", { ready: true });
+      await ctx.journal.record("rollback-verify", "failed", { message: "not ready" });
       throw new Error("the previous release started but its readiness answers not-ready (503)");
     });
     const outcome = await deploy(s.ctx);
@@ -249,6 +251,23 @@ describe("deploying 5.8.1 to 6.0 on the stand-in target", { timeout: 30_000 }, (
     expect(outcome.message).toContain("the automatic rollback did not finish: the previous release started but its readiness answers not-ready (503)");
     expect(outcome.message).toContain("the rollback started the previous release, which runs unverified");
     expect(outcome.message).toContain(`update resume --env prod --run ${s.ctx.run.id}, which verifies it again`);
+    expect(outcome.message).not.toContain("stays stopped");
+  });
+
+  it("says the app may run or be stopped when the start of the previous release in the automatic rollback failed", async () => {
+    const s = await scenario();
+    failSwapOnce(s);
+    s.steps.rollback.mockImplementation(async (ctx: UpdateContext): Promise<RollbackResult> => {
+      await ctx.journal.record("rollback", "started", { phase: "rollback", reason: "automatic" });
+      await ctx.journal.record("re-promote", "done", { generation: "0000000002", nonce: "n2", marker: "m2" });
+      await ctx.journal.record("start", "started", { generation: "0000000002" });
+      throw new Error("starting site-api failed: cf curl /v3/apps/app-guid/actions/start exited with 1");
+    });
+    const outcome = await deploy(s.ctx);
+    expect(outcome.exitCode).toBe(1);
+    expect(outcome.message).toContain("it was starting the previous release, so the app may run or be stopped");
+    expect(outcome.message).toContain(`update resume --env prod --run ${s.ctx.run.id}, which continues the rollback`);
+    expect(outcome.message).not.toContain("runs unverified");
     expect(outcome.message).not.toContain("stays stopped");
   });
 

@@ -16,7 +16,7 @@ import { checkGate } from "./gate.ts";
 import { continueJournal, listUpdateRuns, readUpdateRun } from "./journal.ts";
 import { UPDATE_PIN_PREFIX, updateKeys } from "./layout.ts";
 import { computePlan, pinsCutover, planHash, releaseContentMigrations, replicaCopy, sameVersions, sourceMajor, versionSet } from "./plan.ts";
-import { startedPrevious } from "./rollback.ts";
+import { previousReleaseStart, startedPrevious } from "./rollback.ts";
 import { releaseStorages } from "./storages.ts";
 import type { RecordedConfiguration } from "./target.ts";
 import { UPDATE_EXIT, type RollbackResult, type UpdateContext, type UpdateOutcome, type UpdatePlan, type UpdateReceipt, type UpdateRecord, type UpdateRun, type VerifyResult, type VersionSet } from "./types.ts";
@@ -262,18 +262,15 @@ async function afterStop(ctx: UpdateContext, flow: Flow, entry: Entry): Promise<
       const scope = fixedText`--env ${literal(ctx.envName)} --run ${literal(ctx.run.id)}`;
       if (isClockRefusal(cause)) return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`the deploy failed at ${failure}, and the automatic rollback stopped before it changed anything: ${messageOf(cause)}; the app stays stopped; do not start it by hand; run update resume ${scope} from a machine whose clock is within ${MAX_SKEW_MS / 1000} s of the store's, which rolls back${flow.promoted === null ? fixedText`, or update abort ${scope}, which starts the previous release on the unchanged replica` : literal("")}`);
       const attempt = await readUpdateRun(ctx, ctx.run.id).catch(() => null);
-      if (attempt !== null && rollbackStarted(attempt)) return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`the deploy failed at ${failure}, and the automatic rollback did not finish: ${messageOf(cause)}; the rollback started the previous release, which runs unverified; do not stop it by hand; run update resume ${scope}, which ${startedPrevious(attempt) === null ? literal("runs the rollback again") : literal("verifies it again")}`);
+      const reached = attempt === null ? "none" : previousReleaseStart(attempt);
+      if (attempt !== null && reached === "started") return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`the deploy failed at ${failure}, and the automatic rollback did not finish: ${messageOf(cause)}; the rollback started the previous release, which runs unverified; do not stop it by hand; run update resume ${scope}, which ${startedPrevious(attempt) === null ? literal("runs the rollback again") : literal("verifies it again")}`);
+      if (reached === "starting") return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`the deploy failed at ${failure}, and the automatic rollback did not finish: ${messageOf(cause)}; it was starting the previous release, so the app may run or be stopped (the status of the target shows which); do not start or stop it by hand; run update resume ${scope}, which continues the rollback`);
       return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`the deploy failed at ${failure}, and the automatic rollback did not finish: ${messageOf(cause)}; the app stays stopped; do not start it by hand; run update resume ${scope}, which runs the rollback again`);
     }
     if (ended === "stopped") return outcomeOf(ctx, UPDATE_EXIT.refused, stoppedAfterRollback(ctx, fixedText`the deploy failed at ${failure}`, flow.from));
     return outcomeOf(ctx, UPDATE_EXIT.rolledBack, flow.cutoverBackup === null ? fixedText`the deploy failed at ${failure} before its cutover backup; nothing was promoted, and the previous release runs again on the unchanged replica` : fixedText`the deploy failed at ${failure}; rolled back to the cutover state`);
   }
   return concludeVerify(ctx, "deploy", result, (run) => known(run, flow), flow.startedBefore);
-}
-
-function rollbackStarted(run: UpdateRun): boolean {
-  const begun = run.records.map((r) => r.step === "rollback" && r.state === "started").lastIndexOf(true);
-  return begun >= 0 && run.records.slice(begun + 1).some((r) => r.step === "start" && r.state === "started");
 }
 
 function failedStart(failure: string): VerifyResult {

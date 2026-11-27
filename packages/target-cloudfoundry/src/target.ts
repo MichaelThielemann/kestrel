@@ -66,6 +66,14 @@ const messageOf = (cause: unknown): string => (cause instanceof Error ? cause.me
 
 const RETRIED_TITLES: ReadonlySet<string> = new Set(["CF-ServiceUnavailable", "CF-RateLimitExceeded"]);
 
+const parsedJson = (text: string): unknown => {
+  try {
+    return JSON.parse(text) ?? null;
+  } catch {
+    return undefined;
+  }
+};
+
 type Attempt<T> = { ok: true; value: T } | { ok: false; error: CfApiError; again: boolean };
 
 const EVIDENCE_EVENT = /stop|crash/;
@@ -131,12 +139,8 @@ export async function cloudFoundryTarget(raw: Record<string, unknown>, deps: Tar
     const { status, body: text } = withHeaders ? splitHeaders(result.stdout) : { status: null, body: result.stdout };
     const http = status === null ? "" : ` (HTTP ${status})`;
     if (result.code !== 0) return { ok: false, again: true, error: new CfApiError(`cf ${(method === "GET" ? ["curl", path] : ["curl", "-X", method, path]).join(" ")} exited with ${result.code}${http}`) };
-    let body: unknown;
-    try {
-      body = JSON.parse(text);
-    } catch {
-      return { ok: false, again: true, error: new CfApiError(noJsonMessage(path, text, status)) };
-    }
+    const body = parsedJson(text) ?? (withHeaders ? parsedJson(result.stdout) : undefined);
+    if (body === undefined) return { ok: false, again: true, error: new CfApiError(noJsonMessage(path, text, status)) };
     const errors: unknown = Reflect.get(Object(body), "errors");
     if (Array.isArray(errors) && errors.length > 0) {
       const titles = errors.map((e: unknown): unknown => Reflect.get(Object(e), "title")).filter((t): t is string => typeof t === "string");

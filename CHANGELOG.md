@@ -105,10 +105,10 @@
   tried up to three times, 2 s and 5 s apart. Earlier, a single such answer while the app was stopped for a deploy
   started the automatic rollback, halted `verify`, or stopped the rollback itself. Writes, calls that ran out of time
   and other API errors are not repeated. The error after the last try names the HTTP status, and for an answer
-  that is no JSON quotes its first 200 characters.
+  that is no JSON quotes its first 200 characters, unless it begins like JSON.
 - `kestrel-ops`: when the automatic rollback of a failed deploy step started the previous release and then failed, the
   message says that the previous release runs unverified and not to stop it by hand, instead of saying that the app
-  stays stopped.
+  stays stopped; when the start itself may have failed, it says that the app may run or be stopped.
 - `delivery-static`: a page switched to draft, renamed, or re-rendered with fewer formats no longer stays online
   when the blob store fails to remove its old files. The status row records the keys still to be removed (the new
   optional `pendingRemoval` of `StatusRow`) in the same write that changes it, and `delivery.resumeStale` removes them

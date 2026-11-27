@@ -73,7 +73,9 @@ The `target` block of an environment in `kestrel.environments.json` names this p
   during a rollback does not end the step. A call that writes (`POST`, `PATCH`, `DELETE`, `cf apply-manifest`) is
   never repeated, nor a call that did not finish in time or ended by a signal, nor another error the API names
   (such as `CF-ResourceNotFound`), nor a `cf target` that names another org or space. A wait with a deadline (stop,
-  start, readiness) can run past it by the pauses of its last read. The last try of a read asks for the response
+  start, readiness) can run past it by the pauses of its last read. A `cf curl` that exits with an error just before
+  `callTimeoutMs` runs out is repeated as well, so one read can take up to three times `callTimeoutMs` (120 s each by
+  default) plus the pauses. The last try of a read asks for the response
   headers (`cf curl -i`), so its error names the HTTP status.
 - **Describe** records the app's guid, its current droplet (null only when the platform answers that the app
   has none), its newest revision (guid and version, or null) and the names of its environment variables,
@@ -85,7 +87,8 @@ The `target` block of an environment in `kestrel.environments.json` names this p
   newest generation of its replica.
 
 Messages name the cf command and its exit code, never what cf printed; the one exception is an answer of
-`cf curl` that is no JSON, whose first 200 characters the message quotes, never a response header. Colored and
+`cf curl` that is no JSON, whose first 200 characters the message quotes, never a response header, and never a body
+that begins like JSON (`{` or `[`) but does not parse, which is only counted. Colored and
 trace output are switched off, also when `CF_TRACE` is set in the caller's environment. A failing `cf app <app> --guid` is reported as a
 missing app or an expired cf session, which `cf target` does not reveal.
 
