@@ -18,7 +18,9 @@ import { packageDir, packageEntry } from "./packages.ts";
 import type { Prompt } from "./questions.ts";
 import { fixedText, literal, Redactor } from "./redact.ts";
 import type { PollOptions } from "./replica.ts";
+import type { PointTarget } from "./point.ts";
 import { restoreBackup, restoreToLocal } from "./restore.ts";
+import { restoreAt } from "./restoreAt.ts";
 import { s3Store } from "./s3Store.ts";
 import { status } from "./status.ts";
 import type { ObjectStore } from "./store.ts";
@@ -75,7 +77,9 @@ export const USAGE = `usage:
   backup verify <id>
   backup prune [--dry-run]
   restore --backup <id> [--no-safety-backup]
-  restore --to local <dir> (--backup <id> | --latest) [--with-media] [--keep-sessions]
+  restore (--at <time> | --generation <name>) [--no-safety-backup]
+  restore --to local <dir> (--backup <id> | --latest | --at <time> | --generation <name>) [--with-media] [--keep-sessions]
+  <time>: ISO 8601 with its offset, such as 2026-11-27T14:59:00Z, or epoch milliseconds
 common options: --env <name>, --json, --yes, --answers <file>, --keep (keep the local working directory),
   --break-lock (release the lock of a run that ended without releasing it)
 exit codes: 0 done, 1 a check failed or a step was refused, 2 usage or configuration error`;
@@ -88,7 +92,7 @@ export interface ParsedArgs {
 
 type Parsed = ParsedArgs;
 
-const VALUE_FLAGS = new Set(["--env", "--kind", "--backup", "--to", "--answers"]);
+const VALUE_FLAGS = new Set(["--env", "--kind", "--backup", "--to", "--answers", "--at", "--generation"]);
 
 /** Splits `argv` into operands and flags; a flag in `valueFlags` takes the next argument as its value (exit 2 without one). */
 export function parseArgs(argv: readonly string[], valueFlags: ReadonlySet<string>): ParsedArgs {
@@ -118,7 +122,8 @@ type Command =
   | { name: "backup-verify"; id: string }
   | { name: "backup-prune"; dryRun: boolean }
   | { name: "restore"; backupId: string; noSafetyBackup: boolean }
-  | { name: "restore-local"; dir: string; backupId: string | null; withMedia: boolean; keepSessions: boolean };
+  | { name: "restore-at"; point: PointTarget; noSafetyBackup: boolean }
+  | { name: "restore-local"; dir: string; backupId: string | null; point: PointTarget | null; withMedia: boolean; keepSessions: boolean };
 
 const COMMON_FLAGS = ["--env", "--json", "--yes", "--answers", "--keep", "--break-lock"];
 
@@ -129,7 +134,8 @@ const COMMANDS: Record<Command["name"], { label: string; flags: string[] }> = {
   "backup-verify": { label: "backup verify", flags: [] },
   "backup-prune": { label: "backup prune", flags: ["--dry-run"] },
   restore: { label: "restore --backup", flags: ["--backup", "--no-safety-backup"] },
-  "restore-local": { label: "restore --to local", flags: ["--to", "--backup", "--latest", "--with-media", "--keep-sessions"] },
+  "restore-at": { label: "restore --at/--generation", flags: ["--at", "--generation", "--backup", "--no-safety-backup"] },
+  "restore-local": { label: "restore --to local", flags: ["--to", "--backup", "--latest", "--at", "--generation", "--with-media", "--keep-sessions"] },
 };
 
 const usage = (message: string, element?: string): OpsError => new OpsError(message, 2, element);
@@ -139,11 +145,28 @@ function backupIdArgument(id: string, element: string): string {
   return id;
 }
 
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+const GENERATION_NAME = /^\d{8}T\d{6}Z(?:-[0-9a-f]+)?$/;
+
+function timeArgument(value: string): number {
+  const ms = /^\d+$/.test(value) ? Number(value) : ISO_TIME.test(value) ? Date.parse(value) : Number.NaN;
+  if (!Number.isSafeInteger(ms)) throw usage(`--at takes an ISO 8601 time with its offset, such as 2026-11-27T14:59:00Z, or epoch milliseconds, not ${value}`, "--at");
+  return ms;
+}
+
+function pointArgument(parsed: Parsed): PointTarget | null {
+  const at = flagValue(parsed, "--at");
+  const generation = flagValue(parsed, "--generation");
+  if (at !== null && generation !== null) throw usage("restore takes --at <time> or --generation <name>, not both", "--generation");
+  if (generation !== null && !GENERATION_NAME.test(generation)) throw usage(`${generation} is not a generation name (<yyyymmddThhmmssZ>, optionally followed by - and hex digits)`, "--generation");
+  return at !== null ? { at: timeArgument(at) } : generation !== null ? { generation } : null;
+}
+
 function commandName(parsed: Parsed): Command["name"] {
   const [command, sub] = parsed.positional;
   if (command === "status") return "status";
   if (command === "backup" && (sub === "create" || sub === "list" || sub === "verify" || sub === "prune")) return `backup-${sub}`;
-  if (command === "restore") return parsed.flags.has("--to") ? "restore-local" : "restore";
+  if (command === "restore") return parsed.flags.has("--to") ? "restore-local" : parsed.flags.has("--at") || parsed.flags.has("--generation") ? "restore-at" : "restore";
   throw usage(command === undefined ? "no command given" : `unknown command ${parsed.positional.slice(0, 2).join(" ")}`);
 }
 
@@ -156,7 +179,7 @@ function readCommand(parsed: Parsed): Command {
   const foreign = [...parsed.flags.keys()].filter((f) => !allowed.has(f));
   if (foreign.length > 0) throw usage(`${label} does not take ${foreign.join(", ")}`, foreign[0]);
   const [, sub, ...rest] = parsed.positional;
-  const operands = name === "status" || name === "restore" ? parsed.positional.slice(1) : rest;
+  const operands = name === "status" || name === "restore" || name === "restore-at" ? parsed.positional.slice(1) : rest;
   const expected = name === "backup-verify" ? 1 : 0;
   if (name !== "restore-local" && operands.length !== expected) throw usage(expected === 1 ? "backup verify needs one backup id" : `${label} takes no argument ${operands.join(" ")}`);
   const backup = flagValue(parsed, "--backup");
@@ -171,16 +194,23 @@ function readCommand(parsed: Parsed): Command {
     case "backup-prune":
       return { name, dryRun: parsed.flags.has("--dry-run") };
     case "restore":
-      if (backup === null) throw usage("restore needs --backup <id> or --to local <dir>", "--backup");
+      if (backup === null) throw usage("restore needs --backup <id>, --at <time>, --generation <name> or --to local <dir>", "--backup");
       return { name, backupId: backupIdArgument(backup, "--backup"), noSafetyBackup: parsed.flags.has("--no-safety-backup") };
+    case "restore-at": {
+      if (backup !== null) throw usage("restore takes one of --backup <id>, --at <time> and --generation <name>", "--backup");
+      const point = pointArgument(parsed);
+      if (point === null) throw usage("restore needs --at <time> or --generation <name>", "--at");
+      return { name, point, noSafetyBackup: parsed.flags.has("--no-safety-backup") };
+    }
     case "restore-local": {
       if (flagValue(parsed, "--to") !== "local") throw usage("--to takes local <dir>", "--to");
       if (sub === undefined || rest.length > 0) throw usage("restore --to local needs one directory", "--to");
       const latest = parsed.flags.has("--latest");
-      if ((backup === null) === !latest) throw usage("restore --to local needs --backup <id> or --latest", "--backup");
+      const point = pointArgument(parsed);
+      if ([backup !== null, latest, point !== null].filter(Boolean).length !== 1) throw usage("restore --to local needs one of --backup <id>, --latest, --at <time> and --generation <name>", "--backup");
       const withMedia = parsed.flags.has("--with-media");
       if (backup === null && withMedia) throw usage("--with-media needs --backup <id>", "--with-media");
-      return { name, dir: sub, backupId: backup === null ? null : backupIdArgument(backup, "--backup"), withMedia, keepSessions: parsed.flags.has("--keep-sessions") };
+      return { name, dir: sub, backupId: backup === null ? null : backupIdArgument(backup, "--backup"), point, withMedia, keepSessions: parsed.flags.has("--keep-sessions") };
     }
     default:
       return { name };
@@ -389,7 +419,7 @@ export async function runOps(argv: readonly string[], options: RunOptions = {}):
     const named = cmd.name === "backup-verify" ? cmd.id : cmd.name === "restore" || cmd.name === "restore-local" ? cmd.backupId : null;
     const owner = named === null ? null : parseBackupId(named)?.env;
     if (named !== null && owner !== envName) throw usage(`backup ${named} belongs to environment ${owner ?? "?"}, not ${envName}`, named);
-    const name = cmd.name === "restore-local" ? "restore" : cmd.name;
+    const name = cmd.name === "restore-local" || cmd.name === "restore-at" ? "restore" : cmd.name;
     const writing = name !== "status" && name !== "backup-list";
     opened = await openContext(options, {
       envName,
@@ -400,7 +430,7 @@ export async function runOps(argv: readonly string[], options: RunOptions = {}):
       answersFile: flagValue(parsed, "--answers"),
       yes: parsed.flags.has("--yes"),
       keep: parsed.flags.has("--keep"),
-      project: options.project ?? (cmd.name === "backup-create" || cmd.name === "restore" ? projectFacts(root) : { versions: {}, lockfileSha256: null }),
+      project: options.project ?? (cmd.name === "backup-create" || cmd.name === "restore" || cmd.name === "restore-at" ? projectFacts(root) : { versions: {}, lockfileSha256: null }),
       redactor,
       out,
     });
@@ -459,7 +489,7 @@ export async function runOps(argv: readonly string[], options: RunOptions = {}):
         return 0;
       }
       case "restore-local": {
-        const result = await restoreToLocal(ctx, { dir: cmd.dir, backupId: cmd.backupId, withMedia: cmd.withMedia, keepSessions: cmd.keepSessions });
+        const result = await restoreToLocal(ctx, { dir: cmd.dir, backupId: cmd.backupId, withMedia: cmd.withMedia, keepSessions: cmd.keepSessions, ...(cmd.point === null ? {} : { point: cmd.point }) });
         out.info(`wrote ${result.file} (${result.sessionsDeleted} session(s) removed, ${result.originals} original(s))`);
         await finish(true, {});
         emit("restore-local", { ok: true, ...result });
@@ -470,6 +500,14 @@ export async function runOps(argv: readonly string[], options: RunOptions = {}):
         if (result.safetyBackup !== null) await unpin(ctx, result.safetyBackup, runId).catch((cause: unknown) => out.warn(`the pre-restore backup ${result.safetyBackup ?? ""} could not be released: ${messageOf(cause)}`));
         out.info(result.noop ? `restore of ${cmd.backupId}: nothing to do` : `restored ${cmd.backupId}: ${result.originalsRestored.length} original(s) copied back, delivery ${result.delivery.written.length} written / ${result.delivery.removed.length} removed, ${result.sessionsDeleted} session(s) ended${result.promoted ? `, generation ${result.promoted.generation} (${result.acknowledgement ?? "unconfirmed"})` : ""}`);
         await finish(true, { backupId: cmd.backupId });
+        emit("restore", { ok: true, ...result });
+        return 0;
+      }
+      case "restore-at": {
+        const result = await restoreAt(ctx, { ...cmd.point, noSafetyBackup: cmd.noSafetyBackup });
+        if (result.safetyBackup !== null) await unpin(ctx, result.safetyBackup, runId).catch((cause: unknown) => out.warn(`the pre-restore backup ${result.safetyBackup ?? ""} could not be released: ${messageOf(cause)}`));
+        out.info(`restored generation ${result.point.generation} up to ${new Date(result.point.lastFrameAt).toISOString()}: ${result.sessionsDeleted} session(s) ended${result.promoted ? `, generation ${result.promoted.generation} (${result.acknowledgement ?? "unconfirmed"})` : ""}`);
+        await finish(true, { generation: result.point.generation, at: result.point.lastFrameAt });
         emit("restore", { ok: true, ...result });
         return 0;
       }

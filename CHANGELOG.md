@@ -74,6 +74,23 @@
   `backup create` document carries `replica` with `generation`, `lastFrameAt` and `ageMs`. Setting the field is
   recommended.
 - `docs/runbook.md`: the everyday operations of a deployed instance with exact commands.
+- `kestrel-ops`: `restore --at <time>` restores the database the replica held at that time, and `restore --generation
+  <name>` a whole replica generation, over the environment: the newest generation whose snapshot was taken at or
+  before the time, with its WAL segments up to it. The restore reports what it discards, writes a `pre-restore`
+  backup, empties the login sessions, promotes the database with `origin.json` of kind `restore` (or installs it on a
+  target that keeps its disk) and starts the app. It changes neither originals nor the delivery prefix and warns
+  before the `confirm` answer that outputs of documents created or moved after the time stay online and that
+  originals deleted for good since then stay missing. It reaches back as far as `retentionSeconds` of
+  `replication-sqlite` keeps generations (48 hours by default); times are whole seconds. A time before the oldest
+  snapshot, an unknown generation, an unfinished placement, a missing segment among those up to the time, a point
+  before a generation an update placed and a replication runtime before 6 end with exit 1 before the app stops;
+  segments missing right after the last one up to the time end the restored state there, with a warning. The `kestrel-ops/restore@1` document of such a
+  restore carries `point` and `warnings` and no `backupId`; that of `restore --backup` is unchanged.
+  `restore --to local <dir>` takes `--at` and `--generation` as well. The library exports `restoreAt` with
+  `RestoreAtOptions`, `RestoreAtResult` and `RestoredPoint`, and `PointTarget`; `LocalRestoreOptions` takes the
+  optional `point`, and `buildDatabase` takes an optional time and also answers the number of segments applied.
+- `replication-sqlite`: `@michaelthielemann/kestrel-replication-sqlite/impl` exports `snapshotTime`, the time the
+  snapshot of a generation was taken, read from its name.
 - `replication-sqlite`: `replication.readStatus` returns `note`: `null` without a hint, otherwise the text of the
   module's health, including the note of the instance lock. The note covers syncs that have fallen behind, a second
   process writing to the replica and a prepared restore; the health itself stays `ok`. Once the instance lock is lost,
@@ -163,6 +180,11 @@
 
 ### Fixed
 
+- `replication-sqlite`: `restoreFromBlobs` with `at`, and so `replication.prepareRestore` with `at`, applies the WAL
+  segments in key order up to the first one stamped after the time and answers `NOT_FOUND`, naming the generation
+  and the missing numbers, when a segment number is missing among them; no `<file>.restore` is written then.
+  Earlier, it applied every segment stamped at or before the time, skipping missing ones, so a gap or a clock that
+  jumped back rebuilt a state the database never had. Without `at` nothing changes.
 - `kestrel update` names a second cause when its local start becomes ready without applying a pending content
   migration: besides the environment of `update.localBoot`, the migrations module may not have been given the list of
   the project's migration files.

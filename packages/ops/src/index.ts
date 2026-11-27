@@ -13,6 +13,8 @@ export { confirm, QUESTIONS, type AnswerSource, type Prompt, type QuestionId } f
 export { Redactor } from "./redact.ts";
 export { acknowledgement, blobstoreOf, buildDatabase, checkPromotable, listGenerations, markerKey, MAX_SKEW_MS, promote, promotionName, SEALING_MAJOR, sealOf, stableGenerations, type Acknowledgement, type Applied, type Generation, type Origin, type PollOptions, type Promoted, type PromoteInput, type Seal, type SealReport } from "./replica.ts";
 export { restoreBackup, restoreToLocal, type LocalRestoreOptions, type RestoreOptions, type RestoreResult } from "./restore.ts";
+export { restoreAt, type RestoreAtOptions, type RestoreAtResult, type RestoredPoint } from "./restoreAt.ts";
+export type { PointTarget } from "./point.ts";
 export { runOps, terminalPrompt, USAGE, type RunOptions, type StoreFactory } from "./run.ts";
 export { s3Store, type S3Store, type S3StoreConfig } from "./s3Store.ts";
 export { appClock, serverClock, type ServerClock } from "./serverTime.ts";

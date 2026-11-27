@@ -8,6 +8,7 @@ import { Interrupted } from "./interrupt.ts";
 import { fromJsonl, hex, keys, type BlobEntry, type Manifest, type SiteEntry } from "./layout.ts";
 import { confirm } from "./questions.ts";
 import { placedUnstarted, recordPlacement, unfinishedPlacements } from "./placements.ts";
+import { cutWarnings, replicaPoint, type PointTarget } from "./point.ts";
 import { buildDatabase, checkPromotable, completeGeneration, listGenerations, majorOf, markerKey, namesAfterListed, promote, promotionName, readAcknowledgement, sealOf, SEALING_MAJOR, stableGenerations, type Acknowledgement, type Generation, type Promoted, type SealReport } from "./replica.ts";
 import { updateSettings } from "./environments.ts";
 import { appClock, type ServerClock } from "./serverTime.ts";
@@ -124,17 +125,17 @@ export async function restoreDelivery(ctx: OpsContext, site: readonly SiteEntry[
   return { written, removed };
 }
 
-function describeLoss(ctx: OpsContext, loss: LossReport): string[] {
+function describeLoss(ctx: OpsContext, loss: LossReport, point: string): string[] {
   const lines = [fixedText`changes since ${literal(new Date(loss.since).toISOString())} that the restore discards or reverts:`];
   for (const [table, d] of Object.entries(loss.tables)) lines.push(fixedText`  ${table}: ${d.added} newer row(s) dropped, ${d.changed} changed row(s) reverted, ${d.removed} deleted row(s) back`);
-  if (loss.auditEntriesAfter > 0) lines.push(fixedText`  audit entries after the backup: ${loss.auditEntriesAfter}`);
+  if (loss.auditEntriesAfter > 0) lines.push(fixedText`  audit entries after ${literal(point)}: ${loss.auditEntriesAfter}`);
   const a = loss.access;
   const access: Array<[string, string[]]> = [
-    ["users created after the backup, removed", a.created],
-    ["users deleted after the backup, back", a.deleted],
-    ["users deactivated after the backup, active again", a.deactivated],
+    [`users created after ${point}, removed`, a.created],
+    [`users deleted after ${point}, back`, a.deleted],
+    [`users deactivated after ${point}, active again`, a.deactivated],
     ["users whose roles changed, old roles back", a.rolesChanged],
-    ["second factors reset after the backup, old factor back", a.mfaReset],
+    [`second factors reset after ${point}, old factor back`, a.mfaReset],
   ];
   lines.push(fixedText`access changes:`);
   if (!hasAccessChanges(loss)) lines.push(fixedText`  none`);
@@ -222,9 +223,25 @@ export async function restoreBackup(ctx: OpsContext, options: RestoreOptions): P
 
   await confirm(ctx.answers, "confirm", fixedText`restore ${literal(manifest.id)} (${literal(new Date(manifest.createdAt).toISOString())}) over ${literal(ctx.envName)}: the app stops now`);
   const stop = await stopTarget(ctx);
+  return whileStopped(ctx, stop, (state) => restoreStopped(ctx, manifest, stop, state, options));
+}
+
+/** How far a restore got: whether it changed the app's store, started the app, and which `pre-restore` backup it wrote. */
+export interface RestoreState {
+  changed: boolean;
+  started: boolean;
+  safetyBackup: string | null;
+}
+
+/**
+ * Runs `work` on the app `stop` stopped. When it fails, the output says whether the store changed and whether the
+ * app started again; an app that was running is started again when nothing changed, and the error names the
+ * `pre-restore` backup once one was written.
+ */
+export async function whileStopped<T>(ctx: OpsContext, stop: { wasRunning: boolean }, work: (state: RestoreState) => Promise<T>): Promise<T> {
   const state: RestoreState = { changed: false, started: false, safetyBackup: null };
   try {
-    return await restoreStopped(ctx, manifest, stop, state, options);
+    return await work(state);
   } catch (error) {
     const undo = state.safetyBackup === null ? "" : `, or restore the pre-restore backup ${state.safetyBackup}`;
     if (state.started) ctx.out.error(`the restore ${state.changed ? "changed the store and " : ""}started the app again; check it${undo}`);
@@ -238,15 +255,11 @@ export async function restoreBackup(ctx: OpsContext, options: RestoreOptions): P
   }
 }
 
-interface RestoreState {
-  changed: boolean;
-  started: boolean;
-  safetyBackup: string | null;
-}
+/** The stopped replica's state: its newest generation rebuilt into `file`, or why it cannot be read; `unfinished` names unfinished placements on top of it. */
+export type Current = ({ kind: "readable"; seal: SealReport; file: string } | { kind: "unreadable"; reason: string }) & { unfinished: string[] };
 
-type Current = ({ kind: "readable"; seal: SealReport; file: string } | { kind: "unreadable"; reason: string }) & { unfinished: string[] };
-
-async function readCurrent(ctx: OpsContext, stoppedAt: number): Promise<Current> {
+/** Reads the stopped replica: skips and names unfinished placements on top, classifies the seal of the newest generation (asking about an unsealed stop) and rebuilds it. */
+export async function readCurrent(ctx: OpsContext, stoppedAt: number): Promise<Current> {
   const prefix = ctx.env.app.replicaPrefix;
   let unfinished: string[] = [];
   let seal: SealReport;
@@ -281,20 +294,7 @@ async function restoreStopped(ctx: OpsContext, manifest: Manifest, stop: { stopp
   const originals = await restoreOriginals(ctx, blobs, true);
   const delivery = await restoreDelivery(ctx, site, true);
   const unchangedStore = originals.length === 0 && delivery.written.length === 0 && delivery.removed.length === 0;
-  let loss: LossReport | null = null;
-  if (current.kind === "unreadable") {
-    const lines = [fixedText`the current database cannot be read: ${current.reason}`, fixedText`the restore cannot report what it discards, and its pre-restore backup holds the originals and delivery keys but no database`];
-    for (const line of lines) ctx.out.warn(line);
-    await ctx.journal.record("loss-report", "failed", { error: current.reason });
-    await confirm(ctx.answers, "unreadable-current", fixedLines(lines));
-    if (ctx.env.production) await confirm(ctx.answers, "access-changes", fixedLines([...lines, fixedText`access changes cannot be listed; every login session ends; everyone signs in again`]));
-  } else {
-    loss = lossReport(current.file, restoredDb, manifest.source.lastFrameAt ?? manifest.createdAt);
-    const lines = describeLoss(ctx, loss);
-    await ctx.journal.record("loss-report", "done", { tables: loss.tables, auditEntriesAfter: loss.auditEntriesAfter, access: loss.access });
-    const noop = loss.identical && unchangedStore && current.unfinished.length === 0;
-    if (!noop && (ctx.env.production || hasAccessChanges(loss))) await confirm(ctx.answers, "access-changes", fixedLines([...lines, fixedText`every login session ends; everyone signs in again`]));
-  }
+  const loss = await reportLoss(ctx, current, restoredDb, manifest.source.lastFrameAt ?? manifest.createdAt, "the backup", (report) => !(report.identical && unchangedStore && current.unfinished.length === 0));
 
   const referenced = new Set(blobs.map((b) => b.key));
   const newerOriginals = [...(await listMap(ctx.app, ctx.env.app.mediaPrefix)).keys()].filter((k) => !referenced.has(k));
@@ -318,27 +318,8 @@ async function restoreStopped(ctx: OpsContext, manifest: Manifest, stop: { stopp
     return { ...base, noop: true, ownGeneration: own };
   }
 
-  const clock = ctx.target.transport === "promote" ? await appClock(ctx) : null;
-  if (clock !== null) {
-    checkPromotable(await ctx.target.status(), clock.skewMs);
-    promotionName(await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll), clock.now());
-  }
-  else if (!ctx.target.installDatabase) throw new OpsError("the target can take neither a promoted generation nor a database file", 2, "target");
-
-  let safetyBackup: string | null = null;
-  if (options.noSafetyBackup) ctx.out.warn("no pre-restore backup: --no-safety-backup");
-  else {
-    const mode: BackupMode = current.kind === "unreadable" ? { kind: "unreadable", reason: current.reason, stoppedAt: stop.stoppedAt } : { kind: "stopped", seal: current.seal, stoppedAt: stop.stoppedAt };
-    try {
-      safetyBackup = (await createBackup(ctx, { kind: "pre-restore", mode, pinFor: ctx.runId })).id;
-    } catch (cause) {
-      if (!(cause instanceof Interrupted)) ctx.out.error("the pre-restore backup failed; --no-safety-backup restores without one");
-      throw cause;
-    }
-    state.safetyBackup = safetyBackup;
-    ctx.out.info(`pre-restore backup ${safetyBackup} written and verified`);
-  }
-
+  const clock = await transportClock(ctx);
+  const safetyBackup = await writeSafetyBackup(ctx, current, stop.stoppedAt, state, options.noSafetyBackup === true);
   const beforeWrite = (): void => {
     state.changed = true;
   };
@@ -346,6 +327,83 @@ async function restoreStopped(ctx: OpsContext, manifest: Manifest, stop: { stopp
   await restoreDelivery(ctx, site, false, beforeWrite);
   await ctx.journal.record("blobs", "done", { originals: originals.length, deliveryWritten: delivery.written.length, deliveryRemoved: delivery.removed.length });
 
+  const placed = await placeAndStart(ctx, restoredDb, clock, manifest.id, state);
+  await recordQuietly(ctx, "restore", "done", { backupId: manifest.id, safetyBackup, acknowledgement: placed.acknowledgement, ownGeneration: placed.ownGeneration });
+  return { ...base, safetyBackup, ...placed };
+}
+
+/**
+ * Reports what replacing the current database with `restoredDb` discards or reverts, since `since`, with `point`
+ * naming the restored state in the report. Asks for `access-changes` when `needsConsent` holds for the report and the
+ * environment is `production` or access changes; over an unreadable current database it says so, asks for
+ * `unreadable-current` and, in `production`, for `access-changes`, and resolves to null.
+ */
+export async function reportLoss(ctx: OpsContext, current: Current, restoredDb: string, since: number, point: string, needsConsent: (loss: LossReport) => boolean): Promise<LossReport | null> {
+  if (current.kind === "unreadable") {
+    const lines = [fixedText`the current database cannot be read: ${current.reason}`, fixedText`the restore cannot report what it discards, and its pre-restore backup holds the originals and delivery keys but no database`];
+    for (const line of lines) ctx.out.warn(line);
+    await ctx.journal.record("loss-report", "failed", { error: current.reason });
+    await confirm(ctx.answers, "unreadable-current", fixedLines(lines));
+    if (ctx.env.production) await confirm(ctx.answers, "access-changes", fixedLines([...lines, fixedText`access changes cannot be listed; every login session ends; everyone signs in again`]));
+    return null;
+  }
+  const loss = lossReport(current.file, restoredDb, since);
+  const lines = describeLoss(ctx, loss, point);
+  await ctx.journal.record("loss-report", "done", { tables: loss.tables, auditEntriesAfter: loss.auditEntriesAfter, access: loss.access });
+  if (needsConsent(loss) && (ctx.env.production || hasAccessChanges(loss))) await confirm(ctx.answers, "access-changes", fixedLines([...lines, fixedText`every login session ends; everyone signs in again`]));
+  return loss;
+}
+
+/**
+ * Checks, before anything is written, that the target can take the restored database: for a promotion, that the
+ * target is stopped, the clocks agree and a generation name is free, resolving to the app's clock; null for a target
+ * that installs a database file; exit 2 for a target that does neither.
+ */
+export async function transportClock(ctx: OpsContext): Promise<ServerClock | null> {
+  const clock = ctx.target.transport === "promote" ? await appClock(ctx) : null;
+  if (clock !== null) {
+    checkPromotable(await ctx.target.status(), clock.skewMs);
+    promotionName(await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll), clock.now());
+  } else if (!ctx.target.installDatabase) throw new OpsError("the target can take neither a promoted generation nor a database file", 2, "target");
+  return clock;
+}
+
+/** Writes and verifies the `pre-restore` backup of the stopped state into `state`, or warns and resolves to null when `skip` is set. */
+export async function writeSafetyBackup(ctx: OpsContext, current: Current, stoppedAt: number, state: RestoreState, skip: boolean): Promise<string | null> {
+  if (skip) {
+    ctx.out.warn("no pre-restore backup: --no-safety-backup");
+    return null;
+  }
+  const mode: BackupMode = current.kind === "unreadable" ? { kind: "unreadable", reason: current.reason, stoppedAt } : { kind: "stopped", seal: current.seal, stoppedAt };
+  let safetyBackup: string;
+  try {
+    safetyBackup = (await createBackup(ctx, { kind: "pre-restore", mode, pinFor: ctx.runId })).id;
+  } catch (cause) {
+    if (!(cause instanceof Interrupted)) ctx.out.error("the pre-restore backup failed; --no-safety-backup restores without one");
+    throw cause;
+  }
+  state.safetyBackup = safetyBackup;
+  ctx.out.info(`pre-restore backup ${safetyBackup} written and verified`);
+  return safetyBackup;
+}
+
+/** What {@link placeAndStart} did. */
+export interface Placed {
+  sessionsDeleted: number;
+  promoted: Promoted | null;
+  acknowledgement: Acknowledgement | null;
+  ownGeneration: string | null;
+}
+
+/**
+ * Empties the login sessions of `restoredDb`, checks its integrity, promotes it with `origin.json` of kind `restore`
+ * naming `source` (with `clock`) or installs it on the target (without), starts the app and, after a promotion, waits
+ * for its acknowledgement and its own first generation.
+ */
+export async function placeAndStart(ctx: OpsContext, restoredDb: string, clock: ServerClock | null, source: string, state: RestoreState): Promise<Placed> {
+  const beforeWrite = (): void => {
+    state.changed = true;
+  };
   const sessionsDeleted = deleteSessions(restoredDb);
   const prepared = ctx.workspace.path("restore.db");
   vacuumInto(restoredDb, prepared);
@@ -354,7 +412,7 @@ async function restoreStopped(ctx: OpsContext, manifest: Manifest, stop: { stopp
   let promoted: Promoted | null = null;
   let ack: Acknowledgement | null = null;
   if (clock !== null) {
-    promoted = await promote({ store: ctx.app, prefix: ctx.env.app.replicaPrefix, target: ctx.target, database: prepared, origin: { kind: "restore", source: manifest.id }, serverNow: clock.now, skewMs: clock.skewMs, clock: ctx.clock, poll: ctx.poll, beforePlace: async (generation) => {
+    promoted = await promote({ store: ctx.app, prefix: ctx.env.app.replicaPrefix, target: ctx.target, database: prepared, origin: { kind: "restore", source }, serverNow: clock.now, skewMs: clock.skewMs, clock: ctx.clock, poll: ctx.poll, beforePlace: async (generation) => {
         await recordPlacement(ctx, generation);
         beforeWrite();
       } });
@@ -386,8 +444,7 @@ async function restoreStopped(ctx: OpsContext, manifest: Manifest, stop: { stopp
     }
     own = await ownGeneration(ctx, order, startedAt);
   }
-  await recordQuietly(ctx, "restore", "done", { backupId: manifest.id, safetyBackup, acknowledgement: ack, ownGeneration: own });
-  return { ...base, safetyBackup, sessionsDeleted, promoted, acknowledgement: ack, ownGeneration: own };
+  return { sessionsDeleted, promoted, acknowledgement: ack, ownGeneration: own };
 }
 
 async function isUnacknowledgedPromotion(store: ObjectStore, prefix: string, generation: Generation): Promise<boolean> {
@@ -481,6 +538,8 @@ export interface LocalRestoreOptions {
   backupId: string | null;
   withMedia: boolean;
   keepSessions: boolean;
+  /** With `backupId` null: the state of the replica at a time, or a whole generation, in place of the newest generation. */
+  point?: PointTarget;
 }
 
 function caseTwins(blobs: readonly BlobEntry[]): Array<[string, string]> {
@@ -510,7 +569,7 @@ function ignoresCase(dir: string): boolean {
   }
 }
 
-/** Writes a backup's database (or the newest replica generation; an unfinished placement on top is named and skipped) to `<dir>/kestrel.db`, sessions removed unless kept, optionally with the originals under `<dir>/blobs/` after the `confirm` answer; refused before anything is written when originals whose keys differ only in case meet a directory that does not tell them apart; no directory is created before the answer, and a run that fails removes the files and directories it created. */
+/** Writes a backup's database (or the newest replica generation, an unfinished placement on top named and skipped, or the replica's state at {@link LocalRestoreOptions.point}) to `<dir>/kestrel.db`, sessions removed unless kept, optionally with the originals under `<dir>/blobs/` after the `confirm` answer; refused before anything is written when originals whose keys differ only in case meet a directory that does not tell them apart; no directory is created before the answer, and a run that fails removes the files and directories it created. */
 export async function restoreToLocal(ctx: OpsContext, options: LocalRestoreOptions): Promise<{ file: string; sessionsDeleted: number; originals: number }> {
   const dir = resolve(options.dir);
   const file = join(dir, "kestrel.db");
@@ -518,7 +577,12 @@ export async function restoreToLocal(ctx: OpsContext, options: LocalRestoreOptio
   if (existsSync(file)) throw new OpsError(`${file} exists; choose an empty directory`, 1, file);
   const source = ctx.workspace.path("local-source.db");
   let blobs: BlobEntry[] = [];
-  if (options.backupId === null) {
+  if (options.backupId === null && options.point !== undefined) {
+    const chosen = await replicaPoint(ctx, options.point);
+    for (const line of cutWarnings(chosen)) ctx.out.warn(line);
+    const built = await buildDatabase(ctx.app, ctx.env.app.replicaPrefix, chosen.generation, source, chosen.at ?? undefined);
+    ctx.out.info(fixedText`generation ${literal(built.generation)} rebuilt up to ${literal(new Date(built.at).toISOString())} (${built.segments} segment(s))`);
+  } else if (options.backupId === null) {
     const gens = await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll);
     const unfinished = await unfinishedPlacements(ctx, gens);
     for (const name of unfinished) ctx.out.warn(`generation ${name} is an unfinished placement of a restore that failed (a snapshot without origin.json); the copy holds the generation before it`);

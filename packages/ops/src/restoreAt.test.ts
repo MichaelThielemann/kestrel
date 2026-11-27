@@ -1,0 +1,303 @@
+import { copyFileSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { describe, expect, it, vi } from "vitest";
+import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import { markerKey, type Origin } from "@michaelthielemann/kestrel-replication-sqlite/impl";
+import type { FakeApp } from "./fakeApp.fixture.ts";
+import { createHarness, PREFIXES, type Harness } from "./harness.fixture.ts";
+import { stamp } from "./layout.ts";
+import { MemoryBucket, memoryStore } from "./memoryStore.ts";
+import { listGenerations } from "./replica.ts";
+import type { ObjectStore } from "./store.ts";
+import type { Target } from "./target.ts";
+
+const iso = (ms: number): string => new Date(ms).toISOString();
+
+const readJson = <T>(bucket: MemoryBucket, key: string): T | null => {
+  const data = bucket.objects.get(key)?.data;
+  return data === undefined ? null : boundaryCast<T>(JSON.parse(new TextDecoder().decode(data)), "json");
+};
+
+interface History {
+  base: number;
+  generation: string;
+}
+
+async function atTime(ms: number, work: () => Promise<void>): Promise<void> {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(ms);
+    await work();
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
+async function history(h: Harness, later?: (base: number) => Promise<void>): Promise<History> {
+  const base = Math.floor((Date.now() - 3_600_000) / 1000) * 1000;
+  await atTime(base, async () => {
+    await h.app.start();
+    await h.app.seed();
+    vi.setSystemTime(base + 10_000);
+    h.app.run(`INSERT INTO pages VALUES ('news', 'News', 'Written at ten seconds')`);
+    await h.app.sync();
+    vi.setSystemTime(base + 20_000);
+    h.app.run(`UPDATE pages SET "title" = 'Broken' WHERE "id" = 'home'`);
+    await h.app.sync();
+    await later?.(base);
+  });
+  const gens = await listGenerations(h.store, PREFIXES.replica);
+  return { base, generation: gens[0]?.name ?? "" };
+}
+
+const titles = (rows: unknown[]): Record<string, string> => Object.fromEntries(boundaryCast<Array<{ id: string; title: string }>>(rows, "host").map((row) => [row.id, row.title]));
+
+const accept = (h: Harness): string[] => ["--yes", "--answers", h.answers({ "access-changes": "accept" }), "--json"];
+
+describe("restore --at", () => {
+  it("restores the state at the time from the replica after a pre-restore backup, promoting it with origin.json of kind restore", async () => {
+    const bucket = new MemoryBucket("restore-at");
+    const h = createHarness({ store: memoryStore(bucket) });
+    try {
+      const { base, generation } = await history(h);
+      const restored = await h.run(["restore", "--at", iso(base + 15_000), ...accept(h)]);
+      expect(restored.stderr.split("\n").filter((line) => line !== "")).toEqual(boundaryCast<string[]>(restored.json.warnings, "json").map((line) => `warning: ${line}`));
+      expect(restored.code).toBe(0);
+      expect(restored.json).toMatchObject({ schema: "kestrel-ops/restore@1", ok: true, point: { generation, requestedAt: base + 15_000, lastFrameAt: base + 10_000 }, acknowledgement: "applied" });
+      expect(titles(h.app.rows("pages"))).toEqual({ about: "About", contact: "Contact", home: "Home", news: "News" });
+      expect(String(restored.json.safetyBackup)).toMatch(/^prod-\d{8}T\d{6}Z-pre-restore-[0-9a-f]{4}$/);
+      expect(boundaryCast<{ access: unknown }>(restored.json.loss, "json")).toBeTruthy();
+      const promoted = String(boundaryCast<{ generation: string }>(restored.json.promoted, "json").generation);
+      expect(readJson<Origin>(bucket, markerKey(PREFIXES.replica, promoted, "origin"))).toMatchObject({ kind: "restore", source: `${generation}@${iso(base + 10_000)}` });
+      expect(boundaryCast<string[]>(restored.json.warnings, "json").join("\n")).toMatch(/delivery prefix as it is[\s\S]*copies no originals back/);
+
+      const undo = await h.run(["restore", "--backup", String(restored.json.safetyBackup), ...accept(h)]);
+      expect(undo.code).toBe(0);
+      expect(titles(h.app.rows("pages")).home).toBe("Broken");
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it("names what it leaves as it is before the confirm answer, and without it changes nothing", async () => {
+    const bucket = new MemoryBucket("restore-at-confirm");
+    const h = createHarness({ store: memoryStore(bucket) });
+    try {
+      const { base } = await history(h);
+      const writes = bucket.writes.length;
+      const unanswered = await h.run(["restore", "--at", iso(base + 15_000)]);
+      expect(unanswered.code).toBe(1);
+      const left = unanswered.stderr.indexOf("outputs of documents created or moved after");
+      const originals = unanswered.stderr.indexOf("an original deleted for good after");
+      expect(left).toBeGreaterThanOrEqual(0);
+      expect(originals).toBeGreaterThan(left);
+      expect(unanswered.stderr.indexOf('"confirm" needs an answer')).toBeGreaterThan(originals);
+      expect((await h.app.status()).state).toBe("started");
+      expect(bucket.writes.slice(writes).filter((write) => write.key.startsWith(PREFIXES.replica) || write.key.startsWith(PREFIXES.delivery))).toEqual([]);
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it("ends with exit 1 for a time before the oldest generation's snapshot and leaves the app running", async () => {
+    const h = createHarness({ store: memoryStore(new MemoryBucket("restore-at-too-early")) });
+    try {
+      const { base, generation } = await history(h);
+      const early = await h.run(["restore", "--at", String(base - 60_000), "--yes", "--json"]);
+      expect(early.code).toBe(1);
+      expect(early.json).toMatchObject({ schema: "kestrel-ops/error@1", element: "--at" });
+      expect(early.stderr).toContain(`no generation under ${PREFIXES.replica}gen/ holds a snapshot taken at or before ${iso(base - 60_000)}`);
+      expect(early.stderr).toContain(generation);
+      expect((await h.app.status()).state).toBe("started");
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it("refuses a gap among the segments up to the time, and ends the state before a gap right after the last of them with a warning", async () => {
+    const bucket = new MemoryBucket("restore-at-gap");
+    const h = createHarness({ store: memoryStore(bucket) });
+    try {
+      const { base, generation } = await history(h, async (start) => {
+        vi.setSystemTime(start + 30_000);
+        h.app.run(`INSERT INTO pages VALUES ('late', 'Late', 'Written at thirty seconds')`);
+        await h.app.sync();
+      });
+      const broken = [...bucket.objects.keys()].find((key) => key.includes(`/${generation}/wal/`) && key.endsWith(`-${stamp(base + 20_000)}.wal`)) ?? "";
+      expect(broken).not.toBe("");
+      bucket.objects.delete(broken);
+      const seq = Number(/\/wal\/\d+-(\d+)-/.exec(broken)?.[1]);
+
+      const quick = { poll: { delayMs: 1, attempts: 10 } };
+      const across = await h.run(["restore", "--at", iso(base + 35_000), "--yes"], quick);
+      expect(across.code).toBe(1);
+      expect(across.stderr).toContain(`generation ${generation} lacks segment ${seq} up to ${iso(base + 35_000)}`);
+      expect((await h.app.status()).state).toBe("started");
+
+      const before = await h.run(["restore", "--at", iso(base + 25_000), "--yes", "--answers", h.answers({ "access-changes": "accept", "unreadable-current": "accept" }), "--json"], quick);
+      expect(before.code).toBe(0);
+      expect(before.stderr).toContain(`generation ${generation} lacks segment number(s) ${seq} right after the last one stamped up to ${iso(base + 25_000)}`);
+      expect(before.json).toMatchObject({ point: { generation, requestedAt: base + 25_000, lastFrameAt: base + 10_000 } });
+      expect(titles(h.app.rows("pages"))).toEqual({ about: "About", contact: "Contact", home: "Home", news: "News" });
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it("refuses a point before a generation an update placed, before it stops the app", async () => {
+    const bucket = new MemoryBucket("restore-at-upgrade");
+    const store = memoryStore(bucket);
+    const h = createHarness({ store });
+    try {
+      const { base, generation } = await history(h);
+      const upgrade = stamp(base + 30_000);
+      const snapshot = bucket.objects.get(`${PREFIXES.replica}gen/${generation}/snapshot.db`)?.data ?? new Uint8Array();
+      await store.put(`${PREFIXES.replica}gen/${upgrade}/snapshot.db`, snapshot);
+      await store.put(markerKey(PREFIXES.replica, upgrade, "origin"), new TextEncoder().encode(JSON.stringify({ kind: "upgrade", source: "prod-cutover", requestedAt: iso(base + 30_000), nonce: "upgrade-nonce" })));
+      const refused = await h.run(["restore", "--at", iso(base + 15_000), "--yes"]);
+      expect(refused.code).toBe(1);
+      expect(refused.stderr).toContain(`generation ${generation} predates generation ${upgrade}, which an update placed`);
+      expect((await h.app.status()).state).toBe("started");
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it("does not choose an unfinished placement of an earlier restore, and --generation refuses one", async () => {
+    const bucket = new MemoryBucket("restore-at-unfinished");
+    const inner = memoryStore(bucket);
+    let failOrigin = false;
+    const store: ObjectStore = {
+      ...inner,
+      put: async (key, data, options) => {
+        if (failOrigin && key.startsWith(PREFIXES.replica) && key.endsWith("/origin.json")) {
+          failOrigin = false;
+          throw new Error(`connection reset writing ${key}`);
+        }
+        return inner.put(key, data, options);
+      },
+    };
+    const h = createHarness({ store });
+    try {
+      const { base, generation } = await history(h);
+      failOrigin = true;
+      expect((await h.run(["restore", "--at", iso(base + 15_000), ...accept(h)])).code).toBe(1);
+      const half = (await listGenerations(store, PREFIXES.replica)).at(-1)?.name ?? "";
+      expect(half).not.toBe(generation);
+
+      const refused = await h.run(["restore", "--generation", half, ...accept(h)]);
+      expect(refused.code).toBe(1);
+      expect(refused.stderr).toContain(`generation ${half} is an unfinished placement`);
+
+      const again = await h.run(["restore", "--at", iso(Date.now() + 60_000), ...accept(h)]);
+      expect(again.stderr).toContain(`generation ${half} is an unfinished placement`);
+      expect(again.code).toBe(0);
+      expect(again.json).toMatchObject({ point: { generation } });
+      expect(titles(h.app.rows("pages")).home).toBe("Broken");
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it("hands a target that keeps its disk the state through installDatabase and promotes nothing", async () => {
+    const bucket = new MemoryBucket("restore-at-file");
+    const h = createHarness({ store: memoryStore(bucket) });
+    const installed = join(h.root, "installed.db");
+    const app: FakeApp = h.app;
+    const target: Target = {
+      transport: "file",
+      describe: () => app.describe(),
+      status: () => app.status(),
+      stop: () => app.stop(),
+      start: () => app.start(),
+      waitReady: () => app.waitReady(),
+      stopEvidence: () => app.stopEvidence(),
+      installDatabase: async (file) => {
+        copyFileSync(file, installed);
+      },
+    };
+    try {
+      const { base } = await history(h);
+      const before = (await listGenerations(h.store, PREFIXES.replica)).length;
+      const restored = await h.run(["restore", "--at", iso(base + 15_000), ...accept(h)], { targets: { fake: () => target } });
+      expect(restored.code).toBe(0);
+      expect(restored.json).toMatchObject({ promoted: null, acknowledgement: null });
+      const db = new DatabaseSync(installed, { readOnly: true });
+      try {
+        expect(titles(db.prepare(`SELECT * FROM pages ORDER BY "id"`).all())).toEqual({ about: "About", contact: "Contact", home: "Home", news: "News" });
+        expect(db.prepare("SELECT count(*) AS n FROM authn_sessions").get()).toEqual({ n: 0 });
+      } finally {
+        db.close();
+      }
+      const origins = (await listGenerations(h.store, PREFIXES.replica)).slice(before).filter((g) => g.files["origin.json"] !== undefined);
+      expect(origins).toEqual([]);
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it("refuses a replication runtime before 6 with exit 1 before it stops the app", async () => {
+    const h = createHarness({ store: memoryStore(new MemoryBucket("restore-at-five")), runtime: "5.8.1" });
+    try {
+      await h.app.start();
+      await h.app.seed();
+      for (const line of [["restore", "--at", iso(Date.now()), "--yes"], ["restore", "--generation", "20261127T000000Z", "--yes"]]) {
+        const refused = await h.run(line);
+        expect(refused.code, line.join(" ")).toBe(1);
+        expect(refused.stderr, line.join(" ")).toContain("needs a replication runtime from 6 on");
+      }
+      expect((await h.app.status()).state).toBe("started");
+    } finally {
+      await h.dispose();
+    }
+  });
+});
+
+describe("restore --generation", () => {
+  it("restores the named generation with every segment it holds, and ends with exit 1 for a name the replica does not hold", async () => {
+    const h = createHarness({ store: memoryStore(new MemoryBucket("restore-generation")) });
+    try {
+      const { base, generation } = await history(h, async (start) => {
+        vi.setSystemTime(start + 30_000);
+        const snapshot = await h.app.replication?.snapshot();
+        expect(snapshot?.ok).toBe(true);
+        vi.setSystemTime(start + 40_000);
+        h.app.run(`INSERT INTO pages VALUES ('late', 'Late', 'Written in the second generation')`);
+        await h.app.sync();
+      });
+      const gens = await listGenerations(h.store, PREFIXES.replica);
+      expect(gens.map((g) => g.name)).toEqual([generation, expect.stringMatching(new RegExp(`^${stamp(base + 30_000)}-`))]);
+
+      const unknown = await h.run(["restore", "--generation", "20200101T000000Z", "--yes"]);
+      expect(unknown.code).toBe(1);
+      expect(unknown.stderr).toContain("generation 20200101T000000Z is not under");
+
+      const restored = await h.run(["restore", "--generation", generation, ...accept(h)]);
+      expect(restored.code).toBe(0);
+      expect(restored.json).toMatchObject({ point: { generation, requestedAt: null, lastFrameAt: base + 20_000 } });
+      expect(titles(h.app.rows("pages"))).toEqual({ about: "About", contact: "Contact", home: "Broken", news: "News" });
+    } finally {
+      await h.dispose();
+    }
+  });
+});
+
+describe("restore --backup", () => {
+  it("prints the fields of its document as before", async () => {
+    const h = createHarness({ store: memoryStore(new MemoryBucket("restore-backup-fields")) });
+    try {
+      await h.app.start();
+      await h.app.seed();
+      const backup = await h.run(["backup", "create", "--freeze", "--json"]);
+      expect(backup.code).toBe(0);
+      h.app.run(`UPDATE pages SET "title" = 'Changed' WHERE "id" = 'home'`);
+      await h.app.sync();
+      const restored = await h.run(["restore", "--backup", String(backup.json.id), ...accept(h)]);
+      expect(restored.code).toBe(0);
+      expect(Object.keys(restored.json)).toEqual(["schema", "ok", "backupId", "noop", "loss", "safetyBackup", "sessionsDeleted", "originalsRestored", "newerOriginals", "delivery", "promoted", "acknowledgement", "ownGeneration"]);
+    } finally {
+      await h.dispose();
+    }
+  });
+});

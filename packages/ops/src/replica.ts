@@ -111,10 +111,12 @@ export function blobstoreOf(store: ObjectStore): Blobstore {
  * which passes `quick_check`. A later listing that lags behind cannot drop a segment; a listing with a gap in its
  * segment numbers, a listed object that reads as missing and a database that fails `quick_check` are refused with an
  * {@link OpsError}. A store operation that throws, such as a timeout or an interruption, is thrown unchanged; of several, the one of the segment listed first.
+ * With `at`, only the segments up to the first one stamped after it in key order are applied, and only a gap among
+ * them is refused; `at` is then the time of the last segment applied, or of the snapshot when none was.
  */
-export async function buildDatabase(store: ObjectStore, prefix: string, generation: Generation, outFile: string): Promise<{ generation: string; at: number }> {
-  const gap = missingSegments(generation, numbered(generation));
-  if (gap.length > 0) throw new OpsError(gapMessage(generation, gap), 1, `${prefix}gen/${generation.name}`);
+export async function buildDatabase(store: ObjectStore, prefix: string, generation: Generation, outFile: string, at?: number): Promise<{ generation: string; at: number; segments: number }> {
+  const gap = missingSegments(generation, at === undefined ? numbered(generation) : numberedUntil(generation, at));
+  if (gap.length > 0) throw new OpsError(at === undefined ? gapMessage(generation, gap) : gapUntilMessage(generation, gap, at), 1, `${prefix}gen/${generation.name}`);
   const listed = [generation.snapshot, ...generation.segments].filter((info): info is ObjectInfo => info !== null).map((info) => ({ key: info.key, size: info.size }));
   const thrown: { key: string; cause: unknown }[] = [];
   const reads: ObjectStore = {
@@ -129,7 +131,7 @@ export async function buildDatabase(store: ObjectStore, prefix: string, generati
     },
   };
   const blobs: Blobstore = { ...blobstoreOf(reads), list: async () => ok(listed) };
-  const result = await restoreFromBlobs(blobs, prefix, { generation: generation.name }, outFile);
+  const result = await restoreFromBlobs(blobs, prefix, at === undefined ? { generation: generation.name } : { generation: generation.name, at }, outFile);
   const order = new Map(listed.map((info, index) => [info.key, index]));
   const first = thrown.reduce<{ key: string; cause: unknown } | undefined>((lowest, next) => (lowest === undefined || (order.get(next.key) ?? 0) < (order.get(lowest.key) ?? 0) ? next : lowest), undefined);
   if (first !== undefined) throw first.cause;
@@ -189,7 +191,24 @@ const missingSegments = (generation: Generation, segments: number): number[] => 
 
 const numbered = (generation: Generation): number => Math.max(-1, ...generation.segments.map(segmentSeq)) + 1;
 
+const segmentTime = (info: ObjectInfo): number => unstamp(SEGMENT.exec(info.key.slice(info.key.lastIndexOf("/wal/") + 1))?.[2] ?? "");
+
+const byKey = (a: ObjectInfo, b: ObjectInfo): number => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+
+const numberedUntil = (generation: Generation, at: number): number => {
+  const sorted = [...generation.segments].sort(byKey);
+  const later = sorted.findIndex((info) => segmentTime(info) > at);
+  return Math.max(-1, ...(later < 0 ? sorted : sorted.slice(0, later)).map(segmentSeq)) + 1;
+};
+
+const numberedBefore = (generation: Generation, at: number): number => {
+  const later = [...generation.segments].sort(byKey).find((info) => segmentTime(info) > at);
+  return later === undefined ? numbered(generation) : segmentSeq(later);
+};
+
 const gapMessage = (generation: Generation, missing: readonly number[]): string => `generation ${generation.name} lacks segment${missing.length > 1 ? "s" : ""} ${missing.join(", ")} of the ${numbered(generation)} its listing numbers`;
+
+const gapUntilMessage = (generation: Generation, missing: readonly number[], at: number): string => `generation ${generation.name} lacks segment${missing.length > 1 ? "s" : ""} ${missing.join(", ")} up to ${new Date(at).toISOString()}`;
 
 async function listUntilComplete(store: ObjectStore, prefix: string, generation: Generation, segments: (listed: Generation) => number, refuse: (missing: number[], listings: number, listed: Generation) => string, poll: PollOptions): Promise<Generation> {
   const sleep = poll.sleep ?? defaultSleep;
@@ -210,6 +229,28 @@ async function listUntilComplete(store: ObjectStore, prefix: string, generation:
  */
 export function completeGeneration(store: ObjectStore, prefix: string, generation: Generation, poll: PollOptions = {}): Promise<Generation> {
   return listUntilComplete(store, prefix, generation, numbered, (missing, listings, listed) => `${gapMessage(listed, missing)} after ${listings} listings`, poll);
+}
+
+/**
+ * Lists `generation` again until its segment numbers run without a gap from 0 to the number of the first segment
+ * stamped after `at` in key order, or to the highest it shows when none is. After `poll.attempts` listings, a gap
+ * among the segments stamped up to `at` is refused, naming the missing numbers, while numbers missing right before
+ * the first later segment are answered as `cut`: the state at `at` then ends at the segment before them.
+ */
+export async function completeUntil(store: ObjectStore, prefix: string, generation: Generation, at: number, poll: PollOptions = {}): Promise<{ generation: Generation; cut: number[] }> {
+  const sleep = poll.sleep ?? defaultSleep;
+  let listed = generation;
+  for (let i = 0; ; i++) {
+    const missing = missingSegments(listed, numberedBefore(listed, at));
+    if (missing.length === 0) return { generation: listed, cut: [] };
+    if (i >= (poll.attempts ?? 30)) {
+      const inside = missing.filter((seq) => seq < numberedUntil(listed, at));
+      if (inside.length > 0) throw new OpsError(`${gapUntilMessage(listed, inside, at)} after ${i} listings`, 1, `${prefix}gen/${generation.name}`);
+      return { generation: listed, cut: missing };
+    }
+    await sleep(poll.delayMs ?? 1000);
+    listed = (await listGenerations(store, prefix)).find((g) => g.name === generation.name) ?? listed;
+  }
 }
 
 const PLAIN_TIME_NAME = /^\d{8}T\d{6}Z$/;

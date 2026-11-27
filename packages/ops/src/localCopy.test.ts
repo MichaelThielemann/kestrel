@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createHarness, LOCATION, PREFIXES } from "./harness.fixture.ts";
 import { MemoryBucket, memoryStore } from "./memoryStore.ts";
 import { listGenerations } from "./replica.ts";
@@ -53,6 +53,42 @@ describe("restore --to local --latest over an unfinished placement", () => {
       } finally {
         db.close();
       }
+    } finally {
+      await h.dispose();
+    }
+  });
+});
+
+describe("restore --to local --at", () => {
+  it("writes the replica's state at the time to <dir>/kestrel.db", async () => {
+    const h = createHarness({ store: memoryStore(new MemoryBucket("local-at")) });
+    try {
+      const base = Math.floor((Date.now() - 3_600_000) / 1000) * 1000;
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        vi.setSystemTime(base);
+        await h.app.start();
+        await h.app.seed();
+        vi.setSystemTime(base + 10_000);
+        h.app.run(`INSERT INTO pages VALUES ('news', 'News', 'Written at ten seconds')`);
+        await h.app.sync();
+        vi.setSystemTime(base + 20_000);
+        h.app.run(`DELETE FROM pages WHERE "id" = 'about'`);
+        await h.app.sync();
+      } finally {
+        vi.useRealTimers();
+      }
+      const out = join(h.root, "at");
+      const copied = await h.run(["restore", "--to", "local", out, "--at", new Date(base + 15_000).toISOString()]);
+      expect(copied.code).toBe(0);
+      expect(copied.stdout).toContain(`rebuilt up to ${new Date(base + 10_000).toISOString()}`);
+      const db = new DatabaseSync(join(out, "kestrel.db"));
+      try {
+        expect(db.prepare(`SELECT "id" FROM pages ORDER BY "id"`).all().map((row) => row.id)).toEqual(["about", "contact", "home", "news"]);
+      } finally {
+        db.close();
+      }
+      expect((await h.app.status()).state).toBe("started");
     } finally {
       await h.dispose();
     }

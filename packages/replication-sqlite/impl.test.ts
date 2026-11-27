@@ -1130,3 +1130,66 @@ describe("status segmentsSinceSnapshot", () => {
     expect((await s.repl.status()).segmentsSinceSnapshot).toBe(0);
   });
 });
+
+describe("restoreFromBlobs to a point in time", () => {
+  async function timedReplica(steps: readonly number[]) {
+    const s = setup();
+    s.insert(1);
+    expectOk(await s.repl.sync());
+    const times: number[] = [];
+    for (const step of steps) {
+      s.clock.advance(step);
+      s.insert(1);
+      expectOk(await s.repl.sync());
+      times.push(s.clock.now());
+    }
+    const segments = [...s.blobs.blobs.keys()].filter((key) => key.includes("/wal/")).sort();
+    expect(segments).toHaveLength(steps.length);
+    const generation = segments[0]?.split("/")[2] ?? "";
+    return { ...s, times, segments, generation };
+  }
+
+  it("refuses a gap in the segment numbers before the time with NOT_FOUND naming the generation and the missing numbers", async () => {
+    const s = await timedReplica([10_000, 10_000, 10_000, 10_000]);
+    s.blobs.blobs.delete(s.segments[1] ?? "");
+    s.blobs.blobs.delete(s.segments[2] ?? "");
+    const error = expectErr(await s.restoreResult({ at: s.times[3] ?? 0 }), "NOT_FOUND");
+    expect(error.message).toContain(s.generation);
+    expect(error.message).toMatch(/segments 1, 2\b/);
+    expect(await s.restoredCount({ at: s.times[2] ?? 0 })).toMatchObject({ n: 2, ok: "ok", segments: 1, at: s.times[0] });
+  });
+
+  it("applies the segments before a gap that lies after the time, and ends at the segment before a gap the time falls into", async () => {
+    const s = await timedReplica([10_000, 10_000, 10_000, 10_000]);
+    s.blobs.blobs.delete(s.segments[3] ?? "");
+    expect(await s.restoredCount({ at: s.times[1] ?? 0 })).toMatchObject({ n: 3, ok: "ok", segments: 2, at: s.times[1] });
+    s.blobs.blobs.delete(s.segments[1] ?? "");
+    expect(await s.restoredCount({ at: s.times[1] ?? 0 })).toMatchObject({ n: 2, ok: "ok", segments: 1, at: s.times[0] });
+  });
+
+  it("stops at the first segment after the time, so a segment stamped earlier after the clock jumped back is not applied", async () => {
+    const s = await timedReplica([10_000, 10_000, -15_000]);
+    expect(s.times[2]).toBeLessThan(s.times[0] ?? 0);
+    expect(await s.restoredCount({ at: (s.times[0] ?? 0) + 1_000 })).toMatchObject({ n: 2, ok: "ok", segments: 1, at: s.times[0] });
+  });
+
+  it("applies the segments of a listing handed in out of order by their keys", async () => {
+    const s = await timedReplica([10_000, 10_000, 10_000]);
+    const listing = expectOk(await listReplica(s.blobs, "replica/"));
+    const out = join(s.dir, "shuffled.db");
+    const restored = expectOk(await restoreFromBlobs(s.blobs, "replica/", { at: s.times[1] ?? 0 }, out, [...listing.points].reverse(), listing.sizes));
+    expect(restored).toMatchObject({ segments: 2, at: s.times[1] });
+    const db = new DatabaseSync(out, { readOnly: true });
+    expect(boundaryCast<{ n: number }>(db.prepare("SELECT count(*) AS n FROM t").get(), "host").n).toBe(3);
+    db.close();
+  });
+
+  it("prepareRestore to a time across a gap answers NOT_FOUND and writes no restore file", async () => {
+    const s = await timedReplica([10_000, 10_000, 10_000]);
+    s.blobs.blobs.delete(s.segments[1] ?? "");
+    const error = expectErr(await s.repl.prepareRestore({ at: s.times[2] ?? 0 }), "NOT_FOUND");
+    expect(error.message).toContain(s.generation);
+    expect(existsSync(restoreMarker(s.file))).toBe(false);
+    expect((await s.repl.status()).pendingRestore).toBeNull();
+  });
+});

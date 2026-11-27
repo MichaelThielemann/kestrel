@@ -187,14 +187,15 @@ const generationTime = (generation: string): number => {
   const time = unstamp(generation.slice(0, 16));
   return order === undefined ? time : Math.max(time, Number.parseInt(order, 16));
 };
-const snapshotTime = (generation: string): number => {
+/** The time the snapshot of `generation` was taken, read from its name, in epoch milliseconds: the time a restore to a point in time compares with. */
+export function snapshotTime(generation: string): number {
   const parts = /^([0-9a-f]{12})([0-9a-f]{12})/.exec(generation.slice(17));
   const time = unstamp(generation.slice(0, 16));
   if (!parts) return time;
   const order = Number.parseInt(parts[1] ?? "", 16);
   const taken = Number.parseInt(parts[2] ?? "", 16);
   return order >= time && order < time + 1000 && taken <= order ? taken : time;
-};
+}
 
 /** The key of a marker file of `generation`. */
 export function markerKey(prefix: string, generation: string, marker: GenerationMarker): string {
@@ -357,6 +358,12 @@ async function applySegments(blobs: Blobstore, segments: readonly Point[], sizes
  * listing shows, or 4 MiB where it shows none, until it ends, and the next segment starts whatever its size when
  * nothing is reserved. After the first failed read none starts; the reads under way end, and the error of the first
  * failed segment in key order is answered, or thrown when that read threw.
+ *
+ * With `target.at`, the segments are applied in key order up to the first one stamped after it, also when a later
+ * one is stamped earlier again; a sequence number missing among them is answered with `NOT_FOUND` naming the
+ * generation and the missing numbers, before anything is read. A number missing right before that first later
+ * segment lies outside them, so the state ends at the segment before it, which `at` of the answer names. Segment
+ * times are whole seconds.
  */
 export async function restoreFromBlobs(blobs: Blobstore, prefix: string, target: { generation?: string; at?: number }, outFile: string, listed?: readonly Point[], sizes?: ReadonlyMap<string, number>): Promise<Result<RestoredReplica, KestrelError<"NOT_FOUND" | "TRANSIENT">>> {
   let points: readonly Point[];
@@ -373,13 +380,24 @@ export async function restoreFromBlobs(blobs: Blobstore, prefix: string, target:
   if (!generation) return err(failure("NOT_FOUND", "replication/sqlite: no snapshot before the requested point"));
   const snapshot = points.find((p) => p.generation === generation && p.kind === "snapshot");
   if (!snapshot) return err(failure("NOT_FOUND", `replication/sqlite: generation ${generation} has no snapshot`));
+  const wal = points.filter((x) => x.generation === generation && x.kind === "wal").sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  let segments = wal;
+  if (target.at !== undefined) {
+    const later = wal.findIndex((x) => x.at > until);
+    segments = later < 0 ? wal : wal.slice(0, later);
+    const shown = new Set(segments.map((x) => segmentSeq(x.key)));
+    const bound = Math.max(-1, ...shown) + 1;
+    const missing: number[] = [];
+    for (let seq = 0; seq < bound; seq++) if (!shown.has(seq)) missing.push(seq);
+    if (missing.length > 0) return err(failure("NOT_FOUND", `replication/sqlite: generation ${generation} lacks WAL segment${missing.length > 1 ? "s" : ""} ${missing.join(", ")} up to ${new Date(until).toISOString()}, so its state at that time cannot be rebuilt`));
+  }
   const blob = await blobs.get(snapshot.key);
   if (isErr(blob)) return blob;
   if (blob.value === null) return err(failure("NOT_FOUND", `replication/sqlite: snapshot ${snapshot.key} is missing`));
   let image = blob.value;
   const snapshotBytes = blob.value.byteLength;
   let at = snapshot.at;
-  const applying = await applySegments(blobs, points.filter((x) => x.generation === generation && x.kind === "wal" && x.at <= until), known, (point, data) => {
+  const applying = await applySegments(blobs, segments, known, (point, data) => {
     image = applySegment(image, data);
     at = point.at;
   });

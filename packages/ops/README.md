@@ -31,7 +31,8 @@ other targets come as their own packages.
 | `backup verify <id>` | Verifies a backup again from what the backup location holds and records the result next to it. Exit 1 names the failing part or key; an id the location holds nothing under is reported, and nothing is written under that id (the run leaves its journal entries and lock trace like every writing command). |
 | `backup prune [--dry-run]` | Removes backups beyond the retention of their kind, the objects nothing refers to any more and the saved code and recorded configuration of earlier releases that no rollback of an update needs any more. |
 | `restore --backup <id> [--no-safety-backup]` | Restores a backup over the environment. |
-| `restore --to local <dir> (--backup <id> \| --latest) [--with-media] [--keep-sessions]` | Writes a backup's database, or the newest replica generation, to `<dir>/kestrel.db` without login sessions; `--latest` skips an unfinished placement of a failed restore on top of the replica, names it, and copies the generation before it; `--with-media` adds the originals under `<dir>/blobs/` after the `confirm` answer, asked before anything is written, directories included, and refuses first, naming `blobs.jsonl`, when that list holds another number of entries than the manifest counts; when the backup holds originals whose keys differ only in case (as 5.x media keys can) and `<dir>` lies on a file system that does not tell such names apart (macOS by default), it refuses first, naming both keys. Files are written with mode 0600, new directories with 0700; a run that fails removes the files and the directories it created. |
+| `restore (--at <time> \| --generation <name>) [--no-safety-backup]` | Restores the database the replica held at a time, or a whole replica generation, over the environment; originals and the delivery prefix stay as they are (see [Restore from the replica](#restore-from-the-replica)). `<time>` is ISO 8601 with its offset, such as `2026-11-27T14:59:00Z`, or epoch milliseconds. |
+| `restore --to local <dir> (--backup <id> \| --latest \| --at <time> \| --generation <name>) [--with-media] [--keep-sessions]` | Writes a backup's database, the newest replica generation, the replica's state at a time or a whole generation to `<dir>/kestrel.db` without login sessions; `--with-media` needs `--backup`; `--latest` skips an unfinished placement of a failed restore on top of the replica, names it, and copies the generation before it; `--with-media` adds the originals under `<dir>/blobs/` after the `confirm` answer, asked before anything is written, directories included, and refuses first, naming `blobs.jsonl`, when that list holds another number of entries than the manifest counts; when the backup holds originals whose keys differ only in case (as 5.x media keys can) and `<dir>` lies on a file system that does not tell such names apart (macOS by default), it refuses first, naming both keys. Files are written with mode 0600, new directories with 0700; a run that fails removes the files and the directories it created. |
 
 Every command takes `--env <name>` (optional when the file names one environment), `--json` (one JSON
 document on stdout, with a `schema` field such as `kestrel-ops/restore@1`), `--yes`, `--answers <file>`,
@@ -327,6 +328,35 @@ it and ends as a no-op. A no-op that starts the app from a promoted generation t
 with `origin.json` and no `applied.json`, such as a placement or a promotion a runtime before 6 started from)
 waits and checks the order like a promotion (see below), so it too ends with exit 1 when the app starts a
 generation that sorts before it.
+
+### Restore from the replica
+`restore --at <time>` rebuilds the database the replica held at that time: the newest generation whose snapshot
+was taken at or before it, with its WAL segments up to the first one stamped after it. `restore --generation <name>`
+rebuilds a generation with every segment it holds. An unfinished placement of an earlier restore is never chosen;
+naming one with `--generation` is refused. A time before the snapshot of the oldest generation, a name the replica
+does not hold, a segment number that stays missing in the listing among the segments up to the time (for
+`--generation`, anywhere in the generation), and a point before a generation an update placed (whose migrated
+database the release that runs now may need) end with exit 1 before the app stops, as does a replication runtime
+before 6, which does not render the output again after a restore. Segment numbers that stay missing right after the
+last segment up to the time, before the first one stamped after it, cannot be placed before or after the time: the
+restored state then ends at the last segment before them, and the restore says so with the other warnings. Given
+together, `--backup`, `--latest`, `--at` and `--generation` are a usage error (exit 2).
+
+The replica reaches back as far as `replication-sqlite` keeps generations, `retentionSeconds` (48 hours by
+default); raise it to reach further. Segment times are whole seconds, so a time inside a second includes the
+segments stamped with that second. The restore takes the whole database back to that time and discards everything
+written since, on every collection.
+
+Before the `confirm` answer the restore warns, and the JSON document lists in `warnings`, that it changes neither
+originals nor the delivery prefix: outputs of documents created or moved after the time stay online until they are
+removed, since the app renders again only the outputs its restored database knows, and an original deleted for good
+after the time stays missing. Then it runs like [Restore](#restore) steps 2, 3, 6 and 7: it stops the app, reports
+what the restore discards (asking `access-changes` in a `production` environment or for access changes), writes the
+`pre-restore` backup, empties the login sessions, promotes the database with `origin.json` of kind `restore` and
+source `<generation>@<time of the last segment applied>` (or installs it on a target that keeps its disk) and
+starts the app. Its `kestrel-ops/restore@1` document carries `point` (`generation`, `requestedAt`, null for
+`--generation`, `lastFrameAt`, the time of the last segment applied, and `segments`), `warnings`, `loss`,
+`safetyBackup`, `sessionsDeleted`, `promoted`, `acknowledgement` and `ownGeneration`, and no `backupId`.
 
 ### Promotion
 A promoted generation is a `VACUUM INTO` copy without `-wal`, named `gen/<yyyymmddThhmmssZ>/snapshot.db` by

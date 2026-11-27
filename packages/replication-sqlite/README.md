@@ -34,7 +34,7 @@ A point-in-time restore through `replication.prepareRestore` writes `<file>.rest
 process starts again on the same disk. On an ephemeral disk, such as Cloud Foundry, a restart is a new instance
 with an empty disk: the staged file is gone, `restoreOnStart` rebuilds the newest generation and the restore has
 no effect. Restore a deployed app there with `kestrel restore --backup <id>` of `kestrel-ops`, from backups taken
-on a schedule (`kestrel backup create --kind scheduled`).
+on a schedule (`kestrel backup create --kind scheduled`), or with `kestrel restore --at <time>`, from the replica.
 
 A snapshot is read asynchronously in chunks of 1 MiB, with the event loop running between them, into one
 buffer of the database's size; no other copy of the database or the WAL is held. Before it reads, the
@@ -212,8 +212,12 @@ domain, replace the file with the new value; the value should not come from the 
 credentials, since it would be copied with them.
 
 Every step returns a `Result`. A blobstore `Err` (`Err(TRANSIENT)`, 503, `retryable`) passes
-through unchanged; `replication.prepareRestore` for a point with no snapshot before it, or an
-unknown `generation`, is `Err(NOT_FOUND)`; an unparsable `at` in the payload is `Err(VALIDATION)`.
+through unchanged; `replication.prepareRestore` for a point with no snapshot before it, an
+unknown `generation`, or an `at` whose segments lack a sequence number among them, is `Err(NOT_FOUND)` and writes
+no `<file>.restore`; an unparsable `at` in the payload is `Err(VALIDATION)`. With `at`, the segments apply in key
+order up to the first one stamped after it, so a segment stamped earlier after the clock jumped back is not applied,
+and a number missing right before that first later segment ends the state at the segment before it, which `at` of
+the answer names; segment times are whole seconds.
 
 | Step | reads | writes | errors |
 |---|---|---|---|

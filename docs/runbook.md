@@ -54,6 +54,17 @@ drop and bring back, takes a `pre-restore` backup of the stopped state, promotes
 changed originals and starts the app. It asks for the `access-changes` answer in a production environment.
 A backup of another Kestrel major is refused unless the `other-major` answer accepts it.
 
+When the damage is younger than the replica's reach (`retentionSeconds` of `replication-sqlite`, 48 hours by
+default), the replica holds the state from just before it:
+
+```
+kestrel restore --at 2026-11-27T14:59:00Z --env prod
+```
+
+It runs the same way from the database the replica held at that time, but leaves originals and the delivery prefix
+as they are: outputs of pages created or moved after that time stay online until they are removed, and originals
+deleted for good since then stay missing.
+
 ## Roll back an update
 
 ```

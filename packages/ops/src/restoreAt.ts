@@ -1,0 +1,123 @@
+import { recordQuietly, runtimeVersion, stopTarget, type OpsContext } from "./context.ts";
+import { OpsError } from "./errors.ts";
+import { parseJsonOrNull } from "./layout.ts";
+import { cutWarnings, replicaPoint, type PointTarget, type ReplicaPoint } from "./point.ts";
+import { confirm } from "./questions.ts";
+import { fixedLines, fixedText, literal } from "./redact.ts";
+import { buildDatabase, majorOf, markerKey, SEALING_MAJOR, type Acknowledgement, type Generation, type Promoted } from "./replica.ts";
+import { placeAndStart, readCurrent, reportLoss, transportClock, whileStopped, writeSafetyBackup, type RestoreState } from "./restore.ts";
+import type { LossReport } from "./sqlite.ts";
+
+/** Options of {@link restoreAt}: exactly one of `at` and `generation`. */
+export interface RestoreAtOptions {
+  /** A time in epoch milliseconds: the newest generation whose snapshot was taken at or before it is restored with its WAL segments up to that time. */
+  at?: number;
+  /** The name of a replica generation, restored with every WAL segment it holds. */
+  generation?: string;
+  /** Skip the `pre-restore` backup of the current state. Only an explicit flag sets it, never `--yes`. */
+  noSafetyBackup?: boolean;
+}
+
+/** The state {@link restoreAt} rebuilt from the replica. */
+export interface RestoredPoint {
+  generation: string;
+  /** The time asked for, in epoch milliseconds; null for a whole generation. */
+  requestedAt: number | null;
+  /** The time of the last WAL segment applied, or of the snapshot when none was, in epoch milliseconds. */
+  lastFrameAt: number;
+  /** How many WAL segments were applied on top of the snapshot. */
+  segments: number;
+}
+
+/** What {@link restoreAt} did. */
+export interface RestoreAtResult {
+  point: RestoredPoint;
+  /** What the restore leaves as it is: outputs in the delivery prefix and originals, as shown before the `confirm` answer. */
+  warnings: string[];
+  /** Null when the current replica could not be read, after the `unreadable-current` answer. */
+  loss: LossReport | null;
+  safetyBackup: string | null;
+  sessionsDeleted: number;
+  promoted: Promoted | null;
+  acknowledgement: Acknowledgement | null;
+  /** The first generation the app started after a promotion; null when none appeared within the wait or nothing was promoted. */
+  ownGeneration: string | null;
+}
+
+function pointTarget(options: RestoreAtOptions): PointTarget {
+  if (options.at !== undefined && options.generation === undefined) return { at: options.at };
+  if (options.generation !== undefined && options.at === undefined) return { generation: options.generation };
+  throw new OpsError("a restore from the replica takes either a time or a generation", 2, "--at");
+}
+
+const flagOf = (target: PointTarget): string => ("at" in target ? "--at" : "--generation");
+
+async function refuseAcrossUpgrade(ctx: OpsContext, chosen: ReplicaPoint): Promise<void> {
+  const own = (await originOf(ctx, chosen.generation))?.nonce ?? null;
+  for (const generation of chosen.later) {
+    const origin = await originOf(ctx, generation);
+    if (origin?.kind !== "upgrade" || origin.nonce === own) continue;
+    throw new OpsError(`generation ${chosen.generation.name} predates generation ${generation.name}, which an update placed with its migrated database; the release that runs now may not read the state before it. Choose a later point, or go back with kestrel update rollback`, 1, `gen/${generation.name}`);
+  }
+}
+
+async function originOf(ctx: OpsContext, generation: Generation): Promise<{ kind: unknown; nonce: unknown } | null> {
+  if (generation.files["origin.json"] === undefined) return null;
+  const data = await ctx.app.get(markerKey(ctx.env.app.replicaPrefix, generation.name, "origin"));
+  const origin: unknown = data === null ? null : parseJsonOrNull(data);
+  return typeof origin === "object" && origin !== null ? { kind: Reflect.get(origin, "kind"), nonce: Reflect.get(origin, "nonce") } : null;
+}
+
+function leftAsIs(until: number): string[] {
+  const time = literal(new Date(until).toISOString());
+  return [
+    fixedText`the restore leaves the delivery prefix as it is: the app renders again only the outputs its restored database knows, so outputs of documents created or moved after ${time} stay online until they are removed`,
+    fixedText`the restore copies no originals back: an original deleted for good after ${time} stays missing, and the restored media rows that name it point at nothing`,
+  ];
+}
+
+/**
+ * Restores the replica's state at a time, or a whole generation, over the environment: refuses a replication
+ * runtime before 6, which does not render the output again after a restore, and a point before a generation an
+ * update placed; shows what the restore leaves as it is and asks `confirm`; stops the app, rebuilds the point from
+ * the replica, reports what the restore discards (with explicit consent for access changes), takes a `pre-restore`
+ * backup of the stopped state, empties the login sessions of the rebuilt database, promotes it as the newest replica
+ * generation (or places it for a target that keeps its disk) and starts the app. Originals and the delivery prefix
+ * stay as they are. A failure after the `pre-restore` backup was written is an {@link OpsError} whose `backupId`
+ * names that backup.
+ */
+export async function restoreAt(ctx: OpsContext, options: RestoreAtOptions): Promise<RestoreAtResult> {
+  const target = pointTarget(options);
+  const flag = flagOf(target);
+  const runtime = runtimeVersion(await ctx.target.describe());
+  const major = majorOf(runtime);
+  if (major !== null && major < SEALING_MAJOR) throw new OpsError(`restore ${flag} needs a replication runtime from ${SEALING_MAJOR} on, which renders the output again after a restore; the app runs ${runtime ?? ""}, whose delivery prefix would keep the output of the current state. Restore a backup with restore --backup <id>`, 1, flag);
+  const chosen = await replicaPoint(ctx, target);
+  await refuseAcrossUpgrade(ctx, chosen);
+  const warnings = [...cutWarnings(chosen), ...leftAsIs(chosen.at ?? chosen.generation.lastFrameAt)];
+  if (major === null) warnings.push(fixedText`the target does not report its replication runtime version; a runtime before ${SEALING_MAJOR} does not render the output again after a restore, and the delivery prefix then keeps the output of the current state`);
+  for (const line of warnings) ctx.out.warn(line);
+  await ctx.journal.record("restore", "started", { generation: chosen.generation.name, at: chosen.at });
+  const upTo = chosen.at === null ? literal("with every segment it holds") : fixedText`up to ${literal(new Date(chosen.at).toISOString())}`;
+  await confirm(ctx.answers, "confirm", fixedLines([...warnings, fixedText`restore generation ${literal(chosen.generation.name)} ${upTo} over ${literal(ctx.envName)}: the app stops now`]));
+  const stop = await stopTarget(ctx);
+  return whileStopped(ctx, stop, (state) => restoreStopped(ctx, target, chosen, warnings, stop.stoppedAt, state, options.noSafetyBackup === true));
+}
+
+async function restoreStopped(ctx: OpsContext, target: PointTarget, confirmed: ReplicaPoint, warnings: string[], stoppedAt: number, state: RestoreState, noSafetyBackup: boolean): Promise<RestoreAtResult> {
+  const current = await readCurrent(ctx, stoppedAt);
+  const chosen = await replicaPoint(ctx, target);
+  if (chosen.generation.name !== confirmed.generation.name) throw new OpsError(`the replica changed while the app stopped: the point is now in generation ${chosen.generation.name}, not ${confirmed.generation.name}; run the restore again`, 1, flagOf(target));
+  const restoredDb = ctx.workspace.path("point.db");
+  const built = await buildDatabase(ctx.app, ctx.env.app.replicaPrefix, chosen.generation, restoredDb, chosen.at ?? undefined);
+  const point: RestoredPoint = { generation: built.generation, requestedAt: chosen.at, lastFrameAt: built.at, segments: built.segments };
+  const time = new Date(built.at).toISOString();
+  ctx.out.info(fixedText`generation ${literal(built.generation)} rebuilt up to ${literal(time)} (${built.segments} segment(s))`);
+  await ctx.journal.record("point", "done", { ...point });
+  const loss = await reportLoss(ctx, current, restoredDb, built.at, time, () => true);
+  const clock = await transportClock(ctx);
+  const safetyBackup = await writeSafetyBackup(ctx, current, stoppedAt, state, noSafetyBackup);
+  const placed = await placeAndStart(ctx, restoredDb, clock, `${built.generation}@${time}`, state);
+  await recordQuietly(ctx, "restore", "done", { generation: built.generation, at: built.at, safetyBackup, acknowledgement: placed.acknowledgement, ownGeneration: placed.ownGeneration });
+  return { point, warnings, loss, safetyBackup, ...placed };
+}

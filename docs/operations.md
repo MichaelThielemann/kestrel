@@ -22,6 +22,7 @@ kestrel backup create --env prod             # database from the replica, origin
 kestrel backup create --freeze --env prod    # the same with the app stopped for the copy
 kestrel backup list --env prod
 kestrel restore --backup <id> --env prod     # after a backup of the state it replaces
+kestrel restore --at 2026-11-27T14:59:00Z --env prod   # the database as the replica held it then
 kestrel restore --to local ./copy --latest   # the newest replica generation into a local directory
 ```
 
@@ -52,8 +53,19 @@ starts a new instance with an empty disk. The app's own restore steps, `replicat
 point in time from the replica) and `backup.restore` of `backup-blobstore`, only stage a file next to the
 database for the next start on the same disk. A new instance never sees that file: it rebuilds the database from
 the newest replica generation or the latest backup, so the app comes back with its current data and the staged restore has no
-effect. There, `kestrel restore --backup <id>` is the way back to an earlier state, and the newest backup
-before the damage is the earliest point it reaches. Schedule `backup create --kind scheduled` at least as often as
+effect. There, `kestrel restore --backup <id>` and `kestrel restore --at <time>` are the ways back to an earlier
+state.
+
+`kestrel restore --at <time>` rebuilds the database the replica held at that time and restores it like a backup:
+it stops the app, shows what it would drop, writes a `pre-restore` backup, promotes the database and starts the
+app; `kestrel restore --generation <name>` does the same with a whole replica generation. It reaches back as far as
+the replica keeps generations, `retentionSeconds` of `replication-sqlite` (48 hours by default; raise it to reach
+further), and its times are whole seconds. It takes the whole database back and discards everything written since,
+on every collection. It changes neither originals nor the delivery prefix, and says so before it asks: outputs of
+documents created or moved after the time stay online until they are removed, since the app renders again only
+the outputs its restored database knows, and an original deleted for good after the time stays missing. A backup
+holds both, so for a point older than the replica reaches, or to bring back originals and public output as well,
+the newest backup before the damage is the way back. Schedule `backup create --kind scheduled` at least as often as
 the work you can afford to lose, for example every hour, and keep enough of them with
 `backups.retention.scheduled`. A backup holds the whole database, so data deleted in the app stays in the backups
 taken before; set `backups.retention.maxAgeDays` to the age after which `backup prune` removes a backup whatever
