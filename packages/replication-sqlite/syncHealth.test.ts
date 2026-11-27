@@ -55,7 +55,7 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-function setup() {
+function setup(overrides: { databaseSizeNoteBytes?: number } = {}) {
   const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-repl-health-"));
   dirs.push(dir);
   const file = join(dir, "live.db");
@@ -65,7 +65,7 @@ function setup() {
   const blobs = switchableBlobs();
   const lines: LogLine[] = [];
   const logger = { ...silentLogger, warn: (message: string, data?: Record<string, unknown>) => lines.push({ level: "warn", message, data }), info: (message: string, data?: Record<string, unknown>) => lines.push({ level: "info", message, data }) };
-  const repl = createReplicationSqlite({ file, prefix: "replica/", checkpointBytes: 4 * 1024 * 1024, checkpointSeconds: 300, snapshotSeconds: 24 * 3600, retentionSeconds: 48 * 3600, restoreOnStart: true }, blobs, () => t, { logger, checkIntervalMs: 5 });
+  const repl = createReplicationSqlite({ file, prefix: "replica/", checkpointBytes: 4 * 1024 * 1024, checkpointSeconds: 300, snapshotSeconds: 24 * 3600, retentionSeconds: 48 * 3600, restoreOnStart: true, ...overrides }, blobs, () => t, { logger, checkIntervalMs: 5 });
   open.push(repl, app);
   const insert = () => app.prepare("INSERT INTO t (v) VALUES ('x')").run();
   const advance = (ms: number) => {
@@ -206,5 +206,46 @@ describe("replication/sqlite log lines when syncs fall behind", () => {
     }
     await timerTicks();
     expect(lagLines()).toEqual([]);
+  });
+});
+
+describe("replication/sqlite health for the size of the database", () => {
+  it("adds a note at ok once a successful sync measures a database file above the limit", async () => {
+    const { repl, insert } = setup({ databaseSizeNoteBytes: 1 });
+    insert();
+    expect(repl.health()).toEqual({ ok: true });
+    expectOk(await repl.sync());
+    const note = noteOf(repl.health());
+    expect(note).toMatch(/^replication\/sqlite: the database is \d+ bytes, above databaseSizeNoteBytes \(1\); every snapshot holds a full copy in memory$/);
+  });
+
+  it("adds no note while the database file is below the limit", async () => {
+    const { repl, insert } = setup({ databaseSizeNoteBytes: 1024 * 1024 * 1024 });
+    insert();
+    expectOk(await repl.sync());
+    expect(repl.health()).toEqual({ ok: true });
+  });
+
+  it("measures nothing and adds no note without the limit", async () => {
+    const { repl, insert } = setup();
+    insert();
+    expectOk(await repl.sync());
+    expect(repl.health()).toEqual({ ok: true });
+  });
+
+  it("joins the size note with the note about syncs that have fallen behind", async () => {
+    const { repl, blobs, insert, advance } = setup({ databaseSizeNoteBytes: 1 });
+    insert();
+    expectOk(await repl.sync());
+    advance(MINUTE);
+    expectOk(await repl.sync());
+    blobs.mode = "failing";
+    for (let i = 0; i < 3; i++) {
+      advance(MINUTE);
+      expectErr(await repl.sync(), "TRANSIENT");
+    }
+    const note = noteOf(repl.health());
+    expect(note).toContain("no sync has succeeded since");
+    expect(note).toContain("above databaseSizeNoteBytes (1)");
   });
 });

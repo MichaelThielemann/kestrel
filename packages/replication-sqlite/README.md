@@ -170,6 +170,12 @@ several sync intervals; …` and `replication/sqlite: syncs succeed again` and t
 sync, or the start of the process) and, on the warning, `lastSyncError`. The check runs on a timer, so the warning
 also appears when a sync hangs and no further sync is called, and before the first sync has succeeded. Alert on the
 warning text when no administrator looks at the status.
+
+The optional `databaseSizeNoteBytes` has no default. When set, the size of the database file is measured after
+each successful sync, and `health()` adds a note, still `ok: true`, while it is larger than that many bytes:
+every snapshot holds a full copy of the database in memory, so a database that keeps growing is noticed before
+it strains the process. The note joins the others and reaches the same places, such as `note` in
+`replication.readStatus`. Without the key nothing is measured and nothing is reported.
 Every step returns a `Result`. A blobstore `Err` (`Err(TRANSIENT)`, 503, `retryable`) passes
 through unchanged; `replication.prepareRestore` for a point with no snapshot before it, or an
 unknown `generation`, is `Err(NOT_FOUND)`; an unparsable `at` in the payload is `Err(VALIDATION)`.
@@ -352,6 +358,7 @@ keys, and nothing keeps a second process from writing.
 | `snapshotSeconds` | integer | no | `86400` |
 | `retentionSeconds` | integer | no | `172800` |
 | `restoreOnStart` | boolean | no | `true` |
+| `databaseSizeNoteBytes` | integer | no | – |
 | `allowConcurrentProcesses` | boolean | no | `false` |
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |

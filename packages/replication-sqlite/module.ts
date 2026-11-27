@@ -20,6 +20,7 @@ export const configSchema = z
     snapshotSeconds: z.number().int().positive().default(24 * 3600),
     retentionSeconds: z.number().int().positive().default(48 * 3600),
     restoreOnStart: z.boolean().default(true),
+    databaseSizeNoteBytes: z.number().int().positive().optional().describe("Add a note to the health when the database file is larger than this many bytes, measured after each successful sync; health stays ok. Not set: the size is not measured"),
     allowConcurrentProcesses: z.boolean().default(false).describe("Let other processes open the file while this one runs, instead of refusing to start beside them"),
   })
   .strict();

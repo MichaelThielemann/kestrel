@@ -11,6 +11,9 @@
 - `replication-sqlite`: when syncs fall behind, the module writes one warning, and when a sync succeeds again one
   info line, each with a fixed message text and the field `since`. The check runs on a timer, so it also fires when
   a sync hangs and no further sync is called, and before the first sync has succeeded.
+- `replication-sqlite`: the optional config key `databaseSizeNoteBytes`, with no default. When set, the size of the
+  database file is measured after each successful sync, and the health adds a note, staying `ok`, while the file is
+  larger than that many bytes, because every snapshot holds a full copy of the database in memory.
 
 ### Changed
 

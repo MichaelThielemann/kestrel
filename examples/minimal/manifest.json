@@ -104,6 +104,11 @@
               "type": "boolean",
               "default": true
             },
+            "databaseSizeNoteBytes": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "description": "Add a note to the health when the database file is larger than this many bytes, measured after each successful sync; health stays ok. Not set: the size is not measured"
+            },
             "allowConcurrentProcesses": {
               "type": "boolean",
               "default": false,
@@ -191,6 +196,16 @@
             "value": true,
             "redacted": false,
             "default": true
+          },
+          {
+            "path": "databaseSizeNoteBytes",
+            "type": "integer",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "missing",
+            "value": null,
+            "redacted": false
           },
           {
             "path": "allowConcurrentProcesses",

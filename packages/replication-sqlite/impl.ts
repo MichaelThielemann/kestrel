@@ -23,6 +23,8 @@ export interface Config {
   snapshotSeconds: number;
   retentionSeconds: number;
   restoreOnStart: boolean;
+  /** Adds a note to the health once the database file is larger than this many bytes, measured after each successful sync. Default: not measured. */
+  databaseSizeNoteBytes?: number | undefined;
 }
 
 /** Tuning knobs of {@link createReplicationSqlite} that are not part of the module config. */
@@ -564,6 +566,7 @@ export function createReplicationSqlite(config: Config, blobs: Blobstore, now: (
   let seq = 0;
   let lastSyncAt: number | null = null;
   let lastSyncError: string | null = null;
+  let databaseBytes: number | null = null;
   let lag: { since: string; lastSyncAt: number | null } | null = null;
   const syncCalls: number[] = [];
   let lastSnapshotAt: number | null = null;
@@ -1009,6 +1012,7 @@ export function createReplicationSqlite(config: Config, blobs: Blobstore, now: (
     if (isErr(pruned)) return pruned;
     if (acknowledging) await acknowledge();
     lastSyncAt = t;
+    if (config.databaseSizeNoteBytes !== undefined && existsSync(file)) databaseBytes = statSync(file).size;
     watchSyncLag();
     if (generation === null) throw new Error("replication/sqlite: sync ended without a generation");
     return ok({ generation, shippedBytes, frames, checkpointed, pruned: pruned.value });
@@ -1128,6 +1132,7 @@ export function createReplicationSqlite(config: Config, blobs: Blobstore, now: (
       const behind = syncBehind();
       if (behind !== null) notes.push(behind);
       if (otherWriter !== null) notes.push(`replication/sqlite: another process writes to this replica (${otherWriter.key}, seen ${new Date(otherWriter.seenAt).toISOString()}); stop it, then run replication.snapshot here so the next restore starts from this process's data`);
+      if (config.databaseSizeNoteBytes !== undefined && databaseBytes !== null && databaseBytes > config.databaseSizeNoteBytes) notes.push(`replication/sqlite: the database is ${databaseBytes} bytes, above databaseSizeNoteBytes (${config.databaseSizeNoteBytes}); every snapshot holds a full copy in memory`);
       return notes.length === 0 ? { ok: true } : { ok: true, note: notes.join("; ") };
     },
     restoreHandled() {
