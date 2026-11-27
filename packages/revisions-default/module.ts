@@ -6,6 +6,7 @@ import "@michaelthielemann/kestrel-contracts/verifiedUser";
 import { REVISIONS, type NewRevision, type RestoreReport, type RevisionAuthor } from "@michaelthielemann/kestrel-contracts/revisions";
 import { first, stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule, type JsonSchema } from "@michaelthielemann/kestrel/defineModule";
+import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { createRevisionsDefault, documentOf, restoreReportOf, snapshotFields, statusOf, withoutDropped, type RevisionsConfig, type RevisionsDefault } from "./impl.ts";
 
@@ -23,7 +24,7 @@ export const configSchema = z
   })
   .strict();
 
-type Instance = RevisionsDefault & { config: RevisionsConfig; defaultLocale: string; content?: Content };
+type Instance = RevisionsDefault & { config: RevisionsConfig; defaultLocale: string; content?: Content; logger: Logger };
 
 const AUTHOR_SCHEMA: JsonSchema = { type: "object", properties: { id: { type: ["string", "null"] }, name: { type: ["string", "null"] } }, required: ["id", "name"] };
 const SUMMARY_PROPERTIES: Record<string, JsonSchema> = {
@@ -91,6 +92,16 @@ function modelFieldsOf(content: Content | undefined, collection: string): string
   return type === undefined ? null : Object.keys(type.fields);
 }
 
+function inModel<S>(revisions: Instance, verb: string, build: (collection: string) => S): (collection: string) => S {
+  return (collection: string) => {
+    if (revisions.content !== undefined && !Object.hasOwn(revisions.content.model().types, collection)) {
+      const step = `revisions.${verb}:${collection}`;
+      logWarn(revisions.logger, `revisions/default: ${step}: the content model has no type "${collection}"; the step keeps revisions under that name, which is right only for a collection outside the model`, { step, collection });
+    }
+    return build(collection);
+  };
+}
+
 function reportOf(content: Content | undefined, collection: string, revisionId: string, snapshot: Record<string, unknown>): RestoreReport | null {
   const fields = modelFieldsOf(content, collection);
   return fields === null ? null : restoreReportOf(revisionId, snapshot, fields);
@@ -106,11 +117,11 @@ export default defineModule({
   async setup(config, deps): Promise<Instance> {
     const revisions = await createRevisionsDefault(config, { db: deps.get(PERSISTENCE), logger: deps.logger });
     const content = deps.find(CONTENT);
-    return { ...revisions, config, defaultLocale: content?.model().defaultLocale ?? NO_LOCALE, ...(content === undefined ? {} : { content }) };
+    return { ...revisions, config, defaultLocale: content?.model().defaultLocale ?? NO_LOCALE, logger: deps.logger, ...(content === undefined ? {} : { content }) };
   },
 
   steps: (revisions) => ({
-    record: stepFactory((collection: string) => async (ctx: Context) => {
+    record: stepFactory(inModel(revisions, "record", (collection: string) => async (ctx: Context) => {
       const document = documentOf(ctx.result);
       if (!document || typeof document.id !== "string") throw new Error(`revisions.record:${collection}: no document in result`);
       const fields = snapshotFields(document);
@@ -129,9 +140,9 @@ export default defineModule({
       const recorded = await revisions.record(entry);
       if (isErr(recorded)) return ctx.fail(recorded.error);
       return ok(ctx);
-    }),
+    })),
 
-    list: stepFactory((collection: string) => async (ctx: Context) => {
+    list: stepFactory(inModel(revisions, "list", (collection: string) => async (ctx: Context) => {
       if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
       const limit = countOf(ctx, "limit");
       const offset = countOf(ctx, "offset");
@@ -141,9 +152,9 @@ export default defineModule({
       });
       if (isErr(page)) return ctx.fail(page.error);
       return ok({ ...ctx, result: page.value });
-    }),
+    })),
 
-    read: stepFactory((collection: string) => async (ctx: Context) => {
+    read: stepFactory(inModel(revisions, "read", (collection: string) => async (ctx: Context) => {
       if (!ctx.params.id || !ctx.params.revisionId) return ctx.fail("VALIDATION", "missing id or revisionId");
       const revision = await revisions.read(collection, ctx.params.id, ctx.params.revisionId);
       if (isErr(revision)) return ctx.fail(revision.error);
@@ -151,9 +162,9 @@ export default defineModule({
       const snapshot = revision.value.snapshot;
       const report = snapshot === null ? null : reportOf(revisions.content, collection, revision.value.id, snapshot);
       return ok({ ...ctx, result: report === null ? revision.value : { ...revision.value, restore: report } });
-    }),
+    })),
 
-    restore: stepFactory((collection: string) => async (ctx: Context) => {
+    restore: stepFactory(inModel(revisions, "restore", (collection: string) => async (ctx: Context) => {
       if (!ctx.params.id || !ctx.params.revisionId) return ctx.fail("VALIDATION", "missing id or revisionId");
       const revision = await revisions.read(collection, ctx.params.id, ctx.params.revisionId);
       if (isErr(revision)) return ctx.fail(revision.error);
@@ -164,7 +175,7 @@ export default defineModule({
       const kept = report === null ? snapshot : withoutDropped(snapshot, report.dropped);
       const fields: Record<string, unknown> = { ...kept, ...(revision.value.locale === NO_LOCALE ? {} : { locale: revision.value.locale }) };
       return ok({ ...ctx, body: fields, payload: fields, revisionParent: revision.value.id, ...(report === null ? {} : { restoreReport: report }) });
-    }),
+    })),
 
     reportRestore: async (ctx: Context) => {
       if (ctx.restoreReport === undefined) return ok(ctx);
@@ -172,12 +183,12 @@ export default defineModule({
       return ok({ ...ctx, result: { ...previous, restore: ctx.restoreReport } });
     },
 
-    label: stepFactory((collection: string) => async (ctx: Context) => {
+    label: stepFactory(inModel(revisions, "label", (collection: string) => async (ctx: Context) => {
       if (!ctx.params.id || !ctx.params.revisionId) return ctx.fail("VALIDATION", "missing id or revisionId");
       const labelled = await revisions.label(collection, ctx.params.id, ctx.params.revisionId, labelOf(ctx));
       if (isErr(labelled)) return ctx.fail(labelled.error);
       return ok({ ...ctx, result: labelled.value });
-    }),
+    })),
 
     reassignAuthor: async (ctx: Context) => {
       const fromId = formerAuthorOf(ctx);
@@ -196,19 +207,19 @@ export default defineModule({
       return ok({ ...ctx, result: report.value });
     },
 
-    remove: stepFactory((collection: string) => async (ctx: Context) => {
+    remove: stepFactory(inModel(revisions, "remove", (collection: string) => async (ctx: Context) => {
       if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
       const removed = await revisions.remove(collection, ctx.params.id);
       if (isErr(removed)) return ctx.fail(removed.error);
       return ok(ctx);
-    }),
+    })),
 
-    removeTranslation: stepFactory((collection: string) => async (ctx: Context) => {
+    removeTranslation: stepFactory(inModel(revisions, "removeTranslation", (collection: string) => async (ctx: Context) => {
       if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
       const removed = await revisions.remove(collection, ctx.params.id, localeOf(ctx, revisions.defaultLocale));
       if (isErr(removed)) return ctx.fail(removed.error);
       return ok(ctx);
-    }),
+    })),
   }),
 
   describe: (revisions) => ({

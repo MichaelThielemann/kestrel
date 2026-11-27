@@ -153,7 +153,9 @@ frozen shapes in `events.steps`), `helpers/persistence.owned` (`ownedPersistence
 `HTML_ID_PATTERN`, `isAllowedHtmlUrl`, `normalizeHtmlAttributes`),
 `helpers/session` (`SESSION_COOKIE`, `SECURE_SESSION_COOKIE`, `sessionCookieName`, `requestToken`, `sessionCookie`,
 `clearedSessionCookie`, `crossOriginRefusal`),
-`helpers/content-schema` (`documentSchema`, `fieldSchema`), `helpers/json-schema` (`resolveSchema`,
+`helpers/content-schema` (`documentSchema`, `fieldSchema`), `helpers/step-argument` (`parseStepArgument` — splits a
+factory step's argument `target?key=value` into `target`, the converted `fixed` values the content and site steps
+filter on, and the `raw` strings; a key given twice keeps its last entry), `helpers/json-schema` (`resolveSchema`,
 `isSchemaNode`, `jsonTypeOf`, `declaresType`, `typeTag` — JSON Schema resolution shared by the walkers of
 `validate-jsonschema` and `references-default`), `helpers/links` (`collectInternalRefs`),
 `helpers/mediaType` (`parseMediaType`, `mediaTypeEssence`, `canonicalMediaType`, `publicFormOf`,

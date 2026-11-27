@@ -50,7 +50,7 @@ wiring bugs throw (unknown type).
 | `links.extract:<type>` | `result.id` | – | TRANSIENT |
 | `links.unextract:<type>` | `params.id` | – | VALIDATION (missing id), TRANSIENT |
 | `links.check` | – | `result` | TRANSIENT |
-| `links.report` | – | `result` | TRANSIENT |
+| `links.report` | – | `result` | VALIDATION (unknown `?type=`), TRANSIENT |
 | `links.rebuild` | – | `result` | TRANSIENT |
 
 Not included: link rewriting, retries before reporting, robots.txt.
@@ -74,7 +74,7 @@ Not included: link rewriting, retries before reporting, robots.txt.
 | `links.extract:<arg>` | Index external links of <arg> | `result.id` | – | – | – | – | – | yes |
 | `links.unextract:<arg>` | Drop indexed links of <arg> | `params.id` | – | – | – | 400 missing id | – | yes |
 | `links.check` | Check due links | – | `result` | – | { urls: number, checked: number, broken: number, skipped: number, … } | – | – | no |
-| `links.report` | Broken links | – | `result` | ?type: string | object[] | – | – | yes |
+| `links.report` | Broken links | – | `result` | ?type: string | object[] | 400 unknown type | – | yes |
 | `links.rebuild` | Rebuild the link index | – | `result` | – | { documents: number, entries: number, … } | – | – | no |
 
 Pipelines in `examples/minimal` using these steps:

@@ -5,7 +5,9 @@ import { noteRead } from "@michaelthielemann/kestrel/reads";
 import type { Err } from "@michaelthielemann/kestrel/result";
 import type { Document, FieldType as StorageType, Filter, FindOptions, Persistence, PersistenceError, Schema } from "@michaelthielemann/kestrel-contracts/persistence";
 
-const RESERVED = new Set(["id", "createdAt", "updatedAt"]);
+/** The members every document carries and the system sets: `id`, `createdAt`, `updatedAt`. A filter or sort may name them on any type. */
+export const SYSTEM_FIELDS: ReadonlySet<string> = new Set(["id", "createdAt", "updatedAt"]);
+const RESERVED = SYSTEM_FIELDS;
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const STORAGE: Record<FieldType, StorageType> = { text: "string", richtext: "string", slug: "string", enum: "string", ref: "string", number: "number", date: "number", boolean: "boolean", json: "json" };
 

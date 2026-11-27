@@ -76,6 +76,14 @@ locale comes from `params.locale` or `payload.locale`. An absent or `null` value
 check; `required` stays this module's job. `content.describeModel` reports the storage type, so a
 UI that wants the consumer's own type name keeps that mapping on its side.
 
+Building a step checks its argument against the model: the type of every step, and for `get` and
+`list` each fixed filter field (other than `fallback` and the system fields `id`, `createdAt`,
+`updatedAt`) and, for an `enum` field, the value as written against its `options`.
+`content.list:pages?status=publishd` would answer every call with an empty list, `content.get:pagse`
+fails at its first call. Each such step logs one warning naming the step, the type and the field,
+and boots as it is; a later major refuses it at boot (`step-argument`). `kestrel check` boots with a
+silent logger and does not show the warning, so read it in the log of the started instance.
+
 Not included: referential integrity (see references-default), URL paths and internal link
 rewriting (see site-default), versioning.
 

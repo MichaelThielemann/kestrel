@@ -510,3 +510,51 @@ describe("content/default: write steps take ?expectedUpdatedAt", () => {
     }
   });
 });
+
+describe("content/default: step arguments the content model does not know", () => {
+  const persistence = defineModule({
+    name: "persistence/fake",
+    provides: [PERSISTENCE],
+    requires: [],
+    configSchema: z.object({}).strict(),
+    async setup() {
+      return createFakePersistence();
+    },
+  });
+  const model = {
+    ...PUBLISH_MODEL,
+    types: { ...PUBLISH_MODEL.types, levels: { kind: "multi", fields: { rank: { type: "enum", options: ["1", "2"] }, label: "text" } } },
+  };
+  const bootWith = async (steps: string[]) => {
+    const warnings: Array<{ message: string; data: Record<string, unknown> | undefined }> = [];
+    const input = {
+      config: { modules: [{ use: "./persistence-fake.ts" }, { use: "@michaelthielemann/kestrel-content-default", config: model }], triggers: [] },
+      modules: [persistence, module],
+      pipelines: steps.map((step, i) => definePipeline({ name: `p${i}`, steps: [step] })),
+      logger: { ...silentLogger, warn: (message: string, data?: Record<string, unknown>) => warnings.push({ message, data }) },
+    };
+    const check = await checkBoot({ ...input, logger: silentLogger }, { setup: "all" });
+    const kestrel = await bootKestrel(input);
+    return { check, kestrel, warnings: warnings.filter((w) => w.message.startsWith("content/default:")) };
+  };
+
+  it("boots and writes one warning per built step naming the step, the type and the field", async () => {
+    const steps = ["content.list:pagse", "content.get:pagse", "content.create:pagse", "content.list:pages?staus=published", "content.list:pages?status=publishd"];
+    const { check, kestrel, warnings } = await bootWith(steps);
+    expect(check.errors).toEqual([]);
+    expect(warnings.map((w) => w.data?.step)).toEqual(steps);
+    expect(warnings[0]?.message).toContain('content.list:pagse: the content model has no type "pagse"');
+    expect(warnings[2]?.data).toEqual({ step: "content.create:pagse", type: "pagse" });
+    expect(warnings[3]?.message).toContain('"pages" has no field "staus"');
+    expect(warnings[4]?.message).toContain('"pages.status" has no option "publishd" (draft, published)');
+    expect(warnings[4]?.message).toMatch(/later major refuses it at boot/);
+    await kestrel.stop();
+  });
+
+  it("stays silent for known types, fields and options, system fields, fallback and an option that looks like a number", async () => {
+    const steps = ["content.list:pages?status=published", "content.get:pages?fallback=true", "content.list:pages?id=x&createdAt=1&updatedAt=2", "content.list:levels?rank=1", "content.update:pages", "content.removeTranslation:pages", "content.validate:levels"];
+    const { warnings, kestrel } = await bootWith(steps);
+    expect(warnings).toEqual([]);
+    await kestrel.stop();
+  });
+});

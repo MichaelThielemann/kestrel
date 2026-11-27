@@ -2466,6 +2466,16 @@
               }
             }
           },
+          "400": {
+            "description": "unknown type",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "401": {
             "description": "not authenticated",
             "content": {
@@ -6109,6 +6119,16 @@
                       "checkedAt"
                     ]
                   }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "unknown target",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }

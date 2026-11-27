@@ -105,6 +105,16 @@ describe("links/default module steps", () => {
     expect(res.result).toEqual([]);
   });
 
+  it("report answers an unknown or prototype type with 400 VALIDATION", async () => {
+    const { instance } = await boot();
+    for (const type of ["nope", "constructor"]) {
+      const res = await run(["links.report"], { query: { type } }, instance);
+      expect(res.status, type).toBe(400);
+      expect(res.code, type).toBe("VALIDATION");
+      expect(res.error, type).toContain(`unknown type "${type}"`);
+    }
+  });
+
   it("rebuild recomputes the link index", async () => {
     const { instance, content } = await boot();
     const page = expectOk(await content.create("pages", { title: "A", body: { text: "see https://example.com/x" } }));

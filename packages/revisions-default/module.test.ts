@@ -373,3 +373,44 @@ describe("revisions/default: atomicSafe is pinned", () => {
     }
   });
 });
+
+describe("revisions/default: a collection the content model does not know", () => {
+  const bootLogging = async (content: Content | null) => {
+    const warnings: Array<{ message: string; data: Record<string, unknown> | undefined }> = [];
+    const providers = new Map<string, unknown>([[PERSISTENCE.name, createFakePersistence()]]);
+    if (content !== null) providers.set(CONTENT.name, content);
+    const deps = { ...depsWith(providers), logger: { ...silentLogger, warn: (message: string, data?: Record<string, unknown>) => warnings.push({ message, data }) } };
+    const instance = await module.setup(configSchema.parse({}), deps);
+    return { steps: module.steps!(instance), warnings };
+  };
+
+  it("writes one warning per built step naming the step and the collection", async () => {
+    const { steps, warnings } = await bootLogging(fakeContent());
+    steps.record("pagse");
+    steps.list("pagse");
+    expect(warnings.map((w) => w.data)).toEqual([
+      { step: "revisions.record:pagse", collection: "pagse" },
+      { step: "revisions.list:pagse", collection: "pagse" },
+    ]);
+    expect(warnings[0]?.message).toContain('revisions.record:pagse: the content model has no type "pagse"');
+  });
+
+  it("stays silent for a collection of the model and without a content provider", async () => {
+    const known = await bootLogging(fakeContent());
+    known.steps.record("pages");
+    known.steps.restore("pages");
+    expect(known.warnings).toEqual([]);
+    const without = await bootLogging(null);
+    without.steps.record("pagse");
+    without.steps.removeTranslation("pagse");
+    expect(without.warnings).toEqual([]);
+  });
+
+  it("still records and lists revisions of a collection outside the model", async () => {
+    const instance = await boot();
+    const saved = await run(["test.identify", "test.seed", "revisions.record:notes"], { params: { id: "p1" } }, instance);
+    expect(saved.status).toBe(200);
+    const listed = await run(["revisions.list:notes"], { params: { id: "p1" } }, instance);
+    expect(page(listed.result).items).toHaveLength(1);
+  });
+});

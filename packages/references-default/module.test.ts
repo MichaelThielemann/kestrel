@@ -160,6 +160,16 @@ describe("references/default module steps", () => {
     expect(res.status).toBe(500);
   });
 
+  it("report answers an unknown or prototype target with 400 VALIDATION", async () => {
+    const { instance } = await boot();
+    for (const target of ["nope", "toString"]) {
+      const res = await run(["references.report"], { query: { target } }, instance);
+      expect(res.status, target).toBe(400);
+      expect(res.code, target).toBe("VALIDATION");
+      expect(res.error, target).toContain(`unknown target "${target}"`);
+    }
+  });
+
   it("scan and rebuild recompute the index, report lists broken references", async () => {
     const { instance, content, media } = await boot();
     const page = expectOk(await content.create("pages", { title: "A", hero: "m1" }));

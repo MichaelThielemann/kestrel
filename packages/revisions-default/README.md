@@ -69,8 +69,12 @@ the snapshot, so a UI can warn before anyone restores anything.
 
 The model comes from the optional `content@1` dependency's `model()` and is read for two things
 only: the default locale, and which fields a restore may still write; without it, or for a
-collection the model does not describe, the snapshot goes over unchanged as before and no report is
-written — an unknown field then fails the update chain with the 400 it always did.
+collection the model does not describe, the snapshot goes over unchanged and no report is
+written — an unknown field then fails the update chain with a 400.
+With a `content@1` provider, building a `revisions.*:<collection>` step for a collection the model
+has no type for logs one warning naming the step and the collection: it is right for a collection
+kept outside the model and a typo otherwise. The step is built either way; without a provider
+nothing is logged.
 
 **What restore does not decide.** Everything inside a field stays the validator's business:
 `validate.check:<c>.body` sees the restored body as it sees a hand-typed one, and its 400 carries

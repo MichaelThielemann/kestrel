@@ -4,6 +4,16 @@
 
 ### Added
 
+- `content-default`: building a `content.*` step checks its argument against the model and logs one warning naming
+  the step, the type and the field for an unknown type, a fixed filter on an unknown field, or an `enum` filter value
+  outside the field's `options`, such as `content.list:pages?status=publishd`, which answers every call with an empty
+  list. The step is still built and the instance boots; a later major refuses such a step at boot. `kestrel check`
+  does not show the warning. `@michaelthielemann/kestrel-content-default/impl` exports `SYSTEM_FIELDS`, the members
+  every document carries (`id`, `createdAt`, `updatedAt`).
+- `revisions-default`: with a `content@1` provider, building a `revisions.*` step for a collection the model has no
+  type for logs one warning naming the step and the collection. The step is still built.
+- `@michaelthielemann/kestrel-contracts/helpers/step-argument`: `parseStepArgument` splits a factory step's argument
+  into its target, the converted values the content and site steps filter on, and the values as written.
 - `content-default`: the steps `content.set`, `content.update` and `content.removeTranslation` take
   `?expectedUpdatedAt=`, the `updatedAt` of the document as the client read it. When the stored value differs, the
   step writes nothing and answers 409 `CONFLICT` with `details: { reason: "stale", updatedAt }`, or `updatedAt: null`
@@ -78,6 +88,10 @@
 
 ### Fixed
 
+- `links-default`, `references-default`: `links.report?type=` with a type outside the model and
+  `references.report?target=` with an unknown target answer 400 `VALIDATION` instead of 500. `report()` of
+  `@michaelthielemann/kestrel-links-default/impl` and `@michaelthielemann/kestrel-references-default/impl` returns
+  `Err(VALIDATION)` for such a type or target instead of throwing.
 - `kestrel-ops`: `status`, `backup prune`, `update status` and the deploy and rollback gates read the journal entries
   of the runs in the backup location eight at a time instead of one after the other, so a location with many runs
   takes a fraction of the time. The result and its order are unchanged.

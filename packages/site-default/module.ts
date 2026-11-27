@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { CONTENT, type ContentDocument } from "@michaelthielemann/kestrel-contracts/content";
 import { documentSchema } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
+import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
 import { ownedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/persistence.owned";
@@ -37,15 +38,6 @@ export const configSchema = z
     maxCascade: z.number().int().positive().default(1000),
   })
   .strict();
-
-function parseTarget(arg: string): { type: string; fixed: Record<string, unknown> } {
-  const [type, query] = arg.split("?");
-  const fixed: Record<string, unknown> = {};
-  for (const [key, raw] of new URLSearchParams(query ?? "")) {
-    fixed[key] = raw === "true" ? true : raw === "false" ? false : raw !== "" && Number.isFinite(Number(raw)) ? Number(raw) : raw;
-  }
-  return { type: type ?? arg, fixed };
-}
 
 const RULE_KEYS = new Set(["home", "slugField", "fallback", "prefixPrimary"]);
 
@@ -228,7 +220,7 @@ export default defineModule({
 
   steps: (site) => ({
     resolve: stepFactory((arg: string) => {
-      const { type, fixed } = parseTarget(arg);
+      const { target: type, fixed } = parseStepArgument(arg);
       const rules = siteRules(fixed);
       return async (ctx: Context) => {
         const path = ctx.params.path ?? "";
@@ -239,7 +231,7 @@ export default defineModule({
       };
     }),
     resolveLinks: stepFactory((arg: string) => {
-      const { type, fixed } = parseTarget(arg);
+      const { target: type, fixed } = parseStepArgument(arg);
       const rules = siteRules(fixed);
       return async (ctx: Context) => {
         if (!ctx.result || typeof ctx.result !== "object") throw new Error(`site/default: resolveLinks step ran without a document in result`);
@@ -297,7 +289,7 @@ export default defineModule({
       };
     }),
     route: stepFactory((arg: string) => {
-      const { type, fixed } = parseTarget(arg);
+      const { target: type, fixed } = parseStepArgument(arg);
       const paths = routedPaths(site, "site.route", type);
       const prefixPrimary = fixed.prefixPrimary === true;
       return async (ctx: Context) => {
@@ -324,7 +316,7 @@ export default defineModule({
       };
     }),
     attachPaths: stepFactory((arg: string) => {
-      const { type, fixed } = parseTarget(arg);
+      const { target: type, fixed } = parseStepArgument(arg);
       const paths = routedPaths(site, "site.attachPaths", type);
       const mode = fixed.reachable === true || fixed.reachable === "" ? "reachable" : "valid";
       const withPaths = (item: unknown): unknown => (isRecord(item) && typeof item.id === "string" ? { ...item, _paths: paths.pathsOf(type, item.id, mode) } : item);

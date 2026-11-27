@@ -10663,6 +10663,9 @@
             "type": "string"
           }
         },
+        "errors": {
+          "400": "unknown target"
+        },
         "output": {
           "type": "array",
           "items": {
@@ -10882,6 +10885,9 @@
               "checkedAt"
             ]
           }
+        },
+        "errors": {
+          "400": "unknown type"
         },
         "atomicSafe": true
       }
@@ -14329,6 +14335,9 @@
                 ]
               }
             },
+            "errors": {
+              "400": "unknown type"
+            },
             "atomicSafe": true
           }
         }
@@ -14400,6 +14409,9 @@
               "target": {
                 "type": "string"
               }
+            },
+            "errors": {
+              "400": "unknown target"
             },
             "output": {
               "type": "array",

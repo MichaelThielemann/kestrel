@@ -171,6 +171,7 @@ export default defineModule({
       reads: [],
       writes: ["result"],
       query: { target: { type: "string" } },
+      errors: { 400: "unknown target" },
       output: {
         type: "array",
         items: {

@@ -1,5 +1,5 @@
 import type { Content, ContentDocument, FieldDefinition, FieldType } from "@michaelthielemann/kestrel-contracts/content";
-import { err, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
+import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Document, Filter, Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
 import { isIP } from "node:net";
 import { isPrivateAddress, isPrivateHost, normalizeHostname } from "./address.ts";
@@ -251,7 +251,7 @@ export async function createLinksDefault(
       return ok({ urls: results.size, checked, broken, skipped });
     },
     async report(type) {
-      if (type !== undefined) knownType(type);
+      if (type !== undefined && !Object.hasOwn(model.types, type)) return err(failure("VALIDATION", `links/default: unknown type "${type}"`));
       const page = await db.findMany<LinkEntry>(INDEX, type === undefined ? { ok: false } : { ok: false, fromType: type }, { sort: { fromType: "asc", fromId: "asc" } });
       if (isErr(page)) return page;
       return ok(page.value.items);

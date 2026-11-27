@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { CONTENT, type ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import { narrowListTranslations, publishedLocale } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
+import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import { documentSchema, fieldSchema } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import type { JsonSchema } from "@michaelthielemann/kestrel/defineModule";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
@@ -8,8 +9,9 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { first, stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { KestrelBootError, type KestrelError } from "@michaelthielemann/kestrel/errors";
+import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
-import { createContentDefault, type ContentDefault } from "./impl.ts";
+import { createContentDefault, SYSTEM_FIELDS, type ContentDefault } from "./impl.ts";
 
 const fieldType = z.enum(["text", "richtext", "number", "boolean", "date", "slug", "json", "enum", "ref"]);
 const field = z.union([
@@ -28,15 +30,33 @@ export const configSchema = z
   .strict()
   .refine((config) => config.defaultLimit === undefined || config.defaultLimit <= config.maxLimit, { message: "defaultLimit must not exceed maxLimit", path: ["defaultLimit"] });
 
-type ContentInstance = ContentDefault & { maxLimit: number; defaultLimit: number };
+type ContentInstance = ContentDefault & { maxLimit: number; defaultLimit: number; logger: Logger };
 
-function parseTarget(arg: string): { type: string; fixed: Record<string, unknown> } {
-  const [type, query] = arg.split("?");
-  const fixed: Record<string, unknown> = {};
-  for (const [key, raw] of new URLSearchParams(query ?? "")) {
-    fixed[key] = raw === "true" ? true : raw === "false" ? false : raw !== "" && Number.isFinite(Number(raw)) ? Number(raw) : raw;
+function argumentProblems(model: ContentModel, type: string, raw: Record<string, string>): string[] {
+  const definition = Object.hasOwn(model.types, type) ? model.types[type] : undefined;
+  if (definition === undefined) return [`the content model has no type "${type}"`];
+  const problems: string[] = [];
+  for (const [field, value] of Object.entries(raw)) {
+    if (field === "fallback" || SYSTEM_FIELDS.has(field)) continue;
+    const declared = Object.hasOwn(definition.fields, field) ? definition.fields[field] : undefined;
+    if (declared === undefined) problems.push(`"${type}" has no field "${field}"`);
+    else if (typeof declared !== "string" && declared.type === "enum" && !(declared.options ?? []).includes(value)) problems.push(`"${type}.${field}" has no option "${value}" (${(declared.options ?? []).join(", ")})`);
   }
-  return { type: type ?? arg, fixed };
+  return problems;
+}
+
+const FILTERED = new Set(["get", "list"]);
+
+function checked<S>(content: ContentInstance, verb: string, build: (arg: string) => S): (arg: string) => S {
+  return (arg: string) => {
+    const { target, raw } = FILTERED.has(verb) ? parseStepArgument(arg) : { target: arg, raw: {} };
+    const problems = argumentProblems(content.model(), target, raw);
+    if (problems.length > 0) {
+      const step = `content.${verb}:${arg}`;
+      logWarn(content.logger, `content/default: ${step}: ${problems.join("; ")}; every call of the step fails or finds nothing, and a later major refuses it at boot`, { step, type: target });
+    }
+    return build(arg);
+  };
 }
 
 function payloadOf(ctx: Context): Record<string, unknown> {
@@ -137,9 +157,9 @@ function describeContent(content: ContentInstance) {
   const writeQuery = (): Record<string, JsonSchema> => ({ ...localeQuery(), expectedUpdatedAt: { type: "integer", minimum: 0, description: "updatedAt of the document as last read; a different stored value answers 409" } });
   const STALE = "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt)";
   const pageSchema = (type: string): JsonSchema => ({ type: "object", properties: { items: { type: "array", items: docSchema(type) }, total: { type: "number" } }, required: ["items", "total"] });
-  const typeOf = (arg: string): string => parseTarget(arg).type;
+  const typeOf = (arg: string): string => parseStepArgument(arg).target;
   const canMiss = (arg: string): boolean => {
-    const { type, fixed } = parseTarget(arg);
+    const { target: type, fixed } = parseStepArgument(arg);
     const { fallback: _fallback, ...filter } = fixed;
     void _fallback;
     return model.types[type]?.kind !== "single" || Object.keys(filter).length > 0;
@@ -220,29 +240,29 @@ export default defineModule({
     const model: ContentModel = { types: boundaryCast<ContentModel["types"]>(config.types, "host") };
     if (config.locales !== undefined) model.locales = config.locales;
     if (config.defaultLocale !== undefined) model.defaultLocale = config.defaultLocale;
-    return { ...(await createContentDefault(model, deps.get(PERSISTENCE))), maxLimit: config.maxLimit, defaultLimit: config.defaultLimit ?? config.maxLimit };
+    return { ...(await createContentDefault(model, deps.get(PERSISTENCE))), maxLimit: config.maxLimit, defaultLimit: config.defaultLimit ?? config.maxLimit, logger: deps.logger };
   },
 
   steps: (content) => ({
-    validate: stepFactory((type: string) => async (ctx: Context) => {
+    validate: stepFactory(checked(content, "validate", (type: string) => async (ctx: Context) => {
       const result = content.validate(type, payloadOf(ctx), "create", localeOf(ctx));
       if (!result.ok) return ctx.fail("VALIDATION", `${type}: ${result.errors.map((e) => `${e.field} ${e.message}`).join("; ")}`, { fields: result.errors });
       return ok(ctx);
-    }),
-    create: stepFactory((type: string) => async (ctx: Context) => {
+    })),
+    create: stepFactory(checked(content, "create", (type: string) => async (ctx: Context) => {
       const created = await content.create(type, payloadOf(ctx), localeOf(ctx));
       if (isErr(created)) return ctx.fail(created.error);
       return ok({ ...ctx, result: created.value });
-    }),
-    set: stepFactory((type: string) => async (ctx: Context) => {
+    })),
+    set: stepFactory(checked(content, "set", (type: string) => async (ctx: Context) => {
       const expected = expectedOf(ctx);
       if (isErr(expected)) return expected;
       const stored = await content.guarded.set(type, payloadOf(ctx), { ...localeOf(ctx), ...expected.value });
       if (isErr(stored)) return ctx.fail(stored.error);
       return ok({ ...ctx, result: stored.value });
-    }),
-    get: stepFactory((arg: string) => {
-      const { type, fixed } = parseTarget(arg);
+    })),
+    get: stepFactory(checked(content, "get", (arg: string) => {
+      const { target: type, fixed } = parseStepArgument(arg);
       const { fallback: fallbackFlag, ...filter } = fixed;
       assertNoFallbackWithFilter(fallbackFlag, filter);
       return async (ctx: Context) => {
@@ -255,9 +275,9 @@ export default defineModule({
         if (!doc) return notFound();
         return ok({ ...ctx, result: doc });
       };
-    }),
-    list: stepFactory((arg: string) => {
-      const { type, fixed } = parseTarget(arg);
+    })),
+    list: stepFactory(checked(content, "list", (arg: string) => {
+      const { target: type, fixed } = parseStepArgument(arg);
       const { fallback: fallbackFlag, ...filter } = fixed;
       assertNoFallbackWithFilter(fallbackFlag, filter);
       return async (ctx: Context) => {
@@ -270,23 +290,23 @@ export default defineModule({
         if (isErr(narrowed)) return ctx.fail(narrowed.error);
         return ok({ ...ctx, result: { items: narrowed.value, total: page.value.total } });
       };
-    }),
-    update: stepFactory((type: string) => async (ctx: Context) => {
+    })),
+    update: stepFactory(checked(content, "update", (type: string) => async (ctx: Context) => {
       if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
       const expected = expectedOf(ctx);
       if (isErr(expected)) return expected;
       const updated = await content.guarded.update(type, ctx.params.id, payloadOf(ctx), { ...localeOf(ctx), ...expected.value });
       if (isErr(updated)) return ctx.fail(updated.error);
       return ok({ ...ctx, result: updated.value });
-    }),
-    remove: stepFactory((type: string) => async (ctx: Context) => {
+    })),
+    remove: stepFactory(checked(content, "remove", (type: string) => async (ctx: Context) => {
       if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
       const removed = await content.remove(type, ctx.params.id);
       if (isErr(removed)) return ctx.fail(removed.error);
       return ok({ ...ctx, result: { ok: true } });
-    }),
+    })),
     describeModel: async (ctx: Context) => ok({ ...ctx, result: content.model() }),
-    removeTranslation: stepFactory((type: string) => async (ctx: Context) => {
+    removeTranslation: stepFactory(checked(content, "removeTranslation", (type: string) => async (ctx: Context) => {
       if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
       const locale = localeOf(ctx).locale;
       if (locale === undefined) return ctx.fail("VALIDATION", "missing locale");
@@ -295,7 +315,7 @@ export default defineModule({
       const removed = await content.guarded.removeTranslation(type, ctx.params.id, locale, expected.value);
       if (isErr(removed)) return ctx.fail(removed.error);
       return ok({ ...ctx, result: removed.value });
-    }),
+    })),
   }),
 
   describe: describeContent,
