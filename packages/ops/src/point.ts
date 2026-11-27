@@ -14,6 +14,8 @@ export interface ReplicaPoint {
   generation: Generation;
   /** The time its segments apply up to, or null for all of them. */
   at: number | null;
+  /** The generations before it, oldest first, unfinished placements left out. */
+  earlier: Generation[];
   /** The generations after it, oldest first, unfinished placements left out. */
   later: Generation[];
   /** Segment numbers missing right before the first segment stamped after `at`, so the state ends before them. */
@@ -47,7 +49,7 @@ export async function replicaPoint(ctx: OpsContext, target: PointTarget): Promis
   const chosen = eligible[index];
   if (chosen === undefined) throw new OpsError(`no generation under ${prefix}gen/ fits`, 1, prefix);
   const listed = "at" in target ? await completeUntil(ctx.app, prefix, chosen, target.at, ctx.poll) : { generation: await completeGeneration(ctx.app, prefix, chosen, ctx.poll), cut: [] };
-  return { generation: listed.generation, at: "at" in target ? target.at : null, later: eligible.slice(index + 1), cut: listed.cut };
+  return { generation: listed.generation, at: "at" in target ? target.at : null, earlier: eligible.slice(0, index), later: eligible.slice(index + 1), cut: listed.cut };
 }
 
 /** The warning that the state of `point` ends before segments missing right before the first one stamped after its time; none when nothing is missing there. */

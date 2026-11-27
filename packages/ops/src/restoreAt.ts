@@ -101,7 +101,7 @@ const releaseName = (release: VersionSet | null): string => (release === null ? 
 
 async function refuseOtherRelease(ctx: OpsContext, chosen: ReplicaPoint): Promise<void> {
   const newest = chosen.later.at(-1)?.name ?? chosen.generation.name;
-  const placements = await releasePlacements(ctx, [chosen.generation, ...chosen.later]);
+  const placements = await releasePlacements(ctx, [...chosen.earlier, chosen.generation, ...chosen.later]);
   const between = placements.filter((p) => p.generation > chosen.generation.name && p.generation <= newest);
   const first = between[0];
   if (first === undefined) return;

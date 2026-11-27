@@ -184,6 +184,41 @@ describe("restore --at", () => {
     }
   });
 
+  it("takes the release of a point from an unrecorded upgrade placement before its generation, also when a rollback brought back the release before a later update", async () => {
+    const bucket = new MemoryBucket("restore-at-earlier-upgrade");
+    const store = memoryStore(bucket);
+    const h = createHarness({ store });
+    try {
+      const { base, generation } = await history(h);
+      const snapshot = bucket.objects.get(`${PREFIXES.replica}gen/${generation}/snapshot.db`)?.data ?? new Uint8Array();
+      const place = async (name: string, origin: { kind: string; nonce: string } | null): Promise<void> => {
+        await store.put(`${PREFIXES.replica}gen/${name}/snapshot.db`, snapshot);
+        if (origin !== null) await store.put(markerKey(PREFIXES.replica, name, "origin"), new TextEncoder().encode(JSON.stringify({ ...origin, source: "prod-cutover", requestedAt: iso(base) })));
+      };
+      const unrecorded = stamp(base + 30_000);
+      const chosen = stamp(base + 40_000);
+      const deployed = stamp(base + 50_000);
+      const rolledBack = stamp(base + 60_000);
+      await place(unrecorded, { kind: "upgrade", nonce: "nonce-unrecorded" });
+      await place(chosen, null);
+      await place(deployed, { kind: "upgrade", nonce: "nonce-deploy" });
+      await place(rolledBack, { kind: "restore", nonce: "nonce-rollback" });
+      const journal = new Journal("update2", store, LOCATION, new Redactor(), () => base + 50_000, null);
+      await journal.record("run", "started", { command: "update deploy", env: "prod", phase: "deploy" });
+      await journal.record("gate", "done", { versions: { from: { "@michaelthielemann/kestrel": "6.0.0" }, to: { "@michaelthielemann/kestrel": "6.1.0" } } });
+      await journal.record("promote", "done", { generation: deployed, nonce: "nonce-deploy" });
+      await journal.record("run", "started", { command: "update rollback", env: "prod", phase: "rollback" });
+      await journal.record("re-promote", "done", { generation: rolledBack, nonce: "nonce-rollback" });
+
+      const refused = await h.run(["restore", "--at", iso(base + 45_000), "--yes"]);
+      expect(refused.code).toBe(1);
+      expect(refused.stderr).toContain(`generation ${chosen} holds the data of an unknown release, but the environment runs Kestrel 6.0.0 since update run update2 placed generation ${deployed}`);
+      expect((await h.app.status()).state).toBe("started");
+    } finally {
+      await h.dispose();
+    }
+  });
+
   it("refuses a point before a generation an update placed that the journal does not record, before it stops the app", async () => {
     const bucket = new MemoryBucket("restore-at-upgrade");
     const store = memoryStore(bucket);

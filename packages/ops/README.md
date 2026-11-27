@@ -341,7 +341,8 @@ again after a restore. A point's release is the one the newest generation an upd
 the `promote` of a deploy brings the release it deploys, the `re-promote` of its rollback the release it rolls back
 to, as the update journal of the backup location records them; a generation placed with `origin.json` of kind
 `upgrade` that the journal does not record brings an unknown release. When such a placement lies between the point
-and the newest generation, the point's release must be the known release of the newest one. Segment numbers that
+and the newest generation, the point's release must be the known release of the newest one. A redeploy without
+`kestrel update` leaves no record in the journal, so a point from before it passes this check. Segment numbers that
 stay missing right after the last segment up to the time, before the first one stamped after it, cannot be placed
 before or after the time: after the warning and the `confirm` answer the restore rebuilds the generation without the
 segments from the first missing number on, so the restored state ends at the last segment before them. When the
