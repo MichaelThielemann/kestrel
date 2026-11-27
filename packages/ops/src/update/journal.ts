@@ -2,7 +2,7 @@ import type { OpsContext } from "../context.ts";
 import { OpsError } from "../errors.ts";
 import type { Journal } from "../journal.ts";
 import { parseJsonOrNull } from "../layout.ts";
-import { stableList } from "../store.ts";
+import { inGroups, stableList } from "../store.ts";
 import { UPDATE_PHASES, type DerivedReport, type StepTiming, type UpdatePhase, type UpdateRecord, type UpdateReport, type UpdateRun, type UpdateRunState, type VersionChange } from "./types.ts";
 
 /** The journal step that opens each command of an update run, with `{ command, env, phase }` as its data. */
@@ -163,12 +163,15 @@ export async function listUpdateRuns(ctx: Pick<OpsContext, "backups" | "location
     if (known === undefined || seq < known.seq) firsts.set(runId, { key: info.key, seq, at: info.lastModified });
   }
   const out: Array<{ runId: string; command: string; startedAt: number }> = [];
-  for (const [runId, first] of firsts) {
+  const bodies = await inGroups([...firsts], async ([, first]) => {
     const data = await ctx.backups.get(first.key);
-    const body = field(data === null ? null : parseJsonOrNull(data), "data");
+    return field(data === null ? null : parseJsonOrNull(data), "data");
+  });
+  [...firsts].forEach(([runId, first], i) => {
+    const body = bodies[i];
     const command = text(body, "command");
     if (command !== null && command.startsWith("update ") && text(body, "env") === env) out.push({ runId, command, startedAt: first.at });
-  }
+  });
   return out.sort((a, b) => a.startedAt - b.startedAt || (a.runId < b.runId ? -1 : 1));
 }
 

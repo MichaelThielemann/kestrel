@@ -64,6 +64,9 @@
 
 ### Fixed
 
+- `kestrel-ops`: `status`, `backup prune`, `update status` and the deploy and rollback gates read the journal entries
+  of the runs in the backup location eight at a time instead of one after the other, so a location with many runs of
+  `backup create --kind scheduled` costs far fewer round trips. The result and its order are unchanged.
 - `cli`: `kestrel explain` reported a listener pipeline in another lane, or with a `delayMs` above 0, as relayed
   whenever `relayPipelines` was `"all"`. It now marks a pipeline as relayed only when it is eligible for the relay:
   lane `main`, no delay, and listed or default. A lane the manifest redacts is shown as unknown instead of

@@ -85,6 +85,16 @@ export async function listMap(store: ObjectStore, prefix: string): Promise<Map<s
   return new Map((await store.list(prefix)).map((info) => [info.key, info]));
 }
 
+/** How many reads {@link inGroups} runs at the same time. */
+export const READ_GROUP_SIZE = 8;
+
+/** Applies `read` to `items` in groups of {@link READ_GROUP_SIZE} at the same time and resolves to the results in the order of `items`. */
+export async function inGroups<T, R>(items: readonly T[], read: (item: T) => Promise<R>): Promise<R[]> {
+  const results: R[] = [];
+  for (let at = 0; at < items.length; at += READ_GROUP_SIZE) results.push(...(await Promise.all(items.slice(at, at + READ_GROUP_SIZE).map(read))));
+  return results;
+}
+
 /** Strips the quotes S3 puts around an ETag. */
 export function unquote(etag: string | undefined): string {
   return (etag ?? "").replace(/^W\//, "").replace(/^"|"$/g, "");

@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { countingStore } from "../countingStore.fixture.ts";
 import { Journal } from "../journal.ts";
 import { MemoryBucket, memoryStore } from "../memoryStore.ts";
 import { Redactor } from "../redact.ts";
-import type { ObjectStore } from "../store.ts";
+import { READ_GROUP_SIZE, type ObjectStore } from "../store.ts";
 import { continueJournal, latestDeployRun, listUpdateRuns, readUpdateRun, reportOf, RUN_STEP } from "./journal.ts";
 import { OPEN_STATES } from "./types.ts";
 
@@ -233,6 +234,28 @@ describe("update run journal", () => {
     expect((await listUpdateRuns(ctxOf(bucket), "prod")).map((r) => `${r.runId} ${r.command}`)).toEqual(["a update prepare", "b update deploy", "e update deploy"]);
     expect((await latestDeployRun(ctxOf(bucket), "prod"))?.runId).toBe("e");
     expect(await latestDeployRun(ctxOf(bucket), "staging")).toBeNull();
+  });
+
+  it("lists many runs with at most one group of reads in flight, takes the command of the first entry of a run and keeps the order of their start", async () => {
+    let now = 0;
+    const bucket = new MemoryBucket("many-update-runs", { clock: () => now });
+    const expected: string[] = [];
+    for (let i = 0; i < 240; i++) {
+      now += 10;
+      const runId = `r${String(i).padStart(4, "0")}`;
+      const journal = journalOn(bucket, runId, () => now);
+      const env = i % 3 === 0 ? "dev" : "prod";
+      const command = i % 5 === 0 ? "backup create" : i % 2 === 0 ? "update deploy" : "update prepare";
+      await journal.record(RUN_STEP, "started", { command, env });
+      if (i % 4 === 0) await journal.record(RUN_STEP, "started", { command: "update resume", env });
+      if (command.startsWith("update ") && env === "prod") expected.push(`${runId} ${command}`);
+    }
+    const counted = countingStore(memoryStore(bucket));
+    const listed = await listUpdateRuns({ backups: counted.store, location: LOCATION, poll: { delayMs: 1, attempts: 20 } }, "prod");
+    expect(listed.map((r) => `${r.runId} ${r.command}`)).toEqual(expected);
+    expect(counted.counts.peakGets).toBeGreaterThan(1);
+    expect(counted.counts.peakGets).toBeLessThanOrEqual(READ_GROUP_SIZE);
+    expect(counted.counts.lists).toBe(2);
   });
 
   it("reports each step's time and the app's downtime from the stop until a start that became ready", async () => {
