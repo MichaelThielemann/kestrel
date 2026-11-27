@@ -122,8 +122,10 @@ from.
   can stand in for them: when one of them holds a credential by the same rule, the deploy ends with exit 2 before
   it records anything. The recorded configuration is kept in the backup location until its run is closed and holds
   no pin: it holds a secret of the app verbatim unless the variable's name contains `SECRET`, `TOKEN`, `PASSWORD`,
-  `KEY` or `HASH` in any case or is listed by the host or in `update.secretEnvNames`, so list the names of other
-  secret variables there. Their schema, keys, names and every other field are written as they are; only the free-text fields
+  `KEY` or `HASH` in any case or is listed by the host or in `update.secretEnvNames`. The name rule misses
+  `*_PASS`, `*_CREDENTIALS` and `PRIVATE_*`, and variables whose value is a URL that carries a password, such as
+  `DATABASE_URL` or `SENTRY_DSN`; list those in `update.secretEnvNames`. Their schema, keys, names and every other
+  field are written as they are; only the free-text fields
   `message`, `error`, `failure`, `detail` and `problems` are masked, since a failed call may quote what it was
   sent. A credential that is part of a fixed text, such as an access key `kestrel`, therefore never changes a
   schema, key or name. In terminal lines, questions and messages, what the tool writes itself (questions and
@@ -142,8 +144,8 @@ from.
   (14); and `secretEnvNames`, a list of variable names of the app whose values a deploy records only as a
   fingerprint, besides the names the host lists and every name that contains `SECRET`, `TOKEN`, `PASSWORD`, `KEY`
   or `HASH` in any case (every other variable is recorded verbatim). A file that sets `secretEnvNames` needs this
-  version of kestrel-ops or later. See [Update](#update). `restore --backup` also waits up to `syncWindowSeconds` for the app to
-  acknowledge the restored generation (see [Promotion](#promotion)), and every start the tool makes, also those
+  version of kestrel-ops or later. See [Update](#update). `restore --backup` also waits up to `syncWindowSeconds`
+  for the app to acknowledge the restored generation (see [Promotion](#promotion)), and every start the tool makes, also those
   of `restore --backup` and `backup create --freeze`, waits up to `readyTimeoutSeconds` for the app to become
   ready.
 

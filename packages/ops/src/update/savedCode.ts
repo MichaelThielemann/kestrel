@@ -34,7 +34,9 @@ export async function removeRecordedConfiguration(ctx: Pick<OpsContext, "backups
  * The droplet bits and recorded configurations deploy runs of `ctx.envName` saved into the backup location that no rollback can use any more:
  * those of a run that is not open, holds no update pin on its cutover backup, and that a later deploy run superseded
  * by retiring the previous releases (its retire is done and it is verified, accepted or cleaned). The `retire` step of
- * that later run deletes them, and `update cleanup` those of its own run; they are still there when its credentials may not delete in the backup location.
+ * that later run deletes them, and `update cleanup` those of its own run; they are still there when its credentials may not
+ * delete in the backup location. A run that `update cleanup` ended (`cleaned`) counts without a later deploy, since no
+ * rollback can start from it.
  */
 export async function obsoleteSavedCode(ctx: SavedCodeContext): Promise<ObjectInfo[]> {
   const deploys: UpdateRun[] = [];
@@ -42,7 +44,7 @@ export async function obsoleteSavedCode(ctx: SavedCodeContext): Promise<ObjectIn
   const obsolete = new Set<string>();
   for (const [at, run] of deploys.entries()) {
     const superseded = deploys.slice(at + 1).some((later) => SUPERSEDING.has(later.state) && later.records.some((r) => r.step === "retire" && r.state === "done"));
-    if (superseded && !OPEN_STATES.has(run.state) && !(await holdsUpdatePin(ctx, run))) obsolete.add(run.runId);
+    if ((superseded || run.state === "cleaned") && !OPEN_STATES.has(run.state) && !(await holdsUpdatePin(ctx, run))) obsolete.add(run.runId);
   }
   if (obsolete.size === 0) return [];
   const runs = ctx.location + updateKeys.runs(ctx.envName);

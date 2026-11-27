@@ -167,6 +167,18 @@ describe("retiring the previous releases after an update", () => {
     expect((await obsoleteSavedCode(second.ctx)).map((info) => info.key)).toEqual([]);
   });
 
+  it("still deletes the recorded configuration of an earlier closed run when listing its droplet bits fails, and names the failed listing", async () => {
+    const s = await scenario();
+    const first = await deployUntil(s, "retire");
+    await releaseUpdatePin(first.ctx, (await runOf(s, first.runId)).cutoverBackup ?? "", first.runId);
+    const second = await deployUntil(s, "verify");
+    const configuration = LOCATION + updateKeys.configuration("prod", first.runId);
+    const failingList = { ...second.ctx, backups: { ...second.ctx.backups, list: (prefix: string) => (prefix.includes("/droplet-") ? Promise.reject(new Error("listing failed")) : second.ctx.backups.list(prefix)) } };
+    const result = await retire(failingList, await runOf(s, second.runId));
+    expect(result.leftovers).toEqual([`${LOCATION}${updateKeys.droplets("prod", first.runId)}*`]);
+    expect(await s.h.store.head(configuration)).toBeNull();
+  });
+
   it("fails when the platform refuses to delete an old droplet, whatever the credentials may delete in the backup location", async () => {
     const s = await scenario();
     const deployed = await deployUntil(s, "verify");

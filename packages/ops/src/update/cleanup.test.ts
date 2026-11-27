@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { listBackups } from "../backup.ts";
 import { LOCATION, PREFIXES } from "../harness.fixture.ts";
 import { cleanup } from "./cleanup.ts";
+import { obsoleteSavedCode } from "./savedCode.ts";
 import { UPDATE_PIN_PREFIX, updateKeys } from "./layout.ts";
 import { acceptRun, blobsOf, continueRun, CONVERTED_PREFIX, createScenario, deployUntil, runOf, type Scenario } from "./scenario.fixture.ts";
 import { UPDATE_EXIT } from "./types.ts";
@@ -116,5 +117,6 @@ describe("update cleanup", () => {
     expect(await cleanup(refusing, run, { dryRun: false })).toMatchObject({ exitCode: UPDATE_EXIT.done, state: "cleaned" });
     expect(await s.h.store.head(configuration)).not.toBeNull();
     expect(s.h.output.warn.join("\n")).toContain("the recorded configuration of run");
+    expect((await obsoleteSavedCode(ctx)).map((info) => info.key)).toEqual([configuration]);
   });
 });

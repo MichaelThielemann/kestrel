@@ -47,12 +47,11 @@ async function removeObsoleteCode(ctx: UpdateContext, runIds: readonly string[])
   };
   for (const runId of runIds) {
     const prefix = ctx.location + updateKeys.droplets(ctx.envName, runId);
-    let saved: string[];
+    let saved: string[] = [];
     try {
       saved = (await stableList(ctx.backups, prefix, ctx.poll)).map((info) => info.key);
     } catch (error) {
       leave(`${prefix}*`, error);
-      continue;
     }
     for (const key of saved) await ctx.backups.delete(key).catch((error: unknown) => leave(key, error));
     await removeRecordedConfiguration(ctx, runId).catch((error: unknown) => leave(ctx.location + updateKeys.configuration(ctx.envName, runId), error));

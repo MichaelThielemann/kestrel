@@ -7,9 +7,10 @@
 - `kestrel-ops`: a deploy records the value of an app variable only as a fingerprint when its name contains `SECRET`,
   `TOKEN`, `PASSWORD`, `KEY` or `HASH` in any case, or is listed in the new optional `update.secretEnvNames` of
   `kestrel.environments.json` (a list of names, in addition to the names the host lists). Earlier, every other variable
-  stood verbatim in the recorded configuration. A rollback leaves such a variable as it is and reports it as not
-  restorable when the release changed its value. A `kestrel.environments.json` that sets `update.secretEnvNames` needs
-  this kestrel-ops version or later.
+  stood verbatim in the recorded configuration. The name rule misses `*_PASS`, `*_CREDENTIALS`, `PRIVATE_*` and
+  variables whose value is a URL with a password, such as `DATABASE_URL` or `SENTRY_DSN`; list those in
+  `update.secretEnvNames`. A `kestrel.environments.json` that sets `update.secretEnvNames` needs this kestrel-ops
+  version or later.
 
 - `kestrel-ops`: the new optional `backups.retention.maxAgeDays` (a positive whole number) makes `backup prune`
   remove a backup older than that many days even when the count of its kind or the newest-of-its-major rule would keep
@@ -42,12 +43,18 @@
 
 ### Changed
 
+- `kestrel-ops`: a rollback no longer puts back the value of an app variable whose name contains `SECRET`, `TOKEN`,
+  `PASSWORD`, `KEY` or `HASH` (any case) when the release changed it, since the record holds only a fingerprint of it:
+  it stays at the new release's value, the rollback reports the variable as not restorable and warns. This also hits a
+  variable that is no secret, such as `RECAPTCHA_SITE_KEY`; before, a rollback restored it. A variable the release did
+  not change is untouched.
 - `kestrel-ops`: `update cleanup` and the `retire` step of a later verified deploy delete the recorded configuration
   (`updates/<env>/runs/<run>/configuration.json`) of a run together with its saved droplet bits, under the same
   conditions: the run is closed, holds no update pin and, for `retire`, a later deploy superseded it. A configuration
   that cannot be deleted stays with a warning. `savedCode` of `update status` and `backup prune --json`, the
   `leftovers` of the `retire` entry and the text of both commands now also name these files, and the `unpin` entry of
-  `update cleanup` carries `configuration`, whether it deleted one.
+  `update cleanup` carries `configuration`, whether it deleted one. `backup prune` also removes the configuration of a
+  run that `update cleanup` ended, when `cleanup` could not delete it.
 - `kestrel-ops`: `status` now also ends with exit 1, without any new configuration, for a store clock more than 30 s
   off this machine's, a held lock without a heartbeat for 30 minutes and an update run in an open state that no live
   process continues (the output names the command it needs next). A running scheduled backup or update, whose lock
