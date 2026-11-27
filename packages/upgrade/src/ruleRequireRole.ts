@@ -38,7 +38,7 @@ export const requireRoleRule: Rule = {
           `${RULE_ID}:${def.name}`,
           RULE_ID,
           `pipeline "${def.name}" runs authn.requireUser without authz.requireRole after it; authz-roles refuses to boot such a pipeline, since it would serve an account without a configured role`,
-          "insert authz.requireRole after authn.requireUser, or name the pipeline in authz-roles' rolelessPipelines when any signed-in account may run it",
+          "insert authz.requireRole after authn.requireUser, followed by an authz.require:<permission> step for what the pipeline does, or name the pipeline in authz-roles' rolelessPipelines when any signed-in account may run it",
           file === undefined ? { pipeline: def.name } : { pipeline: def.name, file },
           edits,
           upgradingDocs("pipelines-require-role"),

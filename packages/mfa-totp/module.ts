@@ -5,7 +5,9 @@ import "@michaelthielemann/kestrel-contracts/knownDevice";
 import { customFailure } from "@michaelthielemann/kestrel-contracts/errors";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
 import type { Context } from "@michaelthielemann/kestrel/context";
+import type { Manifest } from "@michaelthielemann/kestrel";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
+import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { createMfaTotp, type MfaTotp } from "./impl.ts";
 
@@ -28,7 +30,13 @@ export const configSchema = z
 /** The status of every refusal that concerns the second factor rather than the password. */
 export const SECOND_FACTOR_STATUS = 401;
 
-type Instance = MfaTotp & { authn: Authn };
+type Instance = MfaTotp & { authn: Authn; logger: Logger };
+
+function loginsWithoutCheck(manifest: Manifest): string[] {
+  return manifest.pipelines
+    .filter((pipeline) => pipeline.steps.some((step, i) => step.name === "authn.login" && pipeline.steps[i + 1]?.name !== "mfa.check"))
+    .map((pipeline) => pipeline.name);
+}
 
 function credentials(payload: Record<string, unknown>): Record<string, string> {
   return Object.fromEntries(Object.entries(payload).filter((e): e is [string, string] => typeof e[1] === "string"));
@@ -56,7 +64,13 @@ export default defineModule({
 
   async setup(config, deps): Promise<Instance> {
     const mfa = await createMfaTotp(config, deps.get(PERSISTENCE), Date.now, deps.find(AUTHZ));
-    return { ...mfa, authn: deps.get(AUTHN) };
+    return { ...mfa, authn: deps.get(AUTHN), logger: deps.logger };
+  },
+
+  attach: (mfa, kestrel) => {
+    for (const pipeline of loginsWithoutCheck(kestrel.describe())) {
+      logWarn(mfa.logger, `mfa/totp: pipeline "${pipeline}" runs authn.login without mfa.check right after it – a sign-in through it opens a session with the password alone; put mfa.check directly after authn.login`, { pipeline });
+    }
   },
 
   steps: (mfa) => ({

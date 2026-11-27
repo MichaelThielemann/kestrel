@@ -6,7 +6,9 @@ permissions. With `authn-multi` it meets the multi-factor requirement for an adm
 passwords and sessions stay where they are, so adding the module needs no data migration.
 
 **Signing in.** Put `mfa.check` right after `authn.login`; the login body carries the code as `code` (both
-authn modules accept it and leave it to this step). An account with a confirmed factor must send a code —
+authn modules accept it and leave it to this step). Boot logs a warning, and still starts, for every
+pipeline that runs `authn.login` without `mfa.check` as the very next step: a sign-in through it opens a
+session with the password alone. An account with a confirmed factor must send a code —
 without one the step answers 401 `SECOND_FACTOR_REQUIRED`, with a wrong or already used one 401
 `UNAUTHENTICATED`. An account without one, when `enforce` requires it, gets 401
 `SECOND_FACTOR_SETUP_REQUIRED` and **no session**: every refusal ends the session `authn.login` opened

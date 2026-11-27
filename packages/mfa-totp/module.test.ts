@@ -132,6 +132,40 @@ describe("mfa/totp at boot", () => {
     expect(refused.status).toBe(401);
     await kestrel.stop();
   });
+
+  async function bootWithLogin(steps: string[]): Promise<string[]> {
+    const { boot: bootKestrel } = await import("@michaelthielemann/kestrel");
+    const persistence = (await import("@michaelthielemann/kestrel-persistence-sqlite")).default;
+    const authnMulti = (await import("@michaelthielemann/kestrel-authn-multi")).default;
+    const warnings: string[] = [];
+    const kestrel = await bootKestrel({
+      config: {
+        modules: [
+          { use: "@michaelthielemann/kestrel-persistence-sqlite", config: { file: ":memory:" } },
+          { use: "@michaelthielemann/kestrel-authn-multi", config: {} },
+          { use: "@michaelthielemann/kestrel-mfa-totp", config: { secretKey: KEY } },
+        ],
+        triggers: [{ http: "POST /login", pipeline: "login" }],
+        http: null,
+      },
+      modules: [persistence, authnMulti, module],
+      pipelines: [definePipeline({ name: "login", steps })],
+      logger: { ...silentLogger, warn: (message) => warnings.push(message) },
+    });
+    await kestrel.stop();
+    return warnings.filter((message) => message.startsWith("mfa/totp:"));
+  }
+
+  it("warns at boot about a pipeline that signs in without mfa.check right after authn.login, and still boots", async () => {
+    expect(await bootWithLogin(["authn.login"])).toEqual([
+      'mfa/totp: pipeline "login" runs authn.login without mfa.check right after it – a sign-in through it opens a session with the password alone; put mfa.check directly after authn.login',
+    ]);
+    expect(await bootWithLogin(["authn.login", "authn.loadIdentity", "mfa.check"])).toHaveLength(1);
+  });
+
+  it("says nothing when mfa.check follows authn.login directly", async () => {
+    expect(await bootWithLogin(["authn.login", "mfa.check"])).toEqual([]);
+  });
 });
 
 describe("mfa/totp account names", () => {

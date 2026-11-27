@@ -488,8 +488,10 @@ not, and stays manual without `authn-multi` configured.
 #### pipelines-require-role
 An account without a configured role may only sign out and read its own identity. With authz-roles,
 every pipeline that runs `authn.requireUser` must run `authz.requireRole` after it, or boot fails
-naming the pipeline; the fix inserts the step. A pipeline any signed-in account may run goes into
-authz-roles' `rolelessPipelines` instead (default `["me", "logout"]`).
+naming the pipeline; the fix inserts the step. `authz.requireRole` only refuses an account without a
+role: the pipeline still needs an `authz.require:<permission>` step for what it does, which the fix
+leaves to you. A pipeline any signed-in account may run goes into authz-roles' `rolelessPipelines`
+instead (default `["me", "logout"]`).
 
 #### authz-media-list
 With an `authz@1` module, media-default lists media only for callers holding `listPermission`

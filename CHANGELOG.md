@@ -4,6 +4,12 @@
 
 ### Added
 
+- `mfa-totp`: boot logs a warning for every pipeline that runs `authn.login` without `mfa.check` as the very next
+  step, naming the pipeline; a sign-in through such a pipeline opens a session with the password alone. Boot still
+  starts.
+- `upgrade`: the suggestion of `pipelines/require-role` also asks for an `authz.require:<permission>` step after
+  `authz.requireRole`, since `authz.requireRole` alone only refuses an account without a role.
+
 - `kestrel-ops`: a deploy records the value of an app variable only as a fingerprint when its name contains `SECRET`,
   `TOKEN`, `PASSWORD`, `KEY` or `HASH` in any case, or is listed in the new optional `update.secretEnvNames` of
   `kestrel.environments.json` (a list of names, in addition to the names the host lists). Earlier, every other variable
