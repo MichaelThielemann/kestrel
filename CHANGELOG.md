@@ -92,7 +92,8 @@
   when the blob store fails to remove its old files. The status row records the keys still to be removed (the new
   optional `pendingRemoval` of `StatusRow`) in the same write that changes it, and `delivery.resumeStale` removes them
   on a later pass, never at a path another output serves by then and never a key the row has written again. A
-  `deleted` row stays until its recorded keys are removed. Existing rows read `pendingRemoval: null`.
+  `deleted` row stays until its recorded keys are removed. Existing rows read `pendingRemoval: null`. During a rolling
+  deploy, a 6.0.x process still removes a `deleted` row together with the keys it records as still to be removed.
 - `links-default`, `references-default`: `links.report?type=` with a type outside the model and
   `references.report?target=` with an unknown target answer 400 `VALIDATION` instead of 500. `report()` of
   `@michaelthielemann/kestrel-links-default/impl` and `@michaelthielemann/kestrel-references-default/impl` returns

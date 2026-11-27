@@ -425,8 +425,9 @@ under `prefix` at paths that no `delivery.readStatus` row reports. Every export 
 database.
 
 `delivery.resumeStale` (a recovery net, not the render path) releases expired claims, removes the files a status row
-recorded as still to be removed, removes tombstones and orphaned sets, re-raises marks that are older than a minute, due and unclaimed, for example after a process
-stopped, and asks for the index exports (see above). Once per database that held status rows when the process set up
+recorded as still to be removed at least `claimTtlSeconds` ago, removes tombstones and orphaned sets, re-raises marks
+that are older than a minute, due and unclaimed, for example after a process stopped, and asks for the index exports
+(see above). Once per database that held status rows when the process set up
 (one from an older version), it also removes page outputs under `prefix` at paths no status row has, which older
 versions could leave behind after a failed render followed by a slug change. A new or empty database records the
 removal as done at setup, so it never runs there, whatever files the prefix holds. A page output is an `index.<ext>`

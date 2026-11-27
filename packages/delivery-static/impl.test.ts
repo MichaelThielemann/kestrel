@@ -446,6 +446,16 @@ function failingPutOnce(blobs: ReturnType<typeof fakeBlobs>, matches: (key: stri
   };
 }
 
+function testClock(): { now: () => number; pass(): void } {
+  let at = 1_000_000;
+  return {
+    now: () => at,
+    pass() {
+      at += 3_600_000;
+    },
+  };
+}
+
 function switchableRemove(blobs: ReturnType<typeof fakeBlobs>): Blobstore & { failFor(...keys: string[]): void; heal(): void } {
   const failing = new Set<string>();
   return {
@@ -745,11 +755,12 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
   });
 
   it("a switch to draft whose file removal fails records the removal, and the next recovery pass removes the file", async () => {
+    const clock = testClock();
     const { content, put } = fakeContent();
     const blobs = fakeBlobs();
     const store = switchableRemove(blobs);
     const db = createFakePersistence();
-    const delivery = await createDeliveryStatic({ ...config, formats: ["html"] }, { content, site, renderer: fakeRenderer(), blobs: store, db, logger: fakeLogger() });
+    const delivery = await createDeliveryStatic({ ...config, formats: ["html"] }, { content, site, renderer: fakeRenderer(), blobs: store, db, logger: fakeLogger() }, clock.now);
     put("p1", { slug__de: "angebot", title__de: "Angebot", status__de: "published" });
     expectOk(await delivery.publish("pages", "p1"));
     store.failFor("site/angebot/index.html");
@@ -759,14 +770,83 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
     expect(blobs.blobs.has("site/angebot/index.html")).toBe(true);
     expect((await rowOf(db, "p1"))?.pendingRemoval).toEqual([{ path: "/angebot", keys: ["site/angebot/index.html"], own: false }]);
 
+    clock.pass();
     expectOk(await delivery.resumeStale());
     expect(blobs.blobs.has("site/angebot/index.html")).toBe(true);
     expect(await pendingCount(db)).toBe(1);
 
     store.heal();
+    clock.pass();
     expectOk(await delivery.resumeStale());
     expect(blobs.blobs.has("site/angebot/index.html")).toBe(false);
     expect((await rowOf(db, "p1"))?.pendingRemoval).toBeNull();
+    expect(await pendingCount(db)).toBe(0);
+  });
+
+  it("the recovery pass leaves a pending removal younger than claimTtlSeconds to the render that recorded it", async () => {
+    const clock = testClock();
+    const { content, put } = fakeContent();
+    const blobs = fakeBlobs();
+    const store = switchableRemove(blobs);
+    const db = createFakePersistence();
+    const delivery = await createDeliveryStatic({ ...config, formats: ["html"] }, { content, site, renderer: fakeRenderer(), blobs: store, db, logger: fakeLogger() }, clock.now);
+    put("p1", { slug__de: "angebot", title__de: "Angebot", status__de: "published" });
+    expectOk(await delivery.publish("pages", "p1"));
+    store.failFor("site/angebot/index.html");
+    put("p1", { status__de: "draft" });
+    expectOk(await delivery.publish("pages", "p1"));
+    store.heal();
+
+    expectOk(await delivery.resumeStale());
+    expect(blobs.blobs.has("site/angebot/index.html")).toBe(true);
+    expect(await pendingCount(db)).toBe(1);
+
+    clock.pass();
+    expectOk(await delivery.resumeStale());
+    expect(blobs.blobs.has("site/angebot/index.html")).toBe(false);
+    expect(await pendingCount(db)).toBe(0);
+  });
+
+  it("a republish to the path a failed draft switch left removes the formats it no longer writes", async () => {
+    const clock = testClock();
+    const { content, put } = fakeContent();
+    const blobs = fakeBlobs();
+    const store = switchableRemove(blobs);
+    const db = createFakePersistence();
+    const deps = { content, site, renderer: fakeRenderer(), blobs: store, db, logger: fakeLogger() };
+    const wide = await createDeliveryStatic({ ...config, formats: ["html", "pdf"] }, deps, clock.now);
+    put("p1", { slug__de: "seite", title__de: "Seite", status__de: "published" });
+    expectOk(await wide.publish("pages", "p1"));
+    store.failFor("site/seite/index.html", "site/seite/index.pdf");
+    put("p1", { status__de: "draft" });
+    expectOk(await wide.publish("pages", "p1"));
+    expect((await rowOf(db, "p1"))?.pendingRemoval).toEqual([{ path: "/seite", keys: ["site/seite/index.html", "site/seite/index.pdf"], own: false }]);
+    store.heal();
+
+    const narrow = await createDeliveryStatic({ ...config, formats: ["html"] }, deps, clock.now);
+    put("p1", { status__de: "published" });
+    expectOk(await narrow.publish("pages", "p1"));
+    expect(blobs.blobs.has("site/seite/index.html")).toBe(true);
+    expect(blobs.blobs.has("site/seite/index.pdf")).toBe(false);
+    expect(await pendingCount(db)).toBe(0);
+  });
+
+  it("the recovery pass removes the formats a row no longer writes at the path a pending entry names as its current one", async () => {
+    const clock = testClock();
+    const { content, put } = fakeContent();
+    const blobs = fakeBlobs();
+    const db = createFakePersistence();
+    const delivery = await createDeliveryStatic({ ...config, formats: ["html"] }, { content, site, renderer: fakeRenderer(), blobs, db, logger: fakeLogger() }, clock.now);
+    put("p1", { slug__de: "seite", title__de: "Seite", status__de: "published" });
+    expectOk(await delivery.publish("pages", "p1"));
+    blobs.blobs.set("site/seite/index.pdf", { data: new TextEncoder().encode("%PDF"), contentType: "application/pdf" });
+    const row = (await rowOf(db, "p1"))!;
+    expectOk(await db.updateMany(STATUS, { id: row.id }, { pendingRemoval: [{ path: "/seite", keys: ["site/seite/index.html", "site/seite/index.pdf"], own: false }] }));
+
+    clock.pass();
+    expectOk(await delivery.resumeStale());
+    expect(blobs.blobs.has("site/seite/index.html")).toBe(true);
+    expect(blobs.blobs.has("site/seite/index.pdf")).toBe(false);
     expect(await pendingCount(db)).toBe(0);
   });
 
@@ -788,11 +868,12 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
   });
 
   it("a rename whose removal of the old path fails is finished by the next recovery pass", async () => {
+    const clock = testClock();
     const { content, put } = fakeContent();
     const blobs = fakeBlobs();
     const store = switchableRemove(blobs);
     const db = createFakePersistence();
-    const delivery = await createDeliveryStatic({ ...config, formats: ["html"] }, { content, site, renderer: fakeRenderer(), blobs: store, db, logger: fakeLogger() });
+    const delivery = await createDeliveryStatic({ ...config, formats: ["html"] }, { content, site, renderer: fakeRenderer(), blobs: store, db, logger: fakeLogger() }, clock.now);
     put("p1", { slug__de: "alt", title__de: "Alt", status__de: "published" });
     expectOk(await delivery.publish("pages", "p1"));
     store.failFor("site/alt/index.html");
@@ -802,6 +883,7 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
     expect((await rowOf(db, "p1"))?.pendingRemoval).toEqual([{ path: "/alt", keys: ["site/alt/index.html"], own: false }]);
 
     store.heal();
+    clock.pass();
     expectOk(await delivery.resumeStale());
     expect(blobs.blobs.has("site/alt/index.html")).toBe(false);
     expect(blobs.blobs.has("site/neu/index.html")).toBe(true);
@@ -809,10 +891,11 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
   });
 
   it("a rename that fails partway and cannot remove its new-path files leaves them to the next recovery pass", async () => {
+    const clock = testClock();
     const { content, put } = fakeContent();
     const blobs = fakeBlobs();
     const db = createFakePersistence();
-    const delivery = await createDeliveryStatic({ ...config, formats: ["html", "pdf"] }, { content, site, renderer: fakeRenderer(), blobs, db, logger: fakeLogger() });
+    const delivery = await createDeliveryStatic({ ...config, formats: ["html", "pdf"] }, { content, site, renderer: fakeRenderer(), blobs, db, logger: fakeLogger() }, clock.now);
     put("p1", { slug__de: "alt", title__de: "Alt", status__de: "published" });
     expectOk(await delivery.publish("pages", "p1"));
 
@@ -820,7 +903,7 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
     store.failFor("site/neu/index.html");
     const failingPut = failingPutOnce(blobs, (key) => key === "site/neu/index.pdf");
     const failingBlobs: Blobstore = { ...store, put: (key, data, options) => failingPut.put(key, data, options) };
-    const delivery2 = await createDeliveryStatic({ ...config, formats: ["html", "pdf"] }, { content, site, renderer: fakeRenderer(), blobs: failingBlobs, db, logger: fakeLogger() });
+    const delivery2 = await createDeliveryStatic({ ...config, formats: ["html", "pdf"] }, { content, site, renderer: fakeRenderer(), blobs: failingBlobs, db, logger: fakeLogger() }, clock.now);
     put("p1", { slug__de: "neu" });
     const status = expectOk(await delivery2.publish("pages", "p1"));
     expect(status.find((s) => s.locale === "de")).toMatchObject({ state: "error", path: "/alt" });
@@ -828,6 +911,7 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
     expect((await rowOf(db, "p1"))?.pendingRemoval).toEqual([{ path: "/neu", keys: ["site/neu/index.html", "site/neu/index.pdf"], own: false }]);
 
     store.heal();
+    clock.pass();
     expectOk(await delivery2.resumeStale());
     expect(blobs.blobs.has("site/neu/index.html")).toBe(false);
     expect(blobs.blobs.has("site/alt/index.html")).toBe(true);
@@ -836,11 +920,12 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
   });
 
   it("the recovery pass removes nothing at a path another output has taken over since, and settles the pending removal", async () => {
+    const clock = testClock();
     const { content, put } = fakeContent();
     const blobs = fakeBlobs();
     const store = switchableRemove(blobs);
     const db = createFakePersistence();
-    const delivery = await createDeliveryStatic({ ...config, formats: ["html"] }, { content, site, renderer: fakeRenderer(), blobs: store, db, logger: fakeLogger() });
+    const delivery = await createDeliveryStatic({ ...config, formats: ["html"] }, { content, site, renderer: fakeRenderer(), blobs: store, db, logger: fakeLogger() }, clock.now);
     put("p1", { slug__de: "angebot", title__de: "Eins", status__de: "published" });
     expectOk(await delivery.publish("pages", "p1"));
     store.failFor("site/angebot/index.html");
@@ -851,22 +936,24 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
     expectOk(await delivery.publish("pages", "p2"));
     expect(new TextDecoder().decode(blobs.blobs.get("site/angebot/index.html")!.data)).toContain("Zwei");
 
+    clock.pass();
     expectOk(await delivery.resumeStale());
     expect(new TextDecoder().decode(blobs.blobs.get("site/angebot/index.html")!.data)).toContain("Zwei");
     expect(await pendingCount(db)).toBe(0);
   });
 
   it("a key a later render writes again is kept, by the render and by the recovery pass", async () => {
+    const clock = testClock();
     const { content, put } = fakeContent();
     const blobs = fakeBlobs();
     const store = switchableRemove(blobs);
     const db = createFakePersistence();
     const deps = { content, site, renderer: fakeRenderer(), blobs: store, db, logger: fakeLogger() };
-    const wide = await createDeliveryStatic({ ...config, formats: ["html", "pdf"] }, deps);
+    const wide = await createDeliveryStatic({ ...config, formats: ["html", "pdf"] }, deps, clock.now);
     put("p1", { slug__de: "seite", title__de: "Seite", status__de: "published" });
     expectOk(await wide.publish("pages", "p1"));
     store.failFor("site/seite/index.pdf");
-    const narrow = await createDeliveryStatic({ ...config, formats: ["html"] }, deps);
+    const narrow = await createDeliveryStatic({ ...config, formats: ["html"] }, deps, clock.now);
     expectOk(await narrow.publish("pages", "p1"));
     expect((await rowOf(db, "p1"))?.pendingRemoval).toEqual([{ path: "/seite", keys: ["site/seite/index.pdf"], own: true }]);
     store.heal();
@@ -878,6 +965,7 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
     const row = (await rowOf(db, "p1"))!;
     expect(row.writtenKeys).toMatchObject({ pdf: "site/seite/index.pdf" });
     expectOk(await db.updateMany(STATUS, { id: row.id }, { pendingRemoval: [{ path: "/seite", keys: ["site/seite/index.pdf"], own: true }] }));
+    clock.pass();
     expectOk(await wide.resumeStale());
     expect(blobs.blobs.has("site/seite/index.pdf")).toBe(true);
     expect(await pendingCount(db)).toBe(0);
@@ -911,12 +999,13 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
   });
 
   it("records and resumes a pending removal on a real SQLite store", async () => {
+    const clock = testClock();
     const { content, put } = fakeContent();
     const blobs = fakeBlobs();
     const store = switchableRemove(blobs);
     const db = createPersistenceSqlite({ file: ":memory:" });
     try {
-      const delivery = await createDeliveryStatic({ ...config, formats: ["html"] }, { content, site, renderer: fakeRenderer(), blobs: store, db, logger: fakeLogger() });
+      const delivery = await createDeliveryStatic({ ...config, formats: ["html"] }, { content, site, renderer: fakeRenderer(), blobs: store, db, logger: fakeLogger() }, clock.now);
       put("p1", { slug__de: "angebot", title__de: "Angebot", status__de: "published" });
       expectOk(await delivery.publish("pages", "p1"));
       expect(await pendingCount(db)).toBe(0);
@@ -926,6 +1015,7 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
       expect((await rowOf(db, "p1"))?.pendingRemoval).toEqual([{ path: "/angebot", keys: ["site/angebot/index.html"], own: false }]);
       expect(await pendingCount(db)).toBe(1);
       store.heal();
+      clock.pass();
       expectOk(await delivery.resumeStale());
       expect(blobs.blobs.has("site/angebot/index.html")).toBe(false);
       expect((await rowOf(db, "p1"))?.pendingRemoval).toBeNull();

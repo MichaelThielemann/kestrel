@@ -529,23 +529,24 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
     return scoped.length === 0 ? [] : [{ path, keys: scoped, own }];
   };
 
-  const removePending = async (rowId: string, entries: readonly PendingRemoval[], kept: Record<string, string> | null): Promise<Array<{ entry: PendingRemoval; error: DeliveryError }>> => {
+  const removePending = async (rowId: string, rowPath: string | null, entries: readonly PendingRemoval[], kept: Record<string, string> | null): Promise<Array<{ entry: PendingRemoval; error: DeliveryError }>> => {
     const keep = new Set(Object.values(kept ?? {}));
     const failed: Array<{ entry: PendingRemoval; error: DeliveryError }> = [];
     for (const entry of entries) {
       const keys = entry.keys.filter((key) => !keep.has(key));
-      const removed = entry.own ? await removeOwnStaleKeys(entry.path, keys, rowId) : await removeStaleKeys(entry.path, keys);
+      const removed = entry.own || entry.path === rowPath ? await removeOwnStaleKeys(entry.path, keys, rowId) : await removeStaleKeys(entry.path, keys);
       if (isErr(removed)) failed.push({ entry, error: removed.error });
     }
     return failed;
   };
 
-  const resumePending = async (): Promise<Result<void, DeliveryError>> =>
-    pagedRows({ pendingRemoval: { ne: null } }, async (rows) => {
+  const resumePending = async (at: number): Promise<Result<void, DeliveryError>> =>
+    pagedRows({ pendingRemoval: { ne: null }, updatedAt: { lte: at - claimTtlMs } }, async (rows) => {
       for (const row of rows) {
         const entries = pendingOf(row);
         if (entries === null) continue;
-        const failed = await removePending(row.id, entries, row.state === "deleted" ? null : row.writtenKeys);
+        const served = row.state !== "deleted";
+        const failed = await removePending(row.id, served ? row.path : null, entries, served ? row.writtenKeys : null);
         for (const { entry, error } of failed) logger.error("delivery/static: could not remove the files an output left, the next recovery pass tries again", { type: row.type, docId: row.docId, locale: row.locale, path: entry.path, error: error.message });
         if (failed.length > 0) continue;
         const cleared = await db.updateMany<StatusRow>(STATUS, { id: row.id, version: row.version }, { pendingRemoval: null });
@@ -832,7 +833,7 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
     if (won) {
       const ownId = before?.id ?? statusIdOf(output.type, output.docId, output.locale);
       if (pending !== null) {
-        const failed = await removePending(ownId, pending, newKeys ?? before?.writtenKeys ?? null);
+        const failed = await removePending(ownId, target.path, pending, newKeys ?? before?.writtenKeys ?? null);
         for (const { entry, error } of failed) {
           const what = entry.own ? "files a re-render no longer writes" : leftPartway.includes(entry) ? "the files of a render that failed partway" : "the files of a path this output left";
           logger.error(`delivery/static: could not remove ${what}, the recovery pass removes them`, { ...output, path: entry.path, error: error.message });
@@ -1817,12 +1818,11 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
       if (isErr(released)) return released;
       const at = now();
       let swept = 0;
-      const resumed = await resumePending();
+      const resumed = await resumePending(at);
       if (isErr(resumed)) return resumed;
-      const tombstones = await db.findMany<StatusRow>(STATUS, { state: "deleted", updatedAt: { lte: at - claimTtlMs } }, { limit: ROW_PAGE });
+      const tombstones = await db.findMany<StatusRow>(STATUS, { state: "deleted", updatedAt: { lte: at - claimTtlMs }, pendingRemoval: null }, { limit: ROW_PAGE });
       if (isErr(tombstones)) return err(dbFailure(tombstones.error));
       for (const row of tombstones.value.items) {
-        if (pendingOf(row) !== null) continue;
         if (row.path !== null) {
           const keys = Object.values(await ownedKeys(row));
           const removed = await removeStaleKeys(row.path, keys);
