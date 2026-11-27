@@ -9,7 +9,6 @@
   starts.
 - `upgrade`: the suggestion of `pipelines/require-role` also asks for an `authz.require:<permission>` step after
   `authz.requireRole`, since `authz.requireRole` alone only refuses an account without a role.
-
 - `kestrel-ops`: a deploy records the value of an app variable only as a fingerprint when its name contains `SECRET`,
   `TOKEN`, `PASSWORD`, `KEY` or `HASH` in any case, or is listed in the new optional `update.secretEnvNames` of
   `kestrel.environments.json` (a list of names, in addition to the names the host lists). Earlier, every other variable
