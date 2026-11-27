@@ -340,7 +340,38 @@ describe("client address behind proxies", () => {
     expect(resolve(request("203.0.113.5"))).toEqual({ ip: "203.0.113.5", missingHeader: false });
     const chain = clientIpResolver({ trustProxy: true, trustedProxies: ["10.0.0.1"] });
     expect(chain(request("203.0.113.5", { "x-forwarded-for": "10.9.9.9" }))).toEqual({ ip: "203.0.113.5", missingHeader: false, forwardingIgnored: true });
-    expect(clientIpResolver({ trustedProxies: ["10.0.0.1"] })(request("203.0.113.5", { "x-forwarded-for": "10.9.9.9" }))).toEqual({ ip: "203.0.113.5", missingHeader: false });
+  });
+
+  it("marks a forwarding header the unconfigured policy does not read, without calling it ignored by an untrusted peer", () => {
+    const unconfigured = clientIpResolver({ trustedProxies: ["10.0.0.1"] });
+    expect(unconfigured(request("203.0.113.5", { "x-forwarded-for": "10.9.9.9" }))).toEqual({ ip: "203.0.113.5", missingHeader: false, forwardingUnconfigured: true });
+    expect(unconfigured(request("10.0.0.1", { "x-forwarded-for": "10.9.9.9" }))).toEqual({ ip: "10.0.0.1", missingHeader: false, forwardingUnconfigured: true });
+    expect(unconfigured(request("127.0.0.1", { "x-forwarded-for": "10.9.9.9, 10.9.9.8" })).ip).toBe("127.0.0.1");
+    expect(unconfigured(request("203.0.113.5"))).toEqual({ ip: "203.0.113.5", missingHeader: false });
+    expect(unconfigured(request("203.0.113.5", { "x-real-ip": "10.9.9.9" }))).toEqual({ ip: "203.0.113.5", missingHeader: false });
+    expect(clientIpResolver()(request(undefined, { "x-forwarded-for": "10.9.9.9" }))).toEqual({ missingHeader: false, forwardingUnconfigured: true });
+    expect(clientIpResolver({ trustProxy: false })(request("203.0.113.5"))).toEqual({ ip: "203.0.113.5", missingHeader: false });
+  });
+
+  it("does not mark a configured policy as unconfigured", () => {
+    const chain = clientIpResolver({ trustProxy: true });
+    expect(chain(request("127.0.0.1", { "x-forwarded-for": "198.51.100.7" }))).toEqual({ ip: "198.51.100.7", missingHeader: false });
+    const header = clientIpResolver({ trustedHeader: "X-Real-IP" });
+    expect(header(request("192.0.2.1", { "x-forwarded-for": "198.51.100.7" }))).toEqual({ ip: "192.0.2.1", missingHeader: false });
+  });
+
+  it("names trustProxy and trustedHeader in the warning for an unconfigured policy and keeps the text without a client address", () => {
+    const lines: string[] = [];
+    const warn = forwardingWarner((line) => lines.push(line));
+    const unconfigured = clientIpResolver()({ headers: { "x-forwarded-for": "10.9.9.9" }, socket: { remoteAddress: "203.0.113.5" } });
+    warn("203.0.113.5", unconfigured);
+    warn("203.0.113.6");
+    warn("203.0.113.7", { ip: "203.0.113.7", missingHeader: false, forwardingIgnored: true });
+    expect(lines).toEqual([
+      "forwarding header from 203.0.113.5 ignored: no forwarding header is trusted; set trustProxy or trustedHeader if a proxy sits in front of the server",
+      "forwarding header from 203.0.113.6 ignored: the peer is not in trustedProxies; list the proxy there if it is one",
+      "forwarding header from 203.0.113.7 ignored: the peer is not in trustedProxies; list the proxy there if it is one",
+    ]);
   });
 
   it("warns once per peer and interval about ignored forwarding headers, for a bounded number of peers", () => {
@@ -408,6 +439,28 @@ describe("http server", () => {
   }
 
   const ok: Runner = async () => ({ runId: "run-1", status: 200, result: { ok: true } });
+
+  it("warns once per peer about a forwarding header an unconfigured server does not read, and not about one it reads", async () => {
+    const warnings: string[] = [];
+    const logger = { ...silentLogger, warn: (message: string) => { warnings.push(message); } };
+    async function request(options: Parameters<typeof createHttpServer>[3], headers: Record<string, string>): Promise<void> {
+      const server = createHttpServer([parseRoute("GET /echo", "echo")], ok, logger, options);
+      const address = await listen(server, 0, "127.0.0.1");
+      try {
+        for (let i = 0; i < 2; i++) await fetch(`http://127.0.0.1:${address.port}/echo`, { headers });
+      } finally {
+        server.closeAllConnections();
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    }
+    await request({}, {});
+    expect(warnings).toEqual([]);
+    await request({}, { "x-forwarded-for": "198.51.100.7" });
+    expect(warnings).toEqual([expect.stringMatching(/^forwarding header from .+ ignored: no forwarding header is trusted; set trustProxy or trustedHeader/)]);
+    warnings.length = 0;
+    await request({ trustProxy: true }, { "x-forwarded-for": "198.51.100.7" });
+    expect(warnings).toEqual([]);
+  });
 
   it("sends every cookie of a run as its own set-cookie header", async () => {
     const withCookies: Runner = async () => ({ runId: "run-1", status: 200, result: { ok: true }, headers: { "set-cookie": "a=1; HttpOnly" }, cookies: ["b=2; HttpOnly", "c=3; HttpOnly"] });

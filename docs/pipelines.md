@@ -349,10 +349,13 @@ address against `http.allow`; its body is only `{ ok, restartRequired }`. Under 
 at all; with a chain shorter than `proxyHops` it has no address and `http.allow` refuses it. A request from a peer outside
 `trustedProxies` that carries the header the policy reads is attributed to the peer, and the server
 logs `forwarding header from <peer> ignored` once per peer and hour, so a proxy missing from the list
-shows up in the log (`forwardingWarner` gives a host the same warning). An in-process call counts as
+shows up in the log (`forwardingWarner` gives a host the same warning). A request with `X-Forwarded-For` to a server
+that sets neither `trustProxy` nor `trustedHeader` is attributed to the peer as well, and the server logs
+`forwarding header from <peer> ignored: no forwarding header is trusted` once per peer and hour, naming `trustProxy` and
+`trustedHeader`; behind a proxy every client then shares the proxy's address, and with it one rate-limit key. An in-process call counts as
 loopback, so forwarding headers it passes on are believed; a host that forwards a client's headers into
 such calls should not rely on `ctx.ip` there. `clientIpResolver(options)` compiles the same policy for a
-host of its own and reports these cases as `missingHeader` and `forwardingIgnored`.
+host of its own and reports these cases as `missingHeader`, `forwardingIgnored` and `forwardingUnconfigured`.
 
 **IP allowlisting.** `http.allow` (default `[]`, meaning open) restricts the whole server to a list
 of IPv4/IPv6 addresses or CIDR ranges, e.g. `["203.0.113.0/24", "2001:db8::/32", "10.0.0.5"]`.

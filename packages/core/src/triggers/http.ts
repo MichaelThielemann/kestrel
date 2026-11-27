@@ -448,6 +448,8 @@ export interface ClientAddress {
   missingHeader: boolean;
   /** Set when a peer outside `trustedProxies` sent the forwarding header the policy reads; the header was ignored. */
   forwardingIgnored?: true;
+  /** Set when the policy reads no forwarding header (neither `trustProxy` nor `trustedHeader` is set) and the request carries `X-Forwarded-For`; the address is the peer's. */
+  forwardingUnconfigured?: true;
 }
 
 /** Options of `forwardingWarner`. */
@@ -460,20 +462,24 @@ export interface ForwardingWarnerOptions {
 }
 
 /**
- * A rate-limited warning for requests whose forwarding headers were ignored because the peer is not in
- * `trustedProxies`: one line per peer and interval, so a proxy missing from the list shows up in the log.
+ * A rate-limited warning for requests whose forwarding headers were ignored: one line per peer and interval, so a
+ * proxy missing from `trustedProxies` shows up in the log. The function takes the request's `ClientAddress` as an
+ * optional second argument; with `forwardingUnconfigured` set, the line names `trustProxy` and `trustedHeader`
+ * instead of `trustedProxies`.
  */
-export function forwardingWarner(warn: (message: string) => void, options: ForwardingWarnerOptions = {}): (peer: string | undefined) => void {
+export function forwardingWarner(warn: (message: string) => void, options: ForwardingWarnerOptions = {}): (peer: string | undefined, client?: ClientAddress) => void {
   const { intervalMs = 60 * 60 * 1000, maxPeers = 1000, now = Date.now } = options;
   const last = new Map<string, number>();
-  return (peer) => {
+  return (peer, client) => {
     const key = peer ?? "local";
     const at = now();
     const previous = last.get(key);
     if (previous !== undefined && at - previous < intervalMs) return;
     if (!last.has(key) && last.size >= maxPeers) last.clear();
     last.set(key, at);
-    warn(`forwarding header from ${key} ignored: the peer is not in trustedProxies; list the proxy there if it is one`);
+    warn(client?.forwardingUnconfigured === true
+      ? `forwarding header from ${key} ignored: no forwarding header is trusted; set trustProxy or trustedHeader if a proxy sits in front of the server`
+      : `forwarding header from ${key} ignored: the peer is not in trustedProxies; list the proxy there if it is one`);
   };
 }
 
@@ -512,7 +518,7 @@ export function clientIpResolver(options: boolean | ClientIpOptions = {}): (req:
   return (req) => {
     const peer = req.socket?.remoteAddress || undefined;
     const fromProxy = proxies !== null && proxies.check(peer ?? "127.0.0.1");
-    if (header === undefined && !trustProxy) return addressed(peer);
+    if (header === undefined && !trustProxy) return req.headers["x-forwarded-for"] === undefined ? addressed(peer) : { ...addressed(peer), forwardingUnconfigured: true };
     if (!fromProxy) {
       const forwarded = req.headers[header ?? "x-forwarded-for"] !== undefined;
       return forwarded ? { ...addressed(peer), forwardingIgnored: true } : addressed(peer);
@@ -645,7 +651,7 @@ export function createHttpServer(routes: readonly Route[], run: Runner, logger: 
     const begin = performance.now();
     const requestId = requestIdOf(req.headers["x-request-id"]);
     const client = resolveClient(req);
-    if (client.forwardingIgnored) warnForwarding(req.socket.remoteAddress);
+    if (client.forwardingIgnored || client.forwardingUnconfigured) warnForwarding(req.socket.remoteAddress, client);
     const probe = healthPath !== null && req.method === "GET" && rawPath(req) === healthPath;
     const unforwarded = client.missingHeader || (forwardedOnly && client.ip === undefined && req.headers["x-forwarded-for"] === undefined);
     const ip = unforwarded && probe ? req.socket.remoteAddress : client.ip;

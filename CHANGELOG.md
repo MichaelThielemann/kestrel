@@ -4,6 +4,12 @@
 
 ### Added
 
+- A request with `X-Forwarded-For` to a server whose `http` options set neither `trustProxy` nor `trustedHeader` is
+  attributed to the peer as before, and the server now logs one warning per peer and hour that no forwarding header
+  is trusted and that `trustProxy` or `trustedHeader` belongs there when a proxy sits in front. `clientIpResolver`
+  marks such a request with the new field `forwardingUnconfigured` of `ClientAddress`, and the function
+  `forwardingWarner` returns takes the `ClientAddress` as an optional second argument to word the line for it; without
+  the argument the line reads as before. `forwardingIgnored` keeps its meaning.
 - `delivery-static`: `delivery.resumeStale` unpublishes the outputs of a type that left `types` or a locale that
   left the content model's `locales`, and the tombstone sweep removes their files a `claimTtlSeconds` later, except at
   a path a delivered output serves by then. It waits while delivered outputs are marked or rendering or a published
