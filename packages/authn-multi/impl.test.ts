@@ -5,6 +5,7 @@ import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testin
 import { createContext, type Context } from "@michaelthielemann/kestrel/context";
 import type { Authz } from "@michaelthielemann/kestrel-contracts/authz";
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
+import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { ok, type Result } from "@michaelthielemann/kestrel/result";
 import { createAuthnMulti, hashPassword, tokenFromHeaders, SESSIONS, USERS } from "./impl.ts";
 import module from "./module.ts";
@@ -222,6 +223,101 @@ describe("authn/multi user administration", () => {
     const a = await createAuthnMulti(config, createFakePersistence());
     const admin = expectOk(await a.createUser({ username: "admin", password: "long-enough", roles: ["admin"] }));
     expectOk(await a.deleteUser(admin.id));
+  });
+});
+
+function recordingLogger(): Logger & { warnings: Array<{ message: string; data?: Record<string, unknown> }>; infos: string[] } {
+  const warnings: Array<{ message: string; data?: Record<string, unknown> }> = [];
+  const infos: string[] = [];
+  return {
+    warnings,
+    infos,
+    step() {},
+    info(message) {
+      infos.push(message);
+    },
+    warn(message, data) {
+      warnings.push(data === undefined ? { message } : { message, data });
+    },
+    error() {},
+  };
+}
+
+describe("authn/multi single admin warning", () => {
+  async function seeded(roles: string[][], activeFlags: boolean[] = []) {
+    const db = createFakePersistence();
+    const seed = await createAuthnMulti(config, db, Date.now, adminAuthz);
+    for (const [i, userRoles] of roles.entries()) {
+      const user = expectOk(await seed.createUser({ username: `user${i}`, password: "long-enough", roles: userRoles }));
+      if (activeFlags[i] === false) expectOk(await seed.setActive(user.id, false));
+    }
+    return db;
+  }
+
+  it("warns once at boot when exactly one active account holds the admin permission", async () => {
+    const db = await seeded([["admin"], ["editor"]]);
+    const logger = recordingLogger();
+    await createAuthnMulti(config, db, Date.now, adminAuthz, logger);
+    expect(logger.warnings).toHaveLength(1);
+    expect(logger.warnings[0]?.message).toContain("only one active account holds");
+    expect(logger.warnings[0]?.message).toContain("users.manage");
+    expect(logger.warnings[0]?.data).toBeUndefined();
+    expect(logger.infos).toEqual([]);
+  });
+
+  it("warns for the bootstrap account of a fresh install", async () => {
+    const logger = recordingLogger();
+    const bootstrap = { username: "admin", passwordHash: hashPassword("bootstrap-pw"), roles: ["admin"] };
+    await createAuthnMulti({ ...config, bootstrap }, createFakePersistence(), Date.now, adminAuthz, logger);
+    expect(logger.warnings).toHaveLength(1);
+  });
+
+  it("stays quiet with two active admin accounts", async () => {
+    const db = await seeded([["admin"], ["admin"]]);
+    const logger = recordingLogger();
+    await createAuthnMulti(config, db, Date.now, adminAuthz, logger);
+    expect(logger.warnings).toEqual([]);
+  });
+
+  it("counts only active accounts", async () => {
+    const db = await seeded([["admin"], ["admin"]], [true, false]);
+    const logger = recordingLogger();
+    await createAuthnMulti(config, db, Date.now, adminAuthz, logger);
+    expect(logger.warnings).toHaveLength(1);
+  });
+
+  it("stays quiet when nobody holds the permission", async () => {
+    const db = await seeded([["editor"]]);
+    const logger = recordingLogger();
+    await createAuthnMulti(config, db, Date.now, adminAuthz, logger);
+    expect(logger.warnings).toEqual([]);
+  });
+
+  it("names the configured admin permission", async () => {
+    const db = await seeded([["admin"]]);
+    const logger = recordingLogger();
+    const custom: Authz = { can: async (identity, permission) => ok(permission === "site.owner" && Array.isArray(identity.claims.roles) && identity.claims.roles.includes("admin")) };
+    await createAuthnMulti({ ...config, adminPermission: "site.owner" }, db, Date.now, custom, logger);
+    expect(logger.warnings[0]?.message).toContain("site.owner");
+  });
+
+  it("stays quiet without an authz module", async () => {
+    const db = await seeded([["admin"]]);
+    const logger = recordingLogger();
+    await createAuthnMulti(config, db, Date.now, undefined, logger);
+    expect(logger.warnings).toEqual([]);
+  });
+
+  it("boots without a logger", async () => {
+    const db = await seeded([["admin"]]);
+    expect(await createAuthnMulti(config, db, Date.now, adminAuthz)).toBeDefined();
+  });
+
+  it("falls back to info for a logger without warn", async () => {
+    const db = await seeded([["admin"]]);
+    const infos: string[] = [];
+    await createAuthnMulti(config, db, Date.now, adminAuthz, { step() {}, info: (message) => void infos.push(message), error() {} });
+    expect(infos).toHaveLength(1);
   });
 });
 

@@ -578,6 +578,9 @@ importers:
       '@michaelthielemann/kestrel':
         specifier: workspace:*
         version: link:../core
+      '@michaelthielemann/kestrel-audit-persistence':
+        specifier: workspace:*
+        version: link:../audit-persistence
       '@michaelthielemann/kestrel-authn-multi':
         specifier: workspace:*
         version: link:../authn-multi

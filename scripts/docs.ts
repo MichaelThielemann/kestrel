@@ -10,6 +10,7 @@ import { generateOpenApi } from "../packages/openapi/index.ts";
 import { collectingLogger, formatBootWarning, orderPackages, portabilityOf, render, rootTable, splice, unexpectedBootWarnings, unexpectedLogEntries, type BootWarningKey, type LogEntry, type PackageInfo, type Section } from "./docs-render.ts";
 
 const ALLOWED_BOOT_WARNINGS: readonly BootWarningKey[] = [];
+const DEMO_ADMIN_WARNING_PREFIX = "authn/multi: only one active account holds";
 
 const workspace = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const example = join(workspace, "examples", "minimal");
@@ -55,7 +56,7 @@ async function exampleOutputs(): Promise<ExampleOutputs> {
   const kestrel = await boot({ config: { ...config, http: null }, modules, pipelines, logger: collectingLogger(logged), root: example });
   try {
     const unexpectedWarnings = unexpectedBootWarnings(kestrel.warnings, ALLOWED_BOOT_WARNINGS);
-    const unexpectedLogs = unexpectedLogEntries(logged, kestrel.warnings);
+    const unexpectedLogs = unexpectedLogEntries(logged, kestrel.warnings).filter((entry) => !entry.message.startsWith(DEMO_ADMIN_WARNING_PREFIX));
     if (unexpectedWarnings.length > 0 || unexpectedLogs.length > 0) {
       const lines = [...unexpectedWarnings.map((w) => `  ${formatBootWarning(w)}`), ...unexpectedLogs.map((e) => `  ${e.level}: ${e.message}`)];
       throw new UnexpectedBootWarnings(`example config produced unexpected boot warnings:\n${lines.join("\n")}`);

@@ -4,6 +4,13 @@
 
 ### Added
 
+- `authn-multi`: boot logs a warning while exactly one active account holds `adminPermission`, since losing that
+  account's password or second factor blocks user management, system and restore. The check needs `authz@1` and a
+  logger, runs at every start and has no switch; a second admin account ends it. `createAuthnMulti` takes the logger
+  as an optional fifth parameter, so existing calls stay valid; the module passes its dependencies' logger.
+- `mfa-totp`: the "Locked out" section of the README describes how to reset a factor, lift its lock or set a new
+  password while the server keeps running, with a script for a second process on the database file. The script
+  also ends the account's sessions when it sets the password and records an audit entry.
 - A request with `X-Forwarded-For` to a server whose `http` options set neither `trustProxy` nor `trustedHeader` is
   attributed to the peer as before, and the server now logs one warning per peer and hour that no forwarding header
   is trusted and that `trustProxy` or `trustedHeader` belongs there when a proxy sits in front. `clientIpResolver`

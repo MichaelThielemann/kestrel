@@ -61,7 +61,7 @@ export default defineModule({
   configSchema,
 
   async setup(config, deps): Promise<AuthnMulti> {
-    return createAuthnMulti(config, deps.get(PERSISTENCE), Date.now, deps.find(AUTHZ));
+    return createAuthnMulti(config, deps.get(PERSISTENCE), Date.now, deps.find(AUTHZ), deps.logger);
   },
 
   steps: (authn) => ({

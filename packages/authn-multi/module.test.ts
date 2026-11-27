@@ -3,6 +3,7 @@ import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { AUTHN_STEP_KEYS, authnStepsContractTests, writesByStepOf } from "@michaelthielemann/kestrel-contracts/authn.steps.contract.test";
+import { AUTHZ, type Authz } from "@michaelthielemann/kestrel-contracts/authz";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -49,6 +50,24 @@ async function boot(): Promise<{ instance: AuthnMulti }> {
   const instance = boundaryCast<AuthnMulti>(await module.setup(configSchema.parse({ minPasswordLength: 8 }), makeDeps(db)), "host");
   return { instance };
 }
+
+describe("authn/multi setup", () => {
+  it("hands deps.logger on, so a single admin account is warned about at boot", async () => {
+    const db = createFakePersistence();
+    const authz: Authz = { can: async (identity) => ok(Array.isArray(identity.claims.roles) && identity.claims.roles.includes("admin")) };
+    const warnings: string[] = [];
+    const deps: Deps = {
+      ...makeDeps(db),
+      find: <T>(contract: Contract<T>): T | undefined => boundaryCast<T | undefined>(contract.name === AUTHZ.name ? authz : db, "host"),
+      logger: { ...silentLogger, warn: (message) => void warnings.push(message) },
+    };
+    const config = configSchema.parse({ minPasswordLength: 8 });
+    const first = boundaryCast<AuthnMulti>(await module.setup(config, { ...deps, logger: silentLogger }), "host");
+    await first.createUser({ username: "admin", password: "long-enough", roles: ["admin"] });
+    await module.setup(config, deps);
+    expect(warnings).toHaveLength(1);
+  });
+});
 
 function problems(details: Record<string, unknown> | undefined): Array<{ path: string; message: string }> {
   return boundaryCast<{ problems: Array<{ path: string; message: string }> }>(details, "json").problems;

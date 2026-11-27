@@ -4,6 +4,7 @@ import type { Authz } from "@michaelthielemann/kestrel-contracts/authz";
 import { customFailure, err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
 import { requestToken, type SessionCookieOptions } from "@michaelthielemann/kestrel-contracts/helpers/session";
+import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 
 export const USERS = "authn_users";
 export const SESSIONS = "authn_sessions";
@@ -139,7 +140,7 @@ function sameRoles(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((role, i) => role === b[i]);
 }
 
-export async function createAuthnMulti(config: Config, db: Persistence, now: () => number = Date.now, authz?: Authz): Promise<AuthnMulti> {
+export async function createAuthnMulti(config: Config, db: Persistence, now: () => number = Date.now, authz?: Authz, logger?: Logger): Promise<AuthnMulti> {
   const usersReady = await db.ensureCollection(USERS, { username: { type: "string", unique: true }, passwordHash: "string", roles: "json", active: "boolean", createdAt: "number" });
   if (isErr(usersReady)) throw new Error(`authn/multi: setup failed: ${usersReady.error.message}`);
   const sessionsReady = await db.ensureCollection(SESSIONS, { userId: "string", expiresAt: "number", authTime: "number" });
@@ -206,6 +207,21 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
       parseHash(config.bootstrap.passwordHash);
       const created = await db.createOne<User>(USERS, { username: config.bootstrap.username, passwordHash: config.bootstrap.passwordHash, roles: config.bootstrap.roles, active: true, createdAt: now() });
       if (isErr(created)) throw new Error(`authn/multi: setup failed: ${created.error.message}`);
+    }
+  }
+
+  if (authz && logger) {
+    const active = await db.findMany<User>(USERS, { active: true });
+    if (isErr(active)) throw new Error(`authn/multi: setup failed: ${active.error.message}`);
+    let admins = 0;
+    for (const candidate of active.value.items) {
+      const admin = await isAdmin(candidate);
+      if (isErr(admin)) throw new Error(`authn/multi: setup failed: ${admin.error.message}`);
+      if (admin.value) admins += 1;
+      if (admins > 1) break;
+    }
+    if (admins === 1) {
+      logWarn(logger, `authn/multi: only one active account holds "${config.adminPermission}"; if its password or second factor is lost, user management, system and restore stay blocked. Create a second admin account to end this warning`);
     }
   }
 

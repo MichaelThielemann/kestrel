@@ -16,6 +16,14 @@ dependency before every change that could remove the last one: deactivating, del
 the permission away from the last active holder is `LAST_ADMIN` (409). Without an authz module
 nobody is known to be an admin and the guard stays silent.
 
+**One admin account.** With `authz@1` present, boot logs one warning (level `warn`) while exactly one active
+account holds `adminPermission`: if that account loses its password or its second factor, user management,
+system settings and restore stay blocked until someone edits the database (see "Locked out" in the
+`mfa-totp` README). A fresh install has only the `bootstrap` account and so warns at every start until a second
+account with the permission exists; creating it ends the warning. There is no switch to silence it. Without
+`authz@1`, or when `createAuthnMulti` gets no `logger` (its optional fifth parameter, which the module passes
+from its dependencies), nothing is checked or logged.
+
 `updateUser`, `deactivateUser` and `deleteUser` are `atomicSafe`. The guard reads the other admins
 and then writes, so two requests that each remove the other's admin permission only serialise
 when the pipeline runs the step in an atomic group, as `examples/minimal` does
