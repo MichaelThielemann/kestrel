@@ -27,12 +27,26 @@ single type, `set` on a multi type, a filter on an unknown field).
 |---|---|---|---|
 | `content.validate:<t>` | – | – | VALIDATION (`details.fields`) |
 | `content.create:<t>` | – | `result` | VALIDATION (`details.fields`), CONFLICT, TRANSIENT |
-| `content.set:<t>` | – | `result` | VALIDATION (`details.fields`), TRANSIENT |
+| `content.set:<t>` | – | `result` | VALIDATION (`details.fields`), CONFLICT (stale), TRANSIENT |
 | `content.get:<t>` | `params.id` (multi types only) | `result` | VALIDATION, NOT_FOUND, TRANSIENT |
 | `content.list:<t>` | – | `result` | VALIDATION, TRANSIENT |
-| `content.update:<t>` | `params.id` | `result` | VALIDATION, NOT_FOUND, TRANSIENT |
+| `content.update:<t>` | `params.id` | `result` | VALIDATION, NOT_FOUND, CONFLICT (stale), TRANSIENT |
 | `content.remove:<t>` | `params.id` | `result` | VALIDATION (missing id), TRANSIENT |
 | `content.removeTranslation:<t>` | `params.id` | `result` | VALIDATION, NOT_FOUND, CONFLICT, TRANSIENT |
+
+`set`, `update` and `removeTranslation` take `?expectedUpdatedAt=` in the query: the `updatedAt` of the
+document as the client last read it. When the stored `updatedAt` differs, the step writes nothing and
+answers `CONFLICT` (409) with `details: { reason: "stale", updatedAt }`, the stored value; `set` on a
+single type that was never stored answers `updatedAt: null`. The comparison and the write are one
+persistence statement, so a write that lands between the read and the save is never overwritten, inside
+an atomic group or not. `updatedAt` belongs to the whole document, so a save in another locale or of
+another field makes the value stale too. The details carry no field values; a client reloads the
+document through its read pipeline to show what changed. A value that is not a non-negative integer is
+`VALIDATION`; without the parameter the last write wins. `remove` takes no
+precondition. The `content@1` methods themselves never compare: the steps call the module's own
+`guarded` writes (`@michaelthielemann/kestrel-content-default/impl`, `GuardedWrites`), which take
+`expectedUpdatedAt` in their options. Every save sets `updatedAt` to at least one millisecond after the
+stored value, so two saves within one millisecond still carry different values.
 
 `get:<t>` reads `params.id` (none for a single type) and takes `?fallback=true`; a single type
 answers with an empty document rather than a 404, unless the step argument pins a fixed filter the
@@ -81,13 +95,13 @@ rewriting (see site-default), versioning.
 |---|---|---|---|---|---|---|---|---|
 | `content.validate:<arg>` | Validate a <arg> payload | – | – | { locale?: "de" \| "en" } ?locale: "de" \| "en" | – | 400 validation failed | – | yes |
 | `content.create:<arg>` | Create a <arg> | – | `result` | { locale?: "de" \| "en" } ?locale: "de" \| "en" | { id: string, createdAt: number, updatedAt: number, _locales?: object, _translations?: object, … } | 400 validation failed; 409 a document with that id already exists | – | yes |
-| `content.set:<arg>` | Replace the <arg> document | – | `result` | { locale?: "de" \| "en" } ?locale: "de" \| "en" | { id: string, createdAt: number, updatedAt: number, _locales?: object, _translations?: object, … } | 400 validation failed | – | yes |
+| `content.set:<arg>` | Replace the <arg> document | – | `result` | { locale?: "de" \| "en" } ?locale: "de" \| "en", expectedUpdatedAt: integer | { id: string, createdAt: number, updatedAt: number, _locales?: object, _translations?: object, … } | 400 validation failed; 409 expectedUpdatedAt is stale (details.reason "stale", details.updatedAt) | – | yes |
 | `content.get:<arg>` | One <arg> document | `params.id` | `result` | ?locale: "de" \| "en" | { id: string, createdAt: number, updatedAt: number, _locales?: object, _translations?: object, … } | 400 unknown locale; 404 not found | – | yes |
 | `content.list:<arg>` | List <arg> | – | `result` | ?locale: "de" \| "en", limit: integer, offset: integer, sort: string | { items: object[], total: number, … } | 400 invalid limit, offset, sort or locale | – | yes |
-| `content.update:<arg>` | Update a <arg> | `params.id` | `result` | { locale?: "de" \| "en" } ?locale: "de" \| "en" | { id: string, createdAt: number, updatedAt: number, _locales?: object, _translations?: object, … } | 400 validation failed; 404 not found | – | yes |
+| `content.update:<arg>` | Update a <arg> | `params.id` | `result` | { locale?: "de" \| "en" } ?locale: "de" \| "en", expectedUpdatedAt: integer | { id: string, createdAt: number, updatedAt: number, _locales?: object, _translations?: object, … } | 400 validation failed; 404 not found; 409 expectedUpdatedAt is stale (details.reason "stale", details.updatedAt) | – | yes |
 | `content.remove:<arg>` | Delete a <arg> | `params.id` | `result` | – | { ok: boolean, … } | 400 missing id | – | yes |
 | `content.describeModel` | The content model: locales, default locale and every type with its fields | – | `result` | – | { locales?: string[], defaultLocale?: string, types: object, … } | – | – | yes |
-| `content.removeTranslation:<arg>` | Remove one translation of a <arg> (locale from the route or ?locale=); the document stays in its other locales | `params.id` | `result` | ?locale: "de" \| "en" | { id: string, createdAt: number, updatedAt: number, _locales?: object, _translations?: object, … } | 400 unknown or missing locale; 404 document or translation not found; 409 last translation – remove the document | – | yes |
+| `content.removeTranslation:<arg>` | Remove one translation of a <arg> (locale from the route or ?locale=); the document stays in its other locales | `params.id` | `result` | ?locale: "de" \| "en", expectedUpdatedAt: integer | { id: string, createdAt: number, updatedAt: number, _locales?: object, _translations?: object, … } | 400 unknown or missing locale; 404 document or translation not found; 409 last translation – remove the document; or expectedUpdatedAt is stale (details.reason "stale", details.updatedAt) | – | yes |
 
 Used by 14 of 111 pipelines in `examples/minimal`.
 

@@ -4467,6 +4467,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "expectedUpdatedAt",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "updatedAt of the document as last read; a different stored value answers 409"
+            }
           }
         ],
         "responses": {
@@ -13381,6 +13391,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "expectedUpdatedAt",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "updatedAt of the document as last read; a different stored value answers 409"
+            }
           }
         ],
         "responses": {
@@ -13784,6 +13804,16 @@
             "required": false,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "expectedUpdatedAt",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "updatedAt of the document as last read; a different stored value answers 409"
             }
           }
         ],
@@ -14219,6 +14249,16 @@
                 "en"
               ]
             }
+          },
+          {
+            "name": "expectedUpdatedAt",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "updatedAt of the document as last read; a different stored value answers 409"
+            }
           }
         ],
         "responses": {
@@ -14366,6 +14406,16 @@
           },
           "403": {
             "description": "missing permission redirects.write",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt)",
             "content": {
               "application/json": {
                 "schema": {
@@ -14745,6 +14795,16 @@
                 "en"
               ]
             }
+          },
+          {
+            "name": "expectedUpdatedAt",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "updatedAt of the document as last read; a different stored value answers 409"
+            }
           }
         ],
         "responses": {
@@ -14900,6 +14960,16 @@
           },
           "403": {
             "description": "missing permission settings.write",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt)",
             "content": {
               "application/json": {
                 "schema": {

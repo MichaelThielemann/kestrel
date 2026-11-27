@@ -4,6 +4,14 @@
 
 ### Added
 
+- `content-default`: the steps `content.set`, `content.update` and `content.removeTranslation` take
+  `?expectedUpdatedAt=`, the `updatedAt` of the document as the client read it. When the stored value differs, the
+  step writes nothing and answers 409 `CONFLICT` with `details: { reason: "stale", updatedAt }`, or `updatedAt: null`
+  for a single type that was never stored. The value covers the whole document, every locale and field. Without the
+  parameter the last write wins as before. `content@1` is unchanged; the module's own writes with the precondition
+  are `guarded` on the instance (`GuardedWrites` in `@michaelthielemann/kestrel-content-default/impl`). Every save
+  sets `updatedAt` at least one millisecond after the stored value, so two saves within one millisecond carry
+  different values.
 - `mfa-totp`: boot logs a warning for every pipeline that runs `authn.login` without `mfa.check` as the very next
   step, naming the pipeline; a sign-in through such a pipeline opens a session with the password alone. Boot still
   starts.

@@ -451,3 +451,62 @@ describe("content/default: atomicSafe is pinned", () => {
     }
   });
 });
+
+describe("content/default: write steps take ?expectedUpdatedAt", () => {
+  const created = async (instance: unknown) => boundaryCast<ContentDocument>((await run(["content.create:notes"], { body: { slug: "a", title: "A", status: "draft" } }, instance)).result, "host");
+
+  it("update answers 409 with reason stale for an outdated value and writes with the current one", async () => {
+    const { instance } = await boot();
+    const read = await created(instance);
+    const theirs = await run(["content.update:notes"], { params: { id: read.id }, body: { status: "published" } }, instance);
+    const stale = await run(["content.update:notes"], { params: { id: read.id }, body: { title: "B" }, query: { expectedUpdatedAt: String(read.updatedAt) } }, instance);
+    expect(stale.status).toBe(409);
+    expect(stale.code).toBe("CONFLICT");
+    expect(stale.details).toEqual({ reason: "stale", updatedAt: boundaryCast<ContentDocument>(theirs.result, "host").updatedAt });
+    const current = String(boundaryCast<ContentDocument>(theirs.result, "host").updatedAt);
+    const mine = await run(["content.update:notes"], { params: { id: read.id }, body: { title: "B" }, query: { expectedUpdatedAt: current } }, instance);
+    expect(mine.status).toBe(200);
+    expect(boundaryCast<ContentDocument>(mine.result, "host")).toMatchObject({ title: "B", status: "published" });
+  });
+
+  it("set answers 409 for an outdated value and 409 with updatedAt null for a single that was never stored", async () => {
+    const { instance } = await boot();
+    const never = await run(["content.set:settings"], { body: { title: "A" }, query: { expectedUpdatedAt: "1" } }, instance);
+    expect(never.status).toBe(409);
+    expect(never.details).toEqual({ reason: "stale", updatedAt: null });
+    const first = boundaryCast<ContentDocument>((await run(["content.set:settings"], { body: { title: "A" } }, instance)).result, "host");
+    await run(["content.set:settings"], { body: { title: "B" } }, instance);
+    const stale = await run(["content.set:settings"], { body: { title: "C" }, query: { expectedUpdatedAt: String(first.updatedAt) } }, instance);
+    expect(stale.status).toBe(409);
+  });
+
+  it("removeTranslation answers 409 for an outdated value", async () => {
+    const { instance } = await boot();
+    const read = await created(instance);
+    await run(["content.update:notes"], { params: { id: read.id }, body: { title: "A-en" }, query: { locale: "en" } }, instance);
+    const stale = await run(["content.removeTranslation:notes"], { params: { id: read.id }, query: { locale: "en", expectedUpdatedAt: String(read.updatedAt) } }, instance);
+    expect(stale.status).toBe(409);
+    expect(stale.details).toMatchObject({ reason: "stale" });
+  });
+
+  it("refuses a value that is not a non-negative integer with 400 VALIDATION", async () => {
+    const { instance } = await boot();
+    const read = await created(instance);
+    for (const value of ["abc", "1.5", "-1"]) {
+      const res = await run(["content.update:notes"], { params: { id: read.id }, body: { title: "B" }, query: { expectedUpdatedAt: value } }, instance);
+      expect(res.status, value).toBe(400);
+      expect(res.code, value).toBe("VALIDATION");
+    }
+  });
+
+  it("describes the query parameter and the 409 on set, update and removeTranslation", async () => {
+    const { instance } = await boot();
+    const writes = Object.entries(module.describe!(instance)).filter(([name]) => ["set", "update", "removeTranslation"].includes(name));
+    expect(writes).toHaveLength(3);
+    for (const [name, description] of writes) {
+      const resolved = typeof description === "function" ? description(name === "set" ? "settings" : "notes") : description;
+      expect(resolved.query?.expectedUpdatedAt, name).toMatchObject({ type: "integer", minimum: 0 });
+      expect(resolved.errors?.[409], name).toMatch(/expectedUpdatedAt/);
+    }
+  });
+});

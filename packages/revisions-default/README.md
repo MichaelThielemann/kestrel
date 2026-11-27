@@ -18,9 +18,10 @@ strictly increasing, so several saves within one millisecond still list in order
 
 **No merges.** Restoring is a new save, so the model is append-only and two branches never have to
 be reconciled. Merging block trees (repeaters recursively, word diffs on text) would cost more than
-the whole history view, for a conflict the system cannot even detect today — there is no optimistic
-locking and no presence display, so in practice one editor works per document and locale with
-last-write-wins. If conflicts ever matter, `expectedUpdatedAt` is the lever, not a merge.
+the whole history view. A stale save is refused instead: a write step of `content-default` given
+`?expectedUpdatedAt=` answers `CONFLICT` (409, `details.reason: "stale"`) when the document changed
+since the client read it, and writes nothing, so no revision is recorded either. Without the
+parameter the last write wins.
 
 **Config.** `keep` (50) newest revisions per document and locale, `maxSnapshotBytes` (1 MiB),
 `pruneOnWrite` (true), `statusField` (`status`) and `liveStatuses` (`["published"]`) name the field

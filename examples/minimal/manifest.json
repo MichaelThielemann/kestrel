@@ -9343,6 +9343,11 @@
               "de",
               "en"
             ]
+          },
+          "expectedUpdatedAt": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "updatedAt of the document as last read; a different stored value answers 409"
           }
         },
         "output": {
@@ -9379,7 +9384,8 @@
           ]
         },
         "errors": {
-          "400": "validation failed"
+          "400": "validation failed",
+          "409": "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt)"
         },
         "atomicSafe": true
       }
@@ -9563,6 +9569,11 @@
               "de",
               "en"
             ]
+          },
+          "expectedUpdatedAt": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "updatedAt of the document as last read; a different stored value answers 409"
           }
         },
         "output": {
@@ -9600,7 +9611,8 @@
         },
         "errors": {
           "400": "validation failed",
-          "404": "not found"
+          "404": "not found",
+          "409": "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt)"
         },
         "atomicSafe": true
       }
@@ -9757,6 +9769,11 @@
               "de",
               "en"
             ]
+          },
+          "expectedUpdatedAt": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "updatedAt of the document as last read; a different stored value answers 409"
           }
         },
         "output": {
@@ -9795,7 +9812,7 @@
         "errors": {
           "400": "unknown or missing locale",
           "404": "document or translation not found",
-          "409": "last translation – remove the document"
+          "409": "last translation – remove the document; or expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt)"
         },
         "atomicSafe": true
       }
@@ -16579,6 +16596,11 @@
                   "de",
                   "en"
                 ]
+              },
+              "expectedUpdatedAt": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "updatedAt of the document as last read; a different stored value answers 409"
               }
             },
             "output": {
@@ -16691,7 +16713,7 @@
             "errors": {
               "400": "unknown or missing locale",
               "404": "document or translation not found",
-              "409": "last translation – remove the document"
+              "409": "last translation – remove the document; or expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt)"
             },
             "atomicSafe": true
           },
@@ -28355,6 +28377,11 @@
                   "de",
                   "en"
                 ]
+              },
+              "expectedUpdatedAt": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "updatedAt of the document as last read; a different stored value answers 409"
               }
             },
             "output": {
@@ -28466,7 +28493,8 @@
             },
             "errors": {
               "400": "validation failed",
-              "404": "not found"
+              "404": "not found",
+              "409": "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt)"
             },
             "atomicSafe": true
           },
@@ -30976,6 +31004,11 @@
                   "de",
                   "en"
                 ]
+              },
+              "expectedUpdatedAt": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "updatedAt of the document as last read; a different stored value answers 409"
               }
             },
             "output": {
@@ -31020,7 +31053,8 @@
               ]
             },
             "errors": {
-              "400": "validation failed"
+              "400": "validation failed",
+              "409": "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt)"
             },
             "atomicSafe": true
           }
@@ -31243,6 +31277,11 @@
                   "de",
                   "en"
                 ]
+              },
+              "expectedUpdatedAt": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "updatedAt of the document as last read; a different stored value answers 409"
               }
             },
             "output": {
@@ -31307,7 +31346,8 @@
               ]
             },
             "errors": {
-              "400": "validation failed"
+              "400": "validation failed",
+              "409": "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt)"
             },
             "atomicSafe": true
           },
@@ -32769,6 +32809,11 @@
                   "de",
                   "en"
                 ]
+              },
+              "expectedUpdatedAt": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "updatedAt of the document as last read; a different stored value answers 409"
               }
             },
             "output": {
@@ -32880,7 +32925,8 @@
             },
             "errors": {
               "400": "validation failed",
-              "404": "not found"
+              "404": "not found",
+              "409": "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt)"
             },
             "atomicSafe": true
           },

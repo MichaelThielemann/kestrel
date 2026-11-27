@@ -348,6 +348,10 @@ cache kept across requests are not observed.
 Field types: `text richtext number boolean date slug json enum ref`. Per field: `required`,
 `unique`, `localized`, `options` (enum), `to` (ref).
 
+`content@1` writes carry no precondition: `set`, `update` and `removeTranslation` take only the
+locale. `content-default`'s write steps take `?expectedUpdatedAt=` and refuse a stale write with
+`CONFLICT` (`details.reason: "stale"`); see its README.
+
 **References**: `{ type: "ref", to: "media" }` stores an ID. `content@1` only validates the
 format; the steps-only module `references-default` takes care of the rest with its own index
 (`references_index`):

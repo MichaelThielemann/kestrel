@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CONTENT, type Content, type ContentModel } from "@michaelthielemann/kestrel-contracts/content";
+import { CONTENT, type ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import { narrowListTranslations, publishedLocale } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
 import { documentSchema, fieldSchema } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import type { JsonSchema } from "@michaelthielemann/kestrel/defineModule";
@@ -9,7 +9,7 @@ import { first, stepFactory, type Context } from "@michaelthielemann/kestrel/con
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { KestrelBootError, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
-import { createContentDefault } from "./impl.ts";
+import { createContentDefault, type ContentDefault } from "./impl.ts";
 
 const fieldType = z.enum(["text", "richtext", "number", "boolean", "date", "slug", "json", "enum", "ref"]);
 const field = z.union([
@@ -28,7 +28,7 @@ export const configSchema = z
   .strict()
   .refine((config) => config.defaultLimit === undefined || config.defaultLimit <= config.maxLimit, { message: "defaultLimit must not exceed maxLimit", path: ["defaultLimit"] });
 
-type ContentInstance = Content & { maxLimit: number; defaultLimit: number };
+type ContentInstance = ContentDefault & { maxLimit: number; defaultLimit: number };
 
 function parseTarget(arg: string): { type: string; fixed: Record<string, unknown> } {
   const [type, query] = arg.split("?");
@@ -69,6 +69,15 @@ function integerParam(ctx: Context, key: string): Result<number | undefined, Kes
   const value = typeof raw === "number" ? raw : Number(first(raw) ?? NaN);
   if (!Number.isInteger(value)) return ctx.fail("VALIDATION", `content/default: ${key} must be an integer`);
   return ok(value);
+}
+
+function expectedOf(ctx: Context): Result<{ expectedUpdatedAt?: number }, KestrelError> {
+  const raw = ctx.query.expectedUpdatedAt;
+  if (raw === undefined || raw === "") return ok({});
+  if (typeof raw === "number" && Number.isInteger(raw) && raw >= 0) return ok({ expectedUpdatedAt: raw });
+  const text = first(raw);
+  if (text === undefined || !/^\d+$/.test(text)) return ctx.fail("VALIDATION", "content/default: expectedUpdatedAt must be the updatedAt of the document as read, a non-negative integer");
+  return ok({ expectedUpdatedAt: Number(text) });
 }
 
 function listOptions(ctx: Context, maxLimit: number, defaultLimit: number): Result<ListOptions, KestrelError> {
@@ -125,6 +134,8 @@ function describeContent(content: ContentInstance) {
     return schema;
   };
   const localeQuery = (): Record<string, JsonSchema> => (model.locales ? { locale: { type: "string", enum: model.locales } } : {});
+  const writeQuery = (): Record<string, JsonSchema> => ({ ...localeQuery(), expectedUpdatedAt: { type: "integer", minimum: 0, description: "updatedAt of the document as last read; a different stored value answers 409" } });
+  const STALE = "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt)";
   const pageSchema = (type: string): JsonSchema => ({ type: "object", properties: { items: { type: "array", items: docSchema(type) }, total: { type: "number" } }, required: ["items", "total"] });
   const typeOf = (arg: string): string => parseTarget(arg).type;
   const canMiss = (arg: string): boolean => {
@@ -142,7 +153,7 @@ function describeContent(content: ContentInstance) {
   return {
     validate: (arg: string) => ({ summary: `Validate a ${typeOf(arg)} payload`, reads: [], writes: [], input: writeSchema(typeOf(arg), "create"), query: localeQuery(), errors: { 400: "validation failed" }, atomicSafe: true }),
     create: (arg: string) => ({ summary: `Create a ${typeOf(arg)}`, reads: [], writes: ["result"], input: writeSchema(typeOf(arg), "create"), query: localeQuery(), output: docSchema(typeOf(arg)), errors: { 400: "validation failed", 409: "a document with that id already exists" }, atomicSafe: true }),
-    set: (arg: string) => ({ summary: `Replace the ${typeOf(arg)} document`, reads: [], writes: ["result"], input: writeSchema(typeOf(arg), "create"), query: localeQuery(), output: docSchema(typeOf(arg)), errors: { 400: "validation failed" }, atomicSafe: true }),
+    set: (arg: string) => ({ summary: `Replace the ${typeOf(arg)} document`, reads: [], writes: ["result"], input: writeSchema(typeOf(arg), "create"), query: writeQuery(), output: docSchema(typeOf(arg)), errors: { 400: "validation failed", 409: STALE }, atomicSafe: true }),
     get: (arg: string) => ({
       summary: `One ${typeOf(arg)} document`,
       reads: model.types[typeOf(arg)]?.kind === "single" ? [] : ["params.id"],
@@ -161,15 +172,15 @@ function describeContent(content: ContentInstance) {
       errors: { 400: "invalid limit, offset, sort or locale" },
       atomicSafe: true,
     }),
-    update: (arg: string) => ({ summary: `Update a ${typeOf(arg)}`, reads: ["params.id"], writes: ["result"], input: writeSchema(typeOf(arg), "update"), query: localeQuery(), output: docSchema(typeOf(arg)), errors: { 400: "validation failed", 404: "not found" }, atomicSafe: true }),
+    update: (arg: string) => ({ summary: `Update a ${typeOf(arg)}`, reads: ["params.id"], writes: ["result"], input: writeSchema(typeOf(arg), "update"), query: writeQuery(), output: docSchema(typeOf(arg)), errors: { 400: "validation failed", 404: "not found", 409: STALE }, atomicSafe: true }),
     remove: (arg: string) => ({ summary: `Delete a ${typeOf(arg)}`, reads: ["params.id"], writes: ["result"], output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] }, errors: { 400: "missing id" }, atomicSafe: true }),
     removeTranslation: (arg: string) => ({
       summary: `Remove one translation of a ${typeOf(arg)} (locale from the route or ?locale=); the document stays in its other locales`,
       reads: ["params.id"],
       writes: ["result"],
-      query: localeQuery(),
+      query: writeQuery(),
       output: docSchema(typeOf(arg)),
-      errors: { 400: "unknown or missing locale", 404: "document or translation not found", 409: "last translation – remove the document" },
+      errors: { 400: "unknown or missing locale", 404: "document or translation not found", 409: `last translation – remove the document; or ${STALE}` },
       atomicSafe: true,
     }),
     describeModel: { summary: "The content model: locales, default locale and every type with its fields", reads: [], writes: ["result"], output: MODEL_SCHEMA, atomicSafe: true },
@@ -224,7 +235,9 @@ export default defineModule({
       return ok({ ...ctx, result: created.value });
     }),
     set: stepFactory((type: string) => async (ctx: Context) => {
-      const stored = await content.set(type, payloadOf(ctx), localeOf(ctx));
+      const expected = expectedOf(ctx);
+      if (isErr(expected)) return expected;
+      const stored = await content.guarded.set(type, payloadOf(ctx), { ...localeOf(ctx), ...expected.value });
       if (isErr(stored)) return ctx.fail(stored.error);
       return ok({ ...ctx, result: stored.value });
     }),
@@ -260,7 +273,9 @@ export default defineModule({
     }),
     update: stepFactory((type: string) => async (ctx: Context) => {
       if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
-      const updated = await content.update(type, ctx.params.id, payloadOf(ctx), localeOf(ctx));
+      const expected = expectedOf(ctx);
+      if (isErr(expected)) return expected;
+      const updated = await content.guarded.update(type, ctx.params.id, payloadOf(ctx), { ...localeOf(ctx), ...expected.value });
       if (isErr(updated)) return ctx.fail(updated.error);
       return ok({ ...ctx, result: updated.value });
     }),
@@ -275,7 +290,9 @@ export default defineModule({
       if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
       const locale = localeOf(ctx).locale;
       if (locale === undefined) return ctx.fail("VALIDATION", "missing locale");
-      const removed = await content.removeTranslation(type, ctx.params.id, locale);
+      const expected = expectedOf(ctx);
+      if (isErr(expected)) return expected;
+      const removed = await content.guarded.removeTranslation(type, ctx.params.id, locale, expected.value);
       if (isErr(removed)) return ctx.fail(removed.error);
       return ok({ ...ctx, result: removed.value });
     }),

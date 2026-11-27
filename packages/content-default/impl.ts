@@ -67,7 +67,27 @@ function fieldFailure(type: string, errors: FieldError[]): Err<KestrelError<"VAL
   return err(failure("VALIDATION", `${type}: ${errors.map((e) => `${e.field} ${e.message}`).join("; ")}`, { details: { fields: errors } }));
 }
 
-export async function createContentDefault(model: ContentModel, db: Persistence, now: () => number = Date.now): Promise<Content> {
+/** Options of a {@link GuardedWrites} write: `expectedUpdatedAt` is the `updatedAt` of the document as the caller last read it. */
+export interface WriteOptions extends LocaleOptions {
+  expectedUpdatedAt?: number;
+}
+
+/**
+ * The writes of `content/default` with a precondition. With `expectedUpdatedAt`, a document whose stored `updatedAt`
+ * differs is not written: the write answers `CONFLICT` with `details: { reason: "stale", updatedAt }`, the stored value,
+ * or `null` for a single type that was never stored. Comparison and write are one persistence statement. Without
+ * `expectedUpdatedAt` they behave like the `content@1` methods of the same name.
+ */
+export interface GuardedWrites {
+  set(type: string, data: Record<string, unknown>, options?: WriteOptions): Promise<Result<ContentDocument, ContentError>>;
+  update(type: string, id: string, patch: Record<string, unknown>, options?: WriteOptions): Promise<Result<ContentDocument, ContentError>>;
+  removeTranslation(type: string, id: string, locale: string, options?: { expectedUpdatedAt?: number }): Promise<Result<ContentDocument, ContentError>>;
+}
+
+/** `content@1` plus the {@link GuardedWrites} the steps of `content/default` use. */
+export type ContentDefault = Content & { guarded: GuardedWrites };
+
+export async function createContentDefault(model: ContentModel, db: Persistence, now: () => number = Date.now): Promise<ContentDefault> {
   validateModel(model);
   const locales = model.locales ?? [];
   const defaultLocale = model.defaultLocale;
@@ -209,7 +229,90 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
 
   const single = (typeName: string) => db.findOne<Document>(typeName, {});
 
-  const api: Content = {
+  const stale = (typeName: string, id: string, updatedAt: unknown): Err<KestrelError<"CONFLICT">> =>
+    err(failure("CONFLICT", `${typeName}/${id} was changed since it was read`, { details: { reason: "stale", updatedAt: typeof updatedAt === "number" ? updatedAt : null } }));
+
+  const touched = (row: Document): number => Math.max(now(), (typeof row.updatedAt === "number" ? row.updatedAt : 0) + 1);
+
+  const write = async (typeName: string, existing: Document, patch: Record<string, unknown>, expected: number | undefined): Promise<Result<Document, PersistenceError>> => {
+    if (expected === undefined) return db.updateOne<Document>(typeName, existing.id, patch);
+    const hits = await db.updateMany(typeName, { id: existing.id, updatedAt: expected }, patch);
+    if (isErr(hits)) return hits;
+    const row = await db.findOne<Document>(typeName, { id: existing.id });
+    if (isErr(row)) return row;
+    if (row.value === null) return err(failure("NOT_FOUND", `${typeName}/${existing.id} not found`));
+    if (hits.value === 0) return stale(typeName, existing.id, row.value.updatedAt);
+    return ok(row.value);
+  };
+
+  const setDocument = async (typeName: string, data: Record<string, unknown>, options: LocaleOptions | undefined, expected: number | undefined): Promise<Result<ContentDocument, ContentError>> => {
+    const type = typeOf(typeName);
+    if (type.kind !== "single") throw new Error(`content/default: set() is only for single types, "${typeName}" is multi (use create)`);
+    const locale = localeOf(options);
+    if (isErr(locale)) return locale;
+    const validation = validate(typeName, data, "create", options);
+    if (!validation.ok) return fieldFailure(typeName, validation.errors);
+    const fields = validation.data;
+    const complete = assertComplete(typeName, toRow(typeName, fields, locale.value), locale.value);
+    if (isErr(complete)) return complete;
+    const existing = await single(typeName);
+    if (isErr(existing)) return existing;
+    if (existing.value === null) {
+      if (expected !== undefined) return err(failure("CONFLICT", `${typeName} was never stored`, { details: { reason: "stale", updatedAt: null } }));
+      const at = now();
+      const created = await db.createOne<Document>(typeName, { ...toRow(typeName, fields, locale.value), createdAt: at, updatedAt: at });
+      if (isErr(created)) return created;
+      return ok(fromRow(typeName, created.value, locale.value));
+    }
+    if (expected !== undefined && existing.value.updatedAt !== expected) return stale(typeName, existing.value.id, existing.value.updatedAt);
+    const cleared: Record<string, unknown> = {};
+    for (const [field, raw] of Object.entries(type.fields)) cleared[column(field, definition(raw), locale.value)] = null;
+    const row = await write(typeName, existing.value, { ...cleared, ...toRow(typeName, fields, locale.value), updatedAt: touched(existing.value) }, expected);
+    if (isErr(row)) return row.error.code === "NOT_FOUND" && expected !== undefined ? stale(typeName, existing.value.id, null) : row;
+    return ok(fromRow(typeName, row.value, locale.value));
+  };
+
+  const updateDocument = async (typeName: string, id: string, patch: Record<string, unknown>, options: LocaleOptions | undefined, expected: number | undefined): Promise<Result<ContentDocument, ContentError>> => {
+    typeOf(typeName);
+    const locale = localeOf(options);
+    if (isErr(locale)) return locale;
+    const validation = validate(typeName, patch, "update", options);
+    if (!validation.ok) return fieldFailure(typeName, validation.errors);
+    const fields = validation.data;
+    const unique = await assertUnique(typeName, fields, locale.value, id);
+    if (isErr(unique)) return unique;
+    const existing = await db.findOne<Document>(typeName, { id });
+    if (isErr(existing)) return existing;
+    if (existing.value === null) return err(failure("NOT_FOUND", `${typeName}/${id} not found`));
+    if (expected !== undefined && existing.value.updatedAt !== expected) return stale(typeName, id, existing.value.updatedAt);
+    const complete = assertComplete(typeName, { ...existing.value, ...toRow(typeName, fields, locale.value) }, locale.value);
+    if (isErr(complete)) return complete;
+    const row = await write(typeName, existing.value, { ...toRow(typeName, fields, locale.value), updatedAt: touched(existing.value) }, expected);
+    if (isErr(row)) return uniqueConflict(typeName, row.error, fields);
+    return ok(fromRow(typeName, row.value, locale.value));
+  };
+
+  const removeTranslationOf = async (typeName: string, id: string, locale: string, expected: number | undefined): Promise<Result<ContentDocument, ContentError>> => {
+    const type = typeOf(typeName);
+    if (!locales.includes(locale)) return fieldFailure(typeName, [{ field: "locale", message: `unknown locale "${locale}"` }]);
+    const existing = type.kind === "single" ? await single(typeName) : await db.findOne<Document>(typeName, { id });
+    if (isErr(existing)) return existing;
+    if (existing.value === null) return err(failure("NOT_FOUND", `${typeName}/${id} not found`));
+    if (expected !== undefined && existing.value.updatedAt !== expected) return stale(typeName, existing.value.id, existing.value.updatedAt);
+    const translations = fromRow(typeName, existing.value, defaultLocale)._translations ?? {};
+    if (!translations[locale]) return err(failure("NOT_FOUND", `${typeName}/${id} has no ${locale} translation`));
+    if (Object.values(translations).filter(Boolean).length === 1) return err(failure("CONFLICT", `${typeName}/${id}: ${locale} is the last translation – remove the document`));
+    const cleared: Record<string, unknown> = {};
+    for (const [field, raw] of Object.entries(type.fields)) {
+      const def = definition(raw);
+      if (def.localized) cleared[column(field, def, locale)] = null;
+    }
+    const row = await write(typeName, existing.value, { ...cleared, updatedAt: touched(existing.value) }, expected);
+    if (isErr(row)) return row;
+    return ok(fromRow(typeName, row.value, defaultLocale));
+  };
+
+  const api: ContentDefault = {
     model: () => model,
     validate,
 
@@ -269,49 +372,8 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
       return ok(fromRow(typeName, row.value, locale.value));
     },
 
-    async set(typeName, data, options) {
-      const type = typeOf(typeName);
-      if (type.kind !== "single") throw new Error(`content/default: set() is only for single types, "${typeName}" is multi (use create)`);
-      const locale = localeOf(options);
-      if (isErr(locale)) return locale;
-      const validation = validate(typeName, data, "create", options);
-      if (!validation.ok) return fieldFailure(typeName, validation.errors);
-      const fields = validation.data;
-      const complete = assertComplete(typeName, toRow(typeName, fields, locale.value), locale.value);
-      if (isErr(complete)) return complete;
-      const at = now();
-      const existing = await single(typeName);
-      if (isErr(existing)) return existing;
-      if (existing.value === null) {
-        const created = await db.createOne<Document>(typeName, { ...toRow(typeName, fields, locale.value), createdAt: at, updatedAt: at });
-        if (isErr(created)) return created;
-        return ok(fromRow(typeName, created.value, locale.value));
-      }
-      const cleared: Record<string, unknown> = {};
-      for (const [field, raw] of Object.entries(type.fields)) cleared[column(field, definition(raw), locale.value)] = null;
-      const row = await db.updateOne<Document>(typeName, existing.value.id, { ...cleared, ...toRow(typeName, fields, locale.value), updatedAt: at });
-      if (isErr(row)) return row;
-      return ok(fromRow(typeName, row.value, locale.value));
-    },
-
-    async update(typeName, id, patch, options) {
-      typeOf(typeName);
-      const locale = localeOf(options);
-      if (isErr(locale)) return locale;
-      const validation = validate(typeName, patch, "update", options);
-      if (!validation.ok) return fieldFailure(typeName, validation.errors);
-      const fields = validation.data;
-      const unique = await assertUnique(typeName, fields, locale.value, id);
-      if (isErr(unique)) return unique;
-      const existing = await db.findOne<Document>(typeName, { id });
-      if (isErr(existing)) return existing;
-      if (existing.value === null) return err(failure("NOT_FOUND", `${typeName}/${id} not found`));
-      const complete = assertComplete(typeName, { ...existing.value, ...toRow(typeName, fields, locale.value) }, locale.value);
-      if (isErr(complete)) return complete;
-      const row = await db.updateOne<Document>(typeName, id, { ...toRow(typeName, fields, locale.value), updatedAt: now() });
-      if (isErr(row)) return uniqueConflict(typeName, row.error, fields);
-      return ok(fromRow(typeName, row.value, locale.value));
-    },
+    set: (typeName, data, options) => setDocument(typeName, data, options, undefined),
+    update: (typeName, id, patch, options) => updateDocument(typeName, id, patch, options, undefined),
 
     async remove(typeName, id) {
       typeOf(typeName);
@@ -320,23 +382,11 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
       return ok();
     },
 
-    async removeTranslation(typeName, id, locale) {
-      const type = typeOf(typeName);
-      if (!locales.includes(locale)) return fieldFailure(typeName, [{ field: "locale", message: `unknown locale "${locale}"` }]);
-      const existing = type.kind === "single" ? await single(typeName) : await db.findOne<Document>(typeName, { id });
-      if (isErr(existing)) return existing;
-      if (existing.value === null) return err(failure("NOT_FOUND", `${typeName}/${id} not found`));
-      const translations = fromRow(typeName, existing.value, defaultLocale)._translations ?? {};
-      if (!translations[locale]) return err(failure("NOT_FOUND", `${typeName}/${id} has no ${locale} translation`));
-      if (Object.values(translations).filter(Boolean).length === 1) return err(failure("CONFLICT", `${typeName}/${id}: ${locale} is the last translation – remove the document`));
-      const cleared: Record<string, unknown> = {};
-      for (const [field, raw] of Object.entries(type.fields)) {
-        const def = definition(raw);
-        if (def.localized) cleared[column(field, def, locale)] = null;
-      }
-      const row = await db.updateOne<Document>(typeName, existing.value.id, { ...cleared, updatedAt: now() });
-      if (isErr(row)) return row;
-      return ok(fromRow(typeName, row.value, defaultLocale));
+    removeTranslation: (typeName, id, locale) => removeTranslationOf(typeName, id, locale, undefined),
+    guarded: {
+      set: (typeName, data, options) => setDocument(typeName, data, options, options?.expectedUpdatedAt),
+      update: (typeName, id, patch, options) => updateDocument(typeName, id, patch, options, options?.expectedUpdatedAt),
+      removeTranslation: (typeName, id, locale, options) => removeTranslationOf(typeName, id, locale, options?.expectedUpdatedAt),
     },
   };
   return api;

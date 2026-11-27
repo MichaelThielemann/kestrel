@@ -273,3 +273,114 @@ describe("content/default", () => {
     });
   });
 });
+
+describe("content/default: writes that expect the updatedAt the caller read", () => {
+  const model = {
+    locales: ["de", "en"],
+    defaultLocale: "de",
+    types: {
+      pages: { kind: "multi" as const, fields: { title: { type: "text" as const, localized: true }, rank: { type: "number" as const } } },
+      redirects: { kind: "single" as const, fields: { rules: { type: "json" as const } } },
+    },
+  };
+  const ticking = () => {
+    let at = 1000;
+    return () => (at += 10);
+  };
+
+  it("update refuses a stale expectedUpdatedAt with CONFLICT and writes nothing", async () => {
+    const content = await createContentDefault(model, createFakePersistence(), ticking());
+    const read = expectOk(await content.create("pages", { title: "A", rank: 1 }));
+    const theirs = expectOk(await content.update("pages", read.id, { rank: 2 }));
+    const stale = expectErr(await content.guarded.update("pages", read.id, { rank: 3 }, { expectedUpdatedAt: read.updatedAt }), "CONFLICT");
+    expect(stale.status).toBe(409);
+    expect(stale.details).toEqual({ reason: "stale", updatedAt: theirs.updatedAt });
+    expect(expectOk(await content.get("pages", read.id))).toMatchObject({ rank: 2, updatedAt: theirs.updatedAt });
+  });
+
+  it("update writes with the current expectedUpdatedAt and without one", async () => {
+    const content = await createContentDefault(model, createFakePersistence(), ticking());
+    const read = expectOk(await content.create("pages", { title: "A", rank: 1 }));
+    const mine = expectOk(await content.guarded.update("pages", read.id, { rank: 2 }, { expectedUpdatedAt: read.updatedAt }));
+    expect(mine).toMatchObject({ rank: 2 });
+    expect(mine.updatedAt).toBeGreaterThan(read.updatedAt);
+    expect(expectOk(await content.guarded.update("pages", read.id, { rank: 3 }))).toMatchObject({ rank: 3 });
+    expect(expectOk(await content.update("pages", read.id, { rank: 4 }))).toMatchObject({ rank: 4 });
+  });
+
+  it("update of a missing document stays NOT_FOUND with an expectedUpdatedAt", async () => {
+    const content = await createContentDefault(model, createFakePersistence(), ticking());
+    expectErr(await content.guarded.update("pages", "nope", { rank: 1 }, { expectedUpdatedAt: 1 }), "NOT_FOUND");
+  });
+
+  it("a write in another locale makes the token of the whole document stale", async () => {
+    const content = await createContentDefault(model, createFakePersistence(), ticking());
+    const read = expectOk(await content.create("pages", { title: "A" }));
+    expectOk(await content.update("pages", read.id, { title: "A-en" }, { locale: "en" }));
+    expectErr(await content.guarded.update("pages", read.id, { title: "B" }, { locale: "de", expectedUpdatedAt: read.updatedAt }), "CONFLICT");
+    expect(expectOk(await content.get("pages", read.id))).toMatchObject({ title: "A" });
+  });
+
+  it("checks and writes in one statement, so a write that lands after the read still wins", async () => {
+    const db = createFakePersistence();
+    const content = await createContentDefault(model, db, ticking());
+    const read = expectOk(await content.create("pages", { title: "A", rank: 1 }));
+    let raced = false;
+    const racing = await createContentDefault(model, {
+      ...db,
+      updateMany: async (collection, filter, patch) => {
+        if (!raced) {
+          raced = true;
+          expectOk(await content.update("pages", read.id, { rank: 2 }));
+        }
+        return db.updateMany(collection, filter, patch);
+      },
+    }, ticking());
+    expectErr(await racing.guarded.update("pages", read.id, { rank: 3 }, { expectedUpdatedAt: read.updatedAt }), "CONFLICT");
+    expect(expectOk(await content.get("pages", read.id))).toMatchObject({ rank: 2 });
+  });
+
+  it("set refuses a stale expectedUpdatedAt and replaces with the current one", async () => {
+    const content = await createContentDefault(model, createFakePersistence(), ticking());
+    const read = expectOk(await content.set("redirects", { rules: [{ from: "/a", to: "/b" }] }));
+    const theirs = expectOk(await content.set("redirects", { rules: [{ from: "/a", to: "/b" }, { from: "/c", to: "/d" }] }));
+    const stale = expectErr(await content.guarded.set("redirects", { rules: [{ from: "/e", to: "/f" }] }, { expectedUpdatedAt: read.updatedAt }), "CONFLICT");
+    expect(stale.details).toEqual({ reason: "stale", updatedAt: theirs.updatedAt });
+    expect(expectOk(await content.get("redirects"))).toMatchObject({ rules: theirs.rules });
+    const mine = expectOk(await content.guarded.set("redirects", { rules: [] }, { expectedUpdatedAt: theirs.updatedAt }));
+    expect(mine).toMatchObject({ rules: [] });
+  });
+
+  it("set on a single that was never stored refuses an expectedUpdatedAt and creates the document without one", async () => {
+    const content = await createContentDefault(model, createFakePersistence(), ticking());
+    const stale = expectErr(await content.guarded.set("redirects", { rules: [] }, { expectedUpdatedAt: 5 }), "CONFLICT");
+    expect(stale.details).toEqual({ reason: "stale", updatedAt: null });
+    expect(expectOk(await content.get("redirects"))).toBeNull();
+    expect(expectOk(await content.guarded.set("redirects", { rules: [] }))).toMatchObject({ rules: [] });
+  });
+
+  it("removeTranslation refuses a stale expectedUpdatedAt and keeps the translation", async () => {
+    const content = await createContentDefault(model, createFakePersistence(), ticking());
+    const created = expectOk(await content.create("pages", { title: "A" }));
+    const read = expectOk(await content.update("pages", created.id, { title: "A-en" }, { locale: "en" }));
+    const theirs = expectOk(await content.update("pages", created.id, { rank: 7 }));
+    const stale = expectErr(await content.guarded.removeTranslation("pages", created.id, "en", { expectedUpdatedAt: read.updatedAt }), "CONFLICT");
+    expect(stale.details).toEqual({ reason: "stale", updatedAt: theirs.updatedAt });
+    expect(expectOk(await content.get("pages", created.id, { locale: "en" }))).toMatchObject({ title: "A-en" });
+    const removed = expectOk(await content.guarded.removeTranslation("pages", created.id, "en", { expectedUpdatedAt: theirs.updatedAt }));
+    expect(removed._translations).toEqual({ de: true, en: false });
+    expectErr(await content.guarded.removeTranslation("pages", "nope", "en", { expectedUpdatedAt: 1 }), "NOT_FOUND");
+  });
+
+  it("gives two saves within the same millisecond different updatedAt values", async () => {
+    const content = await createContentDefault(model, createFakePersistence(), () => 42);
+    const page = expectOk(await content.create("pages", { title: "A" }));
+    const first = expectOk(await content.update("pages", page.id, { rank: 1 }));
+    const second = expectOk(await content.update("pages", page.id, { title: "A-en" }, { locale: "en" }));
+    const removed = expectOk(await content.removeTranslation("pages", page.id, "en"));
+    expect([page.updatedAt, first.updatedAt, second.updatedAt, removed.updatedAt]).toEqual([42, 43, 44, 45]);
+    const single = expectOk(await content.set("redirects", { rules: [] }));
+    const again = expectOk(await content.set("redirects", { rules: [] }));
+    expect(again.updatedAt).toBe(single.updatedAt + 1);
+  });
+});

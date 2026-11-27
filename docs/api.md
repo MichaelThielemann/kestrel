@@ -268,6 +268,11 @@ title missing` (model rule `completeWhen`). Documents always carry `id`, and `cr
 `updatedAt` for a signed-in caller, and, for models with languages, `_translations: { de: true, en: false }` (a translation is present
 once that language's localized required fields are set). `slug` matches
 `^[a-z0-9]+(-[a-z0-9]+)*$`. On write, `id`, `createdAt` and `updatedAt` are forbidden (400).
+`PATCH /pages/:id`, `DELETE /pages/:id/translations/:locale`, `PUT /settings` and `PUT /redirects` take
+`?expectedUpdatedAt=<updatedAt as read>`: when the document changed since, the answer is 409 with
+`details: { reason: "stale", updatedAt }` and nothing is written (`updatedAt: null` for settings or
+redirects never saved). The value covers the whole document, every language and field. Without it the
+last write wins.
 
 ### Site resolution (public, for the frontend router)
 
