@@ -6,7 +6,6 @@ import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
-// eslint-disable-next-line no-restricted-imports -- the deploy job runs the bundled Cloud Foundry target against the stub cf that target ships for its own tests
 import { FakeCloudFoundry } from "../../../target-cloudfoundry/src/fakeCloudFoundry.fixture.ts";
 import { writeBundle } from "../bundle.ts";
 import { MemoryBucket } from "../memoryStore.ts";

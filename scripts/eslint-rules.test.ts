@@ -23,6 +23,12 @@ const expectations: Expectation[] = [
   { file: "packages/some-module/src/restricted-module-import.ts", ruleId: "no-restricted-imports", message: "'h3' import is restricted from being used by a pattern. A module may not import a host framework; adapters (e.g. kestrel-h3) bind the runtime, modules stay framework-agnostic." },
   { file: "packages/some-module/src/restricted-module-import.ts", ruleId: "@typescript-eslint/no-unsafe-type-assertion" },
   { file: "packages/some-module/restricted-test-import.test.ts", ruleId: "no-restricted-imports", message: "'../other-module/helper' import is restricted from being used by a pattern. A module may only import the core, the contracts, its own files, Node and its package dependencies." },
+  { file: "packages/ops/src/restricted-ops-import.ts", ruleId: "no-restricted-imports", message: "'@michaelthielemann/kestrel-other-module' import is restricted from being used by a pattern. kestrel-ops is a tool, not a module: it imports the core, the contracts, the blobstore and replication packages it depends on, its own files, Node and its dependencies." },
+  { file: "packages/ops/src/restricted-ops-import.ts", ruleId: "no-restricted-imports", message: "'../../other-package/helper' import is restricted from being used by a pattern. kestrel-ops is a tool, not a module: it imports the core, the contracts, the blobstore and replication packages it depends on, its own files, Node and its dependencies." },
+  { file: "packages/ops/src/update/restricted-update-import.ts", ruleId: "no-restricted-imports", message: "'../../outside' import is restricted from being used by a pattern. The update sources import the ops sources one level up, the core, the contracts, Node and the package's dependencies." },
+  { file: "packages/ops/src/update/restricted-update-import.ts", ruleId: "no-restricted-imports", message: "'@michaelthielemann/kestrel-replication-sqlite/impl' import is restricted from being used by a pattern. The update sources import the ops sources one level up, the core, the contracts, Node and the package's dependencies." },
+  { file: "packages/ops/src/update/cloudFoundryRun.fixture.ts", ruleId: "no-restricted-imports", message: "'../../outside' import is restricted from being used by a pattern. The update sources import the ops sources one level up, the core, the contracts, Node and the package's dependencies. Only the Cloud Foundry target's sources and its stub platform are reached from here, for runs against that stub." },
+  { file: "packages/target-cloudfoundry/src/restricted-target-import.ts", ruleId: "no-restricted-imports", message: "'@michaelthielemann/kestrel-replication-sqlite/impl' import is restricted from being used by a pattern. A target adapter imports the core, the contracts, the kestrel-ops run that loads it, its own files, Node and its dependencies." },
   { file: "packages/core/restricted-core-import.ts", ruleId: "no-restricted-imports", message: "'@michaelthielemann/kestrel-other-module' import is restricted from being used by a pattern. The core knows no contract and no module." },
   { file: "packages/core/restricted-core-import.ts", ruleId: "no-restricted-imports", message: "'nuxt' import is restricted from being used by a pattern. The core binds no host framework; adapters (e.g. kestrel-h3) do." },
   { file: "packages/core/restricted-hash-import.ts", ruleId: "no-restricted-imports", message: "'#imports' import is restricted from being used by a pattern. The core binds no host framework; adapters (e.g. kestrel-h3) do." },
@@ -67,6 +73,15 @@ describe("project-specific ESLint rules", () => {
     const messages = messagesByFile.get(file) ?? [];
     const match = messages.find((m) => m.ruleId === ruleId && (message === undefined || m.message === message));
     expect(match, `expected ${ruleId}${message ? ` (${JSON.stringify(message)})` : ""} in ${file}, got ${JSON.stringify(messages.map((m) => [m.ruleId, m.message]))}`).toBeTruthy();
+  });
+
+  it.each([
+    ["packages/ops/src/restricted-ops-import.ts", ["@michaelthielemann/kestrel-replication-sqlite/impl", "@michaelthielemann/kestrel-blobstore-s3/admin"]],
+    ["packages/ops/src/update/cloudFoundryRun.fixture.ts", ["../../../target-cloudfoundry/src/target.ts"]],
+    ["packages/target-cloudfoundry/src/restricted-target-import.ts", ["@michaelthielemann/kestrel-ops"]],
+  ])("lets %s import the packages its package depends on", (file, allowed) => {
+    const messages = (messagesByFile.get(file) ?? []).filter((m) => m.ruleId === "no-restricted-imports");
+    expect(messages.filter((m) => allowed.some((name) => m.message.startsWith(`'${name}'`)))).toEqual([]);
   });
 
   it("lets a contract test file import the pipeline runner", () => {

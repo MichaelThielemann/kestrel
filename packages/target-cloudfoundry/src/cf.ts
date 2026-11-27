@@ -1,5 +1,4 @@
 import { execFile } from "node:child_process";
-// eslint-disable-next-line no-restricted-imports -- a target adapter reports failures as the errors of the kestrel-ops run that loads it
 import { OpsError } from "@michaelthielemann/kestrel-ops";
 
 /** The exit code and standard output of one cf call. Its standard error is dropped, so no raw cf output reaches a message. */

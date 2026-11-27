@@ -17,6 +17,18 @@ const castSelectors = [
   },
 ];
 
+const hostFrameworkPattern = { group: ["h3", "nuxt", "nuxt/*", "\\#imports", "nitropack", "nitropack/*", "express", "hono", "vue", "@nuxt/*"], message: "A module may not import a host framework; adapters (e.g. kestrel-h3) bind the runtime, modules stay framework-agnostic." };
+
+const opsPackages = ["!@michaelthielemann/kestrel-contracts", "!@michaelthielemann/kestrel-contracts/*", "!@michaelthielemann/kestrel-blobstore-s3", "!@michaelthielemann/kestrel-blobstore-s3/*", "!@michaelthielemann/kestrel-replication-sqlite", "!@michaelthielemann/kestrel-replication-sqlite/*"];
+const opsMessage = "kestrel-ops is a tool, not a module: it imports the core, the contracts, the blobstore and replication packages it depends on, its own files, Node and its dependencies.";
+
+const targetPackages = ["!@michaelthielemann/kestrel-contracts", "!@michaelthielemann/kestrel-contracts/*", "!@michaelthielemann/kestrel-ops"];
+const targetMessage = "A target adapter imports the core, the contracts, the kestrel-ops run that loads it, its own files, Node and its dependencies.";
+
+const updateUpwardMessage = "The update sources import the ops sources one level up, the core, the contracts, Node and the package's dependencies.";
+const updateFilesOnTheStubPlatform = ["packages/ops/src/update/cloudFoundryRun.fixture.ts", "packages/ops/src/update/cleanContainer.test.ts", "packages/ops/src/update/credentialInFixedText.test.ts"];
+const updateUpwardExceptTargetSources = { regex: "^\\.\\./\\.\\./(?!\\.\\./target-cloudfoundry/src/)", message: `${updateUpwardMessage} Only the Cloud Foundry target's sources and its stub platform are reached from here, for runs against that stub.` };
+
 const cliStartPathFiles = ["packages/cli/src/cli.ts", "packages/cli/src/kestrel-cli.ts", "packages/cli/src/dispatch.ts", "packages/cli/src/commands/start.ts", "packages/cli/src/projectCore.ts"];
 
 export default tseslint.config(
@@ -36,6 +48,7 @@ export default tseslint.config(
       "@typescript-eslint/consistent-type-assertions": ["error", { assertionStyle: "as", objectLiteralTypeAssertions: "never" }],
       "no-restricted-syntax": ["error", ...castSelectors],
     },
+    linterOptions: { reportUnusedDisableDirectives: "error" },
   },
   {
     files: ["eslint.config.js", "scripts/**/*.mjs"],
@@ -76,6 +89,32 @@ export default tseslint.config(
     },
   },
   {
+    files: ["packages/ops/**/*.ts"],
+    ignores: ["packages/ops/**/*.test.ts"],
+    rules: {
+      "no-restricted-imports": ["error", { patterns: [{ group: ["@michaelthielemann/kestrel-*", ...opsPackages, "../*"], message: opsMessage }, hostFrameworkPattern] }],
+    },
+  },
+  {
+    files: ["packages/ops/src/fakeApp.fixture.ts"],
+    rules: {
+      "no-restricted-imports": ["error", { patterns: [{ group: ["@michaelthielemann/kestrel-*", ...opsPackages, "!@michaelthielemann/kestrel-delivery-static", "../*"], message: `${opsMessage} Its stand-in app also renders with the delivery package.` }, hostFrameworkPattern] }],
+    },
+  },
+  {
+    files: ["packages/target-cloudfoundry/**/*.ts"],
+    ignores: ["packages/target-cloudfoundry/**/*.test.ts"],
+    rules: {
+      "no-restricted-imports": ["error", { patterns: [{ group: ["@michaelthielemann/kestrel-*", ...targetPackages, "../*"], message: targetMessage }, hostFrameworkPattern] }],
+    },
+  },
+  {
+    files: ["packages/target-cloudfoundry/src/standInApp.fixture.ts"],
+    rules: {
+      "no-restricted-imports": ["error", { patterns: [{ group: ["@michaelthielemann/kestrel-*", ...targetPackages, "!@michaelthielemann/kestrel-replication-sqlite", "!@michaelthielemann/kestrel-replication-sqlite/*", "../*"], message: `${targetMessage} Its stand-in app also replicates with the replication package.` }, hostFrameworkPattern] }],
+    },
+  },
+  {
     files: ["packages/ops/src/update/**/*.ts"],
     ignores: ["packages/ops/src/update/**/*.test.ts"],
     rules: {
@@ -94,6 +133,20 @@ export default tseslint.config(
     files: ["packages/ops/src/update/**/*.test.ts"],
     rules: {
       "no-restricted-imports": ["error", { patterns: [{ group: ["../../*"], message: "The update tests import the ops sources one level up, Node and the package's dependencies." }] }],
+    },
+  },
+  {
+    files: updateFilesOnTheStubPlatform,
+    ignores: ["packages/ops/src/update/**/*.test.ts"],
+    rules: {
+      "no-restricted-imports": ["error", { patterns: [{ group: ["@michaelthielemann/kestrel-*", "!@michaelthielemann/kestrel-contracts", "!@michaelthielemann/kestrel-contracts/*"], message: updateUpwardMessage }, updateUpwardExceptTargetSources, hostFrameworkPattern] }],
+    },
+  },
+  {
+    files: updateFilesOnTheStubPlatform,
+    ignores: ["packages/ops/src/update/**/*.fixture.ts"],
+    rules: {
+      "no-restricted-imports": ["error", { patterns: [updateUpwardExceptTargetSources] }],
     },
   },
   {

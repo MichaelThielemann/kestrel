@@ -9,11 +9,8 @@ import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
 import { RENDERER, type Renderer } from "@michaelthielemann/kestrel-contracts/renderer";
 import { SITE, type Site } from "@michaelthielemann/kestrel-contracts/site";
 import { createFakePersistence, matchesFilter } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
-// eslint-disable-next-line no-restricted-imports -- the stand-in app renders with the real delivery package
 import deliveryModule, { configSchema as deliveryConfig } from "@michaelthielemann/kestrel-delivery-static";
-// eslint-disable-next-line no-restricted-imports -- the stand-in app replicates with the real replication package
 import replicationModule, { configSchema as replicationConfig } from "@michaelthielemann/kestrel-replication-sqlite";
-// eslint-disable-next-line no-restricted-imports -- the stand-in app replicates with the real replication package
 import { createReplicationSqlite, restoreFromBlobs, type Replication } from "@michaelthielemann/kestrel-replication-sqlite/impl";
 import type { Introspection, Manifest, RunObserver } from "@michaelthielemann/kestrel";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";

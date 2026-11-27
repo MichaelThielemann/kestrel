@@ -1,5 +1,4 @@
 import type { z } from "zod";
-// eslint-disable-next-line no-restricted-imports -- a target adapter reports failures as the errors of the kestrel-ops run that loads it
 import { OpsError, type TargetDeps, type TargetStatus } from "@michaelthielemann/kestrel-ops";
 import type { CfRunner } from "./cf.ts";
 import type { CloudFoundryConfig } from "./config.ts";

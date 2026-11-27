@@ -1,7 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { resolve } from "node:path";
 import { z } from "zod";
-// eslint-disable-next-line no-restricted-imports -- a target adapter implements the update interface of kestrel-ops
 import type { ConfigurationRestore, RecordedConfiguration } from "@michaelthielemann/kestrel-ops";
 import { curlWithBody } from "./droplets.ts";
 import { appManifest } from "./manifest.ts";

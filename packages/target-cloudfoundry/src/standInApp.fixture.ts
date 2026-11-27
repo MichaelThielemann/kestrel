@@ -3,9 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-// eslint-disable-next-line no-restricted-imports -- the stand-in app reaches the bucket the way the tool does
 import { blobstoreOf, type ObjectStore } from "@michaelthielemann/kestrel-ops";
-// eslint-disable-next-line no-restricted-imports -- the stand-in app replicates with the real replication package
 import { createReplicationSqlite, listReplica, readOrigin, restoreFromBlobs, type PlacedRestore, type Replication } from "@michaelthielemann/kestrel-replication-sqlite/impl";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { isErr } from "@michaelthielemann/kestrel/result";

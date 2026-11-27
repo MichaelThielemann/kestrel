@@ -2,7 +2,6 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
-// eslint-disable-next-line no-restricted-imports -- kestrel-ops is a tool, not a module; it rebuilds databases with the replication package it depends on
 import { markerKey, restoreFromBlobs, type Applied, type Origin, type Seal } from "@michaelthielemann/kestrel-replication-sqlite/impl";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok } from "@michaelthielemann/kestrel/result";

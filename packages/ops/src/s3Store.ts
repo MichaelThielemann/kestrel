@@ -1,8 +1,6 @@
 import { createHash } from "node:crypto";
 import { CopyObjectCommand, DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
-// eslint-disable-next-line no-restricted-imports -- kestrel-ops is a tool, not a module; it reaches S3 through the admin client of the blobstore package it depends on
 import { createS3Admin, normalizeEtag, type S3Admin } from "@michaelthielemann/kestrel-blobstore-s3/admin";
-// eslint-disable-next-line no-restricted-imports -- kestrel-ops is a tool, not a module; it builds its S3 client with the options of the blobstore package it depends on
 import { clientOptions, type Config } from "@michaelthielemann/kestrel-blobstore-s3/impl";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";

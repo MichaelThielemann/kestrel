@@ -3,9 +3,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
-// eslint-disable-next-line no-restricted-imports -- a target adapter implements the update interface of kestrel-ops
 import type { DropletInfo, RevisionInfo } from "@michaelthielemann/kestrel-ops";
-// eslint-disable-next-line no-restricted-imports -- a target adapter reports failures as the errors of the kestrel-ops run that loads it
 import { OpsError } from "@michaelthielemann/kestrel-ops";
 import { CfUnfinished } from "./cf.ts";
 import { CfApiError, noJsonMessage, type CfSession } from "./session.ts";

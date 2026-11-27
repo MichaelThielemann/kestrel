@@ -1,7 +1,5 @@
 import { z } from "zod";
-// eslint-disable-next-line no-restricted-imports -- a target adapter implements the update interface of kestrel-ops
 import type { CrashEvent, ReadyProbe, ReleaseSource, StagedDroplet, TargetPreflight } from "@michaelthielemann/kestrel-ops";
-// eslint-disable-next-line no-restricted-imports -- a target adapter reports failures as the errors of the kestrel-ops run that loads it
 import { OpsError } from "@michaelthielemann/kestrel-ops";
 import { CfUnfinished, type CfResult } from "./cf.ts";
 import { cfTimestamp, type CfSession } from "./session.ts";

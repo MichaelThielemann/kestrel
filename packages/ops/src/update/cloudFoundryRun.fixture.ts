@@ -4,13 +4,9 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
-// eslint-disable-next-line no-restricted-imports -- the run drives the Cloud Foundry target against the stub cf that target ships for its own tests
 import { cloudFoundryTarget } from "../../../target-cloudfoundry/src/target.ts";
-// eslint-disable-next-line no-restricted-imports -- the stub cf of the Cloud Foundry target's tests
 import { FakeCloudFoundry, type FakeCfApp } from "../../../target-cloudfoundry/src/fakeCloudFoundry.fixture.ts";
-// eslint-disable-next-line no-restricted-imports -- droplets, revisions and the web process of the stub platform
 import { FakeDroplets } from "../../../target-cloudfoundry/src/fakeDroplets.fixture.ts";
-// eslint-disable-next-line no-restricted-imports -- packages, staging and crash events of the stub platform
 import { installStaging, type FakeStaging } from "../../../target-cloudfoundry/src/fakeStaging.fixture.ts";
 import { projectFacts } from "../bundle.ts";
 import { FakeApp } from "../fakeApp.fixture.ts";

@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-// eslint-disable-next-line no-restricted-imports -- an error answer of the stub platform
 import { fakeJson } from "../../../target-cloudfoundry/src/fakeCloudFoundry.fixture.ts";
 import { createHarness, LOCATION } from "../harness.fixture.ts";
 import { jsonBytes, keys, parseJson } from "../layout.ts";

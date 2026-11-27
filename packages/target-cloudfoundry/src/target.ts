@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { z } from "zod";
-// eslint-disable-next-line no-restricted-imports -- a target adapter implements the Target interface of kestrel-ops and resolves credentials the way it does
 import { commandRunner, OpsError, Redactor, resolveCredential, type TargetDeps, type TargetFacts, type TargetFactory, type TargetStatus, type UpdateTarget } from "@michaelthielemann/kestrel-ops";
 import { cfRunner, CfUnfinished, type CfResult, type CfRunner } from "./cf.ts";
 import { parseConfig, type CloudFoundryConfig } from "./config.ts";
