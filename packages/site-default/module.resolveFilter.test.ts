@@ -164,4 +164,17 @@ describe("site/default routed: resolve status filter", () => {
     await expect(wiring({ status: { in: ["published", "archived"] } }, "draft")).rejects.toThrow(/must carry status matching/);
     for (const [liveWhen, status] of [[{ status: { ne: "draft" } }, "published"], [{ status: { eq: "published" } }, "published"], [{ status: { in: ["published", "archived"] } }, "archived"]] as const) await (await wiring(liveWhen, status)).stop();
   });
+  it("checks a key given twice at its last entry, the value the step filters on", async () => {
+    const draftsLast = [definePipeline({ name: "resolvePage", steps: ["site.resolve:pages?home=home&status=published&status=draft"] })];
+    await expect(bootWith(draftsLast)).rejects.toThrow(/site\.resolve:pages\?home=home&status=published&status=draft must carry status=published/);
+    const publishedLast = [definePipeline({ name: "resolvePage", steps: ["site.resolve:pages?home=home&status=draft&status=published"] })];
+    await (await bootWith(publishedLast)).stop();
+  });
+
+  it("boots a home slug that looks like a number, compared as written", async () => {
+    const pipelines = [definePipeline({ name: "resolvePage", steps: ["site.resolve:pages?home=2024&status=published"] })];
+    await (await bootWith(pipelines, { pages: { home: "2024", liveWhen: { status: "published" } } })).stop();
+    const padded = [definePipeline({ name: "resolvePage", steps: ["site.resolve:pages?home=02024&status=published"] })];
+    await expect(bootWith(padded, { pages: { home: "2024", liveWhen: { status: "published" } } })).rejects.toThrow(/names home "02024", but routes\.pages\.home is "2024"/);
+  });
 });

@@ -1,15 +1,20 @@
 import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
+import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import type { Introspection } from "@michaelthielemann/kestrel/defineModule";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isScalar, isStatable, stated, type RoutesConfig } from "./routes.ts";
 
 /** Matches the specs of the steps that write a document of a type, capturing the type; a pipeline running one on a routed type must keep the paths. */
 export const WRITE = /^content\.(create|createWithId|update|remove|removeTranslation):([^?]+)/;
-const RESOLVE = /^site\.resolve:([^?]+)(?:\?(.*))?$/;
-const RESOLVE_LINKS = /^site\.resolveLinks:[^?]+(?:\?(.*))?$/;
+const RESOLVE = /^site\.resolve:/;
+const RESOLVE_LINKS = /^site\.resolveLinks:/;
 const RULE_ARGUMENTS = new Set(["home", "slugField", "fallback", "prefixPrimary"]);
-const READ = /^site\.(resolve|resolveLinks|route|attachPaths|previewPath|readTree):([^?]+)(?:\?(.*))?$/;
+const READ = /^site\.(resolve|resolveLinks|route|attachPaths|previewPath|readTree):/;
+
+function argumentOf(spec: string): ReturnType<typeof parseStepArgument> {
+  return parseStepArgument(spec.slice(spec.indexOf(":") + 1));
+}
 
 /** Boot errors for a routed type whose model cannot carry a path. */
 export function checkRoutedModel(config: RoutesConfig, model: ContentModel, logger: Logger): void {
@@ -89,30 +94,27 @@ export function checkPathWiring(manifest: ReturnType<Introspection["describe"]>,
         if (step.atomic === undefined || steps[end]?.spec !== "site.indexMounts") problems.push(`pipeline "${pipeline.name}": ${step.spec} must run in an atomic group that ends with site.indexMounts`);
         else if (steps[end + 1]?.spec !== "site.announcePaths") problems.push(`pipeline "${pipeline.name}": site.announcePaths must follow the atomic group that ends with site.indexMounts`);
       }
-      const read = READ.exec(step.spec);
-      const readType = read?.[2];
+      const read = READ.test(step.spec) ? argumentOf(step.spec) : undefined;
+      const readType = read?.target;
       const route = readType === undefined ? undefined : routes[readType];
-      if (route) {
-        const args = new URLSearchParams(read?.[3] ?? "");
-        const slugField = args.get("slugField");
-        const home = args.get("home");
-        if (slugField !== null && slugField !== route.slugField) problems.push(`pipeline "${pipeline.name}": ${step.spec} names slugField "${slugField}", but routes.${readType}.slugField is "${route.slugField}"`);
-        if (home !== null && home !== route.home) problems.push(`pipeline "${pipeline.name}": ${step.spec} names home "${home}", but routes.${readType}.home is ${route.home === null ? "unset" : `"${route.home}"`}`);
+      if (read && route) {
+        const slugField = read.raw.slugField;
+        const home = read.raw.home;
+        if (slugField !== undefined && slugField !== route.slugField) problems.push(`pipeline "${pipeline.name}": ${step.spec} names slugField "${slugField}", but routes.${readType}.slugField is "${route.slugField}"`);
+        if (home !== undefined && home !== route.home) problems.push(`pipeline "${pipeline.name}": ${step.spec} names home "${home}", but routes.${readType}.home is ${route.home === null ? "unset" : `"${route.home}"`}`);
       }
       const preview = steps.slice(0, i).some((earlier) => earlier.spec === "authn.requireUser");
-      const resolve = RESOLVE.exec(step.spec);
-      const resolveRoute = resolve?.[1] === undefined ? undefined : routes[resolve[1]];
+      const resolve = RESOLVE.test(step.spec) ? argumentOf(step.spec) : undefined;
+      const resolveRoute = resolve === undefined ? undefined : routes[resolve.target];
       if (resolve && resolveRoute && !preview) {
-        const args = new URLSearchParams(resolve[2] ?? "");
         const missing = Object.entries(resolveRoute.liveWhen).flatMap(([field, expected]) => {
-          const actual = args.get(field);
-          return actual !== null && agrees(expected, actual) ? [] : [requirement(field, expected)];
+          const actual = Object.hasOwn(resolve.raw, field) ? resolve.raw[field] : undefined;
+          return actual !== undefined && agrees(expected, actual) ? [] : [requirement(field, expected)];
         });
         if (missing.length > 0) problems.push(`pipeline "${pipeline.name}": ${step.spec} must carry ${missing.join("&")}, the route's liveWhen, or it serves documents the route does not publish`);
       }
-      const links = RESOLVE_LINKS.exec(step.spec);
-      if (links && !preview) {
-        const filtered = [...new URLSearchParams(links[1] ?? "").keys()].some((key) => !RULE_ARGUMENTS.has(key));
+      if (RESOLVE_LINKS.test(step.spec) && !preview) {
+        const filtered = Object.keys(argumentOf(step.spec).raw).some((key) => !RULE_ARGUMENTS.has(key));
         const example = Object.values(routes).flatMap((r) => Object.entries(r.liveWhen))[0];
         if (!filtered && example !== undefined) problems.push(`pipeline "${pipeline.name}": ${step.spec} must carry a filter such as ${isScalar(example[1]) ? requirement(example[0], example[1]) : `${example[0]}=<value>`}, or it links to documents the routes do not publish`);
       }

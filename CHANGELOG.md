@@ -78,6 +78,15 @@ against the rule reference.
   only. It also reports a supported keyword whose value cannot be evaluated.
 
   Upgrade rule: none, by hand
+- `site-default`: **the boot check of the `site.*` read steps reads a key given twice at its last entry.** The steps
+  filter on the last entry of a key that the argument names more than once, and the check of `site.resolve`,
+  `site.resolveLinks`, `site.route`, `site.attachPaths`, `site.previewPath` and `site.readTree` now compares that same
+  entry, also for `home` and `slugField`. `site.resolve:pages?status=published&status=draft` without
+  `authn.requireUser` before it served drafts at run time and passed the `liveWhen` check; it no longer boots, while
+  `status=draft&status=published` does. A config that stops booting names the key twice: drop the entry that is not
+  the one the route's `liveWhen` names. A `home` slug that looks like a number is compared as written.
+
+  Upgrade rule: `boot/<code>`
 
 ### Added
 

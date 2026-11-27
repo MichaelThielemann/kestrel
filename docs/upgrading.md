@@ -448,6 +448,18 @@ property in an answer, accepted by 6.x, now fails boot; take the property out of
 is refused. Remove any other keyword, or express it with the supported ones (an `allOf` of object
 schemas becomes one schema with the merged `properties` and `required`) and check the rest in the
 step.
+## 6.x -> 7.0
+
+`kestrel upgrade check --from 6.1.0` lists a 7.0 break that fails the boot as `boot/<code>`; the changes below are
+the ones a project has to act on. Each is also an entry under `### Breaking` of the changelog.
+
+### Step arguments of the `site.*` reads
+
+`site.resolve`, `site.resolveLinks` and the other `site.*` reads filter on the last entry of a key that their
+argument names twice, and the boot check now reads that same entry. A pipeline such as
+`site.resolve:pages?status=published&status=draft` without `authn.requireUser` before it served drafts and passed the
+check on 6.x; it now fails the boot with the message `must carry status=published`. Delete the entry that is not the
+one the route's `liveWhen` names. No rule edits this, because the right entry is a decision of the project.
 
 ## Rule reference
 
