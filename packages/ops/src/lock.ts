@@ -18,7 +18,8 @@ export interface HeldLock {
 
 /** How long a lock without a heartbeat still counts as held. */
 export const LOCK_STALE_MS = 2 * 60 * 60 * 1000;
-const BEAT_MS = 10 * 60 * 1000;
+/** The interval of a lock's heartbeat. */
+export const BEAT_MS = 10 * 60 * 1000;
 
 /** Locks whose trace has no release entry and whose last heartbeat is younger than {@link LOCK_STALE_MS}. */
 export async function heldLocks(store: ObjectStore, location: string, now: number): Promise<HeldLock[]> {

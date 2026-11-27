@@ -421,6 +421,7 @@ export async function runOps(argv: readonly string[], options: RunOptions = {}):
         const report = await status(ctx, await appStore());
         out.info(`${envName}: target ${report.target.state} (${report.target.instances} instance(s)), replica ${report.replica.newest ?? "empty"}${report.replica.sealed ? " sealed" : ""}, runtime ${report.replica.runtime ?? "unknown"}`);
         out.info(`backups: ${report.backups.length}, open runs: ${report.openRuns.length}, held locks: ${report.locks.length}, clock skew ${Math.round(report.clockSkewMs / 1000)} s, protected from the app: ${report.protectedFromApp}`);
+        for (const warning of report.warnings) out.warn(warning);
         for (const problem of report.problems) out.warn(problem);
         emit("status", { ok: report.problems.length === 0, ...report });
         return report.problems.length === 0 ? 0 : 1;
@@ -434,9 +435,12 @@ export async function runOps(argv: readonly string[], options: RunOptions = {}):
       case "backup-create": {
         const result = await createBackup(ctx, { kind: cmd.kind, mode: cmd.freeze ? { kind: "freeze" } : { kind: "live" } });
         out.info(`backup ${result.id}: db ${result.manifest.db?.bytes ?? 0} bytes, ${result.manifest.blobs.count} original(s), ${result.manifest.site.count} delivery key(s), seal ${result.manifest.source.seal}, verified`);
+        const stale = result.replica?.stale === true;
+        if (stale) out.warn(result.replica?.message ?? "");
+        const failed = stale && result.replica?.configured === true;
         await finish(true, { backupId: result.id });
-        emit("backup-create", { ok: true, id: result.id, manifest: result.manifest, verification: result.verification });
-        return 0;
+        emit("backup-create", { ok: !failed, id: result.id, manifest: result.manifest, verification: result.verification, ...(result.replica === undefined ? {} : { replica: { generation: result.replica.generation, lastFrameAt: result.replica.lastFrameAt, ageMs: result.replica.ageMs } }) });
+        return failed ? 1 : 0;
       }
       case "backup-verify": {
         const result = await verifyBackup(ctx, cmd.id);

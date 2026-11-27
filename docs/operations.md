@@ -57,6 +57,19 @@ before the damage is the earliest point it reaches. Schedule `backup create --ki
 the work you can afford to lose, for example every hour, and keep enough of them with
 `backups.retention.scheduled`. On a persistent disk the app's restore steps take effect at its next start.
 
+A backup from the replica is only as current as the replica. When the sync of a running app stands still, for
+example because a bucket policy refuses writes below the replica prefix, uploads and publishes keep working and
+every scheduled backup is verified, but it holds the state of the last successful sync, and a restart loses what
+came after. A running app writes a snapshot into a new generation at least every 24 hours by default, so a newest
+generation older than that means the sync has stopped. Set `app.replicaMaxAgeHours` in `kestrel.environments.json`
+to 26 (more when the app's `snapshotSeconds` is longer than 24 hours): `kestrel status` then ends with exit 1 and
+names the generation and its age, and `kestrel backup create` writes and verifies the backup, warns and ends with
+exit 1, so a monitored `status` or the scheduled backup job fails visibly. Without the field both commands warn and
+end with exit 0. Set `backups.maxAgeHours` to the interval of the backup schedule plus a margin to have `status`
+report a newest verified backup that is older, which a backup job that no longer runs does not show by itself. The
+README of kestrel-ops lists what else makes `status` end with exit 1. For the daily cases, see the
+[runbook](runbook.md).
+
 ## Permissions of the tool's credentials
 
 The tool reaches the app's bucket with `storage.credentials`, and a backup location in a store of its own with

@@ -25,8 +25,8 @@ other targets come as their own packages.
 
 | Command | What it does |
 |---|---|
-| `status` | Target state, newest replica generation and its seal, backups, open runs, held locks, clock skew against the store, and whether the app's own credentials can delete backups. Exit 1 when it finds a problem. |
-| `backup create [--freeze] [--kind manual\|scheduled\|cutover]` | Writes a backup and verifies it. `--freeze` stops the app first and starts it again afterwards; without it the database comes from the replica of the running app. |
+| `status` | Target state, newest replica generation, its seal and age, backups, open runs, held locks, clock skew against the store, and whether the app's own credentials can delete backups. Exit 1 when it finds a problem: see below for what counts. |
+| `backup create [--freeze] [--kind manual\|scheduled\|cutover]` | Writes a backup and verifies it. `--freeze` stops the app first and starts it again afterwards; without it the database comes from the replica of the running app, and a replica of a running app that has stopped syncing is reported after the backup is written (see below). |
 | `backup list` | Every backup of the environment, with its verification state and pins. |
 | `backup verify <id>` | Verifies a backup again from what the backup location holds and records the result next to it. Exit 1 names the failing part or key; an id the location holds nothing under is reported, and nothing is written under that id (the run leaves its journal entries and lock trace like every writing command). |
 | `backup prune [--dry-run]` | Removes backups beyond the retention of their kind, the objects nothing refers to any more and the saved code of earlier releases that no rollback of an update needs any more. |
@@ -64,12 +64,13 @@ from.
       },
       "app": {
         "replicaPrefix": "database/",
+        "replicaMaxAgeHours": 26,
         "mediaPrefix": "media/",
         "deliveryPrefix": "public/",
         "derivedPrefixes": ["media-variants/"],
         "credentials": { "accessKeyId": { "env": "APP_ACCESS_KEY" }, "secretAccessKey": { "env": "APP_SECRET_KEY" } }
       },
-      "backups": { "prefix": "kestrel-backups/", "retention": { "cutover": 5, "scheduled": 14, "manual": 10, "pre-restore": 5 } }
+      "backups": { "prefix": "kestrel-backups/", "maxAgeHours": 25, "retention": { "cutover": 5, "scheduled": 14, "manual": 10, "pre-restore": 5 } }
     }
   }
 }
@@ -89,11 +90,14 @@ from.
   (image variants), which a backup only lists. `media` (default `{ "collection": "media_items", "keyField":
   "key", "checksumField": "checksum" }`) says where the rows keep an original's key and its sha256.
   `app.credentials`, when given, are only used by `status` to prove that the app cannot delete backups.
+  `app.replicaMaxAgeHours` (a positive whole number) is how old the newest replica generation of a running app may
+  get before `status` and `backup create` report that its sync stands still; see "Stale replica and old backups".
 - `backups.prefix` is the backup location; `backups.storage` puts it in another bucket. It must lie outside
   every app prefix and outside anything served publicly: a backup holds the whole database, password hashes
   and second factors included. The app prefixes must not lie inside each other either. While either rule is
   broken, every command but `status` and `backup list` stops with exit 2 before it writes anything, and
-  `status` lists the problem. Give the app's credentials an explicit deny on the location; `status` reports
+  `status` lists the problem. `maxAgeHours` (a positive whole number, not set by default) is how old the newest
+  verified backup may get before `status` reports a problem. Give the app's credentials an explicit deny on the location; `status` reports
   `protected from the app: yes` only when a delete with them is refused. Several environments may share one
   location: prune keeps every object a backup of any of them refers to.
 - `production` (default `true`) makes every restore that changes something ask for the `access-changes` answer.
@@ -225,6 +229,31 @@ Listings may lag behind writes: an object the listing does not show yet is looke
 counts as missing, a backup copies a key only after a HEAD found no object under it (an object there whose size differs from
 the source's is damaged: the backup stops with exit 1 and names it, and never writes over it), and the delivery prefix
 is listed until two listings agree.
+
+### Stale replica and old backups
+
+A running app writes a snapshot into a new replica generation at least once per `snapshotSeconds` of its
+replication (24 h by default), so a newest generation that is much older means the sync stands still: uploads and
+publishes still work, but a restart rebuilds the database from the old generation, and every backup taken from it
+is stale too. `status` and `backup create` without `--freeze` measure the age of the newest generation while the
+target is started; a stopped target is not checked, and a generation stamped after the clock is not stale.
+
+- With `app.replicaMaxAgeHours` set, an older generation is a problem: `status` ends with exit 1 and lists it,
+  and `backup create` writes and verifies the backup as usual, then warns and ends with exit 1, with `ok: false`
+  in its `--json` document. The run counts as done in the journal.
+- Without it, the limit is 26 hours (the 24 h default snapshot interval plus a margin) and the finding is a
+  warning with exit 0 in both commands, so a project whose app uses a longer `snapshotSeconds` does not fail.
+  Set `app.replicaMaxAgeHours` to report it as a problem; use a value above `snapshotSeconds` in hours.
+- `status --json` carries the age as `replica.ageMs` and the warnings as `warnings`; `backup create --json` carries
+  `replica` with `generation`, `lastFrameAt` and `ageMs`, measured against this machine's clock. `backup create` writes
+  no probe into the app's store for it.
+
+`status` also ends with exit 1 when the store's clock differs by more than 30 s from this machine's; when a held lock
+has no heartbeat for three intervals (30 minutes), which a run that is still working never shows; when an update run
+stands in an open state (`deploying`, `down`, `verifying`, `halted`, `rolling-back`) and neither its own process nor a
+process that continued it holds a lock with a recent heartbeat, with the command `update status` names as next; and,
+with `backups.maxAgeHours` set, when the newest verified backup of any kind is older than that, or no verified
+backup exists. A running scheduled backup or update, whose lock beats, is no problem.
 
 ## Restore
 1. The backup is verified again, then the app is stopped and must report stopped with no instance. A backup
@@ -395,7 +424,8 @@ credentials may not delete in the backup location. `--dry-run` and `--json` list
 
 ## Lock and journal
 A writing command takes the lock: a start entry under `locks/<run>/`, a heartbeat every ten minutes and a
-release entry. A lock without a heartbeat for two hours is stale; `--break-lock` releases a lock whose run
+release entry. A lock without a heartbeat for two hours is stale, and `status` reports one without a heartbeat for
+thirty minutes as a problem; `--break-lock` releases a lock whose run
 ended without releasing it, after the answer `break-lock`. Without a conditional write the trace
 cannot exclude a second operator who starts at the same moment, so serialize runs where they are started
 (one operator, or an exclusive deploy environment). The journal records each step with its inputs and

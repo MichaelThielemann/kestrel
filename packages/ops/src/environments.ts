@@ -61,6 +61,7 @@ const environment = z
     app: z
       .object({
         replicaPrefix: prefix,
+        replicaMaxAgeHours: z.number().int().min(1).optional(),
         mediaPrefix: prefix,
         deliveryPrefix: prefix,
         derivedPrefixes: z.array(prefix).default([]),
@@ -72,6 +73,7 @@ const environment = z
       .object({
         storage: storage.optional(),
         prefix,
+        maxAgeHours: z.number().int().min(1).optional(),
         retention: z.object({ cutover: z.number().int().min(1).default(5), scheduled: z.number().int().min(1).default(14), manual: z.number().int().min(1).default(10), "pre-restore": z.number().int().min(1).default(5) }).strict().default({ cutover: 5, scheduled: 14, manual: 10, "pre-restore": 5 }),
       })
       .strict(),

@@ -7,6 +7,7 @@ import { fixedLines, fixedText, literal } from "./redact.ts";
 import { openRuns, listRuns, RUN_STALE_MS } from "./journal.ts";
 import { Interrupted } from "./interrupt.ts";
 import { heldLocks } from "./lock.ts";
+import { replicaAge, type ReplicaAge } from "./freshness.ts";
 import { BACKUP_KINDS, backupId, fromJsonl, jsonBytes, keys, parseBackupId, parseJson, parseJsonOrNull, stamp, toJsonl, type BackupKind, type BlobEntry, type DerivedEntry, type Manifest, type SiteEntry } from "./layout.ts";
 import { placedUnstarted, refuseUnfinishedPlacement } from "./placements.ts";
 import { confirm } from "./questions.ts";
@@ -40,6 +41,11 @@ export interface BackupResult {
   id: string;
   manifest: Manifest;
   verification: Verification;
+  /**
+   * Set for a `live` backup of a running app: how old the generation the backup was built from is against this
+   * machine's clock, with the verdict of {@link replicaAge}.
+   */
+  replica?: ReplicaAge;
 }
 
 const COPY_ATTEMPTS = 3;
@@ -162,6 +168,7 @@ async function writeBackup(ctx: OpsContext, options: BackupOptions, mode: Exclud
   if (options.pinFor !== undefined) await ctx.backups.put(ctx.location + keys.pin(id, options.pinFor), jsonBytes({ runId: options.pinFor, at: ctx.clock() }), { contentType: "application/json" });
   const facts = await ctx.target.describe();
   let seal: SealReport | null = null;
+  let replica: ReplicaAge | undefined;
   if (mode.kind === "stopped") {
     seal = mode.seal;
   } else if (mode.kind === "live") {
@@ -171,6 +178,7 @@ async function writeBackup(ctx: OpsContext, options: BackupOptions, mode: Exclud
     await refuseUnfinishedPlacement(ctx, gens);
     const listed = await completeGeneration(ctx.app, app.replicaPrefix, newest, ctx.poll);
     seal = { state: "live", generation: newest.name, lastFrameAt: listed.lastFrameAt, seal: null, runtime: runtimeVersion(facts), listed };
+    if ((await ctx.target.status()).state === "started") replica = replicaAge(ctx.env, newest.name, listed.lastFrameAt, ctx.clock());
   }
   let dbFile: string | null = null;
   let db: Manifest["db"] = null;
@@ -247,7 +255,7 @@ async function writeBackup(ctx: OpsContext, options: BackupOptions, mode: Exclud
   const verification = await verifyBackup(ctx, id);
   await ctx.journal.record("backup", verification.ok ? "done" : "failed", { backupId: id, problems: verification.problems });
   if (!verification.ok) throw new OpsError(`backup ${id} failed verification: ${verification.problems.map((p) => `${p.element}: ${p.message}`).join("; ")}`, 1, verification.problems[0]?.element);
-  return { id, manifest, verification };
+  return { id, manifest, verification, ...(replica === undefined ? {} : { replica }) };
 }
 
 /** One problem verification found, with the backup part or key it concerns. */

@@ -1,0 +1,76 @@
+# Runbook
+
+The everyday operations of a deployed instance, with the exact commands. The tool is `kestrel-ops`; `docs/operations.md`
+is the reference. Every command takes `--env <name>`, which is optional when `kestrel.environments.json` names one
+environment. Where an update stands and what to do next is not listed here: `kestrel update status --env <env>` prints
+the state of every run and ends with `next:`, the command to run.
+
+## Check that things are in order
+
+```
+kestrel status --env prod
+```
+
+Exit 0 means no problem. Exit 1 names each one: a replica that stopped syncing, a backup that is too old, a lock or an
+update run no process works on any more, a clock that differs from the store's, a second instance, a backup location the
+app can delete in. Set `app.replicaMaxAgeHours` and `backups.maxAgeHours` so that the first two are problems and not
+warnings.
+
+## Deploy
+
+```
+node .kestrel-ops/run.mjs deploy --env prod
+```
+
+The app stops, the cutover backup is taken and verified, the new release starts on the promoted database and is
+verified, and the app is down from the stop to that start. On exit 0 the new release runs; accept it with
+`kestrel update accept --env prod --run <id>`. On any other exit, `kestrel update status --env prod` names the
+state and the next command.
+
+## Check a backup
+
+```
+kestrel backup list --env prod
+kestrel backup verify <id> --env prod
+```
+
+`list` shows each backup with `verified`, `FAILED verification`, `unverified` or `incomplete`, and the runs that pin it.
+`verify` reads everything the backup holds again and records the result; exit 1 names the failing part or key. A
+backup counts as a restore point only when it is `verified`.
+
+## Restore an earlier state
+
+```
+kestrel backup list --env prod
+kestrel restore --backup <id> --env prod
+```
+
+Pick the newest verified backup from before the damage: a backup holds the state of its moment, and a restore takes
+the app back to it, which discards what was written since. The restore takes a `pre-restore` backup of the current
+state first, stops the app, shows what it would drop and bring back, promotes the backup's database, copies back
+changed originals and starts the app. It asks for the `access-changes` answer in a production environment.
+A backup of another Kestrel major is refused unless the `other-major` answer accepts it.
+
+## Roll back an update
+
+```
+kestrel update rollback --env prod --run <id>
+```
+
+The app stops, the state from before the update comes back together with the previous release, and the app starts
+again. What editors wrote since the update is lost; the command names it and asks for the `rollback-accepted` answer
+after a run was accepted. `kestrel update status --env prod` shows the run id and whether the rollback left the app
+stopped, in which case it names the deploy of the previous release.
+
+## Break a lock
+
+A process that was killed leaves its lock behind, and the next writing command refuses with the run that holds it.
+Check first that the process no longer runs, then run the command again with the break:
+
+```
+echo '{ "break-lock": "accept" }' > break-lock.json
+kestrel update resume --env prod --run <id> --break-lock --answers break-lock.json
+```
+
+`--break-lock` works the same for `backup create`, `backup prune` and `restore`. A lock whose heartbeat is older than
+30 minutes is reported by `kestrel status`; one older than two hours no longer blocks anything.

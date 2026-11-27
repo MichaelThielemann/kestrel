@@ -304,8 +304,11 @@ documents each option, the questions a run asks and the `--json` documents. Ever
 `--env <name>` (optional when the file names one environment), `--json`, `--yes`, `--answers <file>`,
 `--keep` and `--break-lock`.
 
-- `status` reports the target's state, the newest replica generation and its seal, the backups, open runs,
-  held locks, the clock skew against the store, and whether the app's own credentials can delete backups.
+- `status` reports the target's state, the newest replica generation, its seal and age, the backups, open runs,
+  held locks, the clock skew against the store, and whether the app's own credentials can delete backups. It ends
+  with exit 1 for a problem such as a replica older than `app.replicaMaxAgeHours` while the app runs, a newest
+  verified backup older than `backups.maxAgeHours`, a lock or an update run no live process holds, or a clock more
+  than 30 s off the store's.
 - `backup create` writes a backup of the database, every original the media rows reference and the public
   output, then verifies it; `--freeze` stops the app for the copy and starts it again. `list`, `verify <id>`
   and `prune` read, check again and remove backups.
@@ -345,8 +348,8 @@ declares one. [`upgrading.md`](upgrading.md) § Registering a plugin has the det
 | `manifest` | printed | — | could not run | — |
 | `openapi` | written | boot failure | bad arguments, a module outside the sandbox, could not run | — |
 | `upgrade` | nothing at or above `--fail-on` | a finding at or above `--fail-on` | could not run, a refused plugin, `fix --write` or `data` with an outdated host package | — |
-| `status` | no problem found | a problem found, such as a target with more than one instance | kestrel-ops missing, bad arguments, invalid `kestrel.environments.json` | — |
-| `backup` | done | a check failed or a step was refused | kestrel-ops missing, bad arguments or configuration, a missing credential | — |
+| `status` | no problem found | a problem found, such as a target with more than one instance, a stale replica or backup, or a stalled run | kestrel-ops missing, bad arguments, invalid `kestrel.environments.json` | — |
+| `backup` | done | a check failed or a step was refused; `backup create` of a running app whose replica is older than `app.replicaMaxAgeHours`, after the backup was written and verified | kestrel-ops missing, bad arguments or configuration, a missing credential | — |
 | `restore` | done, or nothing to do | a check failed or a step was refused | kestrel-ops missing, bad arguments or configuration, a missing credential | — |
 | `upgrade migrate` | every module in the release's shape | a migration still pending, data too old or too new | could not start, a missing original without an answer, a migration failed | — |
 | `update` | done; `deploy` and `resume` with the new release verified | a check failed, a step was refused or the run halted | kestrel-ops missing or without an update assistant, bad arguments or configuration, a target that cannot run an update | a hard failure after the stop, rolled back and verified |

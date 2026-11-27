@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createHarness, LOCATION, PREFIXES } from "./harness.fixture.ts";
-import { environmentProblems, type Environment } from "./environments.ts";
+import { environmentProblems, loadEnvironments, type Environment } from "./environments.ts";
 import { MemoryBucket, memoryStore } from "./memoryStore.ts";
 
 const env = (app: Partial<Environment["app"]>, backups = "kestrel-backups/"): Environment => ({
@@ -141,6 +141,43 @@ describe("project and storage configuration", () => {
       expect(list.stderr).toContain("environments.prod.storage.region");
     } finally {
       await h.dispose();
+    }
+  });
+});
+
+describe("age limits", () => {
+  const load = (change: (prod: Record<string, unknown>) => void): { loaded: Environment | undefined; error: string | null } => {
+    const h = createHarness({ store: memoryStore(new MemoryBucket("age-limits")) });
+    try {
+      h.editEnvironments((file) => change(file.environments.prod ?? {}));
+      try {
+        return { loaded: loadEnvironments(h.root).prod, error: null };
+      } catch (cause) {
+        return { loaded: undefined, error: cause instanceof Error ? cause.message : String(cause) };
+      }
+    } finally {
+      rmSync(h.root, { recursive: true, force: true });
+    }
+  };
+
+  it("loads a file without them, and with both set", () => {
+    const plain = load(() => undefined);
+    expect(plain.error).toBeNull();
+    expect(plain.loaded?.app.replicaMaxAgeHours).toBeUndefined();
+    expect(plain.loaded?.backups.maxAgeHours).toBeUndefined();
+    const set = load((prod) => {
+      Reflect.set(Object(prod.app), "replicaMaxAgeHours", 48);
+      Reflect.set(Object(prod.backups), "maxAgeHours", 25);
+    });
+    expect(set.error).toBeNull();
+    expect(set.loaded?.app.replicaMaxAgeHours).toBe(48);
+    expect(set.loaded?.backups.maxAgeHours).toBe(25);
+  });
+
+  it("rejects a value that is not a positive whole number and names the field", () => {
+    for (const value of [0, -3, 1.5, "26"]) {
+      expect(load((prod) => Reflect.set(Object(prod.app), "replicaMaxAgeHours", value)).error, String(value)).toContain("environments.prod.app.replicaMaxAgeHours");
+      expect(load((prod) => Reflect.set(Object(prod.backups), "maxAgeHours", value)).error, String(value)).toContain("environments.prod.backups.maxAgeHours");
     }
   });
 });
