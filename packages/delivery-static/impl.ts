@@ -416,6 +416,7 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
   let buildChecked = false;
   let orphansDone = false;
   let orphansSkipLogged = false;
+  let undeliveredWaitLogged = false;
   let loop: BackgroundLoop | undefined;
   const deliveredTypes = Object.keys(config.types);
   const deliveredLocales = locales.length > 0 ? [...locales] : [""];
@@ -1502,7 +1503,7 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
     return ok({ marked: dispatched.value });
   };
 
-  const publishedWithoutLiveRow = async (): Promise<Result<boolean, DeliveryError>> => {
+  const publishedWithoutRow = async (state: Filter[string]): Promise<Result<boolean, DeliveryError>> => {
     for (const type of deliveredTypes) {
       for (const locale of deliveredLocales) {
         for (let offset = 0; ; offset += PAGE) {
@@ -1510,7 +1511,7 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
           if (isErr(page)) return err(transientOnly(page.error, "content@1"));
           const ids = page.value.items.map((d) => d.id);
           if (ids.length > 0) {
-            const live = await db.count(STATUS, { type, locale, docId: { in: ids }, state: "live" });
+            const live = await db.count(STATUS, { type, locale, docId: { in: ids }, state });
             if (isErr(live)) return err(dbFailure(live.error));
             if (live.value < ids.length) return ok(true);
           }
@@ -1618,7 +1619,7 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
     const live = await db.count(STATUS, { state: "live" });
     if (isErr(live)) return err(dbFailure(live.error));
     if (live.value === 0) return skip("no output is live");
-    const missing = await publishedWithoutLiveRow();
+    const missing = await publishedWithoutRow("live");
     if (isErr(missing)) return missing;
     if (missing.value) return skip("a published document has no live output");
     const found = await findOrphans();
@@ -1703,7 +1704,7 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
       if (isErr(busy)) return err(dbFailure(busy.error));
       if (busy.value > 0) return ok(true);
     }
-    return ok(rendersInFlight > 0);
+    return publishedWithoutRow({ ne: "deleted" });
   };
 
   const sameList = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((v, i) => v === b[i]);
@@ -1722,13 +1723,21 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
     const stored = await readDelivered();
     if (isErr(stored)) return stored;
     const same = stored.value !== null && sameList(stored.value.types, types) && sameList(stored.value.locales, localeList);
-    if (same && stored.value?.settled === true) return ok([]);
-    const waiting = await deliveredOutputsWait();
+    const served = await db.count(STATUS, { state: { ne: "deleted" } });
+    if (isErr(served)) return err(dbFailure(served.error));
+    const delivered = await db.count(STATUS, { state: { ne: "deleted" }, type: { in: deliveredTypes }, locale: { in: deliveredLocales } });
+    if (isErr(delivered)) return err(dbFailure(delivered.error));
+    if (served.value === delivered.value && same && stored.value?.settled === true) return ok([]);
+    const waiting = served.value === delivered.value ? ok(false) : await deliveredOutputsWait();
     if (isErr(waiting)) return waiting;
-    if (waiting.value) return ok([]);
+    if (waiting.value) {
+      if (!undeliveredWaitLogged) logger.info("delivery/static: unpublishing the outputs of types and locales that are no longer delivered waits while delivered outputs are marked, rendering or not rendered yet; delivery.markAll or delivery.checkBuild renders the missing ones");
+      undeliveredWaitLogged = true;
+      return ok([]);
+    }
     const retired = new Map<string, UndeliveredCount>();
     let missed = 0;
-    const walked = await pagedRows({ state: { ne: "deleted" } }, async (rows) => {
+    const walked = served.value === delivered.value ? ok() : await pagedRows({ state: { ne: "deleted" } }, async (rows) => {
       for (const row of rows) {
         if (deliveredTypes.includes(row.type) && deliveredLocales.includes(row.locale)) continue;
         const output: OutputRef = { type: row.type, docId: row.docId, locale: row.locale };

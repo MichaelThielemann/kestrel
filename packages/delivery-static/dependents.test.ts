@@ -1631,11 +1631,42 @@ describe("delivery/static: outputs of types and locales that are no longer deliv
   it("an unchanged set of delivered types and locales unpublishes nothing", async () => {
     const h = await harness();
     await seed(h);
+    const before = expectOk(await h.db.count(STATUS, { state: "live" }));
     expect(expectOk(await h.delivery.resumeStale()).undelivered).toEqual([]);
-    await injectLive(h, liveRow("posts", "p1", "de", "/posts/eins"));
     expect(expectOk(await h.delivery.resumeStale()).undelivered).toEqual([]);
-    expect(expectOk(await h.db.findOne<StatusRow>(STATUS, { type: "posts" }))?.state).toBe("live");
+    expect(expectOk(await h.db.count(STATUS, { state: "deleted" }))).toBe(0);
+    expect(expectOk(await h.db.count(STATUS, { state: "live" }))).toBe(before);
     expect(expectOk(await h.delivery.readStaleStatus()).undelivered).toBeNull();
+  });
+
+  it("unpublishes a row again that a process on the old configuration rendered back after the set was recorded", async () => {
+    const h = await harness();
+    await seed(h);
+    await injectLive(h, liveRow("posts", "p1", "de", "/posts/eins"));
+    expect(expectOk(await h.delivery.resumeStale()).undelivered).toEqual([{ type: "posts", locale: "de", count: 1 }]);
+    const struck = expectOk(await h.db.findOne<StatusRow>(STATUS, { id: "posts/p1/de" }))!;
+    expectOk(await h.db.updateMany<StatusRow>(STATUS, { id: struck.id }, { state: "live", version: (struck.version ?? 0) + 1 }));
+    expect(expectOk(await h.delivery.resumeStale()).undelivered).toEqual([{ type: "posts", locale: "de", count: 1 }]);
+    expect(expectOk(await h.db.findOne<StatusRow>(STATUS, { id: "posts/p1/de" }))?.state).toBe("deleted");
+    expect(expectOk(await h.delivery.readStaleStatus()).undelivered?.outputs).toEqual([{ type: "posts", locale: "de", count: 2 }]);
+  });
+
+  it("waits while a published document of a delivered locale has no output yet, even without markAll", async () => {
+    const h = await harness();
+    const ids = await seed(h);
+    await injectLive(h, liveRow("pages", ids.kontakt, "", "/kontakt"));
+    const de = (await h.row(ids.kontakt))!;
+    expectOk(await h.db.deleteMany(STATUS, { id: de.id }));
+    expect(expectOk(await h.delivery.resumeStale()).undelivered).toEqual([]);
+    expect((await h.row(ids.kontakt, ""))?.state).toBe("live");
+
+    expectOk(await h.delivery.publish("pages", ids.kontakt));
+    expect((await h.row(ids.kontakt))?.state).toBe("live");
+    expect(expectOk(await h.delivery.resumeStale()).undelivered).toEqual([{ type: "pages", locale: "", count: 1 }]);
+    h.advance(CLAIM_TTL_MS);
+    expectOk(await h.delivery.resumeStale());
+    expect(await h.row(ids.kontakt, "")).toBeNull();
+    expect(h.html("/kontakt")).toContain("Kontakt");
   });
 
   it("keeps the delivered set unrecorded while one unpublish loses its write, and the next pass catches the row up", async () => {
