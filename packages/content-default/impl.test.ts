@@ -340,6 +340,44 @@ describe("content/default: writes that expect the updatedAt the caller read", ()
     expect(expectOk(await content.get("pages", read.id))).toMatchObject({ rank: 2 });
   });
 
+  it("answers a guarded save with its own state, so a write that lands right after it makes the next save stale", async () => {
+    const db = createFakePersistence();
+    const content = await createContentDefault(model, db, ticking());
+    const read = expectOk(await content.create("pages", { title: "A", rank: 1 }));
+    let armed = false;
+    const delayed = await createContentDefault(model, {
+      ...db,
+      updateMany: async (collection, filter, patch) => {
+        const hits = await db.updateMany(collection, filter, patch);
+        armed = true;
+        return hits;
+      },
+      findOne: async (collection, filter) => {
+        if (armed) {
+          armed = false;
+          expectOk(await content.update("pages", read.id, { rank: 9 }));
+        }
+        return db.findOne(collection, filter);
+      },
+    }, ticking());
+    const mine = expectOk(await delayed.guarded.update("pages", read.id, { rank: 2 }, { expectedUpdatedAt: read.updatedAt }));
+    expect(mine).toMatchObject({ rank: 2, title: "A" });
+    expectErr(await delayed.guarded.update("pages", read.id, { rank: 3 }, { expectedUpdatedAt: mine.updatedAt }), "CONFLICT");
+    expect(expectOk(await content.get("pages", read.id))).toMatchObject({ rank: 9 });
+  });
+
+  it("the update step refuses an expectedUpdatedAt that is not a non-negative integer when called directly", async () => {
+    const content = await createContentDefault(model, createFakePersistence(), ticking());
+    const read = expectOk(await content.create("pages", { title: "A" }));
+    const step = module.steps!(content).update("pages");
+    for (const value of ["", "abc", "1.5", "-1", " 1"]) {
+      const context = createContext({ trigger: { kind: "http", name: "t" }, params: { id: read.id }, query: { expectedUpdatedAt: value }, body: { rank: 1 } });
+      expect(expectErr(await step(context), "VALIDATION").message, JSON.stringify(value)).toMatch(/expectedUpdatedAt must be/);
+    }
+    const current = createContext({ trigger: { kind: "http", name: "t" }, params: { id: read.id }, query: { expectedUpdatedAt: String(read.updatedAt) }, body: { rank: 1 } });
+    expect(resultOf(await step(current))).toMatchObject({ rank: 1 });
+  });
+
   it("set refuses a stale expectedUpdatedAt and replaces with the current one", async () => {
     const content = await createContentDefault(model, createFakePersistence(), ticking());
     const read = expectOk(await content.set("redirects", { rules: [{ from: "/a", to: "/b" }] }));

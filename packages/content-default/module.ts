@@ -73,7 +73,7 @@ function integerParam(ctx: Context, key: string): Result<number | undefined, Kes
 
 function expectedOf(ctx: Context): Result<{ expectedUpdatedAt?: number }, KestrelError> {
   const raw = ctx.query.expectedUpdatedAt;
-  if (raw === undefined || raw === "") return ok({});
+  if (raw === undefined) return ok({});
   if (typeof raw === "number" && Number.isInteger(raw) && raw >= 0) return ok({ expectedUpdatedAt: raw });
   const text = first(raw);
   if (text === undefined || !/^\d+$/.test(text)) return ctx.fail("VALIDATION", "content/default: expectedUpdatedAt must be the updatedAt of the document as read, a non-negative integer");

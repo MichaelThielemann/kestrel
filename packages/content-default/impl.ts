@@ -238,11 +238,11 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     if (expected === undefined) return db.updateOne<Document>(typeName, existing.id, patch);
     const hits = await db.updateMany(typeName, { id: existing.id, updatedAt: expected }, patch);
     if (isErr(hits)) return hits;
+    if (hits.value > 0) return ok({ ...existing, ...patch });
     const row = await db.findOne<Document>(typeName, { id: existing.id });
     if (isErr(row)) return row;
     if (row.value === null) return err(failure("NOT_FOUND", `${typeName}/${existing.id} not found`));
-    if (hits.value === 0) return stale(typeName, existing.id, row.value.updatedAt);
-    return ok(row.value);
+    return stale(typeName, existing.id, row.value.updatedAt);
   };
 
   const setDocument = async (typeName: string, data: Record<string, unknown>, options: LocaleOptions | undefined, expected: number | undefined): Promise<Result<ContentDocument, ContentError>> => {

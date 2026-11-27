@@ -9,9 +9,7 @@
   step writes nothing and answers 409 `CONFLICT` with `details: { reason: "stale", updatedAt }`, or `updatedAt: null`
   for a single type that was never stored. The value covers the whole document, every locale and field. Without the
   parameter the last write wins as before. `content@1` is unchanged; the module's own writes with the precondition
-  are `guarded` on the instance (`GuardedWrites` in `@michaelthielemann/kestrel-content-default/impl`). Every save
-  sets `updatedAt` at least one millisecond after the stored value, so two saves within one millisecond carry
-  different values.
+  are `guarded` on the instance (`GuardedWrites` in `@michaelthielemann/kestrel-content-default/impl`).
 - `mfa-totp`: boot logs a warning for every pipeline that runs `authn.login` without `mfa.check` as the very next
   step, naming the pipeline; a sign-in through such a pipeline opens a session with the password alone. Boot still
   starts.
@@ -56,6 +54,9 @@
 
 ### Changed
 
+- `content-default`: every save sets `updatedAt` to at least one millisecond after the stored value, also through
+  the plain `content@1` methods, so it always moves forward, for two writes within one millisecond and for a clock
+  that goes back.
 - `kestrel-ops`: a rollback no longer puts back the value of an app variable whose name contains `SECRET`, `TOKEN`,
   `PASSWORD`, `KEY` or `HASH` (any case) when the release changed it, since the record holds only a fingerprint of it:
   it stays at the new release's value, the rollback reports the variable as not restorable and warns. This also hits a
