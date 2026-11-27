@@ -141,7 +141,9 @@ from.
   content migrations to a database copy (`command`, `dir`, `env` with the placeholders `{database}`, `{blobs}`,
   `{port}` and `{build}`, `readyPath`, `timeoutSeconds`); and the waits `sealTimeoutSeconds` (60),
   `syncWindowSeconds` (120), `renderTimeoutSeconds` (600), `readyTimeoutSeconds` (300) and `cleanupAfterDays`
-  (14); and `secretEnvNames`, a list of variable names of the app whose values a deploy records only as a
+  (14); `refuseUnreachableReadiness` (optional, default off), which makes the gate of a deploy end with exit 1 before the
+  stop when the readiness URL of the running app answers 401, 403 or 404, times out or cannot be reached from the
+  machine that deploys, instead of only warning (a file that sets it needs this version of kestrel-ops or later); and `secretEnvNames`, a list of variable names of the app whose values a deploy records only as a
   fingerprint, besides the names the host lists and every name that contains `SECRET`, `TOKEN`, `PASSWORD`, `KEY`
   or `HASH` in any case (every other variable is recorded verbatim). A file that sets `secretEnvNames` needs this
   version of kestrel-ops or later. See [Update](#update). `restore --backup` also waits up to `syncWindowSeconds`

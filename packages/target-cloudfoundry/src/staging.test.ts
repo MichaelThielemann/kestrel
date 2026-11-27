@@ -371,6 +371,13 @@ describe("the readiness probe of the Cloud Foundry target", () => {
     expect(await probeReady(session(`${base}/200`, false))).toMatchObject({ outcome: "unverifiable", reason: "no instance runs" });
   });
 
+  it("marks a check that ended without an HTTP answer as unanswered, and no other unverifiable one", async () => {
+    expect(await probeReady(session(`${base}/hang`), { timeoutMs: 100 })).toMatchObject({ outcome: "unverifiable", unanswered: true });
+    expect(await probeReady(session("http://127.0.0.1:1/ready"))).toMatchObject({ outcome: "unverifiable", unanswered: true });
+    for (const path of ["/403", "/401", "/404"]) expect(await probeReady(session(base + path))).not.toHaveProperty("unanswered");
+    expect(await probeReady(session(`${base}/200`, false))).not.toHaveProperty("unanswered");
+  });
+
   it("counts a running instance as ready without a readiness URL", async () => {
     expect(await probeReady(session(undefined))).toEqual({ outcome: "ready", status: 200 });
     expect(await (await target()).probeReady()).toEqual({ outcome: "ready", status: 200 });

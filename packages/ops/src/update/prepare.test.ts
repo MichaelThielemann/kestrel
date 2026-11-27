@@ -6,11 +6,12 @@ import { storageMigrationFailed, type ModuleStorage } from "@michaelthielemann/k
 import { OpsError } from "../errors.ts";
 import { LOCATION, PREFIXES } from "../harness.fixture.ts";
 import { checkGate } from "./gate.ts";
-import { createUpdateHarness, type UpdateHarness } from "./harness.fixture.ts";
+import { createUpdateHarness, type UpdateHarness, type UpdateHarnessOptions } from "./harness.fixture.ts";
 import { readUpdateRun } from "./journal.ts";
 import { updateKeys } from "./layout.ts";
 import { planHash, versionSet } from "./plan.ts";
 import { prepare } from "./prepare.ts";
+import type { ReadyProbe } from "./target.ts";
 import type * as Storages from "./storages.ts";
 
 const storages = vi.hoisted(() => ({ list: [] as ModuleStorage[] }));
@@ -22,8 +23,8 @@ afterEach(async () => {
   for (const h of harnesses.splice(0)) await h.dispose();
 });
 
-async function seeded(): Promise<{ h: UpdateHarness; mark: number }> {
-  const h = createUpdateHarness();
+async function seeded(options: UpdateHarnessOptions = {}): Promise<{ h: UpdateHarness; mark: number }> {
+  const h = createUpdateHarness(options);
   harnesses.push(h);
   const scope = join(h.releaseDir, "node_modules", "@michaelthielemann");
   mkdirSync(scope, { recursive: true });
@@ -124,6 +125,39 @@ describe("preparing an update", { timeout: 30_000 }, () => {
     const run = await readUpdateRun(ctx, ctx.run.id);
     expect(run.state).toBe("untouched");
     expect(run.records.find((r) => r.step === "rehearsal" && r.state === "failed")).toBeDefined();
+  });
+});
+
+describe("the readiness check of the running app in prepare", { timeout: 30_000 }, () => {
+  const failures: Array<[string, ReadyProbe]> = [
+    ["403", { outcome: "unverifiable", status: 403, reason: "the readiness check is not allowed from here" }],
+    ["404", { outcome: "unverifiable", status: 404, reason: "the readiness check answered 404" }],
+    ["a timeout", { outcome: "unverifiable", status: null, reason: "no answer within 5000 ms", unanswered: true }],
+    ["no connection", { outcome: "unverifiable", status: null, reason: "no connection", unanswered: true }],
+  ];
+
+  it.each(failures)("warns, writes the receipt and ends with exit 0 when the check answers %s, with and without update.refuseUnreachableReadiness", async (_name, probe) => {
+    for (const refuse of [undefined, true]) {
+      const { h } = await seeded(refuse === undefined ? {} : { update: { refuseUnreachableReadiness: refuse } });
+      h.target.probeReady = async () => probe;
+      const { outcome } = await prepare(await h.context({ command: "update prepare" }), { fullMedia: false });
+      expect(outcome.exitCode, outcome.message).toBe(0);
+      expect(h.output.warn.filter((line) => line.includes("readiness"))).toHaveLength(1);
+      expect(h.output.warn.join("\n")).toContain(probe.outcome === "unverifiable" ? probe.reason : "");
+      expect((await h.store.list(`${LOCATION}updates/prod/receipts/`)).length).toBeGreaterThan(0);
+    }
+  });
+
+  it("gives no warning when the check answers ready or the app does not run", async () => {
+    const { h } = await seeded();
+    await prepare(await h.context({ command: "update prepare" }), { fullMedia: false });
+    expect(h.output.warn.join("\n")).not.toContain("readiness");
+    const stopped = createUpdateHarness();
+    harnesses.push(stopped);
+    stopped.target.probeReady = async () => ({ outcome: "unverifiable", status: 403, reason: "forbidden" });
+    const ctx = await stopped.context({ command: "update prepare" });
+    await prepare(ctx, { fullMedia: false }).catch(() => undefined);
+    expect(stopped.output.warn.join("\n")).not.toContain("readiness");
   });
 });
 

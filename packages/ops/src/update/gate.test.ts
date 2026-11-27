@@ -4,10 +4,11 @@ import { jsonBytes, keys } from "../layout.ts";
 import { LOCATION } from "../harness.fixture.ts";
 import { deploy } from "./deploy.ts";
 import { checkGate, findReceipt } from "./gate.ts";
-import { createUpdateHarness, type UpdateHarness } from "./harness.fixture.ts";
+import { createUpdateHarness, type UpdateHarness, type UpdateHarnessOptions } from "./harness.fixture.ts";
 import { readUpdateRun } from "./journal.ts";
 import { UPDATE_PIN_PREFIX, updateKeys } from "./layout.ts";
 import { planHash } from "./plan.ts";
+import type { ReadyProbe } from "./target.ts";
 import type { UpdateContext, UpdatePlan, UpdateReceipt, UpdateRecord, UpdateRun, UpdateRunState } from "./types.ts";
 import type * as Storages from "./storages.ts";
 
@@ -170,5 +171,71 @@ describe("an ordinary deploy", { timeout: 30_000 }, () => {
     expect(await h.store.head(LOCATION + keys.pin(cutoverBackup, UPDATE_PIN_PREFIX + ctx.run.id))).toBeNull();
     expect((await h.store.list(LOCATION + `backups/${cutoverBackup}/verify/`)).length).toBeGreaterThan(0);
     expect(await h.store.head(LOCATION + keys.manifest(cutoverBackup))).not.toBeNull();
+  });
+});
+
+describe("the readiness check of the running app in the gate", () => {
+  const ordinary = plan({ versions: { from: NEW, to: NEW } });
+  const failures: Array<[string, ReadyProbe]> = [
+    ["403", { outcome: "unverifiable", status: 403, reason: "the readiness check is not allowed from here" }],
+    ["404", { outcome: "unverifiable", status: 404, reason: "the readiness check answered 404" }],
+    ["a timeout", { outcome: "unverifiable", status: null, reason: "no answer within 5000 ms", unanswered: true }],
+    ["no connection", { outcome: "unverifiable", status: null, reason: "no connection", unanswered: true }],
+  ];
+  const passing: Array<[string, ReadyProbe]> = [
+    ["ready", { outcome: "ready", status: 200 }],
+    ["starting", { outcome: "starting", status: 503 }],
+    ["not-ready", { outcome: "not-ready", status: 503 }],
+    ["an unverifiable answer without an instance that runs", { outcome: "unverifiable", status: null, reason: "no instance runs" }],
+  ];
+
+  async function running(update: UpdateHarnessOptions["update"], probe: ReadyProbe, instances = 1): Promise<{ h: UpdateHarness; ctx: UpdateContext; probed: ReturnType<typeof vi.fn> }> {
+    const h = harness(update === undefined ? {} : { update });
+    const preflight = h.target.preflight.bind(h.target);
+    h.target.preflight = async () => ({ ...(await preflight()), running: instances });
+    const probed = vi.fn(async () => probe);
+    h.target.probeReady = probed;
+    return { h, ctx: await h.context(), probed };
+  }
+
+  it.each(failures)("refuses with exit 1 before anything changes and names the reason when the check answers %s and update.refuseUnreachableReadiness is set", async (_name, probe) => {
+    const { h, ctx } = await running({ refuseUnreachableReadiness: true }, probe);
+    const error = await refusal(checkGate(ctx, ordinary, []));
+    expect(error.exitCode).toBe(1);
+    expect(error.message).toContain(probe.outcome === "unverifiable" ? probe.reason : "");
+    expect(error.message).toContain("update.refuseUnreachableReadiness");
+    expect(h.target.actions).toEqual([]);
+  });
+
+  it.each(failures)("only warns and lets the gate through when the check answers %s and the option is not set", async (_name, probe) => {
+    const { h, ctx } = await running(undefined, probe);
+    expect((await checkGate(ctx, ordinary, [])).ordinary).toBe(true);
+    expect(h.output.warn).toHaveLength(1);
+    expect(h.output.warn[0]).toContain(probe.outcome === "unverifiable" ? probe.reason : "");
+    expect(h.output.warn[0]).toContain("refuseUnreachableReadiness");
+  });
+
+  it.each(passing)("lets the gate through without a warning when the check answers %s, also with the option set", async (_name, probe) => {
+    for (const update of [undefined, { refuseUnreachableReadiness: true }]) {
+      const { h, ctx } = await running(update, probe);
+      await checkGate(ctx, ordinary, []);
+      expect(h.output.warn).toEqual([]);
+    }
+  });
+
+  it("does not probe when no instance runs", async () => {
+    const { h, ctx, probed } = await running({ refuseUnreachableReadiness: true }, { outcome: "unverifiable", status: 403, reason: "forbidden" }, 0);
+    await checkGate(ctx, ordinary, []);
+    expect(probed).not.toHaveBeenCalled();
+    expect(h.output.warn).toEqual([]);
+  });
+
+  it("does not refuse for a probe that throws", async () => {
+    const { h, ctx } = await running({ refuseUnreachableReadiness: true }, { outcome: "ready", status: 200 });
+    h.target.probeReady = async () => {
+      throw new OpsError("the platform does not answer", 1, "target");
+    };
+    await checkGate(ctx, ordinary, []);
+    expect(h.output.warn).toEqual([]);
   });
 });

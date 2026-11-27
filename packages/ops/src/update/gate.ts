@@ -25,6 +25,19 @@ export interface GateResult {
 /** Why prepare and the gate refuse a target whose readiness probe cannot tell a ready release from a broken one. */
 export const UNCHECKED_READINESS = "the target cannot check the readiness of the release and would count any running instance as ready; configure its readiness URL (readyUrl of the target) so verification can tell 200 from 503 and 403";
 
+/**
+ * Why the readiness check of the running app cannot be made from this machine, or null. Only a probe of a running
+ * instance counts, and only an `unverifiable` one that was answered with an HTTP status other than 200 and 503, or that
+ * ended without an HTTP answer ({@link ReadyProbe}); a probe that fails to run says nothing.
+ */
+export async function unreachableReadiness(ctx: UpdateContext, preflight: TargetPreflight): Promise<string | null> {
+  if (preflight.running < 1) return null;
+  const probe = await ctx.target.probeReady().catch(() => null);
+  if (probe === null || probe.outcome !== "unverifiable" || (probe.status === null && probe.unanswered !== true)) return null;
+  const detail = probe.status === null ? probe.reason : `HTTP ${probe.status}: ${probe.reason}`;
+  return `the readiness check of the running app cannot be made from this machine (${detail}), so the verification after the stop would halt the same way unless the new release answers it differently`;
+}
+
 function isReceipt(value: unknown): value is UpdateReceipt {
   if (typeof value !== "object" || value === null) return false;
   const versions: unknown = Reflect.get(value, "versions");
@@ -49,7 +62,8 @@ export async function findReceipt(ctx: UpdateContext, planHash: string, to: Read
  * the platform does not answer a request the later steps make, with exit 2 for a target that cannot check readiness
  * ({@link TargetPreflight.readinessChecked} false), for pending content migrations without `update.localBoot` and for
  * a release configuration the target refuses (`UpdateTarget.checkReleaseConfiguration`, its sources resolved), and
- * otherwise with exit 1: a version change or a pending storage
+ * otherwise with exit 1: a running app whose readiness check cannot be made from this machine, with
+ * `update.refuseUnreachableReadiness` (without it the gate warns), a version change or a pending storage
  * migration without a matching receipt, more than one instance (desired or running), an active deployment of the
  * platform, or any of the `earlier` deploy runs of this environment (oldest first) in an open state (`deploying`,
  * `down`, `verifying`, `halted`, `rolling-back`) or verified or accepted with its retire of the previous releases not
@@ -61,6 +75,11 @@ export async function checkGate(ctx: UpdateContext, plan: UpdatePlan, earlier: r
   if (preflight.instances > 1 || preflight.running > 1) throw new OpsError(`the app is scaled to ${Math.max(preflight.instances, preflight.running)} instances; an update needs exactly one`, 1, "gate");
   if (preflight.activeDeployment !== null) throw new OpsError(`a deployment of the platform is in progress (${preflight.activeDeployment}), such as a rolling push; wait until it ends`, 1, "gate");
   if (preflight.readinessChecked === false) throw new OpsError(UNCHECKED_READINESS, 2, "gate");
+  const unreachable = await unreachableReadiness(ctx, preflight);
+  if (unreachable !== null) {
+    if (ctx.update.refuseUnreachableReadiness === true) throw new OpsError(`${unreachable}; update.refuseUnreachableReadiness is set`, 1, "gate");
+    ctx.out.warn(`${unreachable}; set update.refuseUnreachableReadiness to true in the environment's update block to refuse such a deploy before the stop`);
+  }
   if (plan.content.length > 0 && ctx.update.localBoot === undefined) throw new OpsError(`${plan.content.length} content migration(s) are pending (${plan.content.join(", ")}), but update.localBoot is not set, so the deploy could not apply them after the stop`, 2, "gate");
   const configuration = (await ctx.target.checkReleaseConfiguration?.({ dir: ctx.release.dir }, { resolveSources: true }))?.fingerprint ?? null;
   const open = earlier.find((run) => OPEN_STATES.has(run.state));

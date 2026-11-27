@@ -25,6 +25,18 @@ describe("the stand-in update target", () => {
     expect(isUpdateTarget(await localTarget({ dir: ".", database: "db", command: ["true"], disk: "ephemeral" }, { root: h.root, clock: Date.now }))).toBe(false);
   });
 
+  it("marks a readiness check without an HTTP answer as unanswered, and a refused one and a stopped app as not", async () => {
+    const h = harness({ from: { ready: "unreachable" } });
+    expect(await h.target.probeReady()).toMatchObject({ outcome: "unverifiable", reason: "no instance answers" });
+    expect(await h.target.probeReady()).not.toHaveProperty("unanswered");
+    await h.target.start();
+    expect(await h.target.probeReady()).toMatchObject({ outcome: "unverifiable", status: null, unanswered: true });
+    const forbidden = harness({ from: { ready: "forbidden" } });
+    await forbidden.target.start();
+    expect(await forbidden.target.probeReady()).toMatchObject({ outcome: "unverifiable", status: 403 });
+    expect(await forbidden.target.probeReady()).not.toHaveProperty("unanswered");
+  });
+
   it("stages while the app keeps running and leaves it running when staging fails", async () => {
     const h = harness();
     await h.target.start();

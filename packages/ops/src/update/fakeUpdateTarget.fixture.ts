@@ -194,7 +194,7 @@ export class FakeUpdateTarget implements UpdateTarget {
       case "forbidden":
         return { outcome: "unverifiable", status: 403, reason: "forbidden" };
       case "unreachable":
-        return { outcome: "unverifiable", status: null, reason: "no connection" };
+        return { outcome: "unverifiable", status: null, reason: "no connection", unanswered: true };
     }
   }
 

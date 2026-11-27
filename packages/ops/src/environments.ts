@@ -51,6 +51,7 @@ const update = z
     readyTimeoutSeconds: seconds(3600).default(UPDATE_DEFAULTS.readyTimeoutSeconds),
     cleanupAfterDays: z.number().int().min(0).max(365).default(UPDATE_DEFAULTS.cleanupAfterDays),
     secretEnvNames: z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/)).optional(),
+    refuseUnreachableReadiness: z.boolean().optional(),
   })
   .strict();
 
@@ -95,7 +96,9 @@ export type CredentialConfig = z.infer<typeof credential>;
  * environments file), the local start of a release on a database copy that runs content migrations (`localBoot`), and
  * the waits of an update run in seconds. `secretEnvNames` lists names of environment variables of the app whose values a
  * deploy records only as a fingerprint, besides the names the host lists and every name that contains `SECRET`,
- * `TOKEN`, `PASSWORD`, `KEY` or `HASH` in any case.
+ * `TOKEN`, `PASSWORD`, `KEY` or `HASH` in any case. `refuseUnreachableReadiness: true` makes the gate of a deploy
+ * refuse with exit 1, before anything is stopped, when the readiness check of the running app cannot be made from
+ * this machine; without it the gate only warns.
  */
 export type UpdateSettings = z.infer<typeof update>;
 /** `update.localBoot`: the command that starts a release on this machine, its directory, its environment and readiness path. */

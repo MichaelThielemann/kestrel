@@ -409,6 +409,29 @@ describe("deploying 5.8.1 to 6.0 on the stand-in target", { timeout: 30_000 }, (
   });
 });
 
+describe("a running app whose readiness check cannot be made from the deploy machine", { timeout: 30_000 }, () => {
+  it("ends with exit 1 before the stop when update.refuseUnreachableReadiness is set", async () => {
+    const s = await scenario({ from: { ready: "forbidden" }, update: { refuseUnreachableReadiness: true } });
+    const outcome = await deploy(s.ctx);
+    expect(outcome.exitCode).toBe(1);
+    expect(outcome.state).toBe("untouched");
+    expect(outcome.message).toContain("stopped at gate");
+    expect(outcome.message).toContain("403");
+    expect(s.h.target.actions).toEqual(["start"]);
+    const run = await readUpdateRun(s.ctx, s.ctx.run.id);
+    expect(run.records.some((r) => r.step === "stop")).toBe(false);
+    expect(run.records.find((r) => r.step === "gate" && r.state === "failed")).toBeDefined();
+  });
+
+  it("warns and deploys as before without the option", async () => {
+    const s = await scenario({ from: { ready: "forbidden" } });
+    const outcome = await deploy(s.ctx);
+    expect(outcome.exitCode).toBe(0);
+    expect(s.h.target.actions).toContain("stop");
+    expect(s.h.output.warn.some((line) => line.includes("readiness"))).toBe(true);
+  });
+});
+
 describe("the versions the cutover backup records", { timeout: 30_000 }, () => {
   const media: ModuleStorage = { module: "media/default", version: "6.0.0", convertsFrom: "5.0.0", migrations: [{ id: "media-default:key-layout", introducedIn: "6.0.0", kind: "auto", blobWrites: true, summary: "moves originals", detect: async () => ok({ pending: 2, sample: [] }), plan: async () => ok({ counts: {}, notes: [] }), apply: async () => ok({ counts: {}, notes: [] }) }] };
 

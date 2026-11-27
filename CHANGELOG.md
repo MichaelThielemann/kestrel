@@ -75,6 +75,14 @@
 
 ### Changed
 
+- `kestrel-ops`, `kestrel-target-cloudfoundry`: the gate of a deploy and `update prepare` ask the readiness URL of the
+  running app once, from the machine they run on, before anything is stopped. A 401, 403 or 404 answer, a timeout or
+  no connection is reported as a warning, naming the reason; the deploy goes on as before, and a running app that
+  answers 200, 503 or 5xx, or none that runs, is not reported. The new optional setting
+  `update.refuseUnreachableReadiness: true` makes the gate of a deploy end with exit 1 before the stop instead, so a
+  deploy that would halt in `verify` after the stop never stops the app; `prepare` only warns. An `unverifiable`
+  `ReadyProbe` has the new optional field `unanswered`, set when the request ended without an HTTP answer, which the
+  Cloud Foundry target sets for a timeout and no connection.
 - `kestrel-target-cloudfoundry`, `kestrel-ops`: the preflight of the Cloud Foundry target also makes, as reads only,
   the requests the later steps of an update make before and after the stop (the app, its current droplet, droplets,
   revisions, environment variables, the web process as the configuration record reads it, and the audit events of the

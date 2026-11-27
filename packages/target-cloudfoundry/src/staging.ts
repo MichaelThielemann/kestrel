@@ -131,7 +131,7 @@ export async function probeReady(session: CfSession, options: { timeoutMs?: numb
     body = await response.text();
   } catch (error) {
     const timedOut = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
-    return { outcome: "unverifiable", status: null, reason: timedOut ? `no answer within ${timeoutMs} ms` : "no connection" };
+    return { outcome: "unverifiable", status: null, reason: timedOut ? `no answer within ${timeoutMs} ms` : "no connection", unanswered: true };
   }
   const status = response.status;
   if (status === 200) return readyFalse(body) ? { outcome: "not-ready", status } : { outcome: "ready", status };
