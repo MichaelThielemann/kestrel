@@ -179,6 +179,8 @@ describe("the readiness check of the running app in the gate", () => {
   const failures: Array<[string, ReadyProbe]> = [
     ["403", { outcome: "unverifiable", status: 403, reason: "the readiness check is not allowed from here" }],
     ["404", { outcome: "unverifiable", status: 404, reason: "the readiness check answered 404" }],
+    ["a redirect", { outcome: "unverifiable", status: 302, reason: "the readiness check answered 302" }],
+    ["429", { outcome: "unverifiable", status: 429, reason: "the readiness check answered 429" }],
     ["a timeout", { outcome: "unverifiable", status: null, reason: "no answer within 5000 ms", unanswered: true }],
     ["no connection", { outcome: "unverifiable", status: null, reason: "no connection", unanswered: true }],
   ];
@@ -221,6 +223,35 @@ describe("the readiness check of the running app in the gate", () => {
       await checkGate(ctx, ordinary, []);
       expect(h.output.warn).toEqual([]);
     }
+  });
+
+  it("probes once more after a timeout and lets the gate through when the second probe answers", async () => {
+    const timeout: ReadyProbe = { outcome: "unverifiable", status: null, reason: "no answer within 5000 ms", unanswered: true };
+    const { h, ctx, probed } = await running({ refuseUnreachableReadiness: true }, timeout);
+    probed.mockResolvedValueOnce(timeout).mockResolvedValueOnce({ outcome: "ready", status: 200 });
+    await checkGate(ctx, ordinary, []);
+    expect(probed).toHaveBeenCalledTimes(2);
+    expect(h.output.warn).toEqual([]);
+  });
+
+  it("words a double timeout by its reason and a refused answer as one the machine cannot get", async () => {
+    const timeout = await running({ refuseUnreachableReadiness: true }, { outcome: "unverifiable", status: null, reason: "no answer within 5000 ms", unanswered: true });
+    const timedOut = await refusal(checkGate(timeout.ctx, ordinary, []));
+    expect(timeout.probed).toHaveBeenCalledTimes(2);
+    expect(timedOut.message).toContain("timed out twice");
+    const refused = await running({ refuseUnreachableReadiness: true }, { outcome: "unverifiable", status: 302, reason: "the readiness check answered 302" });
+    const answered = await refusal(checkGate(refused.ctx, ordinary, []));
+    expect(refused.probed).toHaveBeenCalledTimes(1);
+    expect(answered.message).toContain("cannot be made from this machine (HTTP 302");
+    expect(answered.message).not.toContain("timed out");
+  });
+
+  it("leaves the refusals of the configuration, with exit 2, before the readiness check", async () => {
+    const { h, ctx, probed } = await running({ refuseUnreachableReadiness: true }, { outcome: "unverifiable", status: 403, reason: "forbidden" });
+    h.target.configurationProblem = "manifest.yml: target.vars names no source for ((device-key))";
+    expect((await refusal(checkGate(ctx, ordinary, []))).exitCode).toBe(2);
+    expect((await refusal(checkGate(ctx, { ...ordinary, content: ["count-hits"] }, []))).exitCode).toBe(2);
+    expect(probed).not.toHaveBeenCalled();
   });
 
   it("does not probe when no instance runs", async () => {

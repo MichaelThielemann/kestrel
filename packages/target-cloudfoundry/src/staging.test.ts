@@ -318,6 +318,11 @@ describe("the readiness probe of the Cloud Foundry target", () => {
     server = createServer((request, response) => {
       const path = request.url ?? "/";
       if (path === "/hang") return;
+      if (path.endsWith("/stall")) {
+        response.statusCode = Number(path.split("/")[1]);
+        response.write("{");
+        return;
+      }
       const status = Number(path.split("/")[1] ?? "200");
       response.statusCode = Number.isFinite(status) ? status : 200;
       const state = /\/(booting|failed)$/.exec(path)?.[1];
@@ -369,6 +374,16 @@ describe("the readiness probe of the Cloud Foundry target", () => {
     expect(await probeReady(session(`${base}/hang`), { timeoutMs: 100 })).toMatchObject({ outcome: "unverifiable", status: null, reason: "no answer within 100 ms" });
     expect(await probeReady(session("http://127.0.0.1:1/ready"))).toMatchObject({ outcome: "unverifiable", status: null, reason: "no connection" });
     expect(await probeReady(session(`${base}/200`, false))).toMatchObject({ outcome: "unverifiable", reason: "no instance runs" });
+  });
+
+  it("keeps the status when only the body of the answer stalls", async () => {
+    expect(await probeReady(session(`${base}/403/stall`), { timeoutMs: 200 })).toMatchObject({ outcome: "unverifiable", status: 403 });
+    expect(await probeReady(session(`${base}/403/stall`), { timeoutMs: 200 })).not.toHaveProperty("unanswered");
+    expect(await probeReady(session(`${base}/503/stall`), { timeoutMs: 200 })).toMatchObject({ outcome: "not-ready", status: 503 });
+    expect(await probeReady(session(`${base}/302/stall`), { timeoutMs: 200 })).toMatchObject({ outcome: "unverifiable", status: 302 });
+    const ok = await probeReady(session(`${base}/200/stall`), { timeoutMs: 200 });
+    expect(ok).toMatchObject({ outcome: "unverifiable", status: 200 });
+    expect(ok).not.toHaveProperty("unanswered");
   });
 
   it("marks a check that ended without an HTTP answer as unanswered, and no other unverifiable one", async () => {

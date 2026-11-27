@@ -28,14 +28,19 @@ export const UNCHECKED_READINESS = "the target cannot check the readiness of the
 /**
  * Why the readiness check of the running app cannot be made from this machine, or null. Only a probe of a running
  * instance counts, and only an `unverifiable` one that was answered with an HTTP status other than 200 and 503, or that
- * ended without an HTTP answer ({@link ReadyProbe}); a probe that fails to run says nothing.
+ * ended without an HTTP answer ({@link ReadyProbe}); a probe that ended without an answer is made once more first,
+ * and a probe that fails to run says nothing.
  */
 export async function unreachableReadiness(ctx: UpdateContext, preflight: TargetPreflight): Promise<string | null> {
   if (preflight.running < 1) return null;
-  const probe = await ctx.target.probeReady().catch(() => null);
+  let probe = await ctx.target.probeReady().catch(() => null);
+  if (probe?.outcome === "unverifiable" && probe.unanswered === true) probe = await ctx.target.probeReady().catch(() => null);
   if (probe === null || probe.outcome !== "unverifiable" || (probe.status === null && probe.unanswered !== true)) return null;
+  const subject = "the readiness check of the running app";
+  const consequence = "so the verification after the stop would halt the same way unless the new release answers it differently";
+  if (probe.unanswered === true && probe.reason.startsWith("no answer within")) return `${subject} timed out twice from this machine (${probe.reason}), ${consequence}`;
   const detail = probe.status === null ? probe.reason : `HTTP ${probe.status}: ${probe.reason}`;
-  return `the readiness check of the running app cannot be made from this machine (${detail}), so the verification after the stop would halt the same way unless the new release answers it differently`;
+  return `${subject} cannot be made from this machine (${detail}), ${consequence}`;
 }
 
 function isReceipt(value: unknown): value is UpdateReceipt {
@@ -75,13 +80,13 @@ export async function checkGate(ctx: UpdateContext, plan: UpdatePlan, earlier: r
   if (preflight.instances > 1 || preflight.running > 1) throw new OpsError(`the app is scaled to ${Math.max(preflight.instances, preflight.running)} instances; an update needs exactly one`, 1, "gate");
   if (preflight.activeDeployment !== null) throw new OpsError(`a deployment of the platform is in progress (${preflight.activeDeployment}), such as a rolling push; wait until it ends`, 1, "gate");
   if (preflight.readinessChecked === false) throw new OpsError(UNCHECKED_READINESS, 2, "gate");
+  if (plan.content.length > 0 && ctx.update.localBoot === undefined) throw new OpsError(`${plan.content.length} content migration(s) are pending (${plan.content.join(", ")}), but update.localBoot is not set, so the deploy could not apply them after the stop`, 2, "gate");
+  const configuration = (await ctx.target.checkReleaseConfiguration?.({ dir: ctx.release.dir }, { resolveSources: true }))?.fingerprint ?? null;
   const unreachable = await unreachableReadiness(ctx, preflight);
   if (unreachable !== null) {
     if (ctx.update.refuseUnreachableReadiness === true) throw new OpsError(`${unreachable}; update.refuseUnreachableReadiness is set`, 1, "gate");
     ctx.out.warn(`${unreachable}; set update.refuseUnreachableReadiness to true in the environment's update block to refuse such a deploy before the stop`);
   }
-  if (plan.content.length > 0 && ctx.update.localBoot === undefined) throw new OpsError(`${plan.content.length} content migration(s) are pending (${plan.content.join(", ")}), but update.localBoot is not set, so the deploy could not apply them after the stop`, 2, "gate");
-  const configuration = (await ctx.target.checkReleaseConfiguration?.({ dir: ctx.release.dir }, { resolveSources: true }))?.fingerprint ?? null;
   const open = earlier.find((run) => OPEN_STATES.has(run.state));
   if (open !== undefined) throw new OpsError(fixedText`update run ${literal(open.runId)} is ${literal(open.state)}; finish it first with ${nextCommand(open, "update deploy") ?? fixedText`kestrel update abort --env ${literal(ctx.envName)} --run ${literal(open.runId)}`}`, 1, "gate");
   const retiring = earlier.find(retirePending);

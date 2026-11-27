@@ -115,7 +115,8 @@ function booting(body: string): boolean {
 /**
  * One readiness check against `readyUrl` once an instance runs: 200 is `ready`; 503 with a JSON body whose `state` or
  * `code` is `"booting"` is `starting`; any other 503, a JSON body with `ready: false` or another 5xx is `not-ready`;
- * 401, 403, 404, a timeout or no connection is `unverifiable`. Without `readyUrl` an instance in state `RUNNING` is
+ * any other answer, such as a redirect, 401, 403, 404 or 429, a 200 whose body cannot be read, a timeout or no
+ * connection is `unverifiable`. Without `readyUrl` an instance in state `RUNNING` is
  * `ready`. `timeoutMs` bounds the request, {@link PROBE_TIMEOUT_MS} by default.
  */
 export async function probeReady(session: CfSession, options: { timeoutMs?: number } = {}): Promise<ReadyProbe> {
@@ -124,18 +125,19 @@ export async function probeReady(session: CfSession, options: { timeoutMs?: numb
   const url = session.config.readyUrl;
   if (url === undefined) return { outcome: "ready", status: 200 };
   const timeoutMs = options.timeoutMs ?? PROBE_TIMEOUT_MS;
+  const signal = AbortSignal.timeout(timeoutMs);
   let response: Response;
-  let body: string;
   try {
-    response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), redirect: "manual" });
-    body = await response.text();
+    response = await fetch(url, { signal, redirect: "manual" });
   } catch (error) {
     const timedOut = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
     return { outcome: "unverifiable", status: null, reason: timedOut ? `no answer within ${timeoutMs} ms` : "no connection", unanswered: true };
   }
   const status = response.status;
-  if (status === 200) return readyFalse(body) ? { outcome: "not-ready", status } : { outcome: "ready", status };
-  if (status === 503 && booting(body)) return { outcome: "starting", status };
+  const body = await response.text().catch(() => null);
+  if (body === null && status === 200) return { outcome: "unverifiable", status, reason: "the body of the readiness answer could not be read" };
+  if (status === 200) return readyFalse(body ?? "") ? { outcome: "not-ready", status } : { outcome: "ready", status };
+  if (status === 503 && booting(body ?? "")) return { outcome: "starting", status };
   if (status >= 500) return { outcome: "not-ready", status };
   return { outcome: "unverifiable", status, reason: status === 401 || status === 403 ? "the readiness check is not allowed from here" : `the readiness check answered ${status}` };
 }
