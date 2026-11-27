@@ -72,7 +72,7 @@ function setup(overrides: { databaseSizeNoteBytes?: number } = {}) {
     t += ms;
   };
   const lagLines = () => lines.filter((line) => line.message.startsWith("replication/sqlite: no sync has succeeded") || line.message.startsWith("replication/sqlite: syncs succeed again"));
-  return { repl, blobs, insert, advance, lagLines };
+  return { repl, blobs, insert, advance, lagLines, file };
 }
 
 const MINUTE = 60_000;
@@ -231,6 +231,16 @@ describe("replication/sqlite health for the size of the database", () => {
     insert();
     expectOk(await repl.sync());
     expect(repl.health()).toEqual({ ok: true });
+  });
+
+  it("keeps the last measured size and the successful sync when the database file cannot be measured", async () => {
+    const { repl, insert, file } = setup({ databaseSizeNoteBytes: 1 });
+    insert();
+    expectOk(await repl.sync());
+    const note = noteOf(repl.health());
+    rmSync(file, { force: true });
+    expectOk(await repl.sync());
+    expect(noteOf(repl.health())).toBe(note);
   });
 
   it("joins the size note with the note about syncs that have fallen behind", async () => {

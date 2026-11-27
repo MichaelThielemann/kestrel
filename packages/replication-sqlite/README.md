@@ -175,7 +175,10 @@ The optional `databaseSizeNoteBytes` has no default. When set, the size of the d
 each successful sync, and `health()` adds a note, still `ok: true`, while it is larger than that many bytes:
 every snapshot holds a full copy of the database in memory, so a database that keeps growing is noticed before
 it strains the process. The note joins the others and reaches the same places, such as `note` in
-`replication.readStatus`. Without the key nothing is measured and nothing is reported.
+`replication.readStatus`. Without the key nothing is measured and nothing is reported. Only the database file
+counts, not its `-wal` file, so the buffer of a snapshot can need up to `checkpointBytes` more. A measurement that
+fails leaves the last size as it was and never fails the sync.
+
 Every step returns a `Result`. A blobstore `Err` (`Err(TRANSIENT)`, 503, `retryable`) passes
 through unchanged; `replication.prepareRestore` for a point with no snapshot before it, or an
 unknown `generation`, is `Err(NOT_FOUND)`; an unparsable `at` in the payload is `Err(VALIDATION)`.

@@ -219,6 +219,14 @@ export async function readOriginNonce(blobs: Blobstore, prefix: string, generati
   return isErr(origin) ? origin : ok(origin.value.nonce);
 }
 
+function measuredBytes(file: string): number | null {
+  try {
+    return statSync(file, { throwIfNoEntry: false })?.size ?? null;
+  } catch {
+    return null;
+  }
+}
+
 const SYNC_INTERVALS_BEHIND = 3;
 const SYNC_CALLS_KEPT = 5;
 const SYNC_BEHIND_LOG = "replication/sqlite: no sync has succeeded for several sync intervals; changes since the last successful sync are lost if this disk is lost";
@@ -1012,7 +1020,7 @@ export function createReplicationSqlite(config: Config, blobs: Blobstore, now: (
     if (isErr(pruned)) return pruned;
     if (acknowledging) await acknowledge();
     lastSyncAt = t;
-    if (config.databaseSizeNoteBytes !== undefined && existsSync(file)) databaseBytes = statSync(file).size;
+    if (config.databaseSizeNoteBytes !== undefined) databaseBytes = measuredBytes(file) ?? databaseBytes;
     watchSyncLag();
     if (generation === null) throw new Error("replication/sqlite: sync ended without a generation");
     return ok({ generation, shippedBytes, frames, checkpointed, pruned: pruned.value });
