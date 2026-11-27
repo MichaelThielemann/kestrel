@@ -13,7 +13,7 @@ import type { Deps, Introspection } from "@michaelthielemann/kestrel/defineModul
 import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { acquireInstanceLock, instanceLockFile, type InstanceLock } from "@michaelthielemann/kestrel/instanceLock";
-import { silentLogger } from "@michaelthielemann/kestrel/logger";
+import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, ok } from "@michaelthielemann/kestrel/result";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import { restoreFromBlobs, type Replication } from "./impl.ts";
@@ -47,7 +47,7 @@ function fakeBlobs(): Blobstore & { blobs: Map<string, { data: Uint8Array; conte
   };
 }
 
-function moduleDeps(blobs: Blobstore, root: string, bootStartedAt?: number): Deps {
+function moduleDeps(blobs: Blobstore, root: string, bootStartedAt?: number, logger: Logger = silentLogger): Deps {
   return {
     ...(bootStartedAt === undefined ? {} : { bootStartedAt }),
     get<T>(contract: Contract<T>): T {
@@ -55,7 +55,7 @@ function moduleDeps(blobs: Blobstore, root: string, bootStartedAt?: number): Dep
       return boundaryCast<T>(blobs, "host");
     },
     find: <T>(): T | undefined => undefined,
-    logger: silentLogger,
+    logger,
     root,
     eventTriggers: [],
   };
@@ -271,10 +271,10 @@ function removeDatabase(file: string): void {
   for (const suffix of ["", "-wal", "-shm", ".restored-at"]) rmSync(`${file}${suffix}`, { force: true });
 }
 
-async function startOn(file: string, blobs: Blobstore): Promise<{ instance: Replication; bootStartedAt: number }> {
+async function startOn(file: string, blobs: Blobstore, logger: Logger = silentLogger): Promise<{ instance: Replication; bootStartedAt: number }> {
   await new Promise((resolve) => setTimeout(resolve, 5));
   const bootStartedAt = Date.now();
-  const instance = boundaryCast<Replication>(await module.setup(configSchema.parse({ file, restoreOnStart: true }), moduleDeps(blobs, freshDir(), bootStartedAt)), "host");
+  const instance = boundaryCast<Replication>(await module.setup(configSchema.parse({ file, restoreOnStart: true }), moduleDeps(blobs, freshDir(), bootStartedAt, logger)), "host");
   return { instance, bootStartedAt };
 }
 
@@ -1026,5 +1026,118 @@ describe("replication/sqlite instance lock", () => {
     await new Promise((resolve) => setTimeout(resolve, 350));
 
     expect(module.health!(instance)).toMatchObject({ ok: false, restartRequired: true });
+  });
+});
+
+type Line = { level: "info" | "warn" | "error"; message: string; data: Record<string, unknown> | undefined };
+
+function recordingLogger(): { logger: Logger; lines: Line[] } {
+  const lines: Line[] = [];
+  return {
+    lines,
+    logger: {
+      step() {},
+      info: (message, data) => lines.push({ level: "info", message, data }),
+      warn: (message, data) => lines.push({ level: "warn", message, data }),
+      error: (message, data) => lines.push({ level: "error", message, data }),
+    },
+  };
+}
+
+async function ownReplica(blobs: ReturnType<typeof fakeBlobs>, writes: number): Promise<void> {
+  const dir = freshDir();
+  const file = join(dir, "origin.db");
+  const app = new DatabaseSync(file);
+  app.exec("PRAGMA journal_mode = WAL; CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)");
+  app.prepare("INSERT INTO t (v) VALUES ('first')").run();
+  const instance = boundaryCast<Replication>(await module.setup(configSchema.parse({ file, restoreOnStart: false }), moduleDeps(blobs, dir)), "host");
+  expect((await instance.sync()).ok).toBe(true);
+  for (let i = 0; i < writes; i++) {
+    app.prepare("INSERT INTO t (v) VALUES (?)").run(`row-${i}`);
+    expect((await instance.sync()).ok).toBe(true);
+  }
+  instance.close();
+  app.close();
+}
+
+describe("replication/sqlite start restore log line", () => {
+  const measured = { durationMs: expect.any(Number) as unknown, segments: expect.any(Number) as unknown, bytes: expect.any(Number) as unknown };
+
+  it("logs one line with the duration, the segments applied and the bytes read when the start restores its own generation", async () => {
+    const blobs = fakeBlobs();
+    await ownReplica(blobs, 3);
+    const file = join(freshDir(), "live.db");
+    const { logger, lines } = recordingLogger();
+    const { instance } = await startOn(file, blobs, logger);
+    open.push(instance);
+    const generation = [...blobs.blobs.keys()].map((k) => /gen\/([^/]+)\/snapshot\.db$/.exec(k)?.[1]).find((g) => g !== undefined);
+    const restored = lines.filter((l) => l.message.includes("restored"));
+    expect(restored).toHaveLength(1);
+    expect(restored[0]).toMatchObject({ level: "info", data: { file, generation, ...measured } });
+    const data = restored[0]?.data ?? {};
+    expect(data.segments).toBeGreaterThanOrEqual(3);
+    const sizes = [...blobs.blobs].filter(([k]) => k.includes(`/gen/${generation}/`) && (k.endsWith("snapshot.db") || k.includes("/wal/"))).map(([, b]) => b.data.byteLength);
+    expect(data.bytes).toBe(sizes.reduce((a, b) => a + b, 0));
+  });
+
+  it("logs no restore line when the file exists", async () => {
+    const blobs = fakeBlobs();
+    await ownReplica(blobs, 1);
+    const file = join(freshDir(), "live.db");
+    const first = await startOn(file, blobs);
+    first.instance.close();
+    const { logger, lines } = recordingLogger();
+    const { instance } = await startOn(file, blobs, logger);
+    open.push(instance);
+    expect(lines.filter((l) => l.message.includes("restored"))).toEqual([]);
+  });
+
+  it("adds the same three values to the one line of a restore from a placed generation, reported and already reported", async () => {
+    const blobs = fakeBlobs();
+    place(blobs, "20260102T000000Z", 2, { nonce: "nonce-1" });
+    const reported = recordingLogger();
+    const first = await startOn(join(freshDir(), "live.db"), blobs, reported.logger);
+    open.push(first.instance);
+    expect(reported.lines.filter((l) => l.message.includes("restored"))).toHaveLength(1);
+    expect(reported.lines[0]).toMatchObject({ level: "info", data: { generation: "20260102T000000Z", nonce: "nonce-1", ...measured } });
+
+    blobs.blobs.set("replica/gen/20260102T000000Z/applied.json", { data: new TextEncoder().encode("{}"), contentType: "application/json" });
+    const acknowledged = recordingLogger();
+    const second = await startOn(join(freshDir(), "live.db"), blobs, acknowledged.logger);
+    open.push(second.instance);
+    expect(acknowledged.lines.filter((l) => l.message.includes("restored"))).toHaveLength(1);
+    expect(acknowledged.lines[0]).toMatchObject({ level: "info", data: { generation: "20260102T000000Z", ...measured } });
+  });
+});
+
+describe("replication/sqlite start restore log line when origin.json cannot be read", () => {
+  it("adds the three values to the one warning", async () => {
+    const blobs = fakeBlobs();
+    place(blobs, "20260102T000000Z", 2, { nonce: "nonce-1" });
+    const unreadable: Blobstore = {
+      ...blobs,
+      async get(key) {
+        return key.endsWith("/origin.json") ? err(failure("TRANSIENT", "origin.json unreadable")) : blobs.get(key);
+      },
+    };
+    const { logger, lines } = recordingLogger();
+    const { instance } = await startOn(join(freshDir(), "live.db"), unreadable, logger);
+    open.push(instance);
+    const restored = lines.filter((l) => l.message.includes("restored"));
+    expect(restored).toHaveLength(1);
+    expect(restored[0]).toMatchObject({ level: "warn", data: { generation: "20260102T000000Z", durationMs: expect.any(Number) as unknown, segments: 0, bytes: expect.any(Number) as unknown } });
+  });
+});
+
+describe("replication/sqlite readStatus segmentsSinceSnapshot", () => {
+  it("names the segments of the current generation in the answer and in the output schema", async () => {
+    const { instance } = await boot();
+    const sync = definePipeline({ name: "sync", steps: ["replication.sync"] });
+    await runPipeline(sync, {}, { modules: [{ module, instance }] });
+    const pipeline = definePipeline({ name: "readStatus", steps: ["replication.readStatus"] });
+    const result = await runPipeline(pipeline, {}, { modules: [{ module, instance }] });
+    expect(result.result).toMatchObject({ segmentsSinceSnapshot: expect.any(Number) as unknown });
+    const output = module.describe?.(instance).readStatus?.output;
+    expect(output).toMatchObject({ properties: { segmentsSinceSnapshot: { type: "number" } }, required: expect.arrayContaining(["segmentsSinceSnapshot"]) as unknown });
   });
 });

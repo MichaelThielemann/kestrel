@@ -75,6 +75,8 @@ export interface Status {
   lastSnapshotAt: number | null;
   lastCheckpointAt: number | null;
   walBytes: number;
+  /** How many WAL segments the current generation has written or queued since its snapshot; 0 without a generation. */
+  segmentsSinceSnapshot: number;
   pendingRestore: string | null;
 }
 
@@ -85,6 +87,8 @@ export type GenerationMarker = "origin" | "applied" | "sealed";
 export interface ReplicaListing {
   points: Point[];
   markers: Map<string, Set<GenerationMarker>>;
+  /** The size in bytes the store listed for each key of `points`. */
+  sizes?: Map<string, number>;
 }
 
 /** The content of `sealed.json`, written once by {@link Replication.seal} after the last frames of the generation are shipped. */
@@ -247,14 +251,113 @@ export function applyPendingRestore(file: string, beforeSwap: () => void = () =>
   return true;
 }
 
-/** Rebuilds the database at `target` into `outFile`, written as `<outFile>.part` and renamed only after it passed `quick_check`: the newest generation with a snapshot at or before `target.at` unless `target.generation` names one. `listed` takes the points of a listing already made instead of listing again. */
-export async function restoreFromBlobs(blobs: Blobstore, prefix: string, target: { generation?: string; at?: number }, outFile: string, listed?: readonly Point[]): Promise<Result<{ generation: string; at: number }, KestrelError<"NOT_FOUND" | "TRANSIENT">>> {
+/** What {@link restoreFromBlobs} rebuilt. */
+export interface RestoredReplica {
+  generation: string;
+  /** The time of the last segment applied, or of the snapshot when the generation has none, in epoch milliseconds. */
+  at: number;
+  /** How many WAL segments were applied. */
+  segments: number;
+  /** How many bytes of the snapshot and the segments were read. */
+  bytes: number;
+}
+
+const RESTORE_PARALLEL_READS = 8;
+const RESTORE_PRELOAD_BYTES = 64 * 1024 * 1024;
+
+type SegmentFault = { error: KestrelError<"NOT_FOUND" | "TRANSIENT"> } | { thrown: unknown };
+
+interface SegmentRead {
+  point: Point;
+  reserved: number;
+  data: Uint8Array | null;
+  fault: SegmentFault | null;
+  settled: Promise<void>;
+}
+
+async function applySegments(blobs: Blobstore, segments: readonly Point[], sizes: ReadonlyMap<string, number> | undefined, apply: (point: Point, data: Uint8Array) => void): Promise<Result<{ segments: number; bytes: number }, KestrelError<"NOT_FOUND" | "TRANSIENT">>> {
+  const reads: SegmentRead[] = [];
+  let applied = 0;
+  let running = 0;
+  let reserved = 0;
+  let bytes = 0;
+  let halted = false;
+  const pump = (): void => {
+    while (!halted && reads.length < segments.length && running < RESTORE_PARALLEL_READS) {
+      const point = segments[reads.length];
+      if (point === undefined) return;
+      const reserve = sizes?.get(point.key) ?? SEGMENT_TARGET_BYTES;
+      if (reads.length > applied && reserved + reserve > RESTORE_PRELOAD_BYTES) return;
+      const read: SegmentRead = { point, reserved: reserve, data: null, fault: null, settled: Promise.resolve() };
+      reads.push(read);
+      running += 1;
+      reserved += reserve;
+      const finish = (): void => {
+        running -= 1;
+        if (read.fault !== null) halted = true;
+        pump();
+      };
+      read.settled = blobs.get(point.key).then(
+        (segment) => {
+          if (isErr(segment)) read.fault = { error: segment.error };
+          else if (segment.value === null) read.fault = { error: failure("NOT_FOUND", `replication/sqlite: segment ${point.key} is missing`) };
+          else {
+            read.data = segment.value;
+            reserved += segment.value.byteLength - read.reserved;
+            read.reserved = segment.value.byteLength;
+          }
+          finish();
+        },
+        (thrown: unknown) => {
+          read.fault = { thrown };
+          finish();
+        },
+      );
+    }
+  };
+  try {
+    while (applied < segments.length && !halted) {
+      pump();
+      const head = reads[applied];
+      if (head === undefined) break;
+      await head.settled;
+      if (head.data === null) break;
+      apply(head.point, head.data);
+      bytes += head.data.byteLength;
+      reserved -= head.reserved;
+      head.data = null;
+      applied += 1;
+    }
+  } finally {
+    halted = true;
+    await Promise.all(reads.map((read) => read.settled));
+  }
+  const failed = reads.find((read) => read.fault !== null)?.fault;
+  if (failed === undefined || failed === null) return ok({ segments: applied, bytes });
+  if ("thrown" in failed) throw failed.thrown;
+  return err(failed.error);
+}
+
+/**
+ * Rebuilds the database at `target` into `outFile`, written as `<outFile>.part` and renamed only after it passed
+ * `quick_check`: the newest generation with a snapshot at or before `target.at` unless `target.generation` names one.
+ * `listed` and `sizes` take the points and sizes of a listing already made instead of listing again.
+ *
+ * The snapshot is read first, then the segments with at most 8 reads at once, applied strictly in key order. The
+ * reads under way plus the segments read but not applied yet stay under 64 MiB: a read reserves the size its
+ * listing shows, or 4 MiB where it shows none, until it ends, and the next segment starts whatever its size when
+ * nothing is reserved. After the first failed read none starts; the reads under way end, and the error of the first
+ * failed segment in key order is answered, or thrown when that read threw.
+ */
+export async function restoreFromBlobs(blobs: Blobstore, prefix: string, target: { generation?: string; at?: number }, outFile: string, listed?: readonly Point[], sizes?: ReadonlyMap<string, number>): Promise<Result<RestoredReplica, KestrelError<"NOT_FOUND" | "TRANSIENT">>> {
   let points: readonly Point[];
+  let known = sizes;
   if (listed) points = listed;
   else {
-    const fetched = await listPoints(blobs, prefix);
+    const fetched = await listReplica(blobs, prefix);
     if (isErr(fetched)) return fetched;
-    points = fetched.value;
+    points = fetched.value.points;
+    known = fetched.value.sizes;
   }
   const until = target.at ?? Number.POSITIVE_INFINITY;
   const generation = target.generation ?? [...new Set(points.filter((p) => p.kind === "snapshot" && p.at <= until).map((p) => p.generation))].sort().at(-1);
@@ -265,14 +368,13 @@ export async function restoreFromBlobs(blobs: Blobstore, prefix: string, target:
   if (isErr(blob)) return blob;
   if (blob.value === null) return err(failure("NOT_FOUND", `replication/sqlite: snapshot ${snapshot.key} is missing`));
   let image = blob.value;
+  const snapshotBytes = blob.value.byteLength;
   let at = snapshot.at;
-  for (const p of points.filter((x) => x.generation === generation && x.kind === "wal" && x.at <= until)) {
-    const segment = await blobs.get(p.key);
-    if (isErr(segment)) return segment;
-    if (segment.value === null) return err(failure("NOT_FOUND", `replication/sqlite: segment ${p.key} is missing`));
-    image = applySegment(image, segment.value);
-    at = p.at;
-  }
+  const applying = await applySegments(blobs, points.filter((x) => x.generation === generation && x.kind === "wal" && x.at <= until), known, (point, data) => {
+    image = applySegment(image, data);
+    at = point.at;
+  });
+  if (isErr(applying)) return applying;
   mkdirSync(dirname(outFile), { recursive: true });
   const part = partFile(outFile);
   try {
@@ -287,7 +389,7 @@ export async function restoreFromBlobs(blobs: Blobstore, prefix: string, target:
     removeImage(part);
     throw e;
   }
-  return ok({ generation, at });
+  return ok({ generation, at, segments: applying.value.segments, bytes: snapshotBytes + applying.value.bytes });
 }
 
 const partFile = (file: string): string => `${file}.part`;
@@ -326,17 +428,20 @@ export async function listReplica(blobs: Blobstore, prefix: string): Promise<Res
   if (isErr(list)) return list;
   const points: Point[] = [];
   const markers = new Map<string, Set<GenerationMarker>>();
+  const sizes = new Map<string, number>();
   for (const info of list.value) {
     const m = /gen\/(\d{8}T\d{6}Z(?:-[0-9a-f]+)?)\/(snapshot\.db|wal\/(\d+)-(\d+)-([0-9TZ]+)\.wal|(origin|applied|sealed)\.json)$/.exec(info.key);
     if (!m) continue;
     const generation = m[1] ?? "";
     const marker = m[6];
     if (isMarker(marker)) markers.set(generation, (markers.get(generation) ?? new Set<GenerationMarker>()).add(marker));
-    else if (m[2] === "snapshot.db") points.push({ generation, at: snapshotTime(generation), kind: "snapshot", key: info.key });
-    else points.push({ generation, at: unstamp(m[5] ?? ""), kind: "wal", key: info.key });
+    else {
+      points.push(m[2] === "snapshot.db" ? { generation, at: snapshotTime(generation), kind: "snapshot", key: info.key } : { generation, at: unstamp(m[5] ?? ""), kind: "wal", key: info.key });
+      sizes.set(info.key, info.size);
+    }
   }
   points.sort((a, b) => a.generation.localeCompare(b.generation) || (a.kind === "snapshot" ? -1 : b.kind === "snapshot" ? 1 : a.key.localeCompare(b.key)));
-  return ok({ points, markers });
+  return ok({ points, markers, sizes });
 }
 
 /** How {@link listSealedReplica} waits for a listing that lags behind a seal. */
@@ -1129,10 +1234,10 @@ export function createReplicationSqlite(config: Config, blobs: Blobstore, now: (
         const result = await restoreFromBlobs(blobs, config.prefix, target, out);
         if (isErr(result)) return result;
         restorePrepared = true;
-        return ok({ ...result.value, file: out, restartRequired: true as const });
+        return ok({ generation: result.value.generation, at: result.value.at, file: out, restartRequired: true as const });
       }),
     async status() {
-      return { generation, lineage, shippedFrames: cursor?.frame ?? 0, lastSyncAt, lastSnapshotAt, lastCheckpointAt, walBytes: walBytes(), pendingRestore: existsSync(restoreMarker(file)) ? restoreMarker(file) : null };
+      return { generation, lineage, shippedFrames: cursor?.frame ?? 0, lastSyncAt, lastSnapshotAt, lastCheckpointAt, walBytes: walBytes(), segmentsSinceSnapshot: seq, pendingRestore: existsSync(restoreMarker(file)) ? restoreMarker(file) : null };
     },
     health(): ModuleHealth {
       const notes: string[] = [];

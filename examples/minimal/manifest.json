@@ -4015,6 +4015,10 @@
             "walBytes": {
               "type": "number"
             },
+            "segmentsSinceSnapshot": {
+              "type": "number",
+              "description": "WAL segments written or queued since the last snapshot"
+            },
             "pendingRestore": {
               "type": [
                 "string",
@@ -4036,6 +4040,7 @@
             "lastSnapshotAt",
             "lastCheckpointAt",
             "walBytes",
+            "segmentsSinceSnapshot",
             "pendingRestore",
             "note"
           ]
@@ -27580,6 +27585,10 @@
                 "walBytes": {
                   "type": "number"
                 },
+                "segmentsSinceSnapshot": {
+                  "type": "number",
+                  "description": "WAL segments written or queued since the last snapshot"
+                },
                 "pendingRestore": {
                   "type": [
                     "string",
@@ -27601,6 +27610,7 @@
                 "lastSnapshotAt",
                 "lastCheckpointAt",
                 "walBytes",
+                "segmentsSinceSnapshot",
                 "pendingRestore",
                 "note"
               ]

@@ -163,6 +163,38 @@ describe("segment numbers", () => {
     expect(report.listed.segments.map((s) => s.key)).toEqual([segment(0), segment(1), segment(2)]);
   });
 
+  it("throws the cause of the first listed segment whose read threw, whichever read threw first", async () => {
+    const memory = memoryStore(new MemoryBucket("throwing-reads"));
+    await memory.put(`database/gen/${gen}/snapshot.db`, new Uint8Array([1]));
+    for (let seq = 0; seq < 6; seq++) await memory.put(segment(seq), new Uint8Array([2]));
+    const [listed] = await listGenerations(memory, "database/");
+    if (!listed) throw new Error("a generation expected");
+    const run = async (behaviour: Record<number, { after: number; throws: boolean }>): Promise<unknown> => {
+      const store: typeof memory = {
+        ...memory,
+        get: async (key) => {
+          const seq = [0, 1, 2, 3, 4, 5].find((n) => segment(n) === key);
+          const fault = seq === undefined ? undefined : behaviour[seq];
+          if (fault === undefined) return memory.get(key);
+          await new Promise((resolve) => setTimeout(resolve, fault.after));
+          if (fault.throws) throw new Error(`read of segment ${seq} interrupted`);
+          return null;
+        },
+      };
+      const dir = mkdtempSync(join(tmpdir(), "kestrel-ops-throwing-"));
+      try {
+        await buildDatabase(store, "database/", listed, join(dir, "built.db"));
+        return null;
+      } catch (error) {
+        return error;
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    };
+    expect(String(await run({ 0: { after: 30, throws: true }, 3: { after: 2, throws: true } }))).toContain("read of segment 0 interrupted");
+    expect(String(await run({ 0: { after: 30, throws: false }, 3: { after: 2, throws: true }, 1: { after: 10, throws: true } }))).toContain("read of segment 1 interrupted");
+  });
+
   it("does not rebuild a generation from a listing that lacks a segment between others", async () => {
     const store = memoryStore(new MemoryBucket("gap-build"));
     await store.put(`database/gen/${gen}/snapshot.db`, new Uint8Array([1]));

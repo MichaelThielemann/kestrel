@@ -12,7 +12,7 @@ import type { Deps } from "@michaelthielemann/kestrel/defineModule";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, ok } from "@michaelthielemann/kestrel/result";
-import { applyPendingRestore, createReplicationSqlite, listSealedReplica, restoreFromBlobs, restoreMarker, type Replication } from "./impl.ts";
+import { applyPendingRestore, createReplicationSqlite, listReplica, listSealedReplica, restoreFromBlobs, restoreMarker, type Replication } from "./impl.ts";
 import module from "./module.ts";
 
 function fakeBlobs(): Blobstore & { blobs: Map<string, { data: Uint8Array; contentType: string }>; failNext(code: "TRANSIENT"): void } {
@@ -891,5 +891,242 @@ describe("replication/sqlite listing against the seal", () => {
     const listed = expectOk(await listSealedReplica(blobs, "replica/", { sleep: async (ms) => { waits.push(ms); } }));
     expect(waits).toEqual([]);
     expect(listed.missing).toBe(0);
+  });
+});
+
+const MB = 1024 * 1024;
+
+type Fault = "result" | "throw" | "missing";
+
+interface Observation {
+  inFlight: number;
+  maxInFlight: number;
+  maxOutstandingBytes: number;
+  outstandingWhenStarted: Map<string, number>;
+  startsAfterFailure: number;
+  started: string[];
+}
+
+function observedBlobs(inner: ReturnType<typeof fakeBlobs>, options: { latency?: (index: number) => number; size?: (key: string, actual: number) => number; faults?: Map<number, Fault> } = {}): Blobstore & { seen: Observation } {
+  const seen: Observation = { inFlight: 0, maxInFlight: 0, maxOutstandingBytes: 0, outstandingWhenStarted: new Map(), startsAfterFailure: 0, started: [] };
+  const segmentKeys = (): string[] => [...inner.blobs.keys()].filter((k) => k.includes("/wal/")).sort();
+  const sizeOf = (key: string): number => options.size?.(key, inner.blobs.get(key)?.data.byteLength ?? 0) ?? inner.blobs.get(key)?.data.byteLength ?? 0;
+  const delivered = new Set<string>();
+  let failed = false;
+  const outstanding = (): number => {
+    const keys = segmentKeys();
+    const firstUndelivered = keys.findIndex((k) => !delivered.has(k));
+    return seen.started.filter((k) => keys.indexOf(k) >= firstUndelivered).reduce((sum, k) => sum + (delivered.has(k) ? (inner.blobs.get(k)?.data.byteLength ?? 0) : sizeOf(k)), 0);
+  };
+  return {
+    seen,
+    put: (k, data, o) => inner.put(k, data, o),
+    remove: (k) => inner.remove(k),
+    move: (a, b) => inner.move(a, b),
+    async list(prefix) {
+      const listed = await inner.list(prefix);
+      return listed.ok ? ok(listed.value.map((info) => ({ key: info.key, size: sizeOf(info.key) }))) : listed;
+    },
+    async get(key) {
+      const index = segmentKeys().indexOf(key);
+      if (index < 0) return inner.get(key);
+      if (failed) seen.startsAfterFailure += 1;
+      seen.started.push(key);
+      seen.inFlight += 1;
+      seen.maxInFlight = Math.max(seen.maxInFlight, seen.inFlight);
+      const held = outstanding();
+      seen.outstandingWhenStarted.set(key, held);
+      seen.maxOutstandingBytes = Math.max(seen.maxOutstandingBytes, held);
+      try {
+        await new Promise((resolve) => setTimeout(resolve, options.latency?.(index) ?? 1));
+        const fault = options.faults?.get(index);
+        if (fault !== undefined) failed = true;
+        if (fault === "throw") throw new Error(`read of segment ${index} interrupted`);
+        if (fault === "result") return err(failure("TRANSIENT", `read of segment ${index} failed`));
+        if (fault === "missing") return ok(null);
+        delivered.add(key);
+        return await inner.get(key);
+      } finally {
+        seen.inFlight -= 1;
+      }
+    },
+  };
+}
+
+async function replicaWithSegments(count: number, rows = 1) {
+  const s = setup();
+  s.insert(3);
+  expectOk(await s.repl.sync());
+  for (let i = 0; i < count; i++) {
+    s.clock.advance(30_000);
+    s.insert(rows);
+    expectOk(await s.repl.sync());
+  }
+  const keys = [...s.blobs.blobs.keys()].filter((k) => k.includes("/wal/")).sort();
+  const rowsOf = (file: string): string[] => {
+    const db = new DatabaseSync(file, { readOnly: true });
+    try {
+      return boundaryCast<{ v: string }[]>(db.prepare("SELECT v FROM t ORDER BY id").all(), "host").map((r) => r.v);
+    } finally {
+      db.close();
+    }
+  };
+  const restoreTo = (blobs: Blobstore, listed?: Parameters<typeof restoreFromBlobs>[4], sizes?: Parameters<typeof restoreFromBlobs>[5]) => {
+    const out = join(s.dir, `preload-${Math.random().toString(36).slice(2)}.db`);
+    return { out, run: () => restoreFromBlobs(blobs, "replica/", {}, out, listed, sizes) };
+  };
+  return { ...s, keys, rowsOf, restoreTo };
+}
+
+describe("restoreFromBlobs with many segments", () => {
+  it("reads segments in parallel, applies them in key order and rebuilds every row", async () => {
+    const s = await replicaWithSegments(40);
+    expect(s.keys.length).toBeGreaterThanOrEqual(40);
+    const store = observedBlobs(s.blobs, { latency: (index) => 2 + (s.keys.length - index) });
+    const { out, run } = s.restoreTo(store);
+    const restored = expectOk(await run());
+    expect(store.seen.maxInFlight).toBe(8);
+    expect(store.seen.inFlight).toBe(0);
+    expect(s.rowsOf(out)).toEqual(s.rowsOf(s.file));
+    expect(restored.segments).toBe(s.keys.length);
+  });
+
+  it("reports the segments it applied and the bytes it read", async () => {
+    const s = await replicaWithSegments(5);
+    const { run } = s.restoreTo(s.blobs);
+    const restored = expectOk(await run());
+    const all = [...s.blobs.blobs].filter(([k]) => /\/gen\/[^/]+\/(snapshot\.db|wal\/)/.test(k));
+    expect(restored.segments).toBe(s.keys.length);
+    expect(restored.bytes).toBe(all.reduce((sum, [, b]) => sum + b.data.byteLength, 0));
+  });
+
+  it("keeps the segments it holds that are not applied yet under 64 MiB by their listed sizes", async () => {
+    const s = await replicaWithSegments(24);
+    const store = observedBlobs(s.blobs, { size: (key) => (key.includes("/wal/") ? 20 * MB : 1024), latency: (index) => 2 + ((index * 7) % 5) });
+    const { out, run } = s.restoreTo(store);
+    expectOk(await run());
+    expect(store.seen.maxOutstandingBytes).toBeLessThanOrEqual(64 * MB);
+    expect(store.seen.maxInFlight).toBeGreaterThanOrEqual(2);
+    expect(store.seen.maxInFlight).toBeLessThanOrEqual(3);
+    expect(s.rowsOf(out)).toEqual(s.rowsOf(s.file));
+  });
+
+  it("lets a segment above the limit through when nothing else is held, and starts nothing beside it", async () => {
+    const s = await replicaWithSegments(12);
+    const big = s.keys[5] ?? "";
+    const store = observedBlobs(s.blobs, { size: (key) => (key === big ? 100 * MB : key.includes("/wal/") ? 1024 : 4096), latency: (index) => (index === 5 ? 20 : 2) });
+    const { out, run } = s.restoreTo(store);
+    expectOk(await run());
+    expect(store.seen.outstandingWhenStarted.get(big)).toBe(100 * MB);
+    expect(store.seen.started.indexOf(big)).toBe(5);
+    expect([...store.seen.outstandingWhenStarted].filter(([k]) => k !== big).every(([, held]) => held <= 64 * MB)).toBe(true);
+    expect(s.rowsOf(out)).toEqual(s.rowsOf(s.file));
+  });
+
+  it("rebuilds from a segment of more than 4 MiB", async () => {
+    const s = setup();
+    s.insert(3);
+    expectOk(await s.repl.sync());
+    s.clock.advance(30_000);
+    s.app.prepare("INSERT INTO t (v) VALUES (?)").run("x".repeat(6 * MB));
+    s.insert(2);
+    expectOk(await s.repl.sync());
+    const segments = [...s.blobs.blobs].filter(([k]) => k.includes("/wal/"));
+    expect(Math.max(...segments.map(([, b]) => b.data.byteLength))).toBeGreaterThan(4 * MB);
+    const store = observedBlobs(s.blobs);
+    const out = join(s.dir, "big.db");
+    expectOk(await restoreFromBlobs(store, "replica/", {}, out));
+    const db = new DatabaseSync(out, { readOnly: true });
+    expect(boundaryCast<{ n: number }>(db.prepare("SELECT count(*) AS n FROM t").get(), "host").n).toBe(6);
+    db.close();
+  });
+
+  it("reserves a segment of a listing that carries no sizes at the 4 MiB a segment targets", async () => {
+    const s = await replicaWithSegments(30);
+    const listing = expectOk(await listReplica(s.blobs, "replica/"));
+    const store = observedBlobs(s.blobs, { size: () => 4 * MB, latency: () => 3 });
+    const { out, run } = s.restoreTo(store, listing.points);
+    expectOk(await run());
+    expect(store.seen.maxOutstandingBytes).toBeLessThanOrEqual(64 * MB);
+    expect(s.rowsOf(out)).toEqual(s.rowsOf(s.file));
+  });
+
+  it("starts no read after the first failure, waits for the reads under way and answers the first failed segment in key order", async () => {
+    const s = await replicaWithSegments(30);
+    const store = observedBlobs(s.blobs, { latency: (index) => (index === 3 ? 30 : 4), faults: new Map<number, Fault>([[3, "result"], [6, "result"]]) });
+    const { out, run } = s.restoreTo(store);
+    const failed = expectErr(await run(), "TRANSIENT");
+    expect(failed.message).toContain("read of segment 3 failed");
+    expect(store.seen.inFlight).toBe(0);
+    expect(store.seen.startsAfterFailure).toBe(0);
+    expect(store.seen.started.length).toBeLessThan(s.keys.length);
+    expect(existsSync(out)).toBe(false);
+    expect(existsSync(`${out}.part`)).toBe(false);
+  });
+
+  it("answers a segment that reads as missing with NOT_FOUND naming it", async () => {
+    const s = await replicaWithSegments(12);
+    const store = observedBlobs(s.blobs, { faults: new Map<number, Fault>([[4, "missing"]]) });
+    const { run } = s.restoreTo(store);
+    const failed = expectErr(await run(), "NOT_FOUND");
+    expect(failed.message).toContain(s.keys[4] ?? "");
+    expect(store.seen.inFlight).toBe(0);
+  });
+
+  it("rethrows what a read throws after the reads under way ended", async () => {
+    const s = await replicaWithSegments(20);
+    const store = observedBlobs(s.blobs, { latency: (index) => (index === 2 ? 10 : 3), faults: new Map<number, Fault>([[2, "throw"]]) });
+    const { run } = s.restoreTo(store);
+    await expect(run()).rejects.toThrow("read of segment 2 interrupted");
+    expect(store.seen.inFlight).toBe(0);
+    expect(store.seen.startsAfterFailure).toBe(0);
+  });
+
+  it("answers the same restore as before with a listing handed in", async () => {
+    const s = await replicaWithSegments(10);
+    const listing = expectOk(await listReplica(s.blobs, "replica/"));
+    const { out, run } = s.restoreTo(s.blobs, listing.points, listing.sizes);
+    expectOk(await run());
+    expect(s.rowsOf(out)).toEqual(s.rowsOf(s.file));
+  });
+});
+
+describe("replica listing", () => {
+  it("keeps the size the store lists for every snapshot and segment next to the points", async () => {
+    const s = await replicaWithSegments(3);
+    const listing = expectOk(await listReplica(s.blobs, "replica/"));
+    expect(listing.sizes?.size).toBe(listing.points.length);
+    for (const point of listing.points) expect(listing.sizes?.get(point.key)).toBe(s.blobs.blobs.get(point.key)?.data.byteLength);
+    expect(Object.keys(listing.points[0] ?? {}).sort()).toEqual(["at", "generation", "key", "kind"]);
+  });
+});
+
+describe("prepareRestore answer", () => {
+  it("carries generation, at, file and restartRequired and nothing more", async () => {
+    const s = await replicaWithSegments(4);
+    const prepared = expectOk(await s.repl.prepareRestore({}));
+    expect(Object.keys(prepared).sort()).toEqual(["at", "file", "generation", "restartRequired"]);
+  });
+});
+
+describe("status segmentsSinceSnapshot", () => {
+  const shipped = (blobs: ReturnType<typeof fakeBlobs>, generation: string): number => [...blobs.blobs.keys()].filter((k) => k.includes(`/${generation}/wal/`)).length;
+
+  it("counts the segments of the current generation and starts over with every snapshot", async () => {
+    const s = setup();
+    expect((await s.repl.status()).segmentsSinceSnapshot).toBe(0);
+    s.insert(2);
+    expectOk(await s.repl.sync());
+    for (let i = 0; i < 4; i++) {
+      s.clock.advance(30_000);
+      s.insert(1);
+      expectOk(await s.repl.sync());
+    }
+    const status = await s.repl.status();
+    expect(status.generation).not.toBeNull();
+    expect(status.segmentsSinceSnapshot).toBeGreaterThanOrEqual(4);
+    expect(status.segmentsSinceSnapshot).toBe(shipped(s.blobs, status.generation ?? ""));
+    expectOk(await s.repl.snapshot());
+    expect((await s.repl.status()).segmentsSinceSnapshot).toBe(0);
   });
 });

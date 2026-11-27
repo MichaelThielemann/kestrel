@@ -866,13 +866,13 @@ configurable).
 
 | Method | Path | Body | Response |
 |---|---|---|---|
-| GET | `/admin/replication/status` | – | `{ generation, lineage, shippedFrames, lastSyncAt, lastSnapshotAt, lastCheckpointAt, walBytes, pendingRestore, note }` |
+| GET | `/admin/replication/status` | – | `{ generation, lineage, shippedFrames, lastSyncAt, lastSnapshotAt, lastCheckpointAt, walBytes, segmentsSinceSnapshot, pendingRestore, note }` |
 | GET | `/admin/replication/points` | – | `[{ generation, at, kind: snapshot \| wal, key }]` – restore points, chronological |
 | POST | `/admin/replication/snapshot` | – | `{ generation, bytes }` – a new generation immediately |
 | POST | `/admin/replication/restore` | `{ generation?, at? }` (`at` in ms or ISO; omitted = latest) | `{ generation, at, file, restartRequired: true }` – rebuilds the DB at that point in time next to the live DB; **takes effect on the next start on the same disk** (the open DB can't be replaced while running); on an ephemeral disk such as Cloud Foundry the next start is a new instance that never sees the file, so the restore has no effect there; 404 if there's no snapshot before `at` |
 
 UI suggestion: pick a point from `points` → `restore` → show a "restart required" notice;
-`status.pendingRestore` shows that a restore is waiting. `status.note` is `null` or the hint of the module's health: syncs
+`status.segmentsSinceSnapshot` counts the WAL segments the current generation has written or queued since its snapshot; a restore reads every one that reached the replica. `status.pendingRestore` shows that a restore is waiting. `status.note` is `null` or the hint of the module's health: syncs
 that have not succeeded for several intervals, a second process writing to the replica, a prepared restore or a lock
 that can no longer be refreshed; show it to the operator, because changes since the last successful sync are lost
 if the disk is lost. On a host with an ephemeral disk, offer no restore

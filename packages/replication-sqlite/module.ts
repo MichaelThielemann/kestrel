@@ -88,37 +88,46 @@ async function restoreMissingFile(config: Config, blobs: Blobstore, logger: Logg
   if (unplaced.newest !== null && unplaced.generations.length > 0) throw new Error(unplacedGenerationsError(config.file, config.prefix, unplaced.newest, unplaced.generations));
   if (newest !== null && segments !== null && missing > 0) throw new Error(unlistedSegmentsError(config.file, config.prefix, newest, segments, missing));
   const rebuilt = rebuildFile(config.file);
-  const restored = await restoreFromBlobs(blobs, config.prefix, {}, rebuilt, listing.points);
+  const restoreStartedAt = performance.now();
+  const restored = await restoreFromBlobs(blobs, config.prefix, {}, rebuilt, listing.points, listing.sizes);
   if (isErr(restored)) {
     if (restored.error.message.includes("no snapshot")) return startListing;
     throw new Error(restored.error.message, { cause: restored.error });
   }
-  const { generation } = restored.value;
-  const recorded = await recordRebuild(config, blobs, logger, bootStartedAt, generation, listing.markers.get(generation)?.has("applied") === true);
+  const { generation, segments: appliedSegments, bytes } = restored.value;
+  const measured: RestoreMeasure = { durationMs: Math.round(performance.now() - restoreStartedAt), segments: appliedSegments, bytes };
+  const recorded = await recordRebuild(config, blobs, logger, bootStartedAt, generation, listing.markers.get(generation)?.has("applied") === true, measured);
   for (const suffix of ["-wal", "-shm"]) rmSync(config.file + suffix, { force: true });
   renameSync(rebuilt, config.file);
   return recorded === undefined ? startListing : { ...startListing, placed: recorded };
 }
 
-async function recordRebuild(config: Config, blobs: Blobstore, logger: Logger, bootStartedAt: number, generation: string, acknowledged: boolean): Promise<PlacedRestore | undefined> {
+interface RestoreMeasure {
+  durationMs: number;
+  segments: number;
+  bytes: number;
+}
+
+async function recordRebuild(config: Config, blobs: Blobstore, logger: Logger, bootStartedAt: number, generation: string, acknowledged: boolean, measured: RestoreMeasure): Promise<PlacedRestore | undefined> {
   const origin = await readOrigin(blobs, config.prefix, generation);
   if (isErr(origin) && origin.error.code === "NOT_FOUND") {
     markRestoredThisBoot(config.file, bootStartedAt);
+    logger.info("replication/sqlite: restored the database file from the newest generation of the replica", { file: config.file, generation, ...measured });
     return undefined;
   }
   if (isErr(origin)) {
     markRestoredThisBoot(config.file, bootStartedAt, true);
-    logWarn(logger, "replication/sqlite: restored from a generation that may carry origin.json but could not read that file, so the restore is reported and no applied.json acknowledges it", { file: config.file, generation, error: origin.error.message });
+    logWarn(logger, "replication/sqlite: restored from a generation that may carry origin.json but could not read that file, so the restore is reported and no applied.json acknowledges it", { file: config.file, generation, error: origin.error.message, ...measured });
     return undefined;
   }
   if (acknowledged) {
     markRestoredThisBoot(config.file, bootStartedAt);
-    logger.info("replication/sqlite: restored from a generation placed with origin.json that an earlier start already reported", { file: config.file, generation });
+    logger.info("replication/sqlite: restored from a generation placed with origin.json that an earlier start already reported", { file: config.file, generation, ...measured });
     return undefined;
   }
   const placed: PlacedRestore = { applied: { generation, nonce: origin.value.nonce, restoredAt: bootStartedAt }, origin: origin.value.content };
   markRestoredThisBoot(config.file, bootStartedAt, true, placed);
-  logger.info("replication/sqlite: restored from a generation placed with origin.json and reported the restore", { file: config.file, generation, nonce: origin.value.nonce });
+  logger.info("replication/sqlite: restored from a generation placed with origin.json and reported the restore", { file: config.file, generation, nonce: origin.value.nonce, ...measured });
   return placed;
 }
 
@@ -263,8 +272,8 @@ export default defineModule({
       writes: ["result"],
       output: {
         type: "object",
-        properties: { generation: { type: ["string", "null"] }, lineage: { type: "number" }, shippedFrames: { type: "number" }, lastSyncAt: { type: ["number", "null"] }, lastSnapshotAt: { type: ["number", "null"] }, lastCheckpointAt: { type: ["number", "null"] }, walBytes: { type: "number" }, pendingRestore: { type: ["string", "null"] }, note: { type: ["string", "null"] } },
-        required: ["generation", "lineage", "shippedFrames", "lastSyncAt", "lastSnapshotAt", "lastCheckpointAt", "walBytes", "pendingRestore", "note"],
+        properties: { generation: { type: ["string", "null"] }, lineage: { type: "number" }, shippedFrames: { type: "number" }, lastSyncAt: { type: ["number", "null"] }, lastSnapshotAt: { type: ["number", "null"] }, lastCheckpointAt: { type: ["number", "null"] }, walBytes: { type: "number" }, segmentsSinceSnapshot: { type: "number", description: "WAL segments written or queued since the last snapshot" }, pendingRestore: { type: ["string", "null"] }, note: { type: ["string", "null"] } },
+        required: ["generation", "lineage", "shippedFrames", "lastSyncAt", "lastSnapshotAt", "lastCheckpointAt", "walBytes", "segmentsSinceSnapshot", "pendingRestore", "note"],
       },
     },
     prepareRestore: { summary: "Rebuild the database at a point in time next to the live file; applied on the next start on the same disk, lost on an ephemeral disk", reads: [], writes: ["result"], input: { type: "object", properties: { generation: { type: "string" }, at: { type: ["number", "string"], description: "milliseconds or ISO-8601; default latest" } }, additionalProperties: false }, output: { type: "object", properties: { generation: { type: "string" }, at: { type: "number" }, file: { type: "string" }, restartRequired: { type: "boolean", enum: [true] } }, required: ["generation", "at", "file", "restartRequired"] }, errors: { 400: 'invalid "at" value', 404: "no snapshot before the requested point" } },

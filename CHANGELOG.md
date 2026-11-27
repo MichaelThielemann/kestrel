@@ -85,9 +85,23 @@
   larger than that many bytes, because every snapshot holds a full copy of the database in memory.
 - `target-cloudfoundry`: the option `retryDelaysMs` of `cloudFoundryTarget` sets the pauses between the tries of a
   read, `[2000, 5000]` by default.
+- `replication-sqlite`: `replication.readStatus` and `GET /admin/replication/status` return `segmentsSinceSnapshot`,
+  the number of WAL segments the current generation has written or queued since its snapshot, close to how many reads
+  a restore of it makes after the snapshot. `Status` has the new field, and `ReplicaListing` the optional `sizes`, the size the store listed for every
+  key of `points`.
+- `replication-sqlite`: when `restoreOnStart` rebuilds a missing file, the start logs one line with `file`,
+  `generation`, `durationMs`, `segments` and `bytes`. Earlier, a restore from the module's own generation logged
+  nothing; the lines of a restore from a placed generation carry the three measures as well.
 
 ### Changed
 
+- `replication-sqlite`: `restoreFromBlobs` reads the WAL segments of a generation with up to eight reads at once and
+  at most 64 MiB reserved for the reads under way and the segments not applied yet, then applies them in key order, so
+  the reads of a generation with many segments overlap instead of following each other. This covers the
+  start restore, `replication.prepareRestore` and the restore of `kestrel-ops`. After the first failed read no read
+  starts, the reads under way end, and the error of the first failed segment in key order is returned. The function
+  takes the listed sizes as an optional sixth parameter and returns `segments` and `bytes` next to `generation` and
+  `at`; the answer of `replication.prepareRestore` carries the same four members as before.
 - `kestrel-ops`, `kestrel-target-cloudfoundry`: the gate of a deploy and `update prepare` ask the readiness URL of the
   running app once, from the machine they run on, before anything is stopped. Any answer other than 200 or a 5xx,
   such as a redirect, 401, 403, 404 or 429, a timeout (after one more try) or no connection is reported as a warning,

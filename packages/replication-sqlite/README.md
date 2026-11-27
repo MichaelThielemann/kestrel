@@ -13,6 +13,15 @@ the generation and removes the `.part` file. A rebuild that fails while it write
 disk, removes it too, and one killed while it writes leaves only the `.part` file, which a start removes
 and never applies.
 
+A restore reads the snapshot first, then the segments of the generation with up to eight reads at once, and applies
+them in the order of their keys. The segments read but not applied yet stay under 64 MiB: a read reserves the size
+the listing shows (4 MiB where it shows none) until it ends, and a segment above the limit is read alone. The first
+failed read stops the others from starting; the restore waits for those under way and answers the error of the first
+failed segment in key order. The time a restore takes still grows with the number of segments, since every segment
+is a read of its own, and a new generation, which a snapshot begins, resets the count: `replication.readStatus` shows
+it as `segmentsSinceSnapshot`. When `restoreOnStart` rebuilds a missing file, the start logs one line with `file`,
+`generation`, `durationMs`, `segments` (the segments applied) and `bytes` (read from the snapshot and the segments).
+
 A point-in-time restore through `replication.prepareRestore` writes `<file>.restore` and takes effect when the
 process starts again on the same disk. On an ephemeral disk, such as Cloud Foundry, a restart is a new instance
 with an empty disk: the staged file is gone, `restoreOnStart` rebuilds the newest generation and the restore has
@@ -370,7 +379,7 @@ keys, and nothing keeps a second process from writing.
 | `replication.sync` | Ship new WAL frames, checkpoint, snapshot and prune when due | – | `result` | – | { generation: string, shippedBytes: number, frames: number, checkpointed: boolean, pruned: number, … } | – | – | no |
 | `replication.snapshot` | Start a new generation with a full snapshot | – | `result` | – | { generation: string, bytes: number, … } | – | – | no |
 | `replication.listPoints` | Restore points (snapshots and WAL segments) | – | `result` | – | object[] | – | – | no |
-| `replication.readStatus` | Replication status; `note` carries the same hint as the module health, null when there is none | – | `result` | – | { generation: string \| null, lineage: number, shippedFrames: number, lastSyncAt: number \| null, lastSnapshotAt: number \| null, lastCheckpointAt: number \| null, walBytes: number, pendingRestore: string \| null, note: string \| null, … } | – | – | no |
+| `replication.readStatus` | Replication status; `note` carries the same hint as the module health, null when there is none | – | `result` | – | { generation: string \| null, lineage: number, shippedFrames: number, lastSyncAt: number \| null, lastSnapshotAt: number \| null, lastCheckpointAt: number \| null, walBytes: number, segmentsSinceSnapshot: number, pendingRestore: string \| null, note: string \| null, … } | – | – | no |
 | `replication.prepareRestore` | Rebuild the database at a point in time next to the live file; applied on the next start on the same disk, lost on an ephemeral disk | – | `result` | { generation?: string, at?: number \| string } | { generation: string, at: number, file: string, restartRequired: true, … } | 400 invalid "at" value; 404 no snapshot before the requested point | – | no |
 
 Pipelines in `examples/minimal` using these steps:
