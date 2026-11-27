@@ -532,6 +532,22 @@ describe("http server", () => {
     expect((await fetch(`${base}/health`)).status).toBe(403);
   });
 
+  it("judges a health probe from a trusted proxy without X-Forwarded-For by its peer address under trustProxy", async () => {
+    let base = await serve(ok, { trustProxy: true, allow: ["127.0.0.1"] });
+    const probe = await fetch(`${base}/health`);
+    expect(probe.status).toBe(200);
+    expect(await probe.json()).toEqual({ ok: true, restartRequired: false });
+    expect((await fetch(`${base}/echo`)).status).toBe(403);
+    expect((await fetch(`${base}/health`, { method: "POST" })).status).toBe(403);
+    expect((await fetch(`${base}/health`, { headers: { "x-forwarded-for": "203.0.113.9" } })).status).toBe(403);
+    await close?.();
+    base = await serve(ok, { trustProxy: true, proxyHops: 2, allow: ["127.0.0.1"] });
+    expect((await fetch(`${base}/health`, { headers: { "x-forwarded-for": "127.0.0.1" } })).status).toBe(403);
+    await close?.();
+    base = await serve(ok, { trustProxy: true, allow: ["10.0.0.0/8"] });
+    expect((await fetch(`${base}/health`)).status).toBe(403);
+  });
+
   it("answers 415 to a POST whose body is not JSON, before running the pipeline", async () => {
     let ran = false;
     const server = createHttpServer([parseRoute("POST /echo", "echo")], async () => { ran = true; return { runId: "run-1", status: 200, result: {} }; }, silentLogger);

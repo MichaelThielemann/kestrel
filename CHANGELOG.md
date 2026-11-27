@@ -115,6 +115,11 @@
 
 ### Fixed
 
+- `core`: under `http.trustProxy` without `http.trustedHeader`, a `GET` of `http.healthPath` from a trusted proxy
+  that sends no `X-Forwarded-For` is checked against `http.allow` by its peer address, as a probe without the trusted
+  header already is. Earlier, such a probe had no client address and `http.allow` refused it with 403 whatever the
+  list held, so a platform health check behind that proxy could not reach the server. A probe with a chain shorter
+  than `proxyHops`, and every other route without the header, are refused as before.
 - `target-cloudfoundry`: one failed read of the Cloud Foundry API no longer ends an update step. A read (a `GET`
   through `cf curl`, `cf target`, `cf app --guid`) that exits with an error, answers no JSON (such as the error page
   of a gateway, with exit code 0), a document of another shape, `CF-ServiceUnavailable` or `CF-RateLimitExceeded` is

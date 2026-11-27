@@ -344,7 +344,9 @@ trusted header it is the rightmost entry. The core server answers `403 forbidden
 trusted proxy that lacks the trusted header, with or without `http.allow`; the proxy is expected to
 set it on every request. The one exception is a `GET` of `http.healthPath`: a liveness probe from a
 load balancer or the platform rarely carries the header, so it is answered and judged by its peer
-address against `http.allow`; its body is only `{ ok, restartRequired }`. A request from a peer outside
+address against `http.allow`; its body is only `{ ok, restartRequired }`. Under `trustProxy` without
+`trustedHeader`, the same holds for such a probe from a trusted proxy that sends no `X-Forwarded-For`
+at all; with a chain shorter than `proxyHops` it has no address and `http.allow` refuses it. A request from a peer outside
 `trustedProxies` that carries the header the policy reads is attributed to the peer, and the server
 logs `forwarding header from <peer> ignored` once per peer and hour, so a proxy missing from the list
 shows up in the log (`forwardingWarner` gives a host the same warning). An in-process call counts as

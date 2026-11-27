@@ -195,7 +195,10 @@ from `kestrel.health()` (see [`architecture.md`](architecture.md) § Module hook
 also while `ok` is false, since a module that is not ok but needs no restart recovers on its own. The
 body carries nothing else; which module is not ok, and why, stays in `kestrel.health().modules`, for
 code that holds the booted `Kestrel` instance to expose behind its own access check. A readiness
-probe routes on `ok`; a host that needs one answers its own route from `kestrel.health()`.
+probe routes on `ok`; a host that needs one answers its own route from `kestrel.health()`. A probe
+from a trusted proxy that lacks the client address — without `trustedHeader` under that option, or
+without any `X-Forwarded-For` under `trustProxy` alone — is checked against `allow` by its peer address,
+since platform probes rarely carry those headers.
 
 Request and response behaviour — headers, the `http` log line, client-address resolution, binary
 results — is described in [`pipelines.md`](pipelines.md) § HTTP Operation.

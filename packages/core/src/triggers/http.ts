@@ -639,6 +639,7 @@ export function createHttpServer(routes: readonly Route[], run: Runner, logger: 
   const healthPath = options.healthPath === undefined ? "/health" : options.healthPath;
   const allowlist = createAllowlist(options.allow ?? []);
   const resolveClient = clientIpResolver(options);
+  const forwardedOnly = options.trustProxy === true && options.trustedHeader === undefined;
   const warnForwarding = forwardingWarner((message) => logWarn(logger, message));
   const server = createServer((req, res) => {
     const begin = performance.now();
@@ -646,7 +647,8 @@ export function createHttpServer(routes: readonly Route[], run: Runner, logger: 
     const client = resolveClient(req);
     if (client.forwardingIgnored) warnForwarding(req.socket.remoteAddress);
     const probe = healthPath !== null && req.method === "GET" && rawPath(req) === healthPath;
-    const ip = client.missingHeader && probe ? req.socket.remoteAddress : client.ip;
+    const unforwarded = client.missingHeader || (forwardedOnly && client.ip === undefined && req.headers["x-forwarded-for"] === undefined);
+    const ip = unforwarded && probe ? req.socket.remoteAddress : client.ip;
     if ((client.missingHeader && !probe) || (allowlist !== null && !allowlist.check(ip))) {
       const answer = refused(403, "forbidden", requestId, client.missingHeader ? "missing trusted client header" : "client not allowed", { path: rawPath(req) });
       logRequest(req, begin, requestId, ip, answer);
