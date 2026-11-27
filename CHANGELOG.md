@@ -119,6 +119,13 @@
 - `events-queue`: the worker tick no longer asks the store to count the matches of its lane discovery, fan-out and claim
   queries, so a full page no longer costs an extra `COUNT(*)` per query.
 
+### Deprecated
+
+- `OpsFacts` (the answer of a plugin's `ops` hook) and `HostFacts` (the facts `bundle.json` stores): `readyPath`,
+  `exportChecks` and `migrationSwitches` are marked `@deprecated`. `kestrel update` passes them on and reads none of
+  them; the readiness path of a local start is `update.localBoot.readyPath` of the environment file. The members stay
+  and keep their types.
+
 ### Fixed
 
 - `kestrel update` names a second cause when its local start becomes ready without applying a pending content

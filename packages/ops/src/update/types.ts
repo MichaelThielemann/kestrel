@@ -202,9 +202,12 @@ export interface ReleaseFacts {
  * migrations.
  */
 export interface HostFacts {
+  /** @deprecated No update step reads it; the readiness path of a local start is `update.localBoot.readyPath`. */
   readyPath?: string;
   secretEnvNames?: readonly string[];
+  /** @deprecated No update step reads it. */
   migrationSwitches?: { content?: string; storage?: string };
+  /** @deprecated No update step reads it. */
   exportChecks?: readonly string[];
   localBootEnv?: Readonly<Record<string, string>>;
   /** Ids of the content migrations the release brings; a deploy applies those the database's ledger does not hold. */

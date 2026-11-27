@@ -330,11 +330,17 @@ export interface OpsModuleEntry {
 
 /** What {@link UpgradePlugin.ops} returns. Every member is optional; the tooling falls back to its own default or asks for a value it lacks. */
 export interface OpsFacts {
-  /** The path that answers 200 once a started instance serves requests, such as `/api/ready`. */
+  /**
+   * The path that answers 200 once a started instance serves requests, such as `/api/ready`.
+   * @deprecated The operations tooling does not read it; the readiness path of a local start comes from `update.localBoot` of the environment file.
+   */
   readyPath?: string;
   /** Environment variables, without secrets, that a local start of the project for a rehearsal needs. */
   localBootEnv?: Readonly<Record<string, string>>;
-  /** Paths inside the static export that must exist once the project has rendered after a restore or an update, such as `index.html`. */
+  /**
+   * Paths inside the static export that must exist once the project has rendered after a restore or an update, such as `index.html`.
+   * @deprecated The operations tooling does not read it.
+   */
   exportChecks?: readonly string[];
   /** The blob store entry the project builds from `env`, or `undefined` when `env` selects none. */
   blobstoreFromEnv?(env: OpsEnv): OpsModuleEntry | undefined;
@@ -342,7 +348,10 @@ export interface OpsFacts {
   databaseFile?(env: OpsEnv): string | undefined;
   /** Names of environment variables whose values are secrets; the tooling never prints, logs or passes them on a command line. */
   secretEnvNames?: readonly string[];
-  /** Names of the environment variables that switch content migrations (`content`) and storage migrations (`storage`) at start-up. */
+  /**
+   * Names of the environment variables that switch content migrations (`content`) and storage migrations (`storage`) at start-up.
+   * @deprecated The operations tooling does not read it.
+   */
   migrationSwitches?: { content?: string; storage?: string };
   /** Ids of the content migrations the project's release brings; an update rehearses and applies those the database's ledger does not hold. */
   contentMigrations?: readonly string[];

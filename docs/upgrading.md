@@ -1572,6 +1572,9 @@ classification never imports a plugin.
   `migrationSwitches` (the variables that switch content and storage migrations at start-up) and
   `contentMigrations` (the ids of the content migrations the project's release brings, which an update
   rehearses and applies).
+  `readyPath`, `exportChecks` and `migrationSwitches` are deprecated: the operations tooling passes them on
+  and reads none of them. The readiness path of a local start is `update.localBoot.readyPath` of the
+  environment file.
   Every member is optional. The upgrade commands do not call it. Available from plugin API `6`.
 
 A `Rule` answers one of its own `ask` questions the same way every other finding changes: through
