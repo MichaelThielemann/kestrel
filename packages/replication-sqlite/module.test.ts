@@ -11,7 +11,7 @@ import type { Contract } from "@michaelthielemann/kestrel/defineContract";
 import type { Manifest, RunEndEvent, RunObserver } from "@michaelthielemann/kestrel";
 import type { Deps, Introspection } from "@michaelthielemann/kestrel/defineModule";
 import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
-import { failure } from "@michaelthielemann/kestrel/errors";
+import { failure, isKestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { acquireInstanceLock, instanceLockFile, type InstanceLock } from "@michaelthielemann/kestrel/instanceLock";
 import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, ok } from "@michaelthielemann/kestrel/result";
@@ -271,10 +271,10 @@ function removeDatabase(file: string): void {
   for (const suffix of ["", "-wal", "-shm", ".restored-at"]) rmSync(`${file}${suffix}`, { force: true });
 }
 
-async function startOn(file: string, blobs: Blobstore, logger: Logger = silentLogger): Promise<{ instance: Replication; bootStartedAt: number }> {
+async function startOn(file: string, blobs: Blobstore, logger: Logger = silentLogger, extra: { siteId?: string } = {}): Promise<{ instance: Replication; bootStartedAt: number }> {
   await new Promise((resolve) => setTimeout(resolve, 5));
   const bootStartedAt = Date.now();
-  const instance = boundaryCast<Replication>(await module.setup(configSchema.parse({ file, restoreOnStart: true }), moduleDeps(blobs, freshDir(), bootStartedAt, logger)), "host");
+  const instance = boundaryCast<Replication>(await module.setup(configSchema.parse({ file, restoreOnStart: true, ...extra }), moduleDeps(blobs, freshDir(), bootStartedAt, logger)), "host");
   return { instance, bootStartedAt };
 }
 
@@ -1044,7 +1044,7 @@ function recordingLogger(): { logger: Logger; lines: Line[] } {
   };
 }
 
-async function ownReplica(blobs: ReturnType<typeof fakeBlobs>, writes: number): Promise<void> {
+async function ownReplica(blobs: ReturnType<typeof fakeBlobs>, writes: number, sealed = true): Promise<void> {
   const dir = freshDir();
   const file = join(dir, "origin.db");
   const app = new DatabaseSync(file);
@@ -1056,6 +1056,7 @@ async function ownReplica(blobs: ReturnType<typeof fakeBlobs>, writes: number): 
     app.prepare("INSERT INTO t (v) VALUES (?)").run(`row-${i}`);
     expect((await instance.sync()).ok).toBe(true);
   }
+  if (sealed) expect((await instance.seal()).ok).toBe(true);
   instance.close();
   app.close();
 }
@@ -1139,5 +1140,173 @@ describe("replication/sqlite readStatus segmentsSinceSnapshot", () => {
     expect(result.result).toMatchObject({ segmentsSinceSnapshot: expect.any(Number) as unknown });
     const output = module.describe?.(instance).readStatus?.output;
     expect(output).toMatchObject({ properties: { segmentsSinceSnapshot: { type: "number" } }, required: expect.arrayContaining(["segmentsSinceSnapshot"]) as unknown });
+  });
+});
+
+describe("replication/sqlite start restore log lines by the state of the replica", () => {
+  const restoredLines = (lines: Line[]): Line[] => lines.filter((l) => l.message.includes("restored"));
+
+  it("logs one info line and no warning, and carries a note until the process ends, when the replica holds no snapshot", async () => {
+    const blobs = fakeBlobs();
+    const file = join(freshDir(), "live.db");
+    const { logger, lines } = recordingLogger();
+    const { instance } = await startOn(file, blobs, logger);
+    open.push(instance);
+    expect(lines.filter((l) => l.level !== "info")).toEqual([]);
+    const empty = lines.filter((l) => l.message.includes("no snapshot"));
+    expect(empty).toHaveLength(1);
+    expect(empty[0]).toMatchObject({ level: "info", data: { file, prefix: "replica/" } });
+    const health = module.health?.(instance);
+    expect(health?.ok === true ? health.note : undefined).toEqual(expect.stringContaining("expected on a first start"));
+    expect((await instance.sync()).ok).toBe(true);
+    const after = module.health?.(instance);
+    expect(after?.ok === true ? after.note : undefined).toEqual(expect.stringContaining("expected on a first start"));
+  });
+
+  it("carries no such note after a restore", async () => {
+    const blobs = fakeBlobs();
+    await ownReplica(blobs, 1);
+    const { instance } = await startOn(join(freshDir(), "live.db"), blobs);
+    open.push(instance);
+    expect(module.health?.(instance)).toEqual({ ok: true });
+  });
+
+  it("adds the time of the restore to the info line and warns once when the restored generation is unsealed", async () => {
+    const blobs = fakeBlobs();
+    await ownReplica(blobs, 2, false);
+    const { logger, lines } = recordingLogger();
+    const { instance } = await startOn(join(freshDir(), "live.db"), blobs, logger);
+    open.push(instance);
+    const restored = restoredLines(lines);
+    expect(restored.filter((l) => l.level === "info")).toHaveLength(1);
+    expect(restored.find((l) => l.level === "info")?.data).toMatchObject({ at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/) as unknown });
+    const warnings = lines.filter((l) => l.level === "warn");
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.message).toContain("no sealed.json");
+    expect(warnings[0]?.message).toContain("can be missing");
+    expect(warnings[0]?.data).toMatchObject({ generation: restored.find((l) => l.level === "info")?.data?.generation });
+  });
+
+  it("does not warn when the restored generation is sealed", async () => {
+    const blobs = fakeBlobs();
+    await ownReplica(blobs, 2);
+    const { logger, lines } = recordingLogger();
+    const { instance } = await startOn(join(freshDir(), "live.db"), blobs, logger);
+    open.push(instance);
+    expect(lines.filter((l) => l.level === "warn")).toEqual([]);
+    expect(restoredLines(lines)).toHaveLength(1);
+  });
+
+  it("does not warn when the restored generation is named by its time alone", async () => {
+    const blobs = fakeBlobs();
+    place(blobs, "20260101T000000Z", 2, null);
+    const { logger, lines } = recordingLogger();
+    const { instance } = await startOn(join(freshDir(), "live.db"), blobs, logger);
+    open.push(instance);
+    expect(lines.filter((l) => l.level === "warn")).toEqual([]);
+    expect(restoredLines(lines)).toHaveLength(1);
+  });
+
+  it("does not warn for a restore from a placed generation", async () => {
+    const blobs = fakeBlobs();
+    place(blobs, "20260102T000000Z", 2, { nonce: "nonce-1" });
+    const { logger, lines } = recordingLogger();
+    const { instance } = await startOn(join(freshDir(), "live.db"), blobs, logger);
+    open.push(instance);
+    expect(lines.filter((l) => l.level === "warn")).toEqual([]);
+  });
+});
+
+describe("replication/sqlite siteId", () => {
+  const markerKey = "replica/replica.json";
+  const marker = (siteId: string) => ({ data: new TextEncoder().encode(JSON.stringify({ siteId })), contentType: "application/json" });
+  const puts = (blobs: ReturnType<typeof fakeBlobs>): { store: Blobstore; keys: string[] } => {
+    const keys: string[] = [];
+    return { keys, store: { ...blobs, async put(key, data, options) { keys.push(key); return blobs.put(key, data, options); } } };
+  };
+
+  it("accepts siteId as an optional non-empty string", () => {
+    expect(configSchema.parse({ file: "a.db" }).siteId).toBeUndefined();
+    expect(configSchema.parse({ file: "a.db", siteId: "https://example.org" }).siteId).toBe("https://example.org");
+    expect(() => configSchema.parse({ file: "a.db", siteId: "" })).toThrow();
+  });
+
+  it("refuses to start with a siteId that differs from the marker, before it restores anything", async () => {
+    const blobs = fakeBlobs();
+    place(blobs, sixGeneration("20260101T000000Z", Date.UTC(2026, 0, 1)), 2, null);
+    blobs.blobs.set(markerKey, marker("https://a.example"));
+    const file = join(freshDir(), "live.db");
+    const started = startOn(file, blobs, silentLogger, { siteId: "https://b.example" });
+    await expect(started).rejects.toThrow(/https:\/\/a\.example[^]*https:\/\/b\.example/);
+    await expect(started).rejects.toSatisfy(isKestrelBootError);
+    expect(existsSync(file)).toBe(false);
+    expect(existsSync(`${file}.rebuilding`)).toBe(false);
+  });
+
+  it("starts with the siteId the marker holds and writes nothing", async () => {
+    const blobs = fakeBlobs();
+    place(blobs, "20260101T000000Z", 2, null);
+    blobs.blobs.set(markerKey, marker("https://a.example"));
+    const written = puts(blobs);
+    const file = join(freshDir(), "live.db");
+    const { instance } = await startOn(file, written.store, silentLogger, { siteId: "https://a.example" });
+    open.push(instance);
+    expect(rowsIn(file)).toBe(2);
+    expect(written.keys).toEqual([]);
+  });
+
+  it("takes over a replica that holds generations but no marker, writes the marker and says so", async () => {
+    const blobs = fakeBlobs();
+    place(blobs, "20260101T000000Z", 2, null);
+    const { logger, lines } = recordingLogger();
+    const file = join(freshDir(), "live.db");
+    const { instance } = await startOn(file, blobs, logger, { siteId: "https://a.example" });
+    open.push(instance);
+    expect(rowsIn(file)).toBe(2);
+    expect(readJson(blobs, markerKey)).toEqual({ siteId: "https://a.example" });
+    const taken = lines.filter((l) => l.message.includes("replica.json") && l.level === "info");
+    expect(taken).toHaveLength(1);
+    expect(taken[0]?.data).toMatchObject({ siteId: "https://a.example", newestGeneration: "20260101T000000Z" });
+  });
+
+  it("writes the marker into an empty replica", async () => {
+    const blobs = fakeBlobs();
+    const { instance } = await startOn(join(freshDir(), "live.db"), blobs, silentLogger, { siteId: "https://a.example" });
+    open.push(instance);
+    expect(readJson(blobs, markerKey)).toEqual({ siteId: "https://a.example" });
+  });
+
+  it("refuses a marker it cannot read as a siteId", async () => {
+    const blobs = fakeBlobs();
+    blobs.blobs.set(markerKey, { data: new TextEncoder().encode("{not json"), contentType: "application/json" });
+    await expect(startOn(join(freshDir(), "live.db"), blobs, silentLogger, { siteId: "https://a.example" })).rejects.toThrow(/replica\.json/);
+    blobs.blobs.set(markerKey, { data: new TextEncoder().encode(JSON.stringify({ other: 1 })), contentType: "application/json" });
+    await expect(startOn(join(freshDir(), "live.db"), blobs, silentLogger, { siteId: "https://a.example" })).rejects.toSatisfy(isKestrelBootError);
+  });
+
+  it("writes no marker and reads none without a siteId, and ignores a marker that is there", async () => {
+    const blobs = fakeBlobs();
+    place(blobs, "20260101T000000Z", 2, null);
+    blobs.blobs.set(markerKey, marker("https://other.example"));
+    const written = puts(blobs);
+    const { instance } = await startOn(join(freshDir(), "live.db"), written.store);
+    open.push(instance);
+    expect((await instance.sync()).ok).toBe(true);
+    expect(written.keys.some((key) => key.endsWith("replica.json"))).toBe(false);
+    expect(readJson(blobs, markerKey)).toEqual({ siteId: "https://other.example" });
+    const fresh = fakeBlobs();
+    const second = await startOn(join(freshDir(), "live.db"), fresh);
+    open.push(second.instance);
+    expect((await second.instance.sync()).ok).toBe(true);
+    expect([...fresh.blobs.keys()].some((key) => key.endsWith("replica.json"))).toBe(false);
+  });
+
+  it("keeps the marker out of the listing of generations", async () => {
+    const blobs = fakeBlobs();
+    const { instance } = await startOn(join(freshDir(), "live.db"), blobs, silentLogger, { siteId: "https://a.example" });
+    open.push(instance);
+    expect((await instance.sync()).ok).toBe(true);
+    const points = await instance.points();
+    expect(points.ok && points.value.every((p) => p.key.includes("/gen/"))).toBe(true);
   });
 });

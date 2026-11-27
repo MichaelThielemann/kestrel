@@ -92,6 +92,19 @@
 - `replication-sqlite`: when `restoreOnStart` rebuilds a missing file, the start logs one line with `file`,
   `generation`, `durationMs`, `segments` and `bytes`. Earlier, a restore from the module's own generation logged
   nothing; the lines of a restore from a placed generation carry the three measures as well.
+- `replication-sqlite`: the optional config key `siteId`, with no default. Set, the start compares it with
+  `<prefix>replica.json` before it restores or writes anything and fails with a boot error when the file names another
+  value or holds none it can read, so a process started with the credentials of another environment no longer restores
+  that environment's data or writes its own database over it. The check protects a replica only once its marker
+  exists: a replica without the file, including every replica written before this version, is taken over, the file is
+  written with the process's `siteId` and one line logs the newest generation taken over. Every environment therefore
+  needs its own `siteId`, set from its first start on. Without `siteId` nothing is read or written. `kestrel-ops`
+  leaves the file as it is.
+- `replication-sqlite`: a start that restores its own generation logs `at`, the time of the last segment applied, and,
+  for a generation with no `sealed.json` that is named with an order key, one warning that changes after `at` can be
+  missing. A start on a replica without a snapshot logs one info line and adds a note to the health, still `ok`, until
+  the process ends; before, it started empty without a trace. `ReplicationOptions` has the new `startNote`, and the
+  function `namedByTimeAlone` is exported.
 
 ### Changed
 

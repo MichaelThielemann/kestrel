@@ -21,6 +21,14 @@ failed segment in key order. The time a restore takes still grows with the numbe
 is a read of its own, and a new generation, which a snapshot begins, resets the count: `replication.readStatus` shows
 it as `segmentsSinceSnapshot`. When `restoreOnStart` rebuilds a missing file, the start logs one line with `file`,
 `generation`, `durationMs`, `segments` (the segments applied) and `bytes` (read from the snapshot and the segments).
+For the module's own generation the line also carries `at`, the time of the last segment applied. When that
+generation has no `sealed.json` and is named with an order key, the format of this version, the process that wrote it
+may have stopped before it shipped its last changes, and the start logs one warning that changes after `at` can be
+missing; a generation placed with `origin.json` or named by its time alone, as a 5.x release does, draws none. A
+replica without a snapshot starts the database empty: the start logs one info line with `file` and `prefix`, and
+`health()` carries a note, still `ok: true` and shown as `note` by `replication.readStatus`, until the process ends.
+The note calls the empty start expected on a first start; on any other start it points at a blobstore or prefix that
+is not this environment's, since the first sync writes the empty database as the newest generation.
 
 A point-in-time restore through `replication.prepareRestore` writes `<file>.restore` and takes effect when the
 process starts again on the same disk. On an ephemeral disk, such as Cloud Foundry, a restart is a new instance
@@ -187,6 +195,21 @@ it strains the process. The note joins the others and reaches the same places, s
 `replication.readStatus`. Without the key nothing is measured and nothing is reported. Only the database file
 counts, not its `-wal` file, so the buffer of a snapshot can need up to `checkpointBytes` more. A measurement that
 fails leaves the last size as it was and never fails the sync.
+
+The optional `siteId` names the site a replica belongs to, as any string, such as the site's URL; two values name the
+same site only when they are equal character by character. Set, the start reads `<prefix>replica.json` before it
+restores anything or writes anything. When the file names another `siteId`, or none, the start fails with a boot
+error that names both, so a process started with the credentials of another environment does not restore its data
+and does not write its own database over it. The check protects a replica only once its marker exists. A replica
+without the file, which includes every replica written before this version, is taken over: the start writes
+`{ "siteId": "..." }` and logs one line, with the newest generation when it holds generations, so an operator can tell
+whose replica was taken. Every environment therefore needs its own `siteId`, set from its first start on; a process
+that starts with the credentials of another environment and a `siteId` before that environment set its own is not
+stopped. Without `siteId` the file is neither read nor written and
+the start behaves as before. The file lies beside `gen/`, not in it, so listings of generations do not show it, and
+`kestrel-ops` leaves it as it is when it places a generation. After a deliberate move of the site, such as a new
+domain, replace the file with the new value; the value should not come from the same variables as the blobstore's
+credentials, since it would be copied with them.
 
 Every step returns a `Result`. A blobstore `Err` (`Err(TRANSIENT)`, 503, `retryable`) passes
 through unchanged; `replication.prepareRestore` for a point with no snapshot before it, or an
@@ -371,6 +394,7 @@ keys, and nothing keeps a second process from writing.
 | `retentionSeconds` | integer | no | `172800` |
 | `restoreOnStart` | boolean | no | `true` |
 | `databaseSizeNoteBytes` | integer | no | – |
+| `siteId` | string | no | – |
 | `allowConcurrentProcesses` | boolean | no | `false` |
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |

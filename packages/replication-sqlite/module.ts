@@ -5,9 +5,10 @@ import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
 import type { Manifest } from "@michaelthielemann/kestrel";
 import { first, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule, type Deps } from "@michaelthielemann/kestrel/defineModule";
+import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
-import { applyPendingRestore, createReplicationSqlite, listSealedReplica, markerKey, readOrigin, restoreFromBlobs, unplacedNewerGenerations, type Config, type GenerationMarker, type PlacedRestore, type Replication, type ReplicaListing, type ReplicationOptions } from "./impl.ts";
+import { applyPendingRestore, createReplicationSqlite, listReplica, listSealedReplica, markerKey, namedByTimeAlone, readOrigin, restoreFromBlobs, unplacedNewerGenerations, type Config, type GenerationMarker, type PlacedRestore, type Replication, type ReplicaListing, type ReplicationOptions } from "./impl.ts";
 import { lockDatabaseFile, withLockHealth, type ProcessLock } from "./processLock.ts";
 import { checkSkippedRestore, markRestoredThisBoot, reportedRestoreAt, unacknowledgedRestore } from "./restoreFreshness.ts";
 
@@ -21,6 +22,7 @@ export const configSchema = z
     retentionSeconds: z.number().int().positive().default(48 * 3600),
     restoreOnStart: z.boolean().default(true),
     databaseSizeNoteBytes: z.number().int().positive().optional().describe("Add a note to the health when the database file is larger than this many bytes, measured after each successful sync; health stays ok. Not set: the size is not measured"),
+    siteId: z.string().min(1).optional().describe("Names the site this replica belongs to. Set, the start compares it with `<prefix>replica.json` and refuses to start when that names another site; a replica without the file gets it written. Not set: the file is neither read nor written"),
     allowConcurrentProcesses: z.boolean().default(false).describe("Let other processes open the file while this one runs, instead of refusing to start beside them"),
   })
   .strict();
@@ -55,7 +57,40 @@ interface StartListing {
 interface MissingFileRestore {
   listedBefore: StartListing;
   placed?: PlacedRestore;
+  empty?: true;
 }
+
+const siteMarkerKey = (prefix: string): string => `${prefix}replica.json`;
+
+function readSiteId(data: Uint8Array): string | null {
+  try {
+    const parsed: unknown = JSON.parse(new TextDecoder().decode(data));
+    return isRecord(parsed) && typeof parsed.siteId === "string" ? parsed.siteId : null;
+  } catch {
+    return null;
+  }
+}
+
+async function checkSiteMarker(config: Config & { siteId: string }, blobs: Blobstore, logger: Logger): Promise<void> {
+  const key = siteMarkerKey(config.prefix);
+  const blob = await blobs.get(key);
+  if (isErr(blob)) throw new Error(blob.error.message, { cause: blob.error });
+  if (blob.value !== null) {
+    const found = readSiteId(blob.value);
+    if (found === config.siteId) return;
+    const named = found === null ? "holds no readable siteId" : `names siteId ${JSON.stringify(found)}`;
+    throw new KestrelBootError("replication/sqlite", `${key} ${named}, but this process is configured with siteId ${JSON.stringify(config.siteId)}: the blobstore and prefix belong to another site, so the start restores nothing and writes nothing. Use the credentials and prefix of this site; after a deliberate move, such as a new domain, replace ${key} with ${JSON.stringify({ siteId: config.siteId })}.`, "invalid-module-config");
+  }
+  const listing = await listReplica(blobs, config.prefix);
+  if (isErr(listing)) throw new Error(listing.error.message, { cause: listing.error });
+  const put = await blobs.put(key, new TextEncoder().encode(JSON.stringify({ siteId: config.siteId })), { contentType: "application/json" });
+  if (isErr(put)) throw new Error(put.error.message, { cause: put.error });
+  const newest = listing.value.points.at(-1)?.generation;
+  if (newest === undefined) logger.info(`replication/sqlite: wrote ${key} into the empty replica under ${config.prefix}gen/`, { siteId: config.siteId });
+  else logger.info(`replication/sqlite: the replica under ${config.prefix}gen/ holds generations but no ${key}; wrote it with this process's siteId, taking the replica over`, { siteId: config.siteId, newestGeneration: newest });
+}
+
+const emptyStartNote = (prefix: string): string => `replication/sqlite: the replica under ${prefix}gen/ held no snapshot at start, so the database started empty; that is expected on a first start. On any other start, check that the blobstore and prefix are the ones this environment wrote to: the first sync writes this empty database as the newest generation of the replica`;
 
 function placedWithoutSnapshotError(file: string, prefix: string, generations: readonly string[]): string {
   const generation = generations.at(-1) ?? "";
@@ -87,16 +122,17 @@ async function restoreMissingFile(config: Config, blobs: Blobstore, logger: Logg
   const unplaced = await confirmedUnplaced(blobs, config.prefix, listing);
   if (unplaced.newest !== null && unplaced.generations.length > 0) throw new Error(unplacedGenerationsError(config.file, config.prefix, unplaced.newest, unplaced.generations));
   if (newest !== null && segments !== null && missing > 0) throw new Error(unlistedSegmentsError(config.file, config.prefix, newest, segments, missing));
+  if (!listing.points.some((p) => p.kind === "snapshot")) {
+    logger.info("replication/sqlite: the replica holds no snapshot, so the database starts empty", { file: config.file, prefix: config.prefix });
+    return { ...startListing, empty: true };
+  }
   const rebuilt = rebuildFile(config.file);
   const restoreStartedAt = performance.now();
   const restored = await restoreFromBlobs(blobs, config.prefix, {}, rebuilt, listing.points, listing.sizes);
-  if (isErr(restored)) {
-    if (restored.error.message.includes("no snapshot")) return startListing;
-    throw new Error(restored.error.message, { cause: restored.error });
-  }
-  const { generation, segments: appliedSegments, bytes } = restored.value;
+  if (isErr(restored)) throw new Error(restored.error.message, { cause: restored.error });
+  const { generation, at: restoredAt, segments: appliedSegments, bytes } = restored.value;
   const measured: RestoreMeasure = { durationMs: Math.round(performance.now() - restoreStartedAt), segments: appliedSegments, bytes };
-  const recorded = await recordRebuild(config, blobs, logger, bootStartedAt, generation, listing.markers.get(generation)?.has("applied") === true, measured);
+  const recorded = await recordRebuild(config, blobs, logger, bootStartedAt, generation, listing.markers.get(generation)?.has("applied") === true, measured, { at: restoredAt, unsealed: generation === newest && segments === null });
   for (const suffix of ["-wal", "-shm"]) rmSync(config.file + suffix, { force: true });
   renameSync(rebuilt, config.file);
   return recorded === undefined ? startListing : { ...startListing, placed: recorded };
@@ -108,11 +144,13 @@ interface RestoreMeasure {
   bytes: number;
 }
 
-async function recordRebuild(config: Config, blobs: Blobstore, logger: Logger, bootStartedAt: number, generation: string, acknowledged: boolean, measured: RestoreMeasure): Promise<PlacedRestore | undefined> {
+async function recordRebuild(config: Config, blobs: Blobstore, logger: Logger, bootStartedAt: number, generation: string, acknowledged: boolean, measured: RestoreMeasure, restored: { at: number; unsealed: boolean }): Promise<PlacedRestore | undefined> {
   const origin = await readOrigin(blobs, config.prefix, generation);
   if (isErr(origin) && origin.error.code === "NOT_FOUND") {
     markRestoredThisBoot(config.file, bootStartedAt);
-    logger.info("replication/sqlite: restored the database file from the newest generation of the replica", { file: config.file, generation, ...measured });
+    const at = new Date(restored.at).toISOString();
+    logger.info("replication/sqlite: restored the database file from the newest generation of the replica", { file: config.file, generation, at, ...measured });
+    if (restored.unsealed && !namedByTimeAlone(generation)) logWarn(logger, `replication/sqlite: the generation restored from has no sealed.json, so the process that wrote it may have stopped before it shipped its last changes; changes after ${at} can be missing`, { file: config.file, generation, at });
     return undefined;
   }
   if (isErr(origin)) {
@@ -138,6 +176,7 @@ function reportingSteps(manifest: Manifest): Set<string> {
 async function start(config: Config, deps: Deps, lock: ProcessLock): Promise<ReplicationInstance> {
   const blobs = deps.get(BLOBSTORE);
   const bootStartedAt = deps.bootStartedAt ?? Date.now();
+  if (config.siteId !== undefined) await checkSiteMarker({ ...config, siteId: config.siteId }, blobs, deps.logger);
   const restoredFromMarker = applyPendingRestore(config.file, () => markRestoredThisBoot(config.file, bootStartedAt, true));
   let restore: MissingFileRestore | undefined;
   if (config.restoreOnStart) {
@@ -147,6 +186,7 @@ async function start(config: Config, deps: Deps, lock: ProcessLock): Promise<Rep
   const placed = restore === undefined ? unacknowledgedRestore(config.file) : (restore.placed ?? null);
   const options: ReplicationOptions = { logger: deps.logger };
   if (restore !== undefined) options.listedBefore = restore.listedBefore;
+  if (restore?.empty === true) options.startNote = emptyStartNote(config.prefix);
   if (placed !== null) {
     options.placedRestore = placed;
     options.onAcknowledged = () => {

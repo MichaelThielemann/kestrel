@@ -79,3 +79,31 @@ describe("restore onto a runtime that understands origin.json", () => {
     }
   });
 });
+
+describe("restore and the replica.json marker", () => {
+  it("leaves a replica.json next to gen/ as it was and writes no key beside gen/", async () => {
+    const bucket = new MemoryBucket("marker");
+    const store = memoryStore(bucket);
+    const h = createHarness({ store });
+    try {
+      await h.app.start();
+      await h.app.seed();
+      const backup = await h.run(["backup", "create", "--freeze", "--json"]);
+      expect(backup.code).toBe(0);
+      const marker = new TextEncoder().encode(JSON.stringify({ siteId: "https://a.example" }));
+      await store.put(`${PREFIXES.replica}replica.json`, marker);
+      const before = [...bucket.objects.keys()].filter((key) => !key.startsWith(`${PREFIXES.replica}gen/`)).sort();
+
+      const restored = await h.run(["restore", "--backup", String(backup.json.id), "--yes", "--answers", h.answers({ "access-changes": "accept" }), "--json"]);
+      expect(restored.code).toBe(0);
+
+      expect(Buffer.from(bucket.objects.get(`${PREFIXES.replica}replica.json`)?.data ?? new Uint8Array()).equals(Buffer.from(marker))).toBe(true);
+      const beside = [...bucket.objects.keys()].filter((key) => key.startsWith(PREFIXES.replica) && !key.startsWith(`${PREFIXES.replica}gen/`));
+      expect(beside).toEqual([`${PREFIXES.replica}replica.json`]);
+      expect(before.filter((key) => key.startsWith(PREFIXES.replica))).toEqual(beside);
+      expect(bucket.writes.filter((write) => write.key === `${PREFIXES.replica}replica.json` && write.existed)).toEqual([]);
+    } finally {
+      await h.dispose();
+    }
+  });
+});

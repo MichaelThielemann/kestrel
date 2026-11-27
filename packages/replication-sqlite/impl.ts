@@ -25,6 +25,8 @@ export interface Config {
   restoreOnStart: boolean;
   /** Adds a note to the health once the database file is larger than this many bytes, measured after each successful sync. Default: not measured. */
   databaseSizeNoteBytes?: number | undefined;
+  /** Names the site the replica belongs to; the module's start compares it with `<prefix>replica.json`, the instance itself ignores it. */
+  siteId?: string | undefined;
 }
 
 /** Tuning knobs of {@link createReplicationSqlite} that are not part of the module config. */
@@ -50,6 +52,8 @@ export interface ReplicationOptions {
   placedRestore?: PlacedRestore;
   /** Called once every `applied.json` of {@link ReplicationOptions.placedRestore} is written. */
   onAcknowledged?: () => void;
+  /** A note the health carries until the instance is closed, such as that the start found nothing to restore. */
+  startNote?: string;
 }
 
 /** A reported restore from a generation placed with `origin.json`, waiting for its `applied.json`. */
@@ -173,6 +177,11 @@ const stamp = (ms: number): string => new Date(ms).toISOString().replace(/[-:]/g
 const unstamp = (s: string): number => Date.parse(s.replace(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/, "$1-$2-$3T$4:$5:$6Z"));
 const orderKey = (ms: number): string => ms.toString(16).padStart(12, "0");
 const TIME_ONLY = /^\d{8}T\d{6}Z$/;
+
+/** Whether a generation is named by its time alone, the way a 5.x release and a placement name it, without the order key this version appends. */
+export function namedByTimeAlone(generation: string): boolean {
+  return TIME_ONLY.test(generation);
+}
 const generationTime = (generation: string): number => {
   const order = /^[0-9a-f]{12}/.exec(generation.slice(17))?.[0];
   const time = unstamp(generation.slice(0, 16));
@@ -1242,6 +1251,7 @@ export function createReplicationSqlite(config: Config, blobs: Blobstore, now: (
     health(): ModuleHealth {
       const notes: string[] = [];
       if (restorePrepared) notes.push("replication/sqlite: a restore is prepared; restart the process on this disk to apply it (a new instance on an empty disk never sees it)");
+      if (options.startNote !== undefined) notes.push(options.startNote);
       const behind = syncBehind();
       if (behind !== null) notes.push(behind);
       if (otherWriter !== null) notes.push(`replication/sqlite: another process writes to this replica (${otherWriter.key}, seen ${new Date(otherWriter.seenAt).toISOString()}); stop it, then run replication.snapshot here so the next restore starts from this process's data`);

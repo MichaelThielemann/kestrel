@@ -109,6 +109,11 @@
               "exclusiveMinimum": 0,
               "description": "Add a note to the health when the database file is larger than this many bytes, measured after each successful sync; health stays ok. Not set: the size is not measured"
             },
+            "siteId": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Names the site this replica belongs to. Set, the start compares it with `<prefix>replica.json` and refuses to start when that names another site; a replica without the file gets it written. Not set: the file is neither read nor written"
+            },
             "allowConcurrentProcesses": {
               "type": "boolean",
               "default": false,
@@ -200,6 +205,16 @@
           {
             "path": "databaseSizeNoteBytes",
             "type": "integer",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "missing",
+            "value": null,
+            "redacted": false
+          },
+          {
+            "path": "siteId",
+            "type": "string",
             "required": false,
             "secret": false,
             "set": false,
