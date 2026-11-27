@@ -3,7 +3,7 @@ import type { OpsContext } from "./context.ts";
 import { OpsError } from "./errors.ts";
 import { fixedText, literal } from "./redact.ts";
 import { unfinishedPlacements } from "./placements.ts";
-import { completeGeneration, completeUntil, stableGenerations, type Generation } from "./replica.ts";
+import { completeGeneration, completeUntil, segmentsBelow, stableGenerations, type Generation } from "./replica.ts";
 
 /** Where a restore from the replica goes: the state at the time `at`, in epoch milliseconds, or the whole generation named `generation`. */
 export type PointTarget = { at: number } | { generation: string };
@@ -54,4 +54,10 @@ export async function replicaPoint(ctx: OpsContext, target: PointTarget): Promis
 export function cutWarnings(point: ReplicaPoint): string[] {
   if (point.cut.length === 0 || point.at === null) return [];
   return [fixedText`generation ${literal(point.generation.name)} lacks segment number(s) ${literal(point.cut.join(", "))} right after the last one stamped up to ${literal(iso(point.at))}, so the restored state ends at the segment before them`];
+}
+
+/** The generation of `point` as the restore rebuilds it: without the segments from the first number in `cut` on. */
+export function buildable(point: ReplicaPoint): Generation {
+  const first = point.cut[0];
+  return first === undefined ? point.generation : segmentsBelow(point.generation, first);
 }

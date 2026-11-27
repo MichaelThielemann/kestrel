@@ -81,10 +81,12 @@
   target that keeps its disk) and starts the app. It changes neither originals nor the delivery prefix and warns
   before the `confirm` answer that outputs of documents created or moved after the time stay online and that
   originals deleted for good since then stay missing. It reaches back as far as `retentionSeconds` of
-  `replication-sqlite` keeps generations (48 hours by default); times are whole seconds. A time before the oldest
-  snapshot, an unknown generation, an unfinished placement, a missing segment among those up to the time, a point
-  before a generation an update placed and a replication runtime before 6 end with exit 1 before the app stops;
-  segments missing right after the last one up to the time end the restored state there, with a warning. The `kestrel-ops/restore@1` document of such a
+  `replication-sqlite` keeps generations (48 hours by default); the time is compared with the segment times the app
+  stamps by its own clock, in whole seconds. A time before the oldest snapshot, an unknown generation, an unfinished
+  placement, a missing segment among those up to the time, a point that holds the data of another release than the
+  one that runs (by the placements of deploys and rollbacks in the update journal) and a replication runtime before 6
+  end with exit 1 before the app stops; segments missing right after the last one up to the time end the restored
+  state there, with a warning. The `kestrel-ops/restore@1` document of such a
   restore carries `point` and `warnings` and no `backupId`; that of `restore --backup` is unchanged.
   `restore --to local <dir>` takes `--at` and `--generation` as well. The library exports `restoreAt` with
   `RestoreAtOptions`, `RestoreAtResult` and `RestoredPoint`, and `PointTarget`; `LocalRestoreOptions` takes the
@@ -182,7 +184,8 @@
 
 - `replication-sqlite`: `restoreFromBlobs` with `at`, and so `replication.prepareRestore` with `at`, applies the WAL
   segments in key order up to the first one stamped after the time and answers `NOT_FOUND`, naming the generation
-  and the missing numbers, when a segment number is missing among them; no `<file>.restore` is written then.
+  and the missing numbers, when a segment number below that first later segment's is missing; no `<file>.restore`
+  is written then.
   Earlier, it applied every segment stamped at or before the time, skipping missing ones, so a gap or a clock that
   jumped back rebuilt a state the database never had. Without `at` nothing changes.
 - `kestrel update` names a second cause when its local start becomes ready without applying a pending content

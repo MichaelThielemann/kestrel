@@ -1156,15 +1156,13 @@ describe("restoreFromBlobs to a point in time", () => {
     const error = expectErr(await s.restoreResult({ at: s.times[3] ?? 0 }), "NOT_FOUND");
     expect(error.message).toContain(s.generation);
     expect(error.message).toMatch(/segments 1, 2\b/);
-    expect(await s.restoredCount({ at: s.times[2] ?? 0 })).toMatchObject({ n: 2, ok: "ok", segments: 1, at: s.times[0] });
+    expect(expectErr(await s.restoreResult({ at: s.times[0] ?? 0 }), "NOT_FOUND").message).toMatch(/segments 1, 2\b/);
   });
 
-  it("applies the segments before a gap that lies after the time, and ends at the segment before a gap the time falls into", async () => {
+  it("applies the segments before a gap that lies after the first segment stamped after the time", async () => {
     const s = await timedReplica([10_000, 10_000, 10_000, 10_000]);
     s.blobs.blobs.delete(s.segments[3] ?? "");
     expect(await s.restoredCount({ at: s.times[1] ?? 0 })).toMatchObject({ n: 3, ok: "ok", segments: 2, at: s.times[1] });
-    s.blobs.blobs.delete(s.segments[1] ?? "");
-    expect(await s.restoredCount({ at: s.times[1] ?? 0 })).toMatchObject({ n: 2, ok: "ok", segments: 1, at: s.times[0] });
   });
 
   it("stops at the first segment after the time, so a segment stamped earlier after the clock jumped back is not applied", async () => {
@@ -1189,6 +1187,7 @@ describe("restoreFromBlobs to a point in time", () => {
     s.blobs.blobs.delete(s.segments[1] ?? "");
     const error = expectErr(await s.repl.prepareRestore({ at: s.times[2] ?? 0 }), "NOT_FOUND");
     expect(error.message).toContain(s.generation);
+    expect(expectErr(await s.repl.prepareRestore({ at: s.times[1] ?? 0 }), "NOT_FOUND").message).toMatch(/segment 1\b/);
     expect(existsSync(restoreMarker(s.file))).toBe(false);
     expect((await s.repl.status()).pendingRestore).toBeNull();
   });

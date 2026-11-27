@@ -360,10 +360,10 @@ async function applySegments(blobs: Blobstore, segments: readonly Point[], sizes
  * failed segment in key order is answered, or thrown when that read threw.
  *
  * With `target.at`, the segments are applied in key order up to the first one stamped after it, also when a later
- * one is stamped earlier again; a sequence number missing among them is answered with `NOT_FOUND` naming the
- * generation and the missing numbers, before anything is read. A number missing right before that first later
- * segment lies outside them, so the state ends at the segment before it, which `at` of the answer names. Segment
- * times are whole seconds.
+ * one is stamped earlier again; a sequence number missing below that first later segment's, or below the highest
+ * listed when none is stamped after the time, is answered with `NOT_FOUND` naming the generation and the missing
+ * numbers, before anything is read. Segment times are whole seconds, stamped by the clock of the process that wrote
+ * them.
  */
 export async function restoreFromBlobs(blobs: Blobstore, prefix: string, target: { generation?: string; at?: number }, outFile: string, listed?: readonly Point[], sizes?: ReadonlyMap<string, number>): Promise<Result<RestoredReplica, KestrelError<"NOT_FOUND" | "TRANSIENT">>> {
   let points: readonly Point[];
@@ -386,7 +386,7 @@ export async function restoreFromBlobs(blobs: Blobstore, prefix: string, target:
     const later = wal.findIndex((x) => x.at > until);
     segments = later < 0 ? wal : wal.slice(0, later);
     const shown = new Set(segments.map((x) => segmentSeq(x.key)));
-    const bound = Math.max(-1, ...shown) + 1;
+    const bound = later < 0 ? Math.max(-1, ...shown) + 1 : segmentSeq(wal[later]?.key ?? "");
     const missing: number[] = [];
     for (let seq = 0; seq < bound; seq++) if (!shown.has(seq)) missing.push(seq);
     if (missing.length > 0) return err(failure("NOT_FOUND", `replication/sqlite: generation ${generation} lacks WAL segment${missing.length > 1 ? "s" : ""} ${missing.join(", ")} up to ${new Date(until).toISOString()}, so its state at that time cannot be rebuilt`));

@@ -60,7 +60,7 @@ state.
 it stops the app, shows what it would drop, writes a `pre-restore` backup, promotes the database and starts the
 app; `kestrel restore --generation <name>` does the same with a whole replica generation. It reaches back as far as
 the replica keeps generations, `retentionSeconds` of `replication-sqlite` (48 hours by default; raise it to reach
-further), and its times are whole seconds. It takes the whole database back and discards everything written since,
+further). The time is compared with the segment times the app stamps by its own clock, in whole seconds. It takes the whole database back and discards everything written since,
 on every collection. It changes neither originals nor the delivery prefix, and says so before it asks: outputs of
 documents created or moved after the time stay online until they are removed, since the app renders again only
 the outputs its restored database knows, and an original deleted for good after the time stays missing. A backup

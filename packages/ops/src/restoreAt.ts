@@ -1,12 +1,14 @@
 import { recordQuietly, runtimeVersion, stopTarget, type OpsContext } from "./context.ts";
 import { OpsError } from "./errors.ts";
 import { parseJsonOrNull } from "./layout.ts";
-import { cutWarnings, replicaPoint, type PointTarget, type ReplicaPoint } from "./point.ts";
+import { buildable, cutWarnings, replicaPoint, type PointTarget, type ReplicaPoint } from "./point.ts";
 import { confirm } from "./questions.ts";
 import { fixedLines, fixedText, literal } from "./redact.ts";
 import { buildDatabase, majorOf, markerKey, SEALING_MAJOR, type Acknowledgement, type Generation, type Promoted } from "./replica.ts";
 import { placeAndStart, readCurrent, reportLoss, transportClock, whileStopped, writeSafetyBackup, type RestoreState } from "./restore.ts";
 import type { LossReport } from "./sqlite.ts";
+import { listUpdateRuns, readUpdateRun } from "./update/journal.ts";
+import type { VersionSet } from "./update/types.ts";
 
 /** Options of {@link restoreAt}: exactly one of `at` and `generation`. */
 export interface RestoreAtOptions {
@@ -52,13 +54,11 @@ function pointTarget(options: RestoreAtOptions): PointTarget {
 
 const flagOf = (target: PointTarget): string => ("at" in target ? "--at" : "--generation");
 
-async function refuseAcrossUpgrade(ctx: OpsContext, chosen: ReplicaPoint): Promise<void> {
-  const own = (await originOf(ctx, chosen.generation))?.nonce ?? null;
-  for (const generation of chosen.later) {
-    const origin = await originOf(ctx, generation);
-    if (origin?.kind !== "upgrade" || origin.nonce === own) continue;
-    throw new OpsError(`generation ${chosen.generation.name} predates generation ${generation.name}, which an update placed with its migrated database; the release that runs now may not read the state before it. Choose a later point, or go back with kestrel update rollback`, 1, `gen/${generation.name}`);
-  }
+interface ReleasePlacement {
+  generation: string;
+  release: VersionSet | null;
+  before: VersionSet | null;
+  runId: string | null;
 }
 
 async function originOf(ctx: OpsContext, generation: Generation): Promise<{ kind: unknown; nonce: unknown } | null> {
@@ -66,6 +66,50 @@ async function originOf(ctx: OpsContext, generation: Generation): Promise<{ kind
   const data = await ctx.app.get(markerKey(ctx.env.app.replicaPrefix, generation.name, "origin"));
   const origin: unknown = data === null ? null : parseJsonOrNull(data);
   return typeof origin === "object" && origin !== null ? { kind: Reflect.get(origin, "kind"), nonce: Reflect.get(origin, "nonce") } : null;
+}
+
+async function releasePlacements(ctx: OpsContext, gens: readonly Generation[]): Promise<ReleasePlacement[]> {
+  const placements: ReleasePlacement[] = [];
+  for (const entry of await listUpdateRuns(ctx, ctx.envName)) {
+    const run = await readUpdateRun(ctx, entry.runId);
+    for (const record of run.records) {
+      const generation = record.data.generation;
+      if (record.state !== "done" || typeof generation !== "string") continue;
+      if (record.step === "promote" && record.phase === "deploy") placements.push({ generation, release: run.versions?.to ?? null, before: run.versions?.from ?? null, runId: run.runId });
+      else if (record.step === "re-promote") placements.push({ generation, release: run.versions?.from ?? null, before: run.versions?.to ?? null, runId: run.runId });
+    }
+  }
+  const recorded = new Set(placements.map((p) => p.generation));
+  const nonces = new Set<unknown>();
+  for (const generation of gens) {
+    const origin = await originOf(ctx, generation);
+    if (origin === null || nonces.has(origin.nonce)) continue;
+    nonces.add(origin.nonce);
+    if (origin.kind === "upgrade" && !recorded.has(generation.name)) placements.push({ generation: generation.name, release: null, before: null, runId: null });
+  }
+  return placements.sort((a, b) => (a.generation < b.generation ? -1 : a.generation > b.generation ? 1 : 0));
+}
+
+const releaseOf = (placements: readonly ReleasePlacement[], generation: string): VersionSet | null => {
+  const placed = placements.filter((p) => p.generation <= generation).at(-1);
+  return placed === undefined ? (placements[0]?.before ?? null) : placed.release;
+};
+
+const sameRelease = (a: VersionSet | null, b: VersionSet | null): boolean => a !== null && b !== null && JSON.stringify(Object.entries(a).sort()) === JSON.stringify(Object.entries(b).sort());
+
+const releaseName = (release: VersionSet | null): string => (release === null ? "an unknown release" : `Kestrel ${release["@michaelthielemann/kestrel"] ?? Object.entries(release).map(([name, version]) => `${name}@${version}`).join(", ")}`);
+
+async function refuseOtherRelease(ctx: OpsContext, chosen: ReplicaPoint): Promise<void> {
+  const newest = chosen.later.at(-1)?.name ?? chosen.generation.name;
+  const placements = await releasePlacements(ctx, [chosen.generation, ...chosen.later]);
+  const between = placements.filter((p) => p.generation > chosen.generation.name && p.generation <= newest);
+  const first = between[0];
+  if (first === undefined) return;
+  const point = releaseOf(placements, chosen.generation.name);
+  const running = releaseOf(placements, newest);
+  if (sameRelease(point, running)) return;
+  const by = first.runId === null ? "an update this backup location's journal does not record" : `update run ${first.runId}`;
+  throw new OpsError(`generation ${chosen.generation.name} holds the data of ${releaseName(point)}, but the environment runs ${releaseName(running)} since ${by} placed generation ${first.generation}; choose a point after ${first.generation}, or restore a backup of the release that runs`, 1, `gen/${first.generation}`);
 }
 
 function leftAsIs(until: number): string[] {
@@ -78,8 +122,8 @@ function leftAsIs(until: number): string[] {
 
 /**
  * Restores the replica's state at a time, or a whole generation, over the environment: refuses a replication
- * runtime before 6, which does not render the output again after a restore, and a point before a generation an
- * update placed; shows what the restore leaves as it is and asks `confirm`; stops the app, rebuilds the point from
+ * runtime before 6, which does not render the output again after a restore, and a point that holds the data of
+ * another release than the one that runs, as the update journal's placements tell; shows what the restore leaves as it is and asks `confirm`; stops the app, rebuilds the point from
  * the replica, reports what the restore discards (with explicit consent for access changes), takes a `pre-restore`
  * backup of the stopped state, empties the login sessions of the rebuilt database, promotes it as the newest replica
  * generation (or places it for a target that keeps its disk) and starts the app. Originals and the delivery prefix
@@ -93,7 +137,7 @@ export async function restoreAt(ctx: OpsContext, options: RestoreAtOptions): Pro
   const major = majorOf(runtime);
   if (major !== null && major < SEALING_MAJOR) throw new OpsError(`restore ${flag} needs a replication runtime from ${SEALING_MAJOR} on, which renders the output again after a restore; the app runs ${runtime ?? ""}, whose delivery prefix would keep the output of the current state. Restore a backup with restore --backup <id>`, 1, flag);
   const chosen = await replicaPoint(ctx, target);
-  await refuseAcrossUpgrade(ctx, chosen);
+  await refuseOtherRelease(ctx, chosen);
   const warnings = [...cutWarnings(chosen), ...leftAsIs(chosen.at ?? chosen.generation.lastFrameAt)];
   if (major === null) warnings.push(fixedText`the target does not report its replication runtime version; a runtime before ${SEALING_MAJOR} does not render the output again after a restore, and the delivery prefix then keeps the output of the current state`);
   for (const line of warnings) ctx.out.warn(line);
@@ -108,8 +152,9 @@ async function restoreStopped(ctx: OpsContext, target: PointTarget, confirmed: R
   const current = await readCurrent(ctx, stoppedAt);
   const chosen = await replicaPoint(ctx, target);
   if (chosen.generation.name !== confirmed.generation.name) throw new OpsError(`the replica changed while the app stopped: the point is now in generation ${chosen.generation.name}, not ${confirmed.generation.name}; run the restore again`, 1, flagOf(target));
+  if (chosen.cut.join(",") !== confirmed.cut.join(",")) throw new OpsError(`the replica changed while the app stopped: generation ${chosen.generation.name} now lacks segment number(s) ${chosen.cut.join(", ") || "none"} right after the point, not ${confirmed.cut.join(", ") || "none"}; run the restore again`, 1, flagOf(target));
   const restoredDb = ctx.workspace.path("point.db");
-  const built = await buildDatabase(ctx.app, ctx.env.app.replicaPrefix, chosen.generation, restoredDb, chosen.at ?? undefined);
+  const built = await buildDatabase(ctx.app, ctx.env.app.replicaPrefix, buildable(chosen), restoredDb, chosen.at ?? undefined);
   const point: RestoredPoint = { generation: built.generation, requestedAt: chosen.at, lastFrameAt: built.at, segments: built.segments };
   const time = new Date(built.at).toISOString();
   ctx.out.info(fixedText`generation ${literal(built.generation)} rebuilt up to ${literal(time)} (${built.segments} segment(s))`);

@@ -335,16 +335,23 @@ was taken at or before it, with its WAL segments up to the first one stamped aft
 rebuilds a generation with every segment it holds. An unfinished placement of an earlier restore is never chosen;
 naming one with `--generation` is refused. A time before the snapshot of the oldest generation, a name the replica
 does not hold, a segment number that stays missing in the listing among the segments up to the time (for
-`--generation`, anywhere in the generation), and a point before a generation an update placed (whose migrated
-database the release that runs now may need) end with exit 1 before the app stops, as does a replication runtime
-before 6, which does not render the output again after a restore. Segment numbers that stay missing right after the
-last segment up to the time, before the first one stamped after it, cannot be placed before or after the time: the
-restored state then ends at the last segment before them, and the restore says so with the other warnings. Given
+`--generation`, anywhere in the generation), and a point that holds the data of another release than the one that
+runs end with exit 1 before the app stops, as does a replication runtime before 6, which does not render the output
+again after a restore. A point's release is the one the newest generation an update placed at or before it brought:
+the `promote` of a deploy brings the release it deploys, the `re-promote` of its rollback the release it rolls back
+to, as the update journal of the backup location records them; a generation placed with `origin.json` of kind
+`upgrade` that the journal does not record brings an unknown release. When such a placement lies between the point
+and the newest generation, the point's release must be the known release of the newest one. Segment numbers that
+stay missing right after the last segment up to the time, before the first one stamped after it, cannot be placed
+before or after the time: after the warning and the `confirm` answer the restore rebuilds the generation without the
+segments from the first missing number on, so the restored state ends at the last segment before them. When the
+segments missing there differ once the app stopped, the restore ends with exit 1 and starts the app again. Given
 together, `--backup`, `--latest`, `--at` and `--generation` are a usage error (exit 2).
 
 The replica reaches back as far as `replication-sqlite` keeps generations, `retentionSeconds` (48 hours by
-default); raise it to reach further. Segment times are whole seconds, so a time inside a second includes the
-segments stamped with that second. The restore takes the whole database back to that time and discards everything
+default); raise it to reach further. `--at` is compared with the times in the segment names, which the app stamps
+by its own clock in whole seconds: a time inside a second includes the segments stamped with that second, and an
+app whose clock runs off shifts the point by as much. The restore takes the whole database back to that time and discards everything
 written since, on every collection.
 
 Before the `confirm` answer the restore warns, and the JSON document lists in `warnings`, that it changes neither
@@ -356,7 +363,8 @@ what the restore discards (asking `access-changes` in a `production` environment
 source `<generation>@<time of the last segment applied>` (or installs it on a target that keeps its disk) and
 starts the app. Its `kestrel-ops/restore@1` document carries `point` (`generation`, `requestedAt`, null for
 `--generation`, `lastFrameAt`, the time of the last segment applied, and `segments`), `warnings`, `loss`,
-`safetyBackup`, `sessionsDeleted`, `promoted`, `acknowledgement` and `ownGeneration`, and no `backupId`.
+`safetyBackup`, `sessionsDeleted`, `promoted`, `acknowledgement` and `ownGeneration`. `backupId` is absent, as are
+`noop`, `originalsRestored`, `newerOriginals` and `delivery`, which only `restore --backup` carries.
 
 ### Promotion
 A promoted generation is a `VACUUM INTO` copy without `-wal`, named `gen/<yyyymmddThhmmssZ>/snapshot.db` by

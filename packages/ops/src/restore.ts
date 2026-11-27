@@ -8,7 +8,7 @@ import { Interrupted } from "./interrupt.ts";
 import { fromJsonl, hex, keys, type BlobEntry, type Manifest, type SiteEntry } from "./layout.ts";
 import { confirm } from "./questions.ts";
 import { placedUnstarted, recordPlacement, unfinishedPlacements } from "./placements.ts";
-import { cutWarnings, replicaPoint, type PointTarget } from "./point.ts";
+import { buildable, cutWarnings, replicaPoint, type PointTarget } from "./point.ts";
 import { buildDatabase, checkPromotable, completeGeneration, listGenerations, majorOf, markerKey, namesAfterListed, promote, promotionName, readAcknowledgement, sealOf, SEALING_MAJOR, stableGenerations, type Acknowledgement, type Generation, type Promoted, type SealReport } from "./replica.ts";
 import { updateSettings } from "./environments.ts";
 import { appClock, type ServerClock } from "./serverTime.ts";
@@ -580,7 +580,7 @@ export async function restoreToLocal(ctx: OpsContext, options: LocalRestoreOptio
   if (options.backupId === null && options.point !== undefined) {
     const chosen = await replicaPoint(ctx, options.point);
     for (const line of cutWarnings(chosen)) ctx.out.warn(line);
-    const built = await buildDatabase(ctx.app, ctx.env.app.replicaPrefix, chosen.generation, source, chosen.at ?? undefined);
+    const built = await buildDatabase(ctx.app, ctx.env.app.replicaPrefix, buildable(chosen), source, chosen.at ?? undefined);
     ctx.out.info(fixedText`generation ${literal(built.generation)} rebuilt up to ${literal(new Date(built.at).toISOString())} (${built.segments} segment(s))`);
   } else if (options.backupId === null) {
     const gens = await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll);

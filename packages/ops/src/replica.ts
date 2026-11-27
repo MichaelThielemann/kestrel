@@ -111,11 +111,12 @@ export function blobstoreOf(store: ObjectStore): Blobstore {
  * which passes `quick_check`. A later listing that lags behind cannot drop a segment; a listing with a gap in its
  * segment numbers, a listed object that reads as missing and a database that fails `quick_check` are refused with an
  * {@link OpsError}. A store operation that throws, such as a timeout or an interruption, is thrown unchanged; of several, the one of the segment listed first.
- * With `at`, only the segments up to the first one stamped after it in key order are applied, and only a gap among
- * them is refused; `at` is then the time of the last segment applied, or of the snapshot when none was.
+ * With `at`, only the segments up to the first one stamped after it in key order are applied, and only a gap below
+ * that first later segment's number is refused; `at` is then the time of the last segment applied, or of the
+ * snapshot when none was.
  */
 export async function buildDatabase(store: ObjectStore, prefix: string, generation: Generation, outFile: string, at?: number): Promise<{ generation: string; at: number; segments: number }> {
-  const gap = missingSegments(generation, at === undefined ? numbered(generation) : numberedUntil(generation, at));
+  const gap = missingSegments(generation, at === undefined ? numbered(generation) : numberedBefore(generation, at));
   if (gap.length > 0) throw new OpsError(at === undefined ? gapMessage(generation, gap) : gapUntilMessage(generation, gap, at), 1, `${prefix}gen/${generation.name}`);
   const listed = [generation.snapshot, ...generation.segments].filter((info): info is ObjectInfo => info !== null).map((info) => ({ key: info.key, size: info.size }));
   const thrown: { key: string; cause: unknown }[] = [];
@@ -229,6 +230,12 @@ async function listUntilComplete(store: ObjectStore, prefix: string, generation:
  */
 export function completeGeneration(store: ObjectStore, prefix: string, generation: Generation, poll: PollOptions = {}): Promise<Generation> {
   return listUntilComplete(store, prefix, generation, numbered, (missing, listings, listed) => `${gapMessage(listed, missing)} after ${listings} listings`, poll);
+}
+
+/** `generation` as listed without its segments numbered `seq` or higher. */
+export function segmentsBelow(generation: Generation, seq: number): Generation {
+  const segments = generation.segments.filter((info) => segmentSeq(info) < seq);
+  return { ...generation, segments, lastFrameAt: Math.max(unstamp(generation.name.slice(0, 16)), ...segments.map(segmentTime)) };
 }
 
 /**

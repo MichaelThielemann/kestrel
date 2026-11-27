@@ -213,11 +213,10 @@ credentials, since it would be copied with them.
 
 Every step returns a `Result`. A blobstore `Err` (`Err(TRANSIENT)`, 503, `retryable`) passes
 through unchanged; `replication.prepareRestore` for a point with no snapshot before it, an
-unknown `generation`, or an `at` whose segments lack a sequence number among them, is `Err(NOT_FOUND)` and writes
-no `<file>.restore`; an unparsable `at` in the payload is `Err(VALIDATION)`. With `at`, the segments apply in key
-order up to the first one stamped after it, so a segment stamped earlier after the clock jumped back is not applied,
-and a number missing right before that first later segment ends the state at the segment before it, which `at` of
-the answer names; segment times are whole seconds.
+unknown `generation`, or an `at` below whose first later segment a sequence number is missing, is `Err(NOT_FOUND)`
+and writes no `<file>.restore`; an unparsable `at` in the payload is `Err(VALIDATION)`. With `at`, the segments apply
+in key order up to the first one stamped after it, so a segment stamped earlier after the clock jumped back is not
+applied; `at` is compared with the segment times, which the process stamps by its own clock in whole seconds.
 
 | Step | reads | writes | errors |
 |---|---|---|---|
