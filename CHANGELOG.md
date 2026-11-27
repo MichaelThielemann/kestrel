@@ -6,9 +6,11 @@
 
 - `kestrel-ops`: the new optional `backups.retention.maxAgeDays` (a positive whole number) makes `backup prune`
   remove a backup older than that many days even when the count of its kind or the newest-of-its-major rule would keep
-  it. The newest complete verified backup of the environment, backups an update or an open run pinned, and backups
-  written to within the last day stay. Without the field nothing changes. A deploy within a major that pins no cutover
-  backup loses it after the limit, and `update rollback` of that run is refused from then on.
+  it. The newest complete verified backup of the environment that holds a database, backups an update or an open run
+  pinned, and backups written to within the last day stay. Without the field nothing changes. A deploy within a major
+  that pins no cutover backup loses it after the limit, and `update rollback` of that run is refused from then on. A
+  `kestrel.environments.json` that sets the field needs this kestrel-ops version or later; the schema of earlier
+  versions rejects it with exit 2.
 
 - `kestrel-ops`: `status` reports a newest replica generation older than a limit while the target runs, and, with the
   new optional `backups.maxAgeHours`, a newest verified backup that is older. The report carries `warnings` and

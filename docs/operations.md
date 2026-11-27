@@ -56,8 +56,9 @@ effect. There, `kestrel restore --backup <id>` is the way back to an earlier sta
 before the damage is the earliest point it reaches. Schedule `backup create --kind scheduled` at least as often as
 the work you can afford to lose, for example every hour, and keep enough of them with
 `backups.retention.scheduled`. A backup holds the whole database, so data deleted in the app stays in the backups
-taken before; set `backups.retention.maxAgeDays` to the age after which `backup prune` removes a backup whatever the
-counts say (the newest verified backup always stays). On a persistent disk the app's restore steps take effect at its next start.
+taken before; set `backups.retention.maxAgeDays` to the age after which `backup prune` removes a backup whatever
+the counts say (the newest verified backup a restore can use always stays). On a persistent disk the app's restore
+steps take effect at its next start.
 
 A backup from the replica is only as current as the replica. When the sync of a running app stands still, for
 example because a bucket policy refuses writes below the replica prefix, uploads and publishes keep working and

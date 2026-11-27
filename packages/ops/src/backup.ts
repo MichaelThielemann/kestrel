@@ -572,7 +572,8 @@ async function backupIdsAtLocation(ctx: Pick<OpsContext, "backups" | "location">
  * is kept neither by the count of its kind nor as the newest of its Kestrel major, so a deleted account or original
  * does not live on in a backup without end and a deploy within a major that pinned nothing loses its cutover backup
  * after the limit, which ends `update rollback` of that run. The newest complete verified backup of the environment
- * stays whatever its age, and a pin or the one-day limit still keep a backup.
+ * that holds a database (one a restore can use) stays whatever its age, and a pin or the one-day limit still keep a
+ * backup.
  */
 export async function prune(ctx: OpsContext, dryRun: boolean): Promise<PruneResult> {
   const now = ctx.clock();
@@ -608,7 +609,7 @@ export async function prune(ctx: OpsContext, dryRun: boolean): Promise<PruneResu
   newestPerMajor.forEach((id) => keep.add(id));
   const maxAgeDays = ctx.env.backups.retention.maxAgeDays;
   if (maxAgeDays !== undefined) {
-    const newestVerified = all.filter((b) => b.complete && b.verified === true).at(-1);
+    const newestVerified = all.filter((b) => b.complete && b.verified === true && manifests.get(b.id)?.db != null).at(-1);
     for (const b of all) if (b.id !== newestVerified?.id && now - b.at > maxAgeDays * DAY_MS) keep.delete(b.id);
   }
   for (const b of all) {

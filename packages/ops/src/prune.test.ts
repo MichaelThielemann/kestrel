@@ -6,8 +6,9 @@ import { MemoryBucket, memoryStore } from "./memoryStore.ts";
 
 const DAY = 24 * 60 * 60 * 1000;
 
-function writeFakeBackup(bucket: MemoryBucket, id: string, kestrel: string | { major: number }, verified: boolean | null = true): void {
-  const manifest = { schema: "kestrel-ops/backup@1", id, ...(typeof kestrel === "string" ? { versions: { "@michaelthielemann/kestrel": kestrel } } : { versions: {}, major: kestrel.major }) };
+function writeFakeBackup(bucket: MemoryBucket, id: string, kestrel: string | { major: number }, verified: boolean | null = true, withDatabase = true): void {
+  const db = withDatabase ? { bytes: 1, sha256: "00", integrity: "ok", rows: {} } : null;
+  const manifest = { schema: "kestrel-ops/backup@1", id, db, ...(typeof kestrel === "string" ? { versions: { "@michaelthielemann/kestrel": kestrel } } : { versions: {}, major: kestrel.major }) };
   bucket.write(LOCATION + keys.manifest(id), jsonBytes(manifest), "put");
   bucket.write(LOCATION + keys.blobs(id), new Uint8Array(), "put");
   bucket.write(LOCATION + keys.site(id), new Uint8Array(), "put");
@@ -241,7 +242,7 @@ describe("backup prune and the major a manifest records without versions", () =>
 describe("backup prune with backups.retention.maxAgeDays", () => {
   const PRESENT = Date.parse("2026-10-01T00:00:00Z");
 
-  function setup(maxAgeDays: number | undefined): { h: ReturnType<typeof createHarness>; bucket: MemoryBucket; at: (days: number) => number; write: (id: string, kestrel: string | { major: number }, verified?: boolean | null, writtenDaysAgo?: number) => void; dry: () => Promise<{ code: number; backups: string[]; kept: string[] }> } {
+  function setup(maxAgeDays: number | undefined): { h: ReturnType<typeof createHarness>; bucket: MemoryBucket; at: (days: number) => number; write: (id: string, kestrel: string | { major: number }, verified?: boolean | null, writtenDaysAgo?: number, withDatabase?: boolean) => void; dry: () => Promise<{ code: number; backups: string[]; kept: string[] }> } {
     let now = PRESENT;
     const bucket = new MemoryBucket("max-age", { clock: () => now });
     const h = createHarness({ store: memoryStore(bucket) });
@@ -255,9 +256,9 @@ describe("backup prune with backups.retention.maxAgeDays", () => {
       h,
       bucket,
       at: (days) => PRESENT - days * DAY,
-      write: (id, kestrel, verified = true, writtenDaysAgo = 0) => {
+      write: (id, kestrel, verified = true, writtenDaysAgo = 0, withDatabase = true) => {
         now = PRESENT - writtenDaysAgo * DAY;
-        writeFakeBackup(bucket, id, kestrel, verified);
+        writeFakeBackup(bucket, id, kestrel, verified, withDatabase);
         now = PRESENT;
       },
       dry: async () => {
@@ -301,6 +302,23 @@ describe("backup prune with backups.retention.maxAgeDays", () => {
       const dry = await s.dry();
       expect(dry.backups.sort()).toEqual([failed, older].sort());
       expect(dry.kept).toEqual([newestVerified]);
+    } finally {
+      await s.h.dispose();
+    }
+  });
+
+  it("keeps the newest verified backup that holds a database, not a newer one without, such as a pre-restore backup of an unreadable replica", async () => {
+    const s = setup(30);
+    try {
+      const restorable = id(s.at(80), "manual", 16);
+      const older = id(s.at(90), "manual", 17);
+      const withoutDatabase = id(s.at(70), "pre-restore", 18);
+      s.write(older, "6.0.0", true, 5);
+      s.write(restorable, "6.0.0", true, 5);
+      s.write(withoutDatabase, "6.0.0", true, 5, false);
+      const dry = await s.dry();
+      expect(dry.backups.sort()).toEqual([older, withoutDatabase].sort());
+      expect(dry.kept).toEqual([restorable]);
     } finally {
       await s.h.dispose();
     }

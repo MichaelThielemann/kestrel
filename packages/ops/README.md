@@ -101,8 +101,9 @@ from.
   location; `status` reports `protected from the app: yes` only when a delete with them is refused.
   `retention` holds the counts of backups `prune` keeps per kind and the optional `maxAgeDays` (a positive whole
   number, not set by default), the age after which `prune` removes a backup whatever the counts say; see
-  "Retention and prune". Several environments may share one
-  location: prune keeps every object a backup of any of them refers to.
+  "Retention and prune". A file that sets `maxAgeDays` needs this version of kestrel-ops or later: the schema of
+  earlier versions rejects an unknown key and stops with exit 2. Several environments may share one location: prune
+  keeps every object a backup of any of them refers to.
 - `production` (default `true`) makes every restore that changes something ask for the `access-changes` answer.
 - A credential is `{ "env": "NAME" }` or `{ "command": ["argv", "..."] }`, run without a shell, its standard
   output taken as the value with one trailing newline removed. A command that is not on `PATH`, does not
@@ -413,9 +414,9 @@ the number of backups, not their age: on a quiet site the kept ones can be old, 
 verified backup of each Kestrel major stays without end, such as the last one of the major before an upgrade.
 With `backups.retention.maxAgeDays` set, a backup whose id is older than that many days is kept neither by the count
 of its kind nor as the newest of its major. The age is that of the backup, not of its latest verification. The newest
-complete verified backup of the environment stays whatever its age, so a failed schedule never empties the location,
-and the pin of an update or of a run that has not ended and the one-day limit below (measured by the newest write
-under a backup, which a verification renews) still keep a backup. A deploy within a major that has no storage
+complete verified backup of the environment that holds a database, one a restore can use, stays whatever its age,
+so a failed schedule never empties the location, and the pin of an update or of a run that has not ended and the
+one-day limit below (measured by the newest write under a backup, which a verification renews) still keep a backup. A deploy within a major that has no storage
 migration pending pins nothing: its cutover backup is then kept by the `cutover` count only, goes after
 `maxAgeDays`, and `update rollback` of that run is refused from then on. A deploy that pins its cutover backup until
 `update cleanup` keeps it for that long. Backups of other environments at the same location are not touched, and the
