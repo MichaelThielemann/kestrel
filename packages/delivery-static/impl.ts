@@ -108,6 +108,15 @@ export interface UndeliveredCount {
   count: number;
 }
 
+interface DeliveredSet {
+  types: string[];
+  locales: string[];
+  struckTypes: string[];
+  struckLocales: string[];
+  at: number;
+  outputs: UndeliveredCount[];
+}
+
 export interface StaleStatus {
   stale: number;
   failed: number;
@@ -1682,7 +1691,7 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
   const isCount = (value: unknown): value is UndeliveredCount => isRecord(value) && typeof value.type === "string" && typeof value.locale === "string" && typeof value.count === "number";
   const isStringList = (value: unknown): value is string[] => Array.isArray(value) && value.every((v) => typeof v === "string");
 
-  const readDelivered = async (): Promise<Result<{ types: string[]; locales: string[]; settled: boolean; at: number; outputs: UndeliveredCount[] } | null, DeliveryError>> => {
+  const readDelivered = async (): Promise<Result<DeliveredSet | null, DeliveryError>> => {
     const row = await db.findOne<StateRow>(STATE, { id: DELIVERED_CONFIG });
     if (isErr(row)) return err(dbFailure(row.error));
     const raw = row.value?.value;
@@ -1690,7 +1699,9 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
     try {
       const parsed: unknown = JSON.parse(raw);
       if (!isRecord(parsed) || !isStringList(parsed.types) || !isStringList(parsed.locales) || typeof parsed.at !== "number" || !Array.isArray(parsed.outputs)) return ok(null);
-      return ok({ types: parsed.types, locales: parsed.locales, settled: parsed.settled === true, at: parsed.at, outputs: parsed.outputs.filter(isCount) });
+      const struckTypes = isStringList(parsed.struckTypes) ? parsed.struckTypes : [];
+      const struckLocales = isStringList(parsed.struckLocales) ? parsed.struckLocales : [];
+      return ok({ types: parsed.types, locales: parsed.locales, struckTypes, struckLocales, at: parsed.at, outputs: parsed.outputs.filter(isCount) });
     } catch {
       return ok(null);
     }
@@ -1708,6 +1719,7 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
   };
 
   const sameList = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((v, i) => v === b[i]);
+  const struckSince = (recorded: readonly string[], struck: readonly string[], current: readonly string[]): string[] => [...new Set([...struck, ...recorded])].filter((v) => !current.includes(v)).sort();
   const countKey = (count: Pick<UndeliveredCount, "type" | "locale">): string => `${count.type}\u0000${count.locale}`;
   const addCounts = (into: Map<string, UndeliveredCount>, counts: readonly UndeliveredCount[]): void => {
     for (const count of counts) {
@@ -1722,13 +1734,25 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
     const localeList = [...deliveredLocales].sort();
     const stored = await readDelivered();
     if (isErr(stored)) return stored;
-    const same = stored.value !== null && sameList(stored.value.types, types) && sameList(stored.value.locales, localeList);
-    const served = await db.count(STATUS, { state: { ne: "deleted" } });
-    if (isErr(served)) return err(dbFailure(served.error));
-    const delivered = await db.count(STATUS, { state: { ne: "deleted" }, type: { in: deliveredTypes }, locale: { in: deliveredLocales } });
-    if (isErr(delivered)) return err(dbFailure(delivered.error));
-    if (served.value === delivered.value && same && stored.value?.settled === true) return ok([]);
-    const waiting = served.value === delivered.value ? ok(false) : await deliveredOutputsWait();
+    const previous = stored.value;
+    if (previous === null) {
+      const recorded = await writeState(DELIVERED_CONFIG, JSON.stringify({ types, locales: localeList, struckTypes: [], struckLocales: [], at: now(), outputs: [] } satisfies DeliveredSet));
+      return isErr(recorded) ? recorded : ok([]);
+    }
+    const same = sameList(previous.types, types) && sameList(previous.locales, localeList);
+    const struckTypes = struckSince(previous.types, previous.struckTypes, types);
+    const struckLocales = struckSince(previous.locales, previous.struckLocales, localeList);
+    const filters: Filter[] = [];
+    if (struckTypes.length > 0) filters.push({ state: { ne: "deleted" }, type: { in: struckTypes } });
+    if (struckLocales.length > 0) filters.push({ state: { ne: "deleted" }, locale: { in: struckLocales } });
+    let pending = 0;
+    for (const filter of filters) {
+      const counted = await db.count(STATUS, filter);
+      if (isErr(counted)) return err(dbFailure(counted.error));
+      pending += counted.value;
+    }
+    if (pending === 0 && same) return ok([]);
+    const waiting = pending === 0 ? ok(false) : await deliveredOutputsWait();
     if (isErr(waiting)) return waiting;
     if (waiting.value) {
       if (!undeliveredWaitLogged) logger.info("delivery/static: unpublishing the outputs of types and locales that are no longer delivered waits while delivered outputs are marked, rendering or not rendered yet; delivery.markAll or delivery.checkBuild renders the missing ones");
@@ -1736,30 +1760,29 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
       return ok([]);
     }
     const retired = new Map<string, UndeliveredCount>();
-    let missed = 0;
-    const walked = served.value === delivered.value ? ok() : await pagedRows({ state: { ne: "deleted" } }, async (rows) => {
-      for (const row of rows) {
-        if (deliveredTypes.includes(row.type) && deliveredLocales.includes(row.locale)) continue;
-        const output: OutputRef = { type: row.type, docId: row.docId, locale: row.locale };
-        const swapped = await db.updateMany<StatusRow>(STATUS, { id: row.id, version: row.version }, { state: "deleted", version: (row.version ?? 0) + 1, updatedAt: now(), depSet: null, depCount: null, staleToken: null, staleAt: null, staleRetryAt: null, staleAttempts: 0, staleError: null, claimedBy: null, claimedAt: null });
-        if (isErr(swapped) || swapped.value === 0) {
-          if (isErr(swapped)) logger.error("delivery/static: could not unpublish an output that is no longer delivered, the next recovery pass tries again", { ...output, error: swapped.error.message });
-          missed += 1;
-          continue;
+    for (const filter of pending === 0 ? [] : filters) {
+      const walked = await pagedRows(filter, async (rows) => {
+        for (const row of rows) {
+          const output: OutputRef = { type: row.type, docId: row.docId, locale: row.locale };
+          const swapped = await db.updateMany<StatusRow>(STATUS, { id: row.id, version: row.version }, { state: "deleted", version: (row.version ?? 0) + 1, updatedAt: now(), depSet: null, depCount: null, staleToken: null, staleAt: null, staleRetryAt: null, staleAttempts: 0, staleError: null, claimedBy: null, claimedAt: null });
+          if (isErr(swapped) || swapped.value === 0) {
+            if (isErr(swapped)) logger.error("delivery/static: could not unpublish an output that is no longer delivered, the next recovery pass tries again", { ...output, error: swapped.error.message });
+            continue;
+          }
+          if (row.depSet !== null) logged("could not remove the dependency set of an output that is no longer delivered, the sweep removes it", output)(await retireSet(row.depSet, false));
+          if (row.path !== null) addCounts(retired, [{ type: row.type, locale: row.locale, count: 1 }]);
         }
-        if (row.depSet !== null) logged("could not remove the dependency set of an output that is no longer delivered, the sweep removes it", output)(await retireSet(row.depSet, false));
-        if (row.path !== null) addCounts(retired, [{ type: row.type, locale: row.locale, count: 1 }]);
-      }
-      return ok();
-    });
-    if (isErr(walked)) return walked;
+        return ok();
+      });
+      if (isErr(walked)) return walked;
+    }
     const thisPass = sortedCounts(retired);
     for (const { type, locale, count } of thisPass) logWarn(logger, `delivery/static: ${count} output(s) of ${type}${locale === "" ? "" : ` in locale ${locale}`} are no longer delivered, so they are unpublished and their files are removed`, { type, locale, count });
     const total = new Map<string, UndeliveredCount>();
-    if (same && stored.value !== null) addCounts(total, stored.value.outputs);
+    if (same) addCounts(total, previous.outputs);
     addCounts(total, thisPass);
-    const at = thisPass.length === 0 && same && stored.value !== null ? stored.value.at : now();
-    const recorded = await writeState(DELIVERED_CONFIG, JSON.stringify({ types, locales: localeList, settled: missed === 0, at, outputs: sortedCounts(total) }));
+    const at = thisPass.length === 0 && same ? previous.at : now();
+    const recorded = await writeState(DELIVERED_CONFIG, JSON.stringify({ types, locales: localeList, struckTypes, struckLocales, at, outputs: sortedCounts(total) } satisfies DeliveredSet));
     if (isErr(recorded)) return recorded;
     return ok(thisPass);
   };

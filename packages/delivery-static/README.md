@@ -314,7 +314,8 @@ A render that fails keeps the previous output (`state: "error"`), records `stale
 delivery's own values. A failed render of `delivery.publish` or `delivery.publishAll` marks its output the same
 way, as its first attempt: the loop renders it after the first backoff, and with `"events"` `delivery.resumeStale`
 raises its job once that backoff has passed. A render that throws counts as a failed attempt. Rows of a type or a
-locale that is no longer delivered are never marked; the recovery pass unpublishes them (see `delivery.resumeStale`).
+locale that is no longer delivered are never marked; the recovery pass unpublishes those of a type or locale removed
+after it recorded the delivered set (see `delivery.resumeStale`).
 The loop claims up to five marked outputs at a time and renews the claim before each render; a row whose claim
 another process took over in the meantime is left to that process. Every render is bounded by `dependencies.renderTimeoutSeconds` per format (times the
 number of formats, it must stay below `claimTtlSeconds`): a
@@ -430,18 +431,20 @@ recorded as still to be removed at least `claimTtlSeconds` ago, removes tombston
 that are older than a minute, due and unclaimed, for example after a process stopped, and asks for the index exports
 (see above).
 
-Whenever a status row that is not `deleted` belongs to a type outside the delivered `types` or a locale outside the
-content model's `locales`, the recovery pass turns it into a `deleted` row, and the tombstone sweep of a pass at least
-`claimTtlSeconds` later removes its files, except at a path a delivered output serves by then. Each pass compares two
-counts of status rows and reads the rows only when they differ, so a row that a process still running an older
-configuration renders back during a rolling deploy is unpublished again. The first recovery pass after upgrading also
-unpublishes outputs of types and locales removed under an earlier version. The pass waits while a delivered output is
-marked or rendering, and while a published document of a delivered type and locale has no status row yet, so that a
-page that moves to another locale at the same path (a site that adds its first locale, for example) keeps its file;
-`delivery.markAll` or `delivery.checkBuild` with a new build renders those documents. It logs a warning with the number
-of unpublished outputs per type and locale and records the delivered set in `delivery_state` once every such row is
-`deleted`; a row that changed meanwhile is caught up on the next pass. Adding the type or locale back and running
-`delivery.publishAll` delivers its pages again.
+The recovery pass records the delivered `types` and the content model's `locales` in `delivery_state`. The first pass
+on a database without a recorded set, such as the first pass after upgrading, only records the current set and
+unpublishes nothing. Outputs of types and locales removed before the upgrade stay online until they are removed by
+hand or by kestrel 7. When a type leaves `types` or a locale leaves `locales` after the set was recorded, the recovery
+pass turns every status row of that type or locale that is not `deleted` into a `deleted` row, and the tombstone sweep
+of a pass at least `claimTtlSeconds` later removes its files, except at a path a delivered output serves by then. Each
+pass counts the rows of the removed types and locales that are not `deleted` and reads them only when there are any,
+so a row that a process still running an older configuration renders back during a rolling deploy is unpublished
+again. The pass waits while a delivered output is marked or rendering, and while a published document of a delivered
+type and locale has no status row yet, so that a page that moves to another locale at the same path (a site that adds
+its first locale, for example) keeps its file; `delivery.markAll` or `delivery.checkBuild` with a new build renders
+those documents. It logs a warning with the number of unpublished outputs per type and locale and records the new set
+in `delivery_state`; a row that changed meanwhile is caught up on the next pass. Adding the type or locale back and
+running `delivery.publishAll` delivers its pages again.
 
 Once per database that held status rows when the process set up
 (one from an older version), it also removes page outputs under `prefix` at paths no status row has, which older

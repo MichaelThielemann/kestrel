@@ -17,15 +17,16 @@
   marks such a request with the new field `forwardingUnconfigured` of `ClientAddress`, and the function
   `forwardingWarner` returns takes the `ClientAddress` as an optional second argument to word the line for it; without
   the argument the line reads as before. `forwardingIgnored` keeps its meaning.
-- `delivery-static`: `delivery.resumeStale` unpublishes the outputs of a type that left `types` or a locale that
-  left the content model's `locales`, and the tombstone sweep removes their files a `claimTtlSeconds` later, except at
-  a path a delivered output serves by then. It waits while delivered outputs are marked or rendering or a published
-  document of a delivered type and locale has no output yet, logs a warning with the count per type and locale, and
-  records the delivered set in `delivery_state` once every such row is unpublished. Its result has the new field
-  `undelivered` (`{ type, locale, count }` per type and locale), and `delivery.readStaleStatus` has
-  `undelivered: { at, outputs } | null`. Earlier, such pages stayed online under their old paths. The first recovery
-  pass after upgrading also unpublishes outputs of types and locales removed under an earlier version. Adding the type
-  or locale back and running `delivery.publishAll` delivers them again.
+- `delivery-static`: `delivery.resumeStale` records the delivered `types` and the content model's `locales` in
+  `delivery_state`, and when a type leaves `types` or a locale leaves `locales` after that, it unpublishes their
+  outputs; the tombstone sweep removes their files a `claimTtlSeconds` later, except at a path a delivered output
+  serves by then. The first recovery pass after upgrading only records the delivered set and unpublishes nothing, so
+  nothing that is served changes on upgrade. Outputs of types and locales removed before the upgrade stay online until
+  they are removed by hand or by kestrel 7. The pass waits while delivered outputs are marked or rendering or a
+  published document of a delivered type and locale has no output yet, and logs a warning with the count per type and
+  locale. Its result has the new field `undelivered` (`{ type, locale, count }` per type and locale), and
+  `delivery.readStaleStatus` has `undelivered: { at, outputs } | null`. Earlier, such pages stayed online under their
+  old paths. Adding the type or locale back and running `delivery.publishAll` delivers them again.
 - `content-default`: building a `content.*` step checks its argument against the model and logs one warning naming
   the step, the type and the field for an unknown type, a fixed filter on an unknown field, or an `enum` filter value
   outside the field's `options`, such as `content.list:pages?status=publishd`, which answers every call with an empty
