@@ -117,8 +117,8 @@ export interface TargetPreflight {
 export interface UpdateTarget extends Target {
   readonly transport: "promote";
   /**
-   * Facts the gate decides on; it reports a second instance or an active deployment instead of throwing, and throws
-   * with exit 1 when the platform does not answer a read the later steps make.
+   * Facts the gate decides on; it reports a second instance or an active deployment instead of throwing. It may throw
+   * an `OpsError`, such as for a read the platform does not answer; prepare and the gate end with its exit code.
    */
   preflight(): Promise<TargetPreflight>;
   /** Uploads and stages `release` into a droplet while the app keeps running; a failure leaves the app as it was. */

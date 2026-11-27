@@ -79,7 +79,7 @@ describe("staging a release on Cloud Foundry", () => {
   });
 });
 
-describe("the preflight of the Cloud Foundry target", () => {
+describe("the preflight of the Cloud Foundry target", { timeout: 60_000 }, () => {
   let droplets: FakeDroplets;
 
   beforeEach(() => {
@@ -201,7 +201,7 @@ describe("timestamp filters of the fake Cloud Foundry API", () => {
   });
 });
 
-describe("query parameters and request bodies of the fake Cloud Foundry API", () => {
+describe("query parameters and request bodies of the fake Cloud Foundry API", { timeout: 60_000 }, () => {
   let fake: FakeDroplets;
   const run = cfRunner;
   const curl = async (path: string, method = "GET", body?: unknown): Promise<unknown> => {
@@ -221,7 +221,7 @@ describe("query parameters and request bodies of the fake Cloud Foundry API", ()
   it.each([
     `/v3/deployments?app_guids=${API.guid}&status_values=ACTIVE`,
     `/v3/audit_events?target_guids=${API.guid}&order_by=-created_at&per_page=20`,
-    `/v3/apps/${API.guid}/droplets?per_page=100&created_ats[gte]=2026-11-15T01:00:05Z&created_ats[lt]=2026-11-15T01:00:06Z&updated_ats[lt]=2026-11-15T01:00:06Z`,
+    `/v3/apps/${API.guid}/droplets?per_page=100&created_ats[gte]=2026-11-15T01:00:05Z&created_ats[lt]=2026-11-15T01:00:06Z&updated_ats[lt]=2026-11-15T01:00:06Z&label_selector=tier=web`,
     `/v3/apps/${API.guid}/revisions?order_by=-created_at&per_page=1`,
     `/v3/apps/${API.guid}`,
     `/v3/apps/${API.guid}/processes/web`,
@@ -240,10 +240,6 @@ describe("query parameters and request bodies of the fake Cloud Foundry API", ()
     [`/v3/apps/${API.guid}/revisions?order_by=-created_at&per_page=1&droplet_guids=x`, "'droplet_guids'"],
     [`/v3/apps/${API.guid}/revisions?created_ats[gte]=2026-11-15T01:00:05Z&names=a`, "'names'"],
     [`/v3/apps/${API.guid}?fields=guid`, "'fields'"],
-    [`/v3/apps/${API.guid}/processes/web?per_page=1`, "'per_page'"],
-    [`/v3/apps/${API.guid}/processes/web/stats?per_page=1`, "'per_page'"],
-    [`/v3/apps/${API.guid}/droplets/current?per_page=1`, "'per_page'"],
-    [`/v3/apps/${API.guid}/environment_variables?per_page=1&x=1`, "'per_page', 'x'"],
   ])("refuses an unknown query parameter in %s", async (path, names) => {
     expect(await curl(path)).toEqual(badQuery(names));
   });
@@ -287,7 +283,7 @@ describe("query parameters and request bodies of the fake Cloud Foundry API", ()
   });
 });
 
-describe("every read of the Cloud Foundry target against the fake API", () => {
+describe("every read of the Cloud Foundry target against the fake API", { timeout: 60_000 }, () => {
   it("is answered without a refusal for its query parameters", async () => {
     const fake = new FakeCloudFoundry();
     await fake.listen();

@@ -416,7 +416,7 @@ export class FakeCloudFoundry {
     }
     if (method !== "GET") return apiError("CF-NotAuthorized");
     if (tail === "") return json({ guid: app.guid, name: app.name, state: app.state });
-    if (tail === "processes/web") return json({ type: "web", instances: app.instances });
+    if (tail === "processes/web") return json({ guid: `00000000-0000-4000-8000-${app.guid.slice(-12)}`, type: "web", command: null, instances: app.instances, memory_in_mb: 1024, disk_in_mb: 2048, health_check: { type: "port", data: { timeout: null, invocation_timeout: null } } });
     if (tail === "processes/web/stats") {
       const total = Math.max(app.instances, app.running);
       const live = (index: number): string => (app.state === "STOPPED" ? this.stoppingState : index < app.ready ? "RUNNING" : "STARTING");
