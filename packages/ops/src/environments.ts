@@ -74,7 +74,7 @@ const environment = z
         storage: storage.optional(),
         prefix,
         maxAgeHours: z.number().int().min(1).optional(),
-        retention: z.object({ cutover: z.number().int().min(1).default(5), scheduled: z.number().int().min(1).default(14), manual: z.number().int().min(1).default(10), "pre-restore": z.number().int().min(1).default(5) }).strict().default({ cutover: 5, scheduled: 14, manual: 10, "pre-restore": 5 }),
+        retention: z.object({ cutover: z.number().int().min(1).default(5), scheduled: z.number().int().min(1).default(14), manual: z.number().int().min(1).default(10), "pre-restore": z.number().int().min(1).default(5), maxAgeDays: z.number().int().min(1).optional() }).strict().default({ cutover: 5, scheduled: 14, manual: 10, "pre-restore": 5 }),
       })
       .strict(),
     update: update.optional(),

@@ -253,7 +253,8 @@ const kestrelMajor = (versions: Readonly<Record<string, string>>): string | null
 /**
  * Whether a deploy of `plan` pins its cutover backup until `update cleanup`: when the major of Kestrel changes or the
  * running versions are unknown, or when a storage migration is pending. Otherwise the retention of `cutover` backups
- * keeps it.
+ * keeps it; with `backups.retention.maxAgeDays` it goes after that limit, and `update rollback` of the run then
+ * refuses.
  */
 export function pinsCutover(plan: UpdatePlan): boolean {
   if (plan.storage.length > 0 || plan.versions.from === null) return true;

@@ -485,6 +485,8 @@ export interface PruneResult {
 /** Objects and incomplete backups younger than this are never removed. */
 export const PRUNE_MIN_AGE_MS = 24 * 60 * 60 * 1000;
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 /** A clock or protection probe older than this was left behind by a delete that failed; `prune` removes it. */
 export const PROBE_MAX_AGE_MS = 60 * 60 * 1000;
 
@@ -558,13 +560,19 @@ async function backupIdsAtLocation(ctx: Pick<OpsContext, "backups" | "location">
  * count). It keeps backups pinned by a run that has not ended (a run whose journal shows an end entry or no entry for
  * {@link RUN_STALE_MS} has ended), backups an update pinned (a pin whose run id starts with `UPDATE_PIN_PREFIX`),
  * whether or not that run ended, until the pin's `released` key exists, and the newest verified backup of every Kestrel major, never removes anything
- * younger than a day, keeps every object a backup of any environment at the same location refers to, also a backup
+ * younger than a day (measured by the newest write under the backup, so a verification renews it), keeps every object a backup of any environment at the same location refers to, also a backup
  * of today or yesterday that the listing does not show yet (read from `recent/`), and refuses while a run is open or
  * another run holds the lock. Unless `dryRun` is set, it then also removes the clock and protection probes older than
  * {@link PROBE_MAX_AGE_MS} that a refused delete left in the backup location, and below the replica prefix when the
  * backups live in a store of their own; a probe it cannot list or delete there is warned about once and left in place.
  * It also removes the droplet bits of update runs of the environment that no rollback needs any more
  * (`obsoleteSavedCode`), which the `retire` step of a later deploy could not delete, once they are a day old.
+ *
+ * With `backups.retention.maxAgeDays` set, a backup older than that (by the time in its id, not by its verification)
+ * is kept neither by the count of its kind nor as the newest of its Kestrel major, so a deleted account or original
+ * does not live on in a backup without end and a deploy within a major that pinned nothing loses its cutover backup
+ * after the limit, which ends `update rollback` of that run. The newest complete verified backup of the environment
+ * stays whatever its age, and a pin or the one-day limit still keep a backup.
  */
 export async function prune(ctx: OpsContext, dryRun: boolean): Promise<PruneResult> {
   const now = ctx.clock();
@@ -598,6 +606,11 @@ export async function prune(ctx: OpsContext, dryRun: boolean): Promise<PruneResu
     if (b.complete && b.verified === true && major !== null) newestPerMajor.set(major, b.id);
   }
   newestPerMajor.forEach((id) => keep.add(id));
+  const maxAgeDays = ctx.env.backups.retention.maxAgeDays;
+  if (maxAgeDays !== undefined) {
+    const newestVerified = all.filter((b) => b.complete && b.verified === true).at(-1);
+    for (const b of all) if (b.id !== newestVerified?.id && now - b.at > maxAgeDays * DAY_MS) keep.delete(b.id);
+  }
   for (const b of all) {
     if (b.pinnedBy.some((runId) => runId.startsWith(UPDATE_PIN_PREFIX) || !ended.has(runId)) || now - b.newestWrite < PRUNE_MIN_AGE_MS) keep.add(b.id);
     if (!keep.has(b.id)) remove.push(b.id);

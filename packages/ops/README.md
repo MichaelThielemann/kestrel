@@ -70,7 +70,7 @@ from.
         "derivedPrefixes": ["media-variants/"],
         "credentials": { "accessKeyId": { "env": "APP_ACCESS_KEY" }, "secretAccessKey": { "env": "APP_SECRET_KEY" } }
       },
-      "backups": { "prefix": "kestrel-backups/", "maxAgeHours": 25, "retention": { "cutover": 5, "scheduled": 14, "manual": 10, "pre-restore": 5 } }
+      "backups": { "prefix": "kestrel-backups/", "maxAgeHours": 25, "retention": { "cutover": 5, "scheduled": 14, "manual": 10, "pre-restore": 5, "maxAgeDays": 90 } }
     }
   }
 }
@@ -98,7 +98,10 @@ from.
   broken, every command but `status` and `backup list` stops with exit 2 before it writes anything, and
   `status` lists the problem. `maxAgeHours` (a positive whole number, not set by default) is how old the newest
   verified backup may get before `status` reports a problem. Give the app's credentials an explicit deny on the
-  location; `status` reports `protected from the app: yes` only when a delete with them is refused. Several environments may share one
+  location; `status` reports `protected from the app: yes` only when a delete with them is refused.
+  `retention` holds the counts of backups `prune` keeps per kind and the optional `maxAgeDays` (a positive whole
+  number, not set by default), the age after which `prune` removes a backup whatever the counts say; see
+  "Retention and prune". Several environments may share one
   location: prune keeps every object a backup of any of them refers to.
 - `production` (default `true`) makes every restore that changes something ask for the `access-changes` answer.
 - A credential is `{ "env": "NAME" }` or `{ "command": ["argv", "..."] }`, run without a shell, its standard
@@ -403,6 +406,20 @@ Prune also keeps every backup pinned by a run that has not ended (a run without 
 two hours), every backup an update pinned until its pin is released, and the newest verified backup of each Kestrel
 major (named by the manifest's versions, or by its `major` when it records no versions), then removes the objects
 no kept backup refers to.
+
+A backup holds the whole database, so an account, a password hash, a second factor or a media original deleted in the app
+lives on in every backup taken before, and a restore of such a backup brings it back. The counts alone bound only
+the number of backups, not their age: on a quiet site the kept ones can be old, and without `maxAgeDays` the newest
+verified backup of each Kestrel major stays without end, such as the last one of the major before an upgrade.
+With `backups.retention.maxAgeDays` set, a backup whose id is older than that many days is kept neither by the count
+of its kind nor as the newest of its major. The age is that of the backup, not of its latest verification. The newest
+complete verified backup of the environment stays whatever its age, so a failed schedule never empties the location,
+and the pin of an update or of a run that has not ended and the one-day limit below (measured by the newest write
+under a backup, which a verification renews) still keep a backup. A deploy within a major that has no storage
+migration pending pins nothing: its cutover backup is then kept by the `cutover` count only, goes after
+`maxAgeDays`, and `update rollback` of that run is refused from then on. A deploy that pins its cutover backup until
+`update cleanup` keeps it for that long. Backups of other environments at the same location are not touched, and the
+objects they refer to stay.
 The `pre-restore` backup of a failed restore stays pinned in `backup list`, but once that run ended it counts
 towards the retention of its kind like any other. Nothing younger than a day is removed. A backup reuses an object it finds
 under `objects/` without writing it again, so the object's age does not protect it; a backup the listing does

@@ -238,6 +238,126 @@ describe("backup prune and the major a manifest records without versions", () =>
   });
 });
 
+describe("backup prune with backups.retention.maxAgeDays", () => {
+  const PRESENT = Date.parse("2026-10-01T00:00:00Z");
+
+  function setup(maxAgeDays: number | undefined): { h: ReturnType<typeof createHarness>; bucket: MemoryBucket; at: (days: number) => number; write: (id: string, kestrel: string | { major: number }, verified?: boolean | null, writtenDaysAgo?: number) => void; dry: () => Promise<{ code: number; backups: string[]; kept: string[] }> } {
+    let now = PRESENT;
+    const bucket = new MemoryBucket("max-age", { clock: () => now });
+    const h = createHarness({ store: memoryStore(bucket) });
+    if (maxAgeDays !== undefined) {
+      h.editEnvironments((file) => {
+        const backups = file.environments.prod?.backups;
+        if (typeof backups === "object" && backups !== null) Reflect.set(backups, "retention", { maxAgeDays });
+      });
+    }
+    return {
+      h,
+      bucket,
+      at: (days) => PRESENT - days * DAY,
+      write: (id, kestrel, verified = true, writtenDaysAgo = 0) => {
+        now = PRESENT - writtenDaysAgo * DAY;
+        writeFakeBackup(bucket, id, kestrel, verified);
+        now = PRESENT;
+      },
+      dry: async () => {
+        const result = await h.run(["backup", "prune", "--dry-run", "--json"], { clock: () => now });
+        return { code: result.code, backups: boundaryCast<string[]>(result.json.backups, "json"), kept: boundaryCast<string[]>(result.json.kept, "json") };
+      },
+    };
+  }
+
+  const id = (at: number, kind: BackupKind, n: number): string => backupId("prod", at, kind, n.toString(16).padStart(4, "0"));
+
+  it("removes older backups that the count of their kind or the newest of their major would keep, and nothing without the field", async () => {
+    for (const limit of [undefined, 30]) {
+      const s = setup(limit);
+      try {
+        const fresh = id(s.at(5), "scheduled", 16);
+        const recent = id(s.at(20), "scheduled", 17);
+        const old = id(s.at(40), "scheduled", 18);
+        const older = id(s.at(60), "scheduled", 19);
+        const lastOfOldMajor = id(s.at(100), "cutover", 20);
+        for (const [backup, version] of [[fresh, "6.0.0"], [recent, "6.0.0"], [old, "6.0.0"], [older, "6.0.0"], [lastOfOldMajor, "5.8.1"]] as const) s.write(backup, version, true, 5);
+        const dry = await s.dry();
+        expect(dry.code).toBe(0);
+        expect(dry.backups.sort()).toEqual(limit === undefined ? [] : [old, older, lastOfOldMajor].sort());
+        expect(dry.kept).toEqual(expect.arrayContaining([fresh, recent]));
+      } finally {
+        await s.h.dispose();
+      }
+    }
+  });
+
+  it("keeps the newest complete verified backup whatever its age, and removes a newer one that failed verification", async () => {
+    const s = setup(30);
+    try {
+      const older = id(s.at(90), "scheduled", 16);
+      const newestVerified = id(s.at(80), "scheduled", 17);
+      const failed = id(s.at(70), "scheduled", 18);
+      s.write(older, "6.0.0", true, 5);
+      s.write(newestVerified, "6.0.0", true, 5);
+      s.write(failed, "6.0.0", false, 5);
+      const dry = await s.dry();
+      expect(dry.backups.sort()).toEqual([failed, older].sort());
+      expect(dry.kept).toEqual([newestVerified]);
+    } finally {
+      await s.h.dispose();
+    }
+  });
+
+  it("keeps an old backup an update pinned and one a run that has not ended pinned", async () => {
+    const s = setup(30);
+    try {
+      const fresh = id(s.at(1), "manual", 16);
+      const updatePinned = id(s.at(50), "cutover", 17);
+      const runPinned = id(s.at(55), "manual", 18);
+      const unpinned = id(s.at(60), "manual", 19);
+      for (const backup of [fresh, updatePinned, runPinned, unpinned]) s.write(backup, "6.0.0", true, 5);
+      s.bucket.write(LOCATION + keys.pin(updatePinned, "update-deploy-1"), jsonBytes({}), "put");
+      s.bucket.write(LOCATION + keys.pin(runPinned, "run-open"), jsonBytes({}), "put");
+      const dry = await s.dry();
+      expect(dry.backups).toEqual([unpinned]);
+    } finally {
+      await s.h.dispose();
+    }
+  });
+
+  it("keeps an old backup written to or verified within the last day, and removes one whose last verification is older than a day but younger than the limit", async () => {
+    const s = setup(30);
+    try {
+      const fresh = id(s.at(1), "manual", 16);
+      const verifiedToday = id(s.at(45), "manual", 17);
+      const verifiedLastWeek = id(s.at(46), "manual", 18);
+      s.write(fresh, "6.0.0", true, 0);
+      s.write(verifiedToday, "6.0.0", true, 0.5);
+      s.write(verifiedLastWeek, "6.0.0", true, 7);
+      const dry = await s.dry();
+      expect(dry.backups).toEqual([verifiedLastWeek]);
+      expect(dry.kept).toEqual(expect.arrayContaining([fresh, verifiedToday]));
+    } finally {
+      await s.h.dispose();
+    }
+  });
+
+  it("removes the old backup and its objects with the answer, and keeps what a kept backup refers to", async () => {
+    const s = setup(30);
+    try {
+      const fresh = id(s.at(1), "manual", 16);
+      const old = id(s.at(60), "manual", 17);
+      s.write(fresh, "6.0.0", true, 5);
+      s.write(old, "6.0.0", true, 5);
+      const pruned = await s.h.run(["backup", "prune", "--yes", "--json"], { clock: () => PRESENT });
+      expect(pruned.code).toBe(0);
+      expect(pruned.json.backups).toEqual([old]);
+      expect([...s.bucket.objects.keys()].some((key) => key.startsWith(LOCATION + keys.backupDir(old)))).toBe(false);
+      expect(s.bucket.objects.has(LOCATION + keys.manifest(fresh))).toBe(true);
+    } finally {
+      await s.h.dispose();
+    }
+  });
+});
+
 describe("backup list", () => {
   it("reports the newest verification of a backup whatever the location prefix sorts like", async () => {
     for (const location of ["kestrel-backups/", "zz-backups/"]) {

@@ -166,18 +166,22 @@ describe("age limits", () => {
     expect(plain.loaded?.app.replicaMaxAgeHours).toBeUndefined();
     expect(plain.loaded?.backups.maxAgeHours).toBeUndefined();
     const set = load((prod) => {
+      Reflect.set(Object(prod.backups), "retention", { maxAgeDays: 90 });
       Reflect.set(Object(prod.app), "replicaMaxAgeHours", 48);
       Reflect.set(Object(prod.backups), "maxAgeHours", 25);
     });
     expect(set.error).toBeNull();
     expect(set.loaded?.app.replicaMaxAgeHours).toBe(48);
     expect(set.loaded?.backups.maxAgeHours).toBe(25);
+    expect(set.loaded?.backups.retention).toEqual({ cutover: 5, scheduled: 14, manual: 10, "pre-restore": 5, maxAgeDays: 90 });
+    expect(plain.loaded?.backups.retention.maxAgeDays).toBeUndefined();
   });
 
   it("rejects a value that is not a positive whole number and names the field", () => {
     for (const value of [0, -3, 1.5, "26"]) {
       expect(load((prod) => Reflect.set(Object(prod.app), "replicaMaxAgeHours", value)).error, String(value)).toContain("environments.prod.app.replicaMaxAgeHours");
       expect(load((prod) => Reflect.set(Object(prod.backups), "maxAgeHours", value)).error, String(value)).toContain("environments.prod.backups.maxAgeHours");
+      expect(load((prod) => Reflect.set(Object(prod.backups), "retention", { maxAgeDays: value })).error, String(value)).toContain("environments.prod.backups.retention.maxAgeDays");
     }
   });
 });
