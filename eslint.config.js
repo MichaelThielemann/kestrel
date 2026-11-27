@@ -27,7 +27,7 @@ const targetMessage = "A target adapter imports the core, the contracts, the kes
 
 const updateUpwardMessage = "The update sources import the ops sources one level up, the core, the contracts, Node and the package's dependencies.";
 const updateFilesOnTheStubPlatform = ["packages/ops/src/update/cloudFoundryRun.fixture.ts", "packages/ops/src/update/cleanContainer.test.ts", "packages/ops/src/update/credentialInFixedText.test.ts"];
-const updateUpwardExceptTargetSources = { regex: "^\\.\\./\\.\\./(?!\\.\\./target-cloudfoundry/src/)", message: `${updateUpwardMessage} Only the Cloud Foundry target's sources and its stub platform are reached from here, for runs against that stub.` };
+const updateUpwardExceptTargetSources = { regex: "^\\.\\./\\.\\./(?!\\.\\./target-cloudfoundry/src/(?:(?!\\.\\.).)*$)", message: `${updateUpwardMessage} Only the Cloud Foundry target's sources and its stub platform are reached from here, for runs against that stub.` };
 
 const cliStartPathFiles = ["packages/cli/src/cli.ts", "packages/cli/src/kestrel-cli.ts", "packages/cli/src/dispatch.ts", "packages/cli/src/commands/start.ts", "packages/cli/src/projectCore.ts"];
 
