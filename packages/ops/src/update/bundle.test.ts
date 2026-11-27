@@ -102,6 +102,7 @@ describe("the update bundle", () => {
     expect(call("deploy", "--env", "prod")).toMatchObject({ fn: "runUpdate", argv: ["deploy", "--env", "prod"], releaseRoot: root, host: { readyPath: "/ready" } });
     expect(call("verify", "--env", "prod")).toMatchObject({ fn: "runUpdate", argv: ["verify", "--env", "prod"] });
     expect(call("update", "status", "--env", "prod")).toMatchObject({ fn: "runUpdate", argv: ["status", "--env", "prod"] });
+    expect(call("update", "prepare", "--env", "prod")).toMatchObject({ fn: "runUpdate", argv: ["prepare", "--env", "prod"], releaseRoot: root, host: { readyPath: "/ready" } });
     expect(call("update", "rollback", "--run", "abc123")).toMatchObject({ fn: "runUpdate", argv: ["rollback", "--run", "abc123"] });
     const ops = call("backup", "list");
     expect(ops).toMatchObject({ fn: "runOps", argv: ["backup", "list"] });

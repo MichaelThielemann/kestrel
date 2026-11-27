@@ -142,7 +142,7 @@ afterEach(async () => {
 });
 
 describe("a deploy job in a clean container", () => {
-  it("runs the bundle with only node, the platform CLI and HOME: deploy reaches its gate, which refuses an empty replica before it changes anything, and update status shows the run", async () => {
+  it("runs the bundle with only node, the platform CLI and HOME: deploy reaches its gate, which refuses an empty replica before it changes anything, update status shows the run, and update prepare starts its preflight", async () => {
     const address = server.address();
     const port = typeof address === "object" && address !== null ? address.port : 0;
     const project = join(base, "project");
@@ -197,5 +197,12 @@ describe("a deploy job in a clean container", () => {
     expect(status.code).toBe(0);
     expect(JSON.parse(status.stdout)).toMatchObject({ schema: "kestrel-ops/update-status@1", env: "prod", run: { runId, command: "update deploy" } });
     expect(readFileSync(join(artifact, ".kestrel-ops", "bundle.json"), "utf8")).toContain('"readyPath": "/ready"');
+
+    const prepare = await run(["--disable-warning=ExperimentalWarning", "--import", hook, runner, "update", "prepare", "--env", "prod", "--json"], env, artifact);
+    expect(prepare.stderr).not.toMatch(/ERR_|Cannot find|is not installed|cannot load/);
+    expect(prepare.stdout).not.toMatch(/ERR_|Cannot find|is not installed|cannot load/);
+    const prepared = boundaryCast<Record<string, unknown>>(JSON.parse(prepare.stdout), "json");
+    expect(prepared).toMatchObject({ schema: "kestrel-ops/update-prepare@1" });
+    expect([...bucket.objects.keys()].some((key) => key.startsWith(`${LOCATION}runs/${String(prepared.runId)}/`) && key.endsWith("-preflight-started.json"))).toBe(true);
   }, 180_000);
 });

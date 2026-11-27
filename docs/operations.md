@@ -76,8 +76,8 @@ README of kestrel-ops lists what else makes `status` end with exit 1. For the da
 ## Permissions of the tool's credentials
 
 The tool reaches the app's bucket with `storage.credentials`, and a backup location in a store of its own with
-`backups.storage.credentials`. A deploy job runs `deploy` and, after a hard failure, its automatic rollback; per
-prefix its credentials need:
+`backups.storage.credentials`. A deploy job runs `deploy`, `update prepare` when it prepares the update in the job, and, after a hard failure,
+the automatic rollback; per prefix its credentials need:
 
 | Prefix | List and read | Write | Delete |
 |---|---|---|---|
@@ -117,9 +117,10 @@ for the clock probe.
 An update moves an environment to a new release: other package versions, storage shapes, content migrations or
 only new code. It runs in two places:
 
-1. **On a workstation**, `kestrel update prepare --env prod` checks the environment without changing it, plans
-   the update on a copy of the newest replica generation, rehearses the migrations on that copy (pending content
-   migrations through a local start of the new release), and writes a receipt into the backup location.
+1. **From the project or in the deploy job**, `kestrel update prepare --env prod`, or from the bundle `node
+   .kestrel-ops/run.mjs update prepare --env prod`, checks the environment without changing it, plans the update on
+   a copy of the newest replica generation, rehearses the migrations on that copy (pending content migrations
+   through a local start of the new release), and writes a receipt into the backup location.
 2. **In the deploy job**, `node .kestrel-ops/run.mjs deploy --env prod` stages the release, stops the app, takes
    a verified cutover backup, migrates a copy of its database, promotes it, starts the new release and verifies
    it. A hard failure after the stop rolls back on its own.
@@ -139,7 +140,8 @@ have prepare record the running versions in the receipt.
 
 ### prepare
 
-`update prepare [--full-media]` runs from the project, with the new release installed:
+`update prepare [--full-media]` runs from the project, with the new release installed, or from the bundle of the
+deploy job (`node .kestrel-ops/run.mjs update prepare`), which supplies the host facts that `bundle.json` stored:
 
 - **Preflight**: one instance, no active deployment of the platform, a target whose platform answers the reads the
   later steps make (the Cloud Foundry target asks for the app, its current droplet, droplets, revisions, environment
@@ -181,10 +183,19 @@ command-line client and that directory:
 # build stage, with the project's dependencies installed
 pnpm exec kestrel update bundle
 
+# prepare stage, from the build artifact
+node .kestrel-ops/run.mjs update prepare --env prod --answers deploy-answers.json
+
 # deploy stage, from the build artifact
 node .kestrel-ops/run.mjs deploy --env prod --answers deploy-answers.json
 node .kestrel-ops/run.mjs update status --env prod
 ```
+
+The deploy needs a receipt as soon as package versions change, so a pipeline runs `prepare` as a stage of its own
+before `deploy`, with the same answers file, and needs no run from a workstation. For production, put a manual
+approval between the two stages: the receipt is the stop point before the app is touched. A `prepare` run earlier
+and on its own is worth it when the production data should be checked ahead of the deploy window, the rehearsal's
+duration measured, or the release held at a point before production.
 
 A deploy job has no terminal, so every question the deploy asks needs an answer from `--answers`; without one
 the run stops at that question. `deploy-answers.json` answers the stop:
