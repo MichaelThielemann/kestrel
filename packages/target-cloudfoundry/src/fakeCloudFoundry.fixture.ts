@@ -425,7 +425,7 @@ export class FakeCloudFoundry {
       return answer;
     }
     if (tail === "droplets/current") return app.droplet === null ? notFound : json({ guid: app.droplet, state: "STAGED" });
-    if (tail === "revisions") return json({ resources: app.revision === null ? [] : [{ ...app.revision, droplet: { guid: app.droplet } }] });
+    if (tail === "revisions") return json({ resources: app.revision === null ? [] : [{ ...app.revision, created_at: "2026-11-01T08:00:00Z", droplet: { guid: app.droplet } }] });
     if (tail === "environment_variables") return json({ var: app.env });
     return notFound;
   }

@@ -76,8 +76,8 @@ README of kestrel-ops lists what else makes `status` end with exit 1. For the da
 ## Permissions of the tool's credentials
 
 The tool reaches the app's bucket with `storage.credentials`, and a backup location in a store of its own with
-`backups.storage.credentials`. A deploy job runs `deploy`, `update prepare` when it prepares the update in the job, and, after a hard failure,
-the automatic rollback; per prefix its credentials need:
+`backups.storage.credentials`. A deploy job runs `deploy`, `update prepare` when it prepares the update in the
+job, and, after a hard failure, the automatic rollback; per prefix its credentials need:
 
 | Prefix | List and read | Write | Delete |
 |---|---|---|---|
@@ -115,7 +115,7 @@ for the clock probe.
 ## Updating a deployed environment
 
 An update moves an environment to a new release: other package versions, storage shapes, content migrations or
-only new code. It runs in two places:
+only new code. It takes two commands:
 
 1. **From the project or in the deploy job**, `kestrel update prepare --env prod`, or from the bundle `node
    .kestrel-ops/run.mjs update prepare --env prod`, checks the environment without changing it, plans the update on
@@ -193,8 +193,8 @@ node .kestrel-ops/run.mjs update status --env prod
 
 The deploy needs a receipt as soon as package versions change, so a pipeline runs `prepare` as a stage of its own
 before `deploy`, with the same answers file, and needs no run from a workstation. For production, put a manual
-approval between the two stages: the receipt is the stop point before the app is touched. A `prepare` run earlier
-and on its own is worth it when the production data should be checked ahead of the deploy window, the rehearsal's
+approval between the two stages: the approval lets someone read the plan and the rehearsal of the receipt before the
+deploy touches the app. A `prepare` run earlier and on its own is worth it when the production data should be checked ahead of the deploy window, the rehearsal's
 duration measured, or the release held at a point before production.
 
 A deploy job has no terminal, so every question the deploy asks needs an answer from `--answers`; without one

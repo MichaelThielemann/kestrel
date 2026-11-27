@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { FakeCloudFoundry } from "../../../target-cloudfoundry/src/fakeCloudFoundry.fixture.ts";
+import { FakeDroplets } from "../../../target-cloudfoundry/src/fakeDroplets.fixture.ts";
 import { writeBundle } from "../bundle.ts";
 import { MemoryBucket } from "../memoryStore.ts";
 
@@ -127,6 +128,7 @@ let base: string;
 beforeEach(async () => {
   cf = new FakeCloudFoundry();
   await cf.listen();
+  new FakeDroplets(cf);
   cf.addApp({ ...APP, env: { NODE_ENV: "production" } });
   bucket = new MemoryBucket(BUCKET);
   server = s3Server(bucket);
@@ -142,7 +144,7 @@ afterEach(async () => {
 });
 
 describe("a deploy job in a clean container", () => {
-  it("runs the bundle with only node, the platform CLI and HOME: deploy reaches its gate, which refuses an empty replica before it changes anything, update status shows the run, and update prepare starts its preflight", async () => {
+  it("runs the bundle with only node, the platform CLI and HOME: deploy reaches its gate, which refuses an empty replica before it changes anything, update status shows the run, and update prepare gets through its preflight to the plan", async () => {
     const address = server.address();
     const port = typeof address === "object" && address !== null ? address.port : 0;
     const project = join(base, "project");
@@ -153,7 +155,7 @@ describe("a deploy job in a clean container", () => {
     writeFileSync(join(project, "manifest.yml"), "applications:\n- name: site-api\n");
     const secret = (value: string) => ({ command: ["node", "-e", `process.stdout.write(${JSON.stringify(value)})`] });
     const environment = {
-      target: { adapter: "@michaelthielemann/kestrel-target-cloudfoundry", app: APP.name, org: "example-org", space: "dev", manifest: "manifest.yml" },
+      target: { adapter: "@michaelthielemann/kestrel-target-cloudfoundry", app: APP.name, org: "example-org", space: "dev", manifest: "manifest.yml", readyUrl: `http://127.0.0.1:${port}/ready` },
       storage: { bucket: BUCKET, endpoint: `http://127.0.0.1:${port}`, region: "us-east-1", forcePathStyle: true, requestChecksumCalculation: "WHEN_REQUIRED", credentials: { accessKeyId: secret("clean-container-key"), secretAccessKey: secret("clean-container-secret") } },
       app: { replicaPrefix: "database/", mediaPrefix: "media/", deliveryPrefix: "www/" },
       backups: { prefix: LOCATION },
@@ -203,6 +205,7 @@ describe("a deploy job in a clean container", () => {
     expect(prepare.stdout).not.toMatch(/ERR_|Cannot find|is not installed|cannot load/);
     const prepared = boundaryCast<Record<string, unknown>>(JSON.parse(prepare.stdout), "json");
     expect(prepared).toMatchObject({ schema: "kestrel-ops/update-prepare@1" });
-    expect([...bucket.objects.keys()].some((key) => key.startsWith(`${LOCATION}runs/${String(prepared.runId)}/`) && key.endsWith("-preflight-started.json"))).toBe(true);
+    const entries = [...bucket.objects.keys()].filter((key) => key.startsWith(`${LOCATION}runs/${String(prepared.runId)}/`));
+    for (const step of ["preflight", "plan"]) expect(entries.some((key) => key.endsWith(`-${step}-started.json`)), step).toBe(true);
   }, 180_000);
 });
