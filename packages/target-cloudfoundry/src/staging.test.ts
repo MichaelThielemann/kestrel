@@ -323,6 +323,11 @@ describe("the readiness probe of the Cloud Foundry target", () => {
         response.write("{");
         return;
       }
+      if (path.endsWith("/truncated")) {
+        response.statusCode = Number(path.split("/")[1]);
+        response.end('{"ready": tr');
+        return;
+      }
       const status = Number(path.split("/")[1] ?? "200");
       response.statusCode = Number.isFinite(status) ? status : 200;
       const state = /\/(booting|failed)$/.exec(path)?.[1];
@@ -368,6 +373,15 @@ describe("the readiness probe of the Cloud Foundry target", () => {
     ["/404", { outcome: "unverifiable", status: 404 }],
   ] as const)("maps %s", async (path, expected) => {
     expect(await probeReady(session(base + path))).toMatchObject(expected);
+  });
+
+  it("answers ready with a note when the 200 body is cut short or is not JSON, and keeps the status", async () => {
+    const cut = await probeReady(session(`${base}/200/truncated`));
+    expect(cut).toMatchObject({ outcome: "ready", status: 200 });
+    expect(cut).toHaveProperty("note");
+    expect(Reflect.get(cut, "note")).toContain("not valid JSON");
+    expect(await probeReady(session(`${base}/200`))).not.toHaveProperty("note");
+    expect(await probeReady(session(`${base}/503/truncated`))).toMatchObject({ outcome: "not-ready", status: 503 });
   });
 
   it("is unverifiable after a timeout, without a connection and without a running instance", async () => {

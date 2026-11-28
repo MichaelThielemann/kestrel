@@ -76,6 +76,7 @@ async function checkRelease(ctx: UpdateContext, input: VerifyInput, checks: Veri
   const running = checks.every((c) => c.ok);
   const ready = running ? await until(ctx, ctx.update.readyTimeoutSeconds, () => ctx.target.probeReady(), (p) => p.outcome === "ready") : await ctx.target.probeReady();
   checks.push(check("ready", ready.outcome === "ready", ready.outcome === "starting" ? `${describeProbe(ready)} after ${ctx.update.readyTimeoutSeconds} s (update.readyTimeoutSeconds)` : describeProbe(ready)));
+  if (ready.outcome === "ready" && ready.note !== undefined) ctx.out.warn(`verify ready: ${ready.note}`);
   let ownGeneration: string | null = null;
   if (running && ready.outcome !== "not-ready" && ready.outcome !== "starting") {
     const prefix = ctx.env.app.replicaPrefix;

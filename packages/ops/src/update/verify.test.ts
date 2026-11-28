@@ -129,6 +129,14 @@ describe("verifying a started release", { timeout: 20_000 }, () => {
     expect(failed(result)).toContain("instance");
   });
 
+  it("passes a ready release whose readiness body cannot be read as JSON and warns about it", async () => {
+    const s = await startOnPromoted({ ready: "ready-unparsed" });
+    const result = await verify(s);
+    expect(failed(result)).toEqual([]);
+    expect(result.verdict).toBe("passed");
+    expect(s.h.output.warn).toEqual([expect.stringContaining("verify ready: the body of the readiness answer is not JSON")]);
+  });
+
   it("fails on 503", async () => {
     const result = await verify(await startOnPromoted({ ready: "not-ready" }));
     expect(result.verdict).toBe("failed");

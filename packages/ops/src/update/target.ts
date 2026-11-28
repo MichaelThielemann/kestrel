@@ -40,11 +40,13 @@ export interface RevisionInfo {
  * `"booting"`: the release runs and has not finished its boot, so verification keeps waiting and halts without a
  * rollback when its window ends first), `not-ready` (any other 503, a body with `ready: false`, or another 5xx
  * answer: the release runs and reports itself broken, which rolls back), and `unverifiable` (403, 401, 404, a
- * timeout or no connection: the check cannot tell, which halts without a rollback). `unanswered` is set on an
+ * timeout or no connection: the check cannot tell, which halts without a rollback). `note` on a `ready` probe says that
+ * the 200 answer's body could not be read as JSON, for instance because a proxy cut it; the verdict still follows the
+ * status, and verification warns with the note. `unanswered` is set on an
  * `unverifiable` probe whose request to the readiness URL was made and ended without an HTTP answer; it is absent for
  * an HTTP answer and when no instance runs.
  */
-export type ReadyProbe = { outcome: "ready"; status: number } | { outcome: "starting"; status: number } | { outcome: "not-ready"; status: number } | { outcome: "unverifiable"; status: number | null; reason: string; unanswered?: true };
+export type ReadyProbe = { outcome: "ready"; status: number; note?: string } | { outcome: "starting"; status: number } | { outcome: "not-ready"; status: number } | { outcome: "unverifiable"; status: number | null; reason: string; unanswered?: true };
 
 /** A crash or failed start the platform recorded for the app. */
 export interface CrashEvent {

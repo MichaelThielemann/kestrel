@@ -15,7 +15,7 @@ export interface FakeRelease {
   /** Versions of the packages the release brings, as a target reports them. */
   versions: Record<string, string>;
   /** What its readiness check answers: 200, 503, 403, or no connection. */
-  ready: "ready" | "not-ready" | "booting" | "forbidden" | "unreachable";
+  ready: "ready" | "ready-unparsed" | "not-ready" | "booting" | "forbidden" | "unreachable";
   /** No instance comes up; the platform records a crash. */
   crashes: boolean;
   /** Renders every page into the delivery prefix right after it started, as a release that re-renders after a restore does. */
@@ -179,7 +179,7 @@ export class FakeUpdateTarget implements UpdateTarget {
   }
 
   async waitReady(): Promise<boolean> {
-    return this.#state === "started" && !this.#crashed && this.release.ready === "ready";
+    return this.#state === "started" && !this.#crashed && (this.release.ready === "ready" || this.release.ready === "ready-unparsed");
   }
 
   async probeReady(): Promise<ReadyProbe> {
@@ -187,6 +187,8 @@ export class FakeUpdateTarget implements UpdateTarget {
     switch (this.release.ready) {
       case "ready":
         return { outcome: "ready", status: 200 };
+      case "ready-unparsed":
+        return { outcome: "ready", status: 200, note: "the body of the readiness answer is not JSON" };
       case "not-ready":
         return { outcome: "not-ready", status: 503 };
       case "booting":
