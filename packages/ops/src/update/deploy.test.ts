@@ -1211,6 +1211,25 @@ describe("the cutover database a deploy without a migration promotes", { timeout
     expect(await promotedAsBackedUp(ctx, ctx.run.id)).toBe(true);
   });
 
+  it("refuses to promote the database of the cutover backup once it changed on disk after it was taken, and rolls back", async () => {
+    const c = counted();
+    const { ctx, steps } = await started(c);
+    c.beforePut.hook = (key) => {
+      if (!key.endsWith("-promote-started.json")) return;
+      c.beforePut.hook = null;
+      appendFileSync(ctx.workspace.path("cutover.db"), "changed");
+    };
+    const outcome = await deploy(ctx);
+    expect(outcome.exitCode, outcome.message).toBe(3);
+    expect(steps.rollback).toHaveBeenCalledTimes(1);
+    const reason = steps.rollback.mock.calls[0]?.[2];
+    expect(reason?.kind === "automatic" ? reason.failure : null).toContain("changed on disk");
+    const run = await readUpdateRun(ctx, ctx.run.id);
+    expect(deployRecords(run)).toContain("promote:failed");
+    expect(deployRecords(run)).not.toContain("promote:done");
+    expect(promoteVacuums()).toEqual([]);
+  });
+
   it("downloads it only to verify it and for the migration of the copy when a storage migration is pending", async () => {
     const c = counted();
     storageModule(c.h, 2);

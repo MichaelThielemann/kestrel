@@ -7,7 +7,7 @@ import { failure } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok } from "@michaelthielemann/kestrel/result";
 import { OpsError } from "./errors.ts";
 import { hex, jsonBytes, parseJsonOrNull, stamp, unstamp, type SealState } from "./layout.ts";
-import { integrityCheck, sha256, vacuumInto } from "./sqlite.ts";
+import { integrityCheck, sha256, sha256File, vacuumInto } from "./sqlite.ts";
 import type { ObjectInfo, ObjectStore } from "./store.ts";
 import type { Target, TargetStatus } from "./target.ts";
 
@@ -360,9 +360,8 @@ export async function promote(input: PromoteInput): Promise<Promoted> {
   if (existing.some((g) => g.name.startsWith(generation))) throw new OpsError(`refusing to promote: generation ${generation} already exists`, 1, generation);
   const work = mkdtempSync(join(tmpdir(), "kestrel-ops-promote-"));
   try {
-    const given = input.verifiedSha256 === undefined ? null : new Uint8Array(readFileSync(input.database));
     let bytes: Uint8Array;
-    if (given !== null && sha256(given) === input.verifiedSha256) bytes = given;
+    if (input.verifiedSha256 !== undefined && sha256File(input.database) === input.verifiedSha256) bytes = new Uint8Array(readFileSync(input.database));
     else {
       const copy = join(work, "snapshot.db");
       vacuumInto(input.database, copy);

@@ -136,8 +136,10 @@
   the copy it just wrote and verified instead of downloading it again, unless that copy is gone or no longer matches
   the backup's manifest, as in an `update resume` from another process. A deploy without a migration promotes that
   database as it is, without another `VACUUM INTO`; with a migration, `promote` copies the migrated database as
-  before. With a database of about 1.1 GB on a store on the same machine, the downtime fell from about 40 s to
-  about 35 s.
+  before. The gain depends on the data: for a database of about 1.1 GB of many small rows on a store on the same
+  machine, the downtime fell from about 40 s to about 35 s; for one of the same size in few large rows, whose
+  `VACUUM INTO` and `integrity_check` are quick, it stayed the same. A deploy refuses to promote that database
+  when it no longer hashes to the backup's manifest by then, and rolls back.
 - `replication-sqlite`: `restoreFromBlobs` reads the WAL segments of a generation with up to eight reads at once and
   at most 64 MiB reserved for the reads under way and the segments not applied yet, then applies them in key order, so
   the reads of a generation with many segments overlap instead of following each other. This covers the
