@@ -9,8 +9,9 @@ a wildcard (`*`, `pages.*`) or a permission such as `pages.write` or `media.list
 the offending entry named, because a visitor with no account must never gain more than a read.
 
 **`users.manage` is full access.** `authn-multi` treats it as the admin permission, and a holder of it
-can set the password of any account, admins included, reset the second factor of any account,
-deactivate or delete accounts down to the last admin, and give any configured role to any account.
+can give any configured role, `*` roles included, to any account, its own too, set the password of any
+other account, admins included, deactivate or delete accounts down to the last admin, and, with
+`mfa-totp`, reset the second factor of any account.
 A role that grants `users.manage`, also through `users.*`, is therefore an admin role, whatever else
 it lists; a role meant only to maintain accounts must not hold it.
 
