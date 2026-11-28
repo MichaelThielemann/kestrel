@@ -4,6 +4,10 @@
 
 ### Added
 
+- `audit-persistence`: the new config key `recordAttemptedUsername` (`true` by default). With `false`, the entries
+  `auth.failed` and `auth.secondFactorRequested` carry no `params.username`: pipeline, step, code, address and time
+  stay. The default keeps recording the name as before. `securityEntry` takes an optional third argument
+  `{ recordAttemptedUsername }`.
 - `core`: a run that has been going for at least the new top-level config `longRunThresholdMs` (default 300000) shows
   up in `kestrel.health()` as an extra entry `{ module: "kestrel", ok: true, note }`, the note naming each such
   pipeline and how long it has been running. `ok` and `restartRequired` never change because of it, so neither does

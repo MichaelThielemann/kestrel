@@ -233,6 +233,18 @@ describe("audit/persistence security entries stay small", () => {
     expect(found[2]).toMatchObject({ params: { pipeline: "setupSecondFactor", step: "mfa.startSetup", code: "ENROLLMENT_CODE_REQUIRED" } });
   });
 
+  it("leaves the attempted username out of auth.failed and auth.secondFactorRequested with recordAttemptedUsername false", async () => {
+    const { instance, db } = await boot({ recordAttemptedUsername: false });
+    const { end, entries } = attach(db, instance);
+    end({ status: 401, outcome: "fail", code: "UNAUTHENTICATED", step: "authn.login", ip: "198.51.100.4", details: { username: "mallory" } });
+    end({ status: 401, outcome: "fail", code: "SECOND_FACTOR_REQUIRED", step: "mfa.check", ip: "198.51.100.6", identityId: "u1", details: { username: "alice" } });
+    const found = await entries();
+    expect(found.map((row) => row.event)).toEqual(["auth.failed", "auth.secondFactorRequested"]);
+    expect(found[0]).toMatchObject({ at: 1_000, ip: "198.51.100.4", params: { pipeline: "login", step: "authn.login", code: "UNAUTHENTICATED" } });
+    expect(found[1]).toMatchObject({ identityId: "u1", params: { pipeline: "login", step: "mfa.check", code: "SECOND_FACTOR_REQUIRED" } });
+    for (const row of found) expect(row.params).not.toHaveProperty("username");
+  });
+
   it("counts a wrong enrollment code as a failed sign-in", async () => {
     const { instance, db } = await boot();
     const { end, entries } = attach(db, instance);

@@ -122,12 +122,13 @@ function asksForSecondFactor(event: RunEndEvent): boolean {
 
 /**
  * Turns the end of an HTTP run into a security entry, or `null` when it is none: `auth.failed` when one of
- * `failedSteps` failed (with the attempted `username` when the step reported one), `auth.secondFactorRequested`
- * instead when that failure only asks for a second factor, its setup or a missing enrollment code,
+ * `failedSteps` failed (with the attempted `username` when the step reported one and `recordAttemptedUsername`
+ * is not `false`), `auth.secondFactorRequested` instead when that failure only asks for a second factor, its
+ * setup or a missing enrollment code,
  * `access.denied` for a 403 and `access.rateLimited` for a 429. The entry carries the client address, the
  * identity known at the end of the run and the pipeline, step and code; never a body.
  */
-export function securityEntry(event: RunEndEvent, failedSteps: readonly string[]): AuditEntry | null {
+export function securityEntry(event: RunEndEvent, failedSteps: readonly string[], options: { recordAttemptedUsername?: boolean } = {}): AuditEntry | null {
   if (event.trigger.kind !== "http" || event.status < 400) return null;
   const step = event.step ?? "";
   const signIn = event.step !== undefined && failedSteps.includes(event.step);
@@ -135,7 +136,7 @@ export function securityEntry(event: RunEndEvent, failedSteps: readonly string[]
   if (name === null) return null;
   const params: Record<string, string> = { pipeline: event.pipeline, step, code: event.code ?? "" };
   const username = event.details?.username;
-  if (signIn && typeof username === "string") params.username = loggable(username);
+  if (signIn && options.recordAttemptedUsername !== false && typeof username === "string") params.username = loggable(username);
   return { eventId: null, event: name, at: event.at, identityId: event.identityId ?? null, ip: event.ip ?? null, params };
 }
 

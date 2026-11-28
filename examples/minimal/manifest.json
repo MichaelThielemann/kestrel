@@ -3498,6 +3498,11 @@
               "default": true,
               "description": "Record failed sign-ins and password checks, 403 and 429 answers of HTTP runs as entries"
             },
+            "recordAttemptedUsername": {
+              "type": "boolean",
+              "default": true,
+              "description": "Keep the username a failed sign-in tried as `params.username`; with `false` the entry carries pipeline, step, code, address and time but no name"
+            },
             "failedSteps": {
               "type": "array",
               "items": {
@@ -3529,6 +3534,17 @@
           },
           {
             "path": "securityEvents",
+            "type": "boolean",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": true,
+            "redacted": false,
+            "default": true
+          },
+          {
+            "path": "recordAttemptedUsername",
             "type": "boolean",
             "required": false,
             "secret": false,

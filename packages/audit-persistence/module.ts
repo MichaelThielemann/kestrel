@@ -10,11 +10,12 @@ export const configSchema = z
   .object({
     retentionDays: z.number().int().positive().optional().describe("How long an entry is kept; without it `audit.prune` has no rule to apply and fails"),
     securityEvents: z.boolean().default(true).describe("Record failed sign-ins and password checks, 403 and 429 answers of HTTP runs as entries"),
+    recordAttemptedUsername: z.boolean().default(true).describe("Keep the username a failed sign-in tried as `params.username`; with `false` the entry carries pipeline, step, code, address and time but no name"),
     failedSteps: z.array(z.string().min(1)).default([...DEFAULT_FAILED_STEPS]).describe("The steps whose failure is recorded as `auth.failed`, or as `auth.secondFactorRequested` when it only asks for a second factor"),
   })
   .strict();
 
-type Instance = Audit & { retentionDays?: number; securityEvents: boolean; failedSteps: readonly string[]; logger: Logger };
+type Instance = Audit & { retentionDays?: number; securityEvents: boolean; recordAttemptedUsername: boolean; failedSteps: readonly string[]; logger: Logger };
 
 const USER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -38,7 +39,7 @@ export default defineModule({
 
   async setup(config, deps): Promise<Instance> {
     const audit = await createAuditPersistence(deps.get(PERSISTENCE));
-    return { ...audit, securityEvents: config.securityEvents, failedSteps: config.failedSteps, logger: deps.logger, ...(config.retentionDays === undefined ? {} : { retentionDays: config.retentionDays }) };
+    return { ...audit, securityEvents: config.securityEvents, recordAttemptedUsername: config.recordAttemptedUsername, failedSteps: config.failedSteps, logger: deps.logger, ...(config.retentionDays === undefined ? {} : { retentionDays: config.retentionDays }) };
   },
 
   attach(audit, kestrel) {
@@ -46,7 +47,7 @@ export default defineModule({
     const keep = securityThrottle();
     return kestrel.observe({
       runEnd(event) {
-        const entry = securityEntry(event, audit.failedSteps);
+        const entry = securityEntry(event, audit.failedSteps, { recordAttemptedUsername: audit.recordAttemptedUsername });
         if (entry === null || !keep(entry)) return;
         void audit.record(entry).then((recorded) => {
           if (isErr(recorded)) audit.logger.error("audit/persistence: a security entry was not recorded", { event: entry.event, code: recorded.error.code });

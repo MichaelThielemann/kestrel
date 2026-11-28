@@ -33,9 +33,12 @@ address, identity, pipeline and step — the entry after a quiet minute says in 
 many it left out. Each carries `at`, `ip`, the `identityId` known when the run ended and `params`
 `{ pipeline, step, code }`; never a body, a password or a token. The attempted username of a failed
 sign-in is kept as sent — at most 256 characters, control characters replaced by spaces; it may
-name nobody. `audit.anonymize` removes it when it equals the deleted user's login name, compared in that
-same form and case-sensitively, as `authn-multi` looks a user up; other spellings, names the user had
-before a rename and names of nobody stay until retention removes them.
+name nobody, and it may be a password typed into the wrong field. The name helps to trace a
+password-spraying run; with `recordAttemptedUsername: false` an entry carries no `username`, only
+pipeline, step, code, address and time. `audit.anonymize` removes the name when it equals the deleted
+user's login name, compared in that same form and case-sensitively, as `authn-multi` looks a user
+up; other spellings, names the user had before a rename and names of nobody stay until retention
+removes them.
 
 **Retention.** `retentionDays` (no default) is how long an entry is kept. `audit.prune` deletes
 everything older than that and reports `{ removed }`; without the config key it fails 400, because
@@ -55,6 +58,7 @@ unavailable; it never fails otherwise.
 |---|---|---|---|
 | `retentionDays` | integer | no | – |
 | `securityEvents` | boolean | no | `true` |
+| `recordAttemptedUsername` | boolean | no | `true` |
 | `failedSteps` | array | no | `["authn.login","authn.confirmPassword","authn.changePassword","mfa.check","mfa.startSetup"]` |
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
