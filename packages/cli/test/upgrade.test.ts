@@ -76,6 +76,27 @@ describe("kestrel upgrade passes argv through to the upgrade engine", { timeout:
   });
 });
 
+describe("kestrel upgrade help", { timeout: 60_000 }, () => {
+  it.each([["--help"], ["-h"], ["help"], ["fix", "--help"], ["fix", "--write", "-h"], ["check", "help"], ["data", "--help"], ["migrate", "-h"]])("prints the usage and exits 0 without running anything for %j", async (...args) => {
+    const dir = tempDir("upgrade-help");
+    dirs.push(dir);
+    const result = await runCli(["upgrade", ...args], { cwd: dir });
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain("usage: kestrel upgrade check|fix|data");
+    expect(result.stderr).toBe("");
+  });
+
+  it("loads no host plugin for the help of a subcommand", async () => {
+    const root = hostProject("upgrade-help-plugin");
+    installHost(root, "example-host", FIELD);
+    writeProject(root, { "example-host": "3.0.0" });
+    const result = await runCli(["upgrade", "fix", "--help", "--root", root], { cwd: root });
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain("usage: kestrel upgrade");
+    expect(existsSync(join(root, "node_modules", "example-host", "cli", SIDE_EFFECT))).toBe(false);
+  });
+});
+
 describe("host plugin discovery", { timeout: 60_000 }, () => {
   it("loads a direct dependency's plugin: its rule reaches upgrade, its kind and host checks reach check, found through --root after the subcommand", async () => {
     const dir = hostProject("discovery");

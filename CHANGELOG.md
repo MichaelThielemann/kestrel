@@ -318,6 +318,9 @@
   `<foreignObject>` is removed with it; earlier, it stayed in the file as loose text.
 - `sanitize-svg`: an attribute value with many unclosed `url(#…)` functions is checked in linear time; earlier, a
   file of a few hundred kilobytes kept the step busy for tens of seconds.
+- `kestrel upgrade`: `--help`, `-h` and `help` after any subcommand (`kestrel upgrade fix --help`) print the usage
+  and exit 0. Earlier `fix --help` started a preview of the project and `check -h` ignored the flag; nothing is
+  loaded, checked or written now.
 - `kestrel-ops`: the TSDoc of `migrateCopy` and of `MigrateResult.changedTables` says what `migrate-check` checks:
   a storage migration still pending, and a table the storage phase changed although no module converted anything.
   It no longer claims that only the content-migration ledger and migrated collections may change; what the local
