@@ -197,7 +197,8 @@
 - `kestrel-ops`: the TSDoc of `migrateCopy` and of `MigrateResult.changedTables` says what `migrate-check` checks:
   a storage migration still pending, and a table the storage phase changed although no module converted anything.
   It no longer claims that only the content-migration ledger and migrated collections may change; what the local
-  start of the content phase writes is recorded in `changedTables` and not refused. The behaviour is unchanged.
+  start of the content phase writes is recorded in `changedTables` and not refused. No well-behaved release
+  changes behaviour.
 - `kestrel-ops`: `update status`, and `nextCommand`, name `kestrel update rollback --env … --run …` for a run in
   `rolling-back` that `update resume` does not continue: an `update rollback` that ended before its rollback began,
   or a verification that failed after `accept`. Earlier, they named `update resume`, which refuses such a run with
