@@ -848,7 +848,10 @@ row. If that run ends with a failure status, that row's attempt failed: it is re
 `backoffSeconds[attempt - 1]`, and after `maxAttempts` it moves to the dead-letter state (managed
 via the admin steps `events.readQueueStatus`, `events.listDead`, `events.retryDead:all|one`,
 `events.purgeDone`; each dead-letter entry names its `pipeline`). A row stuck at `running` because
-its process crashed is picked up again after `lockTtlSeconds`. **No ordering is guaranteed between
+its process ended is picked up again after `lockTtlSeconds`; if its pipeline had started, that run
+counts as a failed attempt with the error `process ended while the handler ran`, so an event that
+ends the process on every run reaches the dead-letter state after `maxAttempts`. A claimed row that
+had not started yet goes back to `pending` without counting. **No ordering is guaranteed between
 the pipelines subscribed to one event:** each is its own row, claimed and retried independently.
 
 **With either delivery module, the pipelines subscribed to one event are independent of each

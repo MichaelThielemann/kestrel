@@ -756,6 +756,11 @@
           "primaryKey": false,
           "type": "TEXT"
         },
+        "startedAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
         "state": {
           "notNull": false,
           "primaryKey": false,
@@ -818,6 +823,10 @@
         },
         "runId": {
           "type": "string",
+          "unique": false
+        },
+        "startedAt": {
+          "type": "number",
           "unique": false
         },
         "state": {

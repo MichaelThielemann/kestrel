@@ -10,8 +10,15 @@ last entry repeats); at `maxAttempts` the row is `dead` with its own error. **Th
 between the pipelines subscribed to one event** — each is its own row, claimed and retried
 independently, so a failing pipeline never re-runs the others. The pipelines subscribed to one
 event are independent of each other; work that must happen in sequence belongs in one pipeline. A
-row stuck in `running` longer
-than `lockTtlSeconds` (a crashed process) is picked up again. Delivery is therefore at least once
+row stuck in `running` longer than `lockTtlSeconds` (its process ended) is picked up again. If its
+pipeline had started, that run counts as a failed attempt with the error `process ended while the
+handler ran`: the row is requeued after the same backoff, or is `dead` at `maxAttempts` with the
+same `events/queue: event moved to dead-letter` log line, so an event that ends the process every
+time it runs stops at `dead` instead of starting again without end. This includes a run that a
+deploy cuts off after the drain time: with `maxAttempts: 1` its row is `dead` instead of running
+again. A row that was claimed but not started yet, such as the rest of a main-loop batch, goes back
+to `pending` without counting, and so does a row this process is still running when its lock
+expires; that row may then run a second time. Delivery is therefore at least once
 per pipeline; a listener pipeline must be idempotent (`payload.eventId` is the dedup key). The
 triggering pipeline does not wait for delivery; `emit` rejects only when the row cannot be
 written, and the `events.emit` step then fails the run with the persistence error (503

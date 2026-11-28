@@ -308,6 +308,15 @@
 
 ### Fixed
 
+- `events-queue`: a run whose process ended while its pipeline ran (a crash, a kill for memory, a deploy that stopped
+  the process after its drain time) counts as a failed attempt. Until now the row went back to `pending` without
+  counting once its lock expired, so an event that ended the process on every run started again every
+  `lockTtlSeconds` without end. The row is now requeued after the backoff with the error `process ended while the
+  handler ran`, and at `maxAttempts` it is `dead` with the log line `events/queue: event moved to dead-letter`, as a
+  failed run is; with `maxAttempts: 1` a run that a deploy cuts off is `dead` instead of running again. A row that was
+  claimed but not started, such as the rest of a main-loop batch, and a row the same process is still running count
+  nothing. Each row records the start of its run in the new field `startedAt` of `QueueRow` (`number | null`); a row
+  stored by an earlier version has `null` and is reclaimed without counting.
 - `docs/api.md`, "Personal data", lists `mfa_factors`, `events_queue`, the `ip` and `path` of the `http` log line, replica
   generations and backups with how each is removed or kept, names `mfa.forget` among the listeners of `user.deleted`,
   describes the session id as the SHA-256 digest of the token and says that the `ip` of an audit entry stays after

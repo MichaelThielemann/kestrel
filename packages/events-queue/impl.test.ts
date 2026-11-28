@@ -331,6 +331,196 @@ describe("events/queue worker", () => {
   });
 });
 
+describe("events/queue crash recovery: a run that started counts an attempt", () => {
+  const CRASH = "process ended while the handler ran";
+  const never: Runner = () => new Promise<RunResult>(() => {});
+
+  async function processes(overrides: Partial<Config> = {}) {
+    const db = createFakePersistence();
+    const clock = { t: 1_000_000 };
+    const errors: Array<{ message: string; data: Record<string, unknown> | undefined }> = [];
+    const logger = { ...silentLogger, error: (message: string, data?: Record<string, unknown>) => void errors.push({ message, data }) };
+    const boot = async (run: Runner, instanceId = "1@host") => {
+      const queue = await createEventsQueue({ ...CONFIG, ...overrides }, { db, logger, now: () => clock.t, instanceId });
+      queue.setDelivery([{ event: "x", pipeline: "p1" }, { event: "y", pipeline: "render" }], run);
+      return queue;
+    };
+    const rows = async () => expectOk(await db.findMany<QueueRow>(QUEUE, {}, { sort: { createdAt: "asc" } })).items;
+    const untilStarted = async (count = 1) => {
+      const started = async () => (await rows()).filter((r) => r.state === "running" && typeof r.startedAt === "number").length;
+      for (let i = 0; i < 200 && (await started()) < count; i++) await new Promise((r) => setTimeout(r, 1));
+      expect(await started()).toBe(count);
+    };
+    return { db, clock, errors, boot, rows, untilStarted };
+  }
+
+  function gate() {
+    let open = () => {};
+    const opened = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    return { opened, open: () => open() };
+  }
+
+  it("marks the row when its run starts, and the next process counts it as a failed attempt once the lock expires", async () => {
+    const { clock, boot, rows, untilStarted } = await processes();
+    const crashed = await boot(never);
+    await crashed.enqueue("x", {});
+    void crashed.tick();
+    await untilStarted();
+    expect((await rows())[0]).toMatchObject({ state: "running", startedAt: 1_000_000, lockedBy: "1@host", attempts: 0 });
+
+    let runs = 0;
+    const next = await boot(async () => {
+      runs++;
+      return OK;
+    });
+    clock.t += 60_000;
+    expect(await next.tick()).toBe(0);
+    expect((await rows())[0]).toMatchObject({ state: "pending", attempts: 1, availableAt: clock.t + 10_000, error: CRASH, lockedAt: null, lockedBy: null, startedAt: null });
+    expect(runs).toBe(0);
+    clock.t += 10_000;
+    expect(await next.tick()).toBe(1);
+    expect((await rows())[0]).toMatchObject({ state: "done", attempts: 1, startedAt: null });
+  });
+
+  it("a row whose process ends in every run is dead after maxAttempts reclaims, with its own error and the dead-letter log line", async () => {
+    const { clock, errors, boot, rows, untilStarted } = await processes();
+    const first = await boot(never);
+    await first.enqueue("x", {});
+    void first.tick();
+    await untilStarted();
+    for (let attempt = 1; attempt <= CONFIG.maxAttempts; attempt++) {
+      clock.t += 60_000;
+      const restarted = await boot(never);
+      expect(await restarted.tick()).toBe(0);
+      if (attempt === CONFIG.maxAttempts) break;
+      expect((await rows())[0]).toMatchObject({ state: "pending", attempts: attempt, error: CRASH, startedAt: null });
+      clock.t += 200_000;
+      void restarted.tick();
+      await untilStarted();
+    }
+    const [row] = await rows();
+    expect(row).toMatchObject({ state: "dead", attempts: CONFIG.maxAttempts, error: CRASH, finishedAt: clock.t, lockedAt: null, lockedBy: null, startedAt: null });
+    expect(errors).toContainEqual({ message: "events/queue: event moved to dead-letter", data: { id: row!.id, event: "x", pipeline: "p1", attempts: CONFIG.maxAttempts, error: CRASH } });
+    const reader = await boot(async () => OK, "2@host");
+    expect(expectOk(await reader.listDead(10)).items).toMatchObject([{ id: row!.id, attempts: CONFIG.maxAttempts, error: CRASH }]);
+    expect(expectOk(await reader.deliveryStatus())).toMatchObject({ dead: 1, lastDeadAt: clock.t });
+  });
+
+  it("a crash in the first run of a main-lane batch counts that row alone", async () => {
+    const { clock, boot, rows, untilStarted } = await processes();
+    const crashed = await boot(never);
+    await crashed.enqueue("x", { n: 1 });
+    clock.t += 1;
+    await crashed.enqueue("x", { n: 2 });
+    void crashed.tick();
+    await untilStarted();
+    expect((await rows()).map((r) => r.state)).toEqual(["running", "running"]);
+
+    clock.t += 60_000;
+    const next = await boot(async () => OK);
+    expect(await next.tick()).toBe(1);
+    expect((await rows()).map((r) => [r.payload.n, r.state, r.attempts, r.error])).toEqual([
+      [1, "pending", 1, CRASH],
+      [2, "done", 0, null],
+    ]);
+  });
+
+  it("a row claimed again but not started counts no attempt when its lock expires, even with a start left from an earlier run", async () => {
+    const { db, clock, boot, rows, untilStarted } = await processes();
+    const crashed = await boot(never);
+    const base = { name: "x", pipeline: "p1", state: "pending" as const, availableAt: clock.t, lockedAt: null, lockedBy: null, finishedAt: null, runId: null, coalesceKey: null, originKey: null, lane: "main" };
+    await db.createOne<QueueRow>(QUEUE, { ...base, payload: { n: 1 }, attempts: 0, createdAt: clock.t, error: null, startedAt: null });
+    await db.createOne<QueueRow>(QUEUE, { ...base, payload: { n: 2 }, attempts: 1, createdAt: clock.t + 1, error: CRASH, startedAt: 900_000 });
+    void crashed.tick();
+    await untilStarted();
+    expect((await rows()).map((r) => [r.payload.n, r.state, r.startedAt])).toEqual([
+      [1, "running", 1_000_000],
+      [2, "running", null],
+    ]);
+
+    clock.t += 60_000;
+    const next = await boot(async () => OK);
+    expect(await next.tick()).toBe(1);
+    expect((await rows()).map((r) => [r.payload.n, r.state, r.attempts])).toEqual([
+      [1, "pending", 1],
+      [2, "done", 1],
+    ]);
+  });
+
+  it("a lane run and a relay run mark their start the same way", async () => {
+    const lane = await processes({ lanes: { pages: ["render"] } });
+    const laneCrashed = await lane.boot(never);
+    await laneCrashed.enqueue("y", {});
+    void laneCrashed.tickLane("pages");
+    await lane.untilStarted();
+
+    const relay = await processes({ relayMs: 1000 });
+    const relayCrashed = await relay.boot(never);
+    await relayCrashed.enqueue("x", { runId: "run-1" });
+    void relayCrashed.relay("run-1");
+    await relay.untilStarted();
+
+    for (const { clock, boot, rows } of [lane, relay]) {
+      clock.t += 60_000;
+      await (await boot(async () => OK)).tick();
+      expect((await rows())[0]).toMatchObject({ state: "pending", attempts: 1, error: CRASH });
+    }
+  });
+
+  it("a row this process is still running is not counted when its lock expires", async () => {
+    const { clock, boot, rows, untilStarted } = await processes({ lanes: { pages: ["render"] } });
+    const run = gate();
+    const queue = await boot(async () => {
+      await run.opened;
+      return OK;
+    });
+    await queue.enqueue("y", {});
+    const laneTick = queue.tickLane("pages");
+    await untilStarted();
+
+    clock.t += 60_000;
+    expect(await queue.tick()).toBe(0);
+    expect((await rows())[0]).toMatchObject({ state: "pending", attempts: 0, error: null, lockedAt: null, startedAt: null });
+    run.open();
+    expect(await laneTick).toBe(1);
+    expect((await rows())[0]).toMatchObject({ state: "done", attempts: 0 });
+  });
+
+  it("a claimed row another process took over before its run started is not run", async () => {
+    const { clock, boot, rows, untilStarted } = await processes();
+    const first = gate();
+    const ranByA: unknown[] = [];
+    const a = await boot(async (_pipeline, input) => {
+      ranByA.push(input.payload?.n);
+      await first.opened;
+      return OK;
+    }, "a@host");
+    await a.enqueue("x", { n: 1 });
+    clock.t += 1;
+    await a.enqueue("x", { n: 2 });
+    const tickA = a.tick();
+    await untilStarted();
+
+    clock.t += 60_000;
+    const ranByB: unknown[] = [];
+    const b = await boot(async (_pipeline, input) => {
+      ranByB.push(input.payload?.n);
+      return OK;
+    }, "b@host");
+    expect(await b.tick()).toBe(1);
+    first.open();
+    await tickA;
+    expect(ranByA).toEqual([1]);
+    expect(ranByB).toEqual([2]);
+    expect((await rows()).map((r) => [r.payload.n, r.state])).toEqual([
+      [1, "done"],
+      [2, "done"],
+    ]);
+  });
+});
+
 describe("events/queue admin", () => {
   it("reports counts, the oldest pending event and the worker state", async () => {
     const { queue, clock } = await make();
@@ -1148,7 +1338,7 @@ describe("events/queue lanes: an orphan lane's rows are never stranded", () => {
     const realDb = createFakePersistence();
     let discoveryCalls = 0;
     function isDiscoveryQuery(filter: Record<string, unknown>): boolean {
-      return "state" in filter && !("lane" in filter) && !("pipeline" in filter);
+      return "state" in filter && !("lane" in filter) && !("pipeline" in filter) && !("lockedAt" in filter);
     }
     const db: typeof realDb = {
       ...realDb,
