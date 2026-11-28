@@ -160,6 +160,47 @@ describe("redirects/default module steps", () => {
     for (const reason of REDIRECT_RULE_REASONS) expect(validateSchema(schema, output([{ row: 1, reason }]))).toEqual([]);
   });
 
+  it("match answers the covering stored rule per path and the skipped rows", async () => {
+    const { instance } = await boot([...rules, { from: "/admin/x", to: "/y" }]);
+    const res = await run(["redirects.match"], { body: { paths: ["/blog/a", "/event", "/nope", "/admin/x"] } }, instance);
+    expect(res.status).toBe(200);
+    expect(res.result).toEqual({
+      matches: [
+        { path: "/blog/a", rule: { row: 1, from: "/blog/*", to: "/artikel/$1", status: 301 } },
+        { path: "/event", rule: { row: 2, from: "/event", to: "/aktion", status: 302 } },
+        { path: "/nope", rule: null },
+        { path: "/admin/x", rule: null },
+      ],
+      skippedRules: [{ row: 3, field: "from", reason: "reserved-path", path: "/admin" }],
+    });
+  });
+
+  it("match tests the rules of the payload instead of the stored ones", async () => {
+    const { instance } = await boot(rules);
+    const res = await run(["redirects.match"], { body: { paths: ["/blog/a", "/neu"], rules: [{ from: "/neu", to: "/n", status: 307 }] } }, instance);
+    expect(res.result).toEqual({ matches: [{ path: "/blog/a", rule: null }, { path: "/neu", rule: { row: 1, from: "/neu", to: "/n", status: 307 } }], skippedRules: [] });
+  });
+
+  it("match refuses payload rules that are not a list with the reason of validate", async () => {
+    const { instance } = await boot(rules);
+    const res = await run(["redirects.match"], { body: { paths: ["/a"], rules: { from: "/a" } } }, instance);
+    expect(res).toMatchObject({ status: 400, code: "VALIDATION" });
+  });
+
+  it("match takes up to 1000 paths and refuses more", async () => {
+    const { instance } = await boot(rules);
+    const paths = (count: number) => Array.from({ length: count }, (_, i) => `/p/${i}`);
+    expect((await run(["redirects.match"], { body: { paths: paths(1000) } }, instance)).status).toBe(200);
+    const res = await run(["redirects.match"], { body: { paths: paths(1001) } }, instance);
+    expect(res).toMatchObject({ status: 400, code: "VALIDATION", step: "redirects.match" });
+    expect(res.error).toMatch(/at most 1000 paths/);
+  });
+
+  it("match refuses a missing or malformed path list", async () => {
+    const { instance } = await boot(rules);
+    for (const body of [{}, { paths: "/a" }, { paths: [1] }]) expect((await run(["redirects.match"], { body }, instance)).status, JSON.stringify(body)).toBe(400);
+  });
+
   it("export writes the compiled list and reports the summary", async () => {
     const { instance } = await boot(rules);
     const res = await run(["redirects.export"], {}, instance);

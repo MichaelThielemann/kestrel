@@ -3465,6 +3465,7 @@
         "redirects.validate",
         "redirects.recordMoves",
         "redirects.lookup",
+        "redirects.match",
         "redirects.export",
         "redirects.render",
         "redirects.listAuto",
@@ -13062,6 +13063,173 @@
             "redirect"
           ],
           "additionalProperties": false
+        }
+      }
+    },
+    {
+      "name": "redirects.match",
+      "module": "redirects/default",
+      "factory": false,
+      "description": {
+        "summary": "Answer { matches, skippedRules }: per path in payload.paths the editor rule that redirects it, or null; tests the rules in the payload when it carries them, the stored rules otherwise, and applies the reserved paths, the skipped rows and the matching of redirects.lookup",
+        "reads": [
+          "payload"
+        ],
+        "writes": [
+          "result"
+        ],
+        "input": {
+          "type": "object",
+          "properties": {
+            "paths": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 1000
+            },
+            "rules": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": "string"
+                  },
+                  "to": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": [
+                      "string",
+                      "number"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "required": [
+            "paths"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "matches": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  },
+                  "rule": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "row": {
+                            "type": "integer"
+                          },
+                          "from": {
+                            "type": "string"
+                          },
+                          "to": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "integer",
+                            "enum": [
+                              301,
+                              302,
+                              307,
+                              308
+                            ]
+                          }
+                        },
+                        "required": [
+                          "row",
+                          "from",
+                          "to",
+                          "status"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "path",
+                  "rule"
+                ]
+              }
+            },
+            "skippedRules": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "row": {
+                    "type": "integer"
+                  },
+                  "field": {
+                    "type": "string",
+                    "enum": [
+                      "from",
+                      "to",
+                      "status"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "blank",
+                      "too-long",
+                      "scheme-or-host",
+                      "query-or-fragment",
+                      "control-characters",
+                      "backslash",
+                      "dot-segments",
+                      "adjacent-double-wildcards",
+                      "too-many-wildcards",
+                      "reserved-path",
+                      "protocol-relative",
+                      "unsupported-scheme",
+                      "invalid-url",
+                      "embedded-credentials",
+                      "placeholder-in-host",
+                      "placeholder-out-of-range",
+                      "placeholder-syntax",
+                      "automatic-redirect-loop",
+                      "redirect-loop",
+                      "invalid-status",
+                      "not-a-list",
+                      "too-many-rules",
+                      "too-complex"
+                    ]
+                  },
+                  "path": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "row",
+                  "reason"
+                ]
+              }
+            }
+          },
+          "required": [
+            "matches",
+            "skippedRules"
+          ]
+        },
+        "errors": {
+          "400": "payload.paths is missing, not a list of strings or longer than 1000; the rules in the payload are not a list"
         }
       }
     },

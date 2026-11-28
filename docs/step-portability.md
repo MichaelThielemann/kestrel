@@ -165,6 +165,7 @@ prefix).
 | `redirects.validate` | none |
 | `redirects.recordMoves` | none |
 | `redirects.lookup` | none |
+| `redirects.match` | none |
 | `redirects.export` | none |
 | `redirects.render` | none |
 | `redirects.listAuto` | none |

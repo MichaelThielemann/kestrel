@@ -12,7 +12,7 @@ an editor rule that would redirect into an existing automatic redirect and for r
 `redirects.export` after save and in publish-all writes `<prefix>redirects.json` (`[{ from, pattern,
 target, status }]`, editor rules first then automatic ones, `[]` when empty; broken legacy rows are skipped and
 logged); `redirects.render` serves the same list from the DB; `redirects.listAuto` and `redirects.removeAuto`
-back the admin view of automatic redirects.
+back the admin view of automatic redirects; `redirects.match` tells an admin which editor rule would redirect which request paths (see Matching).
 Not included: query matching/forwarding, regex authoring, the edge handler itself (see `../../examples/nginx-njs`).
 
 ## How a rule compiles
@@ -131,6 +131,21 @@ and a trailing slash on the request is tolerated; the captures are exactly those
 path longer than 2048 characters matches no rule and falls through to the page lookup. The njs handler in
 `../../examples/nginx-njs` uses the same algorithm.
 
+`redirects.match` lets an admin ask the server which editor rule redirects a request path, so that a client does not
+copy the matching, the canonical form of a `from` or the reserved paths, for example to warn that a new source
+covers a page that is reachable. It reads `payload.paths`, a list of at most 1000 strings, and answers
+`{ matches, skippedRules }`: `matches` has one entry per path, in the order given, `{ path, rule }`, with `rule` being
+`null` or `{ row, from, to, status }` of the first rule that `redirects.lookup` would apply, `row` being its 1-based
+position in the list it came from and `to` its target with the `$n` unfilled. A path is read as `redirects.lookup`
+reads it: a missing leading slash is added, a query is dropped and a trailing slash is tolerated; it is not
+canonicalised any further, so a path with a locale prefix is matched as written. Without more input it checks the
+stored rules; with `payload.rules` (the same rows `redirects.validate` takes, such as a list not saved yet) it checks
+those instead. Either list is compiled as the published list is: a row under a reserved path or one that cannot be
+read matches nothing, and `skippedRules` names it as `redirects.export` does. Automatic redirects are not looked at. Rules
+in the payload that are not a list answer `VALIDATION`; stored ones that are not a list match nothing, as for the lookup.
+The step checks no permission itself, as no step of this module does: put `authz.require:redirects.read` in front of it,
+the permission that lists the redirect settings.
+
 `pattern` in a backtracking regex engine gives the same result, but several wildcards in one segment
 (`/p/*-*-*`) can take time polynomial in the path length on a path that almost matches. An edge that
 matches `pattern` bounds the request path length itself, or matches `from` as described above.
@@ -201,6 +216,7 @@ on every request.
 | `redirects.validate` | Compile the redirect rules of the payload; VALIDATION names the offending row, also for a rule that redirects into an active automatic redirect and for rules that redirect in a loop | – | – | { rules?: object[] } | – | 400 Row N: <reason>; details carries { row, field, reason, path? } | – | no |
 | `redirects.recordMoves` | Apply site.pathsMoved moves to the automatic-redirect state: per document the highest seq wins, a tie inside one run favours the destination path | `payload` | `result.autoRedirects` | { moves?: object[], … } | { autoRedirects: object, … } | 400 payload.moves is missing or malformed | – | no |
 | `redirects.lookup` | End the pipeline with { redirect: { to, status } } on an editor rule or an automatic redirect (a moved document's old path); pass through otherwise | `params.path` | `result?` | – | – (ends: { redirect: object }) | – | – | no |
+| `redirects.match` | Answer { matches, skippedRules }: per path in payload.paths the editor rule that redirects it, or null; tests the rules in the payload when it carries them, the stored rules otherwise, and applies the reserved paths, the skipped rows and the matching of redirects.lookup | `payload` | `result` | { paths: string[], rules?: object[] } | { matches: object[], skippedRules: object[], … } | 400 payload.paths is missing, not a list of strings or longer than 1000; the rules in the payload are not a list | – | no |
 | `redirects.export` | Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result) | – | `result.redirects` | – | { redirects: object, … } | – | – | no |
 | `redirects.render` | The compiled redirect list (same content as redirects.json) | – | `result` | – | object[] | – | – | no |
 | `redirects.listAuto` | Effective automatic redirects (a moved document's old path, sorted by from) | – | `result` | – | object[] | – | – | no |

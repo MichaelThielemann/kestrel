@@ -11,6 +11,12 @@
   state before keep working, the default locale is never checked, and without the option a save behaves as before: the
   locale is served with the default locale's title and `_translations` reports it as incomplete. The option does not
   change the stored paths, so it triggers no rebuild.
+- `redirects-default`: the new step `redirects.match` tells an admin which editor rule redirects which request paths, so
+  that a client does not copy the matching. It takes `paths` (a list of at most 1000 strings) and optionally `rules`
+  (the rows of a list that is not saved yet, instead of the stored ones) and answers `{ matches, skippedRules }`: per
+  path `rule` is `null` or `{ row, from, to, status }` of the first rule that `redirects.lookup` applies, with the
+  reserved paths, the skipped rows and the path reading of the lookup. Automatic redirects are not considered. Like the
+  other steps of the module it checks no permission, so put `authz.require:redirects.read` in front of it.
 - `mfa-totp`: the step `mfa.listFactorStates` answers the second-factor state of every user with a stored factor,
   as an object by user id: `confirmed`, `pending` (set up or reset, not confirmed yet) or `none`; a user missing from
   it has `none`. Unlike `mfa.listEnrolled`, which still answers only the confirmed ones, it shows that a reset

@@ -24,6 +24,9 @@ export const MAX_FROM_LENGTH = 512;
 /** The most editor rules one list may hold. */
 export const MAX_RULES = 1000;
 
+/** The most request paths one match check may take. */
+export const MAX_MATCH_PATHS = 1000;
+
 /** A request path longer than this, in characters, matches no rule. */
 export const MAX_LOOKUP_PATH_LENGTH = 2048;
 
@@ -314,12 +317,14 @@ export function compileRedirects(rows: unknown, options: CompileOptions = {}): R
  *
  * A malformed `rows` still throws: that is a read bug, not a bad row, and `[]` would be a lie.
  * `skipped` holds one English line per dropped row; `skippedRules` the same rows in structured form, in the same order.
+ * `ruleRows` holds the 1-based position in `rows` of each entry of `rules`.
  */
-export function compilePublishableRedirects(rows: unknown, options: CompileOptions = {}): { rules: RedirectRule[]; skipped: string[]; skippedRules: RedirectRuleDetails[] } {
-  if (rows === null || rows === undefined) return { rules: [], skipped: [], skippedRules: [] };
+export function compilePublishableRedirects(rows: unknown, options: CompileOptions = {}): { rules: RedirectRule[]; ruleRows: number[]; skipped: string[]; skippedRules: RedirectRuleDetails[] } {
+  if (rows === null || rows === undefined) return { rules: [], ruleRows: [], skipped: [], skippedRules: [] };
   if (!Array.isArray(rows)) throw new RedirectRuleError("Redirect rules must be a list", { reason: "not-a-list" });
 
   const rules: RedirectRule[] = [];
+  const ruleRows: number[] = [];
   const skipped: string[] = [];
   const skippedRules: RedirectRuleDetails[] = [];
   rows.forEach((row, i) => {
@@ -329,14 +334,16 @@ export function compilePublishableRedirects(rows: unknown, options: CompileOptio
       return;
     }
     try {
-      rules.push(...compileRedirects([row], options));
+      const compiled = compileRedirects([row], options);
+      rules.push(...compiled);
+      ruleRows.push(...compiled.map(() => i + 1));
     } catch (error) {
       if (!(error instanceof RedirectRuleError)) throw error;
       skipped.push(`Row ${i + 1}: ${error.message.replace(/^Row 1: /, "")}`);
       skippedRules.push({ ...error.toDetails(), row: i + 1 });
     }
   });
-  return { rules, skipped, skippedRules };
+  return { rules, ruleRows, skipped, skippedRules };
 }
 
 /** The path a browser requests after a redirect to the path `target`: no query or fragment, no trailing slash. */
@@ -429,11 +436,18 @@ export function serializeRedirects(rules: RedirectRule[]): string {
  * `MAX_LOOKUP_PATH_LENGTH` characters matches nothing.
  */
 export function matchRedirect(rules: RedirectRule[], path: string): { target: string; status: number } | null {
+  const hit = firstRedirectMatch(rules, path);
+  if (!hit) return null;
+  const rule = rules[hit.index]!;
+  return { target: fillTarget(rule.target, hit.captures), status: rule.status };
+}
+
+/** The first rule of `rules` that matches `path`, as `matchRedirect` finds it, with the index of the rule and its captures. */
+export function firstRedirectMatch(rules: readonly RedirectRule[], path: string): { index: number; captures: string[] } | null {
   if (path.length > MAX_LOOKUP_PATH_LENGTH) return null;
-  for (const rule of rules) {
+  for (const [index, rule] of rules.entries()) {
     const captures = matchWildcardPath(rule.from, path);
-    if (!captures) continue;
-    return { target: fillTarget(rule.target, captures), status: rule.status };
+    if (captures) return { index, captures };
   }
   return null;
 }

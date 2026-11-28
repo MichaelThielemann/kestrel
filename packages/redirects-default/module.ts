@@ -7,7 +7,7 @@ import type { Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { COLLECTIONS, createRedirects, requestPath, type Move, type Redirects } from "./impl.ts";
-import { DEFAULT_RESERVED_PATHS, REDIRECT_RULE_REASONS, RedirectRuleError } from "./rules.ts";
+import { DEFAULT_RESERVED_PATHS, MAX_MATCH_PATHS, REDIRECT_RULE_REASONS, RedirectRuleError } from "./rules.ts";
 
 export const configSchema = z
   .object({
@@ -25,6 +25,7 @@ export const configSchema = z
 const RULE_SCHEMA = { type: "object", properties: { from: { type: "string" }, pattern: { type: "string" }, target: { type: "string" }, status: { type: "integer", enum: [301, 302, 307, 308] } }, required: ["from", "pattern", "target", "status"] };
 const ROW_SCHEMA = { type: "object", properties: { from: { type: "string" }, to: { type: "string" }, status: { type: ["string", "number"] } } };
 const SKIPPED_RULE_SCHEMA = { type: "object", properties: { row: { type: "integer" }, field: { type: "string", enum: ["from", "to", "status"] }, reason: { type: "string", enum: [...REDIRECT_RULE_REASONS] }, path: { type: "string" } }, required: ["row", "reason"] };
+const MATCH_SCHEMA = { type: "object", properties: { row: { type: "integer" }, from: { type: "string" }, to: { type: "string" }, status: { type: "integer", enum: [301, 302, 307, 308] } }, required: ["row", "from", "to", "status"] };
 const MOVE_SCHEMA = { type: "object", properties: { type: { type: "string" }, id: { type: "string" }, locale: { type: "string" }, from: { type: ["string", "null"] }, to: { type: ["string", "null"] }, seq: { type: "number" } }, required: ["type", "id", "locale", "from", "to", "seq"] };
 const AUTO_REDIRECT_SCHEMA = { type: "object", properties: { from: { type: "string" }, to: { type: "string" }, type: { type: "string" }, docId: { type: "string" }, locale: { type: "string" }, seq: { type: "number" } }, required: ["from", "to", "type", "docId", "locale", "seq"] };
 
@@ -90,6 +91,19 @@ export default defineModule({
       if (isErr(hit)) return ctx.fail(hit.error);
       return hit.value ? ctx.done({ redirect: hit.value }) : ok(ctx);
     },
+    match: async (ctx: Context) => {
+      const paths = ctx.payload.paths;
+      if (!Array.isArray(paths) || !paths.every((path): path is string => typeof path === "string")) return ctx.fail("VALIDATION", "redirects: payload.paths must be a list of strings");
+      if (paths.length > MAX_MATCH_PATHS) return ctx.fail("VALIDATION", `redirects: at most ${MAX_MATCH_PATHS} paths per call, got ${paths.length}`);
+      try {
+        const matched = await redirects.match(paths, ctx.payload[redirects.field]);
+        if (isErr(matched)) return ctx.fail(matched.error);
+        return ok({ ...ctx, result: matched.value });
+      } catch (e) {
+        if (!(e instanceof RedirectRuleError)) throw e;
+        return ctx.fail("VALIDATION", `redirects: ${e.message}`, { ...e.toDetails() });
+      }
+    },
     export: async (ctx: Context) => {
       const previous = isRecord(ctx.result) ? ctx.result : {};
       const exported = await redirects.export();
@@ -140,6 +154,18 @@ export default defineModule({
         required: ["redirect"],
         additionalProperties: false,
       },
+    },
+    match: {
+      summary: "Answer { matches, skippedRules }: per path in payload.paths the editor rule that redirects it, or null; tests the rules in the payload when it carries them, the stored rules otherwise, and applies the reserved paths, the skipped rows and the matching of redirects.lookup",
+      reads: ["payload"],
+      writes: ["result"],
+      input: { type: "object", properties: { paths: { type: "array", items: { type: "string" }, maxItems: MAX_MATCH_PATHS }, [redirects.field]: { type: "array", items: ROW_SCHEMA } }, required: ["paths"], additionalProperties: false },
+      output: {
+        type: "object",
+        properties: { matches: { type: "array", items: { type: "object", properties: { path: { type: "string" }, rule: { anyOf: [MATCH_SCHEMA, { type: "null" }] } }, required: ["path", "rule"] } }, skippedRules: { type: "array", items: SKIPPED_RULE_SCHEMA } },
+        required: ["matches", "skippedRules"],
+      },
+      errors: { 400: "payload.paths is missing, not a list of strings or longer than 1000; the rules in the payload are not a list" },
     },
     export: {
       summary: "Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result)",

@@ -5,7 +5,7 @@ import type { Document, Filter, Persistence, PersistenceError, Schema } from "@m
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { unobserved } from "@michaelthielemann/kestrel/reads";
 import { matchWildcardPath } from "./match.ts";
-import { assertNoRedirectLoop, compilePublishableRedirects, compileRedirects, exactPathPatternSource, matchRedirect, reservedPathOf, serializeRedirects, RedirectRuleError, targetPath, type RedirectRule, type RedirectRuleDetails } from "./rules.ts";
+import { assertNoRedirectLoop, compilePublishableRedirects, compileRedirects, exactPathPatternSource, firstRedirectMatch, matchRedirect, reservedPathOf, serializeRedirects, RedirectRuleError, targetPath, type RedirectRule, type RedirectRuleDetails } from "./rules.ts";
 
 export type { RedirectRuleDetails, RedirectRuleField, RedirectRuleReason } from "./rules.ts";
 export { REDIRECT_RULE_REASONS, RedirectRuleError } from "./rules.ts";
@@ -40,10 +40,23 @@ export interface AutoRedirect {
   seq: number;
 }
 
+/** The editor rule that redirects a path: `row` is its 1-based position in the list the rules came from, `to` its target as compiled, with `$n` placeholders unfilled. */
+export interface RedirectMatch {
+  row: number;
+  from: string;
+  to: string;
+  status: number;
+}
+
 export interface Redirects {
   validate(rules: unknown): Promise<Result<void, RedirectsError>>;
   recordMoves(moves: Move[]): Promise<Result<{ recorded: number }, RedirectsError>>;
   lookup(path: string): Promise<Result<{ to: string; status: number } | null, RedirectsError>>;
+  /**
+   * Which editor rule `lookup` would apply to each of `paths`, for the stored rules or, when `draft` is given, for
+   * that list of rows instead. Automatic redirects are not considered. Throws `RedirectRuleError` when `draft` is not a list.
+   */
+  match(paths: readonly string[], draft?: unknown): Promise<Result<{ matches: Array<{ path: string; rule: RedirectMatch | null }>; skippedRules: RedirectRuleDetails[] }, RedirectsError>>;
   export(): Promise<Result<{ rules: number; skipped: string[]; skippedRules: RedirectRuleDetails[] }, RedirectsError>>;
   render(): Promise<Result<RedirectRule[], RedirectsError>>;
   listAuto(): Promise<Result<AutoRedirect[], RedirectsError>>;
@@ -289,6 +302,27 @@ export async function createRedirects(config: Config, deps: { content: Content; 
         if (!auto.value || matchRedirect(rules.value, auto.value.to)) return ok(null);
         return ok({ to: auto.value.to, status: 301 });
       });
+    },
+    async match(paths, draft) {
+      let rows: unknown = draft;
+      if (draft === undefined) {
+        const found = await content.get(config.type);
+        if (isErr(found)) return err(transientOnly(found.error, "content@1"));
+        rows = found.value?.[config.field];
+      }
+      let compiled: ReturnType<typeof compilePublishableRedirects>;
+      try {
+        compiled = compilePublishableRedirects(rows, { reservedPaths: config.reservedPaths });
+      } catch (e) {
+        if (draft !== undefined || !(e instanceof RedirectRuleError)) throw e;
+        compiled = { rules: [], ruleRows: [], skipped: [], skippedRules: [] };
+      }
+      const matches = paths.map((path) => {
+        const hit = firstRedirectMatch(compiled.rules, requestPath(path));
+        const rule = hit ? compiled.rules[hit.index] : undefined;
+        return { path, rule: hit && rule ? { row: compiled.ruleRows[hit.index] ?? hit.index + 1, from: rule.from, to: rule.target, status: rule.status } : null };
+      });
+      return ok({ matches, skippedRules: compiled.skippedRules });
     },
     async export() {
       const pub = await publishable();

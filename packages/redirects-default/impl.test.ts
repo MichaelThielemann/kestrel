@@ -265,3 +265,96 @@ describe("module steps", () => {
     expect(result).toEqual([expect.objectContaining({ status: 301 }), expect.objectContaining({ status: 302 })]);
   });
 });
+
+describe("match", () => {
+  const stored = [{ from: "/blog/*", to: "/artikel/$1" }, { from: "/event", to: "/aktion", status: "302" }, { from: "/docs/**", to: "/hilfe/$1", status: "308" }];
+  const make = async (rows?: unknown, overrides: Partial<typeof config> = {}) => createRedirects({ ...config, ...overrides }, { content: fakeContent(rows).content, blobs: fakeBlobs(), db: createFakePersistence(), logger: stubLogger().logger });
+
+  it("answers per path the stored rule that covers it, by its row in the stored list, and null for the rest", async () => {
+    const r = await make(stored);
+    const { matches, skippedRules } = expectOk(await r.match(["/blog/hallo", "/event", "/docs/a/b", "/nope"]));
+    expect(matches).toEqual([
+      { path: "/blog/hallo", rule: { row: 1, from: "/blog/*", to: "/artikel/$1", status: 301 } },
+      { path: "/event", rule: { row: 2, from: "/event", to: "/aktion", status: 302 } },
+      { path: "/docs/a/b", rule: { row: 3, from: "/docs/**", to: "/hilfe/$1", status: 308 } },
+      { path: "/nope", rule: null },
+    ]);
+    expect(skippedRules).toEqual([]);
+  });
+
+  it("normalises a path as lookup does: leading slash, no query, a trailing slash is tolerated", async () => {
+    const r = await make(stored);
+    const { matches } = expectOk(await r.match(["event/", "/event?x=1", "/blog/hallo/", "/blog"]));
+    expect(matches.map((m) => m.rule?.row ?? null)).toEqual([2, 2, 1, null]);
+    expect(matches.map((m) => m.path)).toEqual(["event/", "/event?x=1", "/blog/hallo/", "/blog"]);
+  });
+
+  it("matches a locale-prefixed path literally, as lookup does", async () => {
+    const r = await make([{ from: "/en/about", to: "/en/about-us" }]);
+    const { matches } = expectOk(await r.match(["/en/about", "/about"]));
+    expect(matches.map((m) => m.rule?.row ?? null)).toEqual([1, null]);
+  });
+
+  it("answers the first of several rules that match, as lookup does", async () => {
+    const r = await make([{ from: "/a/*", to: "/one" }, { from: "/a/b", to: "/two" }]);
+    expect(expectOk(await r.match(["/a/b"])).matches[0]?.rule).toMatchObject({ row: 1, to: "/one" });
+    expect(expectOk(await r.lookup("/a/b"))).toEqual({ to: "/one", status: 301 });
+  });
+
+  it("leaves out a stored rule under a reserved path and a row that cannot be read, and keeps the stored row numbers", async () => {
+    const r = await make([{ from: "/admin/login", to: "/gone" }, { from: "/old", to: "/new" }, { from: "/bad", to: "/x", status: "303" }, { from: "/x/**", to: "/home" }]);
+    const { matches, skippedRules } = expectOk(await r.match(["/admin/login", "/old", "/bad", "/x/y"]));
+    expect(matches.map((m) => m.rule?.row ?? null)).toEqual([null, 2, null, 4]);
+    expect(skippedRules).toEqual([{ row: 1, field: "from", reason: "reserved-path", path: "/admin" }, { row: 3, field: "status", reason: "invalid-status" }]);
+    expect(expectOk(await r.lookup("/admin/login"))).toBeNull();
+  });
+
+  it("matches no rule beyond the longest path lookup accepts", async () => {
+    const r = await make([{ from: "/**", to: "/home" }]);
+    expect(expectOk(await r.match([`/${"a".repeat(2100)}`])).matches[0]?.rule).toBeNull();
+  });
+
+  it("tests the given rules instead of the stored ones, with the same canonicalisation, reserved paths and skipped rows", async () => {
+    const r = await make(stored);
+    const { matches, skippedRules } = expectOk(await r.match(["/event", "/draft/", "/admin/x"], [{ from: "draft", to: "/neu" }, { from: "/admin/*", to: "/y" }]));
+    expect(matches).toEqual([
+      { path: "/event", rule: null },
+      { path: "/draft/", rule: { row: 1, from: "/draft", to: "/neu", status: 301 } },
+      { path: "/admin/x", rule: null },
+    ]);
+    expect(skippedRules).toEqual([{ row: 2, field: "from", reason: "reserved-path", path: "/admin" }]);
+  });
+
+  it("tests an empty list of given rules as no rules", async () => {
+    const r = await make(stored);
+    expect(expectOk(await r.match(["/event"], [])).matches).toEqual([{ path: "/event", rule: null }]);
+  });
+
+  it("rejects given rules that are not a list, as validate does", async () => {
+    const r = await make(stored);
+    await expect(r.match(["/event"], "nope")).rejects.toMatchObject({ reason: "not-a-list" });
+  });
+
+  it("answers null for every path when the stored rules are not a list, as lookup does", async () => {
+    const r = await make("nope");
+    expect(expectOk(await r.match(["/event"])).matches).toEqual([{ path: "/event", rule: null }]);
+  });
+
+  it("answers null for every path without a stored singleton", async () => {
+    const r = await make();
+    expect(expectOk(await r.match(["/event"])).matches).toEqual([{ path: "/event", rule: null }]);
+  });
+
+  it("does not look at automatic redirects", async () => {
+    const r = await make([]);
+    expectOk(await r.recordMoves([{ type: "pages", id: "1", locale: "de", from: "/alt", to: "/neu", seq: 1 }]));
+    expect(expectOk(await r.lookup("/alt"))).toEqual({ to: "/neu", status: 301 });
+    expect(expectOk(await r.match(["/alt"])).matches).toEqual([{ path: "/alt", rule: null }]);
+  });
+
+  it("answers TRANSIENT when the settings cannot be read", async () => {
+    const failing = boundaryCast<Content>({ get: async () => err(failure("TRANSIENT", "db down")) }, "host");
+    const r = await createRedirects(config, { content: failing, blobs: fakeBlobs(), db: createFakePersistence(), logger: stubLogger().logger });
+    expectErr(await r.match(["/event"]), "TRANSIENT");
+  });
+});
