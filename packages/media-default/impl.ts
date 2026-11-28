@@ -4,6 +4,7 @@ import { dirname, extname, relative, resolve as resolvePath, sep } from "node:pa
 import type { Introspection, PipelineManifest, PipelineStepManifest } from "@michaelthielemann/kestrel";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { LoadedMediaFile, MediaFile, MediaFiles, MediaFilesError, MediaFilter } from "@michaelthielemann/kestrel-contracts/media";
+import { eachPage } from "@michaelthielemann/kestrel-contracts/helpers/paging";
 import { canonicalMediaType, mediaTypeAllowed, mediaTypeEssence, mediaTypeMatches, NEUTRAL_EXTENSION, NEUTRAL_TYPE, publicFormOf, sniffMediaType, verifiedMediaType } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
 import type { Document, Filter, FindOptions, Persistence, Schema } from "@michaelthielemann/kestrel-contracts/persistence";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
@@ -631,20 +632,15 @@ export async function createMediaDefault(config: Config, blobs: Blobstore, db: P
   };
   const eachRow = async <T extends Document>(collection: string, filter: Record<string, unknown>, fn: (item: T) => Promise<Result<void, MediaError>>): Promise<Result<number, MediaError>> => {
     let n = 0;
-    let last: string | null = null;
-    for (;;) {
-      const pageFilter: Record<string, unknown> = last === null ? filter : { ...filter, id: { gt: last } };
-      const page = await db.findMany<T>(collection, pageFilter, { sort: { id: "asc" }, limit: 500 });
-      if (isErr(page)) return page;
-      for (const item of page.value.items) {
+    const walked = await eachPage<T, MediaError>(db, collection, { filter, pageSize: 500 }, async (items) => {
+      for (const item of items) {
         const applied = await fn(item);
         if (isErr(applied)) return applied;
         n += 1;
       }
-      if (page.value.items.length < 500) break;
-      last = page.value.items[page.value.items.length - 1]!.id;
-    }
-    return ok(n);
+      return ok(undefined);
+    });
+    return isErr(walked) ? walked : ok(n);
   };
   const eachItem = (filter: Record<string, unknown>, fn: (item: MediaItem) => Promise<Result<void, MediaError>>): Promise<Result<number, MediaError>> => eachRow<MediaItem>(COLLECTION, filter, fn);
   const eachInSubtree = async <T extends Document>(collection: string, field: string, path: string, fn: (item: T) => Promise<Result<void, MediaError>>): Promise<Result<number, MediaError>> => {

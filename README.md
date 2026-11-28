@@ -141,6 +141,11 @@ helpers alongside them under `packages/contracts/src/helpers/*.ts` may gain expo
 a major (see the contracts package's own README). English in code, docs and `CHANGELOG.md`; comments
 only where a hidden constraint is not obvious from the code.
 
+A source file under `packages/` has at most 600 lines (`scripts/fileSize.test.ts`, part of `pnpm test`; tests, READMEs
+and JSON do not count). The files that are longer today are listed there, each with its exact line count, so any
+change to such a file edits the list in the same commit: growth shows in the diff, a split lowers the entry, and a file
+at or below 600 lines leaves the list.
+
 ## Documentation
 
 | doc | when to read |

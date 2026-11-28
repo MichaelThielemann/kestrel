@@ -4,6 +4,7 @@ import { dirname, extname, relative, resolve as resolvePath, sep } from "node:pa
 import type { Introspection } from "@michaelthielemann/kestrel";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
+import { eachPage } from "@michaelthielemann/kestrel-contracts/helpers/paging";
 import { withEventIdentity } from "@michaelthielemann/kestrel-contracts/helpers/events.envelope";
 import type { MediaFile, MediaFiles, MediaFilter, MediaScan } from "@michaelthielemann/kestrel-contracts/media";
 import { contentMatchesMediaType, publicFormOf } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
@@ -679,19 +680,14 @@ export async function createImages(config: Config, deps: { blobs: Blobstore; db:
     inBackground(mediaId, "placement", () => withItem(mediaId, async () => ok(undefined), async () => ok(undefined)));
   }
 
-  async function eachRow<T extends Document>(collection: string, filter: Filter, visit: (row: T) => Promise<Result<void, KestrelError>>): Promise<Result<void, KestrelError>> {
-    let last: string | null = null;
-    for (;;) {
-      const pageFilter: Filter = last === null ? filter : { ...filter, id: { gt: last } };
-      const page = await db.findMany<T>(collection, pageFilter, { sort: { id: "asc" }, limit: PAGE });
-      if (isErr(page)) return page;
-      for (const row of page.value.items) {
+  function eachRow<T extends Document>(collection: string, filter: Filter, visit: (row: T) => Promise<Result<void, KestrelError>>): Promise<Result<void, KestrelError>> {
+    return eachPage<T, KestrelError>(db, collection, { filter, pageSize: PAGE }, async (rows) => {
+      for (const row of rows) {
         const visited = await visit(row);
         if (isErr(visited)) return visited;
       }
-      if (page.value.items.length < PAGE) return ok(undefined);
-      last = page.value.items[page.value.items.length - 1]!.id;
-    }
+      return ok(undefined);
+    });
   }
 
   async function orphanedVariants(accounted: number): Promise<Result<{ sizes: string[]; variants: number }, KestrelError>> {

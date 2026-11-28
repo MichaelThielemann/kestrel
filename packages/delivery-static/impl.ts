@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { z } from "zod";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Content } from "@michaelthielemann/kestrel-contracts/content";
+import { eachPage } from "@michaelthielemann/kestrel-contracts/helpers/paging";
 import { publishedLocale } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
@@ -466,15 +467,8 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
   };
 
   const pagedRows = async (filter: Filter, visit: (rows: StatusRow[]) => Promise<Result<void, DeliveryError>> | Result<void, DeliveryError>): Promise<Result<void, DeliveryError>> => {
-    let last: string | undefined;
-    for (;;) {
-      const page = await db.findMany<StatusRow>(STATUS, last === undefined ? filter : { ...filter, id: { gt: last } }, { sort: { id: "asc" }, limit: ROW_PAGE });
-      if (isErr(page)) return err(dbFailure(page.error));
-      const visited = await visit(page.value.items);
-      if (isErr(visited)) return visited;
-      last = page.value.items.at(-1)?.id;
-      if (page.value.items.length < ROW_PAGE || last === undefined) return ok();
-    }
+    const walked = await eachPage<StatusRow, DeliveryError>(db, STATUS, { filter, pageSize: ROW_PAGE }, visit);
+    return isErr(walked) ? err(dbFailure(walked.error)) : ok();
   };
 
   const removeKeys = async (keys: readonly string[]): Promise<Result<void, DeliveryError>> => {
@@ -518,22 +512,13 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
     return derived;
   };
 
-  const removeStaleKeys = async (path: string, keys: readonly string[], excludeId?: string): Promise<Result<void, DeliveryError>> => {
+  const removeStaleKeys = async (path: string, keys: readonly string[], options: { excludeId?: string; recordChange?: boolean } = {}): Promise<Result<void, DeliveryError>> => {
     const scoped = keys.filter((key) => underPath(key, path));
     if (scoped.length === 0) return ok();
-    const owned = await pathOwned(path, excludeId);
+    const owned = await pathOwned(path, options.excludeId);
     if (isErr(owned)) return owned;
     if (owned.value) return ok();
-    return removeFiles(path, scoped);
-  };
-
-  const removeOwnStaleKeys = async (path: string, keys: readonly string[], excludeId: string): Promise<Result<void, DeliveryError>> => {
-    const scoped = keys.filter((key) => underPath(key, path));
-    if (scoped.length === 0) return ok();
-    const owned = await pathOwned(path, excludeId);
-    if (isErr(owned)) return owned;
-    if (owned.value) return ok();
-    return removeKeys(scoped);
+    return options.recordChange === false ? removeKeys(scoped) : removeFiles(path, scoped);
   };
 
   const removeFiles = async (path: string, keys: readonly string[]): Promise<Result<void, DeliveryError>> => {
@@ -554,7 +539,7 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
     const failed: Array<{ entry: PendingRemoval; error: DeliveryError }> = [];
     for (const entry of entries) {
       const keys = entry.keys.filter((key) => !keep.has(key));
-      const removed = entry.own || entry.path === rowPath ? await removeOwnStaleKeys(entry.path, keys, rowId) : await removeStaleKeys(entry.path, keys);
+      const removed = entry.own || entry.path === rowPath ? await removeStaleKeys(entry.path, keys, { excludeId: rowId, recordChange: false }) : await removeStaleKeys(entry.path, keys);
       if (isErr(removed)) failed.push({ entry, error: removed.error });
     }
     return failed;

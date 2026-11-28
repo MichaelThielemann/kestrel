@@ -90,6 +90,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 const MAX_REQUEST_IDS = 200;
 const IDS_REFUSAL = `ids must name 1 to ${MAX_REQUEST_IDS} media items`;
+const SERVE_SUMMARY = "The file at its public URL (params.id, params.name); the name must be the one it was uploaded under";
+const SERVE_ERRORS = { 404: "not found, not ready, or not the name the file was uploaded under" };
 
 function requestedIds(ctx: Context): string[] | null {
   const ids = idsFrom(ctx.payload.ids);
@@ -462,19 +464,19 @@ export default defineModule({
     download: { summary: "The file itself", reads: ["params.id"], writes: ["result"], binary: true, errors: { 404: "not found" } },
     serve: media.publicCopyEnabled()
       ? {
-          summary: "The file at its public URL (params.id, params.name); the name must be the one it was uploaded under",
+          summary: SERVE_SUMMARY,
           reads: ["params.id", "params.name"],
           writes: ["result"],
           binary: true,
-          errors: { 404: "not found, not ready, or not the name the file was uploaded under" },
+          errors: SERVE_ERRORS,
           anonymous: "required" as const,
         }
       : {
-          summary: "The file at its public URL (params.id, params.name); the name must be the one it was uploaded under",
+          summary: SERVE_SUMMARY,
           reads: ["params.id", "params.name"],
           writes: ["result"],
           binary: true,
-          errors: { 404: "not found, not ready, or not the name the file was uploaded under" },
+          errors: SERVE_ERRORS,
         },
     listFolders: { summary: "Folders (persistent and implied) with item counts; anonymous callers are refused", reads: ["identity?"], writes: ["result"], output: { type: "array", items: { type: "object", properties: { folder: { type: "string" }, count: { type: "number" } }, required: ["folder", "count"] } }, errors: { 401: "no identity (unless anonymousList is \"all\")", 403: "with an authz module, no listPermission" } },
     update: { summary: "Rename, move, set provenance or texts (alt/title/description per locale); the file's key and path never change", reads: ["params.id"], writes: ["result"], input: { type: "object", properties: { filename: { type: "string" }, folder: { type: "string" }, provenance: PROVENANCE, locale: { type: "string" }, alt: { type: ["string", "null"] }, title: { type: ["string", "null"] }, description: { type: ["string", "null"] } }, additionalProperties: false }, query: { locale: { type: "string" } }, output: MEDIA_ITEM_SCHEMA, errors: { 400: "invalid name, folder or text (texts are plain text, max 2000 chars)", 404: "not found", 409: "the folder already has a file with that name, `details.field: \"location\"`" } },

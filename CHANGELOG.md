@@ -200,6 +200,14 @@
   `fixtures/storage-shapes.json` and fails on a change the lock does not justify by a `migrated` entry naming a newer
   storage migration of the owning package or by an `additive` entry; `pnpm test` runs the same check, and `--write` rewrites the lock. Each storage migration is named in the
   section of its release by a line `Storage migration: <id>`.
+- `contracts`: the helper `eachPage` in `@michaelthielemann/kestrel-contracts/helpers/paging` walks a collection page by
+  page in `id` order (`id > last` per page, no count over the matches), starting at an optional first `id` and ending
+  early when the visitor answers `"stop"`. A page's persistence error and the visitor's error come back unchanged,
+  and a filter that names `id` is refused with `VALIDATION`.
+  `images-default`, `media-default` and `delivery-static` page through their rows with it.
+- Workspace: `scripts/fileSize.test.ts` fails `pnpm test` when a source file under `packages/` has more than 600 lines.
+  The files that are longer today are listed there with their exact line count, so growth or a split of such a file
+  edits the entry in the same commit.
 - `images-default`: `images.prune` takes the optional input `removePaths` (boolean, `false` unless given). With `true` it
   deletes, for each named size, the variant row, the private blob and the public copy, and also every retired path of
   that size whatever its extension, and records no `images_retired` entry; those paths then answer 404. Without it

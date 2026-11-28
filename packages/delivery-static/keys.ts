@@ -1,5 +1,6 @@
+import { eachPage } from "@michaelthielemann/kestrel-contracts/helpers/paging";
 import type { Document, Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence";
-import { isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
+import { isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 
 const PLAIN = /^[A-Za-z0-9._-]$/;
 const SCAN_PAGE = 200;
@@ -51,18 +52,14 @@ export function dependencyRowId(dep: { kind: DependencyKind; depType: string; de
  * `id >= prefix` sorted by id, stopping at the first id outside the prefix, continued by `id > last` while a page
  * comes back full. The ids under one prefix form one contiguous block in binary order.
  */
-export async function scan<T extends Document>(db: Persistence, collection: string, prefix: string): Promise<Result<T[], PersistenceError>> {
+export async function scan<T extends Document>(db: Persistence, collection: string, prefix: string): Promise<Result<T[], PersistenceError | KestrelError<"VALIDATION">>> {
   const out: T[] = [];
-  let filter: Record<string, unknown> = { id: { gte: prefix } };
-  for (;;) {
-    const page = await db.findMany<T>(collection, filter, { sort: { id: "asc" }, limit: SCAN_PAGE, withTotal: false });
-    if (isErr(page)) return page;
-    for (const row of page.value.items) {
-      if (!row.id.startsWith(prefix)) return ok(out);
+  const walked = await eachPage<T>(db, collection, { pageSize: SCAN_PAGE, from: prefix }, (rows) => {
+    for (const row of rows) {
+      if (!row.id.startsWith(prefix)) return ok("stop");
       out.push(row);
     }
-    const last = page.value.items.at(-1);
-    if (page.value.items.length < SCAN_PAGE || last === undefined) return ok(out);
-    filter = { id: { gt: last.id } };
-  }
+    return ok(undefined);
+  });
+  return isErr(walked) ? walked : ok(out);
 }
