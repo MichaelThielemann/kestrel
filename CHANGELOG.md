@@ -377,6 +377,7 @@
 
 ### Fixed
 
+- `media-default`: logs a warning at setup when `maxBytes` is above 32 MiB. An upload keeps the whole file in memory and `media.serve` reads the whole blob before answering, without `Range` support, so a large `maxBytes` or video held by this module puts memory pressure on the process; the warning carries `maxBytes` and the threshold. The README describes the limit and where large files belong.
 - `kestrel-contracts`: `createFakePersistence().updateMany` behaves like `persistence-sqlite` in two cases. A patch that sets a
   unique field to one non-`null` value on more than one matching row answers `CONFLICT` with `details: { collection, field }`
   and writes nothing, where it used to give every row the same value. An empty patch answers `0` instead of the number of matches.

@@ -397,7 +397,7 @@ describe("media/default configSchema", () => {
   });
 });
 
-async function makeInstance(overrides: Partial<Config> = {}): Promise<{ media: Media; blobs: Blobstore & { blobs: Map<string, { data: Uint8Array; contentType: string }> }; db: FakePersistence }> {
+async function makeInstance(overrides: Partial<Config> = {}, logger: Logger = silentLogger): Promise<{ media: Media; blobs: Blobstore & { blobs: Map<string, { data: Uint8Array; contentType: string }> }; db: FakePersistence }> {
   const blobs = fakeBlobstore();
   const db = createFakePersistence();
   const parsed = configSchema.parse(config(overrides));
@@ -409,7 +409,7 @@ async function makeInstance(overrides: Partial<Config> = {}): Promise<{ media: M
         throw new Error(`unexpected contract ${contract.name}`);
       },
       find: () => undefined,
-      logger: silentLogger,
+      logger,
       root: process.cwd(),
       eventTriggers: [],
     }),
@@ -424,6 +424,28 @@ function pipeline(...steps: string[]) {
 
 const setsIdentity = { "identity.set": async (ctx: Context) => ok({ ...ctx, identity: { id: "u", claims: {} } }) };
 const identityWrite = { "identity.set": ["identity?"] };
+
+describe("media/default maxBytes warning", () => {
+  function warnings(): { logger: Logger; seen: Array<{ message: string; data?: Record<string, unknown> | undefined }> } {
+    const seen: Array<{ message: string; data?: Record<string, unknown> | undefined }> = [];
+    return { seen, logger: { ...silentLogger, warn: (message, data) => { seen.push({ message, data }); } } };
+  }
+
+  it("warns once at setup when maxBytes is above 32 MiB, with both values as data", async () => {
+    const { logger, seen } = warnings();
+    await makeInstance({ maxBytes: 64 * 1024 * 1024 }, logger);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.message).toMatch(/held in memory/);
+    expect(seen[0]?.data).toEqual({ maxBytes: 64 * 1024 * 1024, threshold: 32 * 1024 * 1024 });
+  });
+
+  it("stays silent at the default and at the threshold itself", async () => {
+    const { logger, seen } = warnings();
+    await makeInstance({}, logger);
+    await makeInstance({ maxBytes: 32 * 1024 * 1024 }, logger);
+    expect(seen).toEqual([]);
+  });
+});
 
 describe("media/default steps via runPipeline", () => {
   it("upload: validates the body and stores the file", async () => {

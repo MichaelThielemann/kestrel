@@ -341,6 +341,12 @@ Moving an item that is still referenced to the trash is allowed (a page then ren
 until it is restored); purging one is not. A deployment without a trash simply does not compose these
 pipelines.
 
+Files are held in memory whole: an upload keeps the file (and a metadata-free copy of an image) in the
+process, and `media.serve` reads the whole blob before answering, without `Range` or `ETag` support.
+That suits the default `maxBytes` of 5 MiB. Above 32 MiB the module logs a warning at setup; large files
+and video belong on an external service or in the build as an asset. With `publicCopy`, visitors get the
+files from the static host or object storage, which handle `Range` themselves.
+
 Config: `allowedTypes` (`image/*`, `application/pdf`, `*` or `*/*`), `deniedTypes` (default
 `image/svg+xml`, `text/html`, `application/xhtml+xml` — they can carry scripts; both lists are
 patterns matched against the media type without parameters, ignoring case, see above), `maxBytes`,

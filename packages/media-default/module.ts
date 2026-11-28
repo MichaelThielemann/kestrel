@@ -6,10 +6,13 @@ import { MEDIA } from "@michaelthielemann/kestrel-contracts/media";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
 import { binaryResult, first, stepFactory, type Context, type StepResult } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
+import { logWarn } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { guardStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import { storage } from "./storage.ts";
 import { createMediaDefault, MEDIA_KINDS, publishedFileOf, SORTABLE, type ListOptions, type Media, type MediaItem, type MediaKind, type SortField, type TrashListOptions } from "./impl.ts";
+
+const LARGE_FILE_THRESHOLD = 32 * 1024 * 1024;
 
 export const configSchema = z
   .object({
@@ -227,6 +230,9 @@ export default defineModule({
     if (config.defaultLocale !== undefined && !config.locales.includes(config.defaultLocale)) throw new Error("media/default: defaultLocale must be one of locales");
     const guarded = await guardStorage(storage(config), { db: deps.get(PERSISTENCE), blobs: deps.get(BLOBSTORE), mode: config.storageMigrations });
     if (isErr(guarded)) throw new Error(guarded.error.message);
+    if (config.maxBytes > LARGE_FILE_THRESHOLD) {
+      logWarn(deps.logger, "media/default: a file is held in memory whole on upload and on media.serve, and media.serve answers no Range requests; with this maxBytes large files and video belong on an external service or in the build", { maxBytes: config.maxBytes, threshold: LARGE_FILE_THRESHOLD });
+    }
     const media = await createMediaDefault(config, deps.get(BLOBSTORE), deps.get(PERSISTENCE), deps.logger);
     const authz = deps.find(AUTHZ);
     if (authz === undefined) return media;
