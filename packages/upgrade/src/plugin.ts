@@ -2,6 +2,7 @@ import { dirname } from "node:path";
 import type { BootCheck, BootInput, BootProblem } from "@michaelthielemann/kestrel";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
 import type { PromptFn } from "./answers.ts";
+import type { UnsetEnvRead } from "./envReads.ts";
 import type { ModelFieldsLocator, StepListLocator } from "./edits.ts";
 import type { Edit, Finding } from "./report.ts";
 import type { HostScan } from "./hosts.ts";
@@ -61,6 +62,8 @@ export interface LoadIssue {
 export interface LoadResult {
   project?: LoadedProject;
   issues: LoadIssue[];
+  /** The environment variables without a value that the project's own files read while loading, which the built-in loader fills in; the check names them in a warning. */
+  unsetEnv?: UnsetEnvRead[];
 }
 
 /** One content field the `data` command's underscore-field counter reads, whether it starts with `_` or not; `localized` decides whether it counts one column or one per locale. */

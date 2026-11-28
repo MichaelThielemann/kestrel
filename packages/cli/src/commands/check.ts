@@ -1,8 +1,16 @@
 import type { BootProblem, BootWarning, NotChecked } from "@michaelthielemann/kestrel";
 import type { HostProblem, LoadIssue } from "@michaelthielemann/kestrel-upgrade/plugin";
+import { describeUnsetEnv, type UnsetEnvRead } from "@michaelthielemann/kestrel-upgrade/project";
 import { parseStrict } from "../args.ts";
 import { inspectProject, type PluginInfo } from "../inspectProject.ts";
 import { COMMAND_USAGE, cliVersion } from "../usage.ts";
+
+/** The warning for environment variables without a value that the project's files read while it loaded. */
+export interface UnsetEnvWarning {
+  code: "config/unset-env";
+  variables: UnsetEnvRead[];
+  message: string;
+}
 
 /** `kestrel check --json`, `schema: 1`. */
 export interface CheckReport {
@@ -12,10 +20,14 @@ export interface CheckReport {
   plugins: PluginInfo[];
   issues: LoadIssue[];
   errors: BootProblem[];
-  warnings: BootWarning[];
+  warnings: (BootWarning | UnsetEnvWarning)[];
   notChecked: NotChecked[];
   host: HostProblem[];
   sandbox: { rewritten: readonly string[]; consented: readonly string[]; outside: readonly string[] };
+}
+
+function unsetEnvWarnings(variables: UnsetEnvRead[]): UnsetEnvWarning[] {
+  return variables.length === 0 ? [] : [{ code: "config/unset-env", variables, message: describeUnsetEnv(variables) }];
 }
 
 function fail(message: string): number {
@@ -49,7 +61,7 @@ function renderHuman(report: CheckReport): string {
   for (const warning of report.warnings) {
     const record: Record<string, unknown> = { ...warning };
     const detail = where({ pipeline: typeof record.pipeline === "string" ? record.pipeline : undefined, event: typeof record.event === "string" ? record.event : undefined, module: typeof record.module === "string" ? record.module : undefined });
-    lines.push(`warning  ${warning.code.padEnd(17)} ${detail}`);
+    lines.push(`warning  ${warning.code.padEnd(17)} ${detail}`.trimEnd());
     if (typeof record.message === "string") lines.push(`         ${record.message}`);
   }
   for (const item of report.notChecked) {
@@ -103,7 +115,7 @@ export async function run(argv: readonly string[]): Promise<number> {
     plugins: prepared.plugins,
     issues: prepared.issues,
     errors: bootCheck?.errors ?? [],
-    warnings: bootCheck?.warnings ?? [],
+    warnings: [...(bootCheck?.warnings ?? []), ...unsetEnvWarnings(prepared.unsetEnv)],
     notChecked: bootCheck?.notChecked ?? [],
     host,
     sandbox: { rewritten: box?.rewritten ?? [], consented: box?.consented ?? [], outside: box?.outside ?? [] },

@@ -260,6 +260,10 @@ checked.
   notChecked, host, sandbox }`. Exit `0` when nothing is at or above `--fail-on` (default `error`;
   `warning` also fails on warnings and not-checked items), `1` otherwise, `2` when it could not run.
   It is a ready-made CI gate for the boot check.
+  A `config/unset-env` warning names the environment variables that `kestrel.config.ts` or the project's
+  other files read while loading and that have no value in the run; the result holds only for that
+  assignment of the variables, so set them as the deployed environment does. In `--json` it sits in
+  `warnings` with `variables` (`name` and `files`) and `message`.
 - `explain <pipeline>` prints the pipeline's triggers and steps (owning module, atomic group,
   `reads`/`writes`, the event an `events.emit` step emits, the `events.relay` step), the events its
   modules declare in `emits`, and for each event every listening pipeline with its delivery:

@@ -3,11 +3,13 @@ import { isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { BootInput, KestrelConfigInput, ModuleDefinition, PipelineDefinition } from "@michaelthielemann/kestrel";
 import * as engineLoad from "@michaelthielemann/kestrel/load";
+import { describeUnsetEnv, startEnvRecording, type UnsetEnvRead } from "./envReads.ts";
 import type { LoadIssue, LoadResult, PipelineFile } from "./plugin.ts";
 import { upgradingDocs } from "./ruleHelpers.ts";
 import type { Finding } from "./report.ts";
 
 export type { LoadIssue, LoadResult } from "./plugin.ts";
+export { describeUnsetEnv, mergeUnsetEnv, startEnvRecording, type EnvRecording, type UnsetEnvRead } from "./envReads.ts";
 
 function resolveModuleFile(root: string, use: string): string {
   if (use.startsWith("./") || use.startsWith("../") || isAbsolute(use)) return resolve(root, use);
@@ -24,6 +26,17 @@ export type ProjectLoaders = Pick<typeof engineLoad, "loadConfig" | "loadModule"
  * own core passes that core's `./load`.
  */
 export async function loadBackendProject(root: string, entry?: string, load: ProjectLoaders = engineLoad): Promise<LoadResult> {
+  const recording = startEnvRecording(root);
+  try {
+    const result = await loadBackendProjectFiles(root, entry, load);
+    const unsetEnv = recording.stop();
+    return unsetEnv.length === 0 ? result : { ...result, unsetEnv };
+  } finally {
+    recording.stop();
+  }
+}
+
+async function loadBackendProjectFiles(root: string, entry: string | undefined, load: ProjectLoaders): Promise<LoadResult> {
   const { loadConfig, loadModule, loadPipelineFile, pipelineFiles } = load;
   const configFile = entry ?? join(root, "kestrel.config.ts");
   let config: KestrelConfigInput;
@@ -75,4 +88,20 @@ export function loadIssuesAsFindings(issues: readonly LoadIssue[]): Finding[] {
     fix: { kind: "manual" },
     docs: upgradingDocs("load"),
   }));
+}
+
+/** The warning for environment variables the project's files read while loading and that had no value, or `undefined` when there were none. */
+export function unsetEnvFinding(reads: readonly UnsetEnvRead[]): Finding | undefined {
+  if (reads.length === 0) return undefined;
+  return {
+    id: "config/unset-env",
+    rule: "config/unset-env",
+    severity: "warning",
+    tier: "load",
+    where: {},
+    message: describeUnsetEnv(reads),
+    suggestion: "run check again with these variables set the way the real environment sets them",
+    fix: { kind: "none" },
+    docs: upgradingDocs("config-unset-env"),
+  };
 }

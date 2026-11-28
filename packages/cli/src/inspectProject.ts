@@ -5,7 +5,7 @@ import type { BootCheck } from "@michaelthielemann/kestrel";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { loadHostPlugins, PLUGIN_API_VERSION, refusalMessage, scanHosts, selectHostPlugin, type LoadableHost, type LoadedHost, type OutdatedHost } from "@michaelthielemann/kestrel-upgrade/hosts";
 import type { HostProblem, LoadedProject, LoadIssue } from "@michaelthielemann/kestrel-upgrade/plugin";
-import { loadBackendProject } from "@michaelthielemann/kestrel-upgrade/project";
+import { loadBackendProject, mergeUnsetEnv, startEnvRecording, type UnsetEnvRead } from "@michaelthielemann/kestrel-upgrade/project";
 import { mergeSandboxEntries, sandboxBootInput, type SandboxResult } from "@michaelthielemann/kestrel-upgrade/sandbox";
 import { createScratchCopy, removeScratchCopy } from "@michaelthielemann/kestrel-upgrade/scratch";
 import { importProjectCore, isProjectLoad, projectCoreUrl, type ProjectCore } from "./projectCore.ts";
@@ -35,6 +35,8 @@ export interface PreparedProject {
   plugin?: LoadedHost;
   project?: LoadedProject;
   issues: LoadIssue[];
+  /** The environment variables without a value that the project's files read while it loaded. */
+  unsetEnv: UnsetEnvRead[];
   box?: SandboxResult;
 }
 
@@ -124,20 +126,27 @@ export async function withProject<T>(options: ProjectOptions, body: (prepared: P
     }
     const loadModule: unknown = plugin === undefined ? await import(projectCoreUrl(root, "/load")) : undefined;
     const issues: LoadIssue[] = [];
+    let unsetEnv: UnsetEnvRead[] = [];
     let project: LoadedProject | undefined;
+    const recording = startEnvRecording(scratch.dir);
     try {
       if (plugin !== undefined) {
         const result = await plugin.plugin.load(root, scratch.dir, new Map());
         project = result.project;
         issues.push(...result.issues);
+        unsetEnv = mergeUnsetEnv(result.unsetEnv, recording.stop());
       } else {
         if (!isProjectLoad(loadModule)) throw new Error("the project core's ./load export is missing its loaders");
         const result = await loadBackendProject(scratch.dir, undefined, loadModule);
         project = result.project;
         issues.push(...result.issues);
+        unsetEnv = mergeUnsetEnv(result.unsetEnv);
       }
     } catch (err) {
       issues.push({ message: err instanceof Error ? err.message : String(err) });
+      unsetEnv = mergeUnsetEnv(unsetEnv, recording.stop());
+    } finally {
+      recording.stop();
     }
     let box: SandboxResult | undefined;
     if (project !== undefined) {
@@ -155,6 +164,7 @@ export async function withProject<T>(options: ProjectOptions, body: (prepared: P
       installed: installedKestrelVersions(root),
       plugins: plugin === undefined ? [] : [{ package: plugin.package, version: plugin.version, kind: plugin.kind }],
       issues,
+      unsetEnv,
       ...(plugin === undefined ? {} : { plugin }),
       ...(project === undefined ? {} : { project }),
       ...(box === undefined ? {} : { box }),

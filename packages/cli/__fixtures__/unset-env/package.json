@@ -1,0 +1,9 @@
+{
+  "name": "unset-env-fixture",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@michaelthielemann/kestrel": "*",
+    "@michaelthielemann/kestrel-persistence-sqlite": "*"
+  }
+}

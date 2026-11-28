@@ -47,6 +47,10 @@ kestrel help [<command>] | kestrel --help | kestrel --version
   runs its `setup()` only when `--run-setup <use>` names it, and otherwise its pipelines are listed
   as not checked. Exit `0` clean, `1` a problem at or above `--fail-on` (default `error`), `2` the
   check could not run.
+  A `config/unset-env` warning names the environment variables that `kestrel.config.ts` or the project's
+  other files read while loading and that have no value in the run; the result holds only for that
+  assignment of the variables, so set them as the deployed environment does. The `--json` report lists
+  it in `warnings` with `variables` (`name` and `files`) and `message`.
 - `explain` shows a pipeline's triggers and steps (with atomic groups, the events each step emits
   and the relay), then every pipeline listening to those events with its delivery (direct, or queue
   with lane and whether the request relays it; unknown where the manifest redacts the lane),

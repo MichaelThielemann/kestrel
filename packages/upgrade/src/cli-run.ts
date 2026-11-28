@@ -13,7 +13,8 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import type { ModelFieldsLocator, StepListLocator } from "./edits.ts";
 import { isRecord } from "./guards.ts";
-import { loadBackendProject, loadIssuesAsFindings, type LoadIssue, type LoadResult } from "./project.ts";
+import { mergeUnsetEnv, startEnvRecording, type UnsetEnvRead } from "./envReads.ts";
+import { loadBackendProject, loadIssuesAsFindings, unsetEnvFinding, type LoadIssue, type LoadResult } from "./project.ts";
 import type { AskFix, LoadedProject, MediaWiring, Rule, RuleContext, RunUpgradeCliOptions, SourceRuleContext, SwitchEditsResult, UpgradePlugin } from "./plugin.ts";
 import { detectPlugin, mergeRules, mergeSandboxEntries } from "./pluginRules.ts";
 import { renderHuman, summarize, whereOf, type Edit, type Finding, type Severity, type UpgradeReport } from "./report.ts";
@@ -51,6 +52,7 @@ export interface InternalRuleContext extends RuleContext {
 interface ResolvedProject {
   project?: LoadedProject;
   issues: LoadIssue[];
+  unsetEnv: UnsetEnvRead[];
   findings?: Finding[];
   rules: readonly Rule[];
   sandboxEntries?: SandboxTable;
@@ -74,9 +76,9 @@ async function withDerivedContentModel(project: LoadedProject | undefined, plugi
 
 async function resolveProject(root: string, entry: string | undefined, scratchDir: string, plugin: UpgradePlugin | undefined, cache: Map<string, unknown>): Promise<ResolvedProject> {
   if (plugin === undefined) {
-    const { project, issues } = await loadBackendProject(scratchDir, entry === undefined ? undefined : resolve(root, entry));
+    const { project, issues, unsetEnv } = await loadBackendProject(scratchDir, entry === undefined ? undefined : resolve(root, entry));
     const reload = (dir: string): Promise<LoadResult> => loadBackendProject(dir, entry === undefined ? undefined : resolve(root, entry));
-    return { ...(project === undefined ? {} : { project }), issues, rules: DEFAULT_RULES, reload };
+    return { ...(project === undefined ? {} : { project }), issues, unsetEnv: unsetEnv ?? [], rules: DEFAULT_RULES, reload };
   }
   const { rules, issues: ruleIssues } = mergeRules(DEFAULT_RULES, plugin);
   const { entries, issues: sandboxIssues } = mergeSandboxEntries(plugin);
@@ -95,14 +97,16 @@ async function resolveProject(root: string, entry: string | undefined, scratchDi
       return { issues: [{ message: err instanceof Error ? err.message : String(err) }] };
     }
   };
+  const recording = startEnvRecording(scratchDir);
   try {
-    const { project: loaded, issues } = await plugin.load(root, scratchDir, cache);
+    const { project: loaded, issues, unsetEnv } = await plugin.load(root, scratchDir, cache);
     const { project, finding } = await withDerivedContentModel(loaded, plugin, root);
     const idempotentPipelines = project === undefined ? undefined : plugin.idempotentPipelines?.(project);
     const mediaWiring = project === undefined ? undefined : plugin.mediaWiring?.(project);
     return {
       ...(project === undefined ? {} : { project }),
       issues: [...mergeIssues, ...issues],
+      unsetEnv: mergeUnsetEnv(unsetEnv, recording.stop()),
       findings: finding ? [finding] : [],
       rules,
       ...sandboxEntries,
@@ -112,7 +116,9 @@ async function resolveProject(root: string, entry: string | undefined, scratchDi
       reload,
     };
   } catch (err) {
-    return { issues: [...mergeIssues, { message: err instanceof Error ? err.message : String(err) }], rules, ...sandboxEntries, ...locators, reload };
+    return { issues: [...mergeIssues, { message: err instanceof Error ? err.message : String(err) }], unsetEnv: recording.stop(), rules, ...sandboxEntries, ...locators, reload };
+  } finally {
+    recording.stop();
   }
 }
 
@@ -374,8 +380,10 @@ async function buildReport(root: string, entry: string | undefined, options: Bui
     }
 
     const pluginCache = options.pluginCache ?? new Map<string, unknown>();
-    const { project, issues, findings: resolvedFindings, rules, sandboxEntries, locateSteps, locateModelFields, switchEdits, idempotentPipelines, mediaWiring, reload } = await resolveProject(root, entry, scratch.dir, plugin, pluginCache);
+    const { project, issues, unsetEnv, findings: resolvedFindings, rules, sandboxEntries, locateSteps, locateModelFields, switchEdits, idempotentPipelines, mediaWiring, reload } = await resolveProject(root, entry, scratch.dir, plugin, pluginCache);
     findings.push(...loadIssuesAsFindings(issues), ...(resolvedFindings ?? []));
+    const unsetEnvWarning = unsetEnvFinding(unsetEnv);
+    if (unsetEnvWarning !== undefined) findings.push(unsetEnvWarning);
 
     const sourceCtx: SourceRuleContext & { pluginKind?: string } = { root: scratch.dir, scratch: scratch.dir, readFile: readFileOrUndefined, answers: options.answers, ...(plugin === undefined ? {} : { pluginKind: plugin.kind }) };
     for (const rule of rules) {

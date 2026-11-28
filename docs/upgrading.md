@@ -472,6 +472,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`boot/<code>`](#boot-code) | boot | manual | any boot error no rule above claims |
 | `boot/not-checked` | boot | none (warning) | a module or pipeline `checkBoot()` could not check safely |
 | `load/failed` | source | manual | a config, module or pipeline file that failed to load |
+| [`config/unset-env`](#config-unset-env) | load | none (warning) | an environment variable the project's files read while loading that has no value in this run |
 | [`sandbox/blobstore-standin`](#sandbox-blobstore-standin) | boot | none (info) | a `blobstore@1` provider the sandbox replaced to keep the boot tier open |
 | [`sandbox/unmatched-entry`](#sandbox-unmatched-entry) | boot | manual (warning) | a plugin's sandbox key that matches no module-list entry |
 | [`plugin/hook-failed`](#plugin-hook-failed) | source | manual | a plugin hook (`dataModel`) or a rule's own `check()` threw instead of returning |
@@ -1324,6 +1325,19 @@ sandbox by design. Rather than leaving every module requiring `blobstore@1` unch
 tier swaps it for a local, filesystem-backed stand-in scoped to the scratch directory, so media,
 images, delivery, replication and backup modules still get checked. The real module's own `setup()`
 never runs during the check.
+
+#### config-unset-env
+While `kestrel.config.ts`, the module files and the pipeline files load, the tool records every
+environment variable they read that has no value in this run (`process.env.NAME`,
+`process.env["NAME"]`, `const { NAME } = process.env` and an `in` test alike; a variable set to the
+empty string has a value). One warning lists each name once, sorted, with the project files that read
+it. A read from a file below `node_modules`, or from a file outside the project, does not count.
+The rules read the evaluated config, so a config that builds a key only when a variable is set
+(`...(siteUrl ? { siteUrl } : {})`) is checked without that key, and a break that appears only with
+the variable set, as the real environment sets it, goes unseen. The result holds only for this
+assignment of the variables. Run `check` again with the variables set the way the deployed
+environment sets them. The warning never fails a run on its own; `--fail-on warning` treats it like
+any other warning.
 
 #### sandbox-unmatched-entry
 A key of the active plugin's `sandbox` table matches no entry of the loaded project's module list,
