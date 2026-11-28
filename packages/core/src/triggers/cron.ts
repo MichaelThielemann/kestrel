@@ -17,9 +17,16 @@ export function startCron(entries: readonly CronEntry[], run: Runner, logger: Lo
   let stopped = false;
 
   const running = new Map<string, number>();
+  let lastMinute = Math.floor(now().getTime() / 60_000);
 
   const tick = () => {
     const date = now();
+    const minute = Math.floor(date.getTime() / 60_000);
+    if (minute <= lastMinute) {
+      schedule();
+      return;
+    }
+    lastMinute = minute;
     for (const entry of entries) {
       if (!cronMatches(entry.spec, date)) continue;
       const startedAt = running.get(entry.pipeline);

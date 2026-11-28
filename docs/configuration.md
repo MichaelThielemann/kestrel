@@ -157,7 +157,11 @@ Three forms, all equal-standing inputs to the same runner:
   and `/step`. The scheduler ticks once a minute; if the previous run of that pipeline is still
   going, the tick is skipped and logged as a warning, or as an error naming the pipeline and its run
   time once that run has been going for `longRunThresholdMs`. A run past that threshold also appears
-  in `kestrel.health()` as a note (see `docs/architecture.md`); nothing ends it.
+  in `kestrel.health()` as a note (see `docs/architecture.md`); nothing ends it. Each minute is
+  evaluated at most once, also when a timer fires a little early; a minute missed while the event
+  loop was blocked or the process was down is not made up. The fields are read in the local time
+  zone of the process, so an expression in the hour of a daylight saving change can be skipped or
+  run twice; run the process in UTC to avoid that.
 
 Only a pipeline with a trigger is reachable from outside. A pipeline without one can still be run
 through `kestrel.run(name, input)` — that is how an embedded host calls it.

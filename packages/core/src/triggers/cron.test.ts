@@ -81,6 +81,51 @@ describe("startCron", () => {
     stop();
   });
 
+  it("runs a minute once when the timer fires 1 ms before the next minute boundary", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
+    const { logger } = collectingLogger();
+    let skewMs = 0;
+    const now = () => new Date(Date.now() - skewMs);
+    const minutes: string[] = [];
+    const run: Runner = async () => {
+      minutes.push(now().toISOString().slice(11, 16));
+      return { runId: `r${minutes.length}`, status: 200 };
+    };
+
+    const stop = startCron([createCronEntry("* * * * *", "sync")], run, logger, now);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(minutes).toEqual(["00:01"]);
+
+    skewMs = 1;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(minutes).toEqual(["00:01"]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(minutes).toEqual(["00:01", "00:02"]);
+    stop();
+  });
+
+  it("does not run the start minute when the first timer fires 1 ms early", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-01T00:00:30.000Z"));
+    const { logger } = collectingLogger();
+    let skewMs = 0;
+    const now = () => new Date(Date.now() - skewMs);
+    let started = 0;
+    const run: Runner = async () => {
+      started++;
+      return { runId: `r${started}`, status: 200 };
+    };
+
+    const stop = startCron([createCronEntry("* * * * *", "sync")], run, logger, now);
+    skewMs = 1;
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(started).toBe(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(started).toBe(1);
+    stop();
+  });
+
   it("logs a failing run and keeps ticking", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));

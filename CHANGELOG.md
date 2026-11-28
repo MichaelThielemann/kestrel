@@ -268,6 +268,9 @@
 
 ### Fixed
 
+- `core`: a cron timer that fires a millisecond before the minute boundary no longer evaluates the previous minute
+  again, which started a pipeline a second time when its first run of that minute had already ended. Each minute is
+  now evaluated at most once, and an early first timer no longer evaluates the minute `start()` ran in.
 - `core`: `stop()` stops the cron trigger right after the modules' `quiesce()` hooks, before it waits for the
   in-flight runs, so a tick at a minute boundary during the shutdown no longer starts a run that lengthens the drain
   or is overtaken by `teardown`. The event triggers still stop after the drain. A `kestrel.run()` after `stop()` now
