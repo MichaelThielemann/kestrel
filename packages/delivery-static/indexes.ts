@@ -267,7 +267,7 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
     const body = await joined(parts);
     const compress = config.precompress === true && isCompressible(contentType);
     const packed = compress ? await gzipBytes(body) : null;
-    if (isCompressible(contentType)) {
+    if (compress) {
       const gone = await blobs.remove(copyKeyOf(key));
       if (isErr(gone)) return gone;
     }
@@ -288,8 +288,10 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
     const key = `${config.prefix}${name}`;
     if (written.get(key) === REMOVED) return ok();
     written.delete(key);
-    const copyGone = await blobs.remove(copyKeyOf(key));
-    if (isErr(copyGone)) return copyGone;
+    if (config.precompress === true) {
+      const copyGone = await blobs.remove(copyKeyOf(key));
+      if (isErr(copyGone)) return copyGone;
+    }
     const removed = await blobs.remove(key);
     if (isErr(removed)) return removed;
     written.set(key, REMOVED);

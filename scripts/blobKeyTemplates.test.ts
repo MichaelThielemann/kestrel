@@ -51,6 +51,7 @@ function matcherOf(template: Template, ids: readonly string[], sizes: readonly s
       if (name.endsWith("/")) return "(?:[^/]+/)*";
       if (name === "id" || name === "mediaId") return choice(ids);
       if (name === "size") return choice(sizes);
+      if (name === "extension") return "[A-Za-z0-9]+";
       return "[^/]+";
     })
     .join("");
@@ -193,8 +194,8 @@ describe("the blob key templates of delivery-static with precompress", () => {
   it("matches every copy with its own template, and no source with a copy template", () => {
     const templates = deliveryTemplates({ ...base, precompress: true }).map((template) => ({ ...template, matcher: matcherOf(template, [], []) }));
     const matching = (key: string): string[] => templates.filter((template) => template.matcher.test(key)).map((template) => template.name);
-    expect(matching("site/index.html.gz")).toEqual(["rendered output", "gzip copy of a rendered output"]);
-    expect(matching("site/en/kontakt/index.pdf.gz")).toEqual(["rendered output", "gzip copy of a rendered output"]);
+    expect(matching("site/index.html.gz")).toEqual(["gzip copy of a rendered output"]);
+    expect(matching("site/en/kontakt/index.pdf.gz")).toEqual(["gzip copy of a rendered output"]);
     expect(matching("site/index.html")).toEqual(["rendered output"]);
     for (const file of ["sitemap.xml", "robots.txt", "llms.txt", "llms-full.txt"]) {
       expect(matching(`site/${file}.gz`)).toEqual([`${file}.gz`]);

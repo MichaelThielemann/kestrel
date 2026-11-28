@@ -8,7 +8,7 @@ export interface BlobKeyTemplate {
   /** The config options `prefix` is built from. */
   option: string;
   prefix: string;
-  /** `{placeholder}` stands for one path segment without `/`, `{placeholder/}` for any number of segments that each end in `/`; every other character stands for itself. */
+  /** `{placeholder}` stands for one path segment without `/` (`{extension}` for a file extension without `.`), `{placeholder/}` for any number of segments that each end in `/`; every other character stands for itself. */
   pattern: string;
 }
 

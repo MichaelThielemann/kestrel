@@ -265,6 +265,7 @@ const LLMS_COALESCE_KEY = "llms";
 const INDEXES_COALESCE_KEY = "indexes";
 const BUILD = "build";
 const ORPHANS = "orphans";
+const COPIES = "precompress";
 const RESTORE = "restore";
 const ORPHAN_CANDIDATES = "orphans:candidates";
 const INDEXES_OUTCOME = "export:indexes";
@@ -978,7 +979,7 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
     const compress = config.precompress && isCompressible(contentType);
     const copyKey = copyKeyOf(key);
     const packed = compress ? await gzipBytes(data) : null;
-    if (isCompressible(contentType) || copyOnRecord) {
+    if (compress || copyOnRecord) {
       const gone = await blobs.remove(copyKey);
       if (isErr(gone)) return gone;
     }
@@ -1140,6 +1141,32 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
     } catch {
       return ok(null);
     }
+  };
+
+  let copiesSettled = false;
+  const settleCopies = async (): Promise<Result<void, DeliveryError>> => {
+    if (copiesSettled) return ok();
+    const row = await db.findOne<StateRow>(STATE, { id: COPIES });
+    if (isErr(row)) return err(dbFailure(row.error));
+    if (config.precompress) {
+      if (row.value === null) {
+        const recorded = await writeState(COPIES, "on");
+        if (isErr(recorded)) return recorded;
+      }
+    } else if (row.value !== null) {
+      const listed = await blobs.list(config.prefix);
+      if (isErr(listed)) return err(transientOnly(listed.error, "blobstore@1"));
+      const keys = new Set(listed.value.map((entry) => entry.key));
+      for (const key of keys) {
+        if (!key.endsWith(".gz") || !keys.has(key.slice(0, -3))) continue;
+        const removed = await blobs.remove(key);
+        if (isErr(removed)) return err(transientOnly(removed.error, "blobstore@1"));
+      }
+      const cleared = await db.deleteMany(STATE, { id: COPIES });
+      if (isErr(cleared)) return err(dbFailure(cleared.error));
+    }
+    copiesSettled = true;
+    return ok();
   };
 
   const writeState = async (id: string, value: string): Promise<Result<void, DeliveryError>> => {
@@ -1343,6 +1370,8 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
   };
 
   if (dependencies.render === "background") loop = createBackgroundLoop(pass, logger, "delivery/static");
+  const settled = await settleCopies();
+  if (isErr(settled)) logger.error("delivery/static: could not settle the precompressed copies, the next recovery pass tries again", { error: settled.error.message });
 
   const markDependents: Delivery["markDependents"] = async (type, ids) => {
     const changed = [...new Set(ids)];
@@ -1939,6 +1968,8 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
     },
     requestIndexes: requestIndexesNow,
     async resumeStale() {
+      const settled = await settleCopies();
+      if (isErr(settled)) logger.error("delivery/static: could not settle the precompressed copies, the next recovery pass tries again", { error: settled.error.message });
       const released = await releaseExpiredClaims();
       if (isErr(released)) return released;
       const at = now();

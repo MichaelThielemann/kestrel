@@ -34,8 +34,11 @@ pages, the assets the renderer returns, `robots.txt`, `sitemap.xml`, `llms.txt` 
 other binary content get none. A server that serves the export from the file system can hand the copy out as it is
 (nginx `gzip_static on;`) instead of compressing the file on every request; with a store behind another service, such
 as S3, the copies are written but nothing serves them, so leave the option off there. Set `gzip_static` only together
-with this option. Every write of a text file, with the option on or off, first removes the file's existing copy, and
-with the option on writes the new copy after the source, so a copy is never older than the file it belongs to. The
+with this option. With the option on, every write of a text file first removes the file's existing copy and then, after the
+source, writes the new one, so a copy is never older than the file it belongs to. The module records in `delivery_state`
+that the option is on; the first start with it off removes every `.gz` file under `prefix` that has a source next to it
+and clears the record (a failed sweep keeps the record and the recovery pass tries again). With the option off and no
+such record, no copy is looked for or removed, except those a page's `writtenKeys` names. The
 copies of a page are recorded in `writtenKeys` as `<format>.gz`, so unpublishing the page, moving it to another path or
 rendering it with the option off removes them with it. A copy that cannot be written fails the render: the status
 becomes `error` and the copy is removed, but the source written just before stays live, so the page is served without

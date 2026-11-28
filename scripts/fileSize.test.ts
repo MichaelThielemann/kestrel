@@ -12,7 +12,7 @@ const OVER_LIMIT: Readonly<Record<string, number>> = {
   "packages/core/src/instanceLock.ts": 797,
   "packages/core/src/triggers/http.ts": 786,
   "packages/core/src/zodSchema.ts": 742,
-  "packages/delivery-static/impl.ts": 2039,
+  "packages/delivery-static/impl.ts": 2070,
   "packages/events-queue/impl.ts": 783,
   "packages/images-default/impl.ts": 2483,
   "packages/media-default/impl.ts": 1820,

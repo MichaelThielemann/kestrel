@@ -30,17 +30,20 @@ interface Store extends Blobstore {
   files: Map<string, Uint8Array>;
   ops: string[];
   failPut: Set<string>;
+  failRemove: { on: boolean };
 }
 
 function store(): Store {
   const files = new Map<string, Uint8Array>();
   const ops: string[] = [];
   const failPut = new Set<string>();
+  const failRemove = { on: false };
   const raw = (data: Uint8Array | string): Uint8Array => (typeof data === "string" ? new TextEncoder().encode(data) : data);
   return {
     files,
     ops,
     failPut,
+    failRemove,
     async put(key, data) {
       ops.push(`put ${key}`);
       if (failPut.has(key)) return err(failure("TRANSIENT", `cannot write ${key}`));
@@ -52,6 +55,7 @@ function store(): Store {
     },
     async remove(key) {
       ops.push(`remove ${key}`);
+      if (failRemove.on) return err(failure("TRANSIENT", `cannot remove ${key}`));
       files.delete(key);
       return ok();
     },
@@ -200,6 +204,59 @@ describe("delivery/static: precompress", () => {
     expectOk(await second.delivery.publishAll("pages"));
     expect(second.text("site/_app/app.js")).toBe("console.log(2)");
     expect(second.blobs.files.has("site/_app/app.js.gz")).toBe(false);
+  });
+
+  it("sends no remove for a copy while the option has always been off, and a failing remove never fails a render", async () => {
+    const h = await setup({ precompress: false });
+    h.blobs.failRemove.on = true;
+    const id = await h.create("seite");
+    expect(expectOk(await h.delivery.publish("pages", id))[0]).toMatchObject({ state: "live" });
+    expectOk(await h.content.update("pages", id, { title: "Neu" }));
+    expect(expectOk(await h.delivery.publish("pages", id))[0]).toMatchObject({ state: "live", error: null });
+    expectOk(await h.delivery.exportIndexes());
+    expect(h.blobs.ops.filter((op) => op.startsWith("remove"))).toEqual([]);
+  });
+
+  it("sweeps the copies once when the option goes from on to off, and never again", async () => {
+    const first = await setup({ precompress: true });
+    const id = await first.create("seite");
+    expectOk(await first.delivery.publish("pages", id));
+    expectOk(await first.delivery.exportIndexes());
+    expect([...first.blobs.files.keys()].filter((key) => key.endsWith(".gz")).length).toBe(5);
+    await first.delivery.close();
+    const second = await setup({ precompress: false, db: first.db, content: first.content, blobs: first.blobs });
+    expect([...second.blobs.files.keys()].filter((key) => key.endsWith(".gz"))).toEqual([]);
+    expect(expectOk(await second.db.count(STATE, { id: "precompress" }))).toBe(0);
+    expect(second.text("site/seite/index.html")).toBe("<h1>seite</h1>");
+    expectOk(await second.delivery.publish("pages", id));
+    await second.delivery.close();
+    const third = await setup({ precompress: false, db: first.db, content: first.content, blobs: first.blobs });
+    third.blobs.ops.length = 0;
+    expectOk(await third.delivery.publish("pages", id));
+    expectOk(await third.delivery.exportIndexes());
+    expectOk(await third.delivery.resumeStale());
+    expect(third.blobs.ops.filter((op) => op.startsWith("remove"))).toEqual([]);
+  });
+
+  it("keeps the record of the option until the sweep has run, and the recovery pass runs it again", async () => {
+    const first = await setup({ precompress: true });
+    expectOk(await first.delivery.publish("pages", await first.create("seite")));
+    await first.delivery.close();
+    first.blobs.failRemove.on = true;
+    const second = await setup({ precompress: false, db: first.db, content: first.content, blobs: first.blobs });
+    expect(first.blobs.files.has("site/seite/index.html.gz")).toBe(true);
+    expect(expectOk(await second.db.count(STATE, { id: "precompress" }))).toBe(1);
+    first.blobs.failRemove.on = false;
+    expectOk(await second.delivery.resumeStale());
+    expect([...first.blobs.files.keys()].filter((key) => key.endsWith(".gz"))).toEqual([]);
+    expect(expectOk(await second.db.count(STATE, { id: "precompress" }))).toBe(0);
+  });
+
+  it("records that the option is on, and keeps no record when it never was", async () => {
+    const on = await setup({ precompress: true });
+    expect(expectOk(await on.db.count(STATE, { id: "precompress" }))).toBe(1);
+    const off = await setup({ precompress: false });
+    expect(expectOk(await off.db.count(STATE, { id: "precompress" }))).toBe(0);
   });
 
   it("removes the copy of an orphaned page together with the page", async () => {
