@@ -143,6 +143,18 @@ failed calls never change it. A host's readiness and liveness probes can read it
 `kestrel.health()` (see the core's `architecture.md`) instead of waiting for a request to hit
 `TRANSIENT`.
 
+**Storage faults.** A call that fails with a full disk (`SQLITE_FULL`), an I/O error (`IOERR`), a corrupt
+(`CORRUPT`) or foreign (`NOTADB`) database file or a read-only database (`READONLY`) throws or answers exactly
+as it does without the option, on every method including `checkpoint()` and `snapshot()`; with
+`reportStorageFaults: true` (default `false`) `health()` also remembers the first such fault of that
+store and reports `{ ok: false, reason: "persistence/sqlite: storage fault <class>: <SQLite message>",
+restartRequired: false }` from then on. The report holds until the process restarts, since nothing proves
+the cause is gone; an unusable store after a failed rollback still reports its own state, with
+`restartRequired: true`, first. A busy database, a unique conflict and a wiring error are not storage
+faults. A `snapshot()` into a target filesystem that is full records `FULL` too and takes the instance out of rotation until a restart, although the database itself is not at fault. The state belongs to the store instance, so two stores in one process report separately. Without the
+option `health()` is as described above: a full disk stays invisible to it. A host that routes traffic by
+`ok: false` takes the instance out of rotation for every request, not only for those that write.
+
 Not included: migrations beyond adding columns, savepoints or nested groups, full-text search.
 
 <!-- kestrel-docs:start -->
@@ -155,6 +167,7 @@ Not included: migrations beyond adding columns, savepoints or nested groups, ful
 | `busyTimeoutMs` | integer | no | – |
 | `acquireTimeoutMs` | integer | no | – |
 | `scopeTimeoutMs` | integer | no | `5000` |
+| `reportStorageFaults` | boolean | no | `false` |
 | `allowConcurrentProcesses` | boolean | no | `false` |
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |

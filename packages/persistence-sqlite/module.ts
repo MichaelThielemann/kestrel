@@ -14,6 +14,7 @@ export const configSchema = z
     acquireTimeoutMs: z.number().int().min(100).optional().describe("How long a request may wait for its turn at the connection before it is answered 503; when unset, busyTimeoutMs + 10000"),
     /** How long an atomic group may hold the connection once it has it, measured from BEGIN IMMEDIATE. */
     scopeTimeoutMs: z.number().int().min(100).default(5000),
+    reportStorageFaults: z.boolean().default(false).describe("Report a failed call with a full disk, an I/O error, a corrupt or foreign database file or a read-only database as not ready in health() until the process restarts; the failing call itself answers as before"),
     allowConcurrentProcesses: z.boolean().default(false).describe("Let other processes open the file while this one runs, instead of refusing to start beside them"),
   })
   .strict()

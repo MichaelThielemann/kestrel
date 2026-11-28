@@ -12,13 +12,17 @@ import { fieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/pe
 import type { Document, FieldDefinition, FieldType, Filter, FindManyOptions, NewDocument, Page, PageWithoutTotal, Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence";
 
 import { warnSchemaDrift, type TableColumn } from "./schemaDrift.ts";
+import { storageFaultOf, type StorageFault } from "./storageFault.ts";
 
 export interface Config {
   file: string;
   busyTimeoutMs?: number | undefined;
   acquireTimeoutMs?: number | undefined;
   scopeTimeoutMs?: number | undefined;
+  reportStorageFaults?: boolean | undefined;
 }
+
+type FaultReporter = (cause: unknown) => void;
 
 class AcquireTimeout extends Error {}
 
@@ -83,26 +87,28 @@ export function resolveAcquireTimeoutMs(config: Pick<Config, "acquireTimeoutMs" 
   return config.acquireTimeoutMs ?? (config.busyTimeoutMs ?? 5000) + 10000;
 }
 
-function run<T>(fn: () => T): Result<T, PersistenceError> {
+function runReporting<T>(fn: () => T, onFault: FaultReporter): Result<T, PersistenceError> {
   try {
     return ok(fn());
   } catch (cause) {
+    onFault(cause);
     const error = persistenceFailure(cause);
     if (error === null) throw cause;
     return err(error);
   }
 }
 
-function scopeFailure(cause: unknown, phase: string): KestrelError {
+function scopeFailure(cause: unknown, phase: string, onFault?: FaultReporter): KestrelError {
+  onFault?.(cause);
   return persistenceFailure(cause) ?? failure("INTERNAL", `persistence/sqlite: ${phase} failed: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
 }
 
-function execOrFail(db: DatabaseSync, sql: string, phase: string): KestrelError | null {
+function execOrFail(db: DatabaseSync, sql: string, phase: string, onFault?: FaultReporter): KestrelError | null {
   try {
     db.exec(sql);
     return null;
   } catch (cause) {
-    return scopeFailure(cause, phase);
+    return scopeFailure(cause, phase, onFault);
   }
 }
 
@@ -119,7 +125,10 @@ export interface PersistenceSqlite extends Persistence {
   close(): void;
   /** Runs `body` inside `BEGIN IMMEDIATE` … `COMMIT`/`ROLLBACK`, holding the single connection for its duration. */
   scope(info: AtomicScopeInfo, body: () => Promise<AtomicVerdict>): Promise<AtomicOutcome>;
-  /** Synchronous, no I/O: `ok: false` only once a `ROLLBACK` has failed while a transaction stayed open, or on a closed connection, so the connection's state is unprovable; never reports lock contention. */
+  /**
+   * Synchronous, no I/O: `ok: false` with `restartRequired: true` once a `ROLLBACK` has failed while a transaction stayed open, or on a closed connection, so the connection's state is unprovable; never reports lock contention.
+   * With `reportStorageFaults`, also `ok: false` with `restartRequired: false` for the rest of the process after a call failed with a full disk, an I/O error, a corrupt or foreign file or a read-only database.
+   */
   health(): ModuleHealth;
 }
 
@@ -148,6 +157,11 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
   }
   const als = new AsyncLocalStorage<ScopeStore>();
   let unusable = false;
+  let storageFault: StorageFault | null = null;
+  const noteFault: FaultReporter = (cause) => {
+    storageFault ??= storageFaultOf(cause);
+  };
+  const run = <T>(fn: () => T): Result<T, PersistenceError> => runReporting(fn, noteFault);
 
   const statements = new Map<string, StatementSync>();
   const prepare = (sql: string): StatementSync => {
@@ -212,6 +226,7 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
       return null;
     } catch (cause) {
       if (!isSqliteError(cause)) throw cause;
+      noteFault(cause);
       return persistenceFailure(cause) ?? failure("TRANSIENT", `persistence/sqlite: commit failed: ${cause.message}`, { cause });
     }
   };
@@ -335,7 +350,7 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
 
   const runScope = async (info: AtomicScopeInfo, body: () => Promise<AtomicVerdict>): Promise<AtomicOutcome> => {
     if (unusable) return { kind: "failed", phase: "begin", error: unusableError() };
-    const beginError = execOrFail(db, "BEGIN IMMEDIATE", "begin");
+    const beginError = execOrFail(db, "BEGIN IMMEDIATE", "begin", noteFault);
     if (beginError) return { kind: "failed", phase: "begin", error: beginError };
 
     const store: ScopeStore = { state: "open" };
@@ -359,7 +374,7 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
     }
 
     if (verdict === "commit") {
-      const commitError = execOrFail(db, "COMMIT", "commit");
+      const commitError = execOrFail(db, "COMMIT", "commit", noteFault);
       if (commitError === null) {
         store.state = "committed";
         return { kind: "settled", verdict: "commit" };
@@ -434,7 +449,12 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
   return {
     checkpoint() {
       const run = () => {
-        db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+        try {
+          db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+        } catch (cause) {
+          noteFault(cause);
+          throw cause;
+        }
       };
       const store = als.getStore();
       if (store?.state === "open") {
@@ -446,9 +466,14 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
     },
     snapshot(file) {
       const run = () => {
-        mkdirSync(dirname(file), { recursive: true });
-        rmSync(file, { force: true });
-        db.prepare("VACUUM INTO ?").run(file);
+        try {
+          mkdirSync(dirname(file), { recursive: true });
+          rmSync(file, { force: true });
+          db.prepare("VACUUM INTO ?").run(file);
+        } catch (cause) {
+          noteFault(cause);
+          throw cause;
+        }
       };
       const store = als.getStore();
       if (store?.state === "open") {
@@ -464,8 +489,11 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
     },
     scope,
     health(): ModuleHealth {
-      if (!unusable) return { ok: true };
-      return { ok: false, reason: "persistence/sqlite: the store is unusable after a failed rollback", restartRequired: true };
+      if (unusable) return { ok: false, reason: "persistence/sqlite: the store is unusable after a failed rollback", restartRequired: true };
+      if (config.reportStorageFaults === true && storageFault !== null) {
+        return { ok: false, reason: `persistence/sqlite: storage fault ${storageFault.class}: ${storageFault.message}`, restartRequired: false };
+      }
+      return { ok: true };
     },
 
     async ensureCollection(name, schema) {

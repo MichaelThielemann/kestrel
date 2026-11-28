@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, openSync, closeSync, rmSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -9,6 +9,7 @@ import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
 import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { ok } from "@michaelthielemann/kestrel/result";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
+import type { ModuleHealth } from "@michaelthielemann/kestrel/defineModule";
 import { createPersistenceSqlite, persistenceFailure } from "./impl.ts";
 
 interface ExecFailure {
@@ -304,5 +305,180 @@ describe("persistence/sqlite: a database closed while a group runs", () => {
     const result = await settle(running);
     expect(result).not.toBeInstanceOf(Error);
     expect(result instanceof Error ? 0 : result.status).toBeGreaterThanOrEqual(500);
+  });
+});
+
+const FAULTS = [
+  { errcode: 13, name: "FULL" },
+  { errcode: 10, name: "IOERR" },
+  { errcode: 11, name: "CORRUPT" },
+  { errcode: 26, name: "NOTADB" },
+  { errcode: 8, name: "READONLY" },
+] as const;
+
+function reasonOf(health: ModuleHealth): string {
+  return health.ok ? "" : health.reason;
+}
+
+function sqliteError(message: string, errcode: number): Error {
+  return Object.assign(new Error(message), { errcode });
+}
+
+async function withFailingPrepare<T>(match: RegExp, error: () => Error, fn: () => Promise<T>): Promise<T> {
+  // eslint-disable-next-line @typescript-eslint/unbound-method -- captured to be re-invoked with an explicit `this` via `.call()` below
+  const original = DatabaseSync.prototype.prepare;
+  DatabaseSync.prototype.prepare = function failingPrepare(this: DatabaseSync, sql: string) {
+    if (match.test(sql)) throw error();
+    return original.call(this, sql);
+  };
+  try {
+    return await fn();
+  } finally {
+    DatabaseSync.prototype.prepare = original;
+  }
+}
+
+async function rowsStore(reportStorageFaults: boolean | undefined) {
+  const db = createPersistenceSqlite({ file: ":memory:", ...(reportStorageFaults === undefined ? {} : { reportStorageFaults }) });
+  expectOk(await db.ensureCollection("rows", { name: { type: "string", unique: true } }));
+  expectOk(await db.createOne("rows", { id: "seed", name: "seed" }));
+  return db;
+}
+
+describe("persistence/sqlite: reportStorageFaults", () => {
+  for (const { errcode, name } of FAULTS) {
+    it(`a statement that fails with ${name} is thrown as before and health() reports it only with the option`, async () => {
+      for (const option of [true, false, undefined]) {
+        const db = await rowsStore(option);
+        const fault = sqliteError(`simulated ${name}`, errcode);
+        await withFailingPrepare(/^UPDATE/, () => fault, async () => {
+          await expect(db.updateOne("rows", "seed", { name: "alpha" })).rejects.toBe(fault);
+        });
+        if (option === true) {
+          expect(db.health()).toEqual({ ok: false, reason: `persistence/sqlite: storage fault ${name}: simulated ${name}`, restartRequired: false });
+        } else {
+          expect(db.health()).toEqual({ ok: true });
+        }
+        db.close();
+      }
+    });
+  }
+
+  it("the extended result code is reduced to its primary code", async () => {
+    const db = await rowsStore(true);
+    await withFailingPrepare(/^UPDATE/, () => sqliteError("simulated full", 13 | (2 << 8)), async () => {
+      await expect(db.updateOne("rows", "seed", { name: "alpha" })).rejects.toThrow(/simulated full/);
+    });
+    expect(db.health()).toMatchObject({ ok: false, restartRequired: false });
+    expect(reasonOf(db.health())).toContain("FULL");
+    db.close();
+  });
+
+  it("a failing COMMIT of createMany still answers TRANSIENT and is reported", async () => {
+    const db = await rowsStore(true);
+    const result = await withFailingExec([{ sql: "COMMIT", error: () => sqliteError("simulated full", 13) }], () => db.createMany("rows", [{ id: "a", name: "alpha" }]));
+    expect(result).toMatchObject({ ok: false, error: { code: "TRANSIENT", retryable: true } });
+    expect(db.health()).toMatchObject({ ok: false, restartRequired: false });
+    db.close();
+  });
+
+  it("a failing COMMIT or BEGIN of a group still fails the group and is reported", async () => {
+    for (const sql of ["COMMIT", "BEGIN IMMEDIATE"]) {
+      const db = await rowsStore(true);
+      const outcome = await withFailingExec([{ sql, error: () => sqliteError("simulated I/O", 10) }], () =>
+        db.scope({ pipeline: "p", group: 1 }, async () => {
+          if (sql === "COMMIT") expectOk(await db.createOne("rows", { id: "a", name: "alpha" }));
+          return "commit";
+        }),
+      );
+      expect(outcome).toMatchObject({ kind: "failed", phase: sql === "COMMIT" ? "commit" : "begin" });
+      expect(db.health()).toMatchObject({ ok: false, restartRequired: false });
+      expect(reasonOf(db.health())).toContain("IOERR");
+      db.close();
+    }
+  });
+
+  it("checkpoint() and snapshot() that fail are rejected as before and are reported", async () => {
+    const checkpoint = await rowsStore(true);
+    const walFault = sqliteError("simulated I/O", 10);
+    await withFailingExec([{ sql: "PRAGMA wal_checkpoint(TRUNCATE)", error: () => walFault }], async () => {
+      await expect(checkpoint.checkpoint()).rejects.toBe(walFault);
+    });
+    expect(checkpoint.health()).toMatchObject({ ok: false, restartRequired: false });
+    expect(reasonOf(checkpoint.health())).toContain("IOERR");
+    checkpoint.close();
+
+    const snapshot = await rowsStore(true);
+    const copyFault = sqliteError("simulated full", 13);
+    await withFailingPrepare(/VACUUM INTO/, () => copyFault, async () => {
+      await expect(snapshot.snapshot(join(process.env.TMPDIR ?? tmpdir(), "kestrel-unused-copy.db"))).rejects.toBe(copyFault);
+    });
+    expect(snapshot.health()).toMatchObject({ ok: false, restartRequired: false });
+    expect(reasonOf(snapshot.health())).toContain("FULL");
+    snapshot.close();
+  });
+
+  it("a busy database, a unique conflict and a wiring error leave health() untouched", async () => {
+    const db = await rowsStore(true);
+    await withFailingPrepare(/^UPDATE/, () => sqliteError("database is locked", 5), async () => {
+      expect(await db.updateOne("rows", "seed", { name: "alpha" })).toMatchObject({ ok: false, error: { code: "TRANSIENT" } });
+    });
+    expect(await db.createOne("rows", { id: "b", name: "seed" })).toMatchObject({ ok: false, error: { code: "CONFLICT" } });
+    await expect(db.createOne("rows", { id: "c", name: "x", color: "red" })).rejects.toThrow(/unknown field "color"/);
+    expect(db.health()).toEqual({ ok: true });
+    db.close();
+  });
+
+  it("an unusable store keeps its own report, with a restart required", async () => {
+    const db = await rowsStore(true);
+    await withFailingExec(
+      [
+        { sql: "COMMIT", error: () => sqliteError("simulated full", 13) },
+        { sql: "ROLLBACK", error: rollbackFailure },
+      ],
+      () => db.createMany("rows", [{ id: "a", name: "alpha" }]),
+    );
+    expect(db.health()).toMatchObject({ ok: false, restartRequired: true });
+    expect(reasonOf(db.health())).toContain("unusable");
+    db.close();
+  });
+
+  it("a fault in one store does not change health() of another in the same process", async () => {
+    const faulty = await rowsStore(true);
+    const healthy = await rowsStore(true);
+    await withFailingPrepare(/^UPDATE/, () => sqliteError("simulated full", 13), async () => {
+      await expect(faulty.updateOne("rows", "seed", { name: "alpha" })).rejects.toThrow();
+    });
+    expect(faulty.health()).toMatchObject({ ok: false });
+    expect(healthy.health()).toEqual({ ok: true });
+    faulty.close();
+    healthy.close();
+  });
+
+  it("a database file damaged underneath the store is reported as CORRUPT or NOTADB", async () => {
+    const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-sqlite-"));
+    const file = join(dir, "damaged.db");
+    const seed = createPersistenceSqlite({ file });
+    expectOk(await seed.ensureCollection("rows", { name: "string" }));
+    for (let i = 0; i < 200; i++) expectOk(await seed.createOne("rows", { name: "x".repeat(200) }));
+    await seed.checkpoint();
+    seed.close();
+
+    const withOption = createPersistenceSqlite({ file, reportStorageFaults: true });
+    const without = createPersistenceSqlite({ file });
+    expectOk(await withOption.ensureCollection("rows", { name: "string" }));
+    expectOk(await without.ensureCollection("rows", { name: "string" }));
+    const fd = openSync(file, "r+");
+    writeSync(fd, Buffer.alloc(16384, 0xab), 0, 16384, 4096);
+    closeSync(fd);
+
+    await expect(withOption.findMany("rows", {})).rejects.toThrow();
+    await expect(without.findMany("rows", {})).rejects.toThrow();
+    expect(withOption.health()).toMatchObject({ ok: false, restartRequired: false });
+    expect(reasonOf(withOption.health())).toMatch(/storage fault (CORRUPT|NOTADB)/);
+    expect(without.health()).toEqual({ ok: true });
+    withOption.close();
+    without.close();
+    rmSync(dir, { recursive: true, force: true });
   });
 });

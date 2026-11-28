@@ -309,3 +309,30 @@ describe("persistence/sqlite instance lock", () => {
     await module.teardown!(db);
   });
 });
+
+describe("persistence/sqlite reportStorageFaults", () => {
+  it("is off by default", () => {
+    expect(configSchema.parse({ file: ":memory:" }).reportStorageFaults).toBe(false);
+  });
+
+  it("reaches the module's health() once a call fails with a full disk, and only with the option", async () => {
+    for (const reportStorageFaults of [true, false]) {
+      const db = await setUp({ file: ":memory:", reportStorageFaults });
+      await db.ensureCollection("t", { a: "string" });
+      await db.createOne("t", { id: "1", a: "x" });
+      // eslint-disable-next-line @typescript-eslint/unbound-method -- captured to be re-invoked with an explicit `this` via `.call()` below
+      const original = DatabaseSync.prototype.prepare;
+      DatabaseSync.prototype.prepare = function failingPrepare(this: DatabaseSync, sql: string) {
+        if (sql.startsWith("UPDATE")) throw Object.assign(new Error("database or disk is full"), { errcode: 13 });
+        return original.call(this, sql);
+      };
+      try {
+        await expect(db.updateOne("t", "1", { a: "y" })).rejects.toThrow(/disk is full/);
+      } finally {
+        DatabaseSync.prototype.prepare = original;
+      }
+      expect(module.health!(db)).toEqual(reportStorageFaults ? { ok: false, reason: "persistence/sqlite: storage fault FULL: database or disk is full", restartRequired: false } : { ok: true });
+      await module.teardown!(db);
+    }
+  });
+});

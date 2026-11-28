@@ -4,6 +4,12 @@
 
 ### Added
 
+- `persistence-sqlite`: the config option `reportStorageFaults` (`false` by default). With `true`, a call that fails with
+  a full disk, an I/O error, a corrupt or foreign database file or a read-only database (SQLite primary result codes 13,
+  10, 11, 26 and 8) makes `health()` report `{ ok: false, reason: "persistence/sqlite: storage fault <FULL|IOERR|CORRUPT|NOTADB|READONLY>: <message>", restartRequired: false }`
+  from then on, until the process restarts; the failing call throws or answers as before, `checkpoint()` and
+  `snapshot()` included. A store that is unusable after a failed rollback keeps reporting that state, with
+  `restartRequired: true`. Without the option `health()` is unchanged.
 - `migrations-default`: the new step `migrations.upgrade:<collection>`, placed right after
   `revisions.restore:<collection>`, brings a restored revision up to the migrations applied since it was recorded. It
   reads the revision named by `revisionParent` through `revisions@1` (a new optional dependency; the step fails boot

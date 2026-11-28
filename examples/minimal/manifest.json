@@ -278,6 +278,11 @@
               "minimum": 100,
               "default": 5000
             },
+            "reportStorageFaults": {
+              "type": "boolean",
+              "default": false,
+              "description": "Report a failed call with a full disk, an I/O error, a corrupt or foreign database file or a read-only database as not ready in health() until the process restarts; the failing call itself answers as before"
+            },
             "allowConcurrentProcesses": {
               "type": "boolean",
               "default": false,
@@ -330,6 +335,17 @@
             "value": 5000,
             "redacted": false,
             "default": 5000
+          },
+          {
+            "path": "reportStorageFaults",
+            "type": "boolean",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": false,
+            "redacted": false,
+            "default": false
           },
           {
             "path": "allowConcurrentProcesses",
