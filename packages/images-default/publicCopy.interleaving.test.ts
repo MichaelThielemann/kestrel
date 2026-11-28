@@ -9,7 +9,7 @@ import { err, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { countGateCalls, patchGate, runSequential, runWithGapAt } from "../../test-fixtures/interleave.ts";
 import { createMediaDefault, type Config as MediaConfig, type Media } from "../media-default/impl.ts";
-import { DEFAULT_MAX_ATTEMPTS, DEFAULT_RENDER_TIMEOUT_MS, RETIRED, VARIANTS, createImages, whenIdle, type Config, type Images, type Retired, type Variant } from "./impl.ts";
+import { DEFAULT_MAX_ATTEMPTS, DEFAULT_LIMIT_INPUT_PIXELS, DEFAULT_RENDER_TIMEOUT_MS, RETIRED, VARIANTS, createImages, whenIdle, type Config, type Images, type Retired, type Variant } from "./impl.ts";
 import type { Renderer } from "./generate.ts";
 import type { Size } from "./sizes.ts";
 
@@ -34,7 +34,7 @@ const noLogger: Logger = { step() {}, info() {}, error() {} };
 const THUMB: Size = { name: "thumb", width: 32, fit: "inside", format: "webp", quality: 82 };
 const HERO: Size = { name: "hero", width: 48, fit: "inside", format: "original", quality: 82 };
 const MEDIA_CONFIG: MediaConfig = { allowedTypes: ["*"], deniedTypes: [], maxBytes: 1_000_000, locales: [], prefix: "media/", publicPath: "/media", publicCopy: { prefix: "site/" }, uploadStaleAfterMs: 900000, anonymousList: "ids" };
-const IMAGES_CONFIG: Config = { prefix: "media-variants/", publicPath: "/media", publicCopy: { prefix: "site/" }, chunk: 20, staleAfterMs: 60000, maxAttempts: DEFAULT_MAX_ATTEMPTS, renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS, sizes: [THUMB, HERO] };
+const IMAGES_CONFIG: Config = { prefix: "media-variants/", publicPath: "/media", publicCopy: { prefix: "site/" }, chunk: 20, staleAfterMs: 60000, maxAttempts: DEFAULT_MAX_ATTEMPTS, renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS, limitInputPixels: DEFAULT_LIMIT_INPUT_PIXELS, sizes: [THUMB, HERO] };
 const renderer: Renderer = async (_data, size, planned) => ({ data: new Uint8Array([7, size.name.length, planned.width]), width: planned.width, height: planned.height, format: planned.format, ext: planned.format, contentType: `image/${planned.format}` });
 
 let photo: Uint8Array | null = null;

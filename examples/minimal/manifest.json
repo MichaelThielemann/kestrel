@@ -893,6 +893,12 @@
               "exclusiveMinimum": 0,
               "default": 30000
             },
+            "limitInputPixels": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "default": 268402689,
+              "description": "The most pixels (width times height) an original may have for images-default to decode it; a larger original cannot be decoded and its variants fail"
+            },
             "storageMigrations": {
               "type": "string",
               "enum": [
@@ -1003,6 +1009,17 @@
             "value": 30000,
             "redacted": false,
             "default": 30000
+          },
+          {
+            "path": "limitInputPixels",
+            "type": "integer",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": 268402689,
+            "redacted": false,
+            "default": 268402689
           },
           {
             "path": "storageMigrations",

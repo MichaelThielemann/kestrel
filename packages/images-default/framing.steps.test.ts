@@ -12,7 +12,7 @@ import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { err, ok } from "@michaelthielemann/kestrel/result";
 import { validateSchema } from "@michaelthielemann/kestrel/schema";
 import module from "./module.ts";
-import { DEFAULT_RENDER_TIMEOUT_MS, createImages, type Config, type Images } from "./impl.ts";
+import { DEFAULT_LIMIT_INPUT_PIXELS, DEFAULT_RENDER_TIMEOUT_MS, createImages, type Config, type Images } from "./impl.ts";
 import type { PixelCrop } from "./framing.ts";
 import type { Renderer } from "./generate.ts";
 import type { Size } from "./sizes.ts";
@@ -46,7 +46,7 @@ const WIDE_SMALL: Size = { name: "wide-small", width: 160, height: 90, fit: "cov
 const WIDE_LARGE: Size = { name: "wide-large", width: 320, height: 180, fit: "cover", format: "webp", quality: 82 };
 const SQUARE: Size = { name: "square", width: 100, height: 100, fit: "cover", format: "webp", quality: 82 };
 const SIZES = [THUMB, WIDE_SMALL, WIDE_LARGE, SQUARE];
-const CONFIG: Config = { prefix: "media-variants/", publicPath: "/media", publicCopy: { prefix: "site/" }, chunk: 5, staleAfterMs: 60000, maxAttempts: 2, renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS, sizes: SIZES };
+const CONFIG: Config = { prefix: "media-variants/", publicPath: "/media", publicCopy: { prefix: "site/" }, chunk: 5, staleAfterMs: 60000, maxAttempts: 2, renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS, limitInputPixels: DEFAULT_LIMIT_INPUT_PIXELS, sizes: SIZES };
 interface Render {
   size: string;
   crop: PixelCrop | null;

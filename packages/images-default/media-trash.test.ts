@@ -8,7 +8,7 @@ import type { Introspection, Manifest } from "@michaelthielemann/kestrel";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { err, ok } from "@michaelthielemann/kestrel/result";
-import { DEFAULT_RENDER_TIMEOUT_MS, HIDDEN, VARIANTS, createImages, whenIdle, type Config } from "./impl.ts";
+import { DEFAULT_LIMIT_INPUT_PIXELS, DEFAULT_RENDER_TIMEOUT_MS, HIDDEN, VARIANTS, createImages, whenIdle, type Config } from "./impl.ts";
 import type { Renderer } from "./generate.ts";
 
 type MemoryBlobs = Blobstore & { blobs: Map<string, { data: Uint8Array; contentType: string }> };
@@ -27,7 +27,7 @@ function memoryBlobs(): MemoryBlobs {
 
 const quiet: Logger = { step() {}, info() {}, error() {} };
 const MEDIA_CONFIG: MediaConfig = { allowedTypes: ["image/*"], deniedTypes: [], maxBytes: 1_000_000, locales: [], prefix: "media/", publicPath: "/media", publicCopy: { prefix: "site/" }, uploadStaleAfterMs: 900000, anonymousList: "ids", trashRetentionDays: 30 };
-const IMAGES_CONFIG: Config = { prefix: "media-variants/", publicPath: "/media", publicCopy: { prefix: "site/" }, chunk: 2, staleAfterMs: 60000, maxAttempts: 1, renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS, sizes: [{ name: "thumb", width: 32, fit: "inside", format: "webp", quality: 82 }] };
+const IMAGES_CONFIG: Config = { prefix: "media-variants/", publicPath: "/media", publicCopy: { prefix: "site/" }, chunk: 2, staleAfterMs: 60000, maxAttempts: 1, renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS, limitInputPixels: DEFAULT_LIMIT_INPUT_PIXELS, sizes: [{ name: "thumb", width: 32, fit: "inside", format: "webp", quality: 82 }] };
 const renderer: Renderer = async (_data, size, planned) => ({ data: new Uint8Array([7, size.name.length, planned.width]), width: planned.width, height: planned.height, format: planned.format, ext: planned.format, contentType: `image/${planned.format}` });
 const serving: Manifest = {
   core: { version: "0.0.0" },

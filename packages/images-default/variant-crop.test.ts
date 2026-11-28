@@ -15,7 +15,7 @@ import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { err, ok } from "@michaelthielemann/kestrel/result";
 import { validateSchema } from "@michaelthielemann/kestrel/schema";
 import module from "./module.ts";
-import { DEFAULT_RENDER_TIMEOUT_MS, FRAMING, ITEMS, VARIANTS, createImages, whenIdle, type Config, type Images, type ItemLease, type Variant } from "./impl.ts";
+import { DEFAULT_LIMIT_INPUT_PIXELS, DEFAULT_RENDER_TIMEOUT_MS, FRAMING, ITEMS, VARIANTS, createImages, whenIdle, type Config, type Images, type ItemLease, type Variant } from "./impl.ts";
 import type { PixelCrop } from "./framing.ts";
 import { render, type Renderer } from "./generate.ts";
 import type { Size } from "./sizes.ts";
@@ -50,7 +50,7 @@ const WIDE: Size = { name: "wide", width: 160, height: 90, fit: "cover", format:
 const WIDE_LARGE: Size = { name: "wide-large", width: 320, height: 180, fit: "cover", format: "webp", quality: 82 };
 const SQUARE: Size = { name: "square", width: 100, height: 100, fit: "cover", format: "webp", quality: 82 };
 const SIZES = [THUMB, BANNER, WIDE, WIDE_LARGE, SQUARE];
-const CONFIG: Config = { prefix: "media-variants/", publicPath: "/media", publicCopy: { prefix: "site/" }, chunk: 5, staleAfterMs: 60000, maxAttempts: 2, renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS, sizes: SIZES };
+const CONFIG: Config = { prefix: "media-variants/", publicPath: "/media", publicCopy: { prefix: "site/" }, chunk: 5, staleAfterMs: 60000, maxAttempts: 2, renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS, limitInputPixels: DEFAULT_LIMIT_INPUT_PIXELS, sizes: SIZES };
 
 const CORNER_FOCUS = { focus: { x: 0, y: 0, w: 0.1, h: 0.1 } };
 const RIGHT_CROP = { crops: { "1:1": { x: 0.4, y: 0, w: 0.6, h: 1 } } };
@@ -77,7 +77,7 @@ interface World {
   db: FakePersistence;
   media: FakeMedia;
   events: Events & { emitted: Array<{ name: string; ids: unknown }> };
-  open(sizes?: Size[], renderer?: Renderer, deps?: { blobs?: Blobstore; now?: () => number }): Promise<Images>;
+  open(sizes?: Size[], renderer?: Renderer, deps?: { blobs?: Blobstore; now?: () => number; maxAttempts?: number }): Promise<Images>;
 }
 
 async function world(): Promise<World> {
@@ -93,7 +93,7 @@ async function world(): Promise<World> {
     db,
     media,
     events,
-    open: (sizes = SIZES, renderer = render, deps = {}) => createImages({ ...CONFIG, sizes }, { blobs: deps.blobs ?? blobs, db, media, logger: quiet, render: renderer, events }, deps.now ?? (() => 1000)),
+    open: (sizes = SIZES, renderer = render, deps = {}) => createImages({ ...CONFIG, sizes, maxAttempts: deps.maxAttempts ?? CONFIG.maxAttempts }, { blobs: deps.blobs ?? blobs, db, media, logger: quiet, render: renderer, events }, deps.now ?? (() => 1000)),
   };
 }
 
@@ -360,7 +360,7 @@ describe("images/default variants[].crop in images.attach", () => {
     await held.reached;
 
     const failing: Renderer = async () => { throw new Error("render failed"); };
-    const later = await w.open([SQUARE], failing, { now: () => LATER });
+    const later = await w.open([SQUARE], failing, { now: () => LATER, maxAttempts: CONFIG.maxAttempts + 1 });
     for (let attempt = 0; attempt < failures; attempt += 1) expectOk(await later.generate("m1"));
     expect((await attached(later)).get("square")).toMatchObject({ state, crop: RIGHT, path: before.path });
 

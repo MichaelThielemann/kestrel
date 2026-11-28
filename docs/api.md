@@ -726,8 +726,14 @@ with a dangling link, even without a republish.
 
 A render that hangs is given up on after `renderTimeoutMs` (default 30000) and counts as a normal
 failed attempt (`render timed out after <n>ms`); the render itself cannot be aborted, so it is left
-to finish in the background and whatever it produces is dropped. After `maxAttempts` failures the
-variant is `failed` and no longer retried — `POST /admin/images/retry-failed` is the way back.
+to finish in the background and whatever it produces is dropped. A process that ends during a render
+(a crash, a kill, a platform stop before the render finished) counts as an attempt too: a render counts
+its attempt before it starts, and a variant whose attempts are used up then becomes `failed` with the error
+`no attempts left; the last render did not finish`. An orderly shutdown waits for the render in flight and costs
+nothing extra. After `maxAttempts` failures the
+variant is `failed` and no longer retried — `POST /admin/images/retry-failed` is the way back. An original
+with more pixels than `limitInputPixels` (default 268402689) is not decoded: its variants are `failed` with
+`cannot decode`.
 There is deliberately no cancel for a running sync job: it holds nothing, writes one idempotent
 variant at a time and stops at the end of the library; shutdown pauses it at its cursor.
 

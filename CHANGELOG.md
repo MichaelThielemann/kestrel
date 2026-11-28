@@ -200,6 +200,12 @@
   `fixtures/storage-shapes.json` and fails on a change the lock does not justify by a `migrated` entry naming a newer
   storage migration of the owning package or by an `additive` entry; `pnpm test` runs the same check, and `--write` rewrites the lock. Each storage migration is named in the
   section of its release by a line `Storage migration: <id>`.
+- `images-default`: the new config option `limitInputPixels` (default 268402689, the image library's own limit of
+  16383 x 16383 pixels, so nothing changes without it) caps the pixels an original may have. A larger original,
+  interlaced PNGs included, is rejected from its header before any pixel is decoded: it counts as not decodable, its
+  variants are `failed` with `cannot decode`, and its paths keep answering the original. Set a value in the size of the
+  largest originals you expect, for example `50000000` for 45-megapixel camera files; a 16383 x 16383 image is
+  within the default limit and takes close to 900 MB to render.
 
 ### Changed
 
@@ -270,6 +276,14 @@
   beats, is none.
 - `events-queue`: the worker tick no longer asks the store to count the matches of its lane discovery, fan-out and claim
   queries, so a full page no longer costs an extra `COUNT(*)` per query.
+- `images-default`: a render now counts its attempt before it starts, so a process that ends during a render (a crash,
+  a kill, a platform stop before the render finished) uses one of the `maxAttempts` of that variant. A variant whose
+  attempts are used up when the next render would start becomes `failed` with the error `no attempts left; the last
+  render did not finish`, without being rendered again; before, such a render restarted after every `staleAfterMs`
+  without ever failing. `images.retryFailed` puts it back. A render whose result is dropped because another request
+  asked for the item gives its attempt back. A render that another instance overtook after `staleAfterMs` (a write
+  that stalled, or a hard end) keeps its attempt, so a write that stalls past `staleAfterMs` costs one attempt. An
+  orderly shutdown waits for the render in flight and costs nothing extra.
 
 ### Deprecated
 

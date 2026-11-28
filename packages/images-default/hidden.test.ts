@@ -15,7 +15,7 @@ import { failure } from "@michaelthielemann/kestrel/errors";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { err, ok } from "@michaelthielemann/kestrel/result";
 import module from "./module.ts";
-import { DEFAULT_RENDER_TIMEOUT_MS, HIDDEN, RETIRED, VARIANTS, createImages, whenIdle, type Config, type Hidden, type Images, type Variant } from "./impl.ts";
+import { DEFAULT_LIMIT_INPUT_PIXELS, DEFAULT_RENDER_TIMEOUT_MS, HIDDEN, RETIRED, VARIANTS, createImages, whenIdle, type Config, type Hidden, type Images, type Variant } from "./impl.ts";
 import type { Renderer } from "./generate.ts";
 import type { Size } from "./sizes.ts";
 
@@ -46,7 +46,7 @@ const quiet: Logger = { step() {}, info() {}, error() {} };
 const THUMB: Size = { name: "thumb", width: 32, fit: "inside", format: "webp", quality: 82 };
 const HERO: Size = { name: "hero", width: 48, fit: "inside", format: "original", quality: 82 };
 const WIDE: Size = { name: "wide", width: 40, fit: "inside", format: "webp", quality: 82 };
-const CONFIG: Config = { prefix: "media-variants/", publicPath: "/media", publicCopy: { prefix: "site/" }, chunk: 5, staleAfterMs: 60000, maxAttempts: 2, renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS };
+const CONFIG: Config = { prefix: "media-variants/", publicPath: "/media", publicCopy: { prefix: "site/" }, chunk: 5, staleAfterMs: 60000, maxAttempts: 2, renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS, limitInputPixels: DEFAULT_LIMIT_INPUT_PIXELS };
 const RENDERED = new Uint8Array([7, 7, 7]);
 const renderer: Renderer = async (_data, _size, planned) => ({ data: RENDERED, width: planned.width, height: planned.height, format: planned.format, ext: planned.format, contentType: `image/${planned.format}` });
 const serving: Manifest = {

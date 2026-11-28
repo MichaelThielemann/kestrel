@@ -97,4 +97,11 @@ describe("orientedOriginalDimensions", () => {
   it("returns null for bytes sharp cannot decode", async () => {
     expect(await orientedOriginalDimensions(new Uint8Array([1, 2, 3]))).toBeNull();
   });
+
+  it("returns null for an interlaced PNG above the pixel limit and reads it at the limit", async () => {
+    const data = await sharp({ create: { width: 400, height: 300, channels: 3, background: "#336699" } }).png({ progressive: true }).toBuffer();
+    expect(await orientedOriginalDimensions(data, 119_999)).toBeNull();
+    expect(await orientedOriginalDimensions(data, 120_000)).toEqual({ width: 400, height: 300 });
+    expect(await orientedOriginalDimensions(data)).toEqual({ width: 400, height: 300 });
+  });
 });

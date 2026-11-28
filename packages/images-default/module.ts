@@ -11,7 +11,7 @@ import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import type { FramingView } from "./framed.ts";
 import { parseCrop, type PixelCrop } from "./framing.ts";
-import { eligible } from "./generate.ts";
+import { DEFAULT_LIMIT_INPUT_PIXELS, eligible } from "./generate.ts";
 import { guardStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import { storage } from "./storage.ts";
 import { COLLECTIONS, DEFAULT_MAX_ATTEMPTS, DEFAULT_RENDER_TIMEOUT_MS, createImages, type Images, type Variant, type VariantCounts } from "./impl.ts";
@@ -32,6 +32,7 @@ export const configSchema = z
     staleAfterMs: z.number().int().positive().default(60000),
     maxAttempts: z.number().int().positive().default(DEFAULT_MAX_ATTEMPTS),
     renderTimeoutMs: z.number().int().positive().default(DEFAULT_RENDER_TIMEOUT_MS),
+    limitInputPixels: z.number().int().positive().default(DEFAULT_LIMIT_INPUT_PIXELS).describe("The most pixels (width times height) an original may have for images-default to decode it; a larger original cannot be decoded and its variants fail"),
     storageMigrations: z.enum(["check", "apply"]).default("check").describe('What setup does with stored data in an older storage shape: "check" refuses to start and names the migration, "apply" runs images-default:variant-slots at start-up'),
   })
   .strict()

@@ -16,7 +16,7 @@ import { failure } from "@michaelthielemann/kestrel/errors";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { err, ok } from "@michaelthielemann/kestrel/result";
 import module, { configSchema } from "./module.ts";
-import { DEFAULT_RENDER_TIMEOUT_MS, FRAMING, HIDDEN, ITEMS, JOBS, RETIRED, SIZES, VARIANTS, createImages, whenIdle, type Config, type Images } from "./impl.ts";
+import { DEFAULT_LIMIT_INPUT_PIXELS, DEFAULT_RENDER_TIMEOUT_MS, FRAMING, HIDDEN, ITEMS, JOBS, RETIRED, SIZES, VARIANTS, createImages, whenIdle, type Config, type Images } from "./impl.ts";
 import type { Renderer } from "./generate.ts";
 import type { Size } from "./sizes.ts";
 
@@ -53,7 +53,7 @@ const quiet: Logger = { step() {}, info() {}, error() {} };
 const THUMB: Size = { name: "thumb", width: 32, fit: "inside", format: "webp", quality: 82 };
 const HERO: Size = { name: "hero", width: 48, fit: "inside", format: "original", quality: 82 };
 const MEDIA_CONFIG: MediaConfig = { allowedTypes: ["*"], deniedTypes: [], maxBytes: 1_000_000, locales: [], prefix: "media/", publicPath: "/media", publicCopy: { prefix: "site/" }, uploadStaleAfterMs: 900000, anonymousList: "ids" };
-const IMAGES_CONFIG: Config = { prefix: "media-variants/", publicPath: "/media", publicCopy: { prefix: "site/" }, chunk: 2, staleAfterMs: 60000, maxAttempts: 1, renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS };
+const IMAGES_CONFIG: Config = { prefix: "media-variants/", publicPath: "/media", publicCopy: { prefix: "site/" }, chunk: 2, staleAfterMs: 60000, maxAttempts: 1, renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS, limitInputPixels: DEFAULT_LIMIT_INPUT_PIXELS };
 const renderer: Renderer = async (_data, size, planned) => {
   if (size.name === "card") throw new Error("this size never renders");
   return { data: new Uint8Array([7, size.name.length, planned.width]), width: planned.width, height: planned.height, format: planned.format, ext: planned.format, contentType: `image/${planned.format}` };
@@ -223,7 +223,7 @@ describe("images/default: an interrupted media delete without publicCopy", () =>
     const store = createFakePersistence();
     const blobs = memoryBlobs();
     const mediaConfig: MediaConfig = { ...MEDIA_CONFIG, publicCopy: undefined };
-    const imagesConfig: Config = { prefix: "media-variants/", publicPath: "/media", chunk: 2, staleAfterMs: 60000, maxAttempts: 1, renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS, sizes: [THUMB] };
+    const imagesConfig: Config = { prefix: "media-variants/", publicPath: "/media", chunk: 2, staleAfterMs: 60000, maxAttempts: 1, renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS, limitInputPixels: DEFAULT_LIMIT_INPUT_PIXELS, sizes: [THUMB] };
     const media = await createMediaDefault(mediaConfig, blobs, store, quiet);
     const images = await createImages(imagesConfig, { blobs, db: store, media, logger: quiet, render: renderer });
     const photo = await sharp({ create: { width: 64, height: 48, channels: 3, background: "#446688" } }).jpeg().toBuffer();
@@ -254,7 +254,7 @@ describe("images/default and media-default storing under the same prefix", () =>
     const store = createFakePersistence();
     const blobs = memoryBlobs();
     const media = await createMediaDefault({ ...MEDIA_CONFIG, publicCopy: undefined, prefix: "media/" }, blobs, store, quiet);
-    const images = await createImages({ prefix: "media/", publicPath: "/media", chunk: 2, staleAfterMs: 60000, maxAttempts: 1, renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS, sizes: [THUMB] }, { blobs, db: store, media, logger: quiet, render: renderer });
+    const images = await createImages({ prefix: "media/", publicPath: "/media", chunk: 2, staleAfterMs: 60000, maxAttempts: 1, renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS, limitInputPixels: DEFAULT_LIMIT_INPUT_PIXELS, sizes: [THUMB] }, { blobs, db: store, media, logger: quiet, render: renderer });
     const photo = await sharp({ create: { width: 64, height: 48, channels: 3, background: "#446688" } }).jpeg().toBuffer();
     const item = expectOk(await media.upload({ filename: "photo.jpg", contentType: "image/jpeg", data: photo })).item;
     expect(expectOk(await images.generate(item.id)).map((row) => row.state)).toEqual(["done"]);

@@ -8,7 +8,7 @@ import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testin
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { err, ok } from "@michaelthielemann/kestrel/result";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
-import { DEFAULT_MAX_ATTEMPTS, DEFAULT_RENDER_TIMEOUT_MS, JOBS, RETIRED, VARIANTS, createImages, whenIdle } from "./impl.ts";
+import { DEFAULT_MAX_ATTEMPTS, DEFAULT_LIMIT_INPUT_PIXELS, DEFAULT_RENDER_TIMEOUT_MS, JOBS, RETIRED, VARIANTS, createImages, whenIdle } from "./impl.ts";
 import type { Config, Images, Job, Retired, Variant } from "./impl.ts";
 import { ELIGIBLE, type Renderer } from "./generate.ts";
 import type { Size } from "./sizes.ts";
@@ -30,7 +30,7 @@ function memoryBlobstore(): MemoryBlobstore {
 const noLogger: Logger = { step() {}, info() {}, error() {} };
 const THUMB: Size = { name: "thumb", width: 320, fit: "inside", format: "webp", quality: 82 };
 const HERO: Size = { name: "hero", width: 800, fit: "inside", format: "original", quality: 82 };
-const baseConfig: Config = { prefix: "media-variants/", publicPath: "/media", publicCopy: { prefix: "site/" }, chunk: 20, staleAfterMs: 60000, maxAttempts: DEFAULT_MAX_ATTEMPTS, renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS, sizes: [THUMB] };
+const baseConfig: Config = { prefix: "media-variants/", publicPath: "/media", publicCopy: { prefix: "site/" }, chunk: 20, staleAfterMs: 60000, maxAttempts: DEFAULT_MAX_ATTEMPTS, renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS, limitInputPixels: DEFAULT_LIMIT_INPUT_PIXELS, sizes: [THUMB] };
 const fixedRenderer: Renderer = async (_data, size, planned) => ({ data: new Uint8Array([9, 9, size.name.length]), width: planned.width, height: planned.height, format: planned.format, ext: planned.format, contentType: `image/${planned.format}` });
 
 async function jpeg(width: number, height: number): Promise<Uint8Array> {
@@ -592,5 +592,126 @@ describe("images/default: rows written before 6.0.0", () => {
     expectOk(await w.db.deleteMany(VARIANTS, {}));
     expectOk(await w.db.createOne(RETIRED, { mediaId: "old", file: "thumb.webp", retiredAt: 1 }));
     await expect(w.open()).rejects.toThrow(/1 row\(s\) in "images_retired" have no slot/);
+  });
+});
+
+describe("images/default: a render that ends the process", () => {
+  const STALE = baseConfig.staleAfterMs;
+
+  function hangingUntil(g: ReturnType<typeof gate>, calls: { n: number }): Renderer {
+    return async (d, s, p) => {
+      calls.n += 1;
+      g.arrive();
+      await g.wait;
+      return fixedRenderer(d, s, p);
+    };
+  }
+
+  it("counts an attempt before the render starts, so a render that never returns uses one", async () => {
+    const clock = { now: 1000 };
+    const g = gate();
+    const calls = { n: 0 };
+    const w = await world({}, hangingUntil(g, calls), () => clock.now);
+    await seed(w, "m1", await jpeg(1000, 600));
+    expectOk(await w.images.plan(["m1"]));
+    const generating = w.images.generate("m1");
+    await g.reached;
+    expect((await rowsOf(w, "m1")).map((r) => [r.state, r.attempts])).toEqual([["pending", 1]]);
+
+    clock.now += STALE + 1;
+    const second = await w.open({}, fixedRenderer);
+    expect(expectOk(await second.generate("m1")).map((r) => [r.state, r.attempts])).toEqual([["done", 2]]);
+
+    g.open();
+    await generating;
+  });
+
+  it("gives up after maxAttempts such endings without rendering again, and logs it", async () => {
+    const clock = { now: 1000 };
+    const errors: string[] = [];
+    const logger: Logger = { step() {}, info() {}, error(message) { errors.push(message); } };
+    const blobs = memoryBlobstore();
+    const db = createFakePersistence();
+    const media = createFakeMedia();
+    const g = gate();
+    const calls = { n: 0 };
+    const open = (render: Renderer): Promise<Images> => createImages({ ...baseConfig, maxAttempts: 2 }, { blobs, db, media, logger, render }, () => clock.now);
+    media.add({ id: "m1", contentType: "image/jpeg", data: await jpeg(1000, 600), filename: "photo.jpg", createdAt: 1000 });
+    const first = await open(hangingUntil(g, calls));
+    expectOk(await first.plan(["m1"]));
+    const generating = first.generate("m1");
+    await g.reached;
+
+    clock.now += STALE + 1;
+    const g2 = gate();
+    const second = await open(hangingUntil(g2, calls));
+    const generatingAgain = second.generate("m1");
+    await g2.reached;
+    const rows = (): Promise<Variant[]> => db.findMany<Variant>(VARIANTS, { mediaId: "m1" }).then((found) => expectOk(found).items);
+    expect((await rows()).map((r) => [r.state, r.attempts])).toEqual([["pending", 2]]);
+
+    clock.now += STALE + 1;
+    const rendered: string[] = [];
+    const third = await open(async (d, s, p) => { rendered.push(s.name); return fixedRenderer(d, s, p); });
+    expect(expectOk(await third.generate("m1")).map((r) => [r.state, r.attempts, r.error])).toEqual([["failed", 2, "no attempts left; the last render did not finish"]]);
+    expect(rendered).toEqual([]);
+    expect(errors).toEqual([expect.stringContaining("gave up after 2 attempts")]);
+
+    g.open();
+    g2.open();
+    await Promise.all([generating, generatingAgain]);
+  });
+
+  it("sends a pending row whose attempts are used up to failed without a render call", async () => {
+    const calls = { n: 0 };
+    const counting: Renderer = async (d, s, p) => { calls.n += 1; return fixedRenderer(d, s, p); };
+    const w = await world({ maxAttempts: 3 }, counting);
+    await seed(w, "m1", await jpeg(1000, 600));
+    expectOk(await w.images.plan(["m1"]));
+    expectOk(await w.db.updateMany<Variant>(VARIANTS, { mediaId: "m1" }, { attempts: 3 }));
+    expect(expectOk(await w.images.generate("m1")).map((r) => [r.state, r.attempts])).toEqual([["failed", 3]]);
+    expect(calls.n).toBe(0);
+    expect(expectOk(await w.images.retryFailed("m1")).variants).toBe(1);
+    expect((await rowsOf(w, "m1")).map((r) => [r.state, r.attempts])).toEqual([["done", 1]]);
+    expect(calls.n).toBe(1);
+  });
+
+  it("does not count a planned row, which a render commits as its first attempt", async () => {
+    const g = gate();
+    const calls = { n: 0 };
+    const w = await world({ sizes: [THUMB] }, hangingUntil(g, calls));
+    await seed(w, "m1", await jpeg(1000, 600));
+    const generating = w.images.generate("m1");
+    await g.reached;
+    expect((await rowsOf(w, "m1")).map((r) => [r.state, r.attempts])).toEqual([["planned", 0]]);
+    g.open();
+    expect(expectOk(await generating).map((r) => [r.state, r.attempts])).toEqual([["done", 1]]);
+  });
+
+  it("does not lower the count another process wrote when this render loses its lease", async () => {
+    const clock = { now: 1000 };
+    const g = gate();
+    const calls = { n: 0 };
+    const w = await world({}, hangingUntil(g, calls), () => clock.now);
+    await seed(w, "m1", await jpeg(1000, 600));
+    expectOk(await w.images.plan(["m1"]));
+    const generating = w.images.generate("m1");
+    await g.reached;
+
+    clock.now += STALE + 1;
+    const g2 = gate();
+    const second = await w.open({}, hangingUntil(g2, calls));
+    const takingOver = second.generate("m1");
+    await g2.reached;
+    expect((await rowsOf(w, "m1")).map((r) => r.attempts)).toEqual([2]);
+
+    g.open();
+    await generating;
+    expect((await rowsOf(w, "m1")).map((r) => r.attempts)).toEqual([2]);
+    g2.open();
+    expectOk(await takingOver);
+    await whenIdle(w.images);
+    await whenIdle(second);
+    expect((await rowsOf(w, "m1")).map((r) => [r.state, r.attempts])).toEqual([["done", 2]]);
   });
 });

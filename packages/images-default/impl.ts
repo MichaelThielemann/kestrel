@@ -15,7 +15,7 @@ import type { z } from "zod";
 import { FRAMING, HIDDEN, ITEMS, JOBS, RETIRED, RETIRED_SCHEMA, SIZES, VARIANTS, VARIANTS_SCHEMA } from "./collections.ts";
 import { framingView, type FramingView } from "./framed.ts";
 import { EMPTY_FRAMING, effectiveCrop, formatCrop, parseCrop, parseFraming, type Framing, type PixelCrop, type Rect } from "./framing.ts";
-import { contentTypeOf, eligible, ELIGIBLE, render } from "./generate.ts";
+import { contentTypeOf, DEFAULT_LIMIT_INPUT_PIXELS, eligible, ELIGIBLE, render } from "./generate.ts";
 import type { Planned, Rendered, Renderer } from "./generate.ts";
 import { orientedOriginalDimensions, plannedDimensions, plannedExt, plannedFormat } from "./plan.ts";
 import { DEFAULT_SIZES, mergeSizes, sizeSchema, spec } from "./sizes.ts";
@@ -24,6 +24,7 @@ import type { configSchema } from "./module.ts";
 
 export { COLLECTIONS, FRAMING, HIDDEN, ITEMS, JOBS, RETIRED, RETIRED_SCHEMA, SIZES, VARIANTS, VARIANTS_SCHEMA } from "./collections.ts";
 
+export { DEFAULT_LIMIT_INPUT_PIXELS };
 export const DEFAULT_MAX_ATTEMPTS = 5;
 export const DEFAULT_RENDER_TIMEOUT_MS = 30000;
 
@@ -36,6 +37,7 @@ const EVENT_CHUNK = 200;
 const VARIANTS_CHANGED = "images.variantsChanged";
 const UNDECODABLE = "cannot decode";
 const TIMED_OUT = "render timed out";
+const NO_ATTEMPTS_LEFT = "no attempts left; the last render did not finish";
 
 export type Config = Omit<z.output<typeof configSchema>, "storageMigrations">;
 
@@ -988,7 +990,7 @@ export async function createImages(config: Config, deps: { blobs: Blobstore; db:
   async function renderWithin(original: Uint8Array, contentType: string, size: Size, planned: Planned): Promise<Result<Rendered, KestrelError>> {
     if (!contentMatchesMediaType(original, contentType)) return err(failure("VALIDATION", `the original's content does not match its media type ${contentType}`));
     const timedOut = (): Result<Rendered, KestrelError> => err(failure("TRANSIENT", `${TIMED_OUT} after ${config.renderTimeoutMs}ms`));
-    const settled = renderImage(original, size, planned, { timeoutSeconds: Math.max(1, Math.ceil(config.renderTimeoutMs / 1000)) }).then(
+    const settled = renderImage(original, size, planned, { timeoutSeconds: Math.max(1, Math.ceil(config.renderTimeoutMs / 1000)), limitInputPixels: config.limitInputPixels }).then(
       (rendered) => ({ rendered }),
       (cause: unknown) => ({ cause }),
     );
@@ -1012,7 +1014,7 @@ export async function createImages(config: Config, deps: { blobs: Blobstore; db:
     const original = await loadOriginal(item.id);
     if (isErr(original)) return original;
     if (original.value === null) return ok(null);
-    const oriented = contentMatchesMediaType(original.value.data, item.contentType) ? await orientedOriginalDimensions(original.value.data) : null;
+    const oriented = contentMatchesMediaType(original.value.data, item.contentType) ? await orientedOriginalDimensions(original.value.data, config.limitInputPixels) : null;
     return ok(oriented ? { decodable: true, ow: oriented.width, oh: oriented.height, original: original.value } : { decodable: false, ow: 0, oh: 0, original: original.value });
   }
 
@@ -1375,21 +1377,44 @@ export async function createImages(config: Config, deps: { blobs: Blobstore; db:
     return err(failed);
   }
 
-  async function renderVariant(lease: Lease, item: MediaFile, size: Size, row: Variant, original: Original, signals: RenderSignals): Promise<Result<Variant | null | "gone", KestrelError>> {
+  async function countAttempt(row: Variant, size: Size): Promise<Result<Variant | null, KestrelError>> {
+    if (row.attempts >= maxAttempts) {
+      const abandoned = await updateAsRead(row, { state: "failed", error: NO_ATTEMPTS_LEFT, updatedAt: now() });
+      if (isErr(abandoned) || abandoned.value === null) return abandoned;
+      logFailure(abandoned.value, size);
+      return abandoned;
+    }
+    return updateAsRead(row, { attempts: row.attempts + 1 });
+  }
+
+  async function refundAttempt(counted: Variant, row: Variant): Promise<Result<null, KestrelError>> {
+    if (counted.attempts === row.attempts) return ok(null);
+    const refunded = await updateAsRead(counted, { attempts: row.attempts });
+    return isErr(refunded) ? refunded : ok(null);
+  }
+
+  async function renderVariant(lease: Lease, item: MediaFile, size: Size, read: Variant, original: Original, signals: RenderSignals): Promise<Result<Variant | null | "gone", KestrelError>> {
+    let row = read;
+    if (read.state !== "planned") {
+      const counted = await countAttempt(read, size);
+      if (isErr(counted) || counted.value === null) return isErr(counted) ? counted : ok(null);
+      if (counted.value.state === "failed") return counted;
+      row = counted.value;
+    }
+    const attempts = row.state === "planned" ? row.attempts + 1 : row.attempts;
     const attempt = await renderWithin(original.data, item.contentType, size, { width: row.width, height: row.height, format: row.format, crop: parseCrop(row.crop) });
-    const attempts = row.attempts + 1;
     if (isErr(attempt)) return recordFailure(row, size, attempts, attempt.error.message);
 
     const may = await mayWrite(lease, true);
-    if (isErr(may) || !may.value) return isErr(may) ? may : ok(null);
+    if (isErr(may) || !may.value) return isErr(may) ? may : refundAttempt(row, read);
     signals.touch();
     const rendered = attempt.value;
     const written = await writeRender(lease, row, rendered, original);
     if (isErr(written)) return recordWriteFailure(item, size, row, original, attempts, written.error, null, signals);
-    if (written.value === "lost") return ok(null);
+    if (written.value === "lost") return refundAttempt(row, read);
     if (written.value !== "written") return recordWriteFailure(item, size, row, original, attempts, written.value.landed, rendered, signals);
     const kept = await wroteHeld(lease);
-    if (isErr(kept) || !kept.value) return isErr(kept) ? kept : ok(null);
+    if (isErr(kept) || !kept.value) return isErr(kept) ? kept : refundAttempt(row, read);
 
     const renders = (row.renders ?? 0) + 1;
     const committed = await updateAsRead(row, { state: "done", bytes: rendered.data.byteLength, attempts, error: null, updatedAt: now(), renderedCrop: cropOf(row), renders });

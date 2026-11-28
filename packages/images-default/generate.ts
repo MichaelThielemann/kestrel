@@ -37,16 +37,21 @@ export interface Planned {
   crop?: PixelCrop | null;
 }
 
+/** The image library's own limit, 16383 x 16383 pixels: the number of pixels above which an original is not opened. */
+export const DEFAULT_LIMIT_INPUT_PIXELS = 268_402_689;
+
 export interface RenderOptions {
   /** Whole seconds after which the image library abandons the render and it rejects with a message starting `timeout`. */
   timeoutSeconds?: number;
+  /** The most pixels (width times height) an original may have; a larger one is rejected from its header, before any pixel is decoded. Defaults to `DEFAULT_LIMIT_INPUT_PIXELS`. */
+  limitInputPixels?: number;
 }
 
 export type Renderer = (data: Uint8Array, size: Size, planned: Planned, options?: RenderOptions) => Promise<Rendered>;
 
 /** Renders to exactly `planned.width`x`planned.height` in `planned.format`: the plan, not the decoder, decides the output shape. A `planned.crop` is cut from the oriented original first, then stretched to the planned dimensions. */
 export async function render(data: Uint8Array, size: Size, planned: Planned, options: RenderOptions = {}): Promise<Rendered> {
-  const decoder = sharp(data, { failOn: "error" });
+  const decoder = sharp(data, { failOn: "error", limitInputPixels: options.limitInputPixels ?? DEFAULT_LIMIT_INPUT_PIXELS });
   const limited = options.timeoutSeconds === undefined ? decoder : decoder.timeout({ seconds: options.timeoutSeconds });
   const oriented = limited.rotate();
   const crop = planned.crop ?? null;

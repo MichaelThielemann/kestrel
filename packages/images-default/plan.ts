@@ -1,6 +1,7 @@
 import sharp from "sharp";
 import { mediaTypeEssence } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
 import type { PixelCrop } from "./framing.ts";
+import { DEFAULT_LIMIT_INPUT_PIXELS } from "./generate.ts";
 import { extOf } from "./sizes.ts";
 import type { Size } from "./sizes.ts";
 
@@ -39,10 +40,10 @@ export function plannedDimensions(size: Size, ow: number, oh: number, crop?: Pix
   return { width: Math.max(1, Math.round(size.width * k)), height: Math.max(1, Math.round(targetHeight * k)) };
 }
 
-/** The original's width/height after EXIF orientation, or null when sharp cannot decode it. */
-export async function orientedOriginalDimensions(data: Uint8Array): Promise<{ width: number; height: number } | null> {
+/** The original's width/height after EXIF orientation, or null when sharp cannot decode it or it has more than `limitInputPixels` pixels. */
+export async function orientedOriginalDimensions(data: Uint8Array, limitInputPixels: number = DEFAULT_LIMIT_INPUT_PIXELS): Promise<{ width: number; height: number } | null> {
   try {
-    const meta = await sharp(data, { failOn: "error" }).metadata();
+    const meta = await sharp(data, { failOn: "error", limitInputPixels }).metadata();
     if (meta.width === undefined || meta.height === undefined) return null;
     const swapped = meta.orientation !== undefined && meta.orientation >= 5 && meta.orientation <= 8;
     return swapped ? { width: meta.height, height: meta.width } : { width: meta.width, height: meta.height };

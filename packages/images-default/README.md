@@ -83,7 +83,7 @@ below).
 Config: `sizes` (defaults `thumb 320, small 640, medium 1024, large 1600, xl 2400`, all
 `inside`/`webp`/82), `prefix`, `publicPath` (default `/media`), `publicCopy` (optional `{ prefix }`),
 `chunk`, `staleAfterMs`, `maxAttempts` (default 5), `renderTimeoutMs` (default 30000, and below
-`staleAfterMs`, or the config fails its schema).
+`staleAfterMs`, or the config fails its schema), `limitInputPixels` (default 268402689, see below).
 Steps: `images.register` (`VALIDATION` on an empty or malformed list, `CONFLICT` on a config
 collision), `images.listSizes`, `images.plan` (id from params/payload/event; places without
 rendering), `images.generate` (id from params/payload/event; `VALIDATION` without an id, `NOT_FOUND`
@@ -496,6 +496,27 @@ would hold its slot for good and the sync job would never reach the next image. 
 whose render fails this way is left `planned`, not counted as an attempt, and handed to the
 background loop to place and render right after the request.
 
+**The size of an original** is capped by `limitInputPixels`, the most pixels (width times height) an
+original may have; the default is the image library's own limit, 268402689 (16383 x 16383). An original above it is rejected
+from its header before any pixel is decoded, so it counts as not decodable: its variants are `failed` with
+`cannot decode`, and their paths keep answering the original. A PNG with Adam7 interlacing of 16383 x 16383
+pixels is a few dozen kilobytes and needs close to 900 MB to render each size, which the default admits.
+Set a lower value in the size of the largest originals you expect, for example `50000000`, which covers
+45-megapixel camera files. A lower value makes an original above it undecodable: new uploads and the
+variants an existing one gets when it is planned again (a new size, a changed spec, format or framing) fail
+with `cannot decode`.
+
+**A process that ends during a render** (a crash, a kill, a platform stop before the render finished)
+counts as an attempt: each render counts its attempt before it starts. It gives the attempt back when its
+result is dropped because another request asked for the item. A render that another instance overtook after
+`staleAfterMs` keeps its attempt, because that instance has counted on top of it; so a write that stalls past
+`staleAfterMs` costs one attempt as well. A variant whose attempts are used up when its next render would start
+becomes `failed` with the error `no attempts left; the last render did not finish` and is not rendered again;
+without this limit it would restart after every `staleAfterMs`. A shutdown through `close()` waits for the
+render in flight and costs nothing extra, so only a hard end counts, and the same variant would have to be hit
+`maxAttempts` times. `planned` rows count no attempt, as with a failed render. `images.retryFailed` puts such a
+variant back; its public path answers the original meanwhile.
+
 **Repeated failure** is bounded by `maxAttempts`, and a rendered variant whose private blob or public
 copy cannot be written counts as a failed attempt too (a placement or a public-copy writer whose
 write fails answers the error and counts nothing). A render whose public copy cannot be written, or
@@ -546,6 +567,7 @@ begun.
 | `staleAfterMs` | integer | no | `60000` |
 | `maxAttempts` | integer | no | `5` |
 | `renderTimeoutMs` | integer | no | `30000` |
+| `limitInputPixels` | integer | no | `268402689` |
 | `storageMigrations` | enum | no | `"check"` |
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |

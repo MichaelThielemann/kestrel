@@ -14,7 +14,7 @@ import type { Introspection, Manifest } from "@michaelthielemann/kestrel";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { err, ok } from "@michaelthielemann/kestrel/result";
-import { DEFAULT_RENDER_TIMEOUT_MS, FRAMING, HIDDEN, ITEMS, JOBS, RETIRED, VARIANTS, createImages, whenIdle, type Config, type FramingRow, type Images, type ItemLease, type Job, type Variant } from "./impl.ts";
+import { DEFAULT_LIMIT_INPUT_PIXELS, DEFAULT_RENDER_TIMEOUT_MS, FRAMING, HIDDEN, ITEMS, JOBS, RETIRED, VARIANTS, createImages, whenIdle, type Config, type FramingRow, type Images, type ItemLease, type Job, type Variant } from "./impl.ts";
 import type { PixelCrop } from "./framing.ts";
 import type { Renderer } from "./generate.ts";
 import type { Size } from "./sizes.ts";
@@ -48,7 +48,7 @@ const WIDE_SMALL: Size = { name: "wide-small", width: 160, height: 90, fit: "cov
 const WIDE_LARGE: Size = { name: "wide-large", width: 320, height: 180, fit: "cover", format: "webp", quality: 82 };
 const SQUARE: Size = { name: "square", width: 100, height: 100, fit: "cover", format: "webp", quality: 82 };
 const SIZES = [THUMB, WIDE_SMALL, WIDE_LARGE, SQUARE];
-const CONFIG: Config = { prefix: "media-variants/", publicPath: "/media", publicCopy: { prefix: "site/" }, chunk: 5, staleAfterMs: 60000, maxAttempts: 2, renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS, sizes: SIZES };
+const CONFIG: Config = { prefix: "media-variants/", publicPath: "/media", publicCopy: { prefix: "site/" }, chunk: 5, staleAfterMs: 60000, maxAttempts: 2, renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS, limitInputPixels: DEFAULT_LIMIT_INPUT_PIXELS, sizes: SIZES };
 const serving: Manifest = {
   core: { version: "0.0.0" },
   contracts: [],
@@ -635,6 +635,27 @@ describe("images/default re-cropping while a render runs", () => {
     expect((await rowsBySize(w)).get("square")).toMatchObject({ state: "done", crop: "400,0,600,600", renderedCrop: "400,0,600,600" });
     expect(copyOf(w, "square.webp")).toContain("400,0,600,600");
     expect(w.renders.length).toBe(1);
+    for (const images of [first, renderer, other]) await images.close();
+  });
+
+  it("a render whose result is dropped because another request asked for the item meanwhile leaves the attempts as they were", async () => {
+    const w = await world();
+    const first = await w.open([SQUARE]);
+    expectOk(await first.plan(["m1"]));
+    const { render, gates } = heldRenders(2);
+    const renderer = await w.open([SQUARE], render);
+    const other = await w.open([SQUARE]);
+
+    const generating = renderer.generate("m1");
+    await gates[0]!.reached;
+    expect((await rowsBySize(w)).get("square")).toMatchObject({ state: "pending", attempts: 1 });
+    expectOk(await other.generate("m1"));
+    gates[0]!.open();
+    await gates[1]!.reached;
+    expect((await rowsBySize(w)).get("square")).toMatchObject({ state: "pending", attempts: 1 });
+    gates[1]!.open();
+    expectOk(await generating);
+    expect((await rowsBySize(w)).get("square")).toMatchObject({ state: "done", attempts: 1 });
     for (const images of [first, renderer, other]) await images.close();
   });
 

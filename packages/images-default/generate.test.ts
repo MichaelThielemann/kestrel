@@ -201,3 +201,21 @@ describe("render time limit", () => {
     expect(performance.now() - started).toBeLessThan(2500);
   }, 30_000);
 });
+
+describe("render pixel limit", () => {
+  const size: Size = { name: "thumb", width: 100, fit: "inside", format: "webp", quality: 80 };
+  const planned = { width: 100, height: 75, format: "webp" };
+
+  it("rejects an interlaced PNG above the limit before decoding it, and renders one at the limit", async () => {
+    const data = await sharp({ create: { width: 400, height: 300, channels: 3, background: "#336699" } }).png({ progressive: true }).toBuffer();
+    await expect(render(data, size, planned, { limitInputPixels: 119_999 })).rejects.toThrow(/pixel limit/);
+    const rendered = await render(data, size, planned, { limitInputPixels: 120_000 });
+    expect([rendered.width, rendered.height]).toEqual([100, 75]);
+  });
+
+  it("applies sharp's own limit when none is given", async () => {
+    const data = await jpeg(400, 300);
+    const rendered = await render(data, size, planned);
+    expect([rendered.width, rendered.height]).toEqual([100, 75]);
+  });
+});
