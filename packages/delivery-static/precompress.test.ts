@@ -99,13 +99,14 @@ interface Options {
   content?: Content;
   blobs?: Store;
   now?: () => number;
+  reservedPaths?: string[];
 }
 
 async function setup(options: Options) {
   const db = options.db ?? createFakePersistence();
   const content = options.content ?? (await createContentDefault(model, db));
   const blobs = options.blobs ?? store();
-  const config = configSchema.parse({ types: { pages: { home: "home" } }, prefix: "site/", formats: options.formats ?? ["html"], precompress: options.precompress, siteUrl: "https://example.org", robots: { policy: "allow" } });
+  const config = configSchema.parse({ types: { pages: { home: "home" } }, prefix: "site/", formats: options.formats ?? ["html"], precompress: options.precompress, reservedPaths: options.reservedPaths ?? [], siteUrl: "https://example.org", robots: { policy: "allow" } });
   const delivery = await createDeliveryStatic(config, { content, site: createSiteDefault(content), renderer: rendererWith(options.asset ?? "console.log(1)"), blobs, db, logger: silentLogger }, options.now);
   instances.push(delivery);
   const create = async (slug: string): Promise<string> => expectOk(await content.create("pages", { slug, title: slug, status: "published" })).id;
@@ -178,11 +179,10 @@ describe("delivery/static: precompress", () => {
     expect([...h.blobs.files.keys()].filter((key) => key.includes("/index.html"))).toEqual([]);
   });
 
-  it("removes the copy of a page and of an index file that is written while the option is off again", async () => {
+  it("removes the copy a page records before it writes the source while the option is off", async () => {
     const first = await setup({ precompress: true });
     const id = await first.create("seite");
     expectOk(await first.delivery.publish("pages", id));
-    expectOk(await first.delivery.exportIndexes());
     await first.delivery.close();
     const second = await setup({ precompress: false, db: first.db, content: first.content, blobs: first.blobs });
     expectOk(await second.content.update("pages", id, { title: "Neu" }));
@@ -191,19 +191,6 @@ describe("delivery/static: precompress", () => {
     expect(second.blobs.ops.filter((op) => op.includes("seite/index.html"))).toEqual(["remove site/seite/index.html.gz", "put site/seite/index.html", "remove site/seite/index.html.gz"]);
     expect(second.blobs.files.has("site/seite/index.html.gz")).toBe(false);
     expect(second.text("site/seite/index.html")).toBe("<h1>Neu</h1>");
-    expectOk(await second.delivery.exportIndexes());
-    expect([...second.blobs.files.keys()].filter((key) => key.endsWith("robots.txt.gz") || key.endsWith("sitemap.xml.gz"))).toEqual([]);
-  });
-
-  it("removes the copy of an asset that a new build writes while the option is off", async () => {
-    const first = await setup({ precompress: true, asset: "console.log(1)" });
-    expectOk(await first.delivery.publish("pages", await first.create("seite")));
-    expect(first.unzipped("site/_app/app.js.gz")).toBe("console.log(1)");
-    await first.delivery.close();
-    const second = await setup({ precompress: false, asset: "console.log(2)", db: first.db, content: first.content, blobs: first.blobs });
-    expectOk(await second.delivery.publishAll("pages"));
-    expect(second.text("site/_app/app.js")).toBe("console.log(2)");
-    expect(second.blobs.files.has("site/_app/app.js.gz")).toBe(false);
   });
 
   it("sends no remove for a copy while the option has always been off, and a failing remove never fails a render", async () => {
@@ -214,36 +201,62 @@ describe("delivery/static: precompress", () => {
     expectOk(await h.content.update("pages", id, { title: "Neu" }));
     expect(expectOk(await h.delivery.publish("pages", id))[0]).toMatchObject({ state: "live", error: null });
     expectOk(await h.delivery.exportIndexes());
+    expectOk(await h.delivery.resumeStale());
     expect(h.blobs.ops.filter((op) => op.startsWith("remove"))).toEqual([]);
   });
 
-  it("sweeps the copies once when the option goes from on to off, and never again", async () => {
-    const first = await setup({ precompress: true });
+  it("sweeps the copies in the recovery pass, not at start, and stops once the option has not been refreshed for claimTtlSeconds", async () => {
+    const clock = { t: 1_000_000 };
+    const first = await setup({ precompress: true, now: () => clock.t });
     const id = await first.create("seite");
     expectOk(await first.delivery.publish("pages", id));
     expectOk(await first.delivery.exportIndexes());
     expect([...first.blobs.files.keys()].filter((key) => key.endsWith(".gz")).length).toBe(5);
     await first.delivery.close();
-    const second = await setup({ precompress: false, db: first.db, content: first.content, blobs: first.blobs });
+    const second = await setup({ precompress: false, db: first.db, content: first.content, blobs: first.blobs, now: () => clock.t });
+    expect([...second.blobs.files.keys()].filter((key) => key.endsWith(".gz")).length).toBe(5);
+    expectOk(await second.delivery.resumeStale());
     expect([...second.blobs.files.keys()].filter((key) => key.endsWith(".gz"))).toEqual([]);
-    expect(expectOk(await second.db.count(STATE, { id: "precompress" }))).toBe(0);
+    expect(expectOk(await second.db.count(STATE, { id: "precompress" }))).toBe(1);
     expect(second.text("site/seite/index.html")).toBe("<h1>seite</h1>");
-    expectOk(await second.delivery.publish("pages", id));
-    await second.delivery.close();
-    const third = await setup({ precompress: false, db: first.db, content: first.content, blobs: first.blobs });
-    third.blobs.ops.length = 0;
-    expectOk(await third.delivery.publish("pages", id));
-    expectOk(await third.delivery.exportIndexes());
-    expectOk(await third.delivery.resumeStale());
-    expect(third.blobs.ops.filter((op) => op.startsWith("remove"))).toEqual([]);
+    clock.t += 301_000;
+    expectOk(await second.delivery.resumeStale());
+    expect(expectOk(await second.db.count(STATE, { id: "precompress" }))).toBe(0);
+    second.blobs.ops.length = 0;
+    expectOk(await second.delivery.resumeStale());
+    expect(second.blobs.ops).toEqual([]);
   });
 
-  it("keeps the record of the option until the sweep has run, and the recovery pass runs it again", async () => {
-    const first = await setup({ precompress: true });
+  it("keeps sweeping while an instance with the option on still refreshes the record, as in a rolling deploy", async () => {
+    const clock = { t: 1_000_000 };
+    const on = await setup({ precompress: true, now: () => clock.t });
+    const off = await setup({ precompress: false, db: on.db, content: on.content, blobs: on.blobs, now: () => clock.t });
+    const first = await on.create("eins");
+    expectOk(await on.delivery.publish("pages", first));
+    expectOk(await off.delivery.resumeStale());
+    expect(on.blobs.files.has("site/eins/index.html.gz")).toBe(false);
+    clock.t += 200_000;
+    const second = await on.create("zwei");
+    expectOk(await on.delivery.publish("pages", second));
+    expectOk(await on.delivery.resumeStale());
+    clock.t += 200_000;
+    expectOk(await off.delivery.resumeStale());
+    expect([...on.blobs.files.keys()].filter((key) => key.endsWith(".gz"))).toEqual([]);
+    expect(expectOk(await off.db.count(STATE, { id: "precompress" }))).toBe(1);
+    clock.t += 301_000;
+    expectOk(await off.delivery.resumeStale());
+    expect(expectOk(await off.db.count(STATE, { id: "precompress" }))).toBe(0);
+  });
+
+  it("keeps the record when a sweep fails, and the next pass finishes it", async () => {
+    const clock = { t: 1_000_000 };
+    const first = await setup({ precompress: true, now: () => clock.t });
     expectOk(await first.delivery.publish("pages", await first.create("seite")));
     await first.delivery.close();
+    clock.t += 301_000;
+    const second = await setup({ precompress: false, db: first.db, content: first.content, blobs: first.blobs, now: () => clock.t });
     first.blobs.failRemove.on = true;
-    const second = await setup({ precompress: false, db: first.db, content: first.content, blobs: first.blobs });
+    expect(expectOk(await second.delivery.resumeStale())).toBeDefined();
     expect(first.blobs.files.has("site/seite/index.html.gz")).toBe(true);
     expect(expectOk(await second.db.count(STATE, { id: "precompress" }))).toBe(1);
     first.blobs.failRemove.on = false;
@@ -252,10 +265,58 @@ describe("delivery/static: precompress", () => {
     expect(expectOk(await second.db.count(STATE, { id: "precompress" }))).toBe(0);
   });
 
-  it("records that the option is on, and keeps no record when it never was", async () => {
+  it("removes the copy of an asset that a new build writes after the sweep", async () => {
+    const first = await setup({ precompress: true, asset: "console.log(1)" });
+    expectOk(await first.delivery.publish("pages", await first.create("seite")));
+    expect(first.unzipped("site/_app/app.js.gz")).toBe("console.log(1)");
+    await first.delivery.close();
+    const second = await setup({ precompress: false, asset: "console.log(2)", db: first.db, content: first.content, blobs: first.blobs });
+    expectOk(await second.delivery.resumeStale());
+    expectOk(await second.delivery.publishAll("pages"));
+    expect(second.text("site/_app/app.js")).toBe("console.log(2)");
+    expect(second.blobs.files.has("site/_app/app.js.gz")).toBe(false);
+  });
+
+  it("leaves a .gz file this module did not write: under a reserved path, in another site, or next to a source it never compresses", async () => {
+    const first = await setup({ precompress: true, reservedPaths: ["/media"] });
+    expectOk(await first.delivery.publish("pages", await first.create("seite")));
+    await first.delivery.close();
+    const foreign = ["site/media/docs/a.pdf.gz", "site/media/x.svg.gz", "site/other/index.html.gz", "site/other/robots.txt.gz", "site/files/archive.tar.gz"];
+    for (const key of ["site/media/docs/a.pdf", "site/media/x.svg", "site/other/index.html", "site/other/robots.txt", "site/files/archive.tar", ...foreign]) first.blobs.files.set(key, new TextEncoder().encode("x"));
+    const second = await setup({ precompress: false, reservedPaths: ["/media"], db: first.db, content: first.content, blobs: first.blobs });
+    expectOk(await second.delivery.resumeStale());
+    for (const key of foreign) expect(second.blobs.files.has(key), key).toBe(true);
+    expect(second.blobs.files.has("site/seite/index.html.gz")).toBe(false);
+  });
+
+  it("does not write a copy when the option cannot be recorded", async () => {
+    const real = createFakePersistence();
+    const failing = { on: true };
+    const db: Persistence = {
+      ...real,
+      updateMany: (collection, filter, patch) => (failing.on && collection === STATE && JSON.stringify(filter).includes("precompress") ? Promise.resolve(err(failure("TRANSIENT", "state busy"))) : real.updateMany(collection, filter, patch)),
+    };
+    const h = await setup({ precompress: true, db });
+    const id = await h.create("seite");
+    expect(expectOk(await h.delivery.publish("pages", id))[0]).toMatchObject({ state: "error" });
+    expect([...h.blobs.files.keys()].filter((key) => key.endsWith(".gz"))).toEqual([]);
+    expect(h.blobs.ops.filter((op) => op.endsWith(".gz"))).toEqual([]);
+    expect(await h.delivery.exportIndexes()).toMatchObject({ ok: false });
+    expect([...h.blobs.files.keys()].filter((key) => key.endsWith(".gz"))).toEqual([]);
+    failing.on = false;
+    expectOk(await h.delivery.publish("pages", id));
+    expect(h.blobs.files.has("site/seite/index.html.gz")).toBe(true);
+    expect(expectOk(await h.db.count(STATE, { id: "precompress" }))).toBe(1);
+  });
+
+  it("records that the option is on with the first copy, and keeps no record when it never was", async () => {
     const on = await setup({ precompress: true });
+    expect(expectOk(await on.db.count(STATE, { id: "precompress" }))).toBe(0);
+    expectOk(await on.delivery.publish("pages", await on.create("seite")));
     expect(expectOk(await on.db.count(STATE, { id: "precompress" }))).toBe(1);
     const off = await setup({ precompress: false });
+    expectOk(await off.delivery.publish("pages", await off.create("seite")));
+    expectOk(await off.delivery.resumeStale());
     expect(expectOk(await off.db.count(STATE, { id: "precompress" }))).toBe(0);
   });
 

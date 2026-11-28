@@ -150,6 +150,8 @@ export interface IndexFilesDeps {
   content: Content;
   blobs: Blobstore;
   logger: Logger;
+  /** Runs before the first gzip copy is written; a failure keeps the copy from being written. */
+  copiesReady?: () => Promise<Result<void, KestrelError>>;
   fallback: boolean;
   defaultLocale: string | undefined;
   hasLocales: boolean;
@@ -268,6 +270,8 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
     const compress = config.precompress === true && isCompressible(contentType);
     const packed = compress ? await gzipBytes(body) : null;
     if (compress) {
+      const ready = await deps.copiesReady?.();
+      if (ready !== undefined && isErr(ready)) return ready;
       const gone = await blobs.remove(copyKeyOf(key));
       if (isErr(gone)) return gone;
     }

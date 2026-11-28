@@ -266,6 +266,8 @@ const INDEXES_COALESCE_KEY = "indexes";
 const BUILD = "build";
 const ORPHANS = "orphans";
 const COPIES = "precompress";
+const COPY_SUFFIX = ".gz";
+const COPY_SOURCE = /\.(?:html?|css|m?js|json|xml|svg|txt|md)$/;
 const RESTORE = "restore";
 const ORPHAN_CANDIDATES = "orphans:candidates";
 const INDEXES_OUTCOME = "export:indexes";
@@ -978,6 +980,10 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
   const putFile = async (key: string, data: Uint8Array, contentType: string, copyOnRecord: boolean, noteCopy: (copyKey: string) => void = () => {}): Promise<Result<void, KestrelError>> => {
     const compress = config.precompress && isCompressible(contentType);
     const copyKey = copyKeyOf(key);
+    if (compress) {
+      const ready = await copiesReady();
+      if (isErr(ready)) return ready;
+    }
     const packed = compress ? await gzipBytes(data) : null;
     if (compress || copyOnRecord) {
       const gone = await blobs.remove(copyKey);
@@ -1102,6 +1108,7 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
       content,
       blobs,
       logger,
+      copiesReady: () => copiesReady(),
       fallback: config.fallback,
       defaultLocale: model.defaultLocale,
       hasLocales: locales.length > 0,
@@ -1143,30 +1150,44 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
     }
   };
 
-  let copiesSettled = false;
+  let copiesRecorded = false;
+  const recordCopies = async (): Promise<Result<void, DeliveryError>> => {
+    const recorded = await writeState(COPIES, JSON.stringify({ at: now() }));
+    if (isErr(recorded)) return recorded;
+    copiesRecorded = true;
+    return ok();
+  };
+  const copiesReady = async (): Promise<Result<void, DeliveryError>> => (copiesRecorded ? ok() : recordCopies());
+
+  const recordedAt = (raw: string | null | undefined): number => {
+    try {
+      const parsed: unknown = JSON.parse(raw ?? "");
+      return isRecord(parsed) && typeof parsed.at === "number" ? parsed.at : 0;
+    } catch {
+      return 0;
+    }
+  };
+
   const settleCopies = async (): Promise<Result<void, DeliveryError>> => {
-    if (copiesSettled) return ok();
+    if (config.precompress) return recordCopies();
     const row = await db.findOne<StateRow>(STATE, { id: COPIES });
     if (isErr(row)) return err(dbFailure(row.error));
-    if (config.precompress) {
-      if (row.value === null) {
-        const recorded = await writeState(COPIES, "on");
-        if (isErr(recorded)) return recorded;
-      }
-    } else if (row.value !== null) {
-      const listed = await blobs.list(config.prefix);
-      if (isErr(listed)) return err(transientOnly(listed.error, "blobstore@1"));
-      const keys = new Set(listed.value.map((entry) => entry.key));
-      for (const key of keys) {
-        if (!key.endsWith(".gz") || !keys.has(key.slice(0, -3))) continue;
-        const removed = await blobs.remove(key);
-        if (isErr(removed)) return err(transientOnly(removed.error, "blobstore@1"));
-      }
-      const cleared = await db.deleteMany(STATE, { id: COPIES });
-      if (isErr(cleared)) return err(dbFailure(cleared.error));
+    if (row.value === null) return ok();
+    const listed = await blobs.list(config.prefix);
+    if (isErr(listed)) return err(transientOnly(listed.error, "blobstore@1"));
+    const keys = new Set(listed.value.map((entry) => entry.key));
+    const otherSites = otherSitesIn(keys);
+    for (const key of keys) {
+      const source = key.slice(0, -COPY_SUFFIX.length);
+      if (!key.endsWith(COPY_SUFFIX) || !keys.has(source) || !COPY_SOURCE.test(source)) continue;
+      const path = `/${source.slice(config.prefix.length)}`;
+      if (reservedMatch(path, config.reservedPaths) !== undefined || reservedMatch(path, otherSites) !== undefined) continue;
+      const removed = await blobs.remove(key);
+      if (isErr(removed)) return err(transientOnly(removed.error, "blobstore@1"));
     }
-    copiesSettled = true;
-    return ok();
+    if (now() - recordedAt(row.value.value) <= claimTtlMs) return ok();
+    const cleared = await db.deleteMany(STATE, { id: COPIES });
+    return isErr(cleared) ? err(dbFailure(cleared.error)) : ok();
   };
 
   const writeState = async (id: string, value: string): Promise<Result<void, DeliveryError>> => {
@@ -1370,8 +1391,6 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
   };
 
   if (dependencies.render === "background") loop = createBackgroundLoop(pass, logger, "delivery/static");
-  const settled = await settleCopies();
-  if (isErr(settled)) logger.error("delivery/static: could not settle the precompressed copies, the next recovery pass tries again", { error: settled.error.message });
 
   const markDependents: Delivery["markDependents"] = async (type, ids) => {
     const changed = [...new Set(ids)];
@@ -1575,6 +1594,15 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
     return { path: `/${parts.join("/")}`, extension: match[1] };
   };
 
+  const otherSitesIn = (keys: Iterable<string>): string[] => {
+    const sites: string[] = [];
+    for (const key of keys) {
+      const parts = key.slice(config.prefix.length).split("/");
+      if (parts.length > 1 && SITE_FILES.has(parts.pop() ?? "")) sites.push(`/${parts.join("/")}`);
+    }
+    return sites;
+  };
+
   const findOrphans = async (): Promise<Result<{ orphans: Map<string, string[]>; ownedPaths: number }, DeliveryError>> => {
     const listed = await blobs.list(config.prefix);
     if (isErr(listed)) return err(transientOnly(listed.error, "blobstore@1"));
@@ -1595,11 +1623,7 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
       return ok();
     });
     if (isErr(walked)) return walked;
-    const otherSites: string[] = [];
-    for (const { key } of listed.value) {
-      const parts = key.slice(config.prefix.length).split("/");
-      if (parts.length > 1 && SITE_FILES.has(parts.pop() ?? "")) otherSites.push(`/${parts.join("/")}`);
-    }
+    const otherSites = otherSitesIn(listed.value.map((entry) => entry.key));
     const orphans = new Map<string, string[]>();
     for (const { key } of listed.value) {
       const file = pageFileOf(key);
