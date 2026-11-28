@@ -132,6 +132,10 @@
 
 ### Changed
 
+- `ratelimit-memory`: when a sign-in from a device with a valid device cookie for the account succeeds,
+  `ratelimit.rememberDevice` renews the cookie with the same device id and a new expiry, so `knownDevice.id` stays
+  the same for that device across sign-ins. A request without such a cookie gets a new id as before. Cookies issued
+  by earlier versions stay valid.
 - `kestrel-ops`: `update deploy` keeps the app down for less time. It takes the database of the cutover backup from
   the copy it just wrote and verified instead of downloading it again, unless that copy is gone or no longer matches
   the backup's manifest, as in an `update resume` from another process. A deploy without a migration promotes that

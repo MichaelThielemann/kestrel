@@ -77,7 +77,9 @@ device clear of the lock wrong codes from other devices set.
 The cookie is `__Host-kestrel_device` (`kestrel_device` with `secure: false`, for plain-HTTP
 development only): `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`, with `Max-Age` and an expiry
 inside the signed value, both `maxAgeSeconds` (default 30 days). Every successful sign-in issues a
-fresh one. A browser holds one device cookie, for the account that signed in last. The value is an
+fresh one; when the request carried a valid device cookie for the account, the new one keeps its
+device id, so `knownDevice.id` stays the same for that device. A browser holds one device cookie,
+for the account that signed in last. The value is an
 HMAC-SHA-256 signature over the expiry, a random device id and the account, under a key derived from
 `deviceCookies.secretKey` (32 bytes, 64 hex digits or 43 base64url characters, kept outside the
 code). To change the key, set the new one as `secretKey` and list the old one in

@@ -137,7 +137,7 @@ export default defineModule({
       return async (ctx: Context) => {
         const named = namedAccount(config, ctx);
         if (named === undefined || named !== signedInAccount(ctx)) return ok(ctx);
-        return ok({ ...ctx, responseCookies: [...(ctx.responseCookies ?? []), devices.issue(named)] });
+        return ok({ ...ctx, responseCookies: [...(ctx.responseCookies ?? []), devices.issue(named, devices.verify(ctx.headers, named))] });
       };
     }),
     sweep: async (ctx: Context) => ok({ ...ctx, result: { removed: limit.sweep() } }),

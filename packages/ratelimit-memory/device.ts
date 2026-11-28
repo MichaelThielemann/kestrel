@@ -22,8 +22,8 @@ export interface DeviceCookieConfig {
 export interface DeviceCookies {
   /** The cookie's name. */
   readonly name: string;
-  /** The `set-cookie` value of a new device cookie for the account named exactly `account`. */
-  issue(account: string): string;
+  /** The `set-cookie` value of a new device cookie for the account named exactly `account`; with `device`, the device `verify` answered, the cookie keeps that device's id. */
+  issue(account: string, device?: string): string;
   /** The device a request's cookie names when one of its device cookies is valid for the account named exactly `account`; `undefined` otherwise. */
   verify(headers: Record<string, string>, account: string): string | undefined;
 }
@@ -74,9 +74,9 @@ export function createDeviceCookies(config: DeviceCookieConfig, now: () => numbe
 
   return {
     name,
-    issue(account) {
+    issue(account, device) {
       const expires = String(Math.floor(now() / 1000) + config.maxAgeSeconds);
-      const nonce = randomBytes(16).toString("base64url");
+      const nonce = device !== undefined && NONCE.test(device) ? device : randomBytes(16).toString("base64url");
       return `${name}=${expires}.${nonce}.${mac(key, expires, nonce, account).toString("base64url")}; ${attributes}`;
     },
     verify(headers, account) {

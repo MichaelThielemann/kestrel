@@ -193,6 +193,17 @@ describe("known devices at sign-in", () => {
     await kestrel.stop();
   });
 
+  it("keep the device's id when a sign-in from it renews its cookie, and give a device without one a new id", async () => {
+    const { kestrel, attempt } = await bootLogin();
+    const nonceOf = (headers: Record<string, string>) => (headers.cookie ?? "").split(".")[1];
+    const device = await deviceOf(attempt, "owner");
+    const renewed = await attempt("owner", PASSWORD, device);
+    expect(renewed.status).toBe(200);
+    expect(nonceOf(cookieHeader(renewed.cookies?.[0] ?? ""))).toBe(nonceOf(device));
+    expect(nonceOf(await deviceOf(attempt, "owner"))).not.toBe(nonceOf(device));
+    await kestrel.stop();
+  });
+
   it("clear a known device's failures when it signs in, and leave the block for unknown devices in place", async () => {
     const { kestrel, attempt } = await bootLogin();
     const device = await deviceOf(attempt, "owner");
