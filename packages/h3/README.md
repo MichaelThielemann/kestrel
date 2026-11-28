@@ -14,7 +14,9 @@ forwarding headers of any other peer are ignored and the peer is the client), `t
 that omits the trusted header leaves `ctx.ip` absent; refusing such a request is the host's job, as
 the core server does with 403. A host that does not refuse it lets such requests share one rate-limit
 key (`ratelimit-memory` counts them under `"unknown"`). Boot Kestrel with `http: null`;
-health/CORS stay with the host.
+health/CORS stay with the host: the handler answers an `OPTIONS` request as 404 `no route` unless a
+trigger declares `OPTIONS`, so a host that is read from another origin answers preflights before the
+handler (see [`docs/api.md`](https://github.com/MichaelThielemann/kestrel/blob/main/docs/api.md)).
 A path with a `.` or `..` segment (also `%2e`-encoded) answers 400 instead of being resolved. A
 handler wrapping the adapter reads the pipeline a request was routed to with `routedPipeline(event)`
 (`undefined` when no route matched), so it can decide on the route rather than on the path.

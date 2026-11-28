@@ -75,7 +75,19 @@ const res = await kestrel.run("resolvePage", { trigger: { kind: "http", name: "s
 ```
 
 Notes: `node:sqlite` needs Node ≥ 22 (no edge runtime). With `http: null` the host serves its own
-health route, answered from `kestrel.health()`, and handles CORS. Rate limiting per IP behind a proxy needs `trustProxy: true` or `trustedHeader`, and the proxy's address in `trustedProxies` unless it connects over loopback. A runnable example
+health route, answered from `kestrel.health()`, and handles CORS: the h3 adapter sets no
+`access-control-*` header and answers no preflight, so an `OPTIONS` request ends as 404 `no route`
+unless a trigger declares `OPTIONS`. A host that is read from another origin answers `OPTIONS` itself,
+before the request reaches `createKestrelHandler` (for Nitro, a middleware under `server/middleware/`
+limited to the mount path), with 204 and the headers of the core server's `corsOrigin`:
+`access-control-allow-origin` set to the request's `Origin` when it is on a fixed list (hence
+`vary: origin`), `access-control-allow-methods` `GET, POST, PUT, PATCH, DELETE, OPTIONS`,
+`access-control-allow-headers` `Content-Type, Authorization, X-Request-Id`,
+`access-control-expose-headers` `X-Kestrel-Run-Id, X-Request-Id, Retry-After` and
+`access-control-max-age` `600`. The same middleware sets the origin, expose and vary headers on the
+other answers; the adapter only adds the headers of Kestrel's response. Never answer `*` to a call
+that carries `Authorization`. Serving the API from the same origin, for instance behind a reverse
+proxy, needs none of this. Rate limiting per IP behind a proxy needs `trustProxy: true` or `trustedHeader`, and the proxy's address in `trustedProxies` unless it connects over loopback. A runnable example
 without Nuxt: [`../examples/h3`](../examples/h3).
 
 ## Ground rules

@@ -504,7 +504,7 @@ The `http` line has the same fields in the core server and in `kestrel-h3`'s han
 | 400 | `invalid body: malformed HTTP framing` (the HTTP parser rejected the request's framing while the body was read; a connection that ends early stays `body not received: connection closed`) |
 | 400 | `body not received: connection closed` (the client closed the connection before the body was complete, so no answer reaches it) |
 | 403 | core server only: `client not allowed` (outside `http.allow`), `missing trusted client header` |
-| 404 | `no route` |
+| 404 | `no route` (also an `OPTIONS` request through the h3 adapter, which answers no preflight, unless a trigger declares `OPTIONS`) |
 | 408 | `body not received: request timeout` (the server's request timeout, `http.timeouts.requestMs` in the core server, ended the upload; Node answers the 408) |
 | 413 | `body exceeds <n> bytes`, `multipart body has more than <n> <parts>` |
 | 415 | `unsupported content type`, `this route does not accept multipart/form-data` |
