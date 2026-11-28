@@ -8,6 +8,12 @@ permission. `anonymous` takes only read permissions (`pages.read`, `settings.rea
 a wildcard (`*`, `pages.*`) or a permission such as `pages.write` or `media.list` stops boot with
 the offending entry named, because a visitor with no account must never gain more than a read.
 
+**`users.manage` is full access.** `authn-multi` treats it as the admin permission, and a holder of it
+can set the password of any account, admins included, reset the second factor of any account,
+deactivate or delete accounts down to the last admin, and give any configured role to any account.
+A role that grants `users.manage`, also through `users.*`, is therefore an admin role, whatever else
+it lists; a role meant only to maintain accounts must not hold it.
+
 **Accounts without a role.** A signed-in account none of whose roles the config defines may sign out
 and read its own identity, and is otherwise served like an anonymous visitor: on a public pipeline
 (`authn.identifyUser`) it gets what `anonymous` grants, and a pipeline that needs a signed-in caller
