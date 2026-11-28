@@ -323,9 +323,11 @@ describe("the readiness probe of the Cloud Foundry target", () => {
         response.write("{");
         return;
       }
-      if (path.endsWith("/truncated")) {
+      const bodies: Record<string, string> = { truncated: '{"ready": tr', scalar: "true", text: '"ok"', empty: "" };
+      const shape = bodies[path.split("/")[2] ?? ""];
+      if (shape !== undefined) {
         response.statusCode = Number(path.split("/")[1]);
-        response.end('{"ready": tr');
+        response.end(shape);
         return;
       }
       const status = Number(path.split("/")[1] ?? "200");
@@ -375,11 +377,15 @@ describe("the readiness probe of the Cloud Foundry target", () => {
     expect(await probeReady(session(base + path))).toMatchObject(expected);
   });
 
-  it("answers ready with a note when the 200 body is cut short or is not JSON, and keeps the status", async () => {
+  it("answers ready with a note when the 200 body is cut short or is not a JSON object, and keeps the status", async () => {
     const cut = await probeReady(session(`${base}/200/truncated`));
     expect(cut).toMatchObject({ outcome: "ready", status: 200 });
-    expect(cut).toHaveProperty("note");
-    expect(Reflect.get(cut, "note")).toContain("not valid JSON");
+    expect(Reflect.get(cut, "note")).toContain("not a JSON object");
+    for (const shape of ["scalar", "text", "empty"]) {
+      const probe = await probeReady(session(`${base}/200/${shape}`));
+      expect(probe, shape).toMatchObject({ outcome: "ready", status: 200 });
+      expect(Reflect.get(probe, "note"), shape).toContain("not a JSON object");
+    }
     expect(await probeReady(session(`${base}/200`))).not.toHaveProperty("note");
     expect(await probeReady(session(`${base}/503/truncated`))).toMatchObject({ outcome: "not-ready", status: 503 });
   });

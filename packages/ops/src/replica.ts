@@ -136,6 +136,7 @@ export async function buildDatabase(store: ObjectStore, prefix: string, generati
   const order = new Map(listed.map((info, index) => [info.key, index]));
   const first = thrown.reduce<{ key: string; cause: unknown } | undefined>((lowest, next) => (lowest === undefined || (order.get(next.key) ?? 0) < (order.get(lowest.key) ?? 0) ? next : lowest), undefined);
   if (first !== undefined) throw first.cause;
+  if (isErr(result) && result.error.details?.diskFull === true) throw new Error(result.error.message, { cause: result.error });
   if (isErr(result)) throw new OpsError(`cannot rebuild generation ${generation.name}: ${result.error.message}`, 1, `${prefix}gen/${generation.name}`);
   return result.value;
 }

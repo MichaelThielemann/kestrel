@@ -117,7 +117,7 @@ function booting(body: string): boolean {
  * `code` is `"booting"` is `starting`; any other 503, a JSON body with `ready: false` or another 5xx is `not-ready`;
  * any other answer, such as a redirect, 401, 403, 404 or 429, a 200 whose body cannot be read, a timeout or no
  * connection is `unverifiable`. Without `readyUrl` an instance in state `RUNNING` is
- * `ready`. A 200 whose body is not valid JSON is `ready` with a `note`. `timeoutMs` bounds the request, {@link PROBE_TIMEOUT_MS} by default.
+ * `ready`. A 200 whose body is not a JSON object is `ready` with a `note`. `timeoutMs` bounds the request, {@link PROBE_TIMEOUT_MS} by default.
  */
 export async function probeReady(session: CfSession, options: { timeoutMs?: number } = {}): Promise<ReadyProbe> {
   const stats = await get(session, reads.webStats(await session.appGuid()));
@@ -138,7 +138,7 @@ export async function probeReady(session: CfSession, options: { timeoutMs?: numb
   if (body === null && status === 200) return { outcome: "unverifiable", status, reason: "the body of the readiness answer could not be read" };
   if (status === 200) {
     if (readyFalse(body ?? "")) return { outcome: "not-ready", status };
-    return parsedBody(body ?? "") === null ? { outcome: "ready", status, note: "the body of the readiness answer is not valid JSON, so a proxy may have cut it; the status 200 decides" } : { outcome: "ready", status };
+    return parsedBody(body ?? "") === null ? { outcome: "ready", status, note: "the body of the readiness answer is not a JSON object, so a proxy may have cut it; the status 200 decides" } : { outcome: "ready", status };
   }
   if (status === 503 && booting(body ?? "")) return { outcome: "starting", status };
   if (status >= 500) return { outcome: "not-ready", status };

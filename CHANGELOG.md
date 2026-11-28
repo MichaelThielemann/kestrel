@@ -196,9 +196,11 @@
 
 - `replication-sqlite`: `restoreFromBlobs` and `prepareRestore` answer `TRANSIENT`, naming the image size and the
   directory, when the disk is full or the quota is used up (`ENOSPC`, `EDQUOT`) while the restore image is written;
-  earlier they threw. The `.part` file is removed as before, and other write failures are still thrown.
+  earlier they threw. The error carries `details.diskFull`. The `.part` file is removed as before, and other write
+  failures are still thrown. `kestrel restore` ends with that message and starts the app again unchanged when the
+  local disk fills while it rebuilds the current database; it does not read it as an unreadable database.
 - `kestrel-ops`, `target-cloudfoundry`: `kestrel update` warns (`verify ready`) when the readiness answer is 200 and
-  its body is not valid JSON, for instance because a proxy cut it. The verdict still follows the status. A
+  its body is not a JSON object, for instance because a proxy cut it. The verdict still follows the status. A
   `ReadyProbe` of outcome `ready` has the new optional field `note`.
 - `kestrel-ops`: the TSDoc of `migrateCopy` and of `MigrateResult.changedTables` says what `migrate-check` checks:
   a storage migration still pending, and a table the storage phase changed although no module converted anything.

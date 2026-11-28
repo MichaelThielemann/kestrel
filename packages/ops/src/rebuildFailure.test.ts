@@ -1,8 +1,25 @@
 import { EventEmitter } from "node:events";
-import { describe, expect, it } from "vitest";
+import type * as fs from "node:fs";
+import { describe, expect, it, vi } from "vitest";
 import { createHarness, LOCATION, PREFIXES, type Harness } from "./harness.fixture.ts";
 import { MemoryBucket, memoryStore } from "./memoryStore.ts";
 import type { ObjectStore } from "./store.ts";
+
+const diskFull = vi.hoisted(() => ({ on: false }));
+
+vi.mock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof fs>();
+  return {
+    ...actual,
+    writeFileSync(...args: Parameters<typeof actual.writeFileSync>) {
+      const [path, data] = args;
+      if (diskFull.on && typeof path === "string" && path.endsWith("current.db.part") && data instanceof Uint8Array) {
+        throw Object.assign(new Error(`ENOSPC: no space left on device, write '${path}'`), { code: "ENOSPC" });
+      }
+      actual.writeFileSync(...args);
+    },
+  };
+});
 
 function trippingStore(inner: ObjectStore, matches: (key: string) => boolean, trip: () => void): { store: ObjectStore; arm: () => void } {
   let armed = false;
@@ -90,6 +107,28 @@ describe("a restore whose rebuild of the current database fails on the store", (
       expect(restored.code).toBe(1);
       await expectUnchanged(h, bucket);
     } finally {
+      await h.dispose();
+    }
+  });
+});
+
+describe("a restore whose rebuild of the current database finds the local disk full", () => {
+  it("ends with the disk-full message and starts the app again unchanged, never as an unreadable replica", async () => {
+    const bucket = new MemoryBucket("rebuild-disk-full");
+    const h = createHarness({ store: memoryStore(bucket) });
+    try {
+      const id = await editedAfterBackup(h);
+      armAfterStop(h, () => {
+        diskFull.on = true;
+      });
+      const restored = await h.run(["restore", "--backup", id, "--yes", "--answers", answersFor(h)]);
+      diskFull.on = false;
+      expect(restored.stderr).not.toContain("cannot be read");
+      expect(restored.stderr).toContain("no space left to write the restored image");
+      expect(restored.code).toBe(1);
+      await expectUnchanged(h, bucket);
+    } finally {
+      diskFull.on = false;
       await h.dispose();
     }
   });

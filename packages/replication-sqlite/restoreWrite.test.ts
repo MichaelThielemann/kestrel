@@ -9,7 +9,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { ok } from "@michaelthielemann/kestrel/result";
 import { applyPendingRestore, createReplicationSqlite, restoreMarker, type Replication } from "./impl.ts";
 
-const diskFull = vi.hoisted(() => ({ paths: new Set<string>() }));
+const diskFull = vi.hoisted(() => ({ paths: new Set<string>(), code: "ENOSPC" }));
 
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof fs>();
@@ -19,7 +19,7 @@ vi.mock("node:fs", async (importOriginal) => {
       const [path, data] = args;
       if (typeof path === "string" && [...diskFull.paths].some((full) => path.startsWith(full)) && data instanceof Uint8Array) {
         actual.writeFileSync(path, data.subarray(0, Math.floor(data.byteLength / 2)));
-        throw Object.assign(new Error(`ENOSPC: no space left on device, write '${path}'`), { code: "ENOSPC" });
+        throw Object.assign(new Error(`${diskFull.code}: no space left on device, write '${path}'`), { code: diskFull.code });
       }
       actual.writeFileSync(...args);
     },
@@ -47,6 +47,7 @@ const open: Array<Replication | DatabaseSync> = [];
 
 afterEach(() => {
   diskFull.paths.clear();
+  diskFull.code = "ENOSPC";
   for (const item of open.splice(0)) item.close();
   for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
@@ -90,6 +91,18 @@ describe("replication/sqlite prepareRestore and a disk that fills while it write
     open.splice(0);
     expect(applyPendingRestore(file)).toBe(false);
     expect(rows(file)).toBe(200);
+  });
+
+  it("answers an exhausted quota the same way and marks the failure as a full disk", async () => {
+    const { dir, file, repl, insert } = setup();
+    insert(50);
+    expectOk(await repl.sync());
+    diskFull.code = "EDQUOT";
+    diskFull.paths.add(restoreMarker(file));
+    const error = expectErr(await repl.prepareRestore({}), "TRANSIENT");
+    expect(error.message).toMatch(/no space left to write the restored image/);
+    expect(error.details).toMatchObject({ diskFull: true, directory: dir });
+    expect(fs.readdirSync(dir).filter((name) => name.startsWith("live.db.restore"))).toEqual([]);
   });
 
   it("can prepare the restore again once the disk has room", async () => {

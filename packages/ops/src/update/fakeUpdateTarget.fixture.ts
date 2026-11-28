@@ -188,7 +188,7 @@ export class FakeUpdateTarget implements UpdateTarget {
       case "ready":
         return { outcome: "ready", status: 200 };
       case "ready-unparsed":
-        return { outcome: "ready", status: 200, note: "the body of the readiness answer is not JSON" };
+        return { outcome: "ready", status: 200, note: "the body of the readiness answer is not a JSON object" };
       case "not-ready":
         return { outcome: "not-ready", status: 503 };
       case "booting":

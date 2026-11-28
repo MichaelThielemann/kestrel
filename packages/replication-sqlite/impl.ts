@@ -364,7 +364,8 @@ async function applySegments(blobs: Blobstore, segments: readonly Point[], sizes
  * listed when none is stamped after the time, is answered with `NOT_FOUND` naming the generation and the missing
  * numbers, before anything is read. Segment times are whole seconds, stamped by the clock of the process that wrote
  * them. A disk or quota that fills while the image is written leaves no `.part` file and is answered with
- * `TRANSIENT`, naming the image size and the directory; every other failed write is thrown.
+ * `TRANSIENT`, naming the image size and the directory and carrying `details.diskFull: true`; every other failed
+ * write is thrown.
  */
 export async function restoreFromBlobs(blobs: Blobstore, prefix: string, target: { generation?: string; at?: number }, outFile: string, listed?: readonly Point[], sizes?: ReadonlyMap<string, number>): Promise<Result<RestoredReplica, KestrelError<"NOT_FOUND" | "TRANSIENT">>> {
   let points: readonly Point[];
@@ -415,7 +416,7 @@ export async function restoreFromBlobs(blobs: Blobstore, prefix: string, target:
     renameSync(part, outFile);
   } catch (e) {
     removeImage(part);
-    if (isDiskFull(e)) return err(failure("TRANSIENT", `replication/sqlite: no space left to write the restored image of generation ${generation} (${image.byteLength} bytes) to ${dirname(outFile)}; free space there and restore again`));
+    if (isDiskFull(e)) return err(failure("TRANSIENT", `replication/sqlite: no space left to write the restored image of generation ${generation} (${image.byteLength} bytes) to ${dirname(outFile)}; free space there and restore again`, { details: { diskFull: true, bytes: image.byteLength, directory: dirname(outFile) }, cause: e }));
     throw e;
   }
   return ok({ generation, at, segments: applying.value.segments, bytes: snapshotBytes + applying.value.bytes });

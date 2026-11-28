@@ -134,7 +134,7 @@ describe("verifying a started release", { timeout: 20_000 }, () => {
     const result = await verify(s);
     expect(failed(result)).toEqual([]);
     expect(result.verdict).toBe("passed");
-    expect(s.h.output.warn).toEqual([expect.stringContaining("verify ready: the body of the readiness answer is not JSON")]);
+    expect(s.h.output.warn).toEqual([expect.stringContaining("verify ready: the body of the readiness answer is not a JSON object")]);
   });
 
   it("fails on 503", async () => {
