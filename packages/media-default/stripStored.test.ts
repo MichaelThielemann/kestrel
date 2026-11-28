@@ -247,6 +247,17 @@ describe("media.stripStored on the stored originals", () => {
     for (const item of [trashed, pdf, avif]) expect(containsGps(env.blobs.blobs.get(item.key)!)).toBe(true);
   });
 
+  it("looks at 100 items without limit and names the next page", async () => {
+    const env = await setup();
+    for (let n = 0; n < 102; n += 1) await legacyUpload(env, `p${n}.jpg`, "image/jpeg", jpeg(1, (n % 200) + 1));
+    const first = expectOk(await env.media.stripStored());
+    expect(first.counts.scanned).toBe(100);
+    expect(first.next).not.toBeNull();
+    const rest = expectOk(await env.media.stripStored({ after: first.next! }));
+    expect(rest.counts.scanned).toBe(2);
+    expect(rest.next).toBeNull();
+  });
+
   it("walks a large library in pages with limit and next", async () => {
     const env = await setup();
     const ids: string[] = [];

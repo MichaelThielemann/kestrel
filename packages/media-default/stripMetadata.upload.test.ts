@@ -146,7 +146,7 @@ describe("media.upload removes image metadata", () => {
   });
 
   it("stores a JPEG that cannot be walked as sent and warns", async () => {
-    const { media, blobs, warnings } = await setup({ ...CONFIG, unstrippableImages: "store" });
+    const { media, blobs, warnings } = await setup();
     const broken = bytes([0xff, 0xd8, 0xff, 0xe1, 0x7f, 0xff], "Exif\0\0GPSLatitude");
     expectOk(await media.upload({ filename: "broken.jpg", contentType: "image/jpeg", data: broken }));
     expect(Array.from([...blobs.values()][0]!)).toEqual(Array.from(broken));
@@ -154,7 +154,7 @@ describe("media.upload removes image metadata", () => {
   });
 
   it("stores a JPEG with no marker left behind a segment as sent and warns", async () => {
-    const { media, blobs, warnings } = await setup({ ...CONFIG, unstrippableImages: "store" });
+    const { media, blobs, warnings } = await setup();
     const broken = bytes([0xff, 0xd8], segment(0xe0, bytes("JFIF\0", [1, 1, 0, 0, 72, 0, 72, 0, 0])), Array.from({ length: 2000 }, () => 0x41));
     const { item } = expectOk(await media.upload({ filename: "broken.jpg", contentType: "image/jpeg", data: broken }));
     expect(item.size).toBe(broken.byteLength);

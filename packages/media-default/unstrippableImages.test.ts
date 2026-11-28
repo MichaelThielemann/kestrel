@@ -35,7 +35,7 @@ function fakeBlobstore(): Blobstore & { blobs: Map<string, Uint8Array> } {
   };
 }
 
-const CONFIG: Config = { allowedTypes: ["*"], deniedTypes: [], maxBytes: 4096, locales: [], prefix: "media/", publicPath: "/media", uploadStaleAfterMs: 900000, anonymousList: "ids", publicCopy: { prefix: "site/" } };
+const CONFIG: Config = { unstrippableImages: "reject", allowedTypes: ["*"], deniedTypes: [], maxBytes: 4096, locales: [], prefix: "media/", publicPath: "/media", uploadStaleAfterMs: 900000, anonymousList: "ids", publicCopy: { prefix: "site/" } };
 
 async function setup(overrides: Partial<Config> = {}) {
   const blobs = fakeBlobstore();
@@ -46,9 +46,9 @@ async function setup(overrides: Partial<Config> = {}) {
 }
 
 describe("unstrippableImages", () => {
-  it("defaults to reject in the config schema and takes only reject or store", () => {
-    expect(configSchema.parse({}).unstrippableImages).toBe("reject");
-    expect(configSchema.parse({ unstrippableImages: "store" }).unstrippableImages).toBe("store");
+  it("defaults to store in the config schema and takes only reject or store", () => {
+    expect(configSchema.parse({}).unstrippableImages).toBe("store");
+    expect(configSchema.parse({ unstrippableImages: "reject" }).unstrippableImages).toBe("reject");
     expect(configSchema.safeParse({ unstrippableImages: "keep" }).success).toBe(false);
   });
 
@@ -83,11 +83,11 @@ describe("unstrippableImages", () => {
     const avifError = expectErr(await media.upload({ filename: "holiday.avif", contentType: "image/avif", data: avif() }), "UNSUPPORTED");
     expect(avifError.message).toContain("holiday.avif");
     expect(avifError.message).toMatch(/convert it to JPEG or PNG/);
-    expect(avifError.message).toContain('unstrippableImages: "store"');
+    expect(avifError.message).toContain('unstrippableImages to "store"');
     const brokenError = expectErr(await media.upload({ filename: "broken.jpg", contentType: "image/jpeg", data: brokenJpeg() }), "UNSUPPORTED");
     expect(brokenError.message).toMatch(/could not be read to its end/);
     expect(brokenError.message).toMatch(/JPEG, PNG, WebP or GIF/);
-    expect(brokenError.message).toContain('unstrippableImages: "store"');
+    expect(brokenError.message).toContain('unstrippableImages to "store"');
   });
 
   it.each([
@@ -105,14 +105,27 @@ describe("unstrippableImages", () => {
     expect(expectOk(await media.upload({ filename: "x.png", contentType: "image/png", data: new Uint8Array([1, 2, 3]) })).created).toBe(true);
   });
 
-  it('keeps today\'s behaviour with unstrippableImages: "store"', async () => {
-    const { media, blobs, warnings } = await setup({ unstrippableImages: "store" });
+  it('stores such files as sent with the default and with unstrippableImages: "store"', async () => {
+    const { media, blobs, warnings } = await setup({ unstrippableImages: configSchema.parse({}).unstrippableImages });
     const source = avif();
     const item = expectOk(await media.upload({ filename: "photo.avif", contentType: "image/avif", data: source })).item;
     expect([...blobs.get(item.key)!]).toEqual([...source]);
     const broken = expectOk(await media.upload({ filename: "broken.jpg", contentType: "image/jpeg", data: brokenJpeg() })).item;
     expect([...blobs.get(broken.key)!]).toEqual([...brokenJpeg()]);
     expect(warnings.some((w) => w.includes("could not remove the metadata from broken.jpg"))).toBe(true);
+  });
+
+  it("answers an upload of a file that is already stored with the stored item, also with reject", async () => {
+    const blobs = fakeBlobstore();
+    const db = createFakePersistence();
+    const logger: Logger = { step() {}, info() {}, error() {}, warn() {} };
+    const lenient = await createMediaDefault({ ...CONFIG, unstrippableImages: "store" }, blobs, db, logger, () => 7);
+    const stored = expectOk(await lenient.upload({ filename: "photo.avif", contentType: "image/avif", data: avif() }));
+    const strict = await createMediaDefault(CONFIG, blobs, db, logger, () => 8);
+    const again = expectOk(await strict.upload({ filename: "photo.avif", contentType: "image/avif", data: avif() }));
+    expect(again.created).toBe(false);
+    expect(again.item.id).toBe(stored.item.id);
+    expectErr(await strict.upload({ filename: "other.avif", contentType: "image/avif", data: avif() }), "UNSUPPORTED");
   });
 
   it("does not look at the format while stripImageMetadata is off", async () => {

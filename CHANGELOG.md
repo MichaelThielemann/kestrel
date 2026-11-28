@@ -8,16 +8,26 @@
   as an object by user id: `confirmed`, `pending` (set up or reset, not confirmed yet) or `none`; a user missing from
   it has `none`. Unlike `mfa.listEnrolled`, which still answers only the confirmed ones, it shows that a reset
   account has a setup pending. `MfaTotp` has the matching method `factorStates()`.
+- `media-default`: the new option `unstrippableImages` (`"store"` by default, or `"reject"`). With `"reject"` and
+  `stripImageMetadata` on, `media.upload` refuses with `UNSUPPORTED` (415) an AVIF, HEIC, HEIF, TIFF or JPEG XL image,
+  judged by its bytes whatever type was declared, and a JPEG, PNG, WebP or GIF that cannot be read to its end, because
+  their metadata, such as the GPS position, cannot be removed and would be published. The message names the file and
+  tells the editor to convert it to JPEG or PNG. ICO, BMP, SVG and every other type are stored as before. An upload of
+  a file that is already stored is answered with the stored item (`created: false`) as before. The default keeps
+  today's behaviour, so nothing changes until an operator sets `"reject"`; a later major makes `"reject"` the default.
 - `media-default`: the new step `media.stripStored` removes the metadata (EXIF with GPS, XMP, IPTC, comments) from the
   stored JPEG, PNG, WebP and GIF originals that were stored with it, such as every original of a 5.x release, where
   re-uploading the same file only answers the existing item. It rewrites the blob and the public copy under the same
   key and URL, records the new `size` and `checksum`, keeps the earlier checksum in `sourceChecksum` and leaves an item
   without such metadata alone, so running it again changes nothing. It answers `ids` (the changed items, for
   `events.emit:media.updated`), `unchanged`, `failed` (`{ id, message }` for a file it cannot read to its end or a store
-  that refused, without stopping the others), `counts` and `next`; `limit` and `after` walk a large library in pages.
+  that refused, without stopping the others), `counts` and `next`; a call looks at 100 items, or `limit` (up to 500), and
+  `after` with the `next` of the answer continues, so a caller pages through the library.
   It refuses with 409 while `stripImageMetadata` is off. It is a step to add to a pipeline behind
   `authz.require:media.manage`, not a storage migration, so no start refuses without it; `examples/minimal` wires it at
-  `POST /admin/media/strip-stored`.
+  `POST /admin/media/strip-stored`. The public copy keeps its URL and is served with `Cache-Control: public,
+  max-age=31536000, immutable`, so a CDN or a browser that fetched it earlier keeps the version with the GPS data until its
+  cache is purged: purge the CDN for the media paths after a run, or upload the cleaned file under a new name.
 - `kestrel-ops`: `promote` takes `verifiedSha256`, the sha256 of a database file that was written with `VACUUM INTO`
   and passed `integrity_check` already. A file that still hashes to it is uploaded as it is, without another
   `VACUUM INTO` and the `integrity_check` before the upload; the snapshot it reads back is checked as before. Without
@@ -202,14 +212,6 @@
   beats, is none.
 - `events-queue`: the worker tick no longer asks the store to count the matches of its lane discovery, fan-out and claim
   queries, so a full page no longer costs an extra `COUNT(*)` per query.
-- `media-default`: privacy correction with a visible change on upload. While `stripImageMetadata` is on, `media.upload`
-  refuses with `UNSUPPORTED` (415) an AVIF, HEIC, HEIF, TIFF or JPEG XL image, judged by its bytes whatever type was
-  declared, and a JPEG, PNG, WebP or GIF that cannot be read to its end. Earlier such a file was stored as sent, kept
-  its metadata, such as the GPS position, and was published with it. The message names the file and tells the editor
-  to convert it to JPEG or PNG. ICO, BMP, SVG and every other type are stored as before. The new option
-  `unstrippableImages` (`"reject"` by default, or `"store"`) brings the earlier behaviour back with `"store"`; set it
-  where editors upload such files and the metadata is accepted. An upload of the same bytes to a place where such a
-  file is already stored is refused too.
 
 ### Deprecated
 
@@ -229,6 +231,8 @@
   failures are logged, and repeating the step finishes the copy. Both lists are absent when empty, so an answer
   without a failure is unchanged. Only when no id reached the target state and one failed does the step answer the
   error as before. `media.trashFolder` reports the same lists and keeps the folder rows while an item is in `failed`.
+  An admin interface that counts only `ids` as done does not show a request that failed in part as failed, for the
+  ids in `failed` and `copyFailed`, until it reads the two lists.
 
 - `replication-sqlite`: `restoreFromBlobs` and `prepareRestore` answer `TRANSIENT`, naming the image size and the
   directory, when the disk is full or the quota is used up (`ENOSPC`, `EDQUOT`) while the restore image is written;

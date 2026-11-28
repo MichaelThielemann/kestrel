@@ -344,7 +344,7 @@ pipelines.
 Config: `allowedTypes` (`image/*`, `application/pdf`, `*` or `*/*`), `deniedTypes` (default
 `image/svg+xml`, `text/html`, `application/xhtml+xml` — they can carry scripts; both lists are
 patterns matched against the media type without parameters, ignoring case, see above), `maxBytes`,
-`stripImageMetadata` (default `true`), `unstrippableImages` (`"reject"` default, or `"store"`; see
+`stripImageMetadata` (default `true`), `unstrippableImages` (`"store"` default, or `"reject"`; see
 [Image metadata](#image-metadata)),
 `prefix` (default `media/`, must end with `/`), `publicPath` (default `/media`), `publicCopy`
 (optional `{ prefix }`), `uploadStaleAfterMs` (default 15 minutes), `anonymousList` (`"ids"` default,
@@ -394,7 +394,7 @@ does not rewrite them, and a JPEG, PNG, WebP or GIF that cannot be read to its e
 either. While `stripImageMetadata` is on, `unstrippableImages` decides what `media.upload` does with
 such a file:
 
-- `"reject"` (default): the upload is refused with `UNSUPPORTED` (415) and nothing is stored. The message
+- `"reject"` (opt-in): the upload is refused with `UNSUPPORTED` (415) and nothing is stored. The message
   names the file and tells the editor to convert it to JPEG or PNG (or, for a file that cannot be read,
   to save or export it again), and that the operator can set `unstrippableImages: "store"`. In a request
   with several files, the refused file is an entry of `errors` and the others are stored. The format
@@ -402,11 +402,12 @@ such a file:
   `application/octet-stream` is refused as well. Images of a format without a metadata container (ICO,
   BMP), SVG and every other type (PDF, ...) are stored as sent, and so is a file that merely declares an
   image type without being one of the formats above.
-- `"store"`: the file is stored as sent and keeps its metadata. A JPEG, PNG, WebP or GIF that cannot be
+- `"store"` (default): the file is stored as sent and keeps its metadata. A JPEG, PNG, WebP or GIF that cannot be
   read to its end is logged as a warning naming the file.
 
-An upload of the same bytes to a place where such a file is already stored is refused as well under
-`"reject"`: the check comes before the lookup of the existing item.
+An upload of the same bytes to a place where such a file is already stored is answered with that item
+(`created: false`) under `"reject"` too: the check comes after the lookup of the existing item, so a stored file
+is never refused afterwards.
 
 ### What keeps its metadata
 
@@ -420,7 +421,7 @@ their metadata, EXIF and GPS included:
   `CONFLICT`, because the stored item keeps its metadata. `media.stripStored` cleans them in place
   (below).
 - **AVIF, HEIC, HEIF, TIFF, JPEG XL and a JPEG, PNG, WebP or GIF that cannot be read to its end, with
-  `unstrippableImages: "store"`.** With the default `"reject"` they are refused at upload. With `"store"`
+  `unstrippableImages: "store"` (the default).** With `"reject"` they are refused at upload. With `"store"`
   they are stored as sent and written to the public copy at once, and the upload answers like any other;
   a file that cannot be read to its end is logged, with `media/default: could not remove the metadata
   from <name>, it is stored as uploaded`. A HEIC from a phone is the usual case: iOS converts HEIC to
@@ -468,9 +469,13 @@ maintenance steps: `examples/minimal` runs it as
 `POST /admin/media/strip-stored`. Bytes are read and written one item at a time and the rows come in
 pages of 500, so memory does not grow with the library; the time does. For a large library send
 `{ "limit": 200 }` (1 to 500, the number of items looked at) and repeat with `{ "limit": 200, "after":
-<next> }` until `next` is `null`; without `limit` one request walks the whole library. A run that stopped
+<next> }` until `next` is `null`; without `limit` one request looks at 100 items, so a caller pages through the library in every case. A run that stopped
 halfway is picked up by running it again: an item whose blob was rewritten before its row, or the other
 way round, is repaired by the next run.
+
+The public copy keeps its URL and is served as `immutable` for a year (see `media.serve`), so a CDN or a browser
+that fetched the file earlier keeps the version with its metadata until the cache is purged. After a run, purge
+the CDN for the media paths, or upload the cleaned file under another name, which makes it a new item with a new URL.
 
 To publish such a file without its metadata, clean it locally (`exiftool -all= -tagsFromFile @
 -Orientation -ICC_Profile <file>`, or export it from an image editor as JPEG or WebP without
@@ -645,7 +650,7 @@ Not included: image resizing, tags, linking media to content documents.
 | `defaultLimit` | integer | no | – |
 | `listPermission` | string | no | `"media.list"` |
 | `stripImageMetadata` | boolean | no | `true` |
-| `unstrippableImages` | enum | no | `"reject"` |
+| `unstrippableImages` | enum | no | `"store"` |
 | `trashRetentionDays` | integer | no | `30` |
 | `storageMigrations` | enum | no | `"check"` |
 
@@ -673,7 +678,7 @@ Not included: image resizing, tags, linking media to content documents.
 | `media.purge` | Delete trashed items for good, each as media.remove: the ids in result.ids when an earlier step selected them (its result.skipped is kept), otherwise body.ids (at most 200); an item whose purge stopped halfway is finished, any other id that is not trashed is skipped | `result.ids?`, `result.skipped?` | `result` | { ids?: string[] } | { ids: string[], skipped: object[], … } | 400 no ids selected and no body.ids, or more than 200 body.ids | – | no |
 | `media.reconcile` | Compare the blobs under the media prefix with the media_items rows; with `delete` also removes blobs that no row points at (rows are never deleted, nor the 5.x-layout blobs listed in legacyKeys) | – | `result` | { delete?: boolean } | { blobsWithoutRow: string[], rowsWithoutBlob: string[], legacyKeys: string[], … } | – | – | no |
 | `media.reconcileDelete` | Like media.reconcile, but always deletes the orphan blobs – the deletion is in the pipeline, not in the request | – | `result` | – | { blobsWithoutRow: string[], rowsWithoutBlob: string[], legacyKeys: string[], … } | – | – | no |
-| `media.stripStored` | Remove the metadata (EXIF with GPS, XMP, IPTC, comments, embedded thumbnails) from the stored JPEG, PNG, WebP and GIF originals that were stored with it, as an upload does with stripImageMetadata on: the blob and the public copy are rewritten, size and checksum are recorded and the earlier checksum goes to sourceChecksum. Only ready items are looked at; an item that has no such metadata is left alone, so running it again changes nothing; one that cannot be cleaned is named in failed, and a failure for one item does not stop the others. Walks the library in id order, all at once or, with limit, a page at a time (next is the after of the following request). Refuses with 409 while stripImageMetadata is off | – | `result` | { limit?: integer, after?: string } | { ids: string[], unchanged: string[], failed: object[], copyFailed?: object[], counts: object, next: string \| null, … } | 400 limit is not a whole number from 1 to 500, or after is not a string; 409 stripImageMetadata is off | – | no |
+| `media.stripStored` | Remove the metadata (EXIF with GPS, XMP, IPTC, comments, embedded thumbnails) from the stored JPEG, PNG, WebP and GIF originals that were stored with it, as an upload does with stripImageMetadata on: the blob and the public copy are rewritten, size and checksum are recorded and the earlier checksum goes to sourceChecksum. Only ready items are looked at; an item that has no such metadata is left alone, so running it again changes nothing; one that cannot be cleaned is named in failed, and a failure for one item does not stop the others. Looks at one page of the library in id order, 100 items or limit (next is the after of the following request, null at the end). Refuses with 409 while stripImageMetadata is off | – | `result` | { limit?: integer, after?: string } | { ids: string[], unchanged: string[], failed: object[], copyFailed?: object[], counts: object, next: string \| null, … } | 400 limit is not a whole number from 1 to 500, or after is not a string; 409 stripImageMetadata is off | – | no |
 | `media.syncPublic` | Reconcile the public copies of every ready item's original with the stored items: fail abandoned uploads, finish interrupted deletes, write missing or mismatched copies, and remove copies of failed, trashed or deleted items and foreign files, re-reading an item before its copy goes (adds _publicMedia: { written, removed, missing } to the result) | – | `result._publicMedia` | – | { _publicMedia: object, … } | – | – | no |
 | `media.export:<arg>` | Copy every ready media item to <arg>/<folder>/<filename> | – | `result` | – | { written: number, skipped: number, missing: number, conflicts: number, … } | – | – | no |
 

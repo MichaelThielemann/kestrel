@@ -327,7 +327,7 @@ export interface Media extends MediaFiles {
   selectTrash(ids: string[]): Promise<Result<TrashOutcome, MediaError>>;
   /** Deletes trashed items for good, each as `remove` does, and finishes the delete of an item whose purge stopped halfway; any other id is left alone. */
   purge(ids: string[]): Promise<Result<TrashOutcome, MediaError>>;
-  /** Removes the metadata of the ready JPEG, PNG, WebP and GIF originals that were stored with it, in pages of at most `limit` items after the id `after`: rewrites the blob and the public copy, and records the new `size` and `checksum` with the earlier checksum in `sourceChecksum`. An item without such metadata is left alone, one that cannot be cleaned is named in `failed`, and a failure for one item does not stop the others. `CONFLICT` while `stripImageMetadata` is off. */
+  /** Removes the metadata of the ready JPEG, PNG, WebP and GIF originals that were stored with it, in pages of at most `limit` items (100 without it) after the id `after`: rewrites the blob and the public copy, and records the new `size` and `checksum` with the earlier checksum in `sourceChecksum`. An item without such metadata is left alone, one that cannot be cleaned is named in `failed`, and a failure for one item does not stop the others. `CONFLICT` while `stripImageMetadata` is off. */
   stripStored(options?: { limit?: number; after?: string }): Promise<Result<StripStoredOutcome, MediaError>>;
   reconcile(options?: { delete?: boolean }): Promise<Result<Reconciliation, MediaError>>;
   syncPublic(): Promise<Result<PublicSync, MediaError>>;
@@ -399,8 +399,10 @@ function unsanitisedUpload(pipeline: PipelineManifest): string | null {
   return null;
 }
 
+const STRIP_STORED_PAGE = 100;
+
 const METADATA_FORMATS: Readonly<Record<string, string>> = { "image/avif": "an AVIF image", "image/heic": "a HEIC image", "image/heif": "a HEIF image", "image/tiff": "a TIFF image", "image/jxl": "a JPEG XL image" };
-const STORE_HINT = 'The operator can set unstrippableImages: "store" to store such files as they are sent.';
+const STORE_HINT = 'The operator can set unstrippableImages to "store" to store such files as they are sent.';
 
 function unstrippableMessage(filename: string, stripped: StripResult, essence: string, data: Uint8Array): string | null {
   const name = safeName(filename);
@@ -1003,10 +1005,6 @@ export async function createMediaDefault(config: Config, blobs: Blobstore, db: P
       const location = keyFor(folderPath.value, name);
       const stripped = stripImageMetadata(file.data);
       const stripping = config.stripImageMetadata !== false;
-      if (stripping && config.unstrippableImages !== "store") {
-        const refusal = unstrippableMessage(file.filename, stripped, essence, file.data);
-        if (refusal !== null) return err(failure("UNSUPPORTED", refusal));
-      }
       const released = await releaseFailed(location);
       if (isErr(released)) return released;
       const strippedData = stripped.kind === "stripped" ? stripped.data : file.data;
@@ -1017,6 +1015,10 @@ export async function createMediaDefault(config: Config, blobs: Blobstore, db: P
       const existing = await existingFor(location, [checksum, sent], sent);
       if (isErr(existing)) return existing;
       if (existing.value !== null) return ok({ item: existing.value, created: false });
+      if (stripping && config.unstrippableImages === "reject") {
+        const refusal = unstrippableMessage(file.filename, stripped, essence, file.data);
+        if (refusal !== null) return err(failure("UNSUPPORTED", refusal));
+      }
       const parsedProvenance = parseProvenance(provenance);
       if (isErr(parsedProvenance)) return parsedProvenance;
       const size = essence.startsWith("image/") ? imageSize(data) : null;
@@ -1541,7 +1543,7 @@ export async function createMediaDefault(config: Config, blobs: Blobstore, db: P
       if (config.stripImageMetadata === false) return err(failure("CONFLICT", "media/default: stripImageMetadata is off, so media.stripStored has nothing to apply – set it to true first"));
       const outcome: StripStoredOutcome = { ids: [], unchanged: [], failed: [], counts: { scanned: 0, changed: 0, unchanged: 0, failed: 0 }, next: null };
       let cursor = options.after ?? null;
-      let remaining = options.limit ?? Number.POSITIVE_INFINITY;
+      let remaining = options.limit ?? STRIP_STORED_PAGE;
       while (remaining > 0) {
         const size = Math.min(SCAN_PAGE, remaining);
         const where: Filter = { ...READY, contentType: { in: STRIPPABLE_TYPES } };

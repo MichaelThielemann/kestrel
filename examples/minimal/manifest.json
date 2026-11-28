@@ -517,8 +517,8 @@
                 "reject",
                 "store"
               ],
-              "default": "reject",
-              "description": "What media.upload does, while stripImageMetadata is on, with an image whose metadata it cannot remove (AVIF, HEIC, HEIF, TIFF, JPEG XL, or a JPEG, PNG, WebP or GIF that cannot be read to its end): \"reject\" refuses it with UNSUPPORTED, \"store\" stores it as sent and keeps its metadata"
+              "default": "store",
+              "description": "What media.upload does, while stripImageMetadata is on, with an image whose metadata it cannot remove (AVIF, HEIC, HEIF, TIFF, JPEG XL, or a JPEG, PNG, WebP or GIF that cannot be read to its end): \"store\" (default) stores it as sent and keeps its metadata, \"reject\" refuses it with UNSUPPORTED; an item that is already stored is answered as before"
             },
             "trashRetentionDays": {
               "type": "integer",
@@ -725,9 +725,9 @@
             "secret": false,
             "set": false,
             "status": "default",
-            "value": "reject",
+            "value": "store",
             "redacted": false,
-            "default": "reject"
+            "default": "store"
           },
           {
             "path": "trashRetentionDays",
@@ -6604,7 +6604,7 @@
       "module": "media/default",
       "factory": false,
       "description": {
-        "summary": "Remove the metadata (EXIF with GPS, XMP, IPTC, comments, embedded thumbnails) from the stored JPEG, PNG, WebP and GIF originals that were stored with it, as an upload does with stripImageMetadata on: the blob and the public copy are rewritten, size and checksum are recorded and the earlier checksum goes to sourceChecksum. Only ready items are looked at; an item that has no such metadata is left alone, so running it again changes nothing; one that cannot be cleaned is named in failed, and a failure for one item does not stop the others. Walks the library in id order, all at once or, with limit, a page at a time (next is the after of the following request). Refuses with 409 while stripImageMetadata is off",
+        "summary": "Remove the metadata (EXIF with GPS, XMP, IPTC, comments, embedded thumbnails) from the stored JPEG, PNG, WebP and GIF originals that were stored with it, as an upload does with stripImageMetadata on: the blob and the public copy are rewritten, size and checksum are recorded and the earlier checksum goes to sourceChecksum. Only ready items are looked at; an item that has no such metadata is left alone, so running it again changes nothing; one that cannot be cleaned is named in failed, and a failure for one item does not stop the others. Looks at one page of the library in id order, 100 items or limit (next is the after of the following request, null at the end). Refuses with 409 while stripImageMetadata is off",
         "reads": [],
         "writes": [
           "result"
@@ -6616,7 +6616,7 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 500,
-              "description": "the most items to look at in this request; omitted means the whole library"
+              "description": "the most items to look at in this request; omitted means 100"
             },
             "after": {
               "type": "string",
@@ -31984,7 +31984,7 @@
           "name": "media.stripStored",
           "module": "media/default",
           "description": {
-            "summary": "Remove the metadata (EXIF with GPS, XMP, IPTC, comments, embedded thumbnails) from the stored JPEG, PNG, WebP and GIF originals that were stored with it, as an upload does with stripImageMetadata on: the blob and the public copy are rewritten, size and checksum are recorded and the earlier checksum goes to sourceChecksum. Only ready items are looked at; an item that has no such metadata is left alone, so running it again changes nothing; one that cannot be cleaned is named in failed, and a failure for one item does not stop the others. Walks the library in id order, all at once or, with limit, a page at a time (next is the after of the following request). Refuses with 409 while stripImageMetadata is off",
+            "summary": "Remove the metadata (EXIF with GPS, XMP, IPTC, comments, embedded thumbnails) from the stored JPEG, PNG, WebP and GIF originals that were stored with it, as an upload does with stripImageMetadata on: the blob and the public copy are rewritten, size and checksum are recorded and the earlier checksum goes to sourceChecksum. Only ready items are looked at; an item that has no such metadata is left alone, so running it again changes nothing; one that cannot be cleaned is named in failed, and a failure for one item does not stop the others. Looks at one page of the library in id order, 100 items or limit (next is the after of the following request, null at the end). Refuses with 409 while stripImageMetadata is off",
             "reads": [],
             "writes": [
               "result"
@@ -31996,7 +31996,7 @@
                   "type": "integer",
                   "minimum": 1,
                   "maximum": 500,
-                  "description": "the most items to look at in this request; omitted means the whole library"
+                  "description": "the most items to look at in this request; omitted means 100"
                 },
                 "after": {
                   "type": "string",

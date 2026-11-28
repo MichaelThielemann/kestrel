@@ -94,7 +94,7 @@ describe("media/default", () => {
   });
 
   it("stores an image with the type its content has when the declared type differs", async () => {
-    const { media, blobs } = await make({ ...BASE_CONFIG, unstrippableImages: "store" });
+    const { media, blobs } = await make();
     const signature = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
     const item = expectOk(await media.upload({ filename: "photo.jpg", contentType: "image/jpeg", data: signature })).item;
     expect(item.contentType).toBe("image/png");
@@ -676,7 +676,7 @@ describe("media/default", () => {
   });
 
   it("reads image dimensions from the file header", async () => {
-    const { media } = await make({ ...BASE_CONFIG, allowedTypes: ["image/*"], deniedTypes: [], maxBytes: 1000, locales: [], unstrippableImages: "store" });
+    const { media } = await make({ ...BASE_CONFIG, allowedTypes: ["image/*"], deniedTypes: [], maxBytes: 1000, locales: [] });
     const pngHeader = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0x01, 0x40, 0, 0, 0, 0xf0]);
     expect(expectOk(await media.upload({ filename: "a.png", contentType: "image/png", data: pngHeader })).item).toMatchObject({ width: 320, height: 240 });
   });
