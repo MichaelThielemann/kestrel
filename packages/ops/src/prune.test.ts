@@ -150,6 +150,53 @@ describe("backup prune", () => {
       await h.dispose();
     }
   });
+
+  it("deletes the manifest of a backup first, so a prune that stops halfway leaves an incomplete backup that the next prune removes", async () => {
+    let now = Date.parse("2026-10-01T00:00:00Z");
+    const bucket = new MemoryBucket("interrupted-prune", { clock: () => now });
+    const plain = memoryStore(bucket);
+    let deletes = 0;
+    let failSecondDelete = true;
+    const store: typeof plain = {
+      ...plain,
+      async delete(key) {
+        deletes += 1;
+        if (failSecondDelete && deletes === 2) throw new Error("connection reset");
+        await plain.delete(key);
+      },
+    };
+    const h = createHarness({ store });
+    try {
+      const ids: string[] = [];
+      let at = Date.parse("2026-09-01T00:00:00Z");
+      for (let i = 0; i < 15; i++) {
+        at += 60_000;
+        const id = backupId("prod", at, "scheduled", (i + 16).toString(16).padStart(4, "0"));
+        ids.push(id);
+        writeFakeBackup(bucket, id, "6.0.0");
+      }
+      const oldest = ids[0] ?? "";
+      now += 3 * DAY;
+
+      const interrupted = await h.run(["backup", "prune", "--yes"], { clock: () => now });
+      expect(interrupted.code).not.toBe(0);
+      expect(bucket.objects.has(LOCATION + keys.manifest(oldest))).toBe(false);
+      expect([...bucket.objects.keys()].some((k) => k.startsWith(LOCATION + keys.backupDir(oldest)))).toBe(true);
+      const listed = await h.run(["backup", "list"], { clock: () => now });
+      const line = listed.stdout.split("\n").find((l) => l.includes(oldest)) ?? "";
+      expect(line).toContain("incomplete");
+      expect(line).not.toContain("verified");
+
+      failSecondDelete = false;
+      const finished = await h.run(["backup", "prune", "--yes", "--json"], { clock: () => now });
+      expect(finished.stderr).toBe("");
+      expect(finished.code).toBe(0);
+      expect(finished.json.backups).toEqual([oldest]);
+      expect([...bucket.objects.keys()].some((k) => k.startsWith(LOCATION + keys.backupDir(oldest)))).toBe(false);
+    } finally {
+      await h.dispose();
+    }
+  });
 });
 
 describe("backup prune at a location shared by environments", () => {

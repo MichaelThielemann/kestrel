@@ -202,6 +202,10 @@
 - `kestrel-ops`, `target-cloudfoundry`: `kestrel update` warns (`verify ready`) when the readiness answer is 200 and
   its body is not a JSON object, for instance because a proxy cut it. The verdict still follows the status. A
   `ReadyProbe` of outcome `ready` has the new optional field `note`.
+- `kestrel-ops`: `backup prune` deletes the `manifest.json` of a backup before its other keys. A prune that stops
+  between two deletes leaves a backup that `backup list` shows as `incomplete` and the next prune removes. Earlier, it
+  deleted the keys in list order, so a stop could leave a backup without `db.sqlite` that `backup list` still showed
+  as `verified`.
 - `kestrel-ops`: the TSDoc of `migrateCopy` and of `MigrateResult.changedTables` says what `migrate-check` checks:
   a storage migration still pending, and a table the storage phase changed although no module converted anything.
   It no longer claims that only the content-migration ledger and migrated collections may change; what the local

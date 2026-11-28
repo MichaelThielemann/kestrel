@@ -567,6 +567,8 @@ async function backupIdsAtLocation(ctx: Pick<OpsContext, "backups" | "location">
  * backups live in a store of their own; a probe it cannot list or delete there is warned about once and left in place.
  * It also removes the droplet bits and the recorded configuration of update runs of the environment that no rollback
  * needs any more (`obsoleteSavedCode`), which the `retire` step of a later deploy could not delete, once they are a day old.
+ * It deletes a backup's `manifest.json` before its other keys, so a prune that stops halfway leaves an incomplete
+ * backup that the next prune removes.
  *
  * With `backups.retention.maxAgeDays` set, a backup older than that (by the time in its id, not by its verification)
  * is kept neither by the count of its kind nor as the newest of its Kestrel major, so a deleted account or original
@@ -642,7 +644,11 @@ export async function prune(ctx: OpsContext, dryRun: boolean): Promise<PruneResu
   const due = remove.length > 0 || objects.length > 0 || savedCode.length > 0;
   if (due) {
     await confirm(ctx.answers, "prune-delete", fixedText`prune removes ${remove.length} backup(s) and ${objects.length} object(s)${savedCode.length > 0 ? fixedText`, and ${savedCode.length} file(s) of saved code or recorded configuration no rollback needs any more` : literal("")}`);
-    for (const id of remove) for (const info of await ctx.backups.list(ctx.location + keys.backupDir(id))) await ctx.backups.delete(info.key);
+    for (const id of remove) {
+      const listed = await ctx.backups.list(ctx.location + keys.backupDir(id));
+      const manifest = ctx.location + keys.manifest(id);
+      for (const info of [...listed.filter((i) => i.key === manifest), ...listed.filter((i) => i.key !== manifest)]) await ctx.backups.delete(info.key);
+    }
     for (const key of objects) await ctx.backups.delete(key);
     for (const key of savedCode) await ctx.backups.delete(key);
   }

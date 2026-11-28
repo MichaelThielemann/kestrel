@@ -480,7 +480,8 @@ of a backup it keeps cannot be parsed or holds another number of entries than it
 objects that backup refers to are then unknown. A backup's
 verification state is the result of its newest verification; a `manifest.json`, `blobs.jsonl` or `site.jsonl`
 that cannot be parsed fails it. Interactive runs ask before deleting;
-`--dry-run` only lists. A run that deletes also removes, after the backups and objects that are due, the clock and
+`--dry-run` only lists. Prune deletes a backup's `manifest.json` before its other keys, so a prune that stops
+halfway leaves a backup that `backup list` shows as `incomplete` and the next prune removes. A run that deletes also removes, after the backups and objects that are due, the clock and
 protection probes older than an hour that a refused delete left under `.kestrel-clock/` or `probes/` of the backup
 location, and below the replica prefix when the backup location lies in a store of its own; a probe its credentials
 may not list or delete there stays, and the prune warns once and ends as it would without it. Prune also removes the
