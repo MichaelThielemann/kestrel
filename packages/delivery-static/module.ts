@@ -335,7 +335,7 @@ export default defineModule({
       errors: { 503: "the marks or their jobs could not be written" },
     }),
     markMoved: {
-      summary: "Mark the own outputs of every document in payload.moves (site.pathsMoved) and every output linking to one of them for a re-render at its new path, and start it outside the request (adds `_moved: { marked }` to the result)",
+      summary: "Mark the outputs of every delivered locale of every document in payload.moves (site.pathsMoved) and every output linking to one of them for a re-render at its new path, and start it outside the request (adds `_moved: { marked }` to the result)",
       reads: ["payload"],
       writes: ["result._moved"],
       input: { type: "object", properties: { moves: { type: "array", items: { type: "object", properties: { type: { type: "string" }, id: { type: "string" }, locale: { type: "string" }, from: { type: ["string", "null"] }, to: { type: ["string", "null"] } }, required: ["type", "id", "locale", "from", "to"] } } }, required: ["moves"], additionalProperties: true },

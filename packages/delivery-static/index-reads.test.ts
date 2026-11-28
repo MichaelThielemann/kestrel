@@ -170,7 +170,17 @@ async function routedSite(options: { fallback: boolean }) {
     expectOk(await delivery.publish(type, id));
     return id;
   };
-  return { content, raw, delivery, failing, save, files: () => indexFiles(blobs) };
+  const saveUntitled = async (type: string, de: Record<string, unknown>, en: Record<string, unknown>): Promise<string> => {
+    const id = expectOk(await content.create(type, de, { locale: "de" })).id;
+    expectOk(await raw.update(type, id, en, { locale: "en" }));
+    const plan = expectOk(await paths.planRebuild());
+    const runId = randomUUID();
+    expectOk(await paths.applyRebuild(plan, runId));
+    await paths.announce(runId);
+    expectOk(await delivery.publish(type, id));
+    return id;
+  };
+  return { content, raw, delivery, failing, save, saveUntitled, files: () => indexFiles(blobs) };
 }
 
 async function seedRouted(s: Awaited<ReturnType<typeof routedSite>>): Promise<void> {
@@ -179,8 +189,8 @@ async function seedRouted(s: Awaited<ReturnType<typeof routedSite>>): Promise<vo
   await s.save("pages", { slug: "intern", title: "Intern", status: "published", seo: { noindex: true } }, { slug: "internal", title: "Internal", status: "published" });
   await s.save("pages", { slug: "angebot", title: "Angebot", status: "published", seo: { title: "Unser Angebot", description: "Preise <und> Leistungen" } }, { slug: "offer", title: "Offer", status: "published", seo: { description: "Prices" } });
   await s.save("pages", { slug: "leistungen", title: "Leistungen", status: "published", seo: { title: "Alle Leistungen" } }, { slug: "services", title: "Services", status: "published" });
-  await s.save("pages", { slug: "preise", title: "Preise", status: "published" }, { slug: "prices", status: "published" });
-  await s.save("pages", { slug: "neu", title: "Neu", status: "draft" }, { slug: "new", status: "published" });
+  await s.saveUntitled("pages", { slug: "preise", title: "Preise", status: "published" }, { slug: "prices", status: "published" });
+  await s.saveUntitled("pages", { slug: "neu", title: "Neu", status: "draft" }, { slug: "new", status: "published" });
   await s.save("pages", { slug: "nur-englisch", title: "Nur Englisch", status: "draft", seo: { description: "Noch ein Entwurf" }, body: "<p>Entwurf</p>" }, { slug: "english-only", title: "English only", status: "published" });
   const about = await s.save("pages", { slug: "ueber-uns", title: "Über uns", status: "published" }, { slug: "about", title: "About", status: "published", seo: { noindex: false } });
   await s.save("pages", { slug: "team", title: "Team", status: "published", parent: about, body: "<h2>Wer wir sind</h2><p>Ein kleines Team</p>" }, { slug: "team", title: "Our team", status: "draft" });

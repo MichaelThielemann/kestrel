@@ -147,7 +147,7 @@ export interface Delivery {
   exportLlmsFull(): Promise<Result<{ entries: number }, DeliveryError>>;
   /** Marks every `live` or `error` output whose last render read one of `ids` of `type`, a list `type`'s store now puts one of them in, a link whose path changed, or nothing known. */
   markDependents(type: string, ids: readonly string[]): Promise<Result<{ marked: number }, DeliveryError>>;
-  /** Marks the own outputs of every moved document, then every output whose last render linked to one of them at a path that changed. */
+  /** Marks the outputs of every delivered locale of every moved document, whichever of its locales moved, since each output embeds the paths of all locales; then marks every output whose last render linked to one of them at a path that changed. A move costs one render per delivered locale of each moved document. */
   markMoved(moves: readonly MovedPath[]): Promise<Result<{ marked: number }, DeliveryError>>;
   /** Marks every output of a delivered type, creating a marked `draft` row for each document and locale without one. */
   markAll(type: string): Promise<Result<{ marked: number }, DeliveryError>>;
@@ -1437,13 +1437,12 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
   const markMoved: Delivery["markMoved"] = async (moves) => {
     const byType = new Map<string, Set<string>>();
     for (const move of moves) byType.set(move.type, (byType.get(move.type) ?? new Set<string>()).add(move.id));
-    const wanted = new Set(moves.map((m) => `${m.type}\u0000${m.id}\u0000${m.locale}`));
     const own: string[] = [];
     for (const [type, ids] of byType) {
       if (!deliveredTypes.includes(type)) continue;
       for (const chunk of chunks([...ids], MARK_CHUNK)) {
         const listed = await pagedRows({ type, docId: { in: chunk } }, (rows) => {
-          for (const row of rows) if (wanted.has(`${row.type}\u0000${row.docId}\u0000${row.locale}`)) own.push(row.id);
+          for (const row of rows) if (deliveredLocales.includes(row.locale)) own.push(row.id);
           return ok();
         });
         if (isErr(listed)) return listed;

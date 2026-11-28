@@ -240,7 +240,10 @@
   error as before. `media.trashFolder` reports the same lists and keeps the folder rows while an item is in `failed`.
   An admin interface that counts only `ids` as done does not show a request that failed in part as failed, for the
   ids in `failed` and `copyFailed`, until it reads the two lists.
-
+- `delivery-static`: `delivery.markMoved` marks the outputs of every delivered locale of a moved document, not only
+  the locales whose path moved. Each output embeds the paths of all locales, so renaming the English slug of a parent
+  left the German output of its subpages linking to the removed English path until they were saved again or published
+  with "Publish all". A move costs one render per further delivered locale.
 - `replication-sqlite`: `restoreFromBlobs` and `prepareRestore` answer `TRANSIENT`, naming the image size and the
   directory, when the disk is full or the quota is used up (`ENOSPC`, `EDQUOT`) while the restore image is written;
   earlier they threw. The error carries `details.diskFull`. The `.part` file is removed as before, and other write

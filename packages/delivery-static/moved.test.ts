@@ -190,6 +190,29 @@ describe("delivery/static: re-rendering moved outputs", () => {
     expect(h.html("/familie/kind")).toContain("<h1>Kind</h1>");
   });
 
+  it("renaming the English slug of a parent marks every delivered locale of the parent and its subpages, not only English", async () => {
+    const h = await routedDelivery();
+    const parent = await h.create({ slug: "eltern", title: "Eltern", status: "published" });
+    await h.update(parent, { slug: "parents", title: "Parents", status: "published" }, "en");
+    const child = await h.create({ slug: "kind", title: "Kind", status: "published", parent });
+    await h.update(child, { slug: "child", title: "Child", status: "published" }, "en");
+    const other = await h.create({ slug: "other", title: "Other", status: "published" });
+    for (const id of [parent, child, other]) expectOk(await h.delivery.publish("pages", id));
+    expect(h.html("/en/parents/child")).toContain("<h1>Child</h1>");
+    h.moves.length = 0;
+
+    await h.update(parent, { slug: "family" }, "en");
+    expect(h.moves.map(({ id, locale }) => `${id}/${locale}`).sort()).toEqual([`${child}/en`, `${parent}/en`].sort());
+    expectOk(await h.delivery.markMoved(h.moves));
+    expect(await h.marked()).toEqual([`${child}/de`, `${child}/en`, `${parent}/de`, `${parent}/en`].sort());
+
+    await h.settle();
+    expect(h.html("/en/parents/child")).toBeNull();
+    expect(h.html("/en/family/child")).toContain("<h1>Child</h1>");
+    expect(h.html("/eltern/kind")).toContain("<h1>Kind</h1>");
+    expect(h.html("/other")).toContain("<h1>Other</h1>");
+  });
+
   it("swapped slugs leave each page's files at its new path", async () => {
     const h = await routedDelivery();
     const x = await h.create({ slug: "x", title: "X", status: "published" });

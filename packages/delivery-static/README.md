@@ -218,10 +218,12 @@ dependencies are marked by every change. Drafts are never marked, and a re-rende
 change marks each dependent output once and a cycle of pages that show each other ends after one round.
 
 **Moved paths.** `delivery.markMoved` runs on `site.pathsMoved` and takes `{ type, id, locale, from, to }` entries
-from the payload's `moves`. It marks the moved documents' own `live` or `error` outputs in those locales, which a
-change of their own document would not mark, looking their status rows up by type, document and locale, so a row a
-5.x release created under a random id is marked as well, and then every output that linked to one of them at a path that is
-no longer current. The re-render stores each output at its new path and removes the old path's files unless
+from the payload's `moves`. It marks the `live` or `error` outputs of every moved document in every delivered locale, not only in the locales
+listed, because each output embeds the paths of all locales of its document and would keep linking to a path that is gone
+(a renamed English parent slug also marks the German output of its subpages). A change of the document itself would not mark
+them. The status rows are looked up by type and document, so a row a 5.x release created under a random id is marked as
+well, and then every output that linked to one of them at a path that is no longer current. A move therefore costs one
+render per delivered locale of each moved document. The re-render stores each output at its new path and removes the old path's files unless
 another output owns them, so two pages that swapped slugs each end up at their new path.
 
 ```ts
@@ -523,7 +525,7 @@ Not included: CDN invalidation, a sitemap index for more than 50 000 URLs.
 | `delivery.exportIndexes` | Write sitemap.xml, robots.txt and llms.txt from the outputs that serve a file (live or error) of every delivered type, skipping noindex pages (adds `_indexes: { entries }` to the result) | – | `result._indexes` | – | { _indexes: object, … } | 503 a file could not be written or a dependency failed | – | no |
 | `delivery.exportLlmsFull` | Write llms-full.txt from the stored HTML of the same entries when `llms.full` is set (adds `_llmsFull: { entries }` to the result) | – | `result._llmsFull` | – | { _llmsFull: object, … } | 503 the file could not be written or a dependency failed | – | no |
 | `delivery.markDependents:<arg>` | Mark every published output whose last render read the changed <arg> (payload id and ids) for a re-render, and start it outside the request (adds `_dependents: { marked }` to the result) | `payload` | `result._dependents` | object | { _dependents: object, … } | 503 the marks or their jobs could not be written | – | no |
-| `delivery.markMoved` | Mark the own outputs of every document in payload.moves (site.pathsMoved) and every output linking to one of them for a re-render at its new path, and start it outside the request (adds `_moved: { marked }` to the result) | `payload` | `result._moved` | { moves: object[], … } | { _moved: object, … } | 400 payload.moves is missing or malformed; 503 the marks or their jobs could not be written | – | no |
+| `delivery.markMoved` | Mark the outputs of every delivered locale of every document in payload.moves (site.pathsMoved) and every output linking to one of them for a re-render at its new path, and start it outside the request (adds `_moved: { marked }` to the result) | `payload` | `result._moved` | { moves: object[], … } | { _moved: object, … } | 400 payload.moves is missing or malformed; 503 the marks or their jobs could not be written | – | no |
 | `delivery.markAll:<arg>` | Mark every <arg> output for a re-render in the background, including documents that were never delivered (adds `marked` to the result) | – | `result` | – | { marked: integer, … } | 503 the marks or their jobs could not be written | – | no |
 | `delivery.checkBuild` | Mark every delivered output for a re-render when payload.build differs from the stored build or result._databaseRestoredAt, set by an earlier step, names a database restore not handled yet, then store both | `payload`, `result._databaseRestoredAt?` | `result` | { build: string, … } | { changed: boolean, restored: boolean, marked: integer, … } | 400 payload.build is missing; 503 the marks could not be written; the build is not stored | – | no |
 | `delivery.republishOutput` | Render one marked output (payload type, docId, locale) under a claim; a failed render is recorded on the output and answered as an error so the event delivery retries it | `payload` | `result` | { type: string, docId: string, locale: string, … } | { rendered: boolean, state: "live" \| "error" \| "draft" \| null, … } | 400 payload needs type, docId and locale; 503 the render failed or another render holds the output | – | no |
