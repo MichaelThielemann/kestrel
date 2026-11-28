@@ -5765,7 +5765,7 @@
       "module": "media/default",
       "factory": false,
       "description": {
-        "summary": "Move the items in body.ids to the trash: the library no longer shows them, their names are free and their public copies are removed, while media@1 still reads them as ready until media.purge; per-id answer: result.ids holds every id that is trashed afterwards, an already trashed one also in result.unchanged (its public copy is removed again), an unknown one is skipped",
+        "summary": "Move the items in body.ids to the trash: the library no longer shows them, their names are free and their public copies are removed, while media@1 still reads them as ready until media.purge; per-id answer: result.ids holds every id that is trashed afterwards, an already trashed one also in result.unchanged (its public copy is removed again), an unknown one is skipped; a store failure for one id does not stop the others: an id that is trashed but whose public copy stayed is in result.copyFailed, and a repeated request removes the copy, an id that could not be moved stays as it was and is in result.failed, and only when no id was trashed and one failed does the step answer with the error",
         "reads": [],
         "writes": [
           "result"
@@ -5830,6 +5830,44 @@
                 "minimum": 0
               },
               "description": "per id in ids, the item's trash version after the step; it rises by one with every move into or out of the trash, which lets a later step tell which of two overlapping moves came last"
+            },
+            "copyFailed": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "message"
+                ]
+              },
+              "description": "ids in ids whose public copy could not be removed (media.trash) or written (media.restore); they are in the target state, a repeated step finishes the copy, and the error is logged. Absent when none"
+            },
+            "failed": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "message"
+                ]
+              },
+              "description": "ids whose move could not be made, with the store's message; each stays in the state it was in and is not in ids. When no id reached the target state and one failed, the step answers with the error instead. Absent when none"
             }
           },
           "required": [
@@ -5849,7 +5887,7 @@
       "module": "media/default",
       "factory": false,
       "description": {
-        "summary": "Move every ready item in a folder's subtree to the trash, delete its failed and abandoned uploads, and drop the folder rows of that subtree; an upload still under way keeps its folder listed; media.restore recreates the folders of the items it restores; result.ids also holds the items of the subtree already in the trash, named in result.unchanged, so a repeated request reaches them again after the folder is gone",
+        "summary": "Move every ready item in a folder's subtree to the trash, delete its failed and abandoned uploads, and drop the folder rows of that subtree; an upload still under way keeps its folder listed; media.restore recreates the folders of the items it restores; result.ids also holds the items of the subtree already in the trash, named in result.unchanged, so a repeated request reaches them again after the folder is gone; an item that could not be moved stays in the library, keeps the folder listed and is in result.failed, an item whose public copy stayed is in result.copyFailed, as for media.trash",
         "reads": [
           "params.path"
         ],
@@ -5881,6 +5919,44 @@
                 "minimum": 0
               },
               "description": "per id in ids, the item's trash version after the step; it rises by one with every move into or out of the trash, which lets a later step tell which of two overlapping moves came last"
+            },
+            "copyFailed": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "message"
+                ]
+              },
+              "description": "ids in ids whose public copy could not be removed (media.trash) or written (media.restore); they are in the target state, a repeated step finishes the copy, and the error is logged. Absent when none"
+            },
+            "failed": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "message"
+                ]
+              },
+              "description": "ids whose move could not be made, with the store's message; each stays in the state it was in and is not in ids. When no id reached the target state and one failed, the step answers with the error instead. Absent when none"
             }
           },
           "required": [
@@ -5901,7 +5977,7 @@
       "module": "media/default",
       "factory": false,
       "description": {
-        "summary": "Bring the trashed items in body.ids back with the same id, key, path, folder and texts; a display name taken meanwhile becomes <stem>-<n>.<ext> (listed in renamed); per-id answer: result.ids holds every id that is ready afterwards, an already ready one also in result.unchanged (its public copy is ensured), an unknown one is skipped",
+        "summary": "Bring the trashed items in body.ids back with the same id, key, path, folder and texts; a display name taken meanwhile becomes <stem>-<n>.<ext> (listed in renamed); per-id answer: result.ids holds every id that is ready afterwards, an already ready one also in result.unchanged (its public copy is ensured), an unknown one is skipped; a store failure for one id does not stop the others: an id that is back but whose public copy was not written is in result.copyFailed, and a repeated request writes the copy, an id that could not be brought back stays in the trash and is in result.failed, and only when no id came back and one failed does the step answer with the error",
         "reads": [],
         "writes": [
           "result"
@@ -5966,6 +6042,44 @@
                 "minimum": 0
               },
               "description": "per id in ids, the item's trash version after the step; it rises by one with every move into or out of the trash, which lets a later step tell which of two overlapping moves came last"
+            },
+            "copyFailed": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "message"
+                ]
+              },
+              "description": "ids in ids whose public copy could not be removed (media.trash) or written (media.restore); they are in the target state, a repeated step finishes the copy, and the error is logged. Absent when none"
+            },
+            "failed": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "message"
+                ]
+              },
+              "description": "ids whose move could not be made, with the store's message; each stays in the state it was in and is not in ids. When no id reached the target state and one failed, the step answers with the error instead. Absent when none"
             },
             "renamed": {
               "type": "array",
@@ -28032,7 +28146,7 @@
           "name": "media.restore",
           "module": "media/default",
           "description": {
-            "summary": "Bring the trashed items in body.ids back with the same id, key, path, folder and texts; a display name taken meanwhile becomes <stem>-<n>.<ext> (listed in renamed); per-id answer: result.ids holds every id that is ready afterwards, an already ready one also in result.unchanged (its public copy is ensured), an unknown one is skipped",
+            "summary": "Bring the trashed items in body.ids back with the same id, key, path, folder and texts; a display name taken meanwhile becomes <stem>-<n>.<ext> (listed in renamed); per-id answer: result.ids holds every id that is ready afterwards, an already ready one also in result.unchanged (its public copy is ensured), an unknown one is skipped; a store failure for one id does not stop the others: an id that is back but whose public copy was not written is in result.copyFailed, and a repeated request writes the copy, an id that could not be brought back stays in the trash and is in result.failed, and only when no id came back and one failed does the step answer with the error",
             "reads": [],
             "writes": [
               "result"
@@ -28097,6 +28211,44 @@
                     "minimum": 0
                   },
                   "description": "per id in ids, the item's trash version after the step; it rises by one with every move into or out of the trash, which lets a later step tell which of two overlapping moves came last"
+                },
+                "copyFailed": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "message": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "message"
+                    ]
+                  },
+                  "description": "ids in ids whose public copy could not be removed (media.trash) or written (media.restore); they are in the target state, a repeated step finishes the copy, and the error is logged. Absent when none"
+                },
+                "failed": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "message": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "message"
+                    ]
+                  },
+                  "description": "ids whose move could not be made, with the store's message; each stays in the state it was in and is not in ids. When no id reached the target state and one failed, the step answers with the error instead. Absent when none"
                 },
                 "renamed": {
                   "type": "array",
@@ -31948,7 +32100,7 @@
           "name": "media.trash",
           "module": "media/default",
           "description": {
-            "summary": "Move the items in body.ids to the trash: the library no longer shows them, their names are free and their public copies are removed, while media@1 still reads them as ready until media.purge; per-id answer: result.ids holds every id that is trashed afterwards, an already trashed one also in result.unchanged (its public copy is removed again), an unknown one is skipped",
+            "summary": "Move the items in body.ids to the trash: the library no longer shows them, their names are free and their public copies are removed, while media@1 still reads them as ready until media.purge; per-id answer: result.ids holds every id that is trashed afterwards, an already trashed one also in result.unchanged (its public copy is removed again), an unknown one is skipped; a store failure for one id does not stop the others: an id that is trashed but whose public copy stayed is in result.copyFailed, and a repeated request removes the copy, an id that could not be moved stays as it was and is in result.failed, and only when no id was trashed and one failed does the step answer with the error",
             "reads": [],
             "writes": [
               "result"
@@ -32013,6 +32165,44 @@
                     "minimum": 0
                   },
                   "description": "per id in ids, the item's trash version after the step; it rises by one with every move into or out of the trash, which lets a later step tell which of two overlapping moves came last"
+                },
+                "copyFailed": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "message": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "message"
+                    ]
+                  },
+                  "description": "ids in ids whose public copy could not be removed (media.trash) or written (media.restore); they are in the target state, a repeated step finishes the copy, and the error is logged. Absent when none"
+                },
+                "failed": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "message": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "message"
+                    ]
+                  },
+                  "description": "ids whose move could not be made, with the store's message; each stays in the state it was in and is not in ids. When no id reached the target state and one failed, the step answers with the error instead. Absent when none"
                 }
               },
               "required": [
@@ -32193,7 +32383,7 @@
           "name": "media.trashFolder",
           "module": "media/default",
           "description": {
-            "summary": "Move every ready item in a folder's subtree to the trash, delete its failed and abandoned uploads, and drop the folder rows of that subtree; an upload still under way keeps its folder listed; media.restore recreates the folders of the items it restores; result.ids also holds the items of the subtree already in the trash, named in result.unchanged, so a repeated request reaches them again after the folder is gone",
+            "summary": "Move every ready item in a folder's subtree to the trash, delete its failed and abandoned uploads, and drop the folder rows of that subtree; an upload still under way keeps its folder listed; media.restore recreates the folders of the items it restores; result.ids also holds the items of the subtree already in the trash, named in result.unchanged, so a repeated request reaches them again after the folder is gone; an item that could not be moved stays in the library, keeps the folder listed and is in result.failed, an item whose public copy stayed is in result.copyFailed, as for media.trash",
             "reads": [
               "params.path"
             ],
@@ -32225,6 +32415,44 @@
                     "minimum": 0
                   },
                   "description": "per id in ids, the item's trash version after the step; it rises by one with every move into or out of the trash, which lets a later step tell which of two overlapping moves came last"
+                },
+                "copyFailed": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "message": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "message"
+                    ]
+                  },
+                  "description": "ids in ids whose public copy could not be removed (media.trash) or written (media.restore); they are in the target state, a repeated step finishes the copy, and the error is logged. Absent when none"
+                },
+                "failed": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "message": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "message"
+                    ]
+                  },
+                  "description": "ids whose move could not be made, with the store's message; each stays in the state it was in and is not in ids. When no id reached the target state and one failed, the step answers with the error instead. Absent when none"
                 }
               },
               "required": [

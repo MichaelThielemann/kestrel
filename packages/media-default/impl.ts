@@ -138,8 +138,22 @@ export interface TrashOutcome {
   skipped: Array<{ id: string; reason: TrashSkipReason }>;
 }
 
-/** The outcome of a trash or restore: `ids` holds every id that is in the target state afterwards, so a repeated call hands on the ids an earlier, failed call already moved; `unchanged` names those among them that were in that state before. */
-export interface MoveOutcome extends TrashOutcome {
+/** An id a trash or restore could not finish, with the message of the store that refused. */
+export interface MoveFailure {
+  id: string;
+  message: string;
+}
+
+/** What went wrong for single ids of a trash or restore that moved others; a field is absent when nothing failed in that way. */
+export interface MoveFailures {
+  /** Ids in `ids` whose public copy could not be removed (trash) or written (restore); a repeated call finishes the copy. */
+  copyFailed?: MoveFailure[];
+  /** Ids whose move could not be made; each stays in the state it was in and is not in `ids`. */
+  failed?: MoveFailure[];
+}
+
+/** The outcome of a trash or restore: `ids` holds every id that is in the target state afterwards, so a repeated call hands on the ids an earlier, failed call already moved; `unchanged` names those among them that were in that state before. A store failure for one id does not stop the others; it is named in `copyFailed` or `failed`, and the step answers an error only when no id reached the target state and one failed. */
+export interface MoveOutcome extends TrashOutcome, MoveFailures {
   unchanged: string[];
   /** The `trashVersion` of each id in `ids` after the step (`0` for an item never moved), which lets a later step tell which of two overlapping moves came last. */
   trashVersions: Record<string, number>;
@@ -285,8 +299,8 @@ export interface Media extends MediaFiles {
   removeFolder(path: string): Promise<Result<{ ok: true; removed: number; ids: string[] } | null, MediaError>>;
   /** Moves ready items to the trash: the library no longer shows them, their name is free and their public copy is removed, while media@1 still reads them as ready. */
   trash(ids: string[]): Promise<Result<MoveOutcome, MediaError>>;
-  /** Trashes every ready item in a folder's subtree, deletes its failed and abandoned uploads, and drops the folder rows of that subtree; an upload still under way stays. Items of the subtree already in the trash are handed on in `ids` and named in `unchanged`, so a repeated call reaches them again even when the folder is gone. `null` for a path with neither a folder nor a trashed item. */
-  trashFolder(path: string): Promise<Result<{ path: string; ids: string[]; unchanged: string[]; trashVersions: Record<string, number> } | null, MediaError>>;
+  /** Trashes every ready item in a folder's subtree, deletes its failed and abandoned uploads, and drops the folder rows of that subtree; an upload still under way stays. Items of the subtree already in the trash are handed on in `ids` and named in `unchanged`, so a repeated call reaches them again even when the folder is gone. `null` for a path with neither a folder nor a trashed item. An item that could not be moved stays in the library and keeps the folder listed; it is named in `failed`, and one whose public copy stayed in `copyFailed`, as for `trash`. */
+  trashFolder(path: string): Promise<Result<({ path: string; ids: string[]; unchanged: string[]; trashVersions: Record<string, number> } & MoveFailures) | null, MediaError>>;
   /** Brings trashed items back as they were, recreating their folder and public copy; a taken name becomes `<stem>-<n>.<ext>`, the key and public path never change. */
   restore(ids: string[]): Promise<Result<RestoreOutcome, MediaError>>;
   /** The trashed items, most recently trashed first. */
@@ -926,6 +940,11 @@ export async function createMediaDefault(config: Config, blobs: Blobstore, db: P
     return ok(present);
   };
 
+  const noteFailure = (outcome: MoveFailures, list: keyof MoveFailures, id: string, error: MediaError): void => {
+    (outcome[list] ??= []).push({ id, message: error.message });
+    logger.error(`media/default: ${list === "failed" ? "could not move" : "could not update the public copy of"} ${id}: ${error.message}`, { id, error: error.message });
+  };
+
   const api: Media = {
     async upload(file, folder = "", provenance, svgSanitized = false) {
       const verified = verifiedMediaType(file.contentType, file.data);
@@ -1311,9 +1330,14 @@ export async function createMediaDefault(config: Config, blobs: Blobstore, db: P
     },
     async trash(ids) {
       const outcome: MoveOutcome = { ids: [], unchanged: [], skipped: [], trashVersions: {} };
+      let firstError: MediaError | null = null;
       for (const id of new Set(ids)) {
         const moved = await trashOne(id);
-        if (isErr(moved)) return moved;
+        if (isErr(moved)) {
+          firstError ??= moved.error;
+          noteFailure(outcome, "failed", id, moved.error);
+          continue;
+        }
         if (moved.value === null) {
           outcome.skipped.push({ id, reason: "not_found" });
           continue;
@@ -1322,11 +1346,14 @@ export async function createMediaDefault(config: Config, blobs: Blobstore, db: P
         outcome.ids.push(id);
         outcome.trashVersions[id] = moved.value.version;
         const dropped = await dropCopy(moved.value.item);
-        if (isErr(dropped)) return dropped;
+        if (isErr(dropped)) {
+          noteFailure(outcome, "copyFailed", id, dropped.error);
+          continue;
+        }
         const restoredMeanwhile = await writeCopy(id);
-        if (isErr(restoredMeanwhile)) return restoredMeanwhile;
+        if (isErr(restoredMeanwhile)) noteFailure(outcome, "copyFailed", id, restoredMeanwhile.error);
       }
-      return ok(outcome);
+      return outcome.ids.length === 0 && firstError !== null ? err(firstError) : ok(outcome);
     },
     async trashFolder(path) {
       const clean = safeFolder(path);
@@ -1345,6 +1372,9 @@ export async function createMediaDefault(config: Config, blobs: Blobstore, db: P
         const released = await releaseFailed(item.location);
         if (isErr(released)) return released;
       }
+      const { copyFailed, failed } = trashed.value;
+      const outcome = { path: clean.value, ids: trashed.value.ids, unchanged: trashed.value.unchanged, trashVersions: trashed.value.trashVersions, ...(copyFailed === undefined ? {} : { copyFailed }), ...(failed === undefined ? {} : { failed }) };
+      if (failed !== undefined) return ok(outcome);
       const removed = await db.deleteMany(FOLDERS, { path: clean.value });
       if (isErr(removed)) return removed;
       const subfolderIds: string[] = [];
@@ -1357,13 +1387,21 @@ export async function createMediaDefault(config: Config, blobs: Blobstore, db: P
         const removedSubfolders = await db.deleteMany(FOLDERS, { id: { in: subfolderIds } });
         if (isErr(removedSubfolders)) return removedSubfolders;
       }
-      return ok({ path: clean.value, ids: trashed.value.ids, unchanged: trashed.value.unchanged, trashVersions: trashed.value.trashVersions });
+      return ok(outcome);
     },
     async restore(ids) {
       const outcome: RestoreOutcome = { ids: [], unchanged: [], skipped: [], renamed: [], trashVersions: {} };
+      let firstError: MediaError | null = null;
+      const failed = (id: string, error: MediaError): void => {
+        firstError ??= error;
+        noteFailure(outcome, "failed", id, error);
+      };
       for (const id of new Set(ids)) {
         const found = await db.findOne<MediaItem>(COLLECTION, { id });
-        if (isErr(found)) return found;
+        if (isErr(found)) {
+          failed(id, found.error);
+          continue;
+        }
         const item = found.value;
         if (item === null || (!isReady(item) && item.status !== TRASHED)) {
           outcome.skipped.push({ id, reason: "not_found" });
@@ -1372,10 +1410,16 @@ export async function createMediaDefault(config: Config, blobs: Blobstore, db: P
         let version = item.trashVersion ?? 0;
         if (item.status === TRASHED) {
           const back = await bringBack(item);
-          if (isErr(back)) return back;
+          if (isErr(back)) {
+            failed(id, back.error);
+            continue;
+          }
           if (back.value === null) {
             const again = await db.findOne<MediaItem>(COLLECTION, { id });
-            if (isErr(again)) return again;
+            if (isErr(again)) {
+              failed(id, again.error);
+              continue;
+            }
             if (again.value === null || !isReady(again.value)) {
               outcome.skipped.push({ id, reason: "not_found" });
               continue;
@@ -1390,9 +1434,9 @@ export async function createMediaDefault(config: Config, blobs: Blobstore, db: P
         outcome.ids.push(id);
         outcome.trashVersions[id] = version;
         const copied = await writeCopy(id);
-        if (isErr(copied)) return copied;
+        if (isErr(copied)) noteFailure(outcome, "copyFailed", id, copied.error);
       }
-      return ok(outcome);
+      return outcome.ids.length === 0 && firstError !== null ? err(firstError) : ok(outcome);
     },
     async listTrash(options = {}) {
       const key = localeKey(options.locale);

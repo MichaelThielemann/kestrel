@@ -146,7 +146,9 @@ describe("media/default trash and restore repeated after a partial failure", () 
       }
       return updateMany(collection, filter, patch);
     };
-    expectErr(await media.trash([a.id, b.id]), "TRANSIENT");
+    const partial = expectOk(await media.trash([a.id, b.id]));
+    expect(partial.ids).toEqual([a.id]);
+    expect(partial.failed).toEqual([{ id: b.id, message: "store busy" }]);
     expect((await rowOf(db, a.id))?.status).toBe("trashed");
     expect(expectOk(await media.trash([a.id, b.id]))).toEqual({ ids: [a.id, b.id], unchanged: [a.id], skipped: [], trashVersions: { [a.id]: 1, [b.id]: 1 } });
   });
@@ -165,7 +167,9 @@ describe("media/default trash and restore repeated after a partial failure", () 
       }
       return updateMany(collection, filter, patch);
     };
-    expectErr(await media.restore([a.id, b.id]), "TRANSIENT");
+    const partial = expectOk(await media.restore([a.id, b.id]));
+    expect(partial.ids).toEqual([a.id]);
+    expect(partial.failed).toEqual([{ id: b.id, message: "store busy" }]);
     expect((await rowOf(db, a.id))?.status).toBe("ready");
     expect(expectOk(await media.restore([a.id, b.id]))).toEqual({ ids: [a.id, b.id], unchanged: [a.id], skipped: [], renamed: [], trashVersions: { [a.id]: 2, [b.id]: 2 } });
   });
@@ -194,7 +198,7 @@ describe("media/default trash and restore repeated after a partial failure", () 
       }
       return remove(key);
     };
-    expectErr(await media.trashFolder("trip"), "TRANSIENT");
+    expect(expectOk(await media.trashFolder("trip"))?.copyFailed).toEqual([{ id: b.id, message: "store busy" }]);
     const trashedBefore: string[] = [];
     for (const id of all) if ((await rowOf(db, id))?.status === "trashed") trashedBefore.push(id);
     expect(trashedBefore).toContain(b.id);

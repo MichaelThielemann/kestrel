@@ -210,6 +210,16 @@
 
 ### Fixed
 
+- `media-default`: `media.trash` and `media.restore` no longer stop at the first store failure of a block. Earlier, an
+  id whose status had changed stayed in its new state while the step answered the error, so `images.hideMany`,
+  `images.showMany` and the event did not run for the ids already moved and the admin reported every id as failed.
+  Now the step goes on with the next id, every id in the target state stays in `ids` and `trashVersions`, an id whose
+  public copy could not be removed or written is also named in the new optional `copyFailed: [{ id, message }]`, and an
+  id that could not be moved stays as it was and is named in the new optional `failed: [{ id, message }]`; the
+  failures are logged, and repeating the step finishes the copy. Both lists are absent when empty, so an answer
+  without a failure is unchanged. Only when no id reached the target state and one failed does the step answer the
+  error as before. `media.trashFolder` reports the same lists and keeps the folder rows while an item is in `failed`.
+
 - `replication-sqlite`: `restoreFromBlobs` and `prepareRestore` answer `TRANSIENT`, naming the image size and the
   directory, when the disk is full or the quota is used up (`ENOSPC`, `EDQUOT`) while the restore image is written;
   earlier they threw. The error carries `details.diskFull`. The `.part` file is removed as before, and other write
