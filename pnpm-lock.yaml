@@ -776,6 +776,9 @@ importers:
 
   packages/sanitize-svg:
     dependencies:
+      postcss:
+        specifier: ^8.5.32
+        version: 8.5.32
       sanitize-html:
         specifier: ^2.18.1
         version: 2.18.1

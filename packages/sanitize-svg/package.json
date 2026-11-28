@@ -35,6 +35,7 @@
     "@michaelthielemann/kestrel-contracts": "workspace:^"
   },
   "dependencies": {
+    "postcss": "^8.5.32",
     "sanitize-html": "^2.18.1",
     "zod": "^4.6.6"
   },

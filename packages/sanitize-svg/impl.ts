@@ -1,4 +1,5 @@
 import sanitizeHtml from "sanitize-html";
+import { parseClassRules, parseStyleAttribute, type CssDeclaration } from "./css.ts";
 
 const FILTER_PRIMITIVES = [
   "feBlend",
@@ -240,19 +241,109 @@ function dropExternalReferences(tagName: string, attribs: sanitizeHtml.Attribute
   return { tagName, attribs: attribs2 };
 }
 
-function options(): sanitizeHtml.IOptions {
+const STYLE_PROPERTIES = new Set([...PRESENTATION_ATTRIBUTES, "x", "y", "width", "height", "cx", "cy", "r", "rx", "ry"]);
+
+const UNSAFE_DECLARATION = /[\\&!]|expression[ \t\n\r\f]*\(|javascript[ \t\n\r\f]*:/i;
+
+const XML_WHITESPACE = /[ \t\n\r]+/;
+
+interface Declared {
+  readonly value: string;
+  readonly important: boolean;
+  readonly order: number;
+}
+
+type Declarations = Map<string, Declared>;
+
+interface StyleSheet {
+  readonly byClass: ReadonlyMap<string, Declarations>;
+  readonly size: number;
+}
+
+function declare(declarations: Declarations, property: string, candidate: Declared): void {
+  const current = declarations.get(property);
+  if (current !== undefined && (current.important !== candidate.important ? current.important : current.order > candidate.order)) return;
+  declarations.set(property, candidate);
+}
+
+function acceptable({ property, value }: CssDeclaration): boolean {
+  return STYLE_PROPERTIES.has(property) && value !== "" && !UNSAFE_DECLARATION.test(value) && !referencesOtherDocument(property, value);
+}
+
+function isCss(type: string | undefined): boolean {
+  return type === undefined || ["", "text/css"].includes(type.trim().toLowerCase());
+}
+
+function styleElementTexts(svg: string): string[] {
+  const texts: string[] = [];
+  sanitizeHtml(svg, {
+    allowedTags: false,
+    allowedAttributes: false,
+    allowVulnerableTags: true,
+    parser: { xmlMode: true },
+    exclusiveFilter: (frame) => {
+      if (frame.tag === "style" && isCss(frame.attribs["type"])) texts.push(frame.text);
+      return false;
+    },
+  });
+  return texts;
+}
+
+function collectStyleSheet(svg: string): StyleSheet {
+  const byClass = new Map<string, Declarations>();
+  let order = 0;
+  for (const text of styleElementTexts(svg)) {
+    for (const rule of parseClassRules(text)) {
+      const winners: Declarations = new Map();
+      for (const declaration of rule.declarations) {
+        if (acceptable(declaration)) declare(winners, declaration.property, { value: declaration.value, important: declaration.important, order: order++ });
+      }
+      if (winners.size === 0) continue;
+      for (const name of new Set(rule.classes)) {
+        let declarations = byClass.get(name);
+        if (declarations === undefined) {
+          declarations = new Map();
+          byClass.set(name, declarations);
+        }
+        for (const [property, declared] of winners) declare(declarations, property, declared);
+      }
+    }
+  }
+  return { byClass, size: order };
+}
+
+function withDeclaredStyles(attribs: sanitizeHtml.Attributes, sheet: StyleSheet): sanitizeHtml.Attributes {
+  const { style, ...rest } = attribs;
+  const declarations: Declarations = new Map();
+  const classes = attribs["class"];
+  if (classes !== undefined && sheet.byClass.size > 0) {
+    for (const name of new Set(classes.split(XML_WHITESPACE))) {
+      for (const [property, declared] of sheet.byClass.get(name) ?? []) declare(declarations, property, declared);
+    }
+  }
+  if (style !== undefined) {
+    let order = sheet.size;
+    for (const declaration of parseStyleAttribute(style)) {
+      if (acceptable(declaration)) declare(declarations, declaration.property, { value: declaration.value, important: declaration.important, order: order++ });
+    }
+  }
+  for (const [property, declared] of declarations) rest[property] = declared.value;
+  return rest;
+}
+
+function options(sheet: StyleSheet): sanitizeHtml.IOptions {
   return {
     allowedTags: ALLOWED_TAGS,
     allowedAttributes: { "*": ALLOWED_ATTRIBUTES },
     allowedSchemes: [],
     nonTextTags: ["script", "style", "textarea", "option", "xmp", "foreignObject"],
-    transformTags: { "*": dropExternalReferences },
+    transformTags: { "*": (tagName, attribs) => dropExternalReferences(tagName, withDeclaredStyles(attribs, sheet)) },
     parser: { lowerCaseTags: false, lowerCaseAttributeNames: false },
   };
 }
 
 export function sanitizeSvg(svg: string): string {
-  const cleaned = sanitizeHtml(svg, options()).trim();
+  const cleaned = sanitizeHtml(svg, options(collectStyleSheet(svg))).trim();
   const start = cleaned.indexOf("<svg");
   if (start === -1) throw new Error("sanitize/svg: no svg root element");
   return cleaned.slice(start);
