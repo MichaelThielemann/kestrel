@@ -22,8 +22,9 @@ export interface MigrationsDefault extends Migrations {
   runBoot(mode: "apply" | "check" | "off"): Promise<void>;
   /**
    * Runs the fields of a snapshot of `collection`/`documentId`, recorded at `since`, through every migration of the
-   * collection that the ledger lists as applied at or after `since`, in config order. A `locale` key stays as it is;
-   * `id`, timestamps and `_`-prefixed keys an `up` returns are left out.
+   * collection that the ledger lists as applied at or after `since`, in config order. Each `up` sees the fields with
+   * `id`, the stored document's `createdAt` and `since` as `updatedAt`. A `locale` key stays as it is; `id`,
+   * timestamps and `_`-prefixed keys an `up` returns are left out.
    */
   upgrade(collection: string, documentId: string, fields: Record<string, unknown>, since: number): Promise<Result<Record<string, unknown>, MigrationsError>>;
 }
@@ -295,8 +296,10 @@ export async function createMigrations(
     const due = config.migrations.filter((migration) => migration.collection === collection && (appliedAt.get(migration.id) ?? -Infinity) >= since);
     if (due.length === 0) return ok(fields);
     const locale = typeof fields.locale === "string" && localizedFieldsOf(content, collection).length > 0 ? fields.locale : undefined;
+    const stored = await content.get(collection, documentId);
+    if (isErr(stored)) return err(fromContent(stored.error));
     const document = Object.fromEntries(Object.entries(fields).filter(([key]) => key !== "locale"));
-    let current = boundaryCast<ContentDocument>({ ...document, id: documentId }, "host");
+    let current: ContentDocument = { ...document, id: documentId, createdAt: stored.value?.createdAt ?? since, updatedAt: since };
     const changed: Record<string, unknown> = {};
     for (const migration of due) {
       let next: ContentDocument | Record<string, unknown> | null;

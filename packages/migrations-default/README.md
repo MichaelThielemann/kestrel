@@ -54,8 +54,9 @@ goes right after `revisions.restore:<collection>` and needs a `revisions@1` prov
 dependency; without one, or for a collection outside the model, boot fails). It reads the revision
 `revisionParent` names, takes the migrations of the collection the ledger lists as applied at or
 after that revision's `createdAt`, and runs `body` through them in config order. Each `up` gets the
-body without `locale`, with `id` set to `params.id`, and the body's `locale` when the collection has
-localized fields; `null` keeps the state. The result goes to `body` and `payload`, with `locale` as it
+body without `locale`, with `id` set to `params.id`, `createdAt` of the stored document (the revision's
+when there is none) and the revision's `createdAt` as `updatedAt`, and the body's `locale` when the
+collection has localized fields; `null` keeps the state. The result goes to `body` and `payload`, with `locale` as it
 was and without `id`, timestamps or `_`-prefixed keys. Pending migrations are not applied, and a
 revision recorded after a migration is not touched by it, so a non-idempotent `up` does not change it.
 A throwing `up` answers `MIGRATION_FAILED` (500) with `details: { migration, document, locale? }`, a
@@ -63,7 +64,9 @@ missing `params.id` `VALIDATION` (400), a revision `revisions@1` does not know `
 Limits: the step carries changes inside fields that still exist (blocks, props); a field the model
 renamed or dropped is left out by `revisions.restore` before the step runs and stays in its restore
 report. A revision saved while an apply was running may already have the new shape and still
-counts as older, so this, too, needs an idempotent `up`.
+counts as older, so this, too, needs an idempotent `up`. The ledger's `appliedAt` and the revision's
+`createdAt` must come from the same clock: with skew between two writers, a revision recorded before
+the migration but stamped after its `appliedAt` skips it, and its restore fails at validation.
 Not included: `down` migrations (a restore is the way back: `kestrel restore --backup <id>`, or on a
 persistent disk a point-in-time restore from the replica), transactions, file
 discovery of migration modules, a CLI — all a consumer concern.

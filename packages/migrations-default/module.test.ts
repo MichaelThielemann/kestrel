@@ -376,9 +376,19 @@ describe("migrations/default upgrade", () => {
     const spy: Migration = { id: "spy", collection: "pages", up: (ctx) => { seen.push(ctx); return { ...ctx.document, id: "other", title: "B", locale: "fr" }; } };
     const { step } = await bootUpgrade([spy], 1000, [{ id: "spy", appliedAt: 2000 }]);
     const next = expectOk(await step(restored({ ...snapshot, locale: "en" })));
-    expect(seen).toEqual([{ document: { ...snapshot, id: "p1" }, locale: "en" }]);
+    expect(seen).toEqual([{ document: { ...snapshot, id: "p1", createdAt: 1000, updatedAt: 1000 }, locale: "en" }]);
     expect(next.payload).toEqual({ ...snapshot, title: "B", locale: "en" });
     expect(next.body).toEqual(next.payload);
+  });
+
+  it("hands up the stored document's createdAt and the revision's createdAt as updatedAt", async () => {
+    const seen: Array<{ createdAt: unknown; updatedAt: unknown }> = [];
+    const spy: Migration = { id: "spy", collection: "pages", up: ({ document }) => { seen.push({ createdAt: document.createdAt, updatedAt: document.updatedAt }); return null; } };
+    const { step, content, db } = await bootUpgrade([spy], 1500, [{ id: "spy", appliedAt: 2000 }]);
+    const page = expectOk(await content.create("pages", { slug: "stored", title: "A", status: "draft" }));
+    expectOk(await db.updateOne("pages", page.id, { createdAt: 700 }));
+    expectOk(await step({ ...restored(snapshot), params: { id: page.id } }));
+    expect(seen).toEqual([{ createdAt: 700, updatedAt: 1500 }]);
   });
 
   it("gives up no locale for a collection without localized fields", async () => {
