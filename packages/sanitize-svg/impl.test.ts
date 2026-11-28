@@ -105,6 +105,15 @@ describe("sanitizeSvg", () => {
       }
     });
 
+    it("cleans an attribute with many unclosed url() fragments in linear time", () => {
+      for (const value of ["url(#a".repeat(40_000), "url(#a;".repeat(40_000), `url('#a${"url(#a".repeat(40_000)}`]) {
+        const started = performance.now();
+        const out = sanitizeSvg(wrap(`fill="${value.replace(/'/g, "&#39;")}" data-x="${value}"`));
+        expect(performance.now() - started, value.slice(0, 8)).toBeLessThan(1500);
+        expect(out).toContain("<rect");
+      }
+    });
+
     it("keeps drawing attributes that carry no url()", () => {
       const out = sanitizeSvg(wrap('fill="red" stroke="#0a0a0a" stroke-width="2" transform="translate(1 2)" d="M0 0L5 5"'));
       for (const kept of ['fill="red"', 'stroke="#0a0a0a"', 'stroke-width="2"', 'transform="translate(1 2)"', 'd="M0 0L5 5"']) expect(out).toContain(kept);
