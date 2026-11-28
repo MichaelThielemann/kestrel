@@ -41,11 +41,11 @@
   `POST /admin/media/strip-stored`. The public copy keeps its URL and is served with `Cache-Control: public,
   max-age=31536000, immutable`, so a CDN or a browser that fetched it earlier keeps the version with the GPS data until its
   cache is purged: purge the CDN for the media paths after a run, or upload the cleaned file under a new name.
-- The HTTP trigger of the core server answers a `GET` or `HEAD` carrying an `If-None-Match` that matches the `ETag` of a
-  200 answer with an empty 304 that keeps the `ETag` and the cache headers, so a client revalidates
-  `sitemap.xml`, `robots.txt` and `llms.txt` without downloading them. The comparison is weak per RFC 9110 and
-  takes a list of tags and `*`. `responseForRun` takes an optional third parameter `{ method, ifNoneMatch }` for
-  this; without it nothing changes. The sandboxing `Content-Security-Policy` of binary answers stays, so Chrome
+- The HTTP trigger of the core server and `kestrel-h3` answer a `GET` or `HEAD` carrying an `If-None-Match` that
+  matches the `ETag` of a 200 answer with an empty 304 that keeps the `ETag` and the cache headers, so a client
+  revalidates `sitemap.xml`, `robots.txt` and `llms.txt` without downloading them. The comparison is weak per RFC 9110
+  and takes a list of tags and `*`. `responseForRun` takes an optional third parameter `{ method, ifNoneMatch }` for
+  this; a host that calls it without the parameter answers as before, and the request log of both servers shows the 304. The sandboxing `Content-Security-Policy` of binary answers stays, so Chrome
   shows a served `sitemap.xml` without an XML tree.
 - `kestrel-ops`: `promote` takes `verifiedSha256`, the sha256 of a database file that was written with `VACUUM INTO`
   and passed `integrity_check` already. A file that still hashes to it is uploaded as it is, without another

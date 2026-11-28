@@ -181,7 +181,7 @@ The HTTP trigger sends a binary result with `Content-Disposition: attachment` un
 `http.inlineTypes`. To send them `inline`, as a static host does, list `application/xml` and `text/plain` there, or
 in the `inlineTypes` of an h3 handler that serves only these routes.
 
-The HTTP trigger of the core server answers a `GET` or `HEAD` that carries an `If-None-Match` matching the file's
+The HTTP trigger of the core server and `kestrel-h3` answer a `GET` or `HEAD` that carries an `If-None-Match` matching the file's
 `ETag` with an empty `304 Not Modified` that keeps the `ETag` and `Cache-Control: no-cache`, so a crawler or
 browser that holds the file revalidates without downloading it again; a tag that differs gets the file. The answer
 carries `Content-Security-Policy: default-src 'none'; sandbox`, like every binary result of the trigger. Chrome

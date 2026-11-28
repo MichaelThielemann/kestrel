@@ -97,7 +97,7 @@ export function createKestrelHandler(kestrel: KestrelRunner, options: KestrelHan
     };
     if (ip !== undefined) input.ip = ip;
 
-    return { response: responseForRun(await kestrel.run(pipeline, input), options.inlineTypes), pipeline };
+    return { response: responseForRun(await kestrel.run(pipeline, input), options.inlineTypes, { method: event.method, ifNoneMatch: headers["if-none-match"] }), pipeline };
   }
 
   function report(event: H3Event, begin: number, requestId: string | undefined, ip: string | undefined, handled: Handled): void {

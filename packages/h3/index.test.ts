@@ -5,7 +5,7 @@ import { afterEach, describe, it, expect } from "vitest";
 import { z } from "zod";
 import { binaryResult, boot, customFailure, defineContract, defineModule, definePipeline, ok, silentLogger, type Context, type Kestrel } from "@michaelthielemann/kestrel";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
-import { createKestrelHandler, routedPipeline } from "./index.ts";
+import { createKestrelHandler, routedPipeline, type KestrelRunner } from "./index.ts";
 
 async function jsonBody<T>(res: Response): Promise<T> {
   return boundaryCast<T>(await res.json(), "json");
@@ -36,6 +36,7 @@ const store = defineModule({
       await db.put(file.filename, { contentType: file.contentType, data: [...file.data], note: ctx.payload.note });
       return ok({ ...ctx, result: { filename: file.filename, size: file.data.byteLength } });
     },
+    tagged: async (ctx: Context) => ok({ ...ctx, result: { ...binaryResult(new TextEncoder().encode("User-agent: *"), "text/plain", "robots.txt"), headers: { etag: '"r1"', "cache-control": "no-cache" } } }),
     download: async (ctx: Context) => {
       const doc = boundaryCast<{ contentType: string; data: number[] } | null>(await db.get(ctx.params.name ?? ""), "host");
       if (!doc) return ctx.fail("NOT_FOUND", "no such file");
@@ -48,6 +49,7 @@ const store = defineModule({
     fail: { summary: "Always fails with a teapot error.", reads: [], writes: [] },
     greet: { summary: "Sets two cookies on the response.", reads: [], writes: ["responseHeaders", "responseCookies", "result"], output: { type: "object" } },
     upload: { summary: "Stores an uploaded file.", reads: ["files", "payload.note"], writes: ["result"], output: { type: "object", properties: { filename: { type: "string" }, size: { type: "number" } }, required: ["filename", "size"] } },
+    tagged: { summary: "Serves a file with an ETag.", reads: [], writes: ["result"], binary: true },
     download: { summary: "Serves a stored file as a binary result.", reads: ["params.name"], writes: ["result"], binary: true },
   }),
 });
@@ -63,6 +65,7 @@ const config = {
     { http: "POST /files", pipeline: "upload" },
     { http: "GET /files/:name", pipeline: "download" },
     { http: "GET /site/*path", pipeline: "echo" },
+    { http: "GET /robots.txt", pipeline: "tagged" },
   ],
   http: null,
 };
@@ -73,6 +76,7 @@ const pipelines = [
   definePipeline({ name: "greet", steps: ["store.greet"] }),
   definePipeline({ name: "upload", steps: ["store.upload"] }),
   definePipeline({ name: "download", steps: ["store.download"] }),
+  definePipeline({ name: "tagged", steps: ["store.tagged"] }),
 ];
 
 let kestrel: Kestrel | undefined;
@@ -289,5 +293,61 @@ describe("kestrel-h3", () => {
       expect(runId).toMatch(/^[0-9a-f-]{36}$/);
       expect((await jsonBody<{ runId?: string }>(res)).runId).toBe(runId);
     }
+  });
+
+  it("answers a GET whose If-None-Match matches the ETag with an empty 304 that keeps the ETag and the cache header", async () => {
+    const base = await serve();
+    const matched = await fetch(`${base}/robots.txt`, { headers: { "if-none-match": '"r1"' } });
+    expect(matched.status).toBe(304);
+    expect(await matched.text()).toBe("");
+    expect(matched.headers.get("etag")).toBe('"r1"');
+    expect(matched.headers.get("cache-control")).toBe("no-cache");
+    const weak = await fetch(`${base}/robots.txt`, { headers: { "if-none-match": 'W/"r1"' } });
+    expect(weak.status).toBe(304);
+  });
+
+  it("answers the file to a GET without If-None-Match or with a tag that differs", async () => {
+    const base = await serve();
+    const plain = await fetch(`${base}/robots.txt`);
+    expect(plain.status).toBe(200);
+    expect(await plain.text()).toBe("User-agent: *");
+    expect(plain.headers.get("etag")).toBe('"r1"');
+    const other = await fetch(`${base}/robots.txt`, { headers: { "if-none-match": '"r0"' } });
+    expect(other.status).toBe(200);
+    expect(await other.text()).toBe("User-agent: *");
+  });
+
+  it("answers a HEAD route with 304 for a matching tag and with 200 and no body otherwise", async () => {
+    const booted = await boot({ config, modules: [store], pipelines, logger: silentLogger });
+    kestrel = booted;
+    await booted.start();
+    const route = booted.triggers.http.find((r) => r.method === "GET" && r.pipeline === "tagged");
+    const withHead: KestrelRunner = { run: (pipeline, input) => booted.run(pipeline, input), triggers: { ...booted.triggers, http: [...booted.triggers.http, { ...route!, method: "HEAD" }] } };
+    const app = createApp();
+    app.use(createKestrelHandler(withHead));
+    const server = createServer(toNodeListener(app));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    close = () => new Promise((resolve) => { server.closeAllConnections(); server.close(() => resolve()); });
+    const base = `http://127.0.0.1:${boundaryCast<AddressInfo>(server.address(), "host").port}`;
+    expect((await fetch(`${base}/robots.txt`, { method: "HEAD", headers: { "if-none-match": '"r1"' } })).status).toBe(304);
+    const plain = await fetch(`${base}/robots.txt`, { method: "HEAD" });
+    expect(plain.status).toBe(200);
+    expect(plain.headers.get("etag")).toBe('"r1"');
+    expect(await plain.text()).toBe("");
+  });
+
+  it("does not answer 304 to a request that carries If-None-Match on a response without an ETag", async () => {
+    const base = await serve();
+    const res = await fetch(`${base}/echo/1`, { headers: { "if-none-match": "*" } });
+    expect(res.status).toBe(200);
+  });
+
+  it("logs the 304 as the status of the request", async () => {
+    const lines: Array<{ path: unknown; status: unknown }> = [];
+    const logger = { step() {}, info: (_message: string, data: Record<string, unknown> = {}) => lines.push({ path: data.path, status: data.status }), warn() {}, error() {} };
+    const base = await serve({ logger });
+    await fetch(`${base}/robots.txt`, { headers: { "if-none-match": '"r1"' } });
+    await fetch(`${base}/robots.txt`);
+    expect(lines).toEqual([{ path: "/robots.txt", status: 304 }, { path: "/robots.txt", status: 200 }]);
   });
 });
