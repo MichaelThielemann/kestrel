@@ -758,7 +758,7 @@ export async function boot(input: BootInput): Promise<Kestrel> {
   const triggers: Triggers = { http: routes, events, crons };
 
   let server: Server | undefined;
-  let stopCron: (() => void) | undefined;
+  const cronStoppers: Array<() => void> = [];
   let quiesced = false;
   let torndown = false;
 
@@ -776,7 +776,7 @@ export async function boot(input: BootInput): Promise<Kestrel> {
     async start() {
       const started: { http?: AddressInfo } = {};
       if (events.length > 0 && eventHook?.triggers?.event) stoppers.push(eventHook.triggers.event(instances.get(eventHook), events, run, logger));
-      if (crons.length > 0) stopCron = startCron(crons, run, logger, undefined, config.longRunThresholdMs);
+      if (crons.length > 0) cronStoppers.push(startCron(crons, run, logger, undefined, config.longRunThresholdMs));
       const http = config.http;
       if (http !== null) {
         server = createHttpServer(routes, run, logger, {
@@ -803,8 +803,7 @@ export async function boot(input: BootInput): Promise<Kestrel> {
         quiesced = true;
         quiesceAll(ordered, instances, logger);
       }
-      stopCron?.();
-      stopCron = undefined;
+      for (const stop of cronStoppers.splice(0)) stop();
       const deadline = Date.now() + (options.timeoutMs ?? config.shutdownTimeoutMs);
       let httpError: Error | undefined;
       const s = server;

@@ -1649,6 +1649,39 @@ describe("boot", () => {
     }
   });
 
+  it("leaves no cron scheduler running after stop() when start() ran twice", async () => {
+    let started = 0;
+    const mod = defineModule({
+      name: "twice/step",
+      provides: [],
+      requires: [],
+      configSchema: z.object({}).strict(),
+      async setup() {
+        return {};
+      },
+      steps: () => ({ go: async (ctx: Context) => { started++; return ok(ctx); } }),
+      describe: () => ({ go: { summary: "count the run", reads: [], writes: [] } }),
+    });
+    kestrel = await boot({
+      config: { modules: [{ use: "./twice", config: {} }], triggers: [{ cron: "* * * * *", pipeline: "twice" }], http: null },
+      modules: [mod],
+      pipelines: [definePipeline({ name: "twice", steps: ["twice.go"] })],
+      logger: silentLogger,
+    });
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-01-01T00:00:30.000Z"));
+      await kestrel.start();
+      await kestrel.start();
+      await kestrel.stop();
+      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(180_000);
+      expect(started).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("warns when run() is called after stop() and still runs the pipeline", async () => {
     const warnings: Array<{ message: string; data: Record<string, unknown> | undefined }> = [];
     const logger = { ...silentLogger, warn: (message: string, data?: Record<string, unknown>) => warnings.push({ message, data }) };
