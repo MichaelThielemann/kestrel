@@ -268,6 +268,11 @@
 
 ### Fixed
 
+- `docs/pipelines.md` and `docs/architecture.md` no longer say that the boot's dataflow check proves a read value
+  exists: it proves that an earlier step writes the path or an overlapping one, not the shape of the value, so a step
+  that reads a field such as `result.id` checks it at run time. The example now uses `links.extract:<type>`, which
+  reads `result.id`, instead of `delivery.publish:<type>`, whose read is optional. The boot sequence lists the full
+  baseline of the context and when a `params.<p>` read counts as satisfied.
 - `core`: a cron expression with a field outside the documented syntax, such as `-30` (read as `0-30`), `1-2-3`,
   `0x1`, `1e1`, `+5` or `*/5/3`, no longer boots without a word: the boot logs a warning per such field part with
   the field, the `cron` and the `pipeline`. The expression is read as before; the next major version refuses it with

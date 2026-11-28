@@ -592,9 +592,17 @@ cron pipeline, or when no HTTP route binds a given parameter, that read is never
 except in a pipeline with no trigger at all (reachable only via a direct `run()` call, as in a
 test), where the caller supplies the params itself.
 
-This is why a step never needs a defensive fallback for context it declared: `delivery.publish:<type>`
-declares `reads: ["result.id"]`, boot has already proven every pipeline supplies it, so a leftover
-`if (typeof id !== "string") throw …` would only ever catch a bug, never a real gap.
+The check proves only that an earlier step writes an overlapping path (the path itself, a parent of
+it or a path below it); it does not look at the shape of the value. A `result` write satisfies a
+read on `result.id` whether or not that value has an `id`, so a step that reads a field below a
+key checks the value at run time. For a hard read, a missing value means the pipeline is wired
+wrong, which is a bug: `links.extract:<type>` declares `reads: ["result.id"]` and throws when the
+result has no string `id` (after `content.list:<type>`, whose `result` is `{ items, total }`, for
+example), and the runner answers 500 `INTERNAL` with the step name in the response and in the log.
+An optional read treats the absence as an expected case: the step falls back to another source or a
+default, and only when it cannot work without the value does it answer with a `Result` failure.
+`delivery.publish:<type>` reads `result.id?`, takes the id from the event payload when the result
+has none, and answers 400 `VALIDATION` only when both are missing.
 
 The runner holds a step to that declaration at run time, in every environment (like the
 payload validation). After a step returned `Ok<Context>` it compares the context it passed in

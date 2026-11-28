@@ -114,11 +114,15 @@ In both cases: only pipelines with a trigger are reachable from outside.
    `KestrelBootError`); a factory's `describe(arg)` is called once with the placeholder argument
    and a throw is a `KestrelBootError` too.
 5. Load pipelines, resolve every step string against the step registry, then check each
-   pipeline's data flow (`checkDataflow`): every `reads` path of a step must be covered by the
-   `writes` of an earlier step or by the context's baseline (`payload`, `headers`, `files`, `ip`,
-   `params.<p>` bound by any HTTP route of the pipeline), otherwise boot aborts. Boot also
-   rejects a pipeline whose atomic group has no scope provider (or more than one), and a step
-   inside a group whose `describe()` does not declare `atomicSafe` (see `pipelines.md`).
+   pipeline's data flow (`checkDataflow`): every `reads` path of a step must overlap the
+   `writes` of an earlier step or the context's baseline (`CONTEXT_KEYS`: `payload`, `headers`,
+   `files`, `ip`, `params`, `body`, `query`, `requestId`, `runId`, `trigger`), otherwise boot
+   aborts; the shape of the written value is not checked. A `params.<p>` read is satisfied when
+   every HTTP route of the pipeline binds `<p>`, always under an event trigger and in a pipeline
+   without any trigger, and never in a pure cron pipeline; `payload.*` reads are not checked (see
+   `pipelines.md` § `reads`/`writes`). Boot also rejects a pipeline whose atomic group has no
+   scope provider (or more than one), and a step inside a group whose `describe()` does not
+   declare `atomicSafe` (see `pipelines.md`).
 6. Check and register triggers (HTTP server, event bus, cron). Event triggers need a module with
    `triggers.event` — the core ships none and therefore knows no contract name for it. An event
    trigger whose event no pipeline emits (`events.emit:<name>`) and no module declares in
@@ -181,7 +185,7 @@ module. A broken hook thus takes the instance out of rotation without restarting
 |---|---|---|
 | Compile | Types, ESLint import rules, step-name types, no unsafe casts (see below). | immediate |
 | Test | One contract test per contract, every implementation must pass it. | seconds |
-| Boot | Registry check as above; `describe()` is required for every step, and `checkDataflow` proves that every `reads` path was written before it's used. | at startup |
+| Boot | Registry check as above; `describe()` is required for every step, and `checkDataflow` proves that an earlier step writes each `reads` path or an overlapping one, not the shape of the value (see `pipelines.md` § `reads`/`writes`). | at startup |
 | Value (runtime) | Expected errors are `Result` values, not a `throw`: every async contract method and every step returns `Result<T, KestrelError>` (`{ code, status, message, retryable, details?, cause? }`, a code-→-status table `STATUS_OF`); `throw` is reserved for wiring errors and becomes a 500 `INTERNAL`. Details: `pipelines.md` § Errors as values, `contracts.md`. | per call |
 
 ### Compile-time guarantees
