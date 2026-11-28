@@ -230,6 +230,6 @@ persistence settings:
 | `site.previewPath:<arg>` | The public path a <arg> would get for payload { id?, locale?, slug, parent? }, whether it is reachable and what keeps the path from being served; writes nothing | – | `result` | { id?: string, locale?: string, slug: string, parent?: string \| null, … } | { path: string, reachable: boolean, reason: string \| null, conflict: object \| null, shadows: object[], exposesParentSlug: object \| null, … } | 400 slug is missing; 503 the store is unavailable | – | no |
 | `site.attachPaths:<arg>` | Add _paths (locale → path) to the <arg> result, every valid path including drafts | `result` | `result` | – | { _paths: object, … } | – | – | no |
 
-Used by 13 of 112 pipelines in `examples/minimal`.
+Used by 13 of 113 pipelines in `examples/minimal`.
 
 <!-- kestrel-docs:end -->

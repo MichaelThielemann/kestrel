@@ -115,13 +115,38 @@ describe("examples/minimal revisions wiring", () => {
     const restore = pipelines.get("restorePageRevision")!;
     const update = pipelines.get("updatePage")!;
     expect(restore.indexOf("revisions.restore:pages")).toBe(3);
-    expect(restore.slice(4, -3)).toEqual(update.slice(3, -2));
+    expect(restore.indexOf("migrations.upgrade:pages")).toBe(4);
+    expect(restore.slice(5, -3)).toEqual(update.slice(3, -2));
     expect(restore.slice(-3)).toEqual(["revisions.reportRestore", "events.emit:page.restored", "events.relay"]);
     expect(pipelines.get("pageRevisions")).toEqual(["authn.requireUser", "authz.requireRole", "authz.require:pages.manage", "revisions.list:pages"]);
     expect(pipelines.get("pageRevision")).toEqual(["authn.requireUser", "authz.requireRole", "authz.require:pages.manage", "revisions.read:pages"]);
     expect(pipelines.get("labelPageRevision")).toEqual(["authn.requireUser", "authz.requireRole", "authz.require:pages.write", "revisions.label:pages"]);
     expect(pipelines.get("pruneRevisions")).toEqual(["revisions.prune"]);
   });
+
+  it("restores a revision recorded before a block migration with the block under its new type", async () => {
+    const capture: { persistence?: Persistence } = {};
+    const { kestrel, dispose } = await bootIsolated(undefined, capture);
+    try {
+      const db = capture.persistence!;
+      const admin = await login(kestrel, "admin", "kestrel-demo");
+      const fields = { slug: "migrated", title: "A", status: "draft", body: [{ type: "prose", props: { body: "<p>hello</p>" } }] };
+      const created = await kestrel.run("createPage", { trigger, headers: bearer(admin.token), payload: fields, body: fields });
+      expect(created.status).toBe(200);
+      const pageId = boundaryCast<{ id: string }>(created.result, "json").id;
+      const [revision] = (await revisionsOf(kestrel, admin, pageId)).items;
+      const stored = boundaryCast<{ value: { snapshot: Record<string, unknown> } | null }>(await db.findOne("revisions_entries", { id: revision!.id }), "host");
+      await db.updateOne("revisions_entries", revision!.id, { snapshot: { ...stored.value!.snapshot, body: [{ type: "text", props: { body: "<p>hello</p>" } }] } });
+      await db.updateOne("content_migrations", "2026-09-03-text-to-prose", { appliedAt: revision!.createdAt + 1 });
+
+      const restoredRun = await kestrel.run("restorePageRevision", { trigger, headers: bearer(admin.token), params: { id: pageId, revisionId: revision!.id } });
+      expect(restoredRun.status).toBe(200);
+      const read = await kestrel.run("readAnyPage", { trigger, headers: bearer(admin.token), params: { id: pageId } });
+      expect(boundaryCast<{ body: unknown }>(read.result, "json").body).toEqual([{ type: "prose", props: { body: "<p>hello</p>" } }]);
+    } finally {
+      await dispose();
+    }
+  }, 30_000);
 
   it("rejects reassignRevisionAuthor with the verify step moved after the reassign step", async () => {
     const swapVerifyAfterReassign = (pipelines: PipelineDefinition[]) =>
@@ -145,6 +170,16 @@ describe("examples/minimal revisions wiring", () => {
       pipelines.map((p) => (p.name === "retryReassignRevisionAuthor" ? { ...p, steps: [...p.steps, "authn.verifyUser:reassignTo"] } : p)),
     );
     await dispose();
+  });
+});
+
+describe("examples/minimal migrations wiring", () => {
+  it("rebuilds the reference and link indexes after migrations.applied", async () => {
+    const config = await loadConfig(join(root, "kestrel.config.ts"));
+    const events = config.triggers.filter((t) => "event" in t && t.event === "migrations.applied").map((t) => t.pipeline);
+    expect(events).toEqual(["rebuildPathsAfterMigrations", "rebuildIndexesAfterMigrations"]);
+    const pipelines = new Map((await loadPipelines(root, "pipelines")).map((p) => [p.name, pipelineSteps(p.steps)]));
+    expect(pipelines.get("rebuildIndexesAfterMigrations")).toEqual(["references.rebuild", "references.scan", "links.rebuild"]);
   });
 });
 

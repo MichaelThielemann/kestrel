@@ -1,10 +1,11 @@
 import { z } from "zod";
-import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
+import { CONTENT, type Content } from "@michaelthielemann/kestrel-contracts/content";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
 import { MIGRATIONS, type Migration } from "@michaelthielemann/kestrel-contracts/migrations";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
+import { REVISIONS, type Revisions } from "@michaelthielemann/kestrel-contracts/revisions";
 import { VALIDATE } from "@michaelthielemann/kestrel-contracts/validate";
-import type { Context } from "@michaelthielemann/kestrel/context";
+import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { createMigrations, type MigrationsDefault } from "./impl.ts";
@@ -30,25 +31,33 @@ const PENDING_SCHEMA = { type: "object", properties: { id: { type: "string" }, c
 const DRY_SCHEMA = { type: "object", properties: { dry: { const: true }, changes: { type: "array", items: { type: "object", properties: { id: { type: "string" }, documents: { type: "number" } }, required: ["id", "documents"] } } }, required: ["dry", "changes"] };
 const APPLIED_SCHEMA = { type: "object", properties: { applied: { type: "array", items: LEDGER_SCHEMA } }, required: ["applied"] };
 
+/** The provider of `migrations@1`, with what `migrations.upgrade:<collection>` reads besides it. */
+export interface MigrationsInstance extends MigrationsDefault {
+  content: Content;
+  revisions?: Revisions;
+}
+
 export default defineModule({
   name: "migrations/default",
   provides: [MIGRATIONS],
   requires: [CONTENT, PERSISTENCE, EVENTS],
-  optional: [VALIDATE],
+  optional: [VALIDATE, REVISIONS],
   configSchema,
   emits: ["migrations.applied"],
 
-  async setup(config, deps): Promise<MigrationsDefault> {
+  async setup(config, deps): Promise<MigrationsInstance> {
     const validate = deps.find(VALIDATE);
+    const revisions = deps.find(REVISIONS);
+    const content = deps.get(CONTENT);
     const instance = await createMigrations(config, {
-      content: deps.get(CONTENT),
+      content,
       db: deps.get(PERSISTENCE),
       events: deps.get(EVENTS),
       logger: deps.logger,
       ...(validate === undefined ? {} : { validate }),
     });
     await instance.runBoot(config.mode);
-    return instance;
+    return { ...instance, content, ...(revisions === undefined ? {} : { revisions }) };
   },
 
   steps: (m) => ({
@@ -63,6 +72,24 @@ export default defineModule({
       if (isErr(result)) return ctx.fail(result.error);
       return ok({ ...ctx, result: result.value });
     },
+
+    upgrade: stepFactory((collection: string) => {
+      const revisions = m.revisions;
+      if (revisions === undefined) throw new Error(`migrations.upgrade:${collection}: no module provides revisions@1`);
+      if (!Object.hasOwn(m.content.model().types, collection)) throw new Error(`migrations.upgrade:${collection}: the content model has no type "${collection}"`);
+      return async (ctx: Context) => {
+        const id = ctx.params.id;
+        if (!id) return ctx.fail("VALIDATION", "missing id");
+        const revisionId = ctx.revisionParent;
+        if (revisionId === undefined) throw new Error(`migrations.upgrade:${collection}: no revisionParent (boot's dataflow check already proved a preceding step writes it)`);
+        const revision = await revisions.read(collection, id, revisionId);
+        if (isErr(revision)) return ctx.fail(revision.error);
+        if (revision.value === null) return ctx.fail("NOT_FOUND", `migrations: no revision "${revisionId}" of ${collection}/${id}`);
+        const upgraded = await m.upgrade(collection, id, ctx.body, revision.value.createdAt);
+        if (isErr(upgraded)) return ctx.fail(upgraded.error);
+        return ok({ ...ctx, body: upgraded.value, payload: upgraded.value });
+      };
+    }),
   }),
 
   describe: () => ({
@@ -80,5 +107,11 @@ export default defineModule({
       output: { oneOf: [DRY_SCHEMA, APPLIED_SCHEMA] },
       errors: { 409: "another apply() is already running", 500: "a migration failed (message names the migration, document and locale)" },
     },
+    upgrade: (collection: string) => ({
+      summary: `Run the ${collection} revision a restore put into the body through every migration of ${collection} applied since that revision was recorded, in config order, and write the result to body and payload`,
+      reads: ["params.id", "body", "revisionParent"],
+      writes: ["body", "payload"],
+      errors: { 400: "missing id", 404: "no such revision", 500: "a migration failed (message names the migration, document and locale)" },
+    }),
   }),
 });

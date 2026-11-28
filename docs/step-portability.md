@@ -146,6 +146,7 @@ prefix).
 | `validate.check` | none |
 | `migrations.list` | none |
 | `migrations.apply` | none |
+| `migrations.upgrade` | none |
 | `delivery.publish` | none |
 | `delivery.unpublish` | none |
 | `delivery.readStatus` | none |

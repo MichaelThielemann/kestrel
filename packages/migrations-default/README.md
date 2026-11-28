@@ -5,7 +5,9 @@ locale of that document, validated against the current model and — when a `val
 registered — against the consumer's JSON schemas. A migration is recorded in the ledger
 (`content_migrations`) only after it succeeds; a failing migration leaves the documents it already
 rewrote as they are (no transactions across documents) and names the migration, the document and
-the locale in its error. No per-document events; a successful non-dry `apply()` that ran at least
+the locale in its error. The next run applies that migration again to every document, so `up` must
+be idempotent: on a document it already rewrote it returns `null` or the same document
+(`renameBlock` and `renameProp` are). No per-document events; a successful non-dry `apply()` that ran at least
 one migration emits exactly one `migrations.applied` with the applied ids and total changed
 document count.
 Config: `migrations` (`{ id, collection, up }[]`, `id` matching `^[A-Za-z0-9][A-Za-z0-9._-]*$`,
@@ -13,7 +15,7 @@ unique, `collection` naming a type in `content.model().types` — otherwise boot
 (`"apply"` default, `"check"` fails boot listing what's pending, `"off"` runs nothing at boot),
 `chunk` (paging size, default 50).
 Steps: `migrations.list` (`{ applied, pending }`), `migrations.apply` (`payload.dry === true` reports
-changes without writing). Both write `result` and read nothing. `apply` answers `CONFLICT` (409)
+changes without writing), `migrations.upgrade:<collection>`. The first two write `result` and read nothing. `apply` answers `CONFLICT` (409)
 while another `apply()` is already running, `MIGRATION_FAILED` (500) with the failing migration's
 own message and `details: { migration, document, locale?, problems? }`, and `TRANSIENT` (503,
 retryable) when the ledger or `content@1` fails transiently; `list` answers `TRANSIENT` only.
@@ -39,17 +41,36 @@ defineMigration({
 });
 ```
 and a rename: `renameBlock(document, "serviced-apartments", "apartments")`.
-The boot-time `migrations.applied` (mode `"apply"`) reaches no listener by construction: it fires
-inside `setup()`, and event triggers subscribe in `start()`, after every module is set up. Only an
-`apply()` triggered through a pipeline reaches event triggers; after a partial failure the event still fires, covering only the migrations that were
-applied before the failing one.
+The boot-time `migrations.applied` (mode `"apply"`) fires inside `setup()`, before event triggers
+subscribe in `start()`. With `events-direct` it therefore runs no pipeline: after a boot-time apply,
+start the rebuilds an event trigger would run (paths, `references.rebuild`, `links.rebuild`) through
+their own routes. With `events-queue` it is stored and delivered to every pipeline subscribed to it
+on the worker's first tick. An `apply()` triggered through a pipeline reaches event triggers with
+either module. After a partial failure the event still fires, covering only the migrations that
+were applied before the failing one.
+Restoring a revision: a snapshot recorded before a migration still has the old shape, and a restore
+that puts it back fails validation or stores a shape no renderer knows. `migrations.upgrade:<collection>`
+goes right after `revisions.restore:<collection>` and needs a `revisions@1` provider (optional
+dependency; without one, or for a collection outside the model, boot fails). It reads the revision
+`revisionParent` names, takes the migrations of the collection the ledger lists as applied at or
+after that revision's `createdAt`, and runs `body` through them in config order. Each `up` gets the
+body without `locale`, with `id` set to `params.id`, and the body's `locale` when the collection has
+localized fields; `null` keeps the state. The result goes to `body` and `payload`, with `locale` as it
+was and without `id`, timestamps or `_`-prefixed keys. Pending migrations are not applied, and a
+revision recorded after a migration is not touched by it, so a non-idempotent `up` does not change it.
+A throwing `up` answers `MIGRATION_FAILED` (500) with `details: { migration, document, locale? }`, a
+missing `params.id` `VALIDATION` (400), a revision `revisions@1` does not know `NOT_FOUND` (404).
+Limits: the step carries changes inside fields that still exist (blocks, props); a field the model
+renamed or dropped is left out by `revisions.restore` before the step runs and stays in its restore
+report. A revision saved while an apply was running may already have the new shape and still
+counts as older, so this, too, needs an idempotent `up`.
 Not included: `down` migrations (a restore is the way back: `kestrel restore --backup <id>`, or on a
 persistent disk a point-in-time restore from the replica), transactions, file
 discovery of migration modules, a CLI — all a consumer concern.
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
-`@michaelthielemann/kestrel-migrations-default` – module `migrations/default`: provides `migrations@1`; requires `content@1`, `persistence@1`, `events@1`; optional `validate@1`.
+`@michaelthielemann/kestrel-migrations-default` – module `migrations/default`: provides `migrations@1`; requires `content@1`, `persistence@1`, `events@1`; optional `validate@1`, `revisions@1`.
 
 | Config | Type | Required | Default |
 |---|---|---|---|
@@ -61,10 +82,12 @@ discovery of migration modules, a CLI — all a consumer concern.
 |---|---|---|---|---|---|---|---|---|
 | `migrations.list` | Applied migrations (ledger, oldest first) and still-pending migrations (config order) | – | `result` | – | { applied: object[], pending: object[], … } | – | – | no |
 | `migrations.apply` | Apply every pending migration; body.dry === true reports the changes without writing | – | `result` | { dry?: boolean } | object \| object | 409 another apply() is already running; 500 a migration failed (message names the migration, document and locale) | – | no |
+| `migrations.upgrade:<arg>` | Run the <arg> revision a restore put into the body through every migration of <arg> applied since that revision was recorded, in config order, and write the result to body and payload | `params.id`, `body`, `revisionParent` | `body`, `payload` | – | – | 400 missing id; 404 no such revision; 500 a migration failed (message names the migration, document and locale) | – | no |
 
 Pipelines in `examples/minimal` using these steps:
 
 - **applyMigrations** (POST /admin/migrations/apply): `authn.requireUser` → `authz.requireRole` → `authz.require:migrations.manage` → **`migrations.apply`**
 - **listMigrations** (GET /admin/migrations): `authn.requireUser` → `authz.requireRole` → `authz.require:migrations.manage` → **`migrations.list`**
+- **restorePageRevision** (POST /admin/pages/:id/revisions/:revisionId/restore): `authn.requireUser` → `authz.requireRole` → `authz.require:pages.write` → `revisions.restore:pages` → **`migrations.upgrade:pages`** → `validate.check:pages.body` → `validate.sanitize:pages.body` → `validate.check:pages.body` → [ `references.check:pages` → `content.update:pages` → `revisions.record:pages` → `references.index:pages` → `links.extract:pages` → `site.indexPath:pages` ] → `site.announcePaths` → `revisions.reportRestore` → `events.emit:page.restored` → `events.relay`
 
 <!-- kestrel-docs:end -->

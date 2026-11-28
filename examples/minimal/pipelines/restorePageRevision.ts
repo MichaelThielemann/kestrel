@@ -7,6 +7,7 @@ export default definePipeline({
     "authz.requireRole",
     "authz.require:pages.write",
     "revisions.restore:pages",
+    "migrations.upgrade:pages",
     "validate.check:pages.body",
     "validate.sanitize:pages.body",
     "validate.check:pages.body",

@@ -2596,7 +2596,8 @@
         "events@1"
       ],
       "optional": [
-        "validate@1"
+        "validate@1",
+        "revisions@1"
       ],
       "config": {
         "schema": {
@@ -2689,7 +2690,8 @@
       },
       "steps": [
         "migrations.list",
-        "migrations.apply"
+        "migrations.apply",
+        "migrations.upgrade"
       ],
       "eventHook": false,
       "atomicScope": false,
@@ -12102,6 +12104,28 @@
         },
         "errors": {
           "409": "another apply() is already running",
+          "500": "a migration failed (message names the migration, document and locale)"
+        }
+      }
+    },
+    {
+      "name": "migrations.upgrade",
+      "module": "migrations/default",
+      "factory": true,
+      "description": {
+        "summary": "Run the <arg> revision a restore put into the body through every migration of <arg> applied since that revision was recorded, in config order, and write the result to body and payload",
+        "reads": [
+          "params.id",
+          "body",
+          "revisionParent"
+        ],
+        "writes": [
+          "body",
+          "payload"
+        ],
+        "errors": {
+          "400": "missing id",
+          "404": "no such revision",
           "500": "a migration failed (message names the migration, document and locale)"
         }
       }
@@ -26446,6 +26470,92 @@
       ]
     },
     {
+      "name": "rebuildIndexesAfterMigrations",
+      "steps": [
+        {
+          "spec": "references.rebuild",
+          "name": "references.rebuild",
+          "module": "references/default",
+          "description": {
+            "summary": "Rebuild the reference index",
+            "reads": [],
+            "writes": [
+              "result"
+            ],
+            "output": {
+              "type": "object",
+              "properties": {
+                "documents": {
+                  "type": "number"
+                },
+                "entries": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "documents",
+                "entries"
+              ]
+            }
+          }
+        },
+        {
+          "spec": "references.scan",
+          "name": "references.scan",
+          "module": "references/default",
+          "description": {
+            "summary": "Re-check every reference",
+            "reads": [],
+            "writes": [
+              "result"
+            ],
+            "output": {
+              "type": "object",
+              "properties": {
+                "checked": {
+                  "type": "number"
+                },
+                "broken": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "checked",
+                "broken"
+              ]
+            }
+          }
+        },
+        {
+          "spec": "links.rebuild",
+          "name": "links.rebuild",
+          "module": "links/default",
+          "description": {
+            "summary": "Rebuild the link index",
+            "reads": [],
+            "writes": [
+              "result"
+            ],
+            "output": {
+              "type": "object",
+              "properties": {
+                "documents": {
+                  "type": "number"
+                },
+                "entries": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "documents",
+                "entries"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
       "name": "rebuildLinks",
       "steps": [
         {
@@ -28839,6 +28949,28 @@
               "409": "the revision carries no snapshot"
             },
             "atomicSafe": true
+          }
+        },
+        {
+          "spec": "migrations.upgrade:pages",
+          "name": "migrations.upgrade",
+          "module": "migrations/default",
+          "description": {
+            "summary": "Run the pages revision a restore put into the body through every migration of pages applied since that revision was recorded, in config order, and write the result to body and payload",
+            "reads": [
+              "params.id",
+              "body",
+              "revisionParent"
+            ],
+            "writes": [
+              "body",
+              "payload"
+            ],
+            "errors": {
+              "400": "missing id",
+              "404": "no such revision",
+              "500": "a migration failed (message names the migration, document and locale)"
+            }
           }
         },
         {
@@ -35515,6 +35647,10 @@
       {
         "event": "migrations.applied",
         "pipeline": "rebuildPathsAfterMigrations"
+      },
+      {
+        "event": "migrations.applied",
+        "pipeline": "rebuildIndexesAfterMigrations"
       },
       {
         "event": "site.pathsMoved",

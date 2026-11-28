@@ -4,6 +4,15 @@
 
 ### Added
 
+- `migrations-default`: the new step `migrations.upgrade:<collection>`, placed right after
+  `revisions.restore:<collection>`, brings a restored revision up to the migrations applied since it was recorded. It
+  reads the revision named by `revisionParent` through `revisions@1` (a new optional dependency; the step fails boot
+  without a provider), takes the migrations of the collection whose ledger entry is at or after the revision's
+  `createdAt`, and runs the body through them in config order, writing the result to `body` and `payload` with the
+  `locale` kept and without `id`. Pending migrations and revisions recorded after a migration are left alone. A
+  throwing `up` answers `MIGRATION_FAILED`. Without the step, restoring a revision from before a block rename fails
+  validation, or, without a body schema, stores a block type no renderer knows. `MigrationsDefault` has the matching
+  method `upgrade(collection, documentId, fields, since)`.
 - `delivery-static`: the new option `precompress` (`false` by default). With `true`, every text file the module writes (pages, renderer assets, `robots.txt`, `sitemap.xml`, `llms.txt`, `llms-full.txt`) gets a gzip copy `<key>.gz`, which a file server can serve in place of compressing per request (nginx `gzip_static on;`). A copy is removed before its source is written and written after it, is recorded in `writtenKeys` as `<format>.gz` and is removed with its page, and a failed write of a copy fails the render. Binary content gets no copy. The module records in `delivery_state` (row `precompress`) that the option is on; with it turned off, the recovery pass removes the copies under `prefix` until that record has not been refreshed for `dependencies.claimTtlSeconds`, then deletes the row.
 - `events-queue`: the admin steps `events.listRunning` and `events.abandon`. `events.listRunning` (`?limit`, max 500)
   answers `{ items }` with the `running` rows of every process, oldest lock first, each with `id`, `name`, `pipeline`,

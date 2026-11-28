@@ -20,6 +20,12 @@ export interface Config {
 
 export interface MigrationsDefault extends Migrations {
   runBoot(mode: "apply" | "check" | "off"): Promise<void>;
+  /**
+   * Runs the fields of a snapshot of `collection`/`documentId`, recorded at `since`, through every migration of the
+   * collection that the ledger lists as applied at or after `since`, in config order. A `locale` key stays as it is;
+   * `id`, timestamps and `_`-prefixed keys an `up` returns are left out.
+   */
+  upgrade(collection: string, documentId: string, fields: Record<string, unknown>, since: number): Promise<Result<Record<string, unknown>, MigrationsError>>;
 }
 
 interface LedgerRow extends Document {
@@ -282,5 +288,31 @@ export async function createMigrations(
     if (isErr(applied)) throw new Error(applied.error.message);
   }
 
-  return { list, check, apply, runBoot };
+  async function upgrade(collection: string, documentId: string, fields: Record<string, unknown>, since: number): Promise<Result<Record<string, unknown>, MigrationsError>> {
+    const rows = await ledgerRows();
+    if (isErr(rows)) return rows;
+    const appliedAt = new Map(rows.value.map((row) => [row.id, row.appliedAt]));
+    const due = config.migrations.filter((migration) => migration.collection === collection && (appliedAt.get(migration.id) ?? -Infinity) >= since);
+    if (due.length === 0) return ok(fields);
+    const locale = typeof fields.locale === "string" && localizedFieldsOf(content, collection).length > 0 ? fields.locale : undefined;
+    const document = Object.fromEntries(Object.entries(fields).filter(([key]) => key !== "locale"));
+    let current = boundaryCast<ContentDocument>({ ...document, id: documentId }, "host");
+    const changed: Record<string, unknown> = {};
+    for (const migration of due) {
+      let next: ContentDocument | Record<string, unknown> | null;
+      try {
+        next = migration.up(locale === undefined ? { document: current } : { document: current, locale });
+      } catch (error) {
+        return failedOn(migration, documentId, locale, causeOf(error));
+      }
+      if (next === null) continue;
+      const patch = toPatch(next, current);
+      delete patch.locale;
+      Object.assign(changed, patch);
+      current = { ...current, ...patch };
+    }
+    return ok({ ...fields, ...changed });
+  }
+
+  return { list, check, apply, runBoot, upgrade };
 }
