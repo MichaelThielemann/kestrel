@@ -10,7 +10,8 @@
   "exports": {
     ".": "./module.ts",
     "./impl": "./impl.ts",
-    "./storage": "./storage.ts"
+    "./storage": "./storage.ts",
+    "./transliterate": "./transliterate.ts"
   },
   "publishConfig": {
     "exports": {
@@ -25,6 +26,10 @@
       "./storage": {
         "types": "./dist/storage.d.ts",
         "default": "./dist/storage.js"
+      },
+      "./transliterate": {
+        "types": "./dist/transliterate.d.ts",
+        "default": "./dist/transliterate.js"
       }
     }
   },

@@ -4,6 +4,9 @@
 
 ### Added
 
+- `media-default`: the subpath `@michaelthielemann/kestrel-media-default/transliterate` exports `transliterate(text)`, the
+  function file names go through: `ä`, `ö`, `ü`, `ß` and their capitals become `ae`, `oe`, `ue`, `ss` and `Ae`, `Oe`,
+  `Ue`, `SS`, other Latin accents are dropped, other scripts stay. It has no dependencies.
 - `persistence-sqlite`: the config option `reportStorageFaults` (`false` by default). With `true`, a call that fails with
   a full disk, an I/O error, a corrupt or foreign database file or a read-only database (SQLite primary result codes 13,
   10, 11, 26 and 8) makes `health()` report `{ ok: false, reason: "persistence/sqlite: storage fault <FULL|IOERR|CORRUPT|NOTADB|READONLY>: <message>", restartRequired: false }`
@@ -279,8 +282,8 @@
   `ae`, `oe`, `ue` and `ss` (`Ä`, `Ö`, `Ü` and `ẞ` become `Ae`, `Oe`, `Ue` and `SS`), `æ`, `œ`, `ø` and `ł` become
   `ae`, `oe`, `o` and `l`, and the accents of other letters are dropped (`é` becomes `e`), the same for composed and
   decomposed input. `Geschäftsbericht 2026.pdf` is stored and published as `Geschaeftsbericht-2026.pdf`, where it was
-  `Gesch-ftsbericht-2026.pdf`. This applies to new uploads and to `media.update` with a `filename`; stored names, keys
-  and URLs stay as they are. Three visible consequences: uploading the same file with an umlaut in its name into the
+  `Gesch-ftsbericht-2026.pdf`. The published name changes for new uploads only; a rename with `media.update` changes the display name only, and the
+  key and path stay. Stored names, keys and URLs stay as they are. Three visible consequences: uploading the same file with an umlaut in its name into the
   same folder again creates a new item, because the stored name no longer matches; `Müller.png` now meets an existing
   `Mueller.png` (409), and `Müller.png` and `Möller.png` no longer collide.
 - `persistence-sqlite`: `ensureCollection` logs a warning for each column of an existing table whose stored type

@@ -6,13 +6,13 @@ const LETTERS: Readonly<Record<string, string>> = {
 };
 
 const MAPPED = /[äöüÄÖÜßẞæÆœŒøØłŁ]/g;
-const COMBINING_MARKS = /\p{M}+/gu;
+const LATIN_MARKS = /(\p{Script=Latin})\p{M}+/gu;
 
 /**
  * Spells out the letters a name in a Latin script cannot do without (`ä` becomes `ae`, `ß` becomes `ss`, `ø`
- * becomes `o`), keeping case, and removes the accents of every other letter (`é` becomes `e`). Composed and
- * decomposed input give the same result; characters of other scripts are left as they are.
+ * becomes `o`), keeping case, and removes the accents of every other Latin letter (`é` becomes `e`). Composed and
+ * decomposed input give the same result; other scripts, accents included (`й`), are left as they are.
  */
 export function transliterate(text: string): string {
-  return text.normalize("NFC").replace(MAPPED, (letter) => LETTERS[letter] ?? letter).normalize("NFD").replace(COMBINING_MARKS, "");
+  return text.normalize("NFC").replace(MAPPED, (letter) => LETTERS[letter] ?? letter).normalize("NFD").replace(LATIN_MARKS, "$1").normalize("NFC");
 }

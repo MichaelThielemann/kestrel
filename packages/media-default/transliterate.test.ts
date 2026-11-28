@@ -24,5 +24,7 @@ describe("transliterate", () => {
   it("leaves ASCII and unknown scripts alone", () => {
     expect(transliterate("Photo 1.JPG")).toBe("Photo 1.JPG");
     expect(transliterate("日本")).toBe("日本");
+    expect(transliterate("Привет Йод")).toBe("Привет Йод");
+    expect(transliterate("한글")).toBe("한글");
   });
 });
