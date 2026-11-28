@@ -42,6 +42,7 @@ const login = definePipeline({ name: "login", steps: ["authn.login", "mfa.check"
 const setup = definePipeline({ name: "setupSecondFactor", steps: ["mfa.startSetup"] });
 const reset = definePipeline({ name: "resetSecondFactor", steps: ["authn.requireUser", "mfa.reset"] });
 const listEnrolled = definePipeline({ name: "secondFactorUsers", steps: ["mfa.listEnrolled"] });
+const listFactorStates = definePipeline({ name: "secondFactorStates", steps: ["mfa.listFactorStates"] });
 const forget = definePipeline({ name: "forgetSecondFactor", steps: ["mfa.forget"] });
 
 const tokenOf = (result: unknown) => boundaryCast<{ token: string }>(result, "json").token;
@@ -90,6 +91,22 @@ describe("mfa/totp steps", () => {
     expect(missing).toMatchObject({ status: 403, code: "ENROLLMENT_CODE_REQUIRED", details: { enrollmentCodeGiven: false } });
     const wrong = await runPipeline(setup, { body: { username: "alice", password: "long-enough", enrollmentCode: "AAAAA-AAAAA-AAAAA-AAAAA-AAAAA" } }, options);
     expect(wrong).toMatchObject({ status: 403, code: "ENROLLMENT_CODE_REQUIRED", details: { enrollmentCodeGiven: true } });
+  });
+
+  it("lists each user's second-factor state, so a reset account shows its pending setup while listEnrolled leaves it out", async () => {
+    const { options } = await boot();
+    expect((await runPipeline(listFactorStates, {}, options)).result).toEqual({});
+    const issue = definePipeline({ name: "issueEnrollmentCode", steps: ["mfa.reset"] });
+    expect((await runPipeline(issue, { params: { id: "bob" } }, options)).status).toBe(200);
+    const started = await runPipeline(setup, { body: { username: "alice", password: "long-enough" } }, options);
+    const { secret } = boundaryCast<{ secret: string }>(started.result, "json");
+    expect((await runPipeline(listFactorStates, {}, options)).result).toEqual({ alice: "pending", bob: "pending" });
+    const code = totp(base32Decode(secret), Math.floor(Date.now() / 30_000));
+    expect((await runPipeline(login, { body: { username: "alice", password: "long-enough", code } }, options)).status).toBe(200);
+    const listed = await runPipeline(listFactorStates, {}, options);
+    expect(listed.status).toBe(200);
+    expect(listed.result).toEqual({ alice: "confirmed", bob: "pending" });
+    expect((await runPipeline(listEnrolled, {}, options)).result).toEqual(["alice"]);
   });
 
   it("resets another account's factor, but not the caller's own", async () => {

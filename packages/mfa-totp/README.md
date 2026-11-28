@@ -196,7 +196,10 @@ code. Run it after a
 step that ends that user's sessions, e.g. `authn-multi`'s `authn.endSessions`, so the enrollment code is
 the answer. `authn.endSessions` refuses the caller's own id with 400 as well, so a request to reset one's
 own factor ends no session. `mfa.forget` removes the factor of a deleted user (event `user.deleted`). `mfa.listEnrolled`
-answers the ids of the users with a confirmed factor.
+answers the ids of the users with a confirmed factor. `mfa.listFactorStates` answers the state of every
+user with a stored factor as an object by user id: `confirmed`, `pending` (a setup was started or a reset
+issued an enrollment code, and no code has confirmed the factor yet) or `none` (a row the recovery
+script's `clear` emptied); a user missing from it has `none`.
 
 Config: `issuer` (the name an app shows, default `Kestrel`), `secretKey` (required, secret),
 `previousSecretKeys` (default `[]`, secret), `enforce`
@@ -233,5 +236,6 @@ from a running session.
 | `mfa.reset` | Remove another user's second factor and answer the one-time enrollment code its owner needs to set up a new one; run it after a step that ends that user's sessions | `identity?`, `params.id` | `result` | – | { ok: boolean, enrollmentCode: string, … } | 400 the caller's own account | – | no |
 | `mfa.forget` | Remove the second factor of the user in params.id or the event payload's id, e.g. on user.deleted | `params.id?`, `payload.id?` | – | { id?: string \| null, … } | – | 400 no user id | – | no |
 | `mfa.listEnrolled` | The ids of the users with a confirmed second factor | – | `result` | – | string[] | – | – | no |
+| `mfa.listFactorStates` | The second-factor state of every user with a stored factor, by user id: confirmed, pending (set up or reset, not confirmed yet) or none; a user missing from it has none | – | `result` | – | object | – | – | no |
 
 <!-- kestrel-docs:end -->

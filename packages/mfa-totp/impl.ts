@@ -48,6 +48,9 @@ interface FactorRow extends Document {
 /** The answer of a check: pass (with the recovery codes when the check confirmed a new factor), or why not. */
 export type Check = { kind: "pass"; recoveryCodes?: string[] } | { kind: "refuse"; reason: "required" | "setup-required" | "wrong" } | { kind: "refuse"; reason: "locked"; retryAfterSeconds: number };
 
+/** A user's second factor: confirmed, set up or reset but not confirmed yet, or neither. */
+export type FactorState = "none" | "pending" | "confirmed";
+
 export interface Setup {
   secret: string;
   uri: string;
@@ -77,6 +80,8 @@ export interface MfaTotp {
   forget(userId: string): Promise<Result<void, MfaError>>;
   /** The ids of the users with a confirmed factor. */
   usersWithFactor(): Promise<Result<ReadonlySet<string>, MfaError>>;
+  /** The factor state of every user with a stored factor, by user id; a user missing from it has none. */
+  factorStates(): Promise<Result<ReadonlyMap<string, FactorState>, MfaError>>;
 }
 
 const STEP_SECONDS = 30;
@@ -398,6 +403,13 @@ export async function createMfaTotp(config: Config, db: Persistence, now: () => 
       const rows = await db.findMany<FactorRow>(FACTORS, { confirmed: true });
       if (isErr(rows)) return rows;
       return ok(new Set(rows.value.items.map((row) => row.userId)));
+    },
+
+    async factorStates() {
+      const rows = await db.findMany<FactorRow>(FACTORS, {}, { withTotal: false });
+      if (isErr(rows)) return rows;
+      const stateOf = (row: FactorRow): FactorState => (row.confirmed ? "confirmed" : row.secret !== "" || row.enrollment !== null ? "pending" : "none");
+      return ok(new Map(rows.value.items.map((row) => [row.userId, stateOf(row)])));
     },
   };
 }

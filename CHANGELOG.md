@@ -4,6 +4,10 @@
 
 ### Added
 
+- `mfa-totp`: the step `mfa.listFactorStates` answers the second-factor state of every user with a stored factor,
+  as an object by user id: `confirmed`, `pending` (set up or reset, not confirmed yet) or `none`; a user missing from
+  it has `none`. Unlike `mfa.listEnrolled`, which still answers only the confirmed ones, it shows that a reset
+  account has a setup pending. `MfaTotp` has the matching method `factorStates()`.
 - `kestrel-ops`: `promote` takes `verifiedSha256`, the sha256 of a database file that was written with `VACUUM INTO`
   and passed `integrity_check` already. A file that still hashes to it is uploaded as it is, without another
   `VACUUM INTO` and the `integrity_check` before the upload; the snapshot it reads back is checked as before. Without

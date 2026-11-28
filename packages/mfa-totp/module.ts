@@ -127,6 +127,11 @@ export default defineModule({
       if (isErr(withFactor)) return ctx.fail(withFactor.error);
       return ok({ ...ctx, result: [...withFactor.value].sort() });
     },
+    listFactorStates: async (ctx: Context) => {
+      const states = await mfa.factorStates();
+      if (isErr(states)) return ctx.fail(states.error);
+      return ok({ ...ctx, result: Object.fromEntries([...states.value].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) });
+    },
   }),
 
   describe: () => ({
@@ -165,6 +170,12 @@ export default defineModule({
       reads: [],
       writes: ["result"],
       output: { type: "array", items: { type: "string" } },
+    },
+    listFactorStates: {
+      summary: "The second-factor state of every user with a stored factor, by user id: confirmed, pending (set up or reset, not confirmed yet) or none; a user missing from it has none",
+      reads: [],
+      writes: ["result"],
+      output: { type: "object", additionalProperties: { type: "string", enum: ["none", "pending", "confirmed"] } },
     },
   }),
 });

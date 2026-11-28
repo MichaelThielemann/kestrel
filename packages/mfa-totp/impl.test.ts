@@ -193,6 +193,20 @@ describe("mfa/totp checks", () => {
     expect([...expectOk(await env.mfa.usersWithFactor())]).toEqual([ALICE.id]);
   });
 
+  it("names the second-factor state of every user with a factor row: confirmed, pending after a setup or a reset, none once cleared", async () => {
+    const env = await setup();
+    const carol: Identity = { id: "u-carol", claims: { username: "carol" } };
+    await enroll(env);
+    expectOk(await env.mfa.startSetup(ROOT));
+    expectOk(await env.mfa.reset(BOB.id));
+    await enroll(env, carol);
+    expectOk(await env.db.updateMany(FACTORS, { userId: carol.id }, { secret: "", confirmed: false, enrollment: null }));
+    await enroll(env, { id: "u-dave", claims: {} });
+    expectOk(await env.mfa.forget("u-dave"));
+    expect(Object.fromEntries(expectOk(await env.mfa.factorStates()))).toEqual({ [ALICE.id]: "confirmed", [ROOT.id]: "pending", [BOB.id]: "pending", [carol.id]: "none" });
+    expect([...expectOk(await env.mfa.usersWithFactor())]).toEqual([ALICE.id]);
+  });
+
   it("hands out recovery codes of at least 112 bits and keeps them only as keyed digests", async () => {
     const env = await setup();
     const { recoveryCodes } = await enroll(env);
