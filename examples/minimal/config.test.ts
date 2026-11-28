@@ -361,6 +361,7 @@ describe("image variants wiring", () => {
     expect(pipelines.get("listMedia")).toEqual(["authn.identifyUser", "authz.require:media.read", "media.list", "images.attach", "authz.fields:media?shape=list"]);
     expect(pipelines.get("deleteMedia")).toEqual(["authn.requireUser", "authz.requireRole", "authz.require:media.delete", "references.guard:media", "media.remove", "images.remove", "events.emit:media.deleted", "events.relay"]);
     expect(pipelines.get("exportMedia")).toEqual(["authn.requireUser", "authz.requireRole", "authz.require:media.manage", "media.export:./data/export", "images.export:./data/export"]);
+    expect(pipelines.get("stripStoredMedia")).toEqual(["authn.requireUser", "authz.requireRole", "authz.require:media.manage", "media.stripStored", "events.emit:media.updated", "events.relay"]);
   });
   it("leaves resolvePage untouched", async () => {
     const pipelines = new Map((await loadPipelines(root, "pipelines")).map((p) => [p.name, pipelineSteps(p.steps)]));
@@ -480,6 +481,20 @@ describe("one public URL per media file", () => {
       const goneOriginal = await kestrel.run("serveMediaFile", { trigger, params: { id: item.id, name } });
       expect(goneOriginal.status).toBe(404);
       expect(existsSync(join(blobRoot, "site", "media", item.id))).toBe(false);
+    } finally {
+      await dispose();
+    }
+  });
+
+  it("stripStoredMedia needs a signed-in caller and answers the walk over the stored originals", async () => {
+    const { kestrel, dispose } = await bootIsolated();
+    try {
+      const admin = await login(kestrel, "admin", "kestrel-demo");
+      await kestrel.run("uploadMedia", { trigger, headers: bearer(admin.token), files: [{ field: "file", filename: "a.jpg", contentType: "image/jpeg", data: TEST_JPEG }] });
+      expect((await kestrel.run("stripStoredMedia", { trigger })).status).toBe(401);
+      const stripped = await kestrel.run("stripStoredMedia", { trigger, headers: bearer(admin.token) });
+      expect(stripped.status).toBe(200);
+      expect(boundaryCast<{ ids: string[]; failed: unknown[]; counts: { scanned: number; unchanged: number } }>(stripped.result, "json")).toMatchObject({ ids: [], failed: [], counts: { scanned: 1, unchanged: 1 } });
     } finally {
       await dispose();
     }

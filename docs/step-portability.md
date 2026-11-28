@@ -50,6 +50,7 @@ prefix).
 | `media.purge` | none |
 | `media.reconcile` | none |
 | `media.reconcileDelete` | none |
+| `media.stripStored` | none |
 | `media.syncPublic` | none |
 | `media.export` | none |
 | `events.emit` | portable |

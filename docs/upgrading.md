@@ -298,7 +298,13 @@ to keep storing them as sent.
 After the update, check the converted blob store for originals that still carry a position or a
 camera, for example with
 `exiftool -r -if '$GPSLatitude or $Make or $Model' -p '$Directory/$FileName' <blob store root>/<media prefix>`,
-and clean the ones that matter: clean the file locally, upload it under another name, point the pages
+and clean them. Releases after 6.0.1 have the step `media.stripStored` for the JPEG, PNG, WebP and GIF
+originals: it rewrites each original and its public copy without the metadata, in place, so the URLs, the
+pages and the variants stay as they are, and running it again changes nothing. It needs `stripImageMetadata`
+on, a pipeline behind `authz.require:media.manage` and an `events.emit:media.updated` after it; the README
+of `media-default`, section [Cleaning the stored originals](../packages/media-default/README.md#cleaning-the-stored-originals),
+has the details and how to walk a large library in pages. For the other types, and for 6.0.0 and 6.0.1
+without that step: clean the file locally, upload it under another name, point the pages
 that use the old item at the new one, publish them, then move the old item to the trash and purge it.
 `media-default`'s README, section [What keeps its metadata](../packages/media-default/README.md#what-keeps-its-metadata),
 has the commands and the `deniedTypes` entries that keep HEIC, HEIF, TIFF and AVIF out.

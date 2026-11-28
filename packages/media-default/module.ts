@@ -161,6 +161,19 @@ const MEDIA_ITEM_SCHEMA = {
   additionalProperties: false,
 };
 const RECONCILE_SCHEMA = { type: "object", properties: { blobsWithoutRow: { type: "array", items: { type: "string" } }, rowsWithoutBlob: { type: "array", items: { type: "string" } }, legacyKeys: { type: "array", items: { type: "string" }, description: "blobs in the 5.x key layout that media-default:id-key-layout recorded; never deleted" } }, required: ["blobsWithoutRow", "rowsWithoutBlob", "legacyKeys"] };
+const FAILURE_LIST = { type: "array", items: { type: "object", properties: { id: { type: "string" }, message: { type: "string" } }, required: ["id", "message"] } };
+const STRIP_STORED_SCHEMA = {
+  type: "object",
+  properties: {
+    ids: { type: "array", items: { type: "string" }, description: "the items whose stored bytes, row or public copy were rewritten; a following events.emit step announces them" },
+    unchanged: { type: "array", items: { type: "string" }, description: "the items that carry no metadata the upload strips, so nothing was written" },
+    failed: { ...FAILURE_LIST, description: "the items it could not clean, with the reason; they stay as they were" },
+    copyFailed: { ...FAILURE_LIST, description: "items in ids whose public copy could not be written; media.syncPublic writes it. Absent when none" },
+    counts: { type: "object", properties: { scanned: { type: "integer" }, changed: { type: "integer" }, unchanged: { type: "integer" }, failed: { type: "integer" } }, required: ["scanned", "changed", "unchanged", "failed"] },
+    next: { type: ["string", "null"], description: "the id to send as after for the next page, null when the walk reached the end of the library" },
+  },
+  required: ["ids", "unchanged", "failed", "counts", "next"],
+};
 const PUBLIC_SYNC_SCHEMA = { type: "object", properties: { written: { type: "number" }, removed: { type: "number" }, missing: { type: "number" } }, required: ["written", "removed", "missing"] };
 const UPLOAD_RESULT_SCHEMA = {
   oneOf: [
@@ -414,6 +427,12 @@ export default defineModule({
       if (isErr(report)) return ctx.fail(report.error);
       return ok({ ...ctx, result: report.value });
     },
+    stripStored: async (ctx: Context): Promise<StepResult> => {
+      const { limit, after } = ctx.payload;
+      const stripped = await media.stripStored({ ...(typeof limit === "number" ? { limit } : {}), ...(typeof after === "string" ? { after } : {}) });
+      if (isErr(stripped)) return ctx.fail(stripped.error);
+      return ok({ ...ctx, result: stripped.value });
+    },
     syncPublic: async (ctx: Context): Promise<StepResult> => {
       const synced = await media.syncPublic();
       if (isErr(synced)) return ctx.fail(synced.error);
@@ -462,6 +481,14 @@ export default defineModule({
     remove: { summary: "Delete file and metadata: end the item's readiness, then remove copy, blob and row, then a final sweep", reads: ["params.id"], writes: ["result"], output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] }, errors: { 400: "missing id" } },
     reconcile: { summary: "Compare the blobs under the media prefix with the media_items rows; with `delete` also removes blobs that no row points at (rows are never deleted, nor the 5.x-layout blobs listed in legacyKeys)", reads: [], writes: ["result"], input: { type: "object", properties: { delete: { type: "boolean" } }, additionalProperties: false }, output: RECONCILE_SCHEMA },
     reconcileDelete: { summary: "Like media.reconcile, but always deletes the orphan blobs – the deletion is in the pipeline, not in the request", reads: [], writes: ["result"], output: RECONCILE_SCHEMA },
+    stripStored: {
+      summary: "Remove the metadata (EXIF with GPS, XMP, IPTC, comments, embedded thumbnails) from the stored JPEG, PNG, WebP and GIF originals that were stored with it, as an upload does with stripImageMetadata on: the blob and the public copy are rewritten, size and checksum are recorded and the earlier checksum goes to sourceChecksum. Only ready items are looked at; an item that has no such metadata is left alone, so running it again changes nothing; one that cannot be cleaned is named in failed, and a failure for one item does not stop the others. Walks the library in id order, all at once or, with limit, a page at a time (next is the after of the following request). Refuses with 409 while stripImageMetadata is off",
+      reads: [],
+      writes: ["result"],
+      input: { type: "object", properties: { limit: { type: "integer", minimum: 1, maximum: 500, description: "the most items to look at in this request; omitted means the whole library" }, after: { type: "string", description: "the next of an earlier answer: continue after this item id" } }, additionalProperties: false },
+      output: STRIP_STORED_SCHEMA,
+      errors: { 400: "limit is not a whole number from 1 to 500, or after is not a string", 409: "stripImageMetadata is off" },
+    },
     syncPublic: {
       summary: "Reconcile the public copies of every ready item's original with the stored items: fail abandoned uploads, finish interrupted deletes, write missing or mismatched copies, and remove copies of failed, trashed or deleted items and foreign files, re-reading an item before its copy goes (adds _publicMedia: { written, removed, missing } to the result)",
       reads: [],

@@ -8,6 +8,16 @@
   as an object by user id: `confirmed`, `pending` (set up or reset, not confirmed yet) or `none`; a user missing from
   it has `none`. Unlike `mfa.listEnrolled`, which still answers only the confirmed ones, it shows that a reset
   account has a setup pending. `MfaTotp` has the matching method `factorStates()`.
+- `media-default`: the new step `media.stripStored` removes the metadata (EXIF with GPS, XMP, IPTC, comments) from the
+  stored JPEG, PNG, WebP and GIF originals that were stored with it, such as every original of a 5.x release, where
+  re-uploading the same file only answers the existing item. It rewrites the blob and the public copy under the same
+  key and URL, records the new `size` and `checksum`, keeps the earlier checksum in `sourceChecksum` and leaves an item
+  without such metadata alone, so running it again changes nothing. It answers `ids` (the changed items, for
+  `events.emit:media.updated`), `unchanged`, `failed` (`{ id, message }` for a file it cannot read to its end or a store
+  that refused, without stopping the others), `counts` and `next`; `limit` and `after` walk a large library in pages.
+  It refuses with 409 while `stripImageMetadata` is off. It is a step to add to a pipeline behind
+  `authz.require:media.manage`, not a storage migration, so no start refuses without it; `examples/minimal` wires it at
+  `POST /admin/media/strip-stored`.
 - `kestrel-ops`: `promote` takes `verifiedSha256`, the sha256 of a database file that was written with `VACUUM INTO`
   and passed `integrity_check` already. A file that still hashes to it is uploaded as it is, without another
   `VACUUM INTO` and the `integrity_check` before the upload; the snapshot it reads back is checked as before. Without

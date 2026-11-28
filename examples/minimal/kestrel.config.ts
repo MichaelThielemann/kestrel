@@ -167,6 +167,7 @@ export default defineConfig({
     { http: "PUT /media/:id/framing", pipeline: "setMediaFraming" },
     { http: "POST /admin/media/export", pipeline: "exportMedia" },
     { http: "POST /admin/media/repair-public", pipeline: "repairPublicMedia" },
+    { http: "POST /admin/media/strip-stored", pipeline: "stripStoredMedia" },
     { http: "DELETE /media/:id", pipeline: "deleteMedia" },
     { http: "PUT /admin/images/sizes", pipeline: "registerImageSizes" },
     { http: "GET /admin/images/sizes", pipeline: "listImageSizes" },

@@ -212,6 +212,21 @@ export interface PublicSync {
   missing: number;
 }
 
+/** What `stripStored` made of the stored originals it looked at. */
+export interface StripStoredOutcome {
+  /** The items whose stored bytes, row or public copy it rewrote; hand them to `events.emit`. */
+  ids: string[];
+  /** The items that carry no metadata that `stripImageMetadata` removes. */
+  unchanged: string[];
+  /** The items it could not clean, with the reason: the bytes are missing or cannot be read to their end, or a store refused. They stay as they were. */
+  failed: MoveFailure[];
+  /** Items in `ids` whose public copy could not be written; `media.syncPublic` writes it. Absent when none. */
+  copyFailed?: MoveFailure[];
+  counts: { scanned: number; changed: number; unchanged: number; failed: number };
+  /** The id to pass as `after` for the next page, or `null` when the walk reached the end of the library. */
+  next: string | null;
+}
+
 /** `created` is false when the upload was idempotent: same folder, same filename, same bytes (as sent, or, while `stripImageMetadata` is on, as they would be stored), so `item` is the row that was already there. */
 export interface Upload {
   item: MediaItem;
@@ -230,6 +245,7 @@ const MAX_SUFFIX = 1000;
 const SCAN_PAGE = 500;
 const MAX_SCAN_LIMIT = 500;
 const IDS_CHUNK = 200;
+const STRIPPABLE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 
 function isReady(row: Readonly<Record<string, unknown>>): boolean {
   return row.status === READY.status;
@@ -311,6 +327,8 @@ export interface Media extends MediaFiles {
   selectTrash(ids: string[]): Promise<Result<TrashOutcome, MediaError>>;
   /** Deletes trashed items for good, each as `remove` does, and finishes the delete of an item whose purge stopped halfway; any other id is left alone. */
   purge(ids: string[]): Promise<Result<TrashOutcome, MediaError>>;
+  /** Removes the metadata of the ready JPEG, PNG, WebP and GIF originals that were stored with it, in pages of at most `limit` items after the id `after`: rewrites the blob and the public copy, and records the new `size` and `checksum` with the earlier checksum in `sourceChecksum`. An item without such metadata is left alone, one that cannot be cleaned is named in `failed`, and a failure for one item does not stop the others. `CONFLICT` while `stripImageMetadata` is off. */
+  stripStored(options?: { limit?: number; after?: string }): Promise<Result<StripStoredOutcome, MediaError>>;
   reconcile(options?: { delete?: boolean }): Promise<Result<Reconciliation, MediaError>>;
   syncPublic(): Promise<Result<PublicSync, MediaError>>;
   toPublicItem(item: MediaItem): PublicMediaItem;
@@ -940,6 +958,29 @@ export async function createMediaDefault(config: Config, blobs: Blobstore, db: P
     return ok(present);
   };
 
+  const sha256 = (data: Uint8Array): string => createHash("sha256").update(data).digest("hex");
+  const stripOne = async (item: MediaItem): Promise<Result<{ copyError: MediaError | null; changed: boolean }, MediaError>> => {
+    const blob = await blobs.get(item.key);
+    if (isErr(blob)) return blob;
+    if (blob.value === null) return err(failure("NOT_FOUND", `media/default: the stored bytes of ${item.id} are missing`));
+    const stripped = stripImageMetadata(blob.value);
+    if (stripped.kind === "unsupported") return err(failure("UNSUPPORTED", `media/default: ${item.id} is not a JPEG, PNG, WebP or GIF file, so its metadata cannot be removed`));
+    if (stripped.kind === "malformed") return err(failure("UNSUPPORTED", `media/default: ${item.id} could not be read to its end, so its metadata cannot be removed`));
+    const current = sha256(blob.value);
+    const cleaned = sha256(stripped.data);
+    if (current === cleaned && item.checksum === cleaned && item.size === stripped.data.byteLength) return ok({ copyError: null, changed: false });
+    if (current !== cleaned) {
+      const rewritten = await blobs.put(item.key, stripped.data, { contentType: item.contentType });
+      if (isErr(rewritten)) return rewritten;
+    }
+    const origin = item.sourceChecksum ?? item.checksum ?? current;
+    const recorded = await db.updateMany<Document>(COLLECTION, { id: item.id, ...READY, key: item.key }, { size: stripped.data.byteLength, checksum: cleaned, sourceChecksum: origin === cleaned ? null : origin, updatedAt: now() });
+    if (isErr(recorded)) return recorded;
+    if (recorded.value === 0) return err(failure("CONFLICT", `media/default: ${item.id} changed while its metadata was removed – run it again`));
+    const copied = await writeCopy(item.id);
+    return ok({ copyError: isErr(copied) ? copied.error : null, changed: true });
+  };
+
   const noteFailure = (outcome: MoveFailures, list: keyof MoveFailures, id: string, error: MediaError): void => {
     (outcome[list] ??= []).push({ id, message: error.message });
     logger.error(`media/default: ${list === "failed" ? "could not move" : "could not update the public copy of"} ${id}: ${error.message}`, { id, error: error.message });
@@ -1493,6 +1534,44 @@ export async function createMediaDefault(config: Config, blobs: Blobstore, db: P
         const removed = await removeItem(id);
         if (isErr(removed)) return removed;
         outcome.ids.push(id);
+      }
+      return ok(outcome);
+    },
+    async stripStored(options = {}) {
+      if (config.stripImageMetadata === false) return err(failure("CONFLICT", "media/default: stripImageMetadata is off, so media.stripStored has nothing to apply – set it to true first"));
+      const outcome: StripStoredOutcome = { ids: [], unchanged: [], failed: [], counts: { scanned: 0, changed: 0, unchanged: 0, failed: 0 }, next: null };
+      let cursor = options.after ?? null;
+      let remaining = options.limit ?? Number.POSITIVE_INFINITY;
+      while (remaining > 0) {
+        const size = Math.min(SCAN_PAGE, remaining);
+        const where: Filter = { ...READY, contentType: { in: STRIPPABLE_TYPES } };
+        if (cursor !== null) where.id = { gt: cursor };
+        const page = await db.findMany<Document>(COLLECTION, where, { sort: { id: "asc" }, limit: size });
+        if (isErr(page)) return page;
+        for (const row of page.value.items) {
+          const item = resolveWith(row, fallbackLocale);
+          cursor = item.id;
+          outcome.counts.scanned += 1;
+          const stripped = await stripOne(item);
+          if (isErr(stripped)) {
+            outcome.failed.push({ id: item.id, message: stripped.error.message });
+            outcome.counts.failed += 1;
+            logWarn(logger, `media/default: could not remove the metadata of ${item.id}: ${stripped.error.message}`, { id: item.id });
+          } else if (stripped.value.changed) {
+            outcome.ids.push(item.id);
+            outcome.counts.changed += 1;
+            if (stripped.value.copyError !== null) {
+              (outcome.copyFailed ??= []).push({ id: item.id, message: stripped.value.copyError.message });
+              logger.error(`media/default: could not write the public copy of ${item.id} after its metadata was removed: ${stripped.value.copyError.message}`, { id: item.id });
+            }
+          } else {
+            outcome.unchanged.push(item.id);
+            outcome.counts.unchanged += 1;
+          }
+        }
+        remaining -= page.value.items.length;
+        if (page.value.items.length < size) break;
+        if (remaining === 0) outcome.next = cursor;
       }
       return ok(outcome);
     },
