@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BootCheck, BootProblem, PipelineDefinition } from "@michaelthielemann/kestrel";
+import { fieldGrantProblems } from "@michaelthielemann/kestrel-authz-roles/impl";
 import { applyEdits } from "./apply.ts";
 import type { LoadedProject, RuleContext } from "./plugin.ts";
 import { readFileOrUndefined } from "./rules.ts";
@@ -72,7 +73,7 @@ function contextFor(p: LoadedProject, errors: BootProblem[] = [], answers: Recor
   return { root: dir, scratch: dir, project: p, bootCheck, readFile: readFileOrUndefined, answers: new Map(Object.entries(answers)) };
 }
 
-const missingStepLine = (pipeline: string, shape: string) => `authz/roles: pipeline "${pipeline}" answers anonymous callers but does not end with authz.fields:<resource>?shape=${shape} – end it with the step, so that its answer carries only the fields anonymous callers may see`;
+const missingStepLine = (pipeline: string, shape: string) => `authz/roles: pipeline "${pipeline}" answers anonymous callers but does not end with authz.fields:<resource>?shape=${shape} – end it with the step, so that its answer carries only the fields anonymous callers may see; authz.fields is no access gate: a pipeline that changes data needs authn.requireUser and authz.requireRole before that step, or an entry in publicWrites and a rate limit when it is meant to be reachable without signing in`;
 
 describe("pipelines/field-step", () => {
   const problem = attachFailed([missingStepLine("getMedia", "item"), missingStepLine("resolvePage", "item"), missingStepLine("serveMediaFile", "file")]);
@@ -89,6 +90,26 @@ describe("pipelines/field-step", () => {
     expect(finding?.suggestion).toContain("media: id, path, filename, contentType, size, width, height, alt, title, description, provenance, focus, variants[].size, variants[].width, variants[].height, variants[].format, variants[].path, variants[].crop");
     expect(finding?.suggestion).toContain("pages: id, slug, title, _locales, _translations, _locale, _links, redirect");
     expect(finding?.suggestion).toContain("mediaFile: headers.cache-control, headers.x-content-provenance, headers.x-kestrel-variant");
+  });
+
+  it("reads the lines authz-roles itself writes", async () => {
+    const described = (spec: string, writes: string[] = []) => ({ spec, name: spec.split(":")[0] ?? spec, module: "", description: { summary: "", reads: [], writes, ...(writes.length === 0 ? {} : { output: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } }) } });
+    const lines = fieldGrantProblems(
+      { roles: { admin: ["*"] }, roleClaim: "roles", anonymous: ["media.read"] },
+      { pipelines: [{ name: "getMedia", steps: [described("authn.identifyUser"), described("authz.require:media.read"), described("media.get", ["result"])] }], triggers: { http: [{ method: "GET", path: "/media/:id", pipeline: "getMedia" }], events: [], crons: [] } },
+    );
+    expect(lines).toEqual([missingStepLine("getMedia", "item")]);
+    const [finding] = await fieldStepRule.check(contextFor(await project(), [attachFailed(lines)]));
+    expect(finding?.suggestion).toContain('getMedia → "authz.fields:media?shape=item"');
+  });
+
+  it("adds the gate hint for a pipeline a write trigger runs, and only for it", async () => {
+    const p = await project({ triggers: [{ http: "POST /media/:id", pipeline: "getMedia" }, { http: "GET /pages/*", pipeline: "resolvePage" }] });
+    const [finding] = await fieldStepRule.check(contextFor(p, [problem]));
+    expect(finding?.suggestion).toContain(`; authz.fields is no access gate: "getMedia" runs on a POST, PUT, PATCH or DELETE trigger, so a step that changes data needs authn.requireUser and authz.requireRole before it, or the pipeline an entry in authz-roles' publicWrites and a rate limit when it is meant to be reachable without signing in`);
+    expect(finding?.suggestion).not.toContain('"resolvePage" runs on');
+    const [plain] = await fieldStepRule.check(contextFor(await project(), [problem]));
+    expect(plain?.suggestion).not.toContain("no access gate");
   });
 
   it("on yes, appends the step to each pipeline file and sets anonymousFields on authz-roles", async () => {

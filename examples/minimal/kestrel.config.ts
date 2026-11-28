@@ -30,6 +30,7 @@ export default defineConfig({
           mediaFile: ["headers.cache-control", "headers.x-content-provenance", "headers.x-kestrel-variant"],
           redirectRules: ["from", "pattern", "target", "status"],
         },
+        publicWrites: ["login"],
       },
     },
     {

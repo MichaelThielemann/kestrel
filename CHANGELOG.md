@@ -4,6 +4,15 @@
 
 ### Added
 
+- `authz-roles`: the config option `publicWrites` (default `[]`) lists the pipelines an HTTP `POST`, `PUT`, `PATCH` or
+  `DELETE` trigger runs that are reachable without signing in on purpose, such as a login. At `attach()` every other
+  such pipeline that a caller without an identity gets through (no step besides an `authz.*` one declares
+  `security: "required"`, and `anonymous` grants every `authz.require` permission it checks) is reported as a boot
+  warning `{ code: "module-warning", module: "authz/roles", check: "public-write", pipeline }`, whether or not it writes
+  `result`. When a module registers `ratelimit.check`, a pipeline in `publicWrites` that does not run it before its
+  first step outside `ratelimit.*` is reported with `check: "public-write-rate-limit"`. Both boot as before.
+  `publicWriteWarnings` is exported from `./impl`. The examples list `login` in `publicWrites`.
+- `upgrade`: the rule `pipelines/public-write` lists those warnings as boot-tier findings with a manual fix.
 - `kestrel`: a module can report a boot warning from its `attach()` hook. The hook's second parameter is now
   `AttachContext`, which extends `Introspection` with an optional `warn({ check, message, pipeline? })`. A call adds
   `{ code: "module-warning", message, module, check, pipeline? }` to `kestrel.warnings`, to `checkBoot()`'s `warnings`
@@ -286,6 +295,10 @@
 
 ### Changed
 
+- `authz-roles`: the boot error for a pipeline that answers anonymous callers without ending with `authz.fields` now
+  adds that `authz.fields` is no access gate, and names `authn.requireUser` with `authz.requireRole`, or `publicWrites`
+  with a rate limit, for a pipeline that changes data; the start of the message is unchanged. `kestrel upgrade`'s
+  `pipelines/field-step` adds the same hint for a pipeline a `POST`, `PUT`, `PATCH` or `DELETE` trigger runs.
 - `media-default`: a file name is transliterated before it is reduced to `[A-Za-z0-9._-]`: `ä`, `ö`, `ü` and `ß` become
   `ae`, `oe`, `ue` and `ss` (`Ä`, `Ö`, `Ü` and `ẞ` become `Ae`, `Oe`, `Ue` and `SS`), `æ`, `œ`, `ø` and `ł` become
   `ae`, `oe`, `o` and `l`, and the accents of other letters are dropped (`é` becomes `e`), the same for composed and

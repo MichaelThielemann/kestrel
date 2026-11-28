@@ -105,6 +105,18 @@ function literalOf(grants: Record<string, readonly string[]>): string {
     .join(", ")} }`;
 }
 
+const WRITE_TRIGGER = /^(?:POST|PUT|PATCH|DELETE) /;
+
+function writeTriggered(ctx: RuleContext, pipeline: string): boolean {
+  return ctx.project.input.config.triggers.some((t) => "http" in t && t.pipeline === pipeline && WRITE_TRIGGER.test(t.http));
+}
+
+function gateHint(ctx: RuleContext, pipelines: readonly string[]): string {
+  const writing = [...new Set(pipelines)].filter((p) => writeTriggered(ctx, p));
+  if (writing.length === 0) return "";
+  return `; authz.fields is no access gate: ${writing.map((p) => `"${p}"`).join(", ")} ${writing.length === 1 ? "runs" : "run"} on a POST, PUT, PATCH or DELETE trigger, so a step that changes data needs authn.requireUser and authz.requireRole before it, or the pipeline an entry in authz-roles' publicWrites and a rate limit when it is meant to be reachable without signing in`;
+}
+
 function boot(finding: Omit<Finding, "tier" | "rule" | "docs" | "where"> & { where?: Finding["where"] }, rule: string, docs: string): Finding {
   return { ...finding, rule, tier: "boot", where: finding.where ?? { module: AUTHZ_MODULE }, docs };
 }
@@ -156,15 +168,16 @@ export const fieldStepRule: Rule = {
       ...(steps.length === 0 ? [] : [`end ${steps.map((s) => `${s.pipeline} → "${s.step}"`).join(", ")}`]),
       ...(Object.keys(proposals).length === 0 ? [] : [`grant anonymous callers ${Object.entries(proposals).map(([resource, paths]) => `${resource}: ${paths.join(", ")}`).join("; ")}`]),
     ].join("; and ");
+    const gate = gateHint(ctx, missingSteps.map((m) => m.pipeline));
     const docs = upgradingDocs("pipelines-field-step");
     const id = FIELD_STEP;
 
-    if (unknown.length > 0) return [boot({ id, severity: "error", message, suggestion: `choose by hand for ${unknown.join("; ")}${plan === "" ? "" : `; the rest: ${plan}`}`, fix: { kind: "manual" } }, FIELD_STEP, docs)];
+    if (unknown.length > 0) return [boot({ id, severity: "error", message, suggestion: `choose by hand for ${unknown.join("; ")}${plan === "" ? "" : `; the rest: ${plan}`}${gate}`, fix: { kind: "manual" } }, FIELD_STEP, docs)];
     const answer = ctx.answers.get(QUESTION);
     if (answer === undefined) {
-      return [boot({ id, severity: "error", message, suggestion: plan, fix: { kind: "ask", question: QUESTION, prompt: `${plan}? Every field granted here is served to callers without a session`, choices: ["yes", "manual"], closedChoices: true } }, FIELD_STEP, docs)];
+      return [boot({ id, severity: "error", message, suggestion: `${plan}${gate}`, fix: { kind: "ask", question: QUESTION, prompt: `${plan}? Every field granted here is served to callers without a session`, choices: ["yes", "manual"], closedChoices: true } }, FIELD_STEP, docs)];
     }
-    if (answer !== "yes") return [boot({ id, severity: "error", message, suggestion: `left manual: ${plan}`, fix: { kind: "manual" } }, FIELD_STEP, docs)];
+    if (answer !== "yes") return [boot({ id, severity: "error", message, suggestion: `left manual: ${plan}${gate}`, fix: { kind: "manual" } }, FIELD_STEP, docs)];
 
     const parts: Record<string, Edit[] | undefined> = {};
     for (const { pipeline, step } of steps) {
@@ -180,8 +193,8 @@ export const fieldStepRule: Rule = {
       parts["authz-roles' anonymousFields"] = entry === undefined || source === undefined ? undefined : setModuleConfigProperties(ctx.project.configFile, source, { use: entry.use, assignments: { anonymousFields: literalOf({ ...existing, ...proposals }) } });
     }
     const { edits, missing } = combineEditParts(parts);
-    if (missing.length > 0) return [boot({ id, severity: "error", message, suggestion: `${plan} by hand; could not locate: ${missing.join(", ")}`, fix: { kind: "manual" } }, FIELD_STEP, docs)];
-    return [boot({ id, severity: "error", message, suggestion: plan, fix: { kind: "auto", edits } }, FIELD_STEP, docs)];
+    if (missing.length > 0) return [boot({ id, severity: "error", message, suggestion: `${plan} by hand; could not locate: ${missing.join(", ")}${gate}`, fix: { kind: "manual" } }, FIELD_STEP, docs)];
+    return [boot({ id, severity: "error", message, suggestion: `${plan}${gate}`, fix: { kind: "auto", edits } }, FIELD_STEP, docs)];
   },
 };
 

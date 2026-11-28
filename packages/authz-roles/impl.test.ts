@@ -4,7 +4,7 @@ import { authzContractTests } from "@michaelthielemann/kestrel-contracts/authz.c
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { createContext } from "@michaelthielemann/kestrel/context";
 import type { Deps } from "@michaelthielemann/kestrel/defineModule";
-import { anonymousCan, anonymousPipelines, answersOf, assertAnonymousAccess, createAuthzRoles, fieldGrantProblems, fieldSet, matches, requiredPermissions, type Config } from "./impl.ts";
+import { anonymousCan, anonymousPipelines, answersOf, assertAnonymousAccess, createAuthzRoles, fieldGrantProblems, fieldSet, matches, publicWriteWarnings, requiredPermissions, type Config, type PublicWriteWarning } from "./impl.ts";
 import module from "./module.ts";
 
 const config = { roles: { admin: ["*"], editor: ["pages.*", "media.read"] }, roleClaim: "roles", anonymous: ["pages.read"] };
@@ -302,7 +302,7 @@ describe("fieldGrantProblems", () => {
     const pipelines = passing();
     pipelines[1] = ["listMedia", [identify, gate("media.read"), listMedia]];
     expect(fieldGrantProblems(config, fieldManifest(pipelines))).toEqual([
-      'authz/roles: pipeline "listMedia" answers anonymous callers but does not end with authz.fields:<resource>?shape=list – end it with the step, so that its answer carries only the fields anonymous callers may see',
+      'authz/roles: pipeline "listMedia" answers anonymous callers but does not end with authz.fields:<resource>?shape=list – end it with the step, so that its answer carries only the fields anonymous callers may see; authz.fields is no access gate: a pipeline that changes data needs authn.requireUser and authz.requireRole before that step, or an entry in publicWrites and a rate limit when it is meant to be reachable without signing in',
     ]);
   });
 
@@ -439,7 +439,76 @@ describe("fieldGrantProblems", () => {
     pipelines[1] = ["listMedia", [identify, gate("media.read"), listMedia]];
     const authz = createAuthzRoles({ ...config, anonymousFields: { mediaFile: ["headers.cache-control"], pages: ["redirect", "id"] } });
     expect(() => authz.attach({ describe: () => fieldManifest(pipelines), observe: () => () => {}, health: () => ({ ok: true, restartRequired: false, modules: [] }) })).toThrow(
-      'authz/roles: pipeline "getMedia" answers anonymous callers but does not end with authz.fields:<resource>?shape=item – end it with the step, so that its answer carries only the fields anonymous callers may see\nauthz/roles: pipeline "listMedia" answers anonymous callers but does not end with authz.fields:<resource>?shape=list – end it with the step, so that its answer carries only the fields anonymous callers may see',
+      'authz/roles: pipeline "getMedia" answers anonymous callers but does not end with authz.fields:<resource>?shape=item – end it with the step, so that its answer carries only the fields anonymous callers may see; authz.fields is no access gate: a pipeline that changes data needs authn.requireUser and authz.requireRole before that step, or an entry in publicWrites and a rate limit when it is meant to be reachable without signing in\nauthz/roles: pipeline "listMedia" answers anonymous callers but does not end with authz.fields:<resource>?shape=list – end it with the step, so that its answer carries only the fields anonymous callers may see; authz.fields is no access gate: a pipeline that changes data needs authn.requireUser and authz.requireRole before that step, or an entry in publicWrites and a rate limit when it is meant to be reachable without signing in',
     );
+  });
+});
+
+describe("publicWriteWarnings", () => {
+  const config: Config = { roles: { editor: ["pages.*"] }, roleClaim: "roles", anonymous: ["pages.read"] };
+  const signedIn = described("authn.requireUser", { writes: ["identity"], security: "required" });
+  const removeRevision = described("revisions.remove:pages", { writes: [] });
+  const removePage = described("content.remove:pages", { writes: ["result"], output: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } });
+  const login = described("authn.login", { writes: ["identity", "result"], output: { type: "object", properties: { token: { type: "string" } }, required: ["token"] } });
+  const limit = described("ratelimit.check:login", { writes: [] });
+
+  function writeManifest(pipelines: Array<[string, Array<PipelineManifest["steps"][number]>]>, method = "DELETE", rateLimit = false): Manifest {
+    return {
+      ...fieldManifest(pipelines, []),
+      steps: rateLimit ? [{ name: "ratelimit.check", module: "ratelimit/memory", factory: true, description: { summary: "", reads: [], writes: [] } }] : [],
+      triggers: { http: pipelines.map(([pipeline]) => ({ method, path: `/api/${pipeline}/:id`, pipeline })), events: [], crons: [] },
+    };
+  }
+
+  const expected = (pipeline: string, route: string): PublicWriteWarning => ({
+    check: "public-write",
+    pipeline,
+    message: `authz/roles: pipeline "${pipeline}" (${route}) lets a caller without an identity through: no step requires a signed-in caller, and no authz.require checks a permission anonymous lacks – run authn.requireUser and authz.requireRole before its first step that changes data, or name the pipeline in publicWrites when it is meant to be reachable without signing in`,
+  });
+
+  it("reports a DELETE pipeline without a gate, also one that writes no result or ends with authz.fields behind an anonymous permission", () => {
+    const manifest = writeManifest([
+      ["removeRevision", [removeRevision]],
+      ["removePage", [identify, gate("pages.read"), removePage, fields("pages?shape=item")]],
+    ]);
+    expect(publicWriteWarnings(config, manifest)).toEqual([expected("removeRevision", "DELETE /api/removeRevision/:id"), expected("removePage", "DELETE /api/removePage/:id")]);
+  });
+
+  it("reports every write method, and no GET pipeline", () => {
+    for (const method of ["POST", "PUT", "PATCH", "DELETE"]) expect(publicWriteWarnings(config, writeManifest([["removeRevision", [removeRevision]]], method)).map((w) => w.pipeline)).toEqual(["removeRevision"]);
+    expect(publicWriteWarnings(config, writeManifest([["removeRevision", [removeRevision]]], "GET"))).toEqual([]);
+  });
+
+  it("reports nothing for a pipeline that requires a signed-in caller or a permission anonymous lacks, or that publicWrites names", () => {
+    const manifest = writeManifest([
+      ["signedIn", [signedIn, described("authz.requireRole", { reads: ["identity?"], writes: [] }), removePage]],
+      ["permission", [gate("pages.write"), removePage]],
+      ["login", [login]],
+    ]);
+    expect(publicWriteWarnings({ ...config, publicWrites: ["login"] }, manifest)).toEqual([]);
+    expect(publicWriteWarnings(config, manifest).map((w) => w.pipeline)).toEqual(["login"]);
+  });
+
+  it("reports a publicWrites pipeline without ratelimit.check before its first step outside ratelimit, only when a module registers ratelimit.check", () => {
+    const pipelines: Array<[string, Array<PipelineManifest["steps"][number]>]> = [
+      ["login", [login]],
+      ["limited", [limit, login]],
+      ["late", [login, limit]],
+    ];
+    const listed = { ...config, publicWrites: ["login", "limited", "late"] };
+    expect(publicWriteWarnings(listed, writeManifest(pipelines, "POST"))).toEqual([]);
+    const warnings = publicWriteWarnings(listed, writeManifest(pipelines, "POST", true));
+    expect(warnings.map((w) => [w.check, w.pipeline])).toEqual([["public-write-rate-limit", "login"], ["public-write-rate-limit", "late"]]);
+    expect(warnings[0]?.message).toBe('authz/roles: pipeline "login" is in publicWrites but does not run ratelimit.check before its first step outside ratelimit – put ratelimit.check:<bucket> first, so that a caller without an identity cannot repeat it without limit');
+  });
+
+  it("reports the warnings through warn from attach, and attaches without warn", () => {
+    const manifest = writeManifest([["removeRevision", [removeRevision]]]);
+    const reported: unknown[] = [];
+    const authz = createAuthzRoles(config);
+    const introspection = { describe: () => manifest, observe: () => () => {}, health: () => ({ ok: true, restartRequired: false, modules: [] }) };
+    authz.attach({ ...introspection, warn: (warning) => reported.push(warning) })();
+    expect(reported).toEqual([expected("removeRevision", "DELETE /api/removeRevision/:id")]);
+    expect(() => authz.attach(introspection)()).not.toThrow();
   });
 });

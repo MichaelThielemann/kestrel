@@ -22,6 +22,7 @@ export const configSchema = z
     anonymousFields: fieldGrants.default({}),
     fields: z.record(z.string(), fieldGrants).default({}),
     rolelessPipelines: z.array(z.string().min(1)).default([...DEFAULT_ROLELESS_PIPELINES]).describe("Pipelines that need a signed-in caller but serve an account without a configured role; every other such pipeline must run authz.requireRole"),
+    publicWrites: z.array(z.string().min(1)).default([]).describe("Pipelines an HTTP POST, PUT, PATCH or DELETE trigger runs that are meant to be reachable without signing in; every other such pipeline without a gate is reported as a boot warning"),
   })
   .strict()
   .superRefine((config, issues) => {

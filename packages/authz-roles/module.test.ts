@@ -597,3 +597,28 @@ async function bootRecordsSignedIn(authzConfig: Record<string, unknown>, pipelin
     validateOutput: true,
   });
 }
+
+describe("authz/roles: a write pipeline without a gate is a boot warning", () => {
+  const pipelines = [definePipeline({ name: "removeRecord", steps: ["records.signIn", "authz.require:records.read", "records.get", "authz.fields:records?shape=item"] })];
+  const bootWrites = (authzConfig: Record<string, unknown>) =>
+    bootKestrel({
+      config: { modules: [{ use: "./records.ts", config: {} }, { use: "@michaelthielemann/kestrel-authz-roles", config: authzConfig }], triggers: [{ http: "DELETE /records/:id", pipeline: "removeRecord" }], http: null },
+      modules: [recordsModule(), module],
+      pipelines,
+      logger: silentLogger,
+    });
+  const grants = { roles: { editor: ["*"] }, anonymous: ["records.read"], anonymousFields: { records: ["id"] } };
+
+  it("lands in kestrel.warnings and describe().warnings as a module-warning of authz/roles", async () => {
+    const kestrel = await bootWrites(grants);
+    expect(kestrel.warnings).toMatchObject([{ code: "module-warning", module: "authz/roles", check: "public-write", pipeline: "removeRecord" }]);
+    expect(kestrel.describe().warnings).toEqual(kestrel.warnings);
+    await kestrel.stop();
+  });
+
+  it("is gone once publicWrites names the pipeline", async () => {
+    const kestrel = await bootWrites({ ...grants, publicWrites: ["removeRecord"] });
+    expect(kestrel.warnings).toEqual([]);
+    await kestrel.stop();
+  });
+});

@@ -1,6 +1,6 @@
 import type { Identity } from "@michaelthielemann/kestrel-contracts/authn";
 import type { Authz, AuthzError } from "@michaelthielemann/kestrel-contracts/authz";
-import type { Detach, Introspection, Manifest, PipelineManifest } from "@michaelthielemann/kestrel";
+import type { AttachContext, Detach, Manifest, PipelineManifest } from "@michaelthielemann/kestrel";
 import { ok, type Result } from "@michaelthielemann/kestrel/result";
 import { resolveOutputSchema } from "@michaelthielemann/kestrel/schema";
 import { answerShape, declaredPath, fieldTree, isBareList, itemSchemas, parseFieldsArgument, shapeFits, uncoveredMember, type AnswerShape, type FieldTree } from "./fields.ts";
@@ -18,6 +18,8 @@ export interface Config {
   fields?: Record<string, FieldGrants>;
   /** Pipelines a signed-in account without a configured role may run although they need a signed-in caller; every other one must run `authz.requireRole`. */
   rolelessPipelines?: readonly string[];
+  /** Pipelines an HTTP `POST`, `PUT`, `PATCH` or `DELETE` trigger runs that are meant to be reachable without signing in; every other such pipeline is reported unless it requires a signed-in caller or a permission `anonymous` lacks. */
+  publicWrites?: readonly string[];
 }
 
 /** The pipelines open to any signed-in account unless config says otherwise: reading one's own identity and signing out. */
@@ -277,7 +279,7 @@ export function fieldGrantProblems(config: Config, manifest: Pick<Manifest, "pip
     const cut = [...cuts.values()].flat().find((c) => c.pipeline === pipeline);
     if (cut === undefined) {
       if (pipeline.steps.every((step) => step.name !== "authz.fields")) {
-        problems.push(`authz/roles: pipeline "${pipeline.name}" answers anonymous callers but does not end with authz.fields:<resource>?shape=${expectedShape(pipeline)} – end it with the step, so that its answer carries only the fields anonymous callers may see`);
+        problems.push(`authz/roles: pipeline "${pipeline.name}" answers anonymous callers but does not end with authz.fields:<resource>?shape=${expectedShape(pipeline)} – end it with the step, so that its answer carries only the fields anonymous callers may see; authz.fields is no access gate: a pipeline that changes data needs authn.requireUser and authz.requireRole before that step, or an entry in publicWrites and a rate limit when it is meant to be reachable without signing in`);
       }
       continue;
     }
@@ -307,6 +309,50 @@ export function fieldGrantProblems(config: Config, manifest: Pick<Manifest, "pip
   return problems;
 }
 
+const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+/** A condition `attach` reports as a boot warning; `check` names the check that found it. */
+export interface PublicWriteWarning {
+  check: "public-write" | "public-write-rate-limit";
+  pipeline: string;
+  message: string;
+}
+
+function gated(config: Config, pipeline: PipelineManifest): boolean {
+  if (pipeline.steps.some((step) => step.description.security === "required" && !step.name.startsWith("authz."))) return true;
+  return requiredPermissions(pipeline).some((permission) => !anonymousCan(config, permission));
+}
+
+/**
+ * `public-write`: one warning per pipeline an HTTP `POST`, `PUT`, `PATCH` or `DELETE` trigger runs that lets a caller
+ * without an identity through, whatever it writes: no step other than an `authz.*` one declares
+ * `security: "required"` and `anonymous` grants every `authz.require` permission, unless config names it in
+ * `publicWrites`. `public-write-rate-limit`: when a module registers `ratelimit.check`, one warning per pipeline in
+ * `publicWrites` that does not run it before its first step outside `ratelimit.*`.
+ */
+export function publicWriteWarnings(config: Config, manifest: Pick<Manifest, "pipelines" | "triggers" | "steps">): PublicWriteWarning[] {
+  const listed = new Set(config.publicWrites ?? []);
+  const writeRoutes = new Map<string, string[]>();
+  for (const route of manifest.triggers.http) {
+    if (WRITE_METHODS.has(route.method)) writeRoutes.set(route.pipeline, [...(writeRoutes.get(route.pipeline) ?? []), `${route.method} ${route.path}`]);
+  }
+  const rateLimited = manifest.steps.some((step) => step.name === "ratelimit.check");
+  const warnings: PublicWriteWarning[] = [];
+  for (const pipeline of manifest.pipelines) {
+    const routes = writeRoutes.get(pipeline.name);
+    if (routes !== undefined && !listed.has(pipeline.name) && !gated(config, pipeline)) {
+      warnings.push({ check: "public-write", pipeline: pipeline.name, message: `authz/roles: pipeline "${pipeline.name}" (${routes.join(", ")}) lets a caller without an identity through: no step requires a signed-in caller, and no authz.require checks a permission anonymous lacks – run authn.requireUser and authz.requireRole before its first step that changes data, or name the pipeline in publicWrites when it is meant to be reachable without signing in` });
+    }
+    if (!rateLimited || !listed.has(pipeline.name)) continue;
+    const firstWork = pipeline.steps.findIndex((step) => !step.name.startsWith("ratelimit."));
+    const leading = firstWork === -1 ? pipeline.steps : pipeline.steps.slice(0, firstWork);
+    if (!leading.some((step) => step.name === "ratelimit.check")) {
+      warnings.push({ check: "public-write-rate-limit", pipeline: pipeline.name, message: `authz/roles: pipeline "${pipeline.name}" is in publicWrites but does not run ratelimit.check before its first step outside ratelimit – put ratelimit.check:<bucket> first, so that a caller without an identity cannot repeat it without limit` });
+    }
+  }
+  return warnings;
+}
+
 export interface AuthzRoles extends Authz {
   canAnonymous(permission: string): boolean;
   /** Whether the identity holds at least one role the config defines. */
@@ -315,7 +361,8 @@ export interface AuthzRoles extends Authz {
   fieldsFor(identity: Identity | undefined, resource: string): "all" | FieldTree | undefined;
   /** See {@link answersOf}. */
   answersOf(resource: string): Record<string, string[]>;
-  attach(kestrel: Introspection): Detach;
+  /** Checks the booted pipelines: reports {@link publicWriteWarnings} through `kestrel.warn` and throws on every other problem, one per line. */
+  attach(kestrel: AttachContext): Detach;
   /** Per booted pipeline: `granted` when the caller passes every `authz.require` step, `denied` when it fails one, `unknown` when the pipeline has none. Without an identity the `anonymous` grants decide, as in `authz.require`; a signed-in caller holds its roles' grants and the `anonymous` ones. */
   describePipelineAccess(identity: Identity | undefined): Record<string, PipelineVerdict>;
   listRoles(): string[];
@@ -357,6 +404,7 @@ export function createAuthzRoles(config: Config): AuthzRoles {
     },
     attach(kestrel) {
       const manifest = kestrel.describe();
+      for (const warning of publicWriteWarnings(config, manifest)) kestrel.warn?.(warning);
       assertAnonymousAccess(config, manifest);
       const problems = [...roleGateProblems(config, manifest), ...fieldGrantProblems(config, manifest)];
       if (problems.length > 0) throw new Error(problems.join("\n"));

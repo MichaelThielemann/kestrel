@@ -17,6 +17,21 @@ than an `authz.*` one declares `security: "required"` (such as `authn.requireUse
 `authz.requireRole` follows it before the first step outside `authn.*`, `authz.*` and `ratelimit.*`,
 unless `rolelessPipelines` names it (default `["me", "logout"]`).
 `kestrel upgrade`'s `pipelines/require-role` inserts the step.
+
+**Write pipelines without sign-in.** At `attach()` this module reports a boot warning
+(`module-warning`, check `public-write`, in `kestrel.warnings`) for every pipeline an HTTP `POST`,
+`PUT`, `PATCH` or `DELETE` trigger runs that a caller without an identity gets through: no step
+other than an `authz.*` one declares `security: "required"`, and `anonymous` grants every
+`authz.require` permission it checks. What the pipeline writes does not matter, and `authz.fields`
+is no gate: it only cuts the answer. Such a pipeline either runs `authn.requireUser` and
+`authz.requireRole` before the step that changes data, or `publicWrites` names it (default `[]`):
+the list of write pipelines that are reachable without signing in on purpose, such as a login or
+setting up a second factor. A pipeline in `publicWrites` needs a rate limit, in the application or
+at the edge. When a module registers `ratelimit.check`, a pipeline in `publicWrites` that does not
+run it before its first step outside `ratelimit.*` is reported too (check
+`public-write-rate-limit`); without such a module nothing is reported for it. Both are warnings: the
+pipeline boots. `publicWriteWarnings` in `./impl` exposes the same rules, and `kestrel upgrade`'s
+`pipelines/public-write` lists them.
 Step: `authz.require:<permission>` – passes without identity if `anonymous` grants it, else
 `UNAUTHENTICATED`; `FORBIDDEN` when neither the identity's roles nor `anonymous` grant the permission.
 Step: `authz.describePipelineAccess` – writes `result.pipelineAccess`: for every booted pipeline,
@@ -100,6 +115,7 @@ Not included: ownership/resource checks (the `resource` argument is ignored), ro
 | `anonymousFields` | record | no | `{}` |
 | `fields` | record | no | `{}` |
 | `rolelessPipelines` | array | no | `["me","logout"]` |
+| `publicWrites` | array | no | `[]` |
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|

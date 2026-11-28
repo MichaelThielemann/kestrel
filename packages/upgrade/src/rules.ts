@@ -22,6 +22,7 @@ import { SITE_PATH_RULES } from "./ruleSitePaths.ts";
 import { underscoreFieldRules } from "./ruleUnderscoreField.ts";
 import { verifiedUserRule } from "./ruleVerifiedUser.ts";
 import { mediaListRule } from "./ruleMediaList.ts";
+import { publicWriteRule } from "./rulePublicWrite.ts";
 import { requireRoleRule } from "./ruleRequireRole.ts";
 import { useToken } from "./useToken.ts";
 import { ZOD_RULES } from "./ruleZod.ts";
@@ -198,6 +199,7 @@ export const DEFAULT_RULES: readonly Rule[] = [
   kestrelBinariesRule,
   verifiedUserRule,
   requireRoleRule,
+  publicWriteRule,
   mediaListRule,
   contractHelperImportsRule,
   ...bootWrapRules,

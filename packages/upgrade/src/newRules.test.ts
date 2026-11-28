@@ -16,6 +16,7 @@ import { dependencyCycleRule, optionalReadOrderRule, outputFoldRule, terminalOut
 import { underscoreFieldRule } from "./ruleUnderscoreField.ts";
 import { verifiedUserRule } from "./ruleVerifiedUser.ts";
 import { mediaListRule } from "./ruleMediaList.ts";
+import { publicWriteRule } from "./rulePublicWrite.ts";
 import { requireRoleRule } from "./ruleRequireRole.ts";
 
 function fakeModule(name: string, emits: readonly string[] = []): ModuleDefinition {
@@ -933,6 +934,34 @@ describe("pipelines/require-role", () => {
     expect(await requireRoleRule.check(contextFor(withoutAuthz))).toEqual([]);
     const named = await project({ configModules: [{ ...AUTHZ, config: { ...AUTHZ.config, rolelessPipelines: ["profile"] } }], pipelines: [{ name: "profile", steps: ["authn.requireUser", "authn.loadIdentity"] }] });
     expect(await requireRoleRule.check(contextFor(named))).toEqual([]);
+  });
+});
+
+describe("pipelines/public-write", () => {
+  const warning = (check: string, pipeline: string, module = "authz/roles"): BootWarning => ({ code: "module-warning", message: `authz/roles: ${check} ${pipeline}`, module, check, pipeline });
+
+  it("turns authz-roles' public-write warnings into manual boot-tier warnings naming the pipeline and its file", async () => {
+    const file = join(dir, "pipelines.ts");
+    await writeFile(file, 'definePipeline({ name: "removePage", steps: ["content.remove:pages"] });\n');
+    const p = await project({ pipelines: [{ name: "removePage", steps: ["content.remove:pages"] }, { name: "login", steps: ["authn.login"] }], pipelineFiles: { removePage: file } });
+    const check: BootCheck = { errors: [], warnings: [warning("public-write", "removePage"), warning("public-write-rate-limit", "login")], notChecked: [] };
+    const findings = await publicWriteRule.check(contextFor(p, { check }));
+    expect(findings.map((f) => [f.id, f.severity, f.tier, f.fix.kind])).toEqual([
+      ["pipelines/public-write:public-write:removePage", "warning", "boot", "manual"],
+      ["pipelines/public-write:public-write-rate-limit:login", "warning", "boot", "manual"],
+    ]);
+    expect(findings[0]?.where).toEqual({ module: "authz/roles", pipeline: "removePage", file });
+    expect(findings[0]?.message).toBe("authz/roles: public-write removePage");
+    expect(findings[0]?.suggestion).toContain("publicWrites");
+    expect(findings[0]?.suggestion).toContain("authn.requireUser and authz.requireRole");
+    expect(findings[1]?.suggestion).toBe('put ratelimit.check:<bucket> first in "login"');
+    expect(findings[0]?.docs).toBe(upgradingDocs("pipelines-public-write"));
+  });
+
+  it("ignores another module's warnings, an unknown check and other codes", async () => {
+    const p = await project({});
+    const check: BootCheck = { errors: [], warnings: [warning("public-write", "x", "other/module"), warning("constructor", "x"), { code: "unemitted-event", message: "m", pipeline: "x", event: "e" }], notChecked: [] };
+    expect(await publicWriteRule.check(contextFor(p, { check }))).toEqual([]);
   });
 });
 

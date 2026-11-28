@@ -1358,6 +1358,15 @@
                 "logout"
               ],
               "description": "Pipelines that need a signed-in caller but serve an account without a configured role; every other such pipeline must run authz.requireRole"
+            },
+            "publicWrites": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "default": [],
+              "description": "Pipelines an HTTP POST, PUT, PATCH or DELETE trigger runs that are meant to be reachable without signing in; every other such pipeline without a gate is reported as a boot warning"
             }
           },
           "required": [
@@ -1506,6 +1515,19 @@
               "me",
               "logout"
             ]
+          },
+          {
+            "path": "publicWrites",
+            "type": "array",
+            "required": false,
+            "secret": false,
+            "set": true,
+            "status": "set",
+            "value": [
+              "login"
+            ],
+            "redacted": false,
+            "default": []
           }
         ]
       },
