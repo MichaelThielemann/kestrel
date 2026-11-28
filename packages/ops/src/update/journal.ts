@@ -99,7 +99,7 @@ function summarize(runId: string, env: string, firstCommand: string | null, reco
     if (r.state === "done" && r.step !== RUN_STEP && r.step !== "run-done" && r.step !== "run-failed") run.lastDone = { phase: r.phase, step: r.step };
     if (r.step === ROLLBACK_GUARD_STEP) {
       if (r.state === "started") {
-        beforeGuard = state;
+        beforeGuard ??= state;
         state = "rolling-back";
       } else {
         if (r.state === "skipped" && beforeGuard !== null) state = beforeGuard;

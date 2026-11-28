@@ -296,7 +296,8 @@ the release's own generation, sorting after the promoted one, shows its first sn
 segment without frames at its first sync after that snapshot, so the window has to cover two sync intervals); a
 page of the delivery prefix written since the start (`<prefix>index.html` or `<prefix><path>/index.html`) shows within
 `update.renderTimeoutSeconds` that rendering began. Index files such as `sitemap.xml`, `robots.txt` or `llms.txt`,
-build assets and public media copies do not count. When the `site.jsonl` of the run's cutover backup lists no such
+build assets and public media copies do not count, so a release that writes its index files before its first page is
+waited for until that page appears or the window ends. When the `site.jsonl` of the run's cutover backup lists no such
 page, there is nothing to render: the check is skipped and its detail says so. A delivery prefix without any key
 only warns. No page or medium is fetched over the network.
 

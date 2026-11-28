@@ -524,7 +524,6 @@ export type LossMode = "ask" | "backup";
 export async function guardRollback(ctx: UpdateContext, run: UpdateRun, manifest: Manifest, mode: LossMode): Promise<{ ok: true } | { ok: false; message: string }> {
   if (!startedRelease(run)) return { ok: true };
   let stopped = false;
-  let stopping = false;
   let opened = false;
   const close = async (state: "skipped" | "failed", data: Record<string, unknown>): Promise<void> => {
     if (opened) await ctx.journal.record(ROLLBACK_GUARD_STEP, state, { phase: "rollback", ...data }).catch((cause: unknown) => ctx.out.warn(`the journal entry ${ROLLBACK_GUARD_STEP}-${state} could not be written: ${messageOf(cause)}`));
@@ -538,7 +537,7 @@ export async function guardRollback(ctx: UpdateContext, run: UpdateRun, manifest
       await close("failed", { reason: why, appStopped: true });
       return { ok: false, message: fixedText`${why}; the app stays stopped and starting it again failed` };
     }
-    const running = !stopping || (await ctx.target.status().then((status) => status.state === "started", () => false));
+    const running = !opened || (await ctx.target.status().then((status) => status.state === "started", () => false));
     await close(running ? "skipped" : "failed", { reason: why, ...(running ? {} : { appStopped: true }) });
     return { ok: false, message: why };
   };
@@ -546,9 +545,7 @@ export async function guardRollback(ctx: UpdateContext, run: UpdateRun, manifest
     await checkClockForPromotion(ctx);
     await ctx.journal.record(ROLLBACK_GUARD_STEP, "started", { phase: "rollback", mode });
     opened = true;
-    stopping = true;
     const stop = await stopTarget(ctx);
-    stopping = false;
     stopped = stop.wasRunning;
     const seal = await ctx.steps.waitForSeal(ctx, stop.stoppedAt, stoppedVersions(run));
     await acceptSeal(ctx, seal, stop.stoppedAt);

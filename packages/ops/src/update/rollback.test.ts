@@ -407,10 +407,12 @@ describe("update rollback", () => {
     expect((await runOf(s, second.runId)).state).toBe("rolled-back");
   });
 
-  async function diedInGuard(until: "stop" | "guard"): Promise<{ s: Scenario; runId: string }> {
+  async function diedInGuard(until: "open" | "stop" | "guard", written = false): Promise<{ s: Scenario; runId: string }> {
     const s = await scenario();
     const deployed = await deployUntil(s, "verify");
+    if (written) s.h.target.app?.run(`INSERT INTO pages VALUES ('unsynced', 'Unsynced', 'Written just before the rollback')`);
     const { ctx, run } = await continueRun(s, deployed.runId, "update rollback", {
+      ...(written ? { answers: { "rollback-accepted": "prod" } } : {}),
       yes: false,
       steps: {
         rollback: async () => {
@@ -421,10 +423,11 @@ describe("update rollback", () => {
     await rollbackCommand(ctx, run);
     const records = (await runOf(s, deployed.runId)).records;
     const opened = records.map((r) => r.step === RUN_STEP && r.data.command === "update rollback").lastIndexOf(true);
-    const last = until === "stop" ? records.findIndex((r, i) => i > opened && r.step === "stop" && r.state === "done") : records.findIndex((r, i) => i > opened && r.step === ROLLBACK_GUARD_STEP && r.state === "done");
+    const last = until === "open" ? records.findIndex((r, i) => i > opened && r.step === ROLLBACK_GUARD_STEP && r.state === "started") : until === "stop" ? records.findIndex((r, i) => i > opened && r.step === "stop" && r.state === "done") : records.findIndex((r, i) => i > opened && r.step === ROLLBACK_GUARD_STEP && r.state === "done");
     expect(last, until).toBeGreaterThan(opened);
     for (const r of records.slice(last + 1)) await s.h.store.delete(LOCATION + keys.journal(deployed.runId, r.seq, r.step, r.state));
-    expect((await s.h.target.status()).state).toBe("stopped");
+    if (until === "open") await s.h.target.start();
+    expect((await s.h.target.status()).state).toBe(until === "open" ? "started" : "stopped");
     return { s, runId: deployed.runId };
   }
 
@@ -449,6 +452,32 @@ describe("update rollback", () => {
       expect(s.h.target.release.runtime).toBe("5.8.1");
     });
   }
+
+  it("keeps the run rolling back when a second update rollback is refused after a guard that never closed and the app is still stopped", async () => {
+    const { s, runId } = await diedInGuard("stop", true);
+    const { ctx, run } = await continueRun(s, runId, "update rollback", { yes: false });
+    const refused = await rollbackCommand(ctx, run);
+    expect(refused).toMatchObject({ exitCode: UPDATE_EXIT.refused });
+    expect(refused.message).toContain("rollback-accepted");
+    expect((await s.h.target.status()).state).toBe("stopped");
+    const after = await runOf(s, runId);
+    expect(after.state).toBe("rolling-back");
+    expect(nextCommand(after, "update deploy")).toBe(`kestrel update rollback --env prod --run ${runId}`);
+    expect((await s.h.target.status()).state).toBe("stopped");
+    expect(after.records.filter((r) => r.step === ROLLBACK_GUARD_STEP).map((r) => r.state)).toEqual(["started", "started", "failed"]);
+  });
+
+  it("reads the run as before the first guard when a second update rollback is refused while the app still runs", async () => {
+    const { s, runId } = await diedInGuard("open", true);
+    expect((await runOf(s, runId)).state).toBe("rolling-back");
+    const { ctx, run } = await continueRun(s, runId, "update rollback", { yes: false });
+    const refused = await rollbackCommand(ctx, run);
+    expect(refused).toMatchObject({ exitCode: UPDATE_EXIT.refused });
+    expect((await s.h.target.status()).state).toBe("started");
+    const after = await runOf(s, runId);
+    expect(after.records.filter((r) => r.step === ROLLBACK_GUARD_STEP).map((r) => r.state)).toEqual(["started", "started", "skipped"]);
+    expect(after.state).toBe("verified");
+  });
 
   it("reads the run as before once the guard ends without a rollback and starts the app again", async () => {
     const s = await scenario();

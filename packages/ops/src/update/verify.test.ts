@@ -235,6 +235,21 @@ describe("verifying a started release", { timeout: 20_000 }, () => {
     expect(render(result)).toMatchObject({ ok: false, detail: expect.stringContaining("no page under") as unknown });
   });
 
+  it("keeps waiting while only index files are written and passes once a page follows inside the window", async () => {
+    const s = await startOnPromoted({ renders: false });
+    s.ctx.update = { ...s.ctx.update, renderTimeoutSeconds: 5 };
+    await s.h.store.put(`${PREFIXES.delivery}sitemap.xml`, new TextEncoder().encode("sitemap"));
+    const page = setTimeout(() => {
+      void s.h.store.put(`${PREFIXES.delivery}about/index.html`, new TextEncoder().encode("page"));
+    }, 300);
+    try {
+      const result = await verify(s);
+      expect(render(result)).toMatchObject({ ok: true, detail: expect.stringContaining("1 page(s)") as unknown });
+    } finally {
+      clearTimeout(page);
+    }
+  });
+
   it("counts a page written since the start as a render, at the root and below a path", async () => {
     for (const key of ["index.html", "en/kontakt/index.html"]) {
       const s = await startOnPromoted({ renders: false });
