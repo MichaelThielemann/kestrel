@@ -1366,7 +1366,7 @@
                 "minLength": 1
               },
               "default": [],
-              "description": "Pipelines an HTTP POST, PUT, PATCH or DELETE trigger runs that are meant to be reachable without signing in; every other such pipeline without a gate is reported as a boot warning"
+              "description": "Pipelines an HTTP trigger with a method other than GET, HEAD and OPTIONS runs that are meant to be reachable without signing in; every other such pipeline without a gate is reported as a boot warning"
             }
           },
           "required": [

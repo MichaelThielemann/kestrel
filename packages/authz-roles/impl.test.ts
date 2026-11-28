@@ -474,9 +474,9 @@ describe("publicWriteWarnings", () => {
     expect(publicWriteWarnings(config, manifest)).toEqual([expected("removeRevision", "DELETE /api/removeRevision/:id"), expected("removePage", "DELETE /api/removePage/:id")]);
   });
 
-  it("reports every write method, and no GET pipeline", () => {
-    for (const method of ["POST", "PUT", "PATCH", "DELETE"]) expect(publicWriteWarnings(config, writeManifest([["removeRevision", [removeRevision]]], method)).map((w) => w.pipeline)).toEqual(["removeRevision"]);
-    expect(publicWriteWarnings(config, writeManifest([["removeRevision", [removeRevision]]], "GET"))).toEqual([]);
+  it("reports every method but GET, HEAD and OPTIONS", () => {
+    for (const method of ["POST", "PUT", "PATCH", "DELETE", "PROPFIND"]) expect(publicWriteWarnings(config, writeManifest([["removeRevision", [removeRevision]]], method)).map((w) => w.pipeline)).toEqual(["removeRevision"]);
+    for (const method of ["GET", "HEAD", "OPTIONS"]) expect(publicWriteWarnings(config, writeManifest([["removeRevision", [removeRevision]]], method))).toEqual([]);
   });
 
   it("reports nothing for a pipeline that requires a signed-in caller or a permission anonymous lacks, or that publicWrites names", () => {

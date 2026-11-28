@@ -18,7 +18,7 @@ export interface Config {
   fields?: Record<string, FieldGrants>;
   /** Pipelines a signed-in account without a configured role may run although they need a signed-in caller; every other one must run `authz.requireRole`. */
   rolelessPipelines?: readonly string[];
-  /** Pipelines an HTTP `POST`, `PUT`, `PATCH` or `DELETE` trigger runs that are meant to be reachable without signing in; every other such pipeline is reported unless it requires a signed-in caller or a permission `anonymous` lacks. */
+  /** Pipelines an HTTP trigger with a method other than `GET`, `HEAD` and `OPTIONS` runs that are meant to be reachable without signing in; every other such pipeline is reported unless it requires a signed-in caller or a permission `anonymous` lacks. */
   publicWrites?: readonly string[];
 }
 
@@ -309,7 +309,7 @@ export function fieldGrantProblems(config: Config, manifest: Pick<Manifest, "pip
   return problems;
 }
 
-const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 /** A condition `attach` reports as a boot warning; `check` names the check that found it. */
 export interface PublicWriteWarning {
@@ -324,7 +324,7 @@ function gated(config: Config, pipeline: PipelineManifest): boolean {
 }
 
 /**
- * `public-write`: one warning per pipeline an HTTP `POST`, `PUT`, `PATCH` or `DELETE` trigger runs that lets a caller
+ * `public-write`: one warning per pipeline an HTTP trigger with a method other than `GET`, `HEAD` and `OPTIONS` runs that lets a caller
  * without an identity through, whatever it writes: no step other than an `authz.*` one declares
  * `security: "required"` and `anonymous` grants every `authz.require` permission, unless config names it in
  * `publicWrites`. `public-write-rate-limit`: when a module registers `ratelimit.check`, one warning per pipeline in
@@ -334,7 +334,7 @@ export function publicWriteWarnings(config: Config, manifest: Pick<Manifest, "pi
   const listed = new Set(config.publicWrites ?? []);
   const writeRoutes = new Map<string, string[]>();
   for (const route of manifest.triggers.http) {
-    if (WRITE_METHODS.has(route.method)) writeRoutes.set(route.pipeline, [...(writeRoutes.get(route.pipeline) ?? []), `${route.method} ${route.path}`]);
+    if (!READ_METHODS.has(route.method.toUpperCase())) writeRoutes.set(route.pipeline, [...(writeRoutes.get(route.pipeline) ?? []), `${route.method} ${route.path}`]);
   }
   const rateLimited = manifest.steps.some((step) => step.name === "ratelimit.check");
   const warnings: PublicWriteWarning[] = [];

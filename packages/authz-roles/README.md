@@ -19,8 +19,8 @@ unless `rolelessPipelines` names it (default `["me", "logout"]`).
 `kestrel upgrade`'s `pipelines/require-role` inserts the step.
 
 **Write pipelines without sign-in.** At `attach()` this module reports a boot warning
-(`module-warning`, check `public-write`, in `kestrel.warnings`) for every pipeline an HTTP `POST`,
-`PUT`, `PATCH` or `DELETE` trigger runs that a caller without an identity gets through: no step
+(`module-warning`, check `public-write`, in `kestrel.warnings`) for every pipeline an HTTP trigger
+with a method other than `GET`, `HEAD` and `OPTIONS` (`POST`, `PUT`, `PATCH`, `DELETE`) runs that a caller without an identity gets through: no step
 other than an `authz.*` one declares `security: "required"`, and `anonymous` grants every
 `authz.require` permission it checks. What the pipeline writes does not matter, and `authz.fields`
 is no gate: it only cuts the answer. Such a pipeline either runs `authn.requireUser` and

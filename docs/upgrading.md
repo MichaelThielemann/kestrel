@@ -431,7 +431,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`steps/removed`](#steps-removed) | source | auto | a string-literal reference to a removed step |
 | [`pipelines/verified-user`](#pipelines-verified-user) | load | auto / ask / manual | `revisions.reassignAuthor` with no verify step ahead of it |
 | [`pipelines/require-role`](#pipelines-require-role) | load | auto | `authn.requireUser` with no `authz.requireRole` after it, with authz-roles |
-| [`pipelines/public-write`](#pipelines-public-write) | boot | manual (warning) | a POST, PUT, PATCH or DELETE pipeline a caller without an identity reaches, not in authz-roles' `publicWrites`; a listed one without a registered `ratelimit.check` first |
+| [`pipelines/public-write`](#pipelines-public-write) | boot | manual (warning) | a pipeline on a trigger other than GET, HEAD and OPTIONS that a caller without an identity reaches, not in authz-roles' `publicWrites`; a listed one without a registered `ratelimit.check` first |
 | [`authz/media-list`](#authz-media-list) | load | auto | a role in authz-roles' config that grants `media.read` but not the media listing permission, with media-default |
 | [`steps/undeclared-output`](#steps-undeclared-output) | boot | ask | a step writes `result` without declaring its shape |
 | [`steps/undeclared-required`](#steps-undeclared-required) | boot | ask (no default) | an output schema declares properties without `required` |
@@ -540,7 +540,8 @@ leaves to you. A pipeline any signed-in account may run goes into authz-roles' `
 instead (default `["me", "logout"]`).
 
 #### pipelines-public-write
-With authz-roles, a pipeline an HTTP `POST`, `PUT`, `PATCH` or `DELETE` trigger runs is reported as a
+With authz-roles, a pipeline an HTTP trigger with a method other than `GET`, `HEAD` and `OPTIONS`
+(`POST`, `PUT`, `PATCH`, `DELETE`) runs is reported as a
 boot warning (`module-warning`, check `public-write`) when a caller without an identity gets through
 it: no step such as `authn.requireUser` requires a signed-in caller, and every `authz.require`
 permission it checks is one `anonymous` grants. `authz.fields` is no gate; it only cuts the answer.

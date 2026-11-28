@@ -4,14 +4,18 @@
 
 ### Added
 
-- `authz-roles`: the config option `publicWrites` (default `[]`) lists the pipelines an HTTP `POST`, `PUT`, `PATCH` or
-  `DELETE` trigger runs that are reachable without signing in on purpose, such as a login. At `attach()` every other
-  such pipeline that a caller without an identity gets through (no step besides an `authz.*` one declares
+- `authz-roles`: the config option `publicWrites` (default `[]`) lists the pipelines an HTTP trigger with a method other
+  than `GET`, `HEAD` and `OPTIONS` runs that are reachable without signing in on purpose, such as a login. At `attach()`
+  every other such pipeline that a caller without an identity gets through (no step besides an `authz.*` one declares
   `security: "required"`, and `anonymous` grants every `authz.require` permission it checks) is reported as a boot
   warning `{ code: "module-warning", module: "authz/roles", check: "public-write", pipeline }`, whether or not it writes
   `result`. When a module registers `ratelimit.check`, a pipeline in `publicWrites` that does not run it before its
   first step outside `ratelimit.*` is reported with `check: "public-write-rate-limit"`. Both boot as before.
   `publicWriteWarnings` is exported from `./impl`. The examples list `login` in `publicWrites`.
+  A project whose `login`, or any other write pipeline open to callers without an identity, is not in `publicWrites`
+  logs a `public-write` warning for it on every boot, has it in `kestrel.warnings`, and fails
+  `kestrel check --fail-on warning` until the entry is there. For a login, the upgrade step is
+  `publicWrites: ["login"]` in the `authz-roles` config.
 - `upgrade`: the rule `pipelines/public-write` lists those warnings as boot-tier findings with a manual fix.
 - `kestrel`: a module can report a boot warning from its `attach()` hook. The hook's second parameter is now
   `AttachContext`, which extends `Introspection` with an optional `warn({ check, message, pipeline? })`. A call adds
