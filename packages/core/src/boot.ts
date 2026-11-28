@@ -705,7 +705,7 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
     const ok = modules.every((m) => m.ok);
     const restartRequired = modules.some((m) => m.ok === false && m.restartRequired);
     const note = longRunsNote(runs, config.longRunThresholdMs);
-    if (note !== undefined) modules.push({ module: "kestrel", ok: true, note });
+    if (note !== undefined) modules.push({ module: CORE, ok: true, note });
     return { ok, restartRequired, modules };
   };
   const introspection: Introspection = { describe, observe: hub.observe, health };
