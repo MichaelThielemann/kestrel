@@ -1,0 +1,137 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { boundaryCast } from "../packages/core/src/cast.ts";
+import { blobKeyTemplates as deliveryTemplates } from "../packages/delivery-static/blobKeys.ts";
+import { blobKeyTemplates as imagesTemplates } from "../packages/images-default/blobKeys.ts";
+import { blobKeyTemplates as mediaTemplates } from "../packages/media-default/blobKeys.ts";
+import { blobKeyTemplates as redirectsTemplates } from "../packages/redirects-default/blobKeys.ts";
+import { configSchema as replicationConfig } from "../packages/replication-sqlite/module.ts";
+import { bootCurrent, cli, copyFixture, exportSettled, FIXTURE_VERSIONS, hashes, MISSING_ORIGINAL_ANSWERS, PROJECT, projectModuleConfigs, query, readManifest, trigger } from "./upgradeFixtureCopy.ts";
+
+interface Template {
+  name: string;
+  option: string;
+  prefix: string;
+  pattern: string;
+}
+
+const MODULES: Array<[string, (input: unknown) => Template[]]> = [
+  ["@michaelthielemann/kestrel-media-default", mediaTemplates],
+  ["@michaelthielemann/kestrel-images-default", imagesTemplates],
+  ["@michaelthielemann/kestrel-delivery-static", deliveryTemplates],
+  ["@michaelthielemann/kestrel-redirects-default", redirectsTemplates],
+];
+
+const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+function matcherOf(template: Template, ids: readonly string[], sizes: readonly string[]): RegExp {
+  const choice = (values: readonly string[]): string => `(?:${values.map(escape).join("|")})`;
+  const body = template.pattern
+    .split(/(\{[^}]+\})/)
+    .map((part) => {
+      if (!part.startsWith("{")) return escape(part);
+      const name = part.slice(1, -1);
+      if (name.endsWith("/")) return "(?:[^/]+/)*";
+      if (name === "id" || name === "mediaId") return choice(ids);
+      if (name === "size") return choice(sizes);
+      return "[^/]+";
+    })
+    .join("");
+  return new RegExp(`^${escape(template.prefix)}${body}$`);
+}
+
+describe.each(FIXTURE_VERSIONS)("the blob key templates of the modules, on the %s fixture brought to this release", (version) => {
+  const manifest = readManifest(version);
+  const work = mkdtempSync(join(tmpdir(), "kestrel-blob-key-templates-"));
+  const copy = { db: join(work, "kestrel.db"), blobs: join(work, "blobs") };
+  let templates: Array<Template & { module: string; matcher: RegExp }> = [];
+  let keys: string[] = [];
+  let legacyKeys: string[] = [];
+  let exportCopies5x = new Set<string>();
+  let transport: (key: string) => boolean = () => false;
+
+  beforeAll(async () => {
+    copyFixture(version, work);
+    const items = query(copy.db, "SELECT id, folder, filename FROM media_items");
+    const location = (row: Record<string, unknown>): string => `${String(row.folder) === "" ? "" : `${String(row.folder)}/`}${String(row.filename)}`;
+    exportCopies5x = new Set(
+      version.startsWith("5.")
+        ? [
+            ...items.map((row) => `site/media/${location(row)}`),
+            ...query(copy.db, "SELECT mediaId, size, key FROM images_variants").map((v) => `site/media/${location(items.find((row) => row.id === v.mediaId) ?? {})}.${String(v.size)}.${String(v.key).split(".").at(-1) ?? ""}`),
+          ]
+        : [],
+    );
+
+    const answers = join(work, "answers.json");
+    writeFileSync(answers, JSON.stringify(MISSING_ORIGINAL_ANSWERS));
+    const migrated = await cli(["migrate", "--root", PROJECT, "--db", copy.db, "--blobs-dir", copy.blobs, "--answers", answers, "--json"]);
+    if (migrated.code !== 0) throw new Error(`kestrel upgrade migrate failed: ${migrated.errors}`);
+
+    const configs = await projectModuleConfigs();
+    templates = MODULES.flatMap(([module, of]) => of(configs.get(module) ?? {}).map((template) => ({ ...template, module, matcher: /$^/ })));
+    const ids = query(copy.db, "SELECT id FROM media_items").map((row) => String(row.id));
+    for (const template of templates) template.matcher = matcherOf(template, ids, manifest.imageSizes);
+    const replicaPrefix = replicationConfig.parse(configs.get("@michaelthielemann/kestrel-replication-sqlite") ?? {}).prefix;
+    transport = (key) => key.startsWith(replicaPrefix) || key === manifest.backup.key || key.startsWith(`${manifest.backup.key}.`);
+
+    const { kestrel } = await bootCurrent(copy, manifest);
+    try {
+      const reconcile = await kestrel.run("reconcileForUpgradeCheck", { trigger, payload: {} });
+      legacyKeys = boundaryCast<{ legacyKeys: string[] }>(reconcile.result, "json").legacyKeys;
+      expect((await kestrel.run("syncPublicMedia", { trigger, payload: {} })).status).toBe(200);
+      const login = await kestrel.run("login", { trigger, payload: { username: "admin", password: manifest.password.admin } });
+      const headers = { authorization: `Bearer ${boundaryCast<{ token: string }>(login.result, "json").token}` };
+      expect((await kestrel.run("publishAllPages", { trigger, headers, payload: {} })).status).toBe(200);
+      await exportSettled(copy, templates.filter((t) => t.module.endsWith("delivery-static") && !t.pattern.includes("{")).map((t) => `${t.prefix}${t.pattern}`));
+    } finally {
+      await kestrel.stop();
+    }
+    keys = Object.keys(hashes(copy.blobs)).sort();
+  }, 120_000);
+
+  afterAll(() => {
+    rmSync(work, { recursive: true, force: true });
+  });
+
+  it("describes every kind of key the four modules write with the reference configuration", () => {
+    expect(templates.map((t) => `${t.module.replace("@michaelthielemann/kestrel-", "")}: ${t.name}`)).toEqual([
+      "media-default: original",
+      "media-default: public copy",
+      "images-default: variant",
+      "images-default: public copy of a variant",
+      "delivery-static: rendered output",
+      "delivery-static: sitemap.xml",
+      "delivery-static: robots.txt",
+      "delivery-static: llms.txt",
+      "delivery-static: llms-full.txt",
+      "redirects-default: redirect list",
+    ]);
+  });
+
+  it("hits every template with at least one key of the blob directory", () => {
+    for (const template of templates) expect(keys.filter((key) => template.matcher.test(key)).length, `${template.module}: ${template.name}`).toBeGreaterThan(0);
+  });
+
+  it("matches every key of the blob directory with a template, apart from transport, the 5.x keys media.reconcile names and the 5.x export copies", () => {
+    const unmatched = keys.filter((key) => !templates.some((template) => template.matcher.test(key)));
+    const excluded = { transport: unmatched.filter(transport), legacyKeys: unmatched.filter((key) => legacyKeys.includes(key)), exportCopies5x: unmatched.filter((key) => exportCopies5x.has(key)) };
+    const left = unmatched.filter((key) => !transport(key) && !legacyKeys.includes(key) && !exportCopies5x.has(key));
+    expect(left).toEqual([]);
+    expect(excluded.transport.length).toBeGreaterThan(0);
+    if (version.startsWith("5.")) {
+      expect(excluded.legacyKeys.sort()).toEqual([...legacyKeys].sort());
+      expect(excluded.legacyKeys.length).toBeGreaterThan(0);
+      expect(excluded.exportCopies5x.length).toBeGreaterThan(0);
+    } else {
+      expect(excluded.legacyKeys).toEqual([]);
+      expect(excluded.exportCopies5x).toEqual([]);
+    }
+  });
+
+  it("matches no transport key with a template", () => {
+    for (const key of keys.filter(transport)) expect(templates.filter((template) => template.matcher.test(key)).map((t) => t.name), key).toEqual([]);
+  });
+});
