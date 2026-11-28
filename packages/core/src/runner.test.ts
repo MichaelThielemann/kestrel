@@ -632,6 +632,20 @@ describe("createRunTracker", () => {
     expect(tracker.active()).toBe(0);
     expect(await tracker.drain(0)).toBe(true);
   });
+
+  it("lists each active run with its pipeline and start time, also when tracked without a name", async () => {
+    let clock = 1_000;
+    const tracker = createRunTracker(() => clock);
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const named = tracker.track(async () => { await gate; }, "sync");
+    clock = 2_500;
+    const unnamed = tracker.track(async () => { await gate; });
+    expect(tracker.runs()).toEqual([{ pipeline: "sync", startedAt: 1_000 }, { startedAt: 2_500 }]);
+    release();
+    await Promise.all([named, unnamed]);
+    expect(tracker.runs()).toEqual([]);
+  });
 });
 
 describe("runPipeline stepLog", () => {

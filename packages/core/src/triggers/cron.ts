@@ -12,21 +12,25 @@ export function createCronEntry(expression: string, pipeline: string): CronEntry
   return { expression, spec: parseCron(expression), pipeline };
 }
 
-export function startCron(entries: readonly CronEntry[], run: Runner, logger: Logger, now: () => Date = () => new Date()): () => void {
+export function startCron(entries: readonly CronEntry[], run: Runner, logger: Logger, now: () => Date = () => new Date(), longRunThresholdMs = Number.POSITIVE_INFINITY): () => void {
   let timer: NodeJS.Timeout | undefined;
   let stopped = false;
 
-  const running = new Set<string>();
+  const running = new Map<string, number>();
 
   const tick = () => {
     const date = now();
     for (const entry of entries) {
       if (!cronMatches(entry.spec, date)) continue;
-      if (running.has(entry.pipeline)) {
-        logWarn(logger, `cron "${entry.expression}" skipped: pipeline "${entry.pipeline}" is still running`, { cron: entry.expression, pipeline: entry.pipeline });
+      const startedAt = running.get(entry.pipeline);
+      if (startedAt !== undefined) {
+        const runningMs = date.getTime() - startedAt;
+        const data = { cron: entry.expression, pipeline: entry.pipeline, runningMs };
+        if (runningMs >= longRunThresholdMs) logger.error(`cron "${entry.expression}" skipped: pipeline "${entry.pipeline}" has been running for ${Math.floor(runningMs / 1000)} s`, data);
+        else logWarn(logger, `cron "${entry.expression}" skipped: pipeline "${entry.pipeline}" is still running`, data);
         continue;
       }
-      running.add(entry.pipeline);
+      running.set(entry.pipeline, date.getTime());
       void run(entry.pipeline, { trigger: { kind: "cron", name: entry.expression } })
         .then(
           (res) => {

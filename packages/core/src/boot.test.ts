@@ -1577,6 +1577,39 @@ describe("boot", () => {
     await running;
   });
 
+  it("notes a run that has passed longRunThresholdMs in health() without changing ok or restartRequired", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const mod = defineModule({
+      name: "slow/step",
+      provides: [],
+      requires: [],
+      configSchema: z.object({}).strict(),
+      async setup() {
+        return {};
+      },
+      steps: () => ({ wait: async (ctx: Context) => { await gate; return ok(ctx); } }),
+      describe: () => ({ wait: { summary: "wait for the gate", reads: [], writes: [] } }),
+    });
+    kestrel = await boot({
+      config: { modules: [{ use: "./slow", config: {} }], triggers: [], http: null, longRunThresholdMs: 60_000 },
+      modules: [mod],
+      pipelines: [definePipeline({ name: "slow", steps: ["slow.wait"] })],
+      logger: silentLogger,
+    });
+    const running = kestrel.run("slow", { trigger: { kind: "cron", name: "* * * * *" } });
+    vi.setSystemTime(new Date("2026-01-01T00:00:59.999Z"));
+    expect(kestrel.health()).toEqual({ ok: true, restartRequired: false, modules: [] });
+    vi.setSystemTime(new Date("2026-01-01T00:01:30.000Z"));
+    expect(kestrel.health()).toEqual({ ok: true, restartRequired: false, modules: [{ module: "kestrel", ok: true, note: '1 run over 60000 ms: pipeline "slow" running for 90 s' }] });
+    vi.useRealTimers();
+    release();
+    await running;
+    expect(kestrel.health()).toEqual({ ok: true, restartRequired: false, modules: [] });
+  });
+
   it("stops cron and event triggers only after the in-flight runs are drained", async () => {
     const order: string[] = [];
     let release = () => {};

@@ -22,6 +22,7 @@ boot. The object is closed: an unknown top-level key aborts the boot.
 | `http` | object \| `null` | `{}` | The built-in HTTP server; `null` turns it off (embedded mode) |
 | `pipelinesDir` | string | `"./pipelines"` | Where the `kestrel` binary looks for pipeline files |
 | `shutdownTimeoutMs` | integer | `30000` | Deadline for draining in-flight runs on `stop()` |
+| `longRunThresholdMs` | integer | `300000` | Run time from which a run is noted in `kestrel.health()` and a cron tick skipped behind it is an error |
 | `stepLog` | `"all"` \| `"errors"` \| `"off"` | `"all"` | Which steps write a `step` log line (see Logging) |
 
 ## `modules`
@@ -154,7 +155,9 @@ Three forms, all equal-standing inputs to the same runner:
   error.
 - **cron** — five fields (minute, hour, day of month, month, day of week) with `*`, lists, ranges
   and `/step`. The scheduler ticks once a minute; if the previous run of that pipeline is still
-  going, the tick is skipped and logged.
+  going, the tick is skipped and logged as a warning, or as an error naming the pipeline and its run
+  time once that run has been going for `longRunThresholdMs`. A run past that threshold also appears
+  in `kestrel.health()` as a note (see `docs/architecture.md`); nothing ends it.
 
 Only a pipeline with a trigger is reachable from outside. A pipeline without one can still be run
 through `kestrel.run(name, input)` — that is how an embedded host calls it.

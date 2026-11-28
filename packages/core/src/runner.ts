@@ -45,27 +45,42 @@ export interface RunPipelineOptions {
 }
 
 export interface RunTracker {
-  track<T>(fn: () => Promise<T>): Promise<T>;
+  /** Counts `fn` as an active run until it settles; `pipeline` names the run for {@link ActiveRunTracker.runs}. */
+  track<T>(fn: () => Promise<T>, pipeline?: string): Promise<T>;
   active(): number;
   drain(timeoutMs: number): Promise<boolean>;
 }
 
-export function createRunTracker(): RunTracker {
-  let active = 0;
+/** A run counted by a tracker: the pipeline it was tracked under, if any, and when it started (epoch milliseconds). */
+export interface ActiveRun {
+  pipeline?: string;
+  startedAt: number;
+}
+
+/** The tracker `createRunTracker()` returns: a {@link RunTracker} that also lists its active runs. */
+export interface ActiveRunTracker extends RunTracker {
+  /** The active runs in the order they started. */
+  runs(): readonly ActiveRun[];
+}
+
+export function createRunTracker(now: () => number = () => Date.now()): ActiveRunTracker {
+  const active = new Set<ActiveRun>();
   const idle = new Set<() => void>();
   return {
-    async track(fn) {
-      active++;
+    async track(fn, pipeline) {
+      const entry: ActiveRun = pipeline === undefined ? { startedAt: now() } : { pipeline, startedAt: now() };
+      active.add(entry);
       try {
         return await fn();
       } finally {
-        active--;
-        if (active === 0) for (const resolve of [...idle]) resolve();
+        active.delete(entry);
+        if (active.size === 0) for (const resolve of [...idle]) resolve();
       }
     },
-    active: () => active,
+    active: () => active.size,
+    runs: () => [...active].map((run) => ({ ...run })),
     drain(timeoutMs) {
-      if (active === 0) return Promise.resolve(true);
+      if (active.size === 0) return Promise.resolve(true);
       return new Promise<boolean>((resolve) => {
         const onIdle = () => {
           clearTimeout(timer);

@@ -158,7 +158,10 @@ condition, not the outcome of one attempt.
 
 `kestrel.health()` aggregates every module that declares the hook into one `InstanceHealth`:
 `{ ok, restartRequired, modules }`, where `modules` lists `{ module, ...ModuleHealth }` for each
-declaring module; a module without the hook is left out. `ok` is false if any listed module is
+declaring module; a module without the hook is left out. While a run has been going for at least
+the top-level config `longRunThresholdMs` (default 300000), `modules` also lists
+`{ module: "kestrel", ok: true, note }`, the note naming each such pipeline and its run time; the
+entry never changes `ok` or `restartRequired`. `ok` is false if any listed module is
 not ok; `restartRequired` is true if any listed module reports it. A readiness probe reads `ok` —
 false means route no traffic here — and this never depends on lock contention, since no module
 hook may report the outcome of a call. A liveness probe reads `restartRequired` — true means the

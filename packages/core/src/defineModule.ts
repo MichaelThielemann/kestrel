@@ -136,7 +136,9 @@ export type ModuleHealth = { ok: true; note?: string } | { ok: false; reason: st
 
 /**
  * The aggregate health of a booted instance, over every module that declares `health()`; a module
- * without the hook is left out. `ok` is false if any listed module is not ok. `restartRequired` is
+ * without the hook is left out. While a run has been going for at least `longRunThresholdMs`,
+ * `modules` also lists `{ module: "kestrel", ok: true, note }` naming each such pipeline and its run
+ * time. `ok` is false if any listed module is not ok. `restartRequired` is
  * true if any listed module reports it. A hook that throws lists its module as
  * `{ ok: false, reason: "health() threw", restartRequired: false }`.
  */

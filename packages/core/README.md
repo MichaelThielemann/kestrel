@@ -40,7 +40,8 @@ variables (path, type, required, default, secret, set — never a value; fields 
 its resolved steps, every trigger. `kestrel.observe(observer)` registers a `RunObserver`
 (`runStart`, `runEnd`, `stepStart`, `stepEnd`) fed by the runner independently of the logger and
 returns the unsubscribe. `kestrel.health()` aggregates every module's own `health()` hook,
-synchronously and with no I/O: `ok: false` means a readiness probe should route no traffic here,
+synchronously and with no I/O, and adds a note entry `{ module: "kestrel", ok: true, note }` for
+runs that have been going for at least the top-level config `longRunThresholdMs` (default 300000): `ok: false` means a readiness probe should route no traffic here,
 `restartRequired: true` means a liveness probe should restart the process rather than retry. A
 module reaches all three through its `attach(instance, { describe, observe, health })` hook,
 called at the end of boot; a returned function runs on `stop()`.

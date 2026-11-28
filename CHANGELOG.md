@@ -4,6 +4,13 @@
 
 ### Added
 
+- `core`: a run that has been going for at least the new top-level config `longRunThresholdMs` (default 300000) shows
+  up in `kestrel.health()` as an extra entry `{ module: "kestrel", ok: true, note }`, the note naming each such
+  pipeline and how long it has been running. `ok` and `restartRequired` never change because of it, so neither does
+  `http.healthPath`; without such a run `kestrel.health()` is as before. `createRunTracker()` from
+  `@michaelthielemann/kestrel/runner` takes an optional pipeline name as the second argument of `track()` and returns
+  an `ActiveRunTracker`, whose `runs()` lists each active run with its `pipeline` and `startedAt`; `RunTracker` itself
+  is unchanged apart from the optional argument.
 - `site-default`: the new route option `requireTranslatedFields` (`false` by default). With `true`, a save is refused
   with `VALIDATION` on the slug field when it leaves a locale other than the default locale passing `liveWhen` with a
   slug of its own while its required localized fields, the title among them, are still empty. Such a locale counts as
@@ -192,6 +199,9 @@
 
 ### Changed
 
+- `core`: a cron tick skipped because the previous run of its pipeline has been going for at least
+  `longRunThresholdMs` is logged with `logger.error`, naming the pipeline and the time it has been running, instead of
+  `warn`. A tick skipped behind a shorter run is still a `warn` line.
 - `ratelimit-memory`: when a sign-in from a device with a valid device cookie for the account succeeds,
   `ratelimit.rememberDevice` renews the cookie with the same device id and a new expiry, so `knownDevice.id` stays
   the same for that device across sign-ins. A request without such a cookie gets a new id as before. Cookies issued

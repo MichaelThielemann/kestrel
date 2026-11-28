@@ -16,7 +16,7 @@ import { createObserverHub } from "./observer.ts";
 import { PLACEHOLDER_ARG, StepRegistry, type ResolvedStep, type Steps } from "./registry.ts";
 import { findMissingRequired, resolveOutputSchema } from "./schema.ts";
 import { ok } from "./result.ts";
-import { createRunTracker, runPipeline, type ResolvedPipeline, type RunResult } from "./runner.ts";
+import { createRunTracker, runPipeline, type ActiveRunTracker, type ResolvedPipeline, type RunResult } from "./runner.ts";
 import { collectSink, throwSink, type BootProblem, type Sink } from "./sink.ts";
 import { CONTEXT_KEYS, satisfied, stripOptional, writeRoot } from "./writes.ts";
 import { describeConfigIssue, effectiveModuleConfig, unionIssues, zodSchemaProblem, type ConfigDefaults } from "./zodSchema.ts";
@@ -361,6 +361,15 @@ interface EngineCore {
   root: string;
   hub: ReturnType<typeof createObserverHub>;
   stoppers: Array<() => void>;
+  runs: ActiveRunTracker;
+}
+
+function longRunsNote(runs: ActiveRunTracker, thresholdMs: number): string | undefined {
+  const now = Date.now();
+  const long = runs.runs().filter((run) => now - run.startedAt >= thresholdMs);
+  if (long.length === 0) return undefined;
+  const parts = long.map((run) => `${run.pipeline === undefined ? "a run" : `pipeline "${run.pipeline}"`} running for ${Math.floor((now - run.startedAt) / 1000)} s`);
+  return `${long.length === 1 ? "1 run" : `${long.length} runs`} over ${thresholdMs} ms: ${parts.join(", ")}`;
 }
 
 function isSelected(setup: SetupSelector, use: string): boolean {
@@ -690,9 +699,14 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
       return { ok: false, reason: "health() threw", restartRequired: false };
     }
   };
+  const runs = createRunTracker();
   const health = (): InstanceHealth => {
-    const modules = ordered.flatMap((mod) => (mod.health && !notSetUp.has(mod) ? [{ module: mod.name, ...moduleHealth(mod) }] : []));
-    return { ok: modules.every((m) => m.ok), restartRequired: modules.some((m) => m.ok === false && m.restartRequired), modules };
+    const modules: InstanceHealth["modules"] = ordered.flatMap((mod) => (mod.health && !notSetUp.has(mod) ? [{ module: mod.name, ...moduleHealth(mod) }] : []));
+    const ok = modules.every((m) => m.ok);
+    const restartRequired = modules.some((m) => m.ok === false && m.restartRequired);
+    const note = longRunsNote(runs, config.longRunThresholdMs);
+    if (note !== undefined) modules.push({ module: "kestrel", ok: true, note });
+    return { ok, restartRequired, modules };
   };
   const introspection: Introspection = { describe, observe: hub.observe, health };
 
@@ -716,7 +730,7 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
     }
   }
 
-  return { introspection, contracts, steps, pipelines, routes, crons, events, eventHook, atomicScope, warnings, config, root, hub, stoppers };
+  return { introspection, contracts, steps, pipelines, routes, crons, events, eventHook, atomicScope, warnings, config, root, hub, stoppers, runs };
 }
 
 export async function boot(input: BootInput): Promise<Kestrel> {
@@ -731,15 +745,14 @@ export async function boot(input: BootInput): Promise<Kestrel> {
   }
   if (core === undefined) throw new Error("unreachable: boot() always either throws or fully resolves");
 
-  const { introspection, contracts, steps, pipelines, routes, crons, events, eventHook, atomicScope, warnings, config, hub, stoppers } = core;
+  const { introspection, contracts, steps, pipelines, routes, crons, events, eventHook, atomicScope, warnings, config, hub, stoppers, runs } = core;
   const instances = state.instances;
   const ordered = state.ordered;
-  const runs = createRunTracker();
   const validateOutput = input.validateOutput ?? false;
   const run = (name: string, ctxInput: ContextInput): Promise<RunResult> => {
     const pipeline = pipelines.get(name);
     if (!pipeline) throw new Error(`unknown pipeline "${name}"`);
-    return runs.track(() => runPipeline(pipeline, ctxInput, logger, hub.observer, { validateOutput, stepLog: config.stepLog, ...(atomicScope === undefined ? {} : { atomicScope }) }));
+    return runs.track(() => runPipeline(pipeline, ctxInput, logger, hub.observer, { validateOutput, stepLog: config.stepLog, ...(atomicScope === undefined ? {} : { atomicScope }) }), name);
   };
   const triggers: Triggers = { http: routes, events, crons };
 
@@ -761,7 +774,7 @@ export async function boot(input: BootInput): Promise<Kestrel> {
     async start() {
       const started: { http?: AddressInfo } = {};
       if (events.length > 0 && eventHook?.triggers?.event) stoppers.push(eventHook.triggers.event(instances.get(eventHook), events, run, logger));
-      if (crons.length > 0) stoppers.push(startCron(crons, run, logger));
+      if (crons.length > 0) stoppers.push(startCron(crons, run, logger, undefined, config.longRunThresholdMs));
       const http = config.http;
       if (http !== null) {
         server = createHttpServer(routes, run, logger, {
