@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { boundaryCast } from "../packages/core/src/cast.ts";
 import { blobKeyTemplates as deliveryTemplates } from "../packages/delivery-static/blobKeys.ts";
@@ -8,7 +9,21 @@ import { blobKeyTemplates as imagesTemplates } from "../packages/images-default/
 import { blobKeyTemplates as mediaTemplates } from "../packages/media-default/blobKeys.ts";
 import { blobKeyTemplates as redirectsTemplates } from "../packages/redirects-default/blobKeys.ts";
 import { configSchema as replicationConfig } from "../packages/replication-sqlite/module.ts";
-import { bootCurrent, cli, copyFixture, exportSettled, FIXTURE_VERSIONS, hashes, MISSING_ORIGINAL_ANSWERS, PROJECT, projectModuleConfigs, query, readManifest, trigger } from "./upgradeFixtureCopy.ts";
+import { bootCurrent, cli, copyFixture, exportSettled, FIXTURE_VERSIONS, hashes, MISSING_ORIGINAL_ANSWERS, PROJECT, projectModuleConfigs, query, readManifest, ROOT, trigger } from "./upgradeFixtureCopy.ts";
+
+async function freshPng(): Promise<Uint8Array> {
+  const generator = boundaryCast<{ png: (width: number, height: number, seed: number) => Uint8Array }>(await import(pathToFileURL(join(ROOT, "scripts", "seed-upgrade-fixture.mjs")).href), "host");
+  return generator.png(120, 80, 4242);
+}
+
+async function variantsRendered(db: string, mediaId: string, sizes: number): Promise<void> {
+  for (let i = 0; i < 400; i++) {
+    const done = query(db, `SELECT COUNT(*) AS n FROM images_variants WHERE mediaId = '${mediaId}' AND state = 'done'`)[0]?.n;
+    if (done === sizes) return;
+    await new Promise((settle) => setTimeout(settle, 50));
+  }
+  throw new Error(`the variants of ${mediaId} did not render`);
+}
 
 interface Template {
   name: string;
@@ -51,6 +66,7 @@ describe.each(FIXTURE_VERSIONS)("the blob key templates of the modules, on the %
   let legacyKeys: string[] = [];
   let exportCopies5x = new Set<string>();
   let transport: (key: string) => boolean = () => false;
+  let fresh = { id: "", keys: [] as string[] };
 
   beforeAll(async () => {
     copyFixture(version, work);
@@ -72,8 +88,6 @@ describe.each(FIXTURE_VERSIONS)("the blob key templates of the modules, on the %
 
     const configs = await projectModuleConfigs();
     templates = MODULES.flatMap(([module, of]) => of(configs.get(module) ?? {}).map((template) => ({ ...template, module, matcher: /$^/ })));
-    const ids = query(copy.db, "SELECT id FROM media_items").map((row) => String(row.id));
-    for (const template of templates) template.matcher = matcherOf(template, ids, manifest.imageSizes);
     const replicaPrefix = replicationConfig.parse(configs.get("@michaelthielemann/kestrel-replication-sqlite") ?? {}).prefix;
     transport = (key) => key.startsWith(replicaPrefix) || key === manifest.backup.key || key.startsWith(`${manifest.backup.key}.`);
 
@@ -84,12 +98,19 @@ describe.each(FIXTURE_VERSIONS)("the blob key templates of the modules, on the %
       expect((await kestrel.run("syncPublicMedia", { trigger, payload: {} })).status).toBe(200);
       const login = await kestrel.run("login", { trigger, payload: { username: "admin", password: manifest.password.admin } });
       const headers = { authorization: `Bearer ${boundaryCast<{ token: string }>(login.result, "json").token}` };
+      const uploaded = await kestrel.run("uploadMedia", { trigger, headers, files: [{ field: "file", filename: "fresh.png", contentType: "image/png", data: await freshPng() }] });
+      expect(uploaded.status, JSON.stringify(uploaded.result)).toBe(200);
+      fresh.id = boundaryCast<{ id: string }>(uploaded.result, "json").id;
+      await variantsRendered(copy.db, fresh.id, manifest.imageSizes.length);
       expect((await kestrel.run("publishAllPages", { trigger, headers, payload: {} })).status).toBe(200);
       await exportSettled(copy, templates.filter((t) => t.module.endsWith("delivery-static") && !t.pattern.includes("{")).map((t) => `${t.prefix}${t.pattern}`));
     } finally {
       await kestrel.stop();
     }
     keys = Object.keys(hashes(copy.blobs)).sort();
+    fresh = { ...fresh, keys: keys.filter((key) => key.includes(fresh.id)) };
+    const ids = query(copy.db, "SELECT id FROM media_items").map((row) => String(row.id));
+    for (const template of templates) template.matcher = matcherOf(template, ids, manifest.imageSizes);
   }, 120_000);
 
   afterAll(() => {
@@ -109,6 +130,19 @@ describe.each(FIXTURE_VERSIONS)("the blob key templates of the modules, on the %
       "delivery-static: llms-full.txt",
       "redirects-default: redirect list",
     ]);
+  });
+
+  it("matches the original, the variants and their public copies of a medium uploaded on this release, one template each", () => {
+    const hits = new Map<string, string[]>();
+    for (const key of fresh.keys) {
+      const matching = templates.filter((template) => template.matcher.test(key)).map((t) => `${t.module.replace("@michaelthielemann/kestrel-", "")}: ${t.name}`);
+      expect(matching, key).toHaveLength(1);
+      hits.set(matching[0]!, [...(hits.get(matching[0]!) ?? []), key]);
+    }
+    expect(hits.get("media-default: original")).toHaveLength(1);
+    expect(hits.get("media-default: public copy")).toHaveLength(1);
+    expect(hits.get("images-default: variant")).toHaveLength(manifest.imageSizes.length);
+    expect(hits.get("images-default: public copy of a variant")).toHaveLength(manifest.imageSizes.length);
   });
 
   it("hits every template with at least one key of the blob directory", () => {

@@ -51,6 +51,7 @@ interface Expectations {
   families: Array<[string, RegExp]>;
   backupVersions: number;
   replica: { segments: number; lineages: number };
+  duplicatedVariant: boolean;
 }
 
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
@@ -80,6 +81,7 @@ const EXPECTATIONS: Record<string, Expectations> = {
     ],
     backupVersions: 2,
     replica: { segments: 3, lineages: 2 },
+    duplicatedVariant: true,
   },
   "6.0.1": {
     keyOf: (row) => `media/${row.id}/${row.filename}`,
@@ -106,6 +108,7 @@ const EXPECTATIONS: Record<string, Expectations> = {
     ],
     backupVersions: 1,
     replica: { segments: 2, lineages: 1 },
+    duplicatedVariant: false,
   },
 };
 
@@ -288,6 +291,7 @@ describe.each(VERSIONS)("the %s upgrade fixture", (version) => {
     it("has duplicate variant rows for one medium and size only where its release allowed them", () => {
       const duplicated = rows<{ mediaId: string; size: string; n: number }>("select mediaId, size, count(*) as n from images_variants group by mediaId, size having n > 1");
       const { duplicatedVariant } = manifest;
+      expect(duplicatedVariant !== undefined, "manifest.duplicatedVariant").toBe(expected.duplicatedVariant);
       expect(duplicated).toEqual(duplicatedVariant === undefined ? [] : [{ mediaId: duplicatedVariant.mediaId, size: duplicatedVariant.size, n: duplicatedVariant.rows }]);
     });
 

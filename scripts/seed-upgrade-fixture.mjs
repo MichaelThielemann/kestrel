@@ -124,7 +124,8 @@ async function generate(options) {
   }
 }
 
-function png(width, height, seed) {
+/** A valid RGB PNG of `width` x `height` whose pixels differ per `seed`, so two seeds never share a checksum. */
+export function png(width, height, seed) {
   const chunk = (type, data) => {
     const length = Buffer.alloc(4);
     length.writeUInt32BE(data.length);
