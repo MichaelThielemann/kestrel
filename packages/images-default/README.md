@@ -564,6 +564,16 @@ cursor. `close()` also waits for an `images.resume` or a sync start under way: `
 before its next item and answers `CONFLICT`, and neither starts the job again once `close()` has
 begun.
 
+## Licensing
+
+`@michaelthielemann/kestrel-images-default` is Apache-2.0. It depends on [sharp](https://sharp.pixelplumbing.com)
+(Apache-2.0), which installs two optional packages for the platform: `@img/sharp-<platform>`, sharp's native
+addon (Apache-2.0), and `@img/sharp-libvips-<platform>`, the prebuilt libvips (LGPL-3.0-or-later). The libvips
+package contains libraries under further licences (among them MPL 1.1 for cairo and BSD 2-Clause plus the AOM
+patent licence for aom) and its `README.md` lists them all. Where a platform has no separate libvips package (for
+example Windows or WebAssembly), `@img/sharp-<platform>` bundles libvips; its own `package.json` states the licence.
+A build that bundles these libraries is subject to those licences when it is passed on.
+
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
 `@michaelthielemann/kestrel-images-default` – module `images/default`: provides no contract; requires `blobstore@1`, `persistence@1`, `media@1`; optional `events@1`.
