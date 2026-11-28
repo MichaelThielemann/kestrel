@@ -9,8 +9,9 @@ nowhere to ship frames to, so they wait. Point-in-time
 restore = snapshot + segments up to the requested time, applied page by page into one image that grows
 in place; the rebuilt image is written to `<name>.part`, synced to disk, opened and passes
 `PRAGMA quick_check` before it is renamed to its name, otherwise the restore fails with `TRANSIENT` naming
-the generation and removes the `.part` file. A rebuild that fails while it writes, for example on a full
-disk, removes it too, and one killed while it writes leaves only the `.part` file, which a start removes
+the generation and removes the `.part` file. A rebuild that fails while it writes removes it too; on a full
+disk or an exhausted quota (`ENOSPC`, `EDQUOT`) the restore fails with `TRANSIENT` naming the image size and the
+directory instead of throwing, and one killed while it writes leaves only the `.part` file, which a start removes
 and never applies.
 
 A restore reads the snapshot first, then the segments of the generation with up to eight reads at once, and applies

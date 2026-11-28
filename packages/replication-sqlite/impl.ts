@@ -363,7 +363,8 @@ async function applySegments(blobs: Blobstore, segments: readonly Point[], sizes
  * one is stamped earlier again; a sequence number missing below that first later segment's, or below the highest
  * listed when none is stamped after the time, is answered with `NOT_FOUND` naming the generation and the missing
  * numbers, before anything is read. Segment times are whole seconds, stamped by the clock of the process that wrote
- * them.
+ * them. A disk or quota that fills while the image is written leaves no `.part` file and is answered with
+ * `TRANSIENT`, naming the image size and the directory; every other failed write is thrown.
  */
 export async function restoreFromBlobs(blobs: Blobstore, prefix: string, target: { generation?: string; at?: number }, outFile: string, listed?: readonly Point[], sizes?: ReadonlyMap<string, number>): Promise<Result<RestoredReplica, KestrelError<"NOT_FOUND" | "TRANSIENT">>> {
   let points: readonly Point[];
@@ -414,10 +415,13 @@ export async function restoreFromBlobs(blobs: Blobstore, prefix: string, target:
     renameSync(part, outFile);
   } catch (e) {
     removeImage(part);
+    if (isDiskFull(e)) return err(failure("TRANSIENT", `replication/sqlite: no space left to write the restored image of generation ${generation} (${image.byteLength} bytes) to ${dirname(outFile)}; free space there and restore again`));
     throw e;
   }
   return ok({ generation, at, segments: applying.value.segments, bytes: snapshotBytes + applying.value.bytes });
 }
+
+const isDiskFull = (e: unknown): boolean => e instanceof Error && "code" in e && (e.code === "ENOSPC" || e.code === "EDQUOT");
 
 const partFile = (file: string): string => `${file}.part`;
 

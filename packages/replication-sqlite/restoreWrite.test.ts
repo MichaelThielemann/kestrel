@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
-import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
+import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { ok } from "@michaelthielemann/kestrel/result";
 import { applyPendingRestore, createReplicationSqlite, restoreMarker, type Replication } from "./impl.ts";
@@ -80,7 +80,9 @@ describe("replication/sqlite prepareRestore and a disk that fills while it write
     insert(200);
     expectOk(await repl.sync());
     diskFull.paths.add(restoreMarker(file));
-    await expect(repl.prepareRestore({})).rejects.toThrow(/ENOSPC/);
+    const refused = await repl.prepareRestore({});
+    const error = expectErr(refused, "TRANSIENT");
+    expect(error.message).toMatch(/no space left to write the restored image.*\(\d+ bytes\) to .*kestrel-repl-write/s);
     expect(fs.readdirSync(dir).filter((name) => name.startsWith("live.db.restore"))).toEqual([]);
     expect((await repl.status()).pendingRestore).toBeNull();
     repl.close();
@@ -95,7 +97,7 @@ describe("replication/sqlite prepareRestore and a disk that fills while it write
     insert(50);
     expectOk(await repl.sync());
     diskFull.paths.add(restoreMarker(file));
-    await expect(repl.prepareRestore({})).rejects.toThrow(/ENOSPC/);
+    expect(await repl.prepareRestore({})).toMatchObject({ ok: false, error: { code: "TRANSIENT" } });
     diskFull.paths.clear();
     expectOk(await repl.prepareRestore({}));
     expect(rows(restoreMarker(file))).toBe(50);
