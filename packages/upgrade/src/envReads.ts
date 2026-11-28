@@ -92,6 +92,11 @@ function install(): void {
       if (!present && typeof prop === "string") record(prop);
       return present;
     },
+    getOwnPropertyDescriptor(target, prop) {
+      const descriptor = Reflect.getOwnPropertyDescriptor(target, prop);
+      if (descriptor === undefined && typeof prop === "string") record(prop);
+      return descriptor;
+    },
   });
   installed = { original, proxy };
   process.env = proxy;

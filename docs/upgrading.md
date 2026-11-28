@@ -1329,7 +1329,7 @@ never runs during the check.
 #### config-unset-env
 While `kestrel.config.ts`, the module files and the pipeline files load, the tool records every
 environment variable they read that has no value in this run (`process.env.NAME`,
-`process.env["NAME"]`, `const { NAME } = process.env` and an `in` test alike; a variable set to the
+`process.env["NAME"]`, `const { NAME } = process.env`, an `in` test and `Object.hasOwn` alike; a variable set to the
 empty string has a value). One warning lists each name once, sorted, with the project files that read
 it. A read from a file below `node_modules`, or from a file outside the project, does not count.
 The rules read the evaluated config, so a config that builds a key only when a variable is set
@@ -1337,7 +1337,9 @@ The rules read the evaluated config, so a config that builds a key only when a v
 the variable set, as the real environment sets it, goes unseen. The result holds only for this
 assignment of the variables. Run `check` again with the variables set the way the deployed
 environment sets them. The warning never fails a run on its own; `--fail-on warning` treats it like
-any other warning.
+any other warning; set the variables as the deployment does to clear it. Only reads while the files load are seen: a
+read inside a function the config calls later, such as a module's `setup()`, or inside a getter, is not. A check
+usually reports `NODE_ENV`, which the tooling that starts the run often leaves unset.
 
 #### sandbox-unmatched-entry
 A key of the active plugin's `sandbox` table matches no entry of the loaded project's module list,

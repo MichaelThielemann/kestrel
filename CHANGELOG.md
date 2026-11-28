@@ -51,7 +51,8 @@
   `kestrel.config.ts` and the project's other files read while loading and that have no value in the run, with the
   file that reads each. A config that adds a key only when a variable is set is checked without that key, so the
   result holds only for the variables as set. Reads from `node_modules` do not count. The `kestrel check --json`
-  report gains a `warnings` entry with `variables`; the warning fails a run only under `--fail-on warning`.
+  report gains a `warnings` entry with `variables`; the warning fails a run only under `--fail-on warning`, where
+  setting the variables the way the deployment sets them clears it.
 - `kestrel-ops`: `promote` takes `verifiedSha256`, the sha256 of a database file that was written with `VACUUM INTO`
   and passed `integrity_check` already. A file that still hashes to it is uploaded as it is, without another
   `VACUUM INTO` and the `integrity_check` before the upload; the snapshot it reads back is checked as before. Without

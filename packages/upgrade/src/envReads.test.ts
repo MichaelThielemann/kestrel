@@ -27,6 +27,20 @@ function load(file: string): Promise<unknown> {
 }
 
 describe("recording the unset environment variables a project reads while it loads", () => {
+  it("names a variable probed with Object.hasOwn and hasOwnProperty, and not one that is set", async () => {
+    process.env.ENVREADS_OWN_SET = "1";
+    const config = await write("kestrel.config.ts", ['export default { a: Object.hasOwn(process.env, "ENVREADS_OWN_MISSING"), b: process.env.hasOwnProperty("ENVREADS_OWN_MISSING_TOO"), c: Object.hasOwn(process.env, "ENVREADS_OWN_SET") };'].join("\n"));
+    try {
+      const { unset } = await recordEnvReads(dir, () => load(config));
+      expect(unset).toEqual([
+        { name: "ENVREADS_OWN_MISSING", files: ["kestrel.config.ts"] },
+        { name: "ENVREADS_OWN_MISSING_TOO", files: ["kestrel.config.ts"] },
+      ]);
+    } finally {
+      delete process.env.ENVREADS_OWN_SET;
+    }
+  });
+
   it("names a variable read through a property, a bracket, a destructuring and a spread, once and sorted, with its file", async () => {
     const config = await write("kestrel.config.ts", ["const { ENVREADS_C } = process.env;", 'const b = process.env["ENVREADS_B"];', "const a = process.env.ENVREADS_A;", "const again = process.env.ENVREADS_A;", "const s = { ...(process.env.ENVREADS_D ? { d: 1 } : {}) };", "export default { a, again, b, c: ENVREADS_C, s };"].join("\n"));
     const { unset } = await recordEnvReads(dir, () => load(config));
