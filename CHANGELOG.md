@@ -275,6 +275,14 @@
 
 ### Changed
 
+- `media-default`: a file name is transliterated before it is reduced to `[A-Za-z0-9._-]`: `ä`, `ö`, `ü` and `ß` become
+  `ae`, `oe`, `ue` and `ss` (`Ä`, `Ö`, `Ü` and `ẞ` become `Ae`, `Oe`, `Ue` and `SS`), `æ`, `œ`, `ø` and `ł` become
+  `ae`, `oe`, `o` and `l`, and the accents of other letters are dropped (`é` becomes `e`), the same for composed and
+  decomposed input. `Geschäftsbericht 2026.pdf` is stored and published as `Geschaeftsbericht-2026.pdf`, where it was
+  `Gesch-ftsbericht-2026.pdf`. This applies to new uploads and to `media.update` with a `filename`; stored names, keys
+  and URLs stay as they are. Three visible consequences: uploading the same file with an umlaut in its name into the
+  same folder again creates a new item, because the stored name no longer matches; `Müller.png` now meets an existing
+  `Mueller.png` (409), and `Müller.png` and `Möller.png` no longer collide.
 - `persistence-sqlite`: `ensureCollection` logs a warning for each column of an existing table whose stored type
   differs from the declared one (collection, field, both types), and for each column outside the schema that still
   holds values (collection, column, count). A renamed model field, which leaves its data in the old column and shows an

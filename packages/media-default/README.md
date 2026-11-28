@@ -86,7 +86,7 @@ as `application/octet-stream` — an SVG stored without the `sanitize.svg` recor
 `media.serve` and the public copy follow the demoted name. The list therefore only ever grows: a
 type's extension never changes and a type never leaves it.
 
-The stem is the uploaded name reduced to `[A-Za-z0-9_-]`: any other dot becomes `-`, so a name
+The stem is the uploaded name reduced to `[A-Za-z0-9_-]`, after transliteration: `ä`, `ö`, `ü`, `ß` become `ae`, `oe`, `ue`, `ss` (`Ä`, `Ö`, `Ü` become `Ae`, `Oe`, `Ue`), `æ`, `œ`, `ø`, `ł` become `ae`, `oe`, `o`, `l`, and other accents are dropped (`Café` becomes `Cafe`), whether the name arrives composed or decomposed. `Geschäftsbericht 2026.pdf` is published as `Geschaeftsbericht-2026.pdf`, and `Müller.png` and `Mueller.png` are the same name in a folder. Any other dot becomes `-`, so a name
 carries exactly one extension and a host that maps several extensions (`x.html.png`) sees only the
 last. Case does not matter anywhere (`X.HTML`, `IMAGE/PNG`). A name is therefore never `variants` or
 `file`, the variants directory and the download route next to it. `media.update`'s `filename` only changes the *display* name from then on —

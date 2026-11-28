@@ -512,7 +512,7 @@ replication snapshots, the site export and `redirects.json`), so on disk e.g.
 an empty type answers 415 (`UNSUPPORTED`). Only the lower-cased `type/subtype` is stored, plus the
 `charset` of a `text/*` type when it is a token (`IMAGE/PNG; x=1` is stored as `image/png`,
 `text/plain; Charset=UTF-8` as `text/plain; charset=utf-8`); a static host that types by extension
-picks its own charset. `<name>` is `filename` reduced to `[A-Za-z0-9_-]`, with
+picks its own charset. `<name>` is `filename` transliterated (`ä` becomes `ae`, `ß` becomes `ss`, `é` becomes `e`) and reduced to `[A-Za-z0-9_-]`, with
 one extension, taken from that stored type and never from the uploaded name (`Photo 1.JPG` sent as
 `image/jpeg` becomes `Photo-1.jpg`), so that a static host deriving `Content-Type` from the extension
 serves the type the upload was checked as; a type outside the list in

@@ -13,6 +13,7 @@ import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { noteRead } from "@michaelthielemann/kestrel/reads";
 import { imageSize } from "./imageSize.ts";
 import { stripImageMetadata, type StripResult } from "./stripMetadata.ts";
+import { transliterate } from "./transliterate.ts";
 
 export const COLLECTION = "media_items";
 export const FOLDERS = "media_folders";
@@ -499,7 +500,7 @@ export function suffixedName(filename: string, attempt: number): string {
 
 export function safeName(filename: string): string {
   const base = filename.split(/[\\/]/).pop() ?? "file";
-  const cleaned = base.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[.-]+/, "");
+  const cleaned = transliterate(base).replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[.-]+/, "");
   const named = capName(cleaned === "" ? "file" : cleaned);
   return named.replace(/\.meta\.json$/i, "-meta.json");
 }

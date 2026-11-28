@@ -15,7 +15,7 @@ const OVER_LIMIT: Readonly<Record<string, number>> = {
   "packages/delivery-static/impl.ts": 2094,
   "packages/events-queue/impl.ts": 783,
   "packages/images-default/impl.ts": 2483,
-  "packages/media-default/impl.ts": 1820,
+  "packages/media-default/impl.ts": 1821,
   "packages/ops/src/backup.ts": 664,
   "packages/ops/src/restore.ts": 635,
   "packages/ops/src/update/rollback.ts": 618,

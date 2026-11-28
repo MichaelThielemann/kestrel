@@ -121,6 +121,18 @@ describe("media/default", () => {
   });
 
   describe("nameFor", () => {
+    it("transliterates umlauts and ß, the same for composed and decomposed input", () => {
+      for (const form of ["NFC", "NFD"] as const) {
+        expect(nameFor("Geschäftsbericht 2026.pdf".normalize(form), "application/pdf")).toBe("Geschaeftsbericht-2026.pdf");
+        expect(nameFor("Über uns – Größe.jpg".normalize(form), "image/jpeg")).toBe("Ueber-uns-Groesse.jpg");
+      }
+    });
+
+    it("keeps a transliterated name within 200 bytes", () => {
+      expect(Buffer.byteLength(nameFor(`${"ä".repeat(300)}.png`, "image/png"))).toBe(200);
+      expect(Buffer.byteLength(safeName(`${"ß".repeat(300)}.png`))).toBe(200);
+    });
+
     it("replaces a known content type's extension, keeping the display stem", () => {
       expect(nameFor("Photo 1.JPG", "image/jpeg")).toBe("Photo-1.jpg");
       expect(nameFor("a.tif", "image/png")).toBe("a.png");
@@ -824,6 +836,13 @@ describe("media/default", () => {
     expect(expectOk(await media.renameFolder("a_b", "z"))).toBeNull();
     expect(expectOk(await media.get(c.id))?.folder).toBe("ab/x");
     expect(blobs.blobs.has(c.key)).toBe(true);
+  });
+
+  it("transliterates the display name on rename", async () => {
+    const { media } = await make();
+    const item = expectOk(await media.upload(png)).item;
+    expect(safeName("Café.png")).toBe("Cafe.png");
+    expect(expectOk(await media.update(item.id, { filename: "Müller Größe.png" }))?.filename).toBe("Mueller-Groesse.png");
   });
 
   it("caps sanitised filenames at 200 bytes, keeping the extension", async () => {
