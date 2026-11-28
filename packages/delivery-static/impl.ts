@@ -1011,11 +1011,7 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
 
     const written: Record<string, string> = {};
     try {
-      for (const { format, output: out } of rendered.outputs) {
-        const key = keyFor(config.prefix, path, out.extension);
-        written[format] = key;
-        const stored = await blobs.put(key, bytes(out.data), { contentType: out.contentType });
-        if (isErr(stored)) return failed(stored.error.message, { renderPath: path, written }, reads);
+      for (const { output: out } of rendered.outputs) {
         for (const asset of out.assets ?? []) {
           const assetKey = `${config.prefix}${asset.path.replace(/^\/+/, "")}`;
           if (uploadedAssets.has(assetKey)) continue;
@@ -1023,6 +1019,12 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
           if (isErr(put)) return failed(put.error.message, { renderPath: path, written }, reads);
           uploadedAssets.add(assetKey);
         }
+      }
+      for (const { format, output: out } of rendered.outputs) {
+        const key = keyFor(config.prefix, path, out.extension);
+        written[format] = key;
+        const stored = await blobs.put(key, bytes(out.data), { contentType: out.contentType });
+        if (isErr(stored)) return failed(stored.error.message, { renderPath: path, written }, reads);
       }
     } catch (error) {
       return failed(errorText(error), { renderPath: path, written }, reads);

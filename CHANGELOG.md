@@ -318,6 +318,9 @@
 
 ### Fixed
 
+- `delivery-static`: a render writes the assets of every format before the first page. A failed asset upload used to
+  leave the new page live at its path without its scripts while the status read `error` with the old output kept; it now
+  leaves the previous page untouched.
 - `events-queue`: a run whose process ended while its pipeline ran (a crash, a kill for memory, a deploy that stopped
   the process after its drain time) counts as a failed attempt. Until now the row went back to `pending` without
   counting once its lock expired, so an event that ended the process on every run started again every

@@ -25,7 +25,7 @@ payload's `id`, so it also runs as the first step of a pipeline an event trigger
 document, instead of throwing.
 Formats come from the renderer (`html`, `pdf`, …) – `formats: ["html", "pdf"]` writes both.
 Assets the renderer returns (`assets: [{ path: "/_assets/app.js", … }]` – hydration bundles, CSS)
-are stored under `<prefix><path>` once per process; they are never removed on unpublish. Rendered
+are stored under `<prefix><path>` once per process, before any page of the render is written, so a failed upload leaves the previous page as it was; they are never removed on unpublish. Rendered
 output is stored exactly as the renderer returned it: this module never scans or rewrites it, so
 any media reference it contains (a URL a media module already returned as data) reaches the export
 unchanged, in whatever spelling the renderer produced.

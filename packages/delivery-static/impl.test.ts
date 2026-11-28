@@ -406,6 +406,92 @@ describe("delivery/static: reservedPaths", () => {
     expect(new TextDecoder().decode(blobs.blobs.get("site/seite/index.html")?.data)).toBe("<h1>old</h1>");
     expect(blobs.blobs.has("site/media/x.js")).toBe(false);
   });
+
+  it("a failed asset upload leaves the live page as it was", async () => {
+    const { content, put } = fakeContent();
+    const db = createFakePersistence();
+    const blobs = fakeBlobs();
+    let build = 1;
+    const renderer: Renderer = {
+      formats: () => ["html"],
+      async render() {
+        return ok({ data: `<h1>build ${build}</h1>`, contentType: "text/html", extension: "html", assets: [{ path: `/_app/build-${build}.js`, data: "1", contentType: "text/javascript" }] });
+      },
+    };
+    const deps = { content, site, renderer, db, logger: fakeLogger() };
+    const first = await createDeliveryStatic(config, { ...deps, blobs });
+    put("p1", { slug__de: "seite", title__de: "Seite", status__de: "published" });
+    expectOk(await first.publish("pages", "p1"));
+    build = 2;
+    const failing = await createDeliveryStatic(config, { ...deps, blobs: failingPutOnce(blobs, (key) => key === "site/_app/build-2.js") });
+    const status = expectOk(await failing.publish("pages", "p1"));
+    expect(status.find((s) => s.locale === "de")).toMatchObject({ state: "error", path: "/seite", error: "disk full" });
+    expect(new TextDecoder().decode(blobs.blobs.get("site/seite/index.html")?.data)).toBe("<h1>build 1</h1>");
+    expect(blobs.blobs.has("site/_app/build-2.js")).toBe(false);
+  });
+
+  it("a failed asset of a later format leaves the page of an earlier format as it was", async () => {
+    const { content, put } = fakeContent();
+    const db = createFakePersistence();
+    const blobs = fakeBlobs();
+    let build = 1;
+    const renderer: Renderer = {
+      formats: () => ["html", "pdf"],
+      async render(input) {
+        const html = input.format === "html";
+        return ok({
+          data: `${input.format} build ${build}`,
+          contentType: html ? "text/html" : "application/pdf",
+          extension: input.format,
+          assets: [{ path: `/_app/${input.format}-${build}.bin`, data: "1", contentType: "application/octet-stream" }],
+        });
+      },
+    };
+    const wide = { ...config, formats: ["html", "pdf"] };
+    const deps = { content, site, renderer, db, logger: fakeLogger() };
+    const first = await createDeliveryStatic(wide, { ...deps, blobs });
+    put("p1", { slug__de: "seite", title__de: "Seite", status__de: "published" });
+    expectOk(await first.publish("pages", "p1"));
+    build = 2;
+    const failing = await createDeliveryStatic(wide, { ...deps, blobs: failingPutOnce(blobs, (key) => key === "site/_app/pdf-2.bin") });
+    const status = expectOk(await failing.publish("pages", "p1"));
+    expect(status.find((s) => s.locale === "de")).toMatchObject({ state: "error", path: "/seite" });
+    expect(new TextDecoder().decode(blobs.blobs.get("site/seite/index.html")?.data)).toBe("html build 1");
+    expect(new TextDecoder().decode(blobs.blobs.get("site/seite/index.pdf")?.data)).toBe("pdf build 1");
+  });
+
+  it("writes every asset of every format before the first page", async () => {
+    const { content, put } = fakeContent();
+    const db = createFakePersistence();
+    const blobs = fakeBlobs();
+    const order: string[] = [];
+    const recording: Blobstore = {
+      ...blobs,
+      async put(key, data, options) {
+        order.push(key);
+        return blobs.put(key, data, options);
+      },
+    };
+    const renderer: Renderer = {
+      formats: () => ["html", "pdf"],
+      async render(input) {
+        return ok({
+          data: input.format,
+          contentType: input.format === "html" ? "text/html" : "application/pdf",
+          extension: input.format,
+          assets: [{ path: `/_app/${input.format}.bin`, data: "1", contentType: "application/octet-stream" }],
+        });
+      },
+    };
+    const delivery = await createDeliveryStatic({ ...config, formats: ["html", "pdf"] }, { content, site, renderer, blobs: recording, db, logger: fakeLogger() });
+    put("p1", { slug__de: "seite", title__de: "Seite", status__de: "published" });
+    expectOk(await delivery.publish("pages", "p1"));
+    const pageKeys = ["site/seite/index.html", "site/seite/index.pdf"];
+    const assetAt = ["site/_app/html.bin", "site/_app/pdf.bin"].map((key) => order.indexOf(key));
+    const pageAt = pageKeys.map((key) => order.indexOf(key));
+    for (const at of [...assetAt, ...pageAt]) expect(at).toBeGreaterThanOrEqual(0);
+    expect(Math.min(...pageAt)).toBeGreaterThan(Math.max(...assetAt));
+  });
 });
 
 describe("delivery/static: rendered output is stored byte for byte, no media rewrite", () => {
