@@ -902,12 +902,15 @@ page). Naming a pipeline unknown to the booted manifest, or one no event trigger
 at `attach()`, once every pipeline is resolved, naming the module, the pipeline(s) and which of the
 two it is.
 
-A save can be answered before its page is rendered. With `events-queue`, put `publishPage` (and
-`unpublishPage`) into a lane of their own. The relay never claims a lane row, so the lane is enough:
+A save can be answered before its page is rendered. With `events-queue`, put `publishPage` into a
+lane of its own. The relay never claims a lane row, so the lane is enough:
 
 ```ts
-{ use: "@michaelthielemann/kestrel-events-queue", config: { lanes: { render: ["publishPage", "unpublishPage"] } } }
+{ use: "@michaelthielemann/kestrel-events-queue", config: { lanes: { render: ["publishPage"] } } }
 ```
+
+Leave `unpublishPage` where it is: it renders nothing, so a lane saves no time, and in a lane a page
+that was deleted stays served until the lane runs.
 
 `PATCH /pages/:id` then returns once the atomic group has committed and the event row is written;
 the lane's worker claims the row on its next poll (`pollMs`) and renders it, so the response time no
@@ -935,8 +938,8 @@ What this does and does not change:
   (`RENDER_FAILED`, a timeout, a reserved path, a failed blob write) is recorded on the status row
   as `state: "error"` and the step still succeeds, so the queue row is done and the queue does not
   retry it. A renderer failure, a timeout or a reserved path keeps the previous output. A failed
-  blob write does not: files written before the failure (earlier formats, a page file before its
-  assets) can already hold the new render while the row reports `error`. Only a failing step, such
+  blob write does not: files written before the failure (the pages of earlier formats) can
+  already hold the new render while the row reports `error`. Only a failing step, such
   as a `TRANSIENT` from `content@1`, `site@1` or the persistence, is retried with `backoffSeconds`
   and ends dead after `maxAttempts`. `delivery.publish` is idempotent, so a repeated run writes the
   same output. The failed render marks its output for a re-render and counts as its first attempt,
