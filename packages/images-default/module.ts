@@ -195,7 +195,9 @@ export default defineModule({
     prune: async (ctx: Context) => {
       const names = ctx.payload.sizes;
       if (!Array.isArray(names) || !names.every((name): name is string => typeof name === "string")) return ctx.fail("VALIDATION", "images: missing sizes");
-      const pruned = await images.prune(names);
+      const removePaths = ctx.payload.removePaths;
+      if (removePaths !== undefined && typeof removePaths !== "boolean") return ctx.fail("VALIDATION", "images: removePaths must be a boolean");
+      const pruned = await images.prune(names, removePaths === true ? { removePaths } : {});
       if (isErr(pruned)) return ctx.fail(pruned.error);
       return ok({ ...ctx, result: pruned.value });
     },
@@ -328,7 +330,7 @@ export default defineModule({
       output: { type: "object", properties: { variants: { type: "number" }, media: { type: "number" }, job: { oneOf: [JOB_SCHEMA, { type: "null" }] } }, required: ["variants", "media", "job"] },
       errors: { 404: "media item not found or not ready", 409: "images are shutting down" },
     },
-    prune: { summary: "Retire the variants of sizes that are no longer declared: their paths keep answering with the original's bytes until the item is deleted", reads: [], writes: ["result"], input: { type: "object", properties: { sizes: { type: "array", items: { type: "string" } } }, required: ["sizes"], additionalProperties: false }, output: { type: "object", properties: { sizes: { type: "number" }, variants: { type: "number" } }, required: ["sizes", "variants"] }, errors: { 400: "missing sizes, or a name is still declared or has no variants" } },
+    prune: { summary: "Retire the variants of sizes that are no longer declared: their paths keep answering with the original's bytes until the item is deleted; with removePaths the paths are deleted too and answer 404", reads: [], writes: ["result"], input: { type: "object", properties: { sizes: { type: "array", items: { type: "string" } }, removePaths: { type: "boolean" } }, required: ["sizes"], additionalProperties: false }, output: { type: "object", properties: { sizes: { type: "number" }, variants: { type: "number" } }, required: ["sizes", "variants"] }, errors: { 400: "missing sizes, or a name is still declared or has no variants" } },
     readStatus: {
       summary: "Sizes with usage/variant counts, current job, the variants that gave up with their last error, and sizes whose variants are left over from a size the code no longer declares",
       reads: [],

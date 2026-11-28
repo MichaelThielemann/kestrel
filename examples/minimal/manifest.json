@@ -7790,7 +7790,7 @@
       "module": "images/default",
       "factory": false,
       "description": {
-        "summary": "Retire the variants of sizes that are no longer declared: their paths keep answering with the original's bytes until the item is deleted",
+        "summary": "Retire the variants of sizes that are no longer declared: their paths keep answering with the original's bytes until the item is deleted; with removePaths the paths are deleted too and answer 404",
         "reads": [],
         "writes": [
           "result"
@@ -7803,6 +7803,9 @@
               "items": {
                 "type": "string"
               }
+            },
+            "removePaths": {
+              "type": "boolean"
             }
           },
           "required": [
@@ -24934,7 +24937,7 @@
           "name": "images.prune",
           "module": "images/default",
           "description": {
-            "summary": "Retire the variants of sizes that are no longer declared: their paths keep answering with the original's bytes until the item is deleted",
+            "summary": "Retire the variants of sizes that are no longer declared: their paths keep answering with the original's bytes until the item is deleted; with removePaths the paths are deleted too and answer 404",
             "reads": [],
             "writes": [
               "result"
@@ -24947,6 +24950,9 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "removePaths": {
+                  "type": "boolean"
                 }
               },
               "required": [

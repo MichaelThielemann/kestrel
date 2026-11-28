@@ -485,6 +485,126 @@ describe("images/default prune and remove", () => {
     expect(served?.variant).toBe("original");
   });
 
+  describe("with removePaths", () => {
+    const A_ORIGINAL = { name: "a", width: 100, fit: "inside", format: "original", quality: 82 } as const;
+    const A_WEBP = { ...A_ORIGINAL, format: "webp" } as const;
+    const B = { name: "b", width: 200, fit: "inside", format: "webp", quality: 82 } as const;
+    const copies = (blobs: ReturnType<typeof fakeBlobstore>, id: string): string[] => [...blobs.blobs.keys()].filter((key) => key.startsWith(`site/media/${id}/variants/`)).sort();
+
+    async function rendered(events?: Events, publicCopy: Config["publicCopy"] = { prefix: "site/" }) {
+      const { images, db, blobs, media } = await make({ ...(publicCopy === undefined ? {} : { publicCopy }), sizes: [A_ORIGINAL, B] }, undefined, fixedRenderer, events);
+      const id = addMedia(media, "m1", await jpeg(2000, 1000));
+      expectOk(await images.generate(id));
+      const open = (sizes: Array<typeof A_ORIGINAL | typeof A_WEBP | typeof B>): Promise<Images> => createImages({ ...baseConfig, ...(publicCopy === undefined ? {} : { publicCopy }), sizes: [...sizes] }, { blobs, db, media, logger: noLogger, render: fixedRenderer, ...(events ? { events } : {}) }, () => 1000);
+      return { id, db, blobs, media, open };
+    }
+
+    it("deletes the row, the private blob and the public copy, leaves no retired entry and answers 404 for the path", async () => {
+      const events = fakeEvents();
+      const { id, db, blobs, open } = await rendered(events);
+      const before = (expectOk(await (await open([A_ORIGINAL, B])).variantsOf([id])).get(id) ?? []).find((r) => r.size === "a")!;
+      const treeBefore = copies(blobs, id);
+      events.emitted.length = 0;
+      const narrowed = await open([B]);
+      expect(expectOk(await narrowed.prune(["a"], { removePaths: true }))).toEqual({ sizes: 1, variants: 1 });
+      expect(expectOk(await db.count(VARIANTS, { size: "a" }))).toBe(0);
+      expect(expectOk(await db.count(RETIRED, {}))).toBe(0);
+      expect(blobs.blobs.has(before.key)).toBe(false);
+      expect(copies(blobs, id)).toEqual(treeBefore.filter((key) => !key.endsWith("/a.jpg")));
+      expect(expectOk(await narrowed.read(id, "a.jpg"))).toBeNull();
+      expect(expectOk(await narrowed.read(id, "b.webp"))?.variant).toBe("done");
+      expect(events.emitted).toHaveLength(1);
+      expect(events.emitted[0]).toMatchObject({ name: "images.variantsChanged" });
+    });
+
+    it("also removes the retired paths of the size, whatever their extension, and leaves those of other sizes", async () => {
+      const { id, db, blobs, open } = await rendered();
+      const reformed = await open([A_WEBP, B]);
+      expectOk(await reformed.plan([id]));
+      expectOk(await reformed.generate(id));
+      expect(expectOk(await db.findMany<Retired>(RETIRED, {})).items.map((row) => row.file)).toEqual(["a.jpg"]);
+      expectOk(await db.createOne<Retired>(RETIRED, { mediaId: id, file: "b.png", slot: `${id}/b.png`, retiredAt: 1 }));
+      expectOk(await blobs.put(`site/media/${id}/variants/b.png`, new Uint8Array([1]), { contentType: "image/png" }));
+      const narrowed = await open([B]);
+      expectOk(await narrowed.prune(["a"], { removePaths: true }));
+      expect(expectOk(await db.findMany<Retired>(RETIRED, {})).items.map((row) => row.file)).toEqual(["b.png"]);
+      expect(copies(blobs, id).map((key) => key.slice(key.lastIndexOf("/") + 1))).toEqual(["b.png", "b.webp"]);
+      for (const file of ["a.jpg", "a.webp"]) expect(expectOk(await narrowed.read(id, file))).toBeNull();
+      expect(expectOk(await narrowed.read(id, "b.png"))?.variant).toBe("original");
+    });
+
+    it("removes the row, the blob and the retired entries without public copies", async () => {
+      const { id, db, blobs, open } = await rendered(undefined, undefined);
+      const reformed = await open([A_WEBP, B]);
+      expectOk(await reformed.plan([id]));
+      expectOk(await reformed.generate(id));
+      const narrowed = await open([B]);
+      expectOk(await narrowed.prune(["a"], { removePaths: true }));
+      expect(expectOk(await db.count(RETIRED, {}))).toBe(0);
+      expect([...blobs.blobs.keys()].filter((key) => key.includes("/a."))).toEqual([]);
+      for (const file of ["a.jpg", "a.webp"]) expect(expectOk(await narrowed.read(id, file))).toBeNull();
+    });
+
+    it("keeps the row when a removal fails, so the same prune can be repeated", async () => {
+      const { id, db, blobs, open } = await rendered();
+      const narrowed = await open([B]);
+      const remove = blobs.remove.bind(blobs);
+      let failing = true;
+      blobs.remove = async (key) => (failing && key.startsWith("site/") ? err(failure("TRANSIENT", "down")) : remove(key));
+      expectErr(await narrowed.prune(["a"], { removePaths: true }), "TRANSIENT");
+      expect(expectOk(await db.count(VARIANTS, { size: "a" }))).toBe(1);
+      failing = false;
+      expect(expectOk(await narrowed.prune(["a"], { removePaths: true }))).toEqual({ sizes: 1, variants: 1 });
+      expect(copies(blobs, id).map((key) => key.slice(key.lastIndexOf("/") + 1))).toEqual(["b.webp"]);
+      expect(expectOk(await narrowed.read(id, "a.jpg"))).toBeNull();
+    });
+
+    it("leaves no copy behind that another instance wrote between the removals and the deletion of the row", async () => {
+      const { id, db, blobs, media, open } = await rendered();
+      const other = await open([A_ORIGINAL, B]);
+      let stalled = false;
+      let arrive: () => void = () => {};
+      let release: () => void = () => {};
+      const reached = new Promise<void>((resolve) => { arrive = resolve; });
+      const wait = new Promise<void>((resolve) => { release = resolve; });
+      const stalling: Blobstore = {
+        ...blobs,
+        remove: async (key) => {
+          if (!stalled && key.startsWith("media-variants/")) {
+            stalled = true;
+            arrive();
+            await wait;
+          }
+          return blobs.remove(key);
+        },
+      };
+      const narrowed = await createImages({ ...baseConfig, publicCopy: { prefix: "site/" }, sizes: [B] }, { blobs: stalling, db, media, logger: noLogger, render: fixedRenderer }, () => 1000);
+      const pruning = narrowed.prune(["a"], { removePaths: true });
+      await reached;
+      expect(copies(blobs, id).some((key) => key.endsWith("/a.jpg"))).toBe(false);
+      expectOk(await other.syncPublic());
+      expect(copies(blobs, id).some((key) => key.endsWith("/a.jpg"))).toBe(true);
+      release();
+      expectOk(await pruning);
+      expect(copies(blobs, id).map((key) => key.slice(key.lastIndexOf("/") + 1))).toEqual(["b.webp"]);
+      expect([...blobs.blobs.keys()].filter((key) => key.startsWith("media-variants/") && key.includes("/a."))).toEqual([]);
+    });
+
+    it("without the option the path keeps answering the original", async () => {
+      const { id, open } = await rendered();
+      const narrowed = await open([B]);
+      expectOk(await narrowed.prune(["a"]));
+      expect(expectOk(await narrowed.read(id, "a.jpg"))?.variant).toBe("original");
+    });
+
+    it("still refuses a declared size and a size without variants", async () => {
+      const { open } = await rendered();
+      const narrowed = await open([B]);
+      expectErr(await narrowed.prune(["b"], { removePaths: true }), "VALIDATION");
+      expectErr(await narrowed.prune(["zz"], { removePaths: true }), "VALIDATION");
+    });
+  });
+
   it("remove deletes variant rows, retired rows, their copies and blobs, then sweeps", async () => {
     const { images, db, blobs, media } = await make({ publicCopy: { prefix: "site/" }, sizes: [{ name: "a", width: 100, fit: "inside", format: "original", quality: 82 }, { name: "b", width: 200, fit: "inside", format: "webp", quality: 82 }] }, undefined, fixedRenderer);
     const id = addMedia(media, "m1", await jpeg(2000, 1000));

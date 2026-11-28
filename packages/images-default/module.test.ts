@@ -21,7 +21,7 @@ import { validateSchema } from "@michaelthielemann/kestrel/schema";
 import { err, ok } from "@michaelthielemann/kestrel/result";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import module, { configSchema } from "./module.ts";
-import { DEFAULT_MAX_ATTEMPTS, DEFAULT_LIMIT_INPUT_PIXELS, DEFAULT_RENDER_TIMEOUT_MS, JOBS, VARIANTS, createImages, whenIdle, type Config, type Images, type Job, type Variant } from "./impl.ts";
+import { DEFAULT_MAX_ATTEMPTS, DEFAULT_LIMIT_INPUT_PIXELS, DEFAULT_RENDER_TIMEOUT_MS, JOBS, RETIRED, VARIANTS, createImages, whenIdle, type Config, type Images, type Job, type Variant } from "./impl.ts";
 import type { Renderer } from "./generate.ts";
 
 function fakeBlobstore(): Blobstore & { blobs: Map<string, { data: Uint8Array; contentType: string }> } {
@@ -600,6 +600,21 @@ describe("images/default steps via runPipeline", () => {
     const res = await runPipeline(pipeline("images.prune"), { body: { sizes: ["card"] } }, { modules: [{ module, instance: images }] });
     expect(res.status).toBe(200);
     expect(res.result).toEqual({ sizes: 1, variants: 1 });
+  });
+
+  it("prune: removePaths removes the paths of the size and must be a boolean", async () => {
+    const { images, media, db } = await makeInstance();
+    expectOk(await images.register([{ name: "card", width: 480 }]));
+    addImage(media, "a", await jpeg(600, 400));
+    expectOk(await images.generate("a"));
+    expectOk(await images.register([{ name: "other", width: 100 }]));
+    const bad = await runPipeline(pipeline("images.prune"), { body: { sizes: ["card"], removePaths: "yes" } }, { modules: [{ module, instance: images }] });
+    expect(bad.status).toBe(400);
+    expect(bad.code).toBe("VALIDATION");
+    const res = await runPipeline(pipeline("images.prune"), { body: { sizes: ["card"], removePaths: true } }, { modules: [{ module, instance: images }] });
+    expect(res.status).toBe(200);
+    expect(res.result).toEqual({ sizes: 1, variants: 1 });
+    expect(expectOk(await db.count(RETIRED, {}))).toBe(0);
   });
 
   it("retryFailed: reports variant, media and job counts through the runner", async () => {

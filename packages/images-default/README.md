@@ -94,7 +94,8 @@ than `staleAfterMs`, with a row left `planned` or in `error` for longer than `st
 row of a declared size planned with another spec than the size now has and untouched for longer than
 `staleAfterMs` while no sync job runs, and any recent item with no rows at all; `CONFLICT` once `close()` has begun), `images.retryFailed`
 (`NOT_FOUND` for an id `media@1` does not report as ready), `images.prune` (`VALIDATION` for a name that is still declared or
-has no variants; retires rather than deletes the path), `images.readStatus`, `images.remove`
+has no variants or a `removePaths` that is not a boolean; retires the path, or with `removePaths: true`
+deletes it), `images.readStatus`, `images.remove`
 (`VALIDATION` without an id), `images.removeMany` (after `media.listFolderItems` or
 `media.removeFolder`, reads `result.ids`), `images.setFraming` (see "Focus and crop"),
 `images.attach` (adds `available`, `variants[]`, `variantCounts`, `focus` and `framing` to `result`;
@@ -134,7 +135,7 @@ such as `media/variants/` under `media/`). Boot fails if the copy tree overlaps 
 ## Retired paths
 
 A path, once listed, keeps answering until the item itself is deleted — even after the size behind
-it stops existing. A format change (`webp` ↔ `original`, or one `original` type to another) retires
+it stops existing, unless `images.prune` is told to remove it (see below). A format change (`webp` ↔ `original`, or one `original` type to another) retires
 the *old* path: a record in `images_retired` remembers it, its copy is overwritten with the
 original's bytes, and the size's own row moves to its *new* path and is placed and rendered there.
 `images_variants.slot` (`<mediaId>/<size>`) is unique, so an item never has two rows for one size;
@@ -145,7 +146,18 @@ it touched. When one of the last two steps fails for an item, the size has alrea
 `variants[]`: `images.prune` raises `images.variantsChanged` for the items it reached, and a retry
 goes on with the items it did not reach and answers `VALIDATION` once no row of the size is left.
 `images.syncPublic` puts the item whose step failed right: it overwrites the copy and deletes the
-private blob. Without public copies, such a private blob stays until the item is deleted. `images.serve` and the content rule below treat a retired file exactly like a variant row
+private blob. Without public copies, such a private blob stays until the item is deleted.
+
+Retiring keeps the public copy, now holding the original's bytes, so a pruned size takes up
+about one copy of the original per item and size instead of freeing storage. `images.prune` with the input
+`removePaths: true` deletes the paths instead: for each named size it removes the variant row, the private blob
+and the public copy under `publicCopy.prefix`, and also every retired path of that size, whatever its extension,
+together with its copy; it records no entry in `images_retired`. The paths then answer 404 through `images.serve`, so a page
+published earlier that still links them breaks, and a copy a browser or CDN has already cached keeps answering
+until its cache entry expires. It removes the copies and the blob, then the row, then the copies and the blob once more, because another
+process may have written one in between; the row goes last, so a prune that fails partway can be repeated, and until it
+is repeated the path answers the original. A size that has no variant row left is refused with `VALIDATION`, so paths retired by
+earlier prunes, or by a format change of a size that has no row, stay until the item is deleted. `images.serve` and the content rule below treat a retired file exactly like a variant row
 that never got its render: always the original's bytes and type. This is what lets a page published
 before a size or format changed keep working without a republish; only `images.attach`'s own
 `variants[]` stops listing the retired path for pages rendered afterwards.
@@ -579,7 +591,7 @@ begun.
 | `images.sync` | Start a sync job, or resume a paused/error/stale one | – | `result` | – | { id: string, state: "running" \| "paused" \| "done" \| "error", total: number, done: number, failed: number, cursor: string, startedAt: number, updatedAt: number, finishedAt: number \| null, error: string \| null, … } | 409 a fresh job is already running | – | no |
 | `images.resume` | Place and render any item left unfinished (a repair pass), then resume a paused/error/stale sync job, or no-op (for cron) | – | `result` | – | object \| null | 409 images are shutting down | – | no |
 | `images.retryFailed` | Put every variant that gave up after maxAttempts back to pending with a fresh attempt budget – all of them, or one media item's (id from params.id or payload.id) – and start the work that regenerates them | – | `result` | { id?: string } | { variants: number, media: number, job: object \| null, … } | 404 media item not found or not ready; 409 images are shutting down | – | no |
-| `images.prune` | Retire the variants of sizes that are no longer declared: their paths keep answering with the original's bytes until the item is deleted | – | `result` | { sizes: string[] } | { sizes: number, variants: number, … } | 400 missing sizes, or a name is still declared or has no variants | – | no |
+| `images.prune` | Retire the variants of sizes that are no longer declared: their paths keep answering with the original's bytes until the item is deleted; with removePaths the paths are deleted too and answer 404 | – | `result` | { sizes: string[], removePaths?: boolean } | { sizes: number, variants: number, … } | 400 missing sizes, or a name is still declared or has no variants | – | no |
 | `images.readStatus` | Sizes with usage/variant counts, current job, the variants that gave up with their last error, and sizes whose variants are left over from a size the code no longer declares | – | `result` | – | { sizes: object[], job: object \| null, orphaned: object, registrySeen: boolean, failed: object, … } | – | – | no |
 | `images.remove` | Delete one media item's variants and retired paths (blob + rows) | `params.id` | – | – | – | 400 missing id | – | no |
 | `images.removeMany` | Delete variants for every id in result.ids (from media.listFolderItems, media.removeFolder or media.purge) | `result.ids` | – | – | – | – | – | no |

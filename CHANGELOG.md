@@ -200,6 +200,12 @@
   `fixtures/storage-shapes.json` and fails on a change the lock does not justify by a `migrated` entry naming a newer
   storage migration of the owning package or by an `additive` entry; `pnpm test` runs the same check, and `--write` rewrites the lock. Each storage migration is named in the
   section of its release by a line `Storage migration: <id>`.
+- `images-default`: `images.prune` takes the optional input `removePaths` (boolean, `false` unless given). With `true` it
+  deletes, for each named size, the variant row, the private blob and the public copy, and also every retired path of
+  that size whatever its extension, and records no `images_retired` entry; those paths then answer 404. Without it
+  `images.prune` retires the paths as before, and they keep answering the original's bytes, which leaves a public copy
+  per item and size behind. Paths retired earlier stay until the item is deleted, and `images.syncPublic` does not
+  remove them. The `POST /admin/images/prune` body accepts the field.
 - `images-default`: the new config option `limitInputPixels` (default 268402689, the image library's own limit of
   16383 x 16383 pixels, so nothing changes without it) caps the pixels an original may have. A larger original,
   interlaced PNGs included, is rejected from its header before any pixel is decoded: it counts as not decodable, its
