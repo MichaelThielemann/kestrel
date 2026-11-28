@@ -220,6 +220,20 @@ describe("recovering the only administrator against a running instance", () => {
     await kestrel.stop();
   });
 
+  it("empties the factor's known devices when it clears the factor", async () => {
+    const { kestrel, post, file } = await bootInstance(false);
+    await enroll(post, "owner", OLD_PASSWORD, -1);
+    const writer = new DatabaseSync(file);
+    writer.prepare(`UPDATE mfa_factors SET "devices" = '["device-a"]'`).run();
+    writer.close();
+
+    expect((await runScript(file, await ownerId(file), { FACTOR: "clear" })).status).toBe(0);
+    const reader = new DatabaseSync(file, { readOnly: true });
+    expect({ ...reader.prepare('SELECT "devices" FROM mfa_factors').get() }).toEqual({ devices: "[]" });
+    reader.close();
+    await kestrel.stop();
+  });
+
   it("clears the lock together with the factor, so the new factor is not locked", async () => {
     const { kestrel, post, file } = await bootInstance(true);
     const owner = await enrollTwo(post);

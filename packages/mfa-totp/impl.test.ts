@@ -5,12 +5,13 @@ import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/test
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { ok } from "@michaelthielemann/kestrel/result";
 import { createHash } from "node:crypto";
-import { base32Decode, createMfaTotp, FACTORS, totp, type Config } from "./impl.ts";
+import { base32Decode, createMfaTotp, FACTORS, totp, type CheckOrigin, type Config } from "./impl.ts";
 
 const KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const ALICE: Identity = { id: "u-alice", claims: { username: "alice", roles: ["editor"] } };
 const ROOT: Identity = { id: "u-root", claims: { username: "root", roles: ["admin"] } };
 const BOB: Identity = { id: "u-bob", claims: { username: "bob", roles: ["editor"] } };
+const DEVICE: CheckOrigin = { knownDevice: true, deviceId: "device-a" };
 
 function config(enforce: Config["enforce"] = "all"): Config {
   return { issuer: "Example CMS", secretKey: KEY, enforce, recoveryCodes: 10, maxFailures: 10, lockSeconds: 900, requireEnrollmentCode: false };
@@ -26,9 +27,9 @@ type Env = Awaited<ReturnType<typeof setup>>;
 
 const codeAt = (secret: string, at: number, offset = 0) => totp(base32Decode(secret), Math.floor(at / 30_000) + offset);
 
-async function enroll(env: Env, identity: Identity = ALICE) {
+async function enroll(env: Env, identity: Identity = ALICE, origin?: CheckOrigin) {
   const started = expectOk(await env.mfa.startSetup(identity));
-  const confirmed = expectOk(await env.mfa.check(identity, codeAt(started.secret, env.now())));
+  const confirmed = expectOk(await env.mfa.check(identity, codeAt(started.secret, env.now()), origin));
   if (confirmed.kind !== "pass") throw new Error(`expected the code to pass, got ${confirmed.reason}`);
   return { secret: started.secret, uri: started.uri, recoveryCodes: confirmed.recoveryCodes ?? [] };
 }
@@ -229,72 +230,156 @@ describe("mfa/totp checks", () => {
 
   it("lets the right code from a known device in while unknown devices have locked the factor, and leaves that lock in place", async () => {
     const env = await setup();
-    const { secret } = await enroll(env);
+    const { secret } = await enroll(env, ALICE, DEVICE);
     const wrong = () => (codeAt(secret, env.now()) === "000000" ? "111111" : "000000");
     for (let i = 0; i < 10; i++) {
       env.advance(30_000);
       expectOk(await env.mfa.check(ALICE, wrong()));
     }
     env.advance(30_000);
-    expect(expectOk(await env.mfa.check(ALICE, codeAt(secret, env.now()), { knownDevice: true }))).toEqual({ kind: "pass" });
+    expect(expectOk(await env.mfa.check(ALICE, codeAt(secret, env.now()), DEVICE))).toEqual({ kind: "pass" });
     env.advance(30_000);
     expect(expectOk(await env.mfa.check(ALICE, codeAt(secret, env.now())))).toMatchObject({ kind: "refuse", reason: "locked" });
   });
 
   it("does not count the wrong codes of a known device against the factor, and still accepts each code only once there", async () => {
     const env = await setup();
-    const { secret } = await enroll(env);
+    const { secret } = await enroll(env, ALICE, DEVICE);
     const wrong = () => (codeAt(secret, env.now()) === "000000" ? "111111" : "000000");
     for (let i = 0; i < 30; i++) {
       env.advance(30_000);
-      expect(expectOk(await env.mfa.check(ALICE, wrong(), { knownDevice: true }))).toEqual({ kind: "refuse", reason: "wrong" });
+      expect(expectOk(await env.mfa.check(ALICE, wrong(), DEVICE))).toEqual({ kind: "refuse", reason: "wrong" });
     }
     env.advance(30_000);
     const code = codeAt(secret, env.now());
     expect(expectOk(await env.mfa.check(ALICE, code))).toEqual({ kind: "pass" });
-    expect(expectOk(await env.mfa.check(ALICE, code, { knownDevice: true }))).toEqual({ kind: "refuse", reason: "wrong" });
+    expect(expectOk(await env.mfa.check(ALICE, code, DEVICE))).toEqual({ kind: "refuse", reason: "wrong" });
   });
 
   it("locks the path of known devices for a day after five times maxFailures wrong codes from them, and lets unknown devices in meanwhile", async () => {
     const env = await setup();
-    const { secret } = await enroll(env);
+    const { secret } = await enroll(env, ALICE, DEVICE);
     const wrong = () => (codeAt(secret, env.now()) === "000000" ? "111111" : "000000");
     for (let i = 0; i < 50; i++) {
       env.advance(30_000);
-      expect(expectOk(await env.mfa.check(ALICE, wrong(), { knownDevice: true }))).toEqual({ kind: "refuse", reason: "wrong" });
+      expect(expectOk(await env.mfa.check(ALICE, wrong(), DEVICE))).toEqual({ kind: "refuse", reason: "wrong" });
     }
     env.advance(30_000);
-    expect(expectOk(await env.mfa.check(ALICE, codeAt(secret, env.now()), { knownDevice: true }))).toEqual({ kind: "refuse", reason: "locked", retryAfterSeconds: 86_370 });
+    expect(expectOk(await env.mfa.check(ALICE, codeAt(secret, env.now()), DEVICE))).toEqual({ kind: "refuse", reason: "locked", retryAfterSeconds: 86_370 });
     const again = await createMfaTotp(config(), env.db, env.now);
-    expect(expectOk(await again.check(ALICE, codeAt(secret, env.now()), { knownDevice: true }))).toMatchObject({ kind: "refuse", reason: "locked" });
+    expect(expectOk(await again.check(ALICE, codeAt(secret, env.now()), DEVICE))).toMatchObject({ kind: "refuse", reason: "locked" });
     expect(expectOk(await env.mfa.check(ALICE, codeAt(secret, env.now())))).toEqual({ kind: "pass" });
     env.advance(86_370_000);
-    expect(expectOk(await env.mfa.check(ALICE, codeAt(secret, env.now()), { knownDevice: true }))).toEqual({ kind: "pass" });
+    expect(expectOk(await env.mfa.check(ALICE, codeAt(secret, env.now()), DEVICE))).toEqual({ kind: "pass" });
   });
 
   it("counts every wrong code of a parallel wave from known devices, so no more than the known-device limit of them are checked", async () => {
     const env = await setup();
-    const { secret } = await enroll(env);
+    const { secret } = await enroll(env, ALICE, DEVICE);
     const strict = await createMfaTotp({ ...config(), knownDeviceMaxFailures: 20, knownDeviceLockSeconds: 3600 }, env.db, env.now);
-    const wave = await Promise.all(Array.from({ length: 60 }, (_, i) => strict.check(ALICE, String(i).padStart(6, "0"), { knownDevice: true })));
+    const wave = await Promise.all(Array.from({ length: 60 }, (_, i) => strict.check(ALICE, String(i).padStart(6, "0"), DEVICE)));
     const answers = wave.map((result) => expectOk(result));
     expect(answers.filter((answer) => answer.kind === "refuse" && answer.reason === "wrong")).toHaveLength(20);
     expect(answers.filter((answer) => answer.kind === "refuse" && answer.reason === "locked")).toHaveLength(40);
-    expect(expectOk(await strict.check(ALICE, codeAt(secret, env.now(), 1), { knownDevice: true }))).toEqual({ kind: "refuse", reason: "locked", retryAfterSeconds: 3600 });
+    expect(expectOk(await strict.check(ALICE, codeAt(secret, env.now(), 1), DEVICE))).toEqual({ kind: "refuse", reason: "locked", retryAfterSeconds: 3600 });
   });
 
   it("clears the known-device count with a right code from a known device", async () => {
     const env = await setup();
-    const { secret } = await enroll(env);
+    const { secret } = await enroll(env, ALICE, DEVICE);
     const wrong = () => (codeAt(secret, env.now()) === "000000" ? "111111" : "000000");
     for (let round = 0; round < 2; round++) {
       for (let i = 0; i < 49; i++) {
         env.advance(30_000);
-        expectOk(await env.mfa.check(ALICE, wrong(), { knownDevice: true }));
+        expectOk(await env.mfa.check(ALICE, wrong(), DEVICE));
       }
       env.advance(30_000);
-      expect(expectOk(await env.mfa.check(ALICE, codeAt(secret, env.now()), { knownDevice: true }))).toEqual({ kind: "pass" });
+      expect(expectOk(await env.mfa.check(ALICE, codeAt(secret, env.now()), DEVICE))).toEqual({ kind: "pass" });
     }
+  });
+
+  it("treats a device as known only once it passed a check of this factor with its id", async () => {
+    const env = await setup();
+    const { secret } = await enroll(env);
+    const wrong = () => (codeAt(secret, env.now()) === "000000" ? "111111" : "000000");
+    env.advance(30_000);
+    expect(expectOk(await env.mfa.check(ALICE, codeAt(secret, env.now()), DEVICE))).toEqual({ kind: "pass" });
+    for (let i = 0; i < 10; i++) {
+      env.advance(30_000);
+      expectOk(await env.mfa.check(ALICE, wrong(), { knownDevice: true, deviceId: "device-b" }));
+    }
+    env.advance(30_000);
+    const code = codeAt(secret, env.now());
+    expect(expectOk(await env.mfa.check(ALICE, code, { knownDevice: true, deviceId: "device-b" }))).toMatchObject({ kind: "refuse", reason: "locked" });
+    expect(expectOk(await env.mfa.check(ALICE, code, { knownDevice: true }))).toMatchObject({ kind: "refuse", reason: "locked" });
+    expect(expectOk(await env.mfa.check(ALICE, code, { deviceId: "device-a" }))).toMatchObject({ kind: "refuse", reason: "locked" });
+    expect(expectOk(await env.mfa.check(ALICE, code, DEVICE))).toEqual({ kind: "pass" });
+  });
+
+  it("locks only the known devices' path when a listed device sends too many wrong codes", async () => {
+    const env = await setup();
+    const { secret } = await enroll(env, ALICE, DEVICE);
+    const wrong = () => (codeAt(secret, env.now()) === "000000" ? "111111" : "000000");
+    for (let i = 0; i < 50; i++) {
+      env.advance(30_000);
+      expectOk(await env.mfa.check(ALICE, wrong(), DEVICE));
+    }
+    env.advance(30_000);
+    expect(expectOk(await env.mfa.check(ALICE, codeAt(secret, env.now()), DEVICE))).toMatchObject({ kind: "refuse", reason: "locked" });
+    expect(expectOk(await env.mfa.check(ALICE, codeAt(secret, env.now()), { knownDevice: true, deviceId: "device-b" }))).toEqual({ kind: "pass" });
+  });
+
+  it("forgets the known devices with a reset, so a device listed before counts as unknown for the new factor", async () => {
+    const env = await setup();
+    await enroll(env, ALICE, DEVICE);
+    const { enrollmentCode } = expectOk(await env.mfa.reset(ALICE.id));
+    const started = expectOk(await env.mfa.startSetup(ALICE, enrollmentCode));
+    expect(expectOk(await env.mfa.check(ALICE, codeAt(started.secret, env.now()))).kind).toBe("pass");
+    const wrong = () => (codeAt(started.secret, env.now()) === "000000" ? "111111" : "000000");
+    for (let i = 0; i < 10; i++) {
+      env.advance(30_000);
+      expectOk(await env.mfa.check(ALICE, wrong()));
+    }
+    env.advance(30_000);
+    expect(expectOk(await env.mfa.check(ALICE, codeAt(started.secret, env.now()), DEVICE))).toMatchObject({ kind: "refuse", reason: "locked" });
+  });
+
+  it("keeps treating every device with a valid cookie as known for a factor stored without the device list, until its next reset", async () => {
+    const env = await setup();
+    const { secret } = await enroll(env);
+    expectOk(await env.db.updateMany(FACTORS, { userId: ALICE.id }, { devices: null, knownFailures: null, knownLockedUntil: null }));
+    const wrong = () => (codeAt(secret, env.now()) === "000000" ? "111111" : "000000");
+    for (let i = 0; i < 10; i++) {
+      env.advance(30_000);
+      expectOk(await env.mfa.check(ALICE, wrong()));
+    }
+    env.advance(30_000);
+    expect(expectOk(await env.mfa.check(ALICE, codeAt(secret, env.now())))).toMatchObject({ kind: "refuse", reason: "locked" });
+    expect(expectOk(await env.mfa.check(ALICE, codeAt(secret, env.now()), { knownDevice: true, deviceId: "device-b" }))).toEqual({ kind: "pass" });
+    env.advance(30_000);
+    expect(expectOk(await env.mfa.check(ALICE, codeAt(secret, env.now()), { knownDevice: true }))).toEqual({ kind: "pass" });
+    const [row] = expectOk(await env.db.findMany<{ id: string; devices: unknown }>(FACTORS, {})).items;
+    expect(row?.devices).toBeNull();
+  });
+
+  it("keeps at most twenty known devices per factor and drops the one that passed longest ago", async () => {
+    const env = await setup();
+    const { secret } = await enroll(env);
+    const device = (n: number): CheckOrigin => ({ knownDevice: true, deviceId: `device-${n}` });
+    for (let n = 0; n < 25; n++) {
+      env.advance(30_000);
+      expect(expectOk(await env.mfa.check(ALICE, codeAt(secret, env.now()), device(n)))).toEqual({ kind: "pass" });
+    }
+    const [row] = expectOk(await env.db.findMany<{ id: string; devices: string[] }>(FACTORS, {})).items;
+    expect(row?.devices).toEqual(Array.from({ length: 20 }, (_, i) => `device-${i + 5}`));
+    const wrong = () => (codeAt(secret, env.now()) === "000000" ? "111111" : "000000");
+    for (let i = 0; i < 10; i++) {
+      env.advance(30_000);
+      expectOk(await env.mfa.check(ALICE, wrong()));
+    }
+    env.advance(30_000);
+    expect(expectOk(await env.mfa.check(ALICE, codeAt(secret, env.now()), device(4)))).toMatchObject({ kind: "refuse", reason: "locked" });
+    expect(expectOk(await env.mfa.check(ALICE, codeAt(secret, env.now()), device(5)))).toEqual({ kind: "pass" });
   });
 
   it("keeps the count across a restart", async () => {

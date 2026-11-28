@@ -230,6 +230,13 @@
   between two deletes leaves a backup that `backup list` shows as `incomplete` and the next prune removes. Earlier, it
   deleted the keys in list order, so a stop could leave a backup without `db.sqlite` that `backup list` still showed
   as `verified`.
+- `mfa-totp`: a device cookie lets a device past the factor's lock only once the device passed a check of that
+  factor with it. The factor keeps the `knownDevice.id` of the last 20 such devices; a device with a valid cookie
+  that is not on the list is checked like an unknown device until its first correct code, and a reset empties the
+  list, so the cookies of a removed factor no longer pass the lock of the new one. `CheckOrigin` has the new optional
+  field `deviceId`, which `mfa.check` fills from `knownDevice.id`. Factors stored by earlier versions have no list
+  and keep treating every device with a valid cookie as known until their next reset. The recovery script's `clear`
+  empties the list as well.
 - `mfa-totp`: wrong codes from a known device count towards a lock of their own, kept in `mfa_factors`: after
   `knownDeviceMaxFailures` of them in a row (default five times `maxFailures`, so 50) the known devices of the
   account wait `knownDeviceLockSeconds` (default 86400) and get 429 `RATE_LIMITED`. Before, only the in-memory device

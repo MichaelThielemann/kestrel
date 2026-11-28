@@ -79,7 +79,7 @@ export default defineModule({
     check: async (ctx: Context) => {
       if (!ctx.identity || !ctx.token) return ctx.fail("UNAUTHENTICATED", "not authenticated");
       const code = typeof ctx.payload.code === "string" ? ctx.payload.code : undefined;
-      const checked = await mfa.check(ctx.identity, code, { knownDevice: ctx.knownDevice !== undefined });
+      const checked = await mfa.check(ctx.identity, code, { knownDevice: ctx.knownDevice !== undefined, deviceId: ctx.knownDevice?.id });
       if (isErr(checked)) return ctx.fail(checked.error);
       const outcome = checked.value;
       if (outcome.kind === "pass") {
@@ -131,7 +131,7 @@ export default defineModule({
 
   describe: () => ({
     check: {
-      summary: "After authn.login: check the second factor with payload.code (a time-based or a recovery code). A refusal ends the session the login opened; a code that confirms a new factor adds result.recoveryCodes, shown once. From a known device, wrong codes neither count towards nor wait for the factor's lock; they count towards a lock of the known devices' path, knownDeviceMaxFailures in a row for knownDeviceLockSeconds",
+      summary: "After authn.login: check the second factor with payload.code (a time-based or a recovery code). A refusal ends the session the login opened; a code that confirms a new factor adds result.recoveryCodes, shown once. From a known device, wrong codes neither count towards nor wait for the factor's lock; they count towards a lock of the known devices' path, knownDeviceMaxFailures in a row for knownDeviceLockSeconds. A device counts as known only once its knownDevice.id passed a check of this factor; a reset forgets these devices",
       reads: ["identity", "token", "knownDevice?"],
       writes: ["result?"],
       input: { type: "object", properties: { code: { type: "string" } }, additionalProperties: true },

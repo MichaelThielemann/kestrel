@@ -84,6 +84,13 @@ async function bootSite(accountLimit: number, enforce: "all" | "none" = "all") {
   throw new Error("could not set up a factor whose neighbouring codes are all distinct");
 }
 
+async function listDevice(site: Awaited<ReturnType<typeof bootSite>>): Promise<{ cookie: string }> {
+  const signedIn = await site.post("login", { username: "owner", password: PASSWORD, code: site.code(0) }, site.device);
+  expect(signedIn.status).toBe(200);
+  vi.setSystemTime(MID_STEP + STEP_MS);
+  return { cookie: (signedIn.cookies?.[0] ?? "").split(";")[0] ?? "" };
+}
+
 async function lookalikeCookies(post: Awaited<ReturnType<typeof bootSite>>["post"], names: string[], perName: number): Promise<{ cookie: string }[]> {
   const cookies: { cookie: string }[] = [];
   for (const name of names) {
@@ -114,7 +121,9 @@ describe("sign-in from a known device", () => {
   });
 
   it("lets the owner's known device past a second factor that someone with the password locked with wrong codes", async () => {
-    const { kestrel, post, code, wrong, device } = await bootSite(100);
+    const site = await bootSite(100);
+    const { kestrel, post, code, wrong, device } = site;
+    await listDevice(site);
     const wave = await Promise.all(Array.from({ length: 20 }, () => post("login", { username: "owner", password: PASSWORD, code: wrong() })));
     expect(wave.filter((result) => result.status === 401)).toHaveLength(10);
     expect(wave.filter((result) => result.status === 429 && result.code === "RATE_LIMITED")).toHaveLength(10);
@@ -127,7 +136,9 @@ describe("sign-in from a known device", () => {
   });
 
   it("does not let the device cookies of look-alike accounts past the second-factor lock of the account they imitate", async () => {
-    const { kestrel, post, code, wrong, device } = await bootSite(1000, "none");
+    const site = await bootSite(1000, "none");
+    const { kestrel, post, code, wrong, device } = site;
+    await listDevice(site);
     const cookies = await lookalikeCookies(post, ["Owner", "OWNER", "ｏｗｎｅｒ", " owner "], 5);
     const wave = await Promise.all(cookies.map((cookie) => post("login", { username: "owner", password: PASSWORD, code: wrong() }, cookie)));
     expect(wave.filter((result) => result.status === 401)).toHaveLength(10);
@@ -144,6 +155,20 @@ describe("sign-in from a known device", () => {
     expect(wave.filter((result) => result.status === 401)).toHaveLength(10);
     expect(wave.filter((result) => result.status === 429)).toHaveLength(50);
     expect((await post("login", { username: "owner", password: PASSWORD, code: code(0) }, device)).status).toBe(200);
+    await kestrel.stop();
+  });
+
+  it("lets only a device that already passed a check with its cookie past the lock, also with the cookie that sign-in renewed", async () => {
+    const site = await bootSite(100);
+    const { kestrel, post, code, wrong } = site;
+    const renewed = await listDevice(site);
+    const other = await post("login", { username: "owner", password: PASSWORD, code: code(0) });
+    expect(other.status).toBe(200);
+    const unlisted = { cookie: (other.cookies?.[0] ?? "").split(";")[0] ?? "" };
+    vi.setSystemTime(MID_STEP + 2 * STEP_MS);
+    await Promise.all(Array.from({ length: 20 }, () => post("login", { username: "owner", password: PASSWORD, code: wrong() })));
+    expect((await post("login", { username: "owner", password: PASSWORD, code: code(0) }, unlisted)).status).toBe(429);
+    expect((await post("login", { username: "owner", password: PASSWORD, code: code(0) }, renewed)).status).toBe(200);
     await kestrel.stop();
   });
 
