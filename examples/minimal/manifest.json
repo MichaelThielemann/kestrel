@@ -2125,7 +2125,8 @@
         "persistence@1"
       ],
       "optional": [
-        "media@1"
+        "media@1",
+        "authz@1"
       ],
       "config": {
         "schema": {
@@ -2194,6 +2195,11 @@
             "watch": {
               "type": "boolean",
               "default": false
+            },
+            "reportVerb": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]+$",
+              "description": "With it, references.report keeps only the rows whose collection the caller may <fromType>.<reportVerb> under the loaded authz module"
             }
           },
           "required": [
@@ -2239,6 +2245,16 @@
             "value": false,
             "redacted": false,
             "default": false
+          },
+          {
+            "path": "reportVerb",
+            "type": "string",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "missing",
+            "value": null,
+            "redacted": false
           }
         ]
       },
@@ -2268,7 +2284,9 @@
         "content@1",
         "persistence@1"
       ],
-      "optional": [],
+      "optional": [
+        "authz@1"
+      ],
       "config": {
         "schema": {
           "type": "object",
@@ -2308,6 +2326,11 @@
               "type": "integer",
               "exclusiveMinimum": 0,
               "default": 3600
+            },
+            "reportVerb": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]+$",
+              "description": "With it, links.report keeps only the rows whose collection the caller may <fromType>.<reportVerb> under the loaded authz module"
             }
           },
           "additionalProperties": false
@@ -2389,6 +2412,16 @@
             "value": 3600,
             "redacted": false,
             "default": 3600
+          },
+          {
+            "path": "reportVerb",
+            "type": "string",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "missing",
+            "value": null,
+            "redacted": false
           }
         ]
       },
@@ -11079,8 +11112,10 @@
       "module": "references/default",
       "factory": false,
       "description": {
-        "summary": "Broken references",
-        "reads": [],
+        "summary": "Broken references; with reportVerb only those of collections the caller may <fromType>.<reportVerb>",
+        "reads": [
+          "identity?"
+        ],
         "writes": [
           "result"
         ],
@@ -11244,8 +11279,10 @@
       "module": "links/default",
       "factory": false,
       "description": {
-        "summary": "Broken links",
-        "reads": [],
+        "summary": "Broken links; with reportVerb only those of collections the caller may <fromType>.<reportVerb>",
+        "reads": [
+          "identity?"
+        ],
         "writes": [
           "result"
         ],
@@ -14959,8 +14996,10 @@
           "name": "links.report",
           "module": "links/default",
           "description": {
-            "summary": "Broken links",
-            "reads": [],
+            "summary": "Broken links; with reportVerb only those of collections the caller may <fromType>.<reportVerb>",
+            "reads": [
+              "identity?"
+            ],
             "writes": [
               "result"
             ],
@@ -15092,8 +15131,10 @@
           "name": "references.report",
           "module": "references/default",
           "description": {
-            "summary": "Broken references",
-            "reads": [],
+            "summary": "Broken references; with reportVerb only those of collections the caller may <fromType>.<reportVerb>",
+            "reads": [
+              "identity?"
+            ],
             "writes": [
               "result"
             ],

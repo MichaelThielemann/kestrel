@@ -2382,7 +2382,7 @@
     "/admin/links/broken": {
       "get": {
         "operationId": "brokenLinks",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.manage → Broken links",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.manage → Broken links; with reportVerb only those of collections the caller may <fromType>.<reportVerb>",
         "tags": [
           "admin"
         ],
@@ -6325,7 +6325,7 @@
     "/admin/references/broken": {
       "get": {
         "operationId": "brokenReferences",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.manage → Broken references",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.manage → Broken references; with reportVerb only those of collections the caller may <fromType>.<reportVerb>",
         "tags": [
           "admin"
         ],

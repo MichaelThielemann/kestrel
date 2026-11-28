@@ -4,6 +4,12 @@
 
 ### Added
 
+- `links-default`, `references-default`: the optional config option `reportVerb` (no default) filters `links.report` and
+  `references.report` by the caller's rights. With it set, a report keeps only the rows whose collection the caller
+  may `<fromType>.<reportVerb>` (for example `pages.manage` with `reportVerb: "manage"`), asking `authz@1` once per
+  collection in the report; without an identity no row is kept, and an error from `can` fails the step. Both modules
+  take `authz@1` as an optional dependency, and setup fails when `reportVerb` is set and no module provides it. Both
+  `report` steps now declare `reads: ["identity?"]`. Without the option the reports are unchanged.
 - `authz-roles`: the config option `publicWrites` (default `[]`) lists the pipelines an HTTP trigger with a method other
   than `GET`, `HEAD` and `OPTIONS` runs that are reachable without signing in on purpose, such as a login. At `attach()`
   every other such pipeline that a caller without an identity gets through (no step besides an `authz.*` one declares

@@ -44,7 +44,7 @@ wiring bugs throw (unknown type, unknown target).
 | `references.guardAll:<target>` | `result.ids` | – | CONFLICT (`details.referenced`), TRANSIENT |
 | `references.dropReferenced:<target>` | `result.ids`, `result.skipped?` | `result.ids`, `result.skipped` | TRANSIENT |
 | `references.scan` | – | `result` | TRANSIENT |
-| `references.report` | – | `result` | VALIDATION (unknown `?target=`), TRANSIENT |
+| `references.report` | `identity?` | `result` | VALIDATION (unknown `?target=`), TRANSIENT |
 | `references.rebuild` | – | `result` | TRANSIENT |
 
 `references.check:<type>` runs before `content.create/update` (DANGLING_REF when a referenced id
@@ -69,15 +69,24 @@ is. Between `media.selectTrash` (or `media.selectAllTrash`, `media.selectExpired
 the caller.
 Not included: cascading deletes, automatic clearing of dangling references, expanding refs on read.
 
+`references.report` lists the rows of every collection. With `reportVerb` (for example `"manage"`) it keeps
+only the rows whose collection the caller may `<fromType>.<reportVerb>`: it asks the module that provides
+`authz@1` once for each collection in the report, keeps no row when the pipeline has no identity, and fails with
+the error `can` answers. With `reportVerb` set and no module providing `authz@1`, setup fails. The pipeline's own
+`authz.require` step still decides who may call the report at all. `references.referrers` and
+`references.referrersMany` are not filtered, since a delete dialog has to see every referrer, and
+`references.rebuild` stays one global operation.
+
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
-`@michaelthielemann/kestrel-references-default` – module `references/default`: provides no contract; requires `content@1`, `persistence@1`; optional `media@1`.
+`@michaelthielemann/kestrel-references-default` – module `references/default`: provides no contract; requires `content@1`, `persistence@1`; optional `media@1`, `authz@1`.
 
 | Config | Type | Required | Default |
 |---|---|---|---|
 | `targets` | record | yes | – |
 | `schemas` | record | no | – |
 | `watch` | boolean | no | `false` |
+| `reportVerb` | string | no | – |
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|
@@ -90,7 +99,7 @@ Not included: cascading deletes, automatic clearing of dangling references, expa
 | `references.guardAll:<arg>` | Refuse while any of result.ids of <arg> is referenced | `result.ids` | – | – | – | 409 still referenced | – | no |
 | `references.dropReferenced:<arg>` | Keep only the <arg> ids in result.ids that nothing references and add each referenced one to result.skipped as { id, reason: "referenced" }, so a following delete leaves it alone | `result.ids`, `result.skipped?` | `result.ids`, `result.skipped` | – | { ids: string[], skipped: object[], … } | – | – | no |
 | `references.scan` | Re-check every reference | – | `result` | – | { checked: number, broken: number, … } | – | – | no |
-| `references.report` | Broken references | – | `result` | ?target: string | object[] | 400 unknown target | – | yes |
+| `references.report` | Broken references; with reportVerb only those of collections the caller may <fromType>.<reportVerb> | `identity?` | `result` | ?target: string | object[] | 400 unknown target | – | yes |
 | `references.rebuild` | Rebuild the reference index | – | `result` | – | { documents: number, entries: number, … } | – | – | no |
 
 Used by 18 of 114 pipelines in `examples/minimal`.

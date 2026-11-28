@@ -1,11 +1,13 @@
 import { z } from "zod";
+import type { Identity } from "@michaelthielemann/kestrel-contracts/authn";
+import { AUTHZ, type AuthzError } from "@michaelthielemann/kestrel-contracts/authz";
 import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { first, stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
-import { isErr, ok } from "@michaelthielemann/kestrel/result";
-import { createLinksDefault, type Links } from "./impl.ts";
+import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
+import { createLinksDefault, type LinkEntry, type Links } from "./impl.ts";
 
 export const configSchema = z
   .object({
@@ -16,8 +18,28 @@ export const configSchema = z
     allowPrivate: z.boolean().default(false),
     maxLinksPerDocument: z.number().int().min(1).max(100_000).default(1000),
     checkBudgetSeconds: z.number().int().positive().default(3600),
+    reportVerb: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]+$/)
+      .optional()
+      .describe("With it, links.report keeps only the rows whose collection the caller may <fromType>.<reportVerb> under the loaded authz module"),
   })
   .strict();
+
+type Instance = Links & { reportAccess?: (identity: Identity, type: string) => Promise<Result<boolean, AuthzError>> };
+
+async function visibleRows(links: Instance, identity: Identity | undefined, rows: LinkEntry[]): Promise<Result<LinkEntry[], AuthzError>> {
+  const access = links.reportAccess;
+  if (access === undefined) return ok(rows);
+  if (identity === undefined) return ok([]);
+  const allowed = new Set<string>();
+  for (const type of new Set(rows.map((row) => row.fromType))) {
+    const decision = await access(identity, type);
+    if (isErr(decision)) return decision;
+    if (decision.value) allowed.add(type);
+  }
+  return ok(rows.filter((row) => allowed.has(row.fromType)));
+}
 
 const ENTRY = {
   type: "object",
@@ -32,10 +54,16 @@ export default defineModule({
   name: "links/default",
   provides: [],
   requires: [CONTENT, PERSISTENCE],
+  optional: [AUTHZ],
   configSchema,
 
-  async setup(config, deps): Promise<Links> {
-    return createLinksDefault(config, deps.get(CONTENT), deps.get(PERSISTENCE));
+  async setup(config, deps): Promise<Instance> {
+    const authz = deps.find(AUTHZ);
+    const verb = config.reportVerb;
+    if (verb !== undefined && authz === undefined) throw new Error("links/default: reportVerb needs a module that provides authz@1");
+    const links = await createLinksDefault(config, deps.get(CONTENT), deps.get(PERSISTENCE));
+    if (verb === undefined || authz === undefined) return links;
+    return Object.assign(links, { reportAccess: (identity: Identity, type: string) => authz.can(identity, `${type}.${verb}`) });
   },
 
   steps: (links) => ({
@@ -61,7 +89,9 @@ export default defineModule({
     report: async (ctx: Context) => {
       const result = await links.report(first(ctx.payload.type));
       if (isErr(result)) return ctx.fail(result.error);
-      return ok({ ...ctx, result: result.value });
+      const visible = await visibleRows(links, ctx.identity, result.value);
+      if (isErr(visible)) return ctx.fail(visible.error);
+      return ok({ ...ctx, result: visible.value });
     },
     rebuild: async (ctx: Context) => {
       const result = await links.rebuild();
@@ -74,7 +104,7 @@ export default defineModule({
     extract: (type: string) => ({ summary: `Index external links of ${type}`, reads: ["result.id"], writes: [], atomicSafe: true }),
     unextract: (type: string) => ({ summary: `Drop indexed links of ${type}`, reads: ["params.id"], writes: [], errors: { 400: "missing id" }, atomicSafe: true }),
     check: { summary: "Check due links", reads: [], writes: ["result"], output: { type: "object", properties: { urls: { type: "number" }, checked: { type: "number" }, broken: { type: "number" }, skipped: { type: "number" } }, required: ["urls", "checked", "broken", "skipped"] } },
-    report: { summary: "Broken links", reads: [], writes: ["result"], query: { type: { type: "string" } }, output: { type: "array", items: ENTRY }, errors: { 400: "unknown type" }, atomicSafe: true },
+    report: { summary: "Broken links; with reportVerb only those of collections the caller may <fromType>.<reportVerb>", reads: ["identity?"], writes: ["result"], query: { type: { type: "string" } }, output: { type: "array", items: ENTRY }, errors: { 400: "unknown type" }, atomicSafe: true },
     rebuild: { summary: "Rebuild the link index", reads: [], writes: ["result"], output: { type: "object", properties: { documents: { type: "number" }, entries: { type: "number" } }, required: ["documents", "entries"] } },
   }),
 });

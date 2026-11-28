@@ -50,14 +50,20 @@ wiring bugs throw (unknown type).
 | `links.extract:<type>` | `result.id` | – | TRANSIENT |
 | `links.unextract:<type>` | `params.id` | – | VALIDATION (missing id), TRANSIENT |
 | `links.check` | – | `result` | TRANSIENT |
-| `links.report` | – | `result` | VALIDATION (unknown `?type=`), TRANSIENT |
+| `links.report` | `identity?` | `result` | VALIDATION (unknown `?type=`), TRANSIENT |
 | `links.rebuild` | – | `result` | TRANSIENT |
+
+`links.report` lists the rows of every collection. With `reportVerb` (for example `"manage"`) it keeps
+only the rows whose collection the caller may `<fromType>.<reportVerb>`: it asks the module that provides
+`authz@1` once for each collection in the report, keeps no row when the pipeline has no identity, and fails with
+the error `can` answers. With `reportVerb` set and no module providing `authz@1`, setup fails. The pipeline's own
+`authz.require` step still decides who may call the report at all; `links.rebuild` stays one global operation.
 
 Not included: link rewriting, retries before reporting, robots.txt.
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
-`@michaelthielemann/kestrel-links-default` – module `links/default`: provides no contract; requires `content@1`, `persistence@1`.
+`@michaelthielemann/kestrel-links-default` – module `links/default`: provides no contract; requires `content@1`, `persistence@1`; optional `authz@1`.
 
 | Config | Type | Required | Default |
 |---|---|---|---|
@@ -68,13 +74,14 @@ Not included: link rewriting, retries before reporting, robots.txt.
 | `allowPrivate` | boolean | no | `false` |
 | `maxLinksPerDocument` | integer | no | `1000` |
 | `checkBudgetSeconds` | integer | no | `3600` |
+| `reportVerb` | string | no | – |
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|
 | `links.extract:<arg>` | Index external links of <arg> | `result.id` | – | – | – | – | – | yes |
 | `links.unextract:<arg>` | Drop indexed links of <arg> | `params.id` | – | – | – | 400 missing id | – | yes |
 | `links.check` | Check due links | – | `result` | – | { urls: number, checked: number, broken: number, skipped: number, … } | – | – | no |
-| `links.report` | Broken links | – | `result` | ?type: string | object[] | 400 unknown type | – | yes |
+| `links.report` | Broken links; with reportVerb only those of collections the caller may <fromType>.<reportVerb> | `identity?` | `result` | ?type: string | object[] | 400 unknown type | – | yes |
 | `links.rebuild` | Rebuild the link index | – | `result` | – | { documents: number, entries: number, … } | – | – | no |
 
 Pipelines in `examples/minimal` using these steps:

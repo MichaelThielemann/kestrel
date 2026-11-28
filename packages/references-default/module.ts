@@ -1,21 +1,43 @@
 import { resolve } from "node:path";
 import { z } from "zod";
+import type { Identity } from "@michaelthielemann/kestrel-contracts/authn";
+import { AUTHZ, type AuthzError } from "@michaelthielemann/kestrel-contracts/authz";
 import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
 import { MEDIA } from "@michaelthielemann/kestrel-contracts/media";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { first, stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
-import { isErr, ok } from "@michaelthielemann/kestrel/result";
-import { createReferencesDefault, readSchemaFile, type References, type Referrer, type SchemaSource } from "./impl.ts";
+import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
+import { createReferencesDefault, readSchemaFile, type IndexEntry, type References, type Referrer, type SchemaSource } from "./impl.ts";
 
 export const configSchema = z
   .object({
     targets: z.record(z.string(), z.union([z.object({ content: z.string().min(1) }).strict(), z.object({ media: z.literal(true) }).strict(), z.object({ collection: z.string().min(1) }).strict()])),
     schemas: z.record(z.string(), z.union([z.string().min(1), z.record(z.string(), z.unknown())])).optional(),
     watch: z.boolean().default(false),
+    reportVerb: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]+$/)
+      .optional()
+      .describe("With it, references.report keeps only the rows whose collection the caller may <fromType>.<reportVerb> under the loaded authz module"),
   })
   .strict();
+
+type Instance = References & { reportAccess?: (identity: Identity, type: string) => Promise<Result<boolean, AuthzError>> };
+
+async function visibleRows(refs: Instance, identity: Identity | undefined, rows: IndexEntry[]): Promise<Result<IndexEntry[], AuthzError>> {
+  const access = refs.reportAccess;
+  if (access === undefined) return ok(rows);
+  if (identity === undefined) return ok([]);
+  const allowed = new Set<string>();
+  for (const type of new Set(rows.map((row) => row.fromType))) {
+    const decision = await access(identity, type);
+    if (isErr(decision)) return decision;
+    if (decision.value) allowed.add(type);
+  }
+  return ok(rows.filter((row) => allowed.has(row.fromType)));
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -25,10 +47,13 @@ export default defineModule({
   name: "references/default",
   provides: [],
   requires: [CONTENT, PERSISTENCE],
-  optional: [MEDIA],
+  optional: [MEDIA, AUTHZ],
   configSchema,
 
-  async setup(config, deps): Promise<References> {
+  async setup(config, deps): Promise<Instance> {
+    const authz = deps.find(AUTHZ);
+    const verb = config.reportVerb;
+    if (verb !== undefined && authz === undefined) throw new Error("references/default: reportVerb needs a module that provides authz@1");
     const schemas: Record<string, SchemaSource> = {};
     for (const [key, source] of Object.entries(config.schemas ?? {})) {
       schemas[key] = typeof source === "string" ? await readSchemaFile(key, resolve(deps.root, source)) : { schema: source };
@@ -37,7 +62,8 @@ export default defineModule({
     const reconciled = await refs.reconcile();
     if (isErr(reconciled)) throw new Error(`references/default: the reference index could not be rebuilt: ${reconciled.error.message}`);
     if (reconciled.value.rebuilt) deps.logger.info("references/default: index rebuilt", { documents: reconciled.value.documents, entries: reconciled.value.entries });
-    return refs;
+    if (verb === undefined || authz === undefined) return refs;
+    return Object.assign(refs, { reportAccess: (identity: Identity, type: string) => authz.can(identity, `${type}.${verb}`) });
   },
 
   steps: (refs) => ({
@@ -127,7 +153,9 @@ export default defineModule({
     report: async (ctx: Context) => {
       const result = await refs.report(first(ctx.payload.target));
       if (isErr(result)) return ctx.fail(result.error);
-      return ok({ ...ctx, result: result.value });
+      const visible = await visibleRows(refs, ctx.identity, result.value);
+      if (isErr(visible)) return ctx.fail(visible.error);
+      return ok({ ...ctx, result: visible.value });
     },
     rebuild: async (ctx: Context) => {
       const result = await refs.rebuild();
@@ -167,8 +195,8 @@ export default defineModule({
     }),
     scan: { summary: "Re-check every reference", reads: [], writes: ["result"], output: { type: "object", properties: { checked: { type: "number" }, broken: { type: "number" } }, required: ["checked", "broken"] } },
     report: {
-      summary: "Broken references",
-      reads: [],
+      summary: "Broken references; with reportVerb only those of collections the caller may <fromType>.<reportVerb>",
+      reads: ["identity?"],
       writes: ["result"],
       query: { target: { type: "string" } },
       errors: { 400: "unknown target" },

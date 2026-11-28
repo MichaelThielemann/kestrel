@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
+import type { Identity } from "@michaelthielemann/kestrel-contracts/authn";
+import { AUTHZ, type Authz } from "@michaelthielemann/kestrel-contracts/authz";
 import type { Content, ContentDocument, ContentModel } from "@michaelthielemann/kestrel-contracts/content";
+import { failure } from "@michaelthielemann/kestrel-contracts/errors";
 import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
 import { MEDIA } from "@michaelthielemann/kestrel-contracts/media";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
@@ -14,9 +17,10 @@ import type { Contract } from "@michaelthielemann/kestrel/defineContract";
 import type { Deps, StepDescription } from "@michaelthielemann/kestrel/defineModule";
 import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
-import { ok } from "@michaelthielemann/kestrel/result";
+import { err, ok } from "@michaelthielemann/kestrel/result";
 import type { RunResult } from "@michaelthielemann/kestrel/runner";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
+import { INDEX, type IndexEntry } from "./impl.ts";
 import module, { configSchema } from "./module.ts";
 
 const model: ContentModel = { types: { pages: { kind: "multi", fields: { title: "text", hero: { type: "ref", to: "media" } } } } };
@@ -61,14 +65,15 @@ function depsWith(providers: Map<string, unknown>): Deps {
   };
 }
 
-async function boot() {
+async function boot(options: { config?: Record<string, unknown>; authz?: Authz } = {}) {
   const db = createFakePersistence();
   const media = createFakeMedia();
   media.add({ id: "m1", contentType: "image/png", data: new Uint8Array([1]), filename: "a.png" });
   const content = fakeContent();
   const providers = new Map<string, unknown>([[CONTENT.name, content], [PERSISTENCE.name, db], [MEDIA.name, media]]);
+  if (options.authz !== undefined) providers.set(AUTHZ.name, options.authz);
   const deps = depsWith(providers);
-  const config = configSchema.parse({ targets: { media: { media: true }, pages: { content: "pages" } } });
+  const config = configSchema.parse({ targets: { media: { media: true }, pages: { content: "pages" } }, ...options.config });
   const instance = await module.setup(config, deps);
   return { instance, content, db, media };
 }
@@ -213,11 +218,97 @@ describe("references/default: a media target", () => {
     expect(await reasons({ media: false })).toEqual(["invalid config: targets.page.media: invalid_value"]);
   });
 
-  it("declares media@1 as optional and fails setup, naming the target, when a media target has no provider", async () => {
-    expect(module.optional).toEqual([MEDIA]);
+  it("declares media@1 and authz@1 as optional and fails setup, naming the target, when a media target has no provider", async () => {
+    expect(module.optional).toEqual([MEDIA, AUTHZ]);
     const deps = depsWith(new Map<string, unknown>([[CONTENT.name, fakeContent()], [PERSISTENCE.name, createFakePersistence()]]));
     const config = configSchema.parse({ targets: { media: { media: true } } });
     await expect(module.setup(config, deps)).rejects.toThrow('references/default: target "media" reads media@1, but no module provides it');
+  });
+});
+
+function grantingAuthz(grants: Record<string, readonly string[]>, asked: string[] = []): Authz {
+  return {
+    async can(identity, permission) {
+      asked.push(permission);
+      return ok(grants[identity.id]?.includes(permission) ?? false);
+    },
+  };
+}
+
+const brokenRow = (fromType: string, fromId: string): Omit<IndexEntry, "id"> => ({ fromType, fromId, field: "hero", locale: "", toTarget: "media", toId: "gone", via: "field", broken: true, checkedAt: 1 });
+
+async function seedBroken(db: ReturnType<typeof createFakePersistence>) {
+  expectOk(await db.createMany<IndexEntry>(INDEX, [brokenRow("blog", "b1"), brokenRow("pages", "p1"), brokenRow("pages", "p2")]));
+}
+
+const editor: Identity = { id: "editor", claims: {} };
+const admin: Identity = { id: "admin", claims: {} };
+
+function reportAs(identity: Identity | undefined, instance: unknown): Promise<RunResult> {
+  const signIn: Step = async (ctx: Context) => ok(identity === undefined ? ctx : { ...ctx, identity });
+  return runPipeline(definePipeline({ name: "test", steps: ["test.signIn", "references.report"] }), {}, { modules: [{ module, instance }], steps: { "test.signIn": signIn }, writes: { "test.signIn": ["identity?"] } });
+}
+
+describe("references/default: reportVerb", () => {
+  it("keeps only the rows of collections the caller may <type>.<reportVerb>, asking once per collection", async () => {
+    const asked: string[] = [];
+    const { instance, db } = await boot({ config: { reportVerb: "manage" }, authz: grantingAuthz({ editor: ["pages.manage"] }, asked) });
+    await seedBroken(db);
+    const res = await reportAs(editor, instance);
+    expect(res.status).toBe(200);
+    expect(boundaryCast<IndexEntry[]>(res.result, "host").map((row) => `${row.fromType}/${row.fromId}`)).toEqual(["pages/p1", "pages/p2"]);
+    expect([...asked].sort()).toEqual(["blog.manage", "pages.manage"]);
+  });
+
+  it("keeps every row for a caller who may manage every collection", async () => {
+    const { instance, db } = await boot({ config: { reportVerb: "manage" }, authz: grantingAuthz({ admin: ["pages.manage", "blog.manage"] }) });
+    await seedBroken(db);
+    const res = await reportAs(admin, instance);
+    expect(res.status).toBe(200);
+    expect(boundaryCast<IndexEntry[]>(res.result, "host")).toHaveLength(3);
+  });
+
+  it("keeps no row without an identity", async () => {
+    const { instance, db } = await boot({ config: { reportVerb: "manage" }, authz: grantingAuthz({}) });
+    await seedBroken(db);
+    const res = await reportAs(undefined, instance);
+    expect(res.status).toBe(200);
+    expect(res.result).toEqual([]);
+  });
+
+  it("fails the step with the error of authz.can", async () => {
+    const authz: Authz = { can: async () => err(failure("TRANSIENT", "authz store busy")) };
+    const { instance, db } = await boot({ config: { reportVerb: "manage" }, authz });
+    await seedBroken(db);
+    const res = await reportAs(editor, instance);
+    expect(res.code).toBe("TRANSIENT");
+    expect(res.error).toContain("authz store busy");
+  });
+
+  it("without reportVerb reports every row and asks nothing, even with an authz module", async () => {
+    const asked: string[] = [];
+    const { instance, db } = await boot({ authz: grantingAuthz({}, asked) });
+    await seedBroken(db);
+    const res = await reportAs(editor, instance);
+    expect(res.status).toBe(200);
+    expect(boundaryCast<IndexEntry[]>(res.result, "host")).toHaveLength(3);
+    expect(asked).toEqual([]);
+  });
+
+  it("refuses setup with reportVerb but no authz module", async () => {
+    await expect(boot({ config: { reportVerb: "manage" } })).rejects.toThrow(/reportVerb.*authz@1/);
+  });
+
+  it("accepts a plain verb and refuses one that is empty, holds a dot or a wildcard", () => {
+    const targets = { media: { media: true } };
+    expect(configSchema.safeParse({ targets, reportVerb: "manage" }).success).toBe(true);
+    for (const reportVerb of ["", "pages.manage", "*"]) expect(configSchema.safeParse({ targets, reportVerb }).success, reportVerb).toBe(false);
+  });
+
+  it("describes the report as reading the identity", async () => {
+    const { instance } = await boot();
+    const report = boundaryCast<Record<string, StepDescription>>(module.describe!(instance), "host").report;
+    expect(report?.reads).toEqual(["identity?"]);
   });
 });
 
