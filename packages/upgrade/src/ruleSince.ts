@@ -15,6 +15,12 @@ interface Version {
   prerelease: boolean;
 }
 
+/** A warning about a starting version or a `since`, with `cause` naming what it is about so its finding id stays stable. */
+export interface RangeWarning {
+  cause: string;
+  message: string;
+}
+
 const VERSION_RE = /^(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?$/;
 
 function parse(version: string): Version | undefined {
@@ -38,14 +44,14 @@ function below(from: Version, since: Version): boolean {
  * every rule stays. A `since` that is not a plain `<major>.<minor>.<patch>` keeps its rule and
  * becomes a warning naming `owner`.
  */
-export function rulesSince(rules: readonly Rule[], from: string | undefined, owner: string): { rules: Rule[]; warnings: string[] } {
+export function rulesSince(rules: readonly Rule[], from: string | undefined, owner: string): { rules: Rule[]; warnings: RangeWarning[] } {
   const start = from === undefined ? undefined : parse(from);
-  const warnings: string[] = [];
+  const warnings: RangeWarning[] = [];
   const kept = rules.filter((rule) => {
     if (rule.since === undefined) return true;
     const since = parse(rule.since);
     if (since === undefined || since.prerelease) {
-      warnings.push(`${owner} rule "${rule.id}" has since "${rule.since}", which is not a version such as 6.0.1; the rule runs on every check`);
+      warnings.push({ cause: `since:${rule.id}`, message: `${owner} rule "${rule.id}" has since "${rule.since}", which is not a version such as 6.0.1; the rule runs on every check` });
       return true;
     }
     return start === undefined || below(start, since);
@@ -54,15 +60,15 @@ export function rulesSince(rules: readonly Rule[], from: string | undefined, own
 }
 
 /** The warnings about the starting versions themselves: a `--from` above this engine's major, a `--from-host` without a host plugin to apply it to. */
-export function rangeWarnings(range: RuleRange, hasPlugin: boolean): string[] {
-  const warnings: string[] = [];
+export function rangeWarnings(range: RuleRange, hasPlugin: boolean): RangeWarning[] {
+  const warnings: RangeWarning[] = [];
   const from = range.from === undefined ? undefined : parse(range.from);
-  if (from !== undefined && from.core[0] > ENGINE_MAJOR) warnings.push(`--from ${range.from} names a major above this engine's ${ENGINE_MAJOR}; run the CLI of that major instead`);
-  if (range.fromHost !== undefined && !hasPlugin) warnings.push(`--from-host ${range.fromHost} has no effect: no host plugin owns this project`);
+  if (from !== undefined && from.core[0] > ENGINE_MAJOR) warnings.push({ cause: "from-major", message: `--from ${range.from} names a major above this engine's ${ENGINE_MAJOR}; run the CLI of that major instead` });
+  if (range.fromHost !== undefined && !hasPlugin) warnings.push({ cause: "from-host-unused", message: `--from-host ${range.fromHost} has no effect: no host plugin owns this project` });
   return warnings;
 }
 
 /** An `upgrade/from` warning finding. */
-export function fromWarningFinding(message: string, index: number): Finding {
-  return { id: `upgrade/from:${index}`, rule: "upgrade/from", severity: "warning", tier: "source", where: {}, message, suggestion: "check the --from, --from-host and since values", fix: { kind: "none" }, docs: upgradingDocs("updating-within-6x") };
+export function fromWarningFinding({ cause, message }: RangeWarning): Finding {
+  return { id: `upgrade/from:${cause}`, rule: "upgrade/from", severity: "warning", tier: "source", where: {}, message, suggestion: "check the --from, --from-host and since values", fix: { kind: "none" }, docs: upgradingDocs("updating-within-6x") };
 }

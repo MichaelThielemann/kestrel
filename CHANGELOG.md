@@ -183,8 +183,8 @@
   5.8 -> 6.0 rules that carry `since: "6.0.0"`; every other rule runs as before, among them several for that jump.
   Without `--from` every rule runs. `--from-host <version>` filters the rules of a host plugin the same way, against a
   version of the host package. A `--from` above the engine's major, a `--from-host` without a host plugin and a
-  plugin rule's `since` that is not a version are `upgrade/from` warnings. `Rule` has the optional member `since` for this, and `PLUGIN_API_VERSION` is `7`; `PLUGIN_API_MIN`
-  stays `4`, so a host declaring `pluginApi: 6` keeps loading.
+  plugin rule's `since` that is not a version are `upgrade/from` warnings. `Rule` has the optional member `since` for
+  this, and `PLUGIN_API_VERSION` is `7`; `PLUGIN_API_MIN` stays `4`, so a host declaring `pluginApi: 6` keeps loading.
 
 ### Changed
 

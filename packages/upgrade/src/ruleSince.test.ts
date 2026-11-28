@@ -109,6 +109,7 @@ describe("since on the built-in rules", () => {
     const warning = report?.findings.find((f) => f.rule === "upgrade/from");
     expect(warning?.severity).toBe("warning");
     expect(warning?.message).toContain(`major above this engine's ${ENGINE_MAJOR}`);
+    expect(warning?.id).toBe("upgrade/from:from-major");
   });
 
   it("warns about a --from-host when no host plugin owns the project", async () => {
@@ -157,6 +158,7 @@ describe("since on a plugin's rules", () => {
     const warning = report?.findings.find((f) => f.rule === "upgrade/from");
     expect(warning?.severity).toBe("warning");
     expect(warning?.message).toContain('rule "host/odd" has since "soon"');
+    expect(warning?.id).toBe("upgrade/from:since:host/odd");
     expect(rulesOf(report)).not.toContain("load/failed");
   });
 });
