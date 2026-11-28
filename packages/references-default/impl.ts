@@ -3,6 +3,7 @@ import { readFile, stat } from "node:fs/promises";
 import type { Content, ContentDocument, ContentModel, FieldDefinition, FieldType } from "@michaelthielemann/kestrel-contracts/content";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { collectInternalRefs } from "@michaelthielemann/kestrel-contracts/helpers/links";
+import { eachPage } from "@michaelthielemann/kestrel-contracts/helpers/paging";
 import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
 import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
 import { collectSchemaRefs, walkedProjection } from "./schema-refs.ts";
@@ -252,6 +253,27 @@ export function createReferencesDefault(config: Config, content: Content, db: Pe
     return ok(entries.value.length);
   };
 
+  const indexedType = (type: string): boolean => Object.hasOwn(model.types, type) && (refFields(type).length > 0 || jsonFields(type).length > 0);
+
+  const dropOrphans = async (): Promise<Result<void, ReferencesError>> => {
+    const checked = new Set<string>();
+    return eachPage<IndexEntry, ReferencesError>(db, INDEX, { pageSize: PAGE }, async (rows) => {
+      for (const row of rows) {
+        const key = `${row.fromType}\u0000${row.fromId}`;
+        if (checked.has(key)) continue;
+        checked.add(key);
+        if (indexedType(row.fromType)) {
+          const doc = await content.get(row.fromType, row.fromId);
+          if (isErr(doc)) return doc;
+          if (doc.value !== null) continue;
+        }
+        const deleted = await db.deleteMany(INDEX, { fromType: row.fromType, fromId: row.fromId });
+        if (isErr(deleted)) return deleted;
+      }
+      return ok();
+    });
+  };
+
   const hash = extractionHash(config, model);
   const api: References = {
     async missing(type, data) {
@@ -323,8 +345,6 @@ export function createReferencesDefault(config: Config, content: Content, db: Pe
     },
     async rebuild() {
       await ready;
-      const deleted = await db.deleteMany(INDEX, {});
-      if (isErr(deleted)) return deleted;
       let documents = 0;
       let entries = 0;
       for (const type of Object.keys(model.types)) {
@@ -341,6 +361,8 @@ export function createReferencesDefault(config: Config, content: Content, db: Pe
           if (page.value.items.length < PAGE) break;
         }
       }
+      const dropped = await dropOrphans();
+      if (isErr(dropped)) return dropped;
       return ok({ documents, entries });
     },
     async reconcile() {

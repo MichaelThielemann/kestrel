@@ -345,6 +345,12 @@
 
 ### Fixed
 
+- `references-default`: `references.rebuild` no longer empties the index before it refills it. It replaces the
+  entries of each document in turn and, at the end, removes those of documents that no longer exist and of types
+  without `ref` or `json` fields. While a rebuild ran, `references.guard`, `references.guardAll` and
+  `references.dropReferenced` saw an incomplete index and let a referenced target be deleted, and a rebuild that
+  failed left the index incomplete until the next successful one; now every referrer stays visible during the run and
+  a failed run keeps the entries it did not reach. The result is still `{ documents, entries }`.
 - `docs/pipelines.md`: the render-lane example puts only `publishPage` into the lane. `unpublishPage` renders nothing, and in a lane a deleted page would stay served until the lane runs. The note on a failed blob write no longer lists a page file before its assets and names a page whose gzip copy could not be written.
 - `delivery-static`: a render writes the assets of every format before the first page. A failed asset upload used to
   leave the new page live at its path without its scripts while the status read `error` with the old output kept; it now

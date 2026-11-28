@@ -364,7 +364,8 @@ format; the steps-only module `references-default` takes care of the rest with i
   refers to the target.
 - `references.scan` marks broken references via cron.
 - `references.report` lists them.
-- `references.rebuild` rebuilds the index from scratch.
+- `references.rebuild` reindexes every document in place and drops the entries of documents that no
+  longer exist; the guards keep seeing every referrer while it runs.
 
 Targets are declared by its config: content types by name, everything else (media) by persistence
 collection.

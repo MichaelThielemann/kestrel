@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { describe, it, expect } from "vitest";
-import type { Content, ContentDocument, ContentModel } from "@michaelthielemann/kestrel-contracts/content";
+import type { Content, ContentDocument, ContentError, ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import { createFakeMedia } from "@michaelthielemann/kestrel-contracts/testing/fakeMedia";
 import { createFakePersistence, matchesFilter } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
+import { err, failure } from "@michaelthielemann/kestrel-contracts/errors";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { createContext, type Context } from "@michaelthielemann/kestrel/context";
@@ -141,6 +142,70 @@ describe("references/default", () => {
     expect(expectOk(await refs.rebuild())).toEqual({ documents: 120, entries: 120 });
     expect(expectOk(await db.count(INDEX, { fromId: "stale" }))).toBe(0);
     expect(expectOk(await refs.referrers("media", "m1")).length).toBe(120);
+  });
+
+  describe("rebuild in place", () => {
+    type Refs = ReturnType<typeof createReferencesDefault>;
+
+    async function withListHook(hook: (call: number, refs: Refs, content: Content) => Promise<Result<void, ContentError>>) {
+      const db = createFakePersistence();
+      await db.ensureCollection("asset_rows", { filename: "string" });
+      await db.createOne("asset_rows", { id: "m1", filename: "a.png" });
+      const content = fakeContent();
+      let calls = 0;
+      const hooked: Content = {
+        ...content,
+        async list(type, filter, options) {
+          const page = await content.list(type, filter, options);
+          calls += 1;
+          const outcome = await hook(calls, refs, content);
+          return outcome.ok ? page : outcome;
+        },
+      };
+      const refs = createReferencesDefault({ targets: { media: { collection: "asset_rows" }, pages: { content: "pages" } } }, hooked, db, () => 42);
+      return { db, content, refs };
+    }
+
+    it("keeps every referrer visible while the run goes on", async () => {
+      const seen: number[] = [];
+      const { content, refs } = await withListHook(async (_call, live) => {
+        seen.push(expectOk(await live.referrers("media", "m1")).length);
+        return ok(undefined);
+      });
+      for (let i = 0; i < 120; i++) {
+        const page = await createDoc(content, "pages", { title: `p${i}`, hero: "m1" });
+        expectOk(await refs.index("pages", page.id));
+      }
+      expect(expectOk(await refs.rebuild())).toEqual({ documents: 120, entries: 120 });
+      expect(seen).toEqual([120, 120]);
+    });
+
+    it("removes entries of missing documents and of types without ref or json fields, keeps a document saved during the run", async () => {
+      let late = "";
+      const { db, content, refs } = await withListHook(async (call, live, store) => {
+        if (call !== 1) return ok(undefined);
+        late = (await createDoc(store, "pages", { title: "late", hero: "m1" })).id;
+        expectOk(await live.index("pages", late));
+        return ok(undefined);
+      });
+      const kept = await createDoc(content, "pages", { title: "kept", hero: "m1" });
+      const stale = { field: "hero", locale: "", toTarget: "media", toId: "m1", broken: false, checkedAt: null };
+      await db.createOne(INDEX, { fromType: "pages", fromId: "deleted", ...stale });
+      await db.createOne(INDEX, { fromType: "notes", fromId: "n1", ...stale });
+      await db.createOne(INDEX, { fromType: "retired", fromId: "r1", ...stale });
+      expect(expectOk(await refs.rebuild())).toEqual({ documents: 1, entries: 1 });
+      const rows = expectOk(await db.findMany<IndexEntry>(INDEX, {})).items;
+      expect(rows.map((r) => r.fromId).sort()).toEqual([kept.id, late].sort());
+    });
+
+    it("leaves the old entries in place when the run fails", async () => {
+      const { db, content, refs } = await withListHook(async () => err(failure("TRANSIENT", "list failed")));
+      const page = await createDoc(content, "pages", { title: "a", hero: "m1" });
+      expectOk(await refs.index("pages", page.id));
+      await db.createOne(INDEX, { fromType: "pages", fromId: "deleted", field: "hero", locale: "", toTarget: "media", toId: "m1", broken: false, checkedAt: null });
+      expectErr(await refs.rebuild(), "TRANSIENT");
+      expect(expectOk(await refs.referrers("media", "m1")).map((r) => r.id).sort()).toEqual(["deleted", page.id].sort());
+    });
   });
 
   it("referrersMany maps each id to its referrers in the given order, dedupes and rejects bad input", async () => {

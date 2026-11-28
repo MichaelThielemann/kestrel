@@ -52,7 +52,11 @@ does not exist); `references.index:<type>` after `content.create/update` and
 `references.unindex:<type>` after `content.remove` keep the index current; `references.guard:<target>`
 before a delete (CONFLICT when the index still holds referrers); `references.scan` (cron) re-checks
 every entry and marks `broken`; `references.report` lists broken entries (optional `target` in the
-payload); `references.rebuild` clears and refills the index from all content;
+payload); `references.rebuild` reindexes every document of all content one by one and then removes the
+entries whose document no longer exists or whose type has no `ref` or `json` field any more, so the guards
+see every referrer while it runs, and a failed run leaves the entries it did not reach as they were.
+Reindexed entries start unchecked (`broken: false`), so `references.report` lists nothing for them until
+the next `references.scan`;
 `references.referrers:<target>` answers "who references `params.id`" (for delete dialogs);
 `references.referrersMany:<target>` answers the same question for up to 200 comma-separated
 `payload.ids` at once, `{ [id]: Referrer[] }`.
