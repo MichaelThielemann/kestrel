@@ -57,10 +57,29 @@ export const DEAD_SCHEMA: JsonSchema = {
   },
   required: ["items"],
 };
+export const RUNNING_SCHEMA: JsonSchema = {
+  type: "object",
+  properties: {
+    items: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { id: { type: "string" }, name: { type: "string" }, pipeline: { type: "string" }, lane: { type: "string" }, attempts: { type: "number" }, lockedAt: { type: "number" }, lockedBy: { type: "string" }, startedAt: NULLABLE_NUMBER, createdAt: { type: "number" }, runId: { type: "string" } },
+        required: ["id", "name", "pipeline", "lane", "attempts", "lockedAt", "lockedBy", "startedAt", "createdAt", "runId"],
+      },
+    },
+  },
+  required: ["items"],
+};
 const COUNT = (key: string): JsonSchema => ({ type: "object", properties: { [key]: { type: "number" } }, required: [key] });
-const DEFAULT_DEAD_LIMIT = 50;
-const MAX_DEAD_LIMIT = 500;
+const DEFAULT_LIST_LIMIT = 50;
+const MAX_LIST_LIMIT = 500;
 const NO_SUBSCRIBER_RUN: Runner = () => Promise.reject(new Error("events/queue: no pipeline is subscribed to any event"));
+
+function limitOf(ctx: Context): number {
+  const raw = first(ctx.payload.limit) ?? (typeof ctx.payload.limit === "number" ? String(ctx.payload.limit) : undefined);
+  return raw === undefined ? DEFAULT_LIST_LIMIT : Math.min(MAX_LIST_LIMIT, Number(raw));
+}
 
 type Instance = EventsQueue & { offs: Unsubscribe[]; logger: Logger; relayPipelines: string[] | "all"; lanes: Record<string, string[]>; delayMs: Record<string, number> };
 
@@ -157,9 +176,7 @@ export default defineModule({
       return ok({ ...ctx, result: status.value });
     },
     listDead: async (ctx: Context) => {
-      const raw = first(ctx.payload.limit) ?? (typeof ctx.payload.limit === "number" ? String(ctx.payload.limit) : undefined);
-      const limit = raw === undefined ? DEFAULT_DEAD_LIMIT : Math.min(MAX_DEAD_LIMIT, Number(raw));
-      const listed = await queue.listDead(limit);
+      const listed = await queue.listDead(limitOf(ctx));
       if (isErr(listed)) return ctx.fail(listed.error);
       return ok({ ...ctx, result: listed.value });
     },
@@ -178,6 +195,18 @@ export default defineModule({
         return ok({ ...ctx, result: retried.value });
       };
     }),
+    listRunning: async (ctx: Context) => {
+      const listed = await queue.listRunning(limitOf(ctx));
+      if (isErr(listed)) return ctx.fail(listed.error);
+      return ok({ ...ctx, result: listed.value });
+    },
+    abandon: async (ctx: Context) => {
+      if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
+      const abandoned = await queue.abandon(ctx.params.id);
+      if (isErr(abandoned)) return ctx.fail(abandoned.error);
+      if (abandoned.value.abandoned === 0) return ctx.fail("NOT_FOUND", `no pending or running event "${ctx.params.id}"`);
+      return ok({ ...ctx, result: abandoned.value });
+    },
     purgeDone: async (ctx: Context) => {
       const removed = await queue.purgeDone();
       if (isErr(removed)) return ctx.fail(removed.error);
@@ -193,11 +222,13 @@ export default defineModule({
     emit: (spec: string) => ({ summary: `Queue event "${spec}" for the subscribed handler pipelines; the worker delivers it after this run`, reads: [], writes: [], errors: { 503: "the event could not be persisted" }, atomicSafe: true }),
     readQueueStatus: { summary: "Queue counters per state, the oldest pending event, the worker state of this process, and pending/running/oldestPendingAt per configured lane", reads: [], writes: ["result"], output: STATUS_SCHEMA, atomicSafe: true },
     readDeliveryStatus: { summary: "Dead-letter rows of the queue across every process: deliveries that used up maxAttempts and wait for events.retryDead", reads: [], writes: ["result"], output: DELIVERY_STATUS_SCHEMA, errors: { 503: "the queue could not be read" }, atomicSafe: true },
-    listDead: { summary: "Dead-letter events, most recently failed first", reads: [], writes: ["result"], query: { limit: { type: "integer", minimum: 1, maximum: MAX_DEAD_LIMIT } }, output: DEAD_SCHEMA, atomicSafe: true },
+    listDead: { summary: "Dead-letter events, most recently failed first", reads: [], writes: ["result"], query: { limit: { type: "integer", minimum: 1, maximum: MAX_LIST_LIMIT } }, output: DEAD_SCHEMA, atomicSafe: true },
     retryDead: (arg: string) =>
       arg === "one"
         ? { summary: "Requeue the dead-letter event named by params.id", reads: ["params.id"], writes: ["result"], output: COUNT("retried"), errors: { 400: "missing id", 404: "no dead event with that id" }, atomicSafe: true }
         : { summary: "Requeue every dead-letter event", reads: [], writes: ["result"], output: COUNT("retried"), atomicSafe: true },
+    listRunning: { summary: "Events a worker claimed and has not finished, across every process, oldest lock first; startedAt is null while the run has not started", reads: [], writes: ["result"], query: { limit: { type: "integer", minimum: 1, maximum: MAX_LIST_LIMIT } }, output: RUNNING_SCHEMA, atomicSafe: true },
+    abandon: { summary: "Move the pending or running event named by params.id to the dead-letter state, where events.retryDead can requeue it", reads: ["params.id"], writes: ["result"], output: COUNT("abandoned"), errors: { 400: "missing id", 404: "no pending or running event with that id" }, atomicSafe: true },
     purgeDone: { summary: "Delete delivered events older than retentionDays", reads: [], writes: ["result"], output: COUNT("removed"), atomicSafe: true },
     relay: {
       summary: "Deliver the events this run queued, before the response; whatever is left over stays for the worker (adds `_events` to the result)",

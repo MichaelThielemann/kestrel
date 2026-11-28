@@ -1039,7 +1039,7 @@ Stats: `failed` counts every run or step whose outcome is not ok — 4xx include
 
 The example instance runs `events-direct` for inline delivery, so it wires no queue routes. A
 deployment that swaps in `events-queue` (next to `events-inmemory`, never in place of it) gets
-four admin steps to put behind triggers of its own; the paths below are a suggestion, the step
+six admin steps to put behind triggers of its own; the paths below are a suggestion, the step
 names and response shapes are not.
 
 | Suggested route | Step | Response |
@@ -1048,6 +1048,8 @@ names and response shapes are not.
 | GET `/admin/events/dead` | `events.listDead` | `{ items: [{ id, name, pipeline, attempts, error, createdAt, availableAt }] }` – most recently failed first (`?limit`, max 500) |
 | POST `/admin/events/retry` | `events.retryDead:all` | `{ retried }` – requeues every dead-letter event with `attempts` reset |
 | POST `/admin/events/dead/:id/retry` | `events.retryDead:one` | `{ retried: 1 }` – requeues one; 404 when there is no dead event with that id |
+| GET `/admin/events/running` | `events.listRunning` | `{ items: [{ id, name, pipeline, lane, attempts, lockedAt, lockedBy, startedAt, createdAt, runId }] }` – the claimed rows of every process, oldest lock first (`?limit`, max 500); `startedAt` is `null` while the run has not started |
+| POST `/admin/events/:id/abandon` | `events.abandon` | `{ abandoned: 1 }` – moves a pending or running event to the dead-letter state with the error `abandoned by an administrator`; 404 when there is no pending or running event with that id |
 
 ### Event delivery status
 

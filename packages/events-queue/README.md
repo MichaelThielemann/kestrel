@@ -23,7 +23,12 @@ start of its run, so a row that waited in a batch is not taken for a crash. Anot
 tell a run that outlives `lockTtlSeconds` from a crash: it counts that run as a failed attempt, and
 at `maxAttempts` the row stays `dead` even when the run then succeeds; a run that ends after its row
 was counted back to `pending` still records its own outcome, but never over a row another
-instance has claimed again or delivered. Delivery is therefore at least once
+instance has claimed again or delivered. `events.listRunning` lists the `running` rows of every
+process with `lockedAt`, `lockedBy`, `startedAt` and `attempts`, oldest lock first, and
+`events.abandon` moves the `pending` or `running` row `params.id` to `dead` with the error
+`abandoned by an administrator` (404 for any other row), from where `events.retryDead:one` can
+requeue it; a run of that row that is still going ends without changing it. Delivery is therefore
+at least once
 per pipeline; a listener pipeline must be idempotent (`payload.eventId` is the dedup key). The
 triggering pipeline does not wait for delivery; `emit` rejects only when the row cannot be
 written, and the `events.emit` step then fails the run with the persistence error (503
@@ -59,7 +64,8 @@ Config (all optional): `pollMs` 500, `batch` 20, `maxAttempts` 5, `backoffSecond
 `"all"`, `lanes` `{}`, `delayMs` `{}`.
 Steps: `events.emit:<name>`, `events.readQueueStatus`, `events.listDead` (`?limit`, max 500;
 each item names its `pipeline` and `runId`), `events.retryDead:all` / `events.retryDead:one`
-(`params.id`, retries one pipeline's copy), `events.purgeDone` (cron), `events.relay`.
+(`params.id`, retries one pipeline's copy), `events.listRunning` (`?limit`, max 500), `events.abandon`
+(`params.id`), `events.purgeDone` (cron), `events.relay`.
 Not included: delivery across processes or a shared worker pool (the lock only prevents double
 work), ordering between pipelines of one event, exactly-once, the `events@1` contract test (this
 module does not provide `events@1`).
@@ -197,6 +203,8 @@ them a head start the other processes' lanes never would.
 | `events.readDeliveryStatus` | Dead-letter rows of the queue across every process: deliveries that used up maxAttempts and wait for events.retryDead | – | `result` | – | { dead: integer, scope: "store" \| "process", since: number \| null, lastDeadAt: number \| null, … } | 503 the queue could not be read | portable | yes |
 | `events.listDead` | Dead-letter events, most recently failed first | – | `result` | ?limit: integer | { items: object[], … } | – | beside | yes |
 | `events.retryDead:<arg>` | Requeue every dead-letter event | – | `result` | – | { retried: number, … } | – | beside | yes |
+| `events.listRunning` | Events a worker claimed and has not finished, across every process, oldest lock first; startedAt is null while the run has not started | – | `result` | ?limit: integer | { items: object[], … } | – | beside | yes |
+| `events.abandon` | Move the pending or running event named by params.id to the dead-letter state, where events.retryDead can requeue it | `params.id` | `result` | – | { abandoned: number, … } | 400 missing id; 404 no pending or running event with that id | beside | yes |
 | `events.purgeDone` | Delete delivered events older than retentionDays | – | `result` | – | { removed: number, … } | – | beside | yes |
 | `events.relay` | Deliver the events this run queued, before the response; whatever is left over stays for the worker (adds `_events` to the result) | – | `result._events` | – | { _events: object, … } | – | portable | no |
 

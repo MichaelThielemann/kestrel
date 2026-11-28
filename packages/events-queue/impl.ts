@@ -86,6 +86,22 @@ export interface DeadEntry {
   runId: string;
 }
 
+export interface RunningEntry {
+  id: string;
+  name: string;
+  /** The pipeline this row runs; `""` when the row names no pipeline. */
+  pipeline: string;
+  lane: string;
+  attempts: number;
+  lockedAt: number;
+  lockedBy: string;
+  /** When the claim's run started; `null` while the row is claimed but not started. */
+  startedAt: number | null;
+  createdAt: number;
+  /** The run this row's event came from; `""` when the row names none. */
+  runId: string;
+}
+
 export interface EventsQueue {
   /** Writes one row per pipeline subscribed to `name`; throws QueueWriteError` on a failed insert. */
   enqueue(name: string, data: EventData): Promise<void>;
@@ -98,6 +114,10 @@ export interface EventsQueue {
   deliveryStatus(): Promise<Result<DeliveryStatus, PersistenceError>>;
   listDead(limit: number): Promise<Result<{ items: DeadEntry[] }, PersistenceError>>;
   retryDead(id: string): Promise<Result<{ retried: number }, PersistenceError>>;
+  /** The rows in `running` across every process, the oldest lock first. */
+  listRunning(limit: number): Promise<Result<{ items: RunningEntry[] }, PersistenceError>>;
+  /** Moves the `pending` or `running` row `id` to `dead` with its own error; `abandoned: 0` when there is no such row. A run of it that is still going ends without changing the row. */
+  abandon(id: string): Promise<Result<{ abandoned: number }, PersistenceError>>;
   purgeDone(): Promise<Result<{ removed: number }, PersistenceError>>;
   /** Processes one batch of the main lane: fans out unfanned rows, reclaims expired locks of every lane, claims due main-lane rows, runs one pipeline per row, and periodically re-scans for a lane an earlier configuration left rows in. Returns how many main-lane rows it handled. */
   tick(): Promise<number>;
@@ -145,6 +165,7 @@ const DAY_MS = 24 * 3600 * 1000;
 const ACTIVE_STATES = ["pending", "running"] as const;
 const DISCOVERY_PAGE = 200;
 const PROCESS_ENDED = "process ended while the handler ran";
+const ABANDONED = "abandoned by an administrator";
 export const DISCOVERY_INTERVAL_MS = 30_000;
 
 function errorText(error: unknown): string {
@@ -707,6 +728,20 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
       if (isErr(updated)) return updated;
       discoveryDue = true;
       return ok({ retried: 1 });
+    },
+    async listRunning(limit) {
+      const page = await db.findMany<QueueRow>(QUEUE, { state: "running" }, { sort: { lockedAt: "asc" }, limit, withTotal: false });
+      if (isErr(page)) return page;
+      return ok({ items: page.value.items.map((r) => ({ id: r.id, name: r.name, pipeline: r.pipeline ?? "", lane: r.lane, attempts: r.attempts, lockedAt: r.lockedAt ?? 0, lockedBy: r.lockedBy ?? "", startedAt: typeof r.startedAt === "number" ? r.startedAt : null, createdAt: r.createdAt, runId: r.runId ?? "" })) });
+    },
+    async abandon(id) {
+      const row = await db.findOne<QueueRow>(QUEUE, { id, state: { in: [...ACTIVE_STATES] } });
+      if (isErr(row)) return row;
+      if (!row.value) return ok({ abandoned: 0 });
+      const moved = await db.updateMany<QueueRow>(QUEUE, { id, state: { in: [...ACTIVE_STATES] } }, { state: "dead", finishedAt: now(), error: ABANDONED, lockedAt: null, lockedBy: null, startedAt: null, coalesceKey: null });
+      if (isErr(moved)) return moved;
+      if (moved.value > 0) logger.info("events/queue: an administrator moved an event to dead-letter", { id, event: row.value.name, pipeline: row.value.pipeline, state: row.value.state, attempts: row.value.attempts });
+      return ok({ abandoned: moved.value });
     },
     async purgeDone() {
       const removed = await db.deleteMany(QUEUE, { state: "done", finishedAt: { lt: now() - config.retentionDays * DAY_MS } });

@@ -732,6 +732,84 @@ describe("events/queue admin", () => {
   });
 });
 
+describe("events/queue abandon and listRunning", () => {
+  const ABANDONED = "abandoned by an administrator";
+  const FAIL: RunResult = { runId: "r", status: 500, error: "down", code: "INTERNAL", retryable: false };
+
+  function gate() {
+    let open = () => {};
+    const opened = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    return { opened, open: () => open() };
+  }
+
+  async function untilRunning(rows: () => Promise<QueueRow[]>) {
+    for (let i = 0; i < 200 && !(await rows()).some((r) => r.state === "running" && typeof r.startedAt === "number"); i++) await new Promise((r) => setTimeout(r, 1));
+  }
+
+  it.each([
+    ["succeeds", OK],
+    ["fails", FAIL],
+  ])("a row moved to dead while its run goes on stays dead when the run then %s", async (_label, outcome) => {
+    const { queue, rows } = await make();
+    const run = gate();
+    queue.setDelivery([{ event: "x", pipeline: "p1" }], async () => {
+      await run.opened;
+      return outcome;
+    });
+    await queue.enqueue("x", {});
+    const ticking = queue.tick();
+    await untilRunning(rows);
+    const [row] = await rows();
+    expect(expectOk(await queue.abandon(row!.id))).toEqual({ abandoned: 1 });
+    run.open();
+    await ticking;
+    expect((await rows())[0]).toMatchObject({ state: "dead", error: ABANDONED, attempts: 0, finishedAt: 1_000_000, lockedAt: null, lockedBy: null, startedAt: null });
+  });
+
+  it("moves a pending row to dead and frees its coalesceKey for the next event", async () => {
+    const { queue, rows } = await make();
+    queue.setDelivery([{ event: "x", pipeline: "p1" }], async () => OK);
+    await queue.enqueue("x", { coalesceKey: "doc-1" });
+    const [row] = await rows();
+    expect(expectOk(await queue.abandon(row!.id))).toEqual({ abandoned: 1 });
+    expect((await rows())[0]).toMatchObject({ state: "dead", error: ABANDONED, coalesceKey: null, finishedAt: 1_000_000 });
+    await queue.enqueue("x", { coalesceKey: "doc-1" });
+    expect((await rows()).map((r) => r.state)).toEqual(["dead", "pending"]);
+    expect(await queue.tick()).toBe(1);
+  });
+
+  it("abandons nothing for an unknown id or a row that is done or dead already", async () => {
+    const { queue, rows } = await make({ maxAttempts: 1 });
+    queue.setDelivery([{ event: "ok", pipeline: "p1" }, { event: "bad", pipeline: "p2" }], async (pipeline) => (pipeline === "p1" ? OK : FAIL));
+    await queue.enqueue("ok", {});
+    await queue.enqueue("bad", {});
+    await queue.tick();
+    const stored = await rows();
+    expect(stored.map((r) => r.state).sort()).toEqual(["dead", "done"]);
+    for (const row of stored) expect(expectOk(await queue.abandon(row.id))).toEqual({ abandoned: 0 });
+    expect(expectOk(await queue.abandon("nope"))).toEqual({ abandoned: 0 });
+    expect((await rows()).find((r) => r.state === "dead")).toMatchObject({ error: "down" });
+  });
+
+  it("listRunning names every running row with its lock, start and attempts, oldest lock first, at most limit", async () => {
+    const { db, queue, clock } = await make();
+    queue.setDelivery([{ event: "x", pipeline: "p1" }], async () => OK);
+    await queue.enqueue("x", { runId: "run-1" });
+    await queue.enqueue("x", {});
+    await queue.enqueue("x", {});
+    const stored = expectOk(await db.findMany<QueueRow>(QUEUE, {}, { sort: { createdAt: "asc" } })).items;
+    expectOk(await db.updateOne<QueueRow>(QUEUE, stored[0]!.id, { state: "running", lockedAt: clock.t - 5, lockedBy: "a@host", startedAt: clock.t - 4, attempts: 2 }));
+    expectOk(await db.updateOne<QueueRow>(QUEUE, stored[1]!.id, { state: "running", lockedAt: clock.t - 9, lockedBy: "b@host", startedAt: null }));
+    expect(expectOk(await queue.listRunning(10)).items).toEqual([
+      { id: stored[1]!.id, name: "x", pipeline: "p1", lane: "main", attempts: 0, lockedAt: clock.t - 9, lockedBy: "b@host", startedAt: null, createdAt: stored[1]!.createdAt, runId: "" },
+      { id: stored[0]!.id, name: "x", pipeline: "p1", lane: "main", attempts: 2, lockedAt: clock.t - 5, lockedBy: "a@host", startedAt: clock.t - 4, createdAt: stored[0]!.createdAt, runId: "run-1" },
+    ]);
+    expect(expectOk(await queue.listRunning(1)).items).toHaveLength(1);
+  });
+});
+
 describe("events/queue relay: head start", () => {
   it("a row belonging to a run is not claimable by a tick before createdAt + relayMs, but the run's own relay claims it at once", async () => {
     const { queue, clock, rows } = await make({ relayMs: 1000 });

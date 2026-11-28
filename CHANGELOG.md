@@ -4,6 +4,15 @@
 
 ### Added
 
+- `events-queue`: the admin steps `events.listRunning` and `events.abandon`. `events.listRunning` (`?limit`, max 500)
+  answers `{ items }` with the `running` rows of every process, oldest lock first, each with `id`, `name`, `pipeline`,
+  `lane`, `attempts`, `lockedAt`, `lockedBy`, `startedAt` (`null` while the run has not started), `createdAt` and
+  `runId`. `events.abandon` moves the `pending` or `running` row `params.id` to `dead` with the error `abandoned by an
+  administrator` and answers `{ abandoned: 1 }`, or 404 for any other row; `events.listDead` and
+  `events.readDeliveryStatus` then show it, and `events.retryDead:one` requeues it. This is the way out for a row whose
+  run hangs or ends the process. A run that is still going when its row is `dead` ends without changing the row.
+  `EventsQueue` has the matching methods `listRunning()` and `abandon()`. Both steps check no permission, so put
+  `authz.require:<permission>` in front of them, as for `events.retryDead`.
 - `audit-persistence`: the new config key `recordAttemptedUsername` (`true` by default). With `false`, the entries
   `auth.failed` and `auth.secondFactorRequested` carry no `params.username`: pipeline, step, code, address and time
   stay. The default keeps recording the name as before. `securityEntry` takes an optional third argument

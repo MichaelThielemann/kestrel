@@ -176,6 +176,30 @@ describe("events/queue module steps via runPipeline", () => {
     expect((await run(["events.readQueueStatus"], {}, instance)).result).toMatchObject({ pending: 2, dead: 0 });
   });
 
+  it("listRunning names a running row's id, abandon moves it to dead, where listDead and readDeliveryStatus show it", async () => {
+    const { db, instance } = await setup();
+    instance.setDelivery([{ event: "x", pipeline: "p" }], async () => ({ runId: "r", status: 200 }));
+    await run(["events.emit:x"], {}, instance);
+    const [row] = expectOk(await db.findMany<QueueRow>(QUEUE, {})).items;
+    expectOk(await db.updateOne<QueueRow>(QUEUE, row!.id, { state: "running", lockedAt: 1, lockedBy: "gone@host", startedAt: 2 }));
+    const listed = await run(["events.listRunning"], { query: { limit: "5" } }, instance);
+    expect(listed.status).toBe(200);
+    expect(boundaryCast<{ items: { id: string }[] }>(listed.result, "json").items).toMatchObject([{ id: row!.id, pipeline: "p", lockedBy: "gone@host", lockedAt: 1, startedAt: 2, attempts: 0 }]);
+    expect((await run(["events.listRunning"], { query: { limit: "0" } }, instance)).status).toBe(400);
+
+    expect(await run(["events.abandon"], {}, instance)).toMatchObject({ status: 400 });
+    expect(await run(["events.abandon"], { params: { id: "nope" } }, instance)).toMatchObject({ status: 404, code: "NOT_FOUND" });
+    expect((await run(["events.abandon"], { params: { id: row!.id } }, instance)).result).toEqual({ abandoned: 1 });
+    expect(await run(["events.abandon"], { params: { id: row!.id } }, instance)).toMatchObject({ status: 404 });
+
+    const dead = boundaryCast<{ items: { id: string; error: string }[] }>((await run(["events.listDead"], {}, instance)).result, "json").items;
+    expect(dead).toMatchObject([{ id: row!.id, error: "abandoned by an administrator" }]);
+    const finishedAt = expectOk(await db.findOne<QueueRow>(QUEUE, { id: row!.id }))!.finishedAt;
+    expect(typeof finishedAt).toBe("number");
+    expect((await run(["events.readDeliveryStatus"], {}, instance)).result).toMatchObject({ dead: 1, lastDeadAt: finishedAt });
+    expect(boundaryCast<{ items: unknown[] }>((await run(["events.listRunning"], {}, instance)).result, "json").items).toEqual([]);
+  });
+
   it("purgeDone reports the removed rows", async () => {
     const { instance } = await setup();
     const res = await run(["events.purgeDone"], {}, instance);
