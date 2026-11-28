@@ -42,18 +42,12 @@ function check(def: FieldDefinition, value: unknown): { ok: true; value: unknown
   }
 }
 
-/** The locale codes of `model` that no column name can be built from; localized fields are stored in a column per code. */
-export function unusableLocales(model: ContentModel): string[] {
-  return [...new Set([...(model.locales ?? []), ...(model.defaultLocale === undefined ? [] : [model.defaultLocale])])].filter((code) => !LOCALE_CODE.test(code));
-}
-
-/** Whether any field of `model` is localized, which gives it a column per locale code. */
-export function hasLocalizedField(model: ContentModel): boolean {
+function hasLocalizedField(model: ContentModel): boolean {
   return Object.values(model.types).some((type) => Object.values(type.fields).some((raw) => definition(raw).localized === true));
 }
 
 function assertLocaleColumns(model: ContentModel): void {
-  const [unusable] = unusableLocales(model);
+  const unusable = [...(model.locales ?? []), ...(model.defaultLocale === undefined ? [] : [model.defaultLocale])].find((code) => !LOCALE_CODE.test(code));
   if (unusable !== undefined) throw new Error(`content/default: locale "${unusable}" cannot be used with localized fields: a code may only contain letters, digits, "_" and "-", because each locale has a column of its own`);
   const seen = new Map<string, string>();
   for (const code of new Set(model.locales ?? [])) {

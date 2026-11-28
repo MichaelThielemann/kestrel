@@ -245,8 +245,10 @@
   refuses at boot a locale code outside letters, digits, `_` and `-`, and two codes that share one column (`de-CH` and
   `de_CH`, or `de-CH` and `de-ch`), naming the codes, where the start used to end in an error about a column name. A
   model without a localized field boots with any code and logs a warning for one outside that set; a later major
-  refuses it. `kestrel-contracts`: the helpers `localeColumnKey(locale)` and `localizedColumn(field, locale)` in
-  `helpers/content-locale` build that name; `kestrel upgrade data` uses them to read the stored columns.
+  refuses it. A custom persistence that stored a hyphenated code in its columns (`title__de-CH`) has to rename them to
+  the underscore form; `persistence-sqlite` never accepted such a column. `kestrel-contracts`: the helpers
+  `localeColumnKey(locale)` and `localizedColumn(field, locale)` in `helpers/content-locale` build that name;
+  `kestrel upgrade data` uses them to read the stored columns.
 
 ### Changed
 
