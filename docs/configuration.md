@@ -154,8 +154,10 @@ Three forms, all equal-standing inputs to the same runner:
   configured event triggers abort the boot. An event that nothing emits is a boot warning, not an
   error.
 - **cron** — five fields (minute, hour, day of month, month, day of week) with `*`, lists, ranges
-  and `/step`. The scheduler ticks once a minute; if the previous run of that pipeline is still
-  going, the tick is skipped and logged as a warning, or as an error naming the pipeline and its run
+  and `/step`. Numbers are decimal digits only, a range is `a-b` with a number on both sides, and an
+  entry has at most one `/step`; any other form (`-5`, `1-2-3`, `0x1`, `+5`, `*/5/3`) logs a warning
+  at boot naming the field, and the next major version refuses it with `invalid-trigger`. The
+  scheduler ticks once a minute; if the previous run of that pipeline is still going, the tick is skipped and logged as a warning, or as an error naming the pipeline and its run
   time once that run has been going for `longRunThresholdMs`. A run past that threshold also appears
   in `kestrel.health()` as a note (see `docs/architecture.md`); nothing ends it. Each minute is
   evaluated at most once, also when a timer fires a little early; minutes missed while the event

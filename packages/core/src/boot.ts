@@ -22,6 +22,7 @@ import { CONTEXT_KEYS, satisfied, stripOptional, writeRoot } from "./writes.ts";
 import { describeConfigIssue, effectiveModuleConfig, unionIssues, zodSchemaProblem, type ConfigDefaults } from "./zodSchema.ts";
 import { sortModules } from "./sort.ts";
 import { createCronEntry, startCron, type CronEntry } from "./triggers/cron.ts";
+import { cronSyntaxProblems } from "./triggers/cronMatch.ts";
 import { createAllowlist } from "./triggers/allowlist.ts";
 import { createHttpServer, listen, parseRoute, routePattern, type Route } from "./triggers/http.ts";
 
@@ -628,7 +629,12 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
     let route: Route | undefined;
     try {
       if ("http" in t) route = parseRoute(t.http, t.pipeline);
-      else if (!("event" in t)) crons.push(createCronEntry(t.cron, t.pipeline));
+      else if (!("event" in t)) {
+        crons.push(createCronEntry(t.cron, t.pipeline));
+        for (const problem of cronSyntaxProblems(t.cron)) {
+          logWarn(logger, `cron "${t.cron}" for pipeline "${t.pipeline}": ${problem}; the next major version refuses this expression at boot with invalid-trigger`, { cron: t.cron, pipeline: t.pipeline });
+        }
+      }
     } catch (err) {
       sink.fail("invalid-trigger", CORE, `invalid trigger for "${t.pipeline}": ${err instanceof Error ? err.message : String(err)}`);
       continue;

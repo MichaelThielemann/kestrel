@@ -268,6 +268,10 @@
 
 ### Fixed
 
+- `core`: a cron expression with a field outside the documented syntax, such as `-30` (read as `0-30`), `1-2-3`,
+  `0x1`, `1e1`, `+5` or `*/5/3`, no longer boots without a word: the boot logs a warning per such entry with the
+  field, the `cron` and the `pipeline`. The expression is read as before; the next major version refuses it with
+  `invalid-trigger`.
 - `core`: a cron timer that fires a millisecond before the minute boundary no longer evaluates the previous minute
   again, which started a pipeline a second time when its first run of that minute had already ended. Each minute is
   now evaluated at most once, and an early first timer no longer evaluates the minute `start()` ran in. Minutes the

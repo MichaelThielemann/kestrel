@@ -1180,6 +1180,16 @@ describe("boot", () => {
     await kestrel.start();
   });
 
+  it("boots a cron expression outside the documented syntax and warns with cron and pipeline", async () => {
+    const warnings: Array<{ message: string; data: Record<string, unknown> | undefined }> = [];
+    const logger = { ...silentLogger, warn: (message: string, data?: Record<string, unknown>) => warnings.push({ message, data }) };
+    kestrel = await boot({ config: { ...baseConfig, triggers: [{ cron: "-30 3 * * *", pipeline: "onCreated" }] }, modules, pipelines, logger });
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.message).toMatch(/cron "-30 3 \* \* \*" for pipeline "onCreated": minute "-30"/);
+    expect(warnings[0]?.message).toMatch(/next major version.*invalid-trigger/);
+    expect(warnings[0]?.data).toEqual({ cron: "-30 3 * * *", pipeline: "onCreated" });
+  });
+
   it("rejects a pipeline whose step reads what only an optional write may provide", async () => {
     const bad = definePipeline({ name: "bad", steps: ["auth.identifyUser", "auth.loadIdentity"] });
     await expect(boot({ config: { ...baseConfig, triggers: [] }, modules, pipelines: [bad], logger: silentLogger })).rejects.toThrow(

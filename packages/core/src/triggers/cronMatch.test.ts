@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { cronMatches, parseCron } from "./cronMatch.ts";
+import { cronMatches, cronSyntaxProblems, parseCron } from "./cronMatch.ts";
 
 const at = (y: number, mo: number, d: number, h: number, mi: number) => new Date(y, mo - 1, d, h, mi);
 
@@ -39,5 +39,32 @@ describe("cron", () => {
     expect(() => parseCron("* * * 13 *")).toThrow(/outside 1-12/);
     expect(() => parseCron("*/0 * * * *")).toThrow(/invalid step/);
     expect(() => parseCron("5-1 * * * *")).toThrow();
+  });
+
+  it("names one problem with its field for each form outside the documented syntax", () => {
+    const cases: Array<[string, RegExp]> = [
+      ["-5 * * * *", /^minute "-5": /],
+      ["0- * * * *", /^minute "0-": /],
+      ["1-2-3 * * * *", /^minute "1-2-3": /],
+      ["0x1 * * * *", /^minute "0x1": /],
+      ["1e1 * * * *", /^minute "1e1": /],
+      ["+5 * * * *", /^minute "\+5": /],
+      ["*/0x5 * * * *", /^minute "\*\/0x5": /],
+      ["*/5/3 * * * *", /^minute "\*\/5\/3": /],
+      ["0 3 * * -1", /^day of week "-1": /],
+    ];
+    for (const [expression, problem] of cases) {
+      const problems = cronSyntaxProblems(expression);
+      expect(problems, expression).toHaveLength(1);
+      expect(problems[0], expression).toMatch(problem);
+    }
+  });
+
+  it("finds no problem in the documented syntax and leaves a wrong field count to parseCron", () => {
+    for (const expression of ["* * * * *", "0 3 * * *", "*/15 9-17 1,15 * 1-5", "0 0 13 * 5", "0 0 * * 7", "5-1 * * * *", "60 * * * *", "  0  3 * * *  ", "0-30/5 * * * *"]) {
+      expect(cronSyntaxProblems(expression), expression).toEqual([]);
+    }
+    expect(cronSyntaxProblems("* * * *")).toEqual([]);
+    expect(cronSyntaxProblems("x y")).toEqual([]);
   });
 });

@@ -43,6 +43,40 @@ function parseField(field: string, label: string, min: number, max: number): { v
   return { values, restricted };
 }
 
+const DECIMAL = /^\d+$/;
+
+function partProblem(part: string): string | undefined {
+  const pieces = part.split("/");
+  if (pieces.length > 2) return "has more than one /step";
+  const [range = "", step] = pieces;
+  if (step !== undefined && !DECIMAL.test(step)) return `step "${step}" is not a decimal number`;
+  if (range === "*") return undefined;
+  const bounds = range.split("-");
+  if (bounds.length > 2) return "has more than one - in its range";
+  if (bounds.some((bound) => bound === "")) return bounds.length === 2 ? "range needs a number on both sides of -" : undefined;
+  const bad = bounds.find((bound) => !DECIMAL.test(bound));
+  return bad === undefined ? undefined : `"${bad}" is not a decimal number`;
+}
+
+/**
+ * The parts of a five-field expression that `parseCron` accepts but reads differently from the
+ * documented syntax (decimal numbers, `a-b`, at most one `/step`), one message per part naming
+ * the field. A wrong field count yields none, since `parseCron` rejects it.
+ */
+export function cronSyntaxProblems(expression: string): string[] {
+  const fields = expression.trim().split(/\s+/);
+  if (fields.length !== RANGES.length) return [];
+  const problems: string[] = [];
+  fields.forEach((field, i) => {
+    const label = RANGES[i]?.[0] ?? "";
+    for (const part of field.split(",")) {
+      const problem = part === "" ? undefined : partProblem(part);
+      if (problem !== undefined) problems.push(`${label} "${part}": ${problem}`);
+    }
+  });
+  return problems;
+}
+
 export function parseCron(expression: string): CronSpec {
   const [minute, hour, dayOfMonth, month, dayOfWeek, ...rest] = expression.trim().split(/\s+/);
   if (minute === undefined || hour === undefined || dayOfMonth === undefined || month === undefined || dayOfWeek === undefined || rest.length > 0) {
