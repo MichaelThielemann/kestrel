@@ -132,6 +132,24 @@ describe("content/default", () => {
       expect(error.message).toBe('pages: slug must be unique, "home" exists');
     });
 
+    it("refuses an explicit null on a required field that is not localized in an update, with rejectNullRequired", async () => {
+      const localized = { locales: ["de", "en"], defaultLocale: "de", types: { pages: { kind: "multi" as const, fields: { slug: { type: "slug" as const, required: true }, title: { type: "text" as const, required: true, localized: true }, note: "text" as const } } } };
+      const content = await createContentDefault(localized, createFakePersistence(), Date.now, { rejectNullRequired: true });
+      const page = expectOk(await content.create("pages", { slug: "home", title: "Home" }));
+      const error = expectErr(await content.update("pages", page.id, { slug: null }), "VALIDATION");
+      expect(error.details).toEqual({ fields: [{ field: "slug", message: "required" }] });
+      expect(content.validate("pages", { slug: null }, "update")).toEqual({ ok: false, errors: [{ field: "slug", message: "required" }] });
+      expect(expectOk(await content.get("pages", page.id))).toMatchObject({ slug: "home" });
+      expect(expectOk(await content.update("pages", page.id, { title: "Zuhause" }))).toMatchObject({ slug: "home" });
+      expect(expectOk(await content.update("pages", page.id, { title: null, note: null }))).toMatchObject({ title: null, note: null });
+    });
+
+    it("accepts that null in an update without the option", async () => {
+      const content = await createContentDefault(model, createFakePersistence());
+      const page = expectOk(await content.create("pages", { slug: "home" }));
+      expect(expectOk(await content.update("pages", page.id, { slug: null }))).toMatchObject({ slug: null });
+    });
+
     it("answers NOT_FOUND when the updated document does not exist", async () => {
       const content = await createContentDefault(model, createFakePersistence());
       const update = module.steps!(content).update("pages");

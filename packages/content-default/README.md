@@ -13,6 +13,12 @@ a locale whose required localized fields are missing (`VALIDATION` naming them).
 take that value with required localized fields still empty, since an update checks only the fields it
 writes; a fallback read then fills them from the default locale while `_translations` reports the locale
 as `false`.
+`required` is checked when a document is created or set; an update that leaves a field out keeps its value, and an
+explicit `null` clears it, whatever `required` says. With the config key `rejectNullRequired: true` an update that
+sets a required field to `null` is `VALIDATION` instead, for fields that are not `localized` (`content.update` answers
+400 from the input schema, with `details.problems`; calling `update()` directly gives `details.fields`), and the
+update input schema of the step no longer lists `null` for them. A localized required field stays clearable in a
+draft; `completeWhen` checks it when the locale takes the published state. The default is `false`.
 Validates every write (unknown fields, types, required, unique, reserved names — persistence backs
 `unique` with an index, so a race that slips past the pre-check still answers the same field-shaped
 error). A field name may not start with `_`: that namespace is reserved for members the system adds
@@ -98,6 +104,7 @@ rewriting (see site-default), versioning.
 | `defaultLocale` | string | no | – |
 | `maxLimit` | integer | no | `200` |
 | `defaultLimit` | integer | no | – |
+| `rejectNullRequired` | boolean | no | `false` |
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|

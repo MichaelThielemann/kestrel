@@ -1641,6 +1641,10 @@
             "defaultLimit": {
               "type": "integer",
               "minimum": 1
+            },
+            "rejectNullRequired": {
+              "type": "boolean",
+              "default": false
             }
           },
           "required": [
@@ -1774,6 +1778,17 @@
             "status": "missing",
             "value": null,
             "redacted": false
+          },
+          {
+            "path": "rejectNullRequired",
+            "type": "boolean",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": false,
+            "redacted": false,
+            "default": false
           }
         ]
       },

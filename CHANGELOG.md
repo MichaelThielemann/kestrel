@@ -232,6 +232,13 @@
   largest originals you expect, for example `50000000` for 45-megapixel camera files; a 16383 x 16383 image is
   within the default limit and takes close to 900 MB to render.
 
+- `content-default`: the new config key `rejectNullRequired` (`false` by default). With `true`, an update that sets a
+  required field to an explicit `null` is refused when the field is not localized: `content.update` answers 400
+  `VALIDATION` through the input schema (`details.problems`), `content@1`'s own `update()` answers `VALIDATION` with
+  `details.fields`, and the update input schema of the step no longer allows `null` for those fields. An absent field,
+  optional fields and localized required fields (checked through `completeWhen`) stay as they are. Without the key
+  nothing changes. `createContentDefault` takes the switch as the option `{ rejectNullRequired }` after `now`.
+
 ### Changed
 
 - `core`, `h3`: the `http` log line of a request answered with status 500 or above is written through

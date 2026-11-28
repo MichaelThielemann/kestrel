@@ -441,6 +441,63 @@ describe("content/default carries a custom field type as its storage type", () =
   });
 });
 
+describe("content/default: rejectNullRequired", () => {
+  const created = async (instance: unknown) => boundaryCast<ContentDocument>((await run(["content.create:notes"], { body: { slug: "a", title: "A", status: "draft" } }, instance)).result, "host");
+
+  it("is off by default", () => {
+    expect(configSchema.parse(MODEL).rejectNullRequired).toBe(false);
+  });
+
+  it("refuses an explicit null on a required field that is not localized, answers 400 with details.problems and leaves the document unchanged", async () => {
+    const { instance } = await boot({ rejectNullRequired: true });
+    const doc = await created(instance);
+    for (const field of ["slug", "status"]) {
+      const res = await run(["content.update:notes"], { params: { id: doc.id }, body: { [field]: null } }, instance);
+      expect(res).toMatchObject({ status: 400, code: "VALIDATION", step: "content.update:notes" });
+      expect(res.details?.problems).toEqual([{ path: `$.${field}`, message: "expected string, got null" }]);
+    }
+    const read = await run(["content.get:notes"], { params: { id: doc.id } }, instance);
+    expect(boundaryCast<ContentDocument>(read.result, "host")).toMatchObject({ slug: "a", status: "draft", updatedAt: doc.updatedAt });
+  });
+
+  it("still allows an absent field, a null on a localized required field and a null on an optional field", async () => {
+    const { instance } = await boot({ rejectNullRequired: true });
+    const doc = await created(instance);
+    const absent = await run(["content.update:notes"], { params: { id: doc.id }, body: { status: "published" } }, instance);
+    expect(absent.status).toBe(200);
+    const localized = await run(["content.update:notes"], { params: { id: doc.id }, body: { title: null } }, instance);
+    expect(localized.status).toBe(200);
+    expect(boundaryCast<ContentDocument>(localized.result, "host").title).toBeNull();
+    const optional = await run(["content.set:settings"], { body: { title: "T" } }, instance);
+    expect(optional.status).toBe(200);
+    const cleared = await run(["content.update:settings"], { params: { id: boundaryCast<ContentDocument>(optional.result, "host").id }, body: { title: null } }, instance);
+    expect(cleared.status).toBe(200);
+  });
+
+  const updateProperties = (instance: unknown) => {
+    const update = module.describe!(instance).update;
+    const input = (typeof update === "function" ? update("notes") : update).input;
+    return { properties: boundaryCast<Record<string, unknown>>(input?.properties, "host"), required: input?.required };
+  };
+  const allowsNull = (schema: unknown): boolean => JSON.stringify(schema).includes('"null"');
+
+  it("keeps every field nullable in the update schema without the option", async () => {
+    const { instance } = await boot();
+    for (const field of ["slug", "title", "status"]) expect(allowsNull(updateProperties(instance).properties[field]), field).toBe(true);
+  });
+
+  it("describes update input without null for required fields that are not localized, and with null for the others", async () => {
+    const { instance } = await boot({ rejectNullRequired: true });
+    const input = updateProperties(instance);
+    expect(allowsNull(input.properties.slug)).toBe(false);
+    expect(allowsNull(input.properties.status)).toBe(false);
+    expect(allowsNull(input.properties.title)).toBe(true);
+    expect(input.required).toBeUndefined();
+    const set = module.describe!(instance).set;
+    expect((typeof set === "function" ? set("notes") : set).input?.required).toEqual(["slug", "title", "status"]);
+  });
+});
+
 describe("content/default: atomicSafe is pinned", () => {
   it("every step is atomic-safe", async () => {
     const { instance } = await boot();

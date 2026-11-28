@@ -26,11 +26,12 @@ export const configSchema = z
     defaultLocale: z.string().min(1).optional(),
     maxLimit: z.number().int().min(1).default(200),
     defaultLimit: z.number().int().min(1).optional(),
+    rejectNullRequired: z.boolean().default(false),
   })
   .strict()
   .refine((config) => config.defaultLimit === undefined || config.defaultLimit <= config.maxLimit, { message: "defaultLimit must not exceed maxLimit", path: ["defaultLimit"] });
 
-type ContentInstance = ContentDefault & { maxLimit: number; defaultLimit: number; logger: Logger };
+type ContentInstance = ContentDefault & { maxLimit: number; defaultLimit: number; rejectNullRequired: boolean; logger: Logger };
 
 function argumentProblems(model: ContentModel, type: string, raw: Record<string, string>): string[] {
   const definition = Object.hasOwn(model.types, type) ? model.types[type] : undefined;
@@ -145,7 +146,8 @@ function describeContent(content: ContentInstance) {
     const required: string[] = [];
     for (const [name, raw] of Object.entries(fields)) {
       const def = typeof raw === "string" ? { type: raw } : raw;
-      properties[name] = fieldSchema(raw, mode === "update" || !def.required);
+      const nullable = mode === "update" ? !(content.rejectNullRequired && def.required && !def.localized) : !def.required;
+      properties[name] = fieldSchema(raw, nullable);
       if (mode === "create" && def.required) required.push(name);
     }
     if (model.locales) properties.locale = { type: "string", enum: model.locales };
@@ -240,7 +242,8 @@ export default defineModule({
     const model: ContentModel = { types: boundaryCast<ContentModel["types"]>(config.types, "host") };
     if (config.locales !== undefined) model.locales = config.locales;
     if (config.defaultLocale !== undefined) model.defaultLocale = config.defaultLocale;
-    return { ...(await createContentDefault(model, deps.get(PERSISTENCE))), maxLimit: config.maxLimit, defaultLimit: config.defaultLimit ?? config.maxLimit, logger: deps.logger };
+    const created = await createContentDefault(model, deps.get(PERSISTENCE), Date.now, { rejectNullRequired: config.rejectNullRequired });
+    return { ...created, maxLimit: config.maxLimit, defaultLimit: config.defaultLimit ?? config.maxLimit, rejectNullRequired: config.rejectNullRequired, logger: deps.logger };
   },
 
   steps: (content) => ({

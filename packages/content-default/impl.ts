@@ -89,10 +89,17 @@ export interface GuardedWrites {
 /** `content@1` plus the {@link GuardedWrites} the steps of `content/default` use. */
 export type ContentDefault = Content & { guarded: GuardedWrites };
 
-export async function createContentDefault(model: ContentModel, db: Persistence, now: () => number = Date.now): Promise<ContentDefault> {
+/** Behaviour switches of `createContentDefault` that are not part of the `content@1` model. */
+export interface ContentDefaultOptions {
+  /** An update that sets a required field to an explicit `null` is refused for fields that are not localized. Default `false`. */
+  rejectNullRequired?: boolean;
+}
+
+export async function createContentDefault(model: ContentModel, db: Persistence, now: () => number = Date.now, options: ContentDefaultOptions = {}): Promise<ContentDefault> {
   validateModel(model);
   const locales = model.locales ?? [];
   const defaultLocale = model.defaultLocale;
+  const rejectNullRequired = options.rejectNullRequired === true;
 
   const typeOf = (name: string): TypeDefinition => {
     const type = Object.hasOwn(model.types, name) ? model.types[name] : undefined;
@@ -118,10 +125,10 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     if (isErr(prepared)) throw new Error(`content/default: cannot prepare collection "${name}": ${prepared.error.message}`);
   }
 
-  const validate = (typeName: string, data: Record<string, unknown>, mode: "create" | "update", options?: LocaleOptions): Validation => {
+  const validate = (typeName: string, data: Record<string, unknown>, mode: "create" | "update", localeOptions?: LocaleOptions): Validation => {
     const type = typeOf(typeName);
     const errors: FieldError[] = [];
-    if (options?.locale !== undefined && !locales.includes(options.locale)) errors.push({ field: "locale", message: `unknown locale "${options.locale}"` });
+    if (localeOptions?.locale !== undefined && !locales.includes(localeOptions.locale)) errors.push({ field: "locale", message: `unknown locale "${localeOptions.locale}"` });
     const out: Record<string, unknown> = {};
     for (const field of Object.keys(data)) {
       if (RESERVED.has(field)) errors.push({ field, message: "is set by the system" });
@@ -131,7 +138,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
       const def = definition(raw);
       const value = data[field];
       if (value === undefined || value === null) {
-        if (mode === "create" && def.required) errors.push({ field, message: "required" });
+        if (def.required && (mode === "create" || (rejectNullRequired && value === null && !def.localized))) errors.push({ field, message: "required" });
         else if (value === null) out[field] = null;
         continue;
       }
