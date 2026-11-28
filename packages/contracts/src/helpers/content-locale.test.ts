@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import type { Content, ContentDocument, ContentModel } from "../content.ts";
 import { ok } from "../errors.ts";
-import { narrowListTranslations, publishedLocale, satisfiesFilter } from "./content-locale.ts";
+import { localeColumnKey, localizedColumn, narrowListTranslations, publishedLocale, satisfiesFilter } from "./content-locale.ts";
 
 const model: ContentModel = {
   locales: ["de", "en"],
@@ -346,5 +346,23 @@ describe("narrowListTranslations", () => {
     expect(calls.length).toBe(2);
     expect(result.ok && result.value.find((d) => d.id === "p0")?._translations).toEqual({ de: true, en: true });
     expect(result.ok && result.value.find((d) => d.id === "p500")?._translations).toEqual({ de: true, en: false });
+  });
+});
+
+describe("localeColumnKey and localizedColumn", () => {
+  it("leave a code without a hyphen as it is, case included", () => {
+    for (const code of ["de", "en", "de_CH", "DE", "zh_Hant"]) expect(localeColumnKey(code)).toBe(code);
+    expect(localizedColumn("title", "de")).toBe("title__de");
+  });
+
+  it("replace every hyphen by an underscore and keep the case", () => {
+    expect(localeColumnKey("de-CH")).toBe("de_CH");
+    expect(localeColumnKey("zh-Hant-TW")).toBe("zh_Hant_TW");
+    expect(localizedColumn("title", "de-CH")).toBe("title__de_CH");
+    expect(localizedColumn("_hint", "fr-ch")).toBe("_hint__fr_ch");
+  });
+
+  it("map a hyphenated code and its underscore spelling to the same key", () => {
+    expect(localeColumnKey("de-CH")).toBe(localeColumnKey("de_CH"));
   });
 });

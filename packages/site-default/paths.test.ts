@@ -466,3 +466,15 @@ describe("site/default routed paths: a translation without a slug of its own", (
     expectErr(await content.update("pages", page.id, { title: "Only DE" }, { locale: "en" }), "VALIDATION");
   });
 });
+
+describe("site/default routed paths: a locale code with a region", () => {
+  const REGIONAL: ContentModel = { ...MODEL, locales: ["de-CH", "fr-CH"], defaultLocale: "de-CH" };
+
+  it("keeps the code as the URL prefix and resolves the path under it", async () => {
+    const { content, paths, site } = await routedSite({ model: REGIONAL });
+    const page = expectOk(await content.create("pages", { slug: "fest", title: "Fest", status: "published" }));
+    expectOk(await content.update("pages", page.id, { slug: "fete", title: "Fête", status: "published" }, { locale: "fr-CH" }));
+    expect(paths.pathsOf("pages", page.id, "reachable")).toEqual({ "de-CH": "/fest", "fr-CH": "/fr-CH/fete" });
+    expect(expectOk(await site.resolve("pages", "fr-CH/fete", { rules: published }))).toMatchObject({ id: page.id, _locale: "fr-CH" });
+  });
+});

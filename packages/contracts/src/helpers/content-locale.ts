@@ -5,6 +5,20 @@ import type { Filter } from "../query.ts";
 const RESERVED_FIELDS = new Set(["id", "createdAt", "updatedAt"]);
 
 /**
+ * The part of a column name that stands for `locale`: the code with every `-` replaced by `_`, so `de-CH` is
+ * stored as `de_CH`. A code without a hyphen maps to itself; the case is kept. The code itself stays `de-CH`
+ * everywhere it faces outward (URL prefix, `_locale`, `?locale=`).
+ */
+export function localeColumnKey(locale: string): string {
+  return locale.replaceAll("-", "_");
+}
+
+/** The column that holds the localized `field` for `locale`: `title` and `de-CH` give `title__de_CH`. */
+export function localizedColumn(field: string, locale: string): string {
+  return `${field}__${localeColumnKey(locale)}`;
+}
+
+/**
  * Whether `id`'s row at `locale` satisfies `filter`, decided by `content.list` itself: a
  * `Condition` entry (`{ in: [...] }`, `{ ne: ... }`, …) is evaluated with the store's own
  * semantics, never reimplemented here, so it can never turn into a false negative or a thrown

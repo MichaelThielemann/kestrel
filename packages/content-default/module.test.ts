@@ -2,14 +2,14 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { boot as bootKestrel, checkBoot, defineModule, KestrelBootError } from "@michaelthielemann/kestrel";
 import type { ContentDocument } from "@michaelthielemann/kestrel-contracts/content";
-import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
+import { PERSISTENCE, type Document } from "@michaelthielemann/kestrel-contracts/persistence";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Context, Step, StepFactory } from "@michaelthielemann/kestrel/context";
 import type { Contract } from "@michaelthielemann/kestrel/defineContract";
 import type { Deps } from "@michaelthielemann/kestrel/defineModule";
 import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
-import { silentLogger } from "@michaelthielemann/kestrel/logger";
+import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { ok } from "@michaelthielemann/kestrel/result";
 import type { RunResult } from "@michaelthielemann/kestrel/runner";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
@@ -495,6 +495,59 @@ describe("content/default: rejectNullRequired", () => {
     expect(input.required).toBeUndefined();
     const set = module.describe!(instance).set;
     expect((typeof set === "function" ? set("notes") : set).input?.required).toEqual(["slug", "title", "status"]);
+  });
+});
+
+describe("content/default: locale codes", () => {
+  const localized = { notes: { kind: "multi", fields: { title: { type: "text", localized: true } } } };
+  const plain = { notes: { kind: "multi", fields: { title: "text" } } };
+
+  async function bootWith(extra: Record<string, unknown>, logger: Logger = silentLogger) {
+    const db = createFakePersistence();
+    const deps: Deps = {
+      get: <T>(contract: Contract<T>): T => boundaryCast<T>(contract.name === PERSISTENCE.name ? db : undefined, "host"),
+      find: <T>(): T | undefined => undefined,
+      logger,
+      root: process.cwd(),
+      eventTriggers: [],
+    };
+    return { instance: await module.setup(configSchema.parse(extra), deps), db };
+  }
+
+  function recording(): { logger: Logger; warnings: string[] } {
+    const warnings: string[] = [];
+    return { warnings, logger: { ...silentLogger, warn: (message: string) => void warnings.push(message) } };
+  }
+
+  it("refuses a code outside the pattern at boot when a field is localized, naming the code", async () => {
+    await expect(bootWith({ types: localized, locales: ["de", "de.CH"], defaultLocale: "de" })).rejects.toThrow(/"de\.CH"/);
+  });
+
+  it("boots with a warning naming the code when no field is localized", async () => {
+    const { logger, warnings } = recording();
+    const { instance } = await bootWith({ types: plain, locales: ["de", "de.CH"], defaultLocale: "de" }, logger);
+    expect(boundaryCast<{ locales: string[] }>((await run(["content.describeModel"], {}, instance)).result, "host").locales).toEqual(["de", "de.CH"]);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('"de.CH"');
+  });
+
+  it("does not warn for valid codes", async () => {
+    const { logger, warnings } = recording();
+    await bootWith({ types: plain, locales: ["de-CH", "de_AT"], defaultLocale: "de-CH" }, logger);
+    expect(warnings).toEqual([]);
+  });
+
+  it("refuses de-CH next to de_CH and next to de-ch at boot when a field is localized, naming both", async () => {
+    await expect(bootWith({ types: localized, locales: ["de-CH", "de_CH"], defaultLocale: "de-CH" })).rejects.toThrow(/"de-CH" and "de_CH"/);
+    await expect(bootWith({ types: localized, locales: ["de-CH", "de-ch"], defaultLocale: "de-CH" })).rejects.toThrow(/"de-CH" and "de-ch"/);
+  });
+
+  it("boots de-CH with a localized field and keeps the code in the model", async () => {
+    const { instance, db } = await bootWith({ types: localized, locales: ["de-CH", "fr-CH"], defaultLocale: "de-CH" });
+    const res = await run(["content.create:notes"], { body: { title: "Grüezi" }, query: { locale: "de-CH" } }, instance);
+    expect(res.status).toBe(200);
+    const row = await db.findOne<Document>("notes", { id: boundaryCast<ContentDocument>(res.result, "host").id });
+    expect(row.ok && row.value).toMatchObject({ title__de_CH: "Grüezi" });
   });
 });
 

@@ -9,6 +9,7 @@ import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import { isErr } from "@michaelthielemann/kestrel/result";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
+import { localizedColumn } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
 import { OFFLINE_COMMAND, refusalOf, runShapeMigrations } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import { err, failure } from "@michaelthielemann/kestrel-contracts/errors";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -245,7 +246,7 @@ interface RoutedRows {
 }
 
 function columnOf(fields: Record<string, { localized?: boolean }>, field: string, locale: string): string {
-  return fields[field]?.localized === true ? `${field}__${locale}` : field;
+  return fields[field]?.localized === true ? localizedColumn(field, locale) : field;
 }
 
 async function readRouted(db: Persistence, typeName: string, fields: Record<string, { localized?: boolean }>, route: DataRoute, locales: readonly string[]): Promise<Map<string, Document>> {
@@ -436,7 +437,7 @@ async function underscoreFieldCounts(file: string, db: Persistence, contentModel
     if (isOrphanProbe && declaredFields.get(typeName)?.has(shadowField)) continue;
     if (!columnsByType.has(typeName)) columnsByType.set(typeName, existingColumns(file, typeName));
     const columns = columnsByType.get(typeName);
-    const columnsOf = localized ? locales.map((locale) => ({ locale, column: `${shadowField}__${locale}` })) : [{ locale: "unlocalized", column: shadowField }];
+    const columnsOf = localized ? locales.map((locale) => ({ locale, column: localizedColumn(shadowField, locale) })) : [{ locale: "unlocalized", column: shadowField }];
     if (isOrphanProbe && (columns === undefined || !columnsOf.some((c) => columns.has(c.column)))) continue;
 
     const perLocale: Record<string, number | null> = {};

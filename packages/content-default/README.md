@@ -5,7 +5,12 @@
 document in `to`; existence and delete protection are checked by `references-default`. Pages, settings, posts are config
 entries, not modules. With `locales`/`defaultLocale`, localized fields are stored per locale
 (`title__de`) and resolved on read with fallback to the default locale; `required` and `unique`
-apply per locale. The locale comes from `params.locale` or `payload.locale`. Reads are strict:
+apply per locale. A locale code may contain letters, digits, `_` and `-`, so a region code such as `de-CH`
+works: its column is `title__de_CH` (the `-` becomes `_`), while the URL prefix, `_locale` and `?locale=` keep
+`de-CH`. Boot fails naming the code when a model with a localized field has a code outside that set, or two codes
+that give the same column (`de-CH` and `de_CH`, or `de-CH` and `de-ch`, since a column name ignores case). A model
+without a localized field has no such columns and boots with any code, with a warning for one outside the set; a
+later major refuses it at boot. The locale comes from `params.locale` or `payload.locale`. Reads are strict:
 a missing translation is `null`; `fallback: true` (step argument `?fallback=true`) fills it from
 the default locale and reports the origin per field in `_locales`; `_translations` says per locale
 whether the required localized fields are present. `completeWhen: { field: "status", equals: "published" }` on a type refuses to set that value for

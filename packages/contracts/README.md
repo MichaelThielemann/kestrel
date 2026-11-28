@@ -102,6 +102,9 @@ field the type does not declare, which is simply unserved rather than an error. 
 reads: `publishedLocale` decides every locale's filter membership fresh, on the store, and never
 caches or reuses one call's result for another (`site-default`'s README states the count this comes
 to for `resolve`).
+`localeColumnKey` and `localizedColumn` name the column of a localized field: `localizedColumn("title", "de-CH")` is
+`title__de_CH`, the one place that maps a locale code to a column name, for `content-default` and the stored-data
+checks of `upgrade`.
 Consumers may define their own contracts with `defineContract` from the core; the core treats
 them exactly like these.
 
@@ -148,7 +151,7 @@ opposed to the frozen `StepSet` type they return), `helpers/steps` (`STEP_SETS`,
 sets a reader consults for the portability marking), `helpers/events.envelope` (`eventEnvelope`,
 `parseEmitSpec`, `withEventIdentity`, `relaySummary`, `mergeRelayReport` — runtime logic built on the
 frozen shapes in `events.steps`), `helpers/persistence.owned` (`ownedPersistence`),
-`helpers/content-locale` (`satisfiesFilter`, `publishedLocale`, `narrowListTranslations`),
+`helpers/content-locale` (`satisfiesFilter`, `publishedLocale`, `narrowListTranslations`, `localeColumnKey`, `localizedColumn`),
 `helpers/html-allowlist` (`HTML_ALLOWED_TAGS`, `HTML_ALLOWED_ATTRIBUTES`, `HTML_ALLOWED_SCHEMES`, `HTML_IMG_SCHEMES`,
 `HTML_ID_PATTERN`, `isAllowedHtmlUrl`, `normalizeHtmlAttributes`),
 `helpers/session` (`SESSION_COOKIE`, `SECURE_SESSION_COOKIE`, `sessionCookieName`, `requestToken`, `sessionCookie`,

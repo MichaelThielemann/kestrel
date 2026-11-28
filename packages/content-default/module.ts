@@ -11,7 +11,7 @@ import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { KestrelBootError, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
-import { createContentDefault, SYSTEM_FIELDS, type ContentDefault } from "./impl.ts";
+import { createContentDefault, hasLocalizedField, SYSTEM_FIELDS, unusableLocales, type ContentDefault } from "./impl.ts";
 
 const fieldType = z.enum(["text", "richtext", "number", "boolean", "date", "slug", "json", "enum", "ref"]);
 const field = z.union([
@@ -242,6 +242,9 @@ export default defineModule({
     const model: ContentModel = { types: boundaryCast<ContentModel["types"]>(config.types, "host") };
     if (config.locales !== undefined) model.locales = config.locales;
     if (config.defaultLocale !== undefined) model.defaultLocale = config.defaultLocale;
+    if (!hasLocalizedField(model)) {
+      for (const code of unusableLocales(model)) logWarn(deps.logger, `content/default: locale "${code}" is no valid code (letters, digits, "_" and "-" only); the model boots because no field is localized, and a later major refuses the code at boot`, { locale: code });
+    }
     const created = await createContentDefault(model, deps.get(PERSISTENCE), Date.now, { rejectNullRequired: config.rejectNullRequired });
     return { ...created, maxLimit: config.maxLimit, defaultLimit: config.defaultLimit ?? config.maxLimit, rejectNullRequired: config.rejectNullRequired, logger: deps.logger };
   },

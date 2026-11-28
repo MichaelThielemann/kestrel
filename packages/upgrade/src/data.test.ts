@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import { createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
 import { createPersistenceSqlite } from "@michaelthielemann/kestrel-persistence-sqlite/impl";
 import { runDataStep, storageFindings } from "./data.ts";
 import { runUpgradeCli } from "./plugin.ts";
@@ -232,6 +233,34 @@ describe("runDataStep: underscore-field counts", () => {
     expect(result.exitCode).toBe(0);
     expect(result.report?.underscoreFields).toEqual({ "page._hint": { de: 1, en: 1 } });
     expect(result.report?.findings).toEqual([expect.objectContaining({ rule: "data/underscore-field-stored", message: expect.stringMatching(/1 in "de".*1 in "en"/) as unknown })]);
+  });
+
+  it("counts per locale column for a localized field of a locale code with a region", async () => {
+    const root = await contentProjectRoot({ locales: ["de-CH", "fr-CH"], types: { page: { kind: "multi", fields: { _hint: { type: "string", localized: true } } } } });
+    const file = join(dir, "kestrel.db");
+    const db = createPersistenceSqlite({ file });
+    await db.ensureCollection("page", { _hint__de_CH: "string", _hint__fr_CH: "string" });
+    await db.createOne("page", { id: "1", _hint__de_CH: "wert", _hint__fr_CH: null });
+    db.close();
+    const result = await runDataStep(file, root);
+    expect(result.exitCode).toBe(0);
+    expect(result.report?.underscoreFields).toEqual({ "page._hint": { "de-CH": 1, "fr-CH": 0 } });
+  });
+
+  it("boots content/default with a locale code with a region against the real sqlite persistence", async () => {
+    const file = join(dir, "kestrel.db");
+    const db = createPersistenceSqlite({ file });
+    const content = await createContentDefault({ locales: ["de-CH", "fr-CH"], defaultLocale: "de-CH", types: { page: { kind: "multi", fields: { title: { type: "text", localized: true } } } } }, db);
+    const created = await content.create("page", { title: "Grüezi" }, { locale: "de-CH" });
+    expect(created.ok).toBe(true);
+    db.close();
+    const raw = new DatabaseSync(file);
+    const columns = raw.prepare('PRAGMA table_info("page")').all().map((c) => String(c.name));
+    const stored = raw.prepare('SELECT "title__de_CH" AS title FROM "page"').all();
+    raw.close();
+    expect(columns).toEqual(expect.arrayContaining(["title__de_CH", "title__fr_CH"]));
+    expect(columns).not.toContain("title__de-CH");
+    expect(stored).toEqual([{ title: "Grüezi" }]);
   });
 
   it("finds nothing to count when the project has no content-default module", async () => {

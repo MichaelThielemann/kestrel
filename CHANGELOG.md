@@ -239,6 +239,15 @@
   optional fields and localized required fields (checked through `completeWhen`) stay as they are. Without the key
   nothing changes. `createContentDefault` takes the switch as the option `{ rejectNullRequired }` after `now`.
 
+- `content-default`: a locale code with a region such as `de-CH` works with localized fields. The column of a localized
+  field replaces `-` in the code by `_` (`title__de_CH`); the code itself stays `de-CH` in the URL prefix, `_locale` and
+  `?locale=`. A code without a hyphen keeps its column, so no stored data changes. A model with a localized field now
+  refuses at boot a locale code outside letters, digits, `_` and `-`, and two codes that share one column (`de-CH` and
+  `de_CH`, or `de-CH` and `de-ch`), naming the codes, where the start used to end in an error about a column name. A
+  model without a localized field boots with any code and logs a warning for one outside that set; a later major
+  refuses it. `kestrel-contracts`: the helpers `localeColumnKey(locale)` and `localizedColumn(field, locale)` in
+  `helpers/content-locale` build that name; `kestrel upgrade data` uses them to read the stored columns.
+
 ### Changed
 
 - `core`, `h3`: the `http` log line of a request answered with status 500 or above is written through

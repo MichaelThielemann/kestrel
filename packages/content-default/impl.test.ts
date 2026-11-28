@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { contentContractTests } from "@michaelthielemann/kestrel-contracts/content.contract.test";
+import type { Document } from "@michaelthielemann/kestrel-contracts/persistence";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -438,5 +439,50 @@ describe("content/default: writes that expect the updatedAt the caller read", ()
     const single = expectOk(await content.set("redirects", { rules: [] }));
     const again = expectOk(await content.set("redirects", { rules: [] }));
     expect(again.updatedAt).toBe(single.updatedAt + 1);
+  });
+});
+
+describe("content/default: locale codes with a region", () => {
+  const modelOf = (locales: string[]) => ({
+    locales,
+    defaultLocale: locales[0] ?? "de",
+    types: { pages: { kind: "multi" as const, fields: { title: { type: "text" as const, localized: true }, note: "text" as const } } },
+  });
+
+  it("stores a localized field of de-CH in the column title__de_CH and reads it back under de-CH", async () => {
+    const db = createFakePersistence();
+    const content = await createContentDefault(modelOf(["de-CH", "fr-CH"]), db);
+    const page = expectOk(await content.create("pages", { title: "Grüezi" }, { locale: "de-CH" }));
+    expectOk(await content.update("pages", page.id, { title: "Salut" }, { locale: "fr-CH" }));
+    const row = expectOk(await db.findOne<Document>("pages", { id: page.id }));
+    expect(row).toMatchObject({ title__de_CH: "Grüezi", title__fr_CH: "Salut" });
+    expect(Object.keys(row ?? {})).not.toContain("title__de-CH");
+    expect(expectOk(await content.get("pages", page.id, { locale: "de-CH" }))).toMatchObject({ title: "Grüezi", _translations: { "de-CH": true, "fr-CH": true } });
+    expect(expectOk(await content.list("pages", { title: "Salut" }, { locale: "fr-CH" })).total).toBe(1);
+  });
+
+  it("rejects a code outside letters, digits, underscore and hyphen when the model has a localized field, naming the code", () => {
+    expect(() => validateModel(modelOf(["de", "de.CH"]))).toThrow(/locale "de\.CH"/);
+    expect(() => validateModel(modelOf(["de", "en US"]))).toThrow(/locale "en US"/);
+  });
+
+  it("accepts every code that is a column name today, and region codes", () => {
+    expect(() => validateModel(modelOf(["de_CH", "fr-CH", "en", "ZH-hant"]))).not.toThrow();
+  });
+
+  it("accepts a code outside the pattern when no field is localized", () => {
+    const model = { locales: ["de.CH"], defaultLocale: "de.CH", types: { pages: { kind: "multi" as const, fields: { title: "text" as const } } } };
+    expect(() => validateModel(model)).not.toThrow();
+  });
+
+  it("rejects codes that map to the same column, naming both, from createContentDefault too", async () => {
+    expect(() => validateModel(modelOf(["de-CH", "de_CH"]))).toThrow(/"de-CH" and "de_CH"/);
+    expect(() => validateModel(modelOf(["de-CH", "de-ch"]))).toThrow(/"de-CH" and "de-ch"/);
+    await expect(createContentDefault(modelOf(["de-CH", "de-ch"]), createFakePersistence())).rejects.toThrow(/"de-CH" and "de-ch"/);
+  });
+
+  it("does not compare the codes of a model without a localized field", () => {
+    const model = { locales: ["de-CH", "de_CH"], defaultLocale: "de-CH", types: { pages: { kind: "multi" as const, fields: { title: "text" as const } } } };
+    expect(() => validateModel(model)).not.toThrow();
   });
 });

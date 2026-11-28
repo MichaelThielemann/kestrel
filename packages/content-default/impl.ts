@@ -1,5 +1,6 @@
 import type { Content, ContentDocument, ContentError, ContentModel, FieldDefinition, FieldError, FieldType, LocaleOptions, TypeDefinition, Validation } from "@michaelthielemann/kestrel-contracts/content";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
+import { localeColumnKey, localizedColumn } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { noteRead } from "@michaelthielemann/kestrel/reads";
 import type { Err } from "@michaelthielemann/kestrel/result";
@@ -8,6 +9,7 @@ import type { Document, FieldType as StorageType, Filter, FindOptions, Persisten
 /** The members every document carries and the system sets: `id`, `createdAt`, `updatedAt`. A filter or sort may name them on any type. */
 export const SYSTEM_FIELDS: ReadonlySet<string> = new Set(["id", "createdAt", "updatedAt"]);
 const RESERVED = SYSTEM_FIELDS;
+const LOCALE_CODE = /^[A-Za-z0-9_-]+$/;
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const STORAGE: Record<FieldType, StorageType> = { text: "string", richtext: "string", slug: "string", enum: "string", ref: "string", number: "number", date: "number", boolean: "boolean", json: "json" };
 
@@ -40,6 +42,28 @@ function check(def: FieldDefinition, value: unknown): { ok: true; value: unknown
   }
 }
 
+/** The locale codes of `model` that no column name can be built from; localized fields are stored in a column per code. */
+export function unusableLocales(model: ContentModel): string[] {
+  return [...new Set([...(model.locales ?? []), ...(model.defaultLocale === undefined ? [] : [model.defaultLocale])])].filter((code) => !LOCALE_CODE.test(code));
+}
+
+/** Whether any field of `model` is localized, which gives it a column per locale code. */
+export function hasLocalizedField(model: ContentModel): boolean {
+  return Object.values(model.types).some((type) => Object.values(type.fields).some((raw) => definition(raw).localized === true));
+}
+
+function assertLocaleColumns(model: ContentModel): void {
+  const [unusable] = unusableLocales(model);
+  if (unusable !== undefined) throw new Error(`content/default: locale "${unusable}" cannot be used with localized fields: a code may only contain letters, digits, "_" and "-", because each locale has a column of its own`);
+  const seen = new Map<string, string>();
+  for (const code of new Set(model.locales ?? [])) {
+    const key = localeColumnKey(code).toLowerCase();
+    const other = seen.get(key);
+    if (other !== undefined) throw new Error(`content/default: locales "${other}" and "${code}" would share one column per localized field; a column name ignores case and maps "-" to "_"`);
+    seen.set(key, code);
+  }
+}
+
 export function validateModel(model: ContentModel): void {
   const locales = model.locales ?? [];
   for (const [name, type] of Object.entries(model.types)) {
@@ -63,6 +87,7 @@ export function validateModel(model: ContentModel): void {
       if (def.localized && locales.length === 0) throw new Error(`content/default: "${name}.${field}" is localized but the model declares no locales`);
     }
   }
+  if (hasLocalizedField(model)) assertLocaleColumns(model);
 }
 
 function fieldFailure(type: string, errors: FieldError[]): Err<KestrelError<"VALIDATION">> {
@@ -111,7 +136,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     if (!locales.includes(options.locale)) return err(failure("VALIDATION", `content/default: unknown locale "${options.locale}"`));
     return ok(options.locale);
   };
-  const column = (field: string, def: FieldDefinition, locale: string | undefined): string => (def.localized ? `${field}__${locale ?? ""}` : field);
+  const column = (field: string, def: FieldDefinition, locale: string | undefined): string => (def.localized ? localizedColumn(field, locale ?? "") : field);
 
   for (const [name, type] of Object.entries(model.types)) {
     const schema: Schema = { createdAt: "number", updatedAt: "number" };
