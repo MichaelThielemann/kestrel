@@ -202,6 +202,13 @@
 - `kestrel-ops`, `target-cloudfoundry`: `kestrel update` warns (`verify ready`) when the readiness answer is 200 and
   its body is not a JSON object, for instance because a proxy cut it. The verdict still follows the status. A
   `ReadyProbe` of outcome `ready` has the new optional field `note`.
+- `kestrel-ops`: `update rollback`, `update abort` and the guarded rollback after a failed verification record the
+  journal step `rollback-guard` (phase `rollback`) as started before they stop the app, so a process that ends between
+  the stop and the start of the rollback leaves the run `rolling-back`: `update status` names `update rollback`, and
+  `update accept` and `update resume` refuse it. The step ends as `done` with the `pre-restore` backup, as `skipped`
+  when the guard ends without a rollback and the app runs again, after which the run reads as before, and as `failed`
+  when the app does not start again. Earlier, such a run read `verified`, so `update status` recommended
+  `update accept` with the app stopped. Journals without the step read as before.
 - `kestrel-ops`: the `gate` entry of a deploy records `sourceMajor`, the major of the release that wrote the stored
   data the pending storage migrations convert (null without pending storage migrations or when it cannot be told).
   `update resume` of a deploy with unknown running versions that stopped between `stop` and `cutover-backup` takes

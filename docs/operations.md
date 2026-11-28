@@ -350,7 +350,12 @@ is written between the report and the stop. It then compares the stopped state w
 shows what would be lost and needs the environment's name as the answer to `rollback-accepted`; without it the app
 is started again and the run stays as it was. Every such rollback takes a verified `pre-restore` backup of the
 stopped app before it changes the store; once the command ended, its retention keeps it like any other
-`pre-restore` backup. `kestrel update abort` of a run whose new release started goes through the same steps. A
+`pre-restore` backup. Before the stop it records the step `rollback-guard` as started, so the run reads
+`rolling-back` from then on: a process that ends between the stop and the start of the rollback leaves a stopped app
+and a run that `update status` shows as `rolling-back` with `update rollback` as the next command, which `update
+accept` and `update resume` refuse. The step ends as `done` with the `pre-restore` backup, as `skipped` when no
+rollback follows and the app runs, which lets the run read as it did before, and as `failed` when the app does not
+start again, which keeps it `rolling-back`. `kestrel update abort` of a run whose new release started goes through the same steps. A
 halted run whose verification fails again, and a deploy that `update resume` continues after a start an earlier
 process began whose verification or start then fails, is rolled back automatically only when its release wrote
 nothing since its start, after the stop and a `pre-restore` backup; otherwise it stays halted with exit 1 and
@@ -423,8 +428,8 @@ the same comparison. A run whose failed verification is recorded but whose rollb
 whose step after the stop failed before its automatic rollback began, go through that stop, question and
 `pre-restore` backup too and are rolled back, a halted run is verified again, and a verified run whose retire did
 not finish retires the older releases. A run that has not finished its stop is not resumed; `update abort` ends it.
-An `update rollback` that ended before its rollback began, and a verification that failed after `accept`, leave the
-run `rolling-back` with nothing for `update resume` to continue; `update status` names `update rollback` for it,
+An `update rollback` that ended before its rollback began, also one that ended between its stop and its rollback,
+and a verification that failed after `accept`, leave the run `rolling-back` with nothing for `update resume` to continue; `update status` names `update rollback` for it,
 which goes through the stop, the question and the `pre-restore` backup again and rolls back.
 `kestrel update abort` ends an open run: before the promotion it starts the previous release on the unchanged
 replica and releases the pin on the cutover backup, after it it rolls back first.

@@ -3,7 +3,7 @@ import { LOCATION } from "../harness.fixture.ts";
 import { jsonBytes, keys } from "../layout.ts";
 import type { ObjectStore } from "../store.ts";
 import { createUpdateHarness, type UpdateHarness } from "./harness.fixture.ts";
-import { RUN_STEP } from "./journal.ts";
+import { ROLLBACK_GUARD_STEP, RUN_STEP } from "./journal.ts";
 import { rollbackCommand } from "./rollback.ts";
 import { resumeAction } from "./resumeAction.ts";
 import { continueRun, createScenario, deployUntil, runOf, type Scenario } from "./scenario.fixture.ts";
@@ -176,7 +176,25 @@ describe("the next command of a run and update resume", () => {
     out.push([...deploy.slice(0, retire), accept]);
     prefixes(deploy, requested);
     prefixes([...deploy, accept], requested);
+    const guardAt = requested.findIndex((e) => e.step === ROLLBACK_GUARD_STEP && e.state === "started");
+    const guardStop = requested.findIndex((e, i) => i > guardAt && e.step === "stop" && e.state === "done");
+    expect([guardAt, guardStop].every((i) => i > 0)).toBe(true);
+    const guardEnd = (state: UpdateRecord["state"], data: Record<string, unknown> = {}): Entry => ({ step: ROLLBACK_GUARD_STEP, state, at: (requested[guardStop]?.at ?? 0) + 1, data: { phase: "rollback", reason: "stopped", ...data } });
+    for (const head of [deploy, [...deploy, accept]]) {
+      out.push([...head, ...requested.slice(0, guardAt + 1), guardEnd("skipped")]);
+      out.push([...head, ...requested.slice(0, guardStop + 1), guardEnd("skipped")]);
+      out.push([...head, ...requested.slice(0, guardStop + 1), guardEnd("failed", { appStopped: true })]);
+    }
+    const failedVerdict: Entry = { step: "verify", state: "done", at: deploy[verify]?.at ?? 0, data: { phase: "deploy", verdict: "failed" } };
+    prefixes([...deploy.slice(0, verify), failedVerdict], requested.slice(guardAt, guardStop + 1));
+    out.push([...deploy.slice(0, verify), failedVerdict, ...requested.slice(guardAt, guardStop + 1), guardEnd("skipped")]);
     return out;
+  }
+
+  function guardOf(entries: readonly Entry[]): "open" | "closed" | null {
+    const last = entries.map((e) => e.step === ROLLBACK_GUARD_STEP).lastIndexOf(true);
+    if (last < 0 || entries.slice(last + 1).some((e) => e.step === "rollback" && e.state === "started")) return null;
+    return entries[last]?.state === "skipped" ? "closed" : "open";
   }
 
   it("names update resume only for a run update resume continues, and a command for every open run", async () => {
@@ -185,6 +203,8 @@ describe("the next command of a run and update resume", () => {
     const all = await journals(s);
     const seen = new Set<UpdateRunState>();
     let rollbackNamed = 0;
+    let guardsOpen = 0;
+    let guardsClosed = 0;
     for (const [i, entries] of all.entries()) {
       const runId = `prefix${i}`;
       await writeRun(s.h.store, runId, entries);
@@ -193,6 +213,16 @@ describe("the next command of a run and update resume", () => {
       const action = resumeAction(run);
       const label = `${run.state} after ${entries.map((e) => `${e.step}-${e.state}`).join(", ")}: next ${String(next)}, action ${String(action)}`;
       seen.add(run.state);
+      const guard = guardOf(entries);
+      if (guard === "open") expect(run.state, label).toBe("rolling-back");
+      if (guard === "closed") {
+        const opened = entries.findIndex((e) => e.step === ROLLBACK_GUARD_STEP && e.state === "started");
+        const withoutGuard = `${runId}-unguarded`;
+        await writeRun(s.h.store, withoutGuard, entries.slice(0, opened));
+        expect(run.state, label).toBe((await runOf(s, withoutGuard)).state);
+        guardsClosed += 1;
+      }
+      if (guard === "open") guardsOpen += 1;
       if (next?.startsWith("kestrel update resume ") === true) expect(action, label).not.toBeNull();
       if (action === null) expect(next?.startsWith("kestrel update resume ") === true, label).toBe(false);
       if (OPEN_STATES.has(run.state)) expect(next, label).not.toBeNull();
@@ -204,5 +234,7 @@ describe("the next command of a run and update resume", () => {
     }
     expect([...seen].sort()).toEqual(["accepted", "deploying", "down", "halted", "rolled-back", "rolling-back", "untouched", "verified", "verifying"]);
     expect(rollbackNamed).toBeGreaterThan(0);
+    expect(guardsOpen).toBeGreaterThan(0);
+    expect(guardsClosed).toBeGreaterThan(0);
   });
 });

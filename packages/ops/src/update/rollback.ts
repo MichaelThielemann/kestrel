@@ -12,7 +12,7 @@ import { deleteSessions, hasAccessChanges, lossReport, sha256, type LossReport }
 import { stableList, type ObjectInfo } from "../store.ts";
 import { releaseUpdatePin } from "./cleanup.ts";
 import { holdsUpdatePin } from "./savedCode.ts";
-import { continueJournal, listUpdateRuns, readUpdateRun, reportOf } from "./journal.ts";
+import { continueJournal, listUpdateRuns, readUpdateRun, reportOf, ROLLBACK_GUARD_STEP } from "./journal.ts";
 import { updateKeys } from "./layout.ts";
 import { reportedVersions, runtimeOf } from "./plan.ts";
 import { stoppedAfterRollback } from "./status.ts";
@@ -515,15 +515,40 @@ export type LossMode = "ask" | "backup";
  * `accept`). When it differs in more than login sessions,
  * it prints what the rollback discards and, in mode `ask`, needs the environment's name as the answer to
  * `rollback-accepted`; without it the app is started again and the result names why. It always ends with a verified
- * `pre-restore` backup of the stopped app. A run whose new release never started needs none of this.
+ * `pre-restore` backup of the stopped app. Before the stop it records `ROLLBACK_GUARD_STEP` as started, so a process
+ * that ends before the rollback records its own start leaves the run `rolling-back`, which `update rollback` continues;
+ * it records the step `done` with the `pre-restore` backup, `skipped` when it ends without a rollback and the app runs
+ * (again), and `failed` when it ends without a rollback and the app stays stopped. A run whose new release never
+ * started needs none of this.
  */
 export async function guardRollback(ctx: UpdateContext, run: UpdateRun, manifest: Manifest, mode: LossMode): Promise<{ ok: true } | { ok: false; message: string }> {
   if (!startedRelease(run)) return { ok: true };
   let stopped = false;
-  const restart = async (): Promise<string> => (stopped ? ((await startTarget(ctx).then(() => true, () => false)) ? fixedText`; the app was started again` : fixedText`; the app stays stopped and starting it again failed`) : "");
+  let stopping = false;
+  let opened = false;
+  const close = async (state: "skipped" | "failed", data: Record<string, unknown>): Promise<void> => {
+    if (opened) await ctx.journal.record(ROLLBACK_GUARD_STEP, state, { phase: "rollback", ...data }).catch((cause: unknown) => ctx.out.warn(`the journal entry ${ROLLBACK_GUARD_STEP}-${state} could not be written: ${messageOf(cause)}`));
+  };
+  const end = async (why: string): Promise<{ ok: false; message: string }> => {
+    if (stopped) {
+      if (await startTarget(ctx).then(() => true, () => false)) {
+        await close("skipped", { reason: why });
+        return { ok: false, message: fixedText`${why}; the app was started again` };
+      }
+      await close("failed", { reason: why, appStopped: true });
+      return { ok: false, message: fixedText`${why}; the app stays stopped and starting it again failed` };
+    }
+    const running = !stopping || (await ctx.target.status().then((status) => status.state === "started", () => false));
+    await close(running ? "skipped" : "failed", { reason: why, ...(running ? {} : { appStopped: true }) });
+    return { ok: false, message: why };
+  };
   try {
     await checkClockForPromotion(ctx);
+    await ctx.journal.record(ROLLBACK_GUARD_STEP, "started", { phase: "rollback", mode });
+    opened = true;
+    stopping = true;
     const stop = await stopTarget(ctx);
+    stopping = false;
     stopped = stop.wasRunning;
     const seal = await ctx.steps.waitForSeal(ctx, stop.stoppedAt, stoppedVersions(run));
     await acceptSeal(ctx, seal, stop.stoppedAt);
@@ -535,15 +560,16 @@ export async function guardRollback(ctx: UpdateContext, run: UpdateRun, manifest
         if (name !== ctx.envName) {
           const env = literal(ctx.envName);
           const why = name === null ? fixedText`stopped: "rollback-accepted" needs the environment's name ${env} as its answer ("rollback-accepted": "${env}" in --answers; --yes does not answer it)` : fixedText`stopped: "rollback-accepted" was answered with "${name}", not the environment's name`;
-          return { ok: false, message: fixedText`${why}${await restart()}` };
+          return await end(why);
         }
       }
     }
     const safety = await createBackup(ctx, { kind: "pre-restore", mode: { kind: "stopped", seal, stoppedAt: stop.stoppedAt }, pinFor: ctx.run.id });
     ctx.out.info(fixedText`pre-restore backup ${literal(safety.id)} written and verified`);
+    await ctx.journal.record(ROLLBACK_GUARD_STEP, "done", { phase: "rollback", backupId: safety.id });
     return { ok: true };
   } catch (error) {
-    return { ok: false, message: fixedText`the rollback stopped before it changed the store: ${messageOf(error)}${await restart()}` };
+    return end(fixedText`the rollback stopped before it changed the store: ${messageOf(error)}`);
   }
 }
 

@@ -8,6 +8,14 @@ import { UPDATE_PHASES, type DerivedReport, type StepTiming, type UpdatePhase, t
 /** The journal step that opens each command of an update run, with `{ command, env, phase }` as its data. */
 export const RUN_STEP = "run";
 
+/**
+ * The journal step of phase `rollback` that `guardRollback` records before it stops the app: while its `started`
+ * record has no closing record the run reads `rolling-back`; `done` (the `pre-restore` backup is written) keeps it
+ * there, `skipped` (the guard ended without a rollback and the app runs) brings back the state before the guard, and
+ * `failed` (the app stays stopped) keeps `rolling-back`. It is not a begun rollback, which `update resume` continues.
+ */
+export const ROLLBACK_GUARD_STEP = "rollback-guard";
+
 const JOURNAL_KEY = /^runs\/([^/]+)\/(\d{6})-(.+)-(started|done|failed|skipped)\.json$/;
 
 const isPhase = (value: unknown): value is UpdatePhase => typeof value === "string" && UPDATE_PHASES.some((phase) => phase === value);
@@ -86,8 +94,19 @@ function summarize(runId: string, env: string, firstCommand: string | null, reco
   let state: UpdateRunState = prepare ? "untouched" : "deploying";
   const run: UpdateRun = { runId, env, records, state, lastDone: null, lastSeq: records.at(-1)?.seq ?? 0, receipt: null, stagedDroplet: null, previousDroplet: null, cutoverBackup: null, promoted: null, versions: null, startedAt: records[0]?.at ?? 0, lastAt: records.at(-1)?.at ?? 0 };
   let stopping = false;
+  let beforeGuard: UpdateRunState | null = null;
   for (const r of records) {
     if (r.state === "done" && r.step !== RUN_STEP && r.step !== "run-done" && r.step !== "run-failed") run.lastDone = { phase: r.phase, step: r.step };
+    if (r.step === ROLLBACK_GUARD_STEP) {
+      if (r.state === "started") {
+        beforeGuard = state;
+        state = "rolling-back";
+      } else {
+        if (r.state === "skipped" && beforeGuard !== null) state = beforeGuard;
+        beforeGuard = null;
+      }
+      continue;
+    }
     if (r.phase === "prepare") {
       if (r.step === "receipt" && r.state === "done") state = "prepared";
       continue;

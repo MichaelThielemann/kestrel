@@ -7,9 +7,13 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { listGenerations, markerKey } from "../replica.ts";
 import { sha256 } from "../sqlite.ts";
 import { stableList, type ObjectStore } from "../store.ts";
-import { reportOf } from "./journal.ts";
+import { accept } from "./accept.ts";
+import { reportOf, ROLLBACK_GUARD_STEP, RUN_STEP } from "./journal.ts";
 import { updateKeys } from "./layout.ts";
+import { resume } from "./resume.ts";
+import { resumeAction } from "./resumeAction.ts";
 import { previousReleaseStart, rollback, rollbackCommand } from "./rollback.ts";
+import { nextCommand } from "./status.ts";
 import { acceptRun, blobsOf, continueRun, createScenario, deployUntil, guardStarts, newestOrigin, rowsOf, runOf, type Scenario, type ScenarioOptions } from "./scenario.fixture.ts";
 import { UPDATE_EXIT, type UpdateRecord } from "./types.ts";
 
@@ -401,6 +405,80 @@ describe("update rollback", () => {
     expect(outcome.exitCode, outcome.message).toBe(UPDATE_EXIT.done);
     expect(s.h.target.release.runtime).toBe("5.8.1");
     expect((await runOf(s, second.runId)).state).toBe("rolled-back");
+  });
+
+  async function diedInGuard(until: "stop" | "guard"): Promise<{ s: Scenario; runId: string }> {
+    const s = await scenario();
+    const deployed = await deployUntil(s, "verify");
+    const { ctx, run } = await continueRun(s, deployed.runId, "update rollback", {
+      yes: false,
+      steps: {
+        rollback: async () => {
+          throw new Error("the process ended");
+        },
+      },
+    });
+    await rollbackCommand(ctx, run);
+    const records = (await runOf(s, deployed.runId)).records;
+    const opened = records.map((r) => r.step === RUN_STEP && r.data.command === "update rollback").lastIndexOf(true);
+    const last = until === "stop" ? records.findIndex((r, i) => i > opened && r.step === "stop" && r.state === "done") : records.findIndex((r, i) => i > opened && r.step === ROLLBACK_GUARD_STEP && r.state === "done");
+    expect(last, until).toBeGreaterThan(opened);
+    for (const r of records.slice(last + 1)) await s.h.store.delete(LOCATION + keys.journal(deployed.runId, r.seq, r.step, r.state));
+    expect((await s.h.target.status()).state).toBe("stopped");
+    return { s, runId: deployed.runId };
+  }
+
+  for (const until of ["stop", "guard"] as const) {
+    it(`reads a verified run as rolling back when update rollback ended after ${until === "stop" ? "the stop" : "the safety backup"} and before the rollback began, names update rollback and refuses resume and accept`, async () => {
+      const { s, runId } = await diedInGuard(until);
+      const run = await runOf(s, runId);
+      expect(run.state).toBe("rolling-back");
+      expect(resumeAction(run)).toBeNull();
+      expect(nextCommand(run, "update deploy")).toBe(`kestrel update rollback --env prod --run ${runId}`);
+      const resumed = await continueRun(s, runId, "update resume");
+      expect(await resume(resumed.ctx, resumed.run)).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "rolling-back" });
+      const accepting = await continueRun(s, runId, "update accept");
+      const refused = await accept(accepting.ctx, accepting.run);
+      expect(refused).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "rolling-back" });
+      expect(refused.message).toContain("only a verified deploy can be accepted");
+
+      const { ctx, run: again } = await continueRun(s, runId, "update rollback", { yes: false });
+      const outcome = await rollbackCommand(ctx, again);
+      expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.done, state: "rolled-back" });
+      expect((await s.h.target.status()).state).toBe("started");
+      expect(s.h.target.release.runtime).toBe("5.8.1");
+    });
+  }
+
+  it("reads the run as before once the guard ends without a rollback and starts the app again", async () => {
+    const s = await scenario();
+    const deployed = await deployUntil(s, "verify");
+    s.h.target.app?.run(`INSERT INTO pages VALUES ('unsynced', 'Unsynced', 'Written just before the rollback')`);
+    const { ctx, run } = await continueRun(s, deployed.runId, "update rollback", { yes: false });
+    const refused = await rollbackCommand(ctx, run);
+    expect(refused).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "verified" });
+    expect((await s.h.target.status()).state).toBe("started");
+    const guard = (await runOf(s, deployed.runId)).records.filter((r) => r.step === ROLLBACK_GUARD_STEP).map((r) => r.state);
+    expect(guard).toEqual(["started", "skipped"]);
+    expect(nextCommand(await runOf(s, deployed.runId), "update deploy")).toBe(nextCommand(run, "update deploy"));
+  });
+
+  it("keeps the run rolling back when the guard ends without a rollback and the app does not start again", async () => {
+    const s = await scenario();
+    const deployed = await deployUntil(s, "verify");
+    s.h.target.app?.run(`INSERT INTO pages VALUES ('unsynced', 'Unsynced', 'Written just before the rollback')`);
+    const start = s.h.target.start.bind(s.h.target);
+    s.h.target.start = async () => {
+      s.h.target.start = start;
+      throw new Error("start refused");
+    };
+    const { ctx, run } = await continueRun(s, deployed.runId, "update rollback", { yes: false });
+    const refused = await rollbackCommand(ctx, run);
+    expect(refused.exitCode).toBe(UPDATE_EXIT.refused);
+    expect(refused.message).toContain("starting it again failed");
+    const after = await runOf(s, deployed.runId);
+    expect(after.state).toBe("rolling-back");
+    expect(nextCommand(after, "update deploy")).toBe(`kestrel update rollback --env prod --run ${deployed.runId}`);
   });
 
   it("refuses to roll back a run a later verified deploy superseded once the run holds no pin, and names the later run", async () => {
