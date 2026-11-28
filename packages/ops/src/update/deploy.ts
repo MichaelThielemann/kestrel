@@ -35,6 +35,7 @@ interface Flow {
   promoted: { generation: string; nonce: string; at: number } | null;
   startedAt: number | null;
   startedBefore: boolean;
+  sourceMajor?: number | null;
 }
 
 const record = (ctx: UpdateContext, step: DeployStep, state: "started" | "done" | "failed" | "skipped", data: Record<string, unknown> = {}): Promise<void> => ctx.journal.record(step, state, { phase: "deploy", ...data });
@@ -135,7 +136,8 @@ export async function deploy(ctx: UpdateContext): Promise<UpdateOutcome> {
     await checkClockForPromotion(ctx);
     const plan = withReceiptVersions(planned, gate.receipt);
     if (gate.accepts !== null) await acceptImplicitly(ctx, gate.accepts);
-    await record(ctx, "gate", "done", { receipt: gate.receipt === null ? null : `${gate.planHash}/${gate.receipt.runId}`, versions: plan.versions, planHash: gate.planHash, ordinary: gate.ordinary, pin: pinsCutover(plan), releaseContent: releaseContentMigrations(ctx), configuration: gate.configuration });
+    const storedMajor = plan.storage.length > 0 ? sourceMajor(plan, await releaseStorages(ctx)) : null;
+    await record(ctx, "gate", "done", { receipt: gate.receipt === null ? null : `${gate.planHash}/${gate.receipt.runId}`, versions: plan.versions, planHash: gate.planHash, ordinary: gate.ordinary, pin: pinsCutover(plan), releaseContent: releaseContentMigrations(ctx), configuration: gate.configuration, sourceMajor: storedMajor });
 
     step = "stage";
     await record(ctx, "stage", "started");
@@ -201,7 +203,7 @@ async function afterStop(ctx: UpdateContext, flow: Flow, entry: Entry): Promise<
     if (at("seal")) {
       step = "seal";
       await record(ctx, "seal", "started");
-      const major = flow.from === null && flow.plan !== null && flow.plan.storage.length > 0 ? sourceMajor(flow.plan, await releaseStorages(ctx)) : null;
+      const major = flow.from !== null ? null : flow.plan !== null && flow.plan.storage.length > 0 ? sourceMajor(flow.plan, await releaseStorages(ctx)) : (flow.sourceMajor ?? null);
       const seal = await ctx.steps.waitForSeal(ctx, flow.stoppedAt, flow.from, major);
       await acceptSeal(ctx, seal, flow.stoppedAt);
       await record(ctx, "seal", "done", { state: seal.state, generation: seal.generation });
@@ -322,7 +324,9 @@ const startedStep = (run: UpdateRun, step: string): boolean => run.records.some(
  * process deploys another release than the run, by its versions or by the content migrations the host facts name
  * (the gate records both), or, while the swap is still ahead, by the fingerprint of the configuration it would apply
  * (`UpdateTarget.checkReleaseConfiguration`); and checks the last step's postcondition first: a plan of the cutover database that
- * differs from the receipt or from the plan the gate recorded is refused; a migration that did not finish starts again from the cutover backup's database; a promotion whose generation
+ * differs from the receipt or from the plan the gate recorded is refused; a run whose seal is still ahead takes the
+ * source major the gate recorded (`sourceMajor` of its entry, see {@link sourceMajor}) for the seal and the cutover
+ * backup, and without that field neither; a migration that did not finish starts again from the cutover backup's database; a promotion whose generation
  * is not the newest any more is refused; after `promote` it swaps and starts; after `start` it verifies. A run whose
  * `start` began keeps its recorded start time, so verification counts the render and every crash since that start;
  * since its new release may have served from then on, a failed verification or a failure of the start ends through the
@@ -340,7 +344,8 @@ export async function continueDeploy(ctx: UpdateContext, run: UpdateRun): Promis
   const mismatch = releaseMismatch(ctx, run, gate) ?? (doneStep(run, "swap") ? null : await configurationMismatch(ctx, gate));
   if (mismatch !== null) return outcomeOf(ctx, UPDATE_EXIT.usage, fixedText`refusing to continue update run ${literal(run.runId)}: ${mismatch}; continue it with the bundle or checkout that started it (node .kestrel-ops/run.mjs update resume --env ${literal(ctx.envName)} --run ${literal(run.runId)}), or roll it back`);
   const pin = gate?.data.pin;
-  const flow: Flow = { plan: null, from: run.versions?.from ?? null, pin: pin !== false, staged: run.stagedDroplet, stoppedAt, cutoverBackup: run.cutoverBackup, promoted: run.promoted === null ? null : { ...run.promoted, at: unstamp(run.promoted.generation) }, startedAt: typeof recordedStart === "number" ? recordedStart : null, startedBefore: startedStep(run, "start") };
+  const recordedMajor = gate?.data.sourceMajor;
+  const flow: Flow = { plan: null, from: run.versions?.from ?? null, pin: pin !== false, staged: run.stagedDroplet, stoppedAt, cutoverBackup: run.cutoverBackup, promoted: run.promoted === null ? null : { ...run.promoted, at: unstamp(run.promoted.generation) }, startedAt: typeof recordedStart === "number" ? recordedStart : null, startedBefore: startedStep(run, "start"), ...(recordedMajor === null || typeof recordedMajor === "number" ? { sourceMajor: recordedMajor } : {}) };
   if (flow.promoted !== null) {
     if (!startedStep(run, "start")) {
       const newest = (await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll)).at(-1);

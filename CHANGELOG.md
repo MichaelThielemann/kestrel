@@ -202,6 +202,12 @@
 - `kestrel-ops`, `target-cloudfoundry`: `kestrel update` warns (`verify ready`) when the readiness answer is 200 and
   its body is not a JSON object, for instance because a proxy cut it. The verdict still follows the status. A
   `ReadyProbe` of outcome `ready` has the new optional field `note`.
+- `kestrel-ops`: the `gate` entry of a deploy records `sourceMajor`, the major of the release that wrote the stored
+  data the pending storage migrations convert (null without pending storage migrations or when it cannot be told).
+  `update resume` of a deploy with unknown running versions that stopped between `stop` and `cutover-backup` takes
+  it for the seal and the cutover backup, so the seal is not `unknown` and the cutover backup records the major, as
+  in a deploy that was not interrupted. A run whose gate entry has no `sourceMajor` resumes as before, with the
+  warning that the cutover backup records neither.
 - `kestrel-ops`: the verification check `render-started` of a deploy counts only a page written since the start under
   the delivery prefix (`<prefix>index.html` or `<prefix><path>/index.html`). Index files such as `sitemap.xml`,
   `robots.txt` or `llms.txt`, build assets and public media copies do not count, so a release that wrote only those no

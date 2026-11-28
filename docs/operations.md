@@ -408,7 +408,10 @@ release than the run: other versions of the kestrel packages, or other content m
 the bundle; `accept`, `rollback`, `abort` and `cleanup` load no host plugin). It then checks the last finished step
 and continues after it: a plan of the cutover database that differs from the receipt or from the plan the gate
 recorded is refused, an unfinished cutover backup is taken again and the unfinished one loses its update pin, so
-prune removes it, an unfinished migration starts again from the cutover backup, a promotion whose generation is no
+prune removes it, a run that stopped before its cutover backup takes the major the gate recorded for the stored
+data the pending storage migrations convert, so its seal and cutover backup are those of the uninterrupted deploy
+(a run whose gate entry records no major waits for the seal without one and its cutover backup records neither, with
+a warning), an unfinished migration starts again from the cutover backup, a promotion whose generation is no
 longer the newest is refused, after `promote` it swaps and starts, after `start` it verifies. A rollback that
 ended before it started the previous release runs again from its first step. A rollback that already started the
 previous release on the promoted cutover state is not promoted again while the app runs that release: `update

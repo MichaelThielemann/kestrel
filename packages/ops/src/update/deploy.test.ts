@@ -507,6 +507,54 @@ describe("the versions the cutover backup records", { timeout: 30_000 }, () => {
     expect((await cutoverManifest(s)).major).toBe(5);
   });
 
+  async function killedBeforeCutoverBackup(): Promise<{ s: Scenario; run: UpdateRun }> {
+    storages.list = [media];
+    const s = await scenario({}, false);
+    await receiptFor(s.ctx, [{ module: "media/default", id: "media-default:key-layout", kind: "auto", blobWrites: true, pending: 2, introducedIn: "6.0.0", stored: null }]);
+    const describe = s.h.target.describe.bind(s.h.target);
+    s.h.target.describe = async () => ({ ...(await describe()), packages: {} });
+    const scope = join(s.h.releaseDir, "node_modules", "@michaelthielemann");
+    mkdirSync(scope, { recursive: true });
+    symlinkSync(resolve(dirname(new URL(import.meta.url).pathname), "..", "..", "..", "persistence-sqlite"), join(scope, "kestrel-persistence-sqlite"));
+    const steps = s.ctx.steps;
+    s.ctx.steps = {
+      ...steps,
+      waitForSeal: async () => {
+        throw new Interrupted("SIGTERM");
+      },
+    };
+    await expect(deploy(s.ctx)).rejects.toBeInstanceOf(Interrupted);
+    s.ctx.steps = steps;
+    const run = await readUpdateRun(s.ctx, s.ctx.run.id);
+    expect(run.lastDone).toEqual({ phase: "deploy", step: "stop" });
+    expect(run.state).toBe("down");
+    return { s, run };
+  }
+
+  async function resumedSeal(s: Scenario, run: UpdateRun): Promise<{ state: unknown; major: unknown }> {
+    const ctx = await s.h.context({ run, answers: ANSWERS, steps: { rollback: s.steps.rollback, retire: s.steps.retire, migrateCopy: s.steps.migrateCopy } });
+    const outcome = await continueDeploy(ctx, run);
+    expect(outcome.exitCode, outcome.message).toBe(0);
+    const seal = (await readUpdateRun(s.ctx, s.ctx.run.id)).records.filter((r) => r.phase === "deploy" && r.step === "seal" && r.state === "done");
+    return { state: seal.at(-1)?.data.state, major: (await cutoverManifest(s)).major };
+  }
+
+  it("keeps the major the gate recorded when a deploy with unknown running versions is resumed between the stop and the cutover backup", async () => {
+    const { s, run } = await killedBeforeCutoverBackup();
+    expect(run.records.find((r) => r.phase === "deploy" && r.step === "gate" && r.state === "done")?.data.sourceMajor).toBe(5);
+    const resumed = await resumedSeal(s, run);
+    expect(resumed).toEqual({ state: "unsupported", major: 5 });
+    expect(s.h.output.warn.join("\n")).not.toContain("the cutover backup records neither");
+  });
+
+  it("resumes a deploy whose gate entry records no major as before, with the warning that the cutover backup records neither", async () => {
+    const { s, run } = await killedBeforeCutoverBackup();
+    const old: UpdateRun = { ...run, records: run.records.map((r) => (r.phase === "deploy" && r.step === "gate" ? { ...r, data: Object.fromEntries(Object.entries(r.data).filter(([name]) => name !== "sourceMajor")) } : r)) };
+    const resumed = await resumedSeal(s, old);
+    expect(resumed.major).toBeUndefined();
+    expect(s.h.output.warn.join("\n")).toContain("the cutover backup records neither");
+  });
+
   const later: ModuleStorage = { module: "media/default", version: "6.1.0", convertsFrom: "5.0.0", migrations: [{ id: "media-default:later-layout", introducedIn: "6.1.0", kind: "auto", blobWrites: false, summary: "rewrites rows", detect: async () => ok({ pending: 2, sample: [] }), plan: async () => ok({ counts: {}, notes: [] }), apply: async () => ok({ counts: {}, notes: [] }) }] };
 
   async function runningSixWithUnknownVersions(stored: string | null): Promise<Scenario> {
