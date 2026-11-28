@@ -16,7 +16,7 @@ those whose required localized fields are all their own: a locale published with
 its own title is served, with the title of the default locale (`_locales.title` names it), and reports
 `_translations[locale]: false`. Whether a path is served is the answer of `site.resolve`, never
 `_translations`; a model that must not publish such a locale sets `completeWhen` in `content-default`,
-which refuses the save. Every `site@1`
+which refuses the save, or sets `requireTranslatedFields` on the route of a routed site (see below). Every `site@1`
 implementation must follow this rule; the shared contract suite
 (`@michaelthielemann/kestrel-contracts/site.contract.test`) tests it.
 Cost: with `?fallback=true` and N locales configured, resolving a non-default locale reads up to two
@@ -44,8 +44,8 @@ Not included: rendering, redirects (see delivery-static, redirects-default).
 A route has `slugField` (default `slug`), `home` (the top-level slug served at the locale's root;
 default none, so a route without it, such as a mounted collection, has no home and a document slugged
 `home` keeps its own path; a call naming a `home` the route does not have throws), `liveWhen` (the filter a document must pass with its own values in a locale to be
-reachable there; default `{}`), `labelField` (default `title`, names documents in messages) and
-`parentField` (see below). Routed mode needs a `persistence@1` and an `events@1` provider; setup fails
+reachable there; default `{}`), `labelField` (default `title`, names documents in messages),
+`parentField` (see below) and `requireTranslatedFields` (default `false`, see below). Routed mode needs a `persistence@1` and an `events@1` provider; setup fails
 without them. `maxDepth` (default 16) bounds a parent chain, `maxCascade` (default 1000) the rows one
 save may change. The in-memory table is updated only in the process that saved, so one process
 serves one database: a second process on the same store would keep answering with the paths it loaded
@@ -123,7 +123,17 @@ the run's moves. It also rejects, with `VALIDATION` on the slug field, a save th
 locale (`params.locale`, else `payload.locale`, else the default locale) passing `liveWhen` with a
 translation there but no slug of its own: a translation cannot be published without its own slug. A
 locale the save did not write is not checked, so a translation stored that way before keeps no path
-and does not block edits of the other locales. A rejection rolls the whole group back. `site.announcePaths` runs right after the
+and does not block edits of the other locales. With the route option `requireTranslatedFields: true` it likewise rejects, with `VALIDATION` on the slug
+field, a save that leaves a locale other than the default locale passing `liveWhen` with a slug of its own while
+`_translations` reports the locale as incomplete, which means a required localized field such as the
+title is still empty there: the public page of such a locale answers 404 while the document counts as
+published for delivery and the API, so the render fails for good. The remedy is to add the missing
+fields or to remove the slug in that locale. The check covers the written locale and every locale
+that the save turns live (a status field that is not localized turns every locale live at once). The
+default locale is never checked, and a row stored in that state before keeps working: saving another locale
+of the document is not blocked by it. Without the option (the default) the save is accepted and the locale
+is served with the default locale's title as described above; the option adds one `content.get` per
+checked locale to a save and changes nothing else, and it does not change the stored paths. A rejection rolls the whole group back. `site.announcePaths` runs right after the
 group: it updates the in-memory table from the committed rows and raises `site.pathsMoved` with
 `{ moves: [{ type, id, locale, from, to, seq }] }`, one entry per document and locale whose reachable
 path changed (`null` for none). `seq` increases with every run. The announce never fails the run; what

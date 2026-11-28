@@ -514,6 +514,16 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     throw fieldError(route.slugField, `publishing${where} needs a slug of its own${base.locale === "" ? "" : " in that locale"}`);
   }
 
+  async function refuseLiveWithoutTitle(type: string, id: string, fresh: readonly Base[], written: string, current: readonly DocRow[], route: Route): Promise<void> {
+    const stored = new Map(current.filter((r) => r.type === type && r.docId === id).map((r) => [r.locale, r.live]));
+    const candidates = fresh.filter((b) => b.live && b.own !== null && b.locale !== defaultLocale && (b.locale === written || stored.get(b.locale) !== true));
+    for (const base of candidates) {
+      const translations = need(await content.get(type, id, localeOption(base.locale)), "content@1")?._translations;
+      if (translations?.[base.locale] !== false) continue;
+      throw fieldError(route.slugField, `publishing in "${base.locale}" with its own slug needs the required translated fields of that locale, the title among them; add them or remove the slug there`);
+    }
+  }
+
   async function index(type: string, id: string, runId: string, written: string): Promise<{ moves: Move[] }> {
     const route = routeOf(type);
     const fresh = await readBases(type, id);
@@ -549,6 +559,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     }
 
     if (fresh) await refuseLiveWithoutSlug(type, id, fresh, written, route);
+    if (fresh && route.requireTranslatedFields) await refuseLiveWithoutTitle(type, id, fresh, written, current, route);
 
     const bases = [...baseOfRows(current.filter((r) => docKey(r.type, r.docId) !== key)), ...(fresh ?? [])];
     const moving = fresh ? descendants(bases, mounts, [key]) : new Set<string>();

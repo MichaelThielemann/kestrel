@@ -1823,6 +1823,10 @@
                   },
                   "mount": {
                     "const": true
+                  },
+                  "requireTranslatedFields": {
+                    "type": "boolean",
+                    "default": false
                   }
                 },
                 "additionalProperties": false
@@ -1893,7 +1897,8 @@
                   "status": "published"
                 },
                 "labelField": "title",
-                "parentField": "parent"
+                "parentField": "parent",
+                "requireTranslatedFields": false
               }
             },
             "redacted": false,

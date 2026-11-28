@@ -16,6 +16,8 @@ export interface Route {
   parentField: string | null;
   /** Documents of this type live under the page `mounts` assigns to the type, or at the top level without one. */
   mount: boolean;
+  /** Refuse a save that leaves a non-default locale live with a slug of its own while a required localized field, the title among them, is still empty there. */
+  requireTranslatedFields: boolean;
 }
 
 /** The parsed route configuration of `site/default`. */
@@ -34,7 +36,7 @@ export interface RoutesConfig {
 
 /** A route with every unset option at its default. */
 export function routeWith(input: Partial<Route> = {}): Route {
-  return { slugField: input.slugField ?? "slug", home: input.home ?? null, liveWhen: input.liveWhen ?? {}, labelField: input.labelField ?? "title", parentField: input.parentField ?? null, mount: input.mount ?? false };
+  return { slugField: input.slugField ?? "slug", home: input.home ?? null, liveWhen: input.liveWhen ?? {}, labelField: input.labelField ?? "title", parentField: input.parentField ?? null, mount: input.mount ?? false, requireTranslatedFields: input.requireTranslatedFields ?? false };
 }
 
 /** A route configuration with every unset option at its default. */
@@ -142,6 +144,7 @@ export function routesHash(config: RoutesConfig, model: ContentModel): string {
         return [type, { slug: fields[route?.slugField ?? "slug"] ?? null, parent: route?.parentField ? (fields[route.parentField] ?? null) : null }];
       }),
   );
-  const input = { routes: config.routes, locales: model.locales ?? [], defaultLocale: model.defaultLocale ?? null, prefixPrimary: config.prefixPrimary, reservedPaths: config.reservedPaths, mountTarget: config.mountTarget, maxDepth: config.maxDepth, types };
+  const routes = Object.fromEntries(Object.entries(config.routes).map(([type, route]) => [type, Object.fromEntries(Object.entries(route).filter(([name]) => name !== "requireTranslatedFields"))]));
+  const input = { routes, locales: model.locales ?? [], defaultLocale: model.defaultLocale ?? null, prefixPrimary: config.prefixPrimary, reservedPaths: config.reservedPaths, mountTarget: config.mountTarget, maxDepth: config.maxDepth, types };
   return createHash("sha256").update(JSON.stringify(input)).digest("hex");
 }

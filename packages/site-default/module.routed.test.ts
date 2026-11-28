@@ -22,7 +22,7 @@ import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/test
 import type { Contract } from "@michaelthielemann/kestrel/defineContract";
 import type { Deps } from "@michaelthielemann/kestrel/defineModule";
 import siteModule, { configSchema } from "./module.ts";
-import type { Move } from "./routes.ts";
+import { routesConfig, routesHash, type Move } from "./routes.ts";
 
 const MODEL: ContentModel = {
   locales: ["de", "en"],
@@ -156,6 +156,33 @@ describe("site/default routed: boot", () => {
   it("fails for a routed type the model does not have or whose slug field is no slug", async () => {
     await expect(bootRouted({ site: { routes: { events: {} } }, pipelines: [] })).rejects.toThrow(/the content model has no type "events"/);
     await expect(bootRouted({ site: { routes: { pages: { slugField: "title" } } }, pipelines: [] })).rejects.toThrow(/"pages.title" must be a slug field/);
+  });
+});
+
+describe("site/default routed: requireTranslatedFields", () => {
+  const save = (kestrel: Kestrel, pipeline: string, payload: Record<string, unknown>, params: Record<string, string> = {}) => kestrel.run(pipeline, { trigger: http, payload, params });
+
+  it("is a boolean route option that defaults to false", () => {
+    expect(configSchema.parse({ routes: { pages: {} } }).routes.pages?.requireTranslatedFields).toBe(false);
+    expect(configSchema.parse({ routes: { pages: { requireTranslatedFields: true } } }).routes.pages?.requireTranslatedFields).toBe(true);
+    expect(() => configSchema.parse({ routes: { pages: { requireTranslatedFields: "yes" } } })).toThrow();
+  });
+
+  it("does not change the hash of the stored paths", () => {
+    const base = routesConfig({ routes: { pages: { home: "home" } } });
+    const strict = routesConfig({ routes: { pages: { home: "home", requireTranslatedFields: true } } });
+    expect(routesHash(strict, MODEL)).toBe(routesHash(base, MODEL));
+  });
+
+  it("refuses a title-less live translation with its own slug only when the route sets it", async () => {
+    for (const [requireTranslatedFields, accepted] of [[false, true], [true, false]] as const) {
+      const { kestrel } = await bootRouted({ site: { routes: { pages: { ...ROUTES.pages, requireTranslatedFields } } } });
+      const created = await save(kestrel, "createPage", { slug: "seite", title: "Seite", status: "published" });
+      const id = boundaryCast<{ id: string }>(created.result, "json").id;
+      const updated = await save(kestrel, "updatePage", { locale: "en", slug: "page", status: "published" }, { id });
+      expect(updated.status).toBe(accepted ? 200 : 400);
+      await kestrel.stop();
+    }
   });
 });
 

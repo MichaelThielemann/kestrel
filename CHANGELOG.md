@@ -4,6 +4,13 @@
 
 ### Added
 
+- `site-default`: the new route option `requireTranslatedFields` (`false` by default). With `true`, a save is refused
+  with `VALIDATION` on the slug field when it leaves a locale other than the default locale passing `liveWhen` with a
+  slug of its own while its required localized fields, the title among them, are still empty. Such a locale counts as
+  published for delivery and the API while its public page answers 404, so the render fails for good. Add the missing fields or remove the slug in that locale. Rows stored in that
+  state before keep working, the default locale is never checked, and without the option a save behaves as before: the
+  locale is served with the default locale's title and `_translations` reports it as incomplete. The option does not
+  change the stored paths, so it triggers no rebuild.
 - `mfa-totp`: the step `mfa.listFactorStates` answers the second-factor state of every user with a stored factor,
   as an object by user id: `confirmed`, `pending` (set up or reset, not confirmed yet) or `none`; a user missing from
   it has `none`. Unlike `mfa.listEnrolled`, which still answers only the confirmed ones, it shows that a reset

@@ -24,6 +24,7 @@ const routeSchema = z
     labelField: z.string().min(1).default("title"),
     parentField: z.string().min(1).optional(),
     mount: z.literal(true).optional(),
+    requireTranslatedFields: z.boolean().default(false),
   })
   .strict();
 
@@ -201,7 +202,7 @@ export default defineModule({
     if (!db) throw new Error("site/default: routes need a persistence@1 provider to store the path index");
     if (!events) throw new Error("site/default: routes need an events@1 provider to raise site.pathsMoved");
     const routes: RoutesConfig = routesConfig({
-      routes: Object.fromEntries(Object.entries(config.routes).map(([type, r]) => [type, { slugField: r.slugField, home: r.home ?? null, liveWhen: r.liveWhen, labelField: r.labelField, parentField: r.parentField ?? null, mount: r.mount === true }])),
+      routes: Object.fromEntries(Object.entries(config.routes).map(([type, r]) => [type, { slugField: r.slugField, home: r.home ?? null, liveWhen: r.liveWhen, labelField: r.labelField, parentField: r.parentField ?? null, mount: r.mount === true, requireTranslatedFields: r.requireTranslatedFields }])),
       prefixPrimary: config.prefixPrimary,
       reservedPaths: config.reservedPaths,
       mounts: config.mounts ?? null,
