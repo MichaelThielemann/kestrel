@@ -250,6 +250,20 @@
   the README lifts this lock with `unlock` and `clear` as well. Stored factors need no migration: the new columns are
   added empty (`NULL`), existing factors read the counts as 0, have no device list and keep the 6.0 behaviour (every
   device with a valid cookie counts as known) until their next reset.
+- `sanitize-svg`: an SVG that sets its colours through CSS keeps them. The declarations of `style` attributes and of
+  `<style>` rules with plain class selectors (`.cls-1`, `.a, .b`) become presentation attributes of the elements
+  they apply to, the `style` attribute winning over class rules and those over the element's own attribute; each
+  declaration is checked like the attribute it becomes, so `fill:url(#g)` stays and `fill:url(http://…)` goes. The
+  output still contains no `style` attribute and no `<style>` element. Other selectors, @-rules and properties
+  without a presentation attribute are dropped; the README lists them. Earlier, the whole CSS was dropped, so logos
+  exported by Illustrator (`<style>` with `class="cls-1"`) or Inkscape (`style="fill:…"`) turned black without
+  notice. `postcss` is a new direct dependency of the package.
+- `sanitize-svg`: the attributes of the filter primitives (`stdDeviation`, `in`, `in2`, `result`, …), of markers
+  (`markerWidth`, `markerHeight`, `refX`, `refY`, `orient`) and further presentation attributes such as
+  `stroke-miterlimit`, `font-style`, `display` and `visibility` are kept. The text inside a removed
+  `<foreignObject>` is removed with it; earlier, it stayed in the file as loose text.
+- `sanitize-svg`: an attribute value with many unclosed `url(#…)` functions is checked in linear time; earlier, a
+  file of a few hundred kilobytes kept the step busy for tens of seconds.
 - `kestrel-ops`: the TSDoc of `migrateCopy` and of `MigrateResult.changedTables` says what `migrate-check` checks:
   a storage migration still pending, and a table the storage phase changed although no module converted anything.
   It no longer claims that only the content-migration ledger and migrated collections may change; what the local

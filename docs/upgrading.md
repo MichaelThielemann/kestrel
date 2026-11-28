@@ -229,10 +229,11 @@ entry in `kestrel.config.ts` (or the host plugin) that registers it. The cleaned
 `<id>/<stem>.svg`, typed `image/svg+xml` and marked as sanitised like an upload; the item keeps its
 id, so every page, setting and document that uses it still does, its size and sha256 are those of
 the cleaned file, and its `updatedAt` is the time of the run, so `media.export:<dir>` writes the
-cleaned file over a 5.x export of it. The 5.x original stays under its old key. The cleaning drops
-`style` attributes and `<style>` elements, so an SVG that sets its colours through CSS, as drawing
-programs export it by default, is shown without them afterwards; `sanitize-svg`'s README says how to
-export such a file with presentation attributes and upload it again. `migrate --plan` and
+cleaned file over a 5.x export of it. The 5.x original stays under its old key. The cleaning turns
+`style` attributes and the plain class rules of `<style>` elements into presentation attributes and
+drops the rest of the CSS, so an SVG whose look depends on other CSS is shown without it afterwards;
+`sanitize-svg`'s README lists what is dropped and says how to export such a file with presentation
+attributes and upload it again. `migrate --plan` and
 the report count these items as `svgSanitized`, and a note names the module entry whose step cleaned
 them. Publish the site again after the update (step 5), so that the public copies and the exported
 pages use the new names.

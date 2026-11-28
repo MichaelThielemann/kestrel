@@ -1,11 +1,11 @@
 # sanitize/svg
 Sanitizes uploaded SVG files against an allowlist of shape/text/gradient/filter tags and
-presentation attributes. Config: `maxBytes` (default 2 MiB). Step `sanitize.svg` before
+presentation, filter primitive and marker attributes (`stdDeviation`, `in`, `result`, `markerWidth`, `refX`, …). Config: `maxBytes` (default 2 MiB). Step `sanitize.svg` before
 `media.upload`: rejects an oversize file with `PAYLOAD_TOO_LARGE` (413) and invalid markup with
 `VALIDATION` (400), replaces the file's bytes with the cleaned SVG (`image/svg+xml`); non-SVG
 files pass through untouched. A file counts as SVG when it is declared `image/svg+xml` or when it is
 declared as another image type (or PDF) and its bytes are SVG markup (`verifiedMediaType`). Removed:
-`<script>`, `<style>`, `<foreignObject>`, `<image>`, `on*` handlers, `animate*`/`set`, and any
+`<script>`, `<style>`, `<foreignObject>` with its text, `<image>`, `on*` handlers, `animate*`/`set`, and any
 `href`/`xlink:href` that is not an internal `#...` reference, and any attribute holding a `url(...)`
 that does not point to a `#fragment` of the same file (`fill="url(http://…)"` goes, `fill="url(#g)"`
 stays). The same goes for an attribute other than `font-family` that quotes a string outside a `url(#…)`, calls an
@@ -17,18 +17,34 @@ without this module (or another one registering `sanitize.svg`) fails the boot. 
 publishes an SVG as `image/svg+xml` only when this step ran before `media.upload` in the same
 pipeline, with no step in between that declares a write to `files`.
 
-**Styles are dropped.** Neither the `style` attribute nor the `<style>` element is on the allowlist, and
-`class` stays without any rule to apply. A file that sets its colours through CSS therefore loses them
-without an error: shapes without a `fill` are drawn black, and strokes set only in CSS disappear. That
-is the usual export of drawing programs — Illustrator writes `<style>.cls-1{fill:#0a5}</style>` and
-`class="cls-1"`, Inkscape writes `style="fill:#0a5"`. The attributes of the filter primitives
-(`stdDeviation`, `in`, `result`, …), `markerWidth`, `refX`, `stroke-miterlimit`, `font-style`, `display`
-and `visibility` are dropped as well. Export logos and icons with presentation attributes instead, such as
-`fill="#0a5"` and `stroke="#333"`: in Illustrator choose "Presentation Attributes" under Styling in the SVG
-export options; in Inkscape save as "Optimized SVG" with "Convert CSS attributes to XML attributes"; or
-run the file through `svgo` with the `inlineStyles` and `convertStyleToAttrs` plugins. A file whose
-markup still contains `style` after that will not look the same once uploaded; compare the uploaded file
-with the original before using it.
+**Styles become presentation attributes.** Before the allowlist applies, the declarations of each element's
+`style` attribute and of the `<style>` rules that match its `class` are set as attributes of the element, so the
+usual export of drawing programs keeps its colours: Illustrator writes `<style>.cls-1{fill:#0a5}</style>` and
+`class="cls-1"`, Inkscape writes `style="fill:#0a5;stroke:#333"`, and both come out as `fill="#0a5"` (and
+`stroke="#333"`). A declaration overrides the element's own attribute, a class rule overrides one earlier in the file,
+the `style` attribute overrides both, and an `!important` declaration wins over one without. Each declaration is
+checked on its own, the same way as the attribute it becomes: `fill:url(#g)` stays, `fill:url(http://…)` goes, and a
+quoted `font-family:'Open Sans'` stays. A declaration that also holds a CSS escape (`\75rl(`), a character
+reference left after decoding, `!` other than `!important`, `expression(` or `javascript:` goes as well. The output
+contains neither `style` attributes nor `<style>` elements.
+
+What is still dropped:
+
+- Rules whose selector list holds anything but plain class selectors (`.a`, `.a, .b`): type, id, attribute,
+  universal, descendant, child, compound (`.a.b`) and pseudo-class selectors, and nested rules.
+- Every @-rule with its content: `@import`, `@media`, `@font-face`, `@supports`, … .
+- Properties without a presentation attribute on the allowlist, such as `line-height`, `white-space`,
+  `mix-blend-mode`, `shape-inside`, custom properties (`--brand`, which `var()` therefore cannot use), the
+  shorthands `font` and `marker`, the vendor properties Inkscape adds (`-inkscape-font-specification`), Illustrator's
+  `enable-background`. A `d` declaration goes too, since its CSS form `path("…")` is not the attribute's syntax.
+- A `<style>` element whose `type` is not `text/css`, and a whole stylesheet or `style` attribute that does not parse
+  as CSS, such as one with an unclosed block or bracket.
+
+A file whose look depends on any of these differs once uploaded; compare the uploaded file with the original. To
+keep such a file as it is, export it with presentation attributes, such as `fill="#0a5"`: in Illustrator choose
+"Presentation Attributes" under Styling in the SVG export options; in Inkscape save as "Optimized SVG" with "Convert
+CSS attributes to XML attributes"; or run the file through `svgo` with the `inlineStyles` and `convertStyleToAttrs`
+plugins.
 
 Not included: deciding whether SVG uploads are allowed at all, storage, naming and serving of the
 file (`media-default`'s `allowedTypes`/`deniedTypes` and the pipeline order that makes an upload

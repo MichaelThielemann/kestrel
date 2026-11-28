@@ -519,7 +519,8 @@ type, `type/*` every type of that top-level type, anything else the one type it 
 that is none of these matches nothing; a type is accepted when it matches an allowed entry and no
 denied one (`mediaTypeMatches`/`mediaTypeAllowed` in `@michaelthielemann/kestrel-contracts/helpers/mediaType`,
 for any client that checks a type before uploading). **SVG** is sanitized on upload
-(`sanitize.svg` before `media.upload`): `script`, `style`, event handlers, `foreignObject`, `image`
+(`sanitize.svg` before `media.upload`): `script`, `style` (its plain class rules and the `style` attributes
+become presentation attributes, see `sanitize-svg`'s README), event handlers, `foreignObject`, `image`
 and external `href`/`xlink:href` are removed, only internal references (`#id`) survive; the XML
 prolog and comments are dropped; > 2 MB → 413 (`PAYLOAD_TOO_LARGE`), no `<svg>` root → 400
 (`VALIDATION`). Sanitized SVGs are served `inline` on `GET /media/:id/file` and `GET /media/:id/:name`
