@@ -192,6 +192,14 @@
   beats, is none.
 - `events-queue`: the worker tick no longer asks the store to count the matches of its lane discovery, fan-out and claim
   queries, so a full page no longer costs an extra `COUNT(*)` per query.
+- `media-default`: privacy correction with a visible change on upload. While `stripImageMetadata` is on, `media.upload`
+  refuses with `UNSUPPORTED` (415) an AVIF, HEIC, HEIF, TIFF or JPEG XL image, judged by its bytes whatever type was
+  declared, and a JPEG, PNG, WebP or GIF that cannot be read to its end. Earlier such a file was stored as sent, kept
+  its metadata, such as the GPS position, and was published with it. The message names the file and tells the editor
+  to convert it to JPEG or PNG. ICO, BMP, SVG and every other type are stored as before. The new option
+  `unstrippableImages` (`"reject"` by default, or `"store"`) brings the earlier behaviour back with `"store"`; set it
+  where editors upload such files and the metadata is accepted. An upload of the same bytes to a place where such a
+  file is already stored is refused too.
 
 ### Deprecated
 

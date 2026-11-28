@@ -52,7 +52,7 @@ function ownCollectionsOnly(store: Persistence, reached: Set<string>): Persisten
 const quiet: Logger = { step() {}, info() {}, error() {} };
 const THUMB: Size = { name: "thumb", width: 32, fit: "inside", format: "webp", quality: 82 };
 const HERO: Size = { name: "hero", width: 48, fit: "inside", format: "original", quality: 82 };
-const MEDIA_CONFIG: MediaConfig = { allowedTypes: ["*"], deniedTypes: [], maxBytes: 1_000_000, locales: [], prefix: "media/", publicPath: "/media", publicCopy: { prefix: "site/" }, uploadStaleAfterMs: 900000, anonymousList: "ids" };
+const MEDIA_CONFIG: MediaConfig = { allowedTypes: ["*"], deniedTypes: [], maxBytes: 1_000_000, locales: [], prefix: "media/", publicPath: "/media", publicCopy: { prefix: "site/" }, uploadStaleAfterMs: 900000, anonymousList: "ids", unstrippableImages: "store" };
 const IMAGES_CONFIG: Config = { prefix: "media-variants/", publicPath: "/media", publicCopy: { prefix: "site/" }, chunk: 2, staleAfterMs: 60000, maxAttempts: 1, renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS };
 const renderer: Renderer = async (_data, size, planned) => {
   if (size.name === "card") throw new Error("this size never renders");

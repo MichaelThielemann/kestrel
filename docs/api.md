@@ -513,7 +513,10 @@ same display name in the same folder answers 409 (`details: { collection: "media
 bytes again are idempotent, as described below.
 
 Rules: allows `image/*` (including SVG) and `application/pdf`, forbids `text/html` (415,
-`UNSUPPORTED`); max. 5 MB (413, `PAYLOAD_TOO_LARGE`). `allowedTypes`/`deniedTypes` entries are patterns
+`UNSUPPORTED`); max. 5 MB (413, `PAYLOAD_TOO_LARGE`). While `stripImageMetadata` is on, an AVIF, HEIC,
+HEIF, TIFF or JPEG XL image, and a JPEG, PNG, WebP or GIF that cannot be read to its end, is refused as
+well (415, `UNSUPPORTED`, with a message that tells the editor to convert it) unless
+`unstrippableImages` is `"store"`; see [Image metadata](../packages/media-default/README.md#image-metadata). `allowedTypes`/`deniedTypes` entries are patterns
 matched against the stored `type/subtype`, ignoring parameters and case: `*` and `*/*` match every
 type, `type/*` every type of that top-level type, anything else the one type it names, and an entry
 that is none of these matches nothing; a type is accepted when it matches an allowed entry and no

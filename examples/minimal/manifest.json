@@ -511,6 +511,15 @@
               "default": true,
               "description": "Remove EXIF (including GPS), XMP, IPTC, comments and embedded thumbnails from JPEG, PNG, WebP and GIF uploads before they are stored; the EXIF orientation is kept"
             },
+            "unstrippableImages": {
+              "type": "string",
+              "enum": [
+                "reject",
+                "store"
+              ],
+              "default": "reject",
+              "description": "What media.upload does, while stripImageMetadata is on, with an image whose metadata it cannot remove (AVIF, HEIC, HEIF, TIFF, JPEG XL, or a JPEG, PNG, WebP or GIF that cannot be read to its end): \"reject\" refuses it with UNSUPPORTED, \"store\" stores it as sent and keeps its metadata"
+            },
             "trashRetentionDays": {
               "type": "integer",
               "minimum": 1,
@@ -708,6 +717,17 @@
             "value": true,
             "redacted": false,
             "default": true
+          },
+          {
+            "path": "unstrippableImages",
+            "type": "enum",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": "reject",
+            "redacted": false,
+            "default": "reject"
           },
           {
             "path": "trashRetentionDays",
@@ -4973,7 +4993,7 @@
           "400": "no file or invalid folder/provenance (per-file for a multi-file request)",
           "409": "the folder already has a file with that name, `details.field: \"location\"` (per-file for a multi-file request); the same bytes again are idempotent, not a conflict",
           "413": "file exceeds maxBytes (per-file for a multi-file request)",
-          "415": "type not allowed (per-file for a multi-file request)"
+          "415": "type not allowed, or an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is \"reject\" (per-file for a multi-file request)"
         }
       }
     },
@@ -34086,7 +34106,7 @@
               "400": "no file or invalid folder/provenance (per-file for a multi-file request)",
               "409": "the folder already has a file with that name, `details.field: \"location\"` (per-file for a multi-file request); the same bytes again are idempotent, not a conflict",
               "413": "file exceeds maxBytes (per-file for a multi-file request)",
-              "415": "type not allowed (per-file for a multi-file request)"
+              "415": "type not allowed, or an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is \"reject\" (per-file for a multi-file request)"
             }
           }
         },

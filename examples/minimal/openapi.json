@@ -9255,7 +9255,7 @@
             }
           },
           "415": {
-            "description": "type not allowed (per-file for a multi-file request)",
+            "description": "type not allowed, or an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is \"reject\" (per-file for a multi-file request)",
             "content": {
               "application/json": {
                 "schema": {

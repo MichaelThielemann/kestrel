@@ -330,7 +330,8 @@ pipelines.
 Config: `allowedTypes` (`image/*`, `application/pdf`, `*` or `*/*`), `deniedTypes` (default
 `image/svg+xml`, `text/html`, `application/xhtml+xml` — they can carry scripts; both lists are
 patterns matched against the media type without parameters, ignoring case, see above), `maxBytes`,
-`stripImageMetadata` (default `true`),
+`stripImageMetadata` (default `true`), `unstrippableImages` (`"reject"` default, or `"store"`; see
+[Image metadata](#image-metadata)),
 `prefix` (default `media/`, must end with `/`), `publicPath` (default `/media`), `publicCopy`
 (optional `{ prefix }`), `uploadStaleAfterMs` (default 15 minutes), `anonymousList` (`"ids"` default,
 or `"all"` for a public catalogue), `listPermission` (default `media.list`), `maxLimit` (default 200) and `defaultLimit` (default `maxLimit`, never
@@ -370,13 +371,32 @@ because it would be stored as the same bytes. That holds for an item stored with
 an item that keeps its metadata (stored with the option off, or by an earlier version) answers only
 the file that was sent, and a file with other metadata at the same place is a `CONFLICT`. With the
 option off, only the file that was sent is recognised either way. A JPEG, PNG, WebP or GIF is recognised by its bytes, so it is cleaned also
-when `allowedTypes` lets it through under another declared type. Other types (AVIF, HEIC, TIFF,
-PDF, ...) are stored as sent and keep their metadata, including a GPS position. A JPEG, PNG, WebP or GIF
-that cannot be read to its end is stored as sent as well, and the module logs a warning naming the file.
+when `allowedTypes` lets it through under another declared type.
+
+### Images whose metadata cannot be removed
+
+AVIF, HEIC, HEIF, TIFF and JPEG XL files carry metadata too, including a GPS position, but the module
+does not rewrite them, and a JPEG, PNG, WebP or GIF that cannot be read to its end cannot be cleaned
+either. While `stripImageMetadata` is on, `unstrippableImages` decides what `media.upload` does with
+such a file:
+
+- `"reject"` (default): the upload is refused with `UNSUPPORTED` (415) and nothing is stored. The message
+  names the file and tells the editor to convert it to JPEG or PNG (or, for a file that cannot be read,
+  to save or export it again), and that the operator can set `unstrippableImages: "store"`. In a request
+  with several files, the refused file is an entry of `errors` and the others are stored. The format
+  counts as what the bytes are, whatever type was declared, so an AVIF declared as `image/jpeg` or as
+  `application/octet-stream` is refused as well. Images of a format without a metadata container (ICO,
+  BMP), SVG and every other type (PDF, ...) are stored as sent, and so is a file that merely declares an
+  image type without being one of the formats above.
+- `"store"`: the file is stored as sent and keeps its metadata. A JPEG, PNG, WebP or GIF that cannot be
+  read to its end is logged as a warning naming the file.
+
+An upload of the same bytes to a place where such a file is already stored is refused as well under
+`"reject"`: the check comes before the lookup of the existing item.
 
 ### What keeps its metadata
 
-Stripping applies to what `media.upload` stores from now on. Three kinds of file are published with all of
+Stripping applies to what `media.upload` stores from now on. These kinds of file are published with all of
 their metadata, EXIF and GPS included:
 
 - **Files stored before stripping existed** (every upload of a 5.x release) and files stored with
@@ -384,14 +404,15 @@ their metadata, EXIF and GPS included:
   originals as they are, `media.syncPublic` copies them as they are, and uploading the same file again
   answers the item that is already there (`created: false`) without storing anything. A cleaned copy of
   the file at the same place is a `CONFLICT`, because the stored item keeps its metadata.
-- **AVIF, HEIC, HEIF, TIFF and every other type but JPEG, PNG, WebP and GIF.** They are stored as sent and
-  written to the public copy at once; the upload answers like any other and the item carries no mark.
-  A HEIC from a phone is the usual case: iOS converts HEIC to JPEG when a browser asks for `image/*`, but
-  a file copied to a computer first and uploaded from there stays HEIC.
-- **A JPEG, PNG, WebP or GIF that cannot be read to its end.** It is stored as sent; only the log says so,
-  with `media/default: could not remove the metadata from <name>, it is stored as uploaded`. When sharp
-  cannot decode such a file, `images-default` puts the original's bytes at every variant path of it, so
-  the variants carry the metadata as well.
+- **AVIF, HEIC, HEIF, TIFF, JPEG XL and a JPEG, PNG, WebP or GIF that cannot be read to its end, with
+  `unstrippableImages: "store"`.** With the default `"reject"` they are refused at upload. With `"store"`
+  they are stored as sent and written to the public copy at once, and the upload answers like any other;
+  a file that cannot be read to its end is logged, with `media/default: could not remove the metadata
+  from <name>, it is stored as uploaded`. A HEIC from a phone is the usual case: iOS converts HEIC to
+  JPEG when a browser asks for `image/*`, but a file copied to a computer first and uploaded from there
+  stays HEIC. When sharp cannot decode a file that cannot be read to its end, `images-default` puts the
+  original's bytes at every variant path of it, so the variants carry the metadata as well.
+- **Every other type** (PDF, ICO, BMP, ...), which are stored as sent whatever the setting.
 
 To check a library, look at the stored originals. With `blobstore-filesystem`, under the blob store root:
 
@@ -409,9 +430,9 @@ metadata) and upload the result under another name or into another folder, which
 Point every page, setting and document that uses the old item at the new one and publish them again,
 then move the old item to the trash and purge it: that removes its original, its public copy and its
 variants. A purge behind `references.dropReferenced:media` leaves the old item alone while a page still
-uses it. To keep types that are never
-cleaned out of the library, add them to `deniedTypes`, for example `"image/heic"`, `"image/heif"`,
-`"image/tiff"` and, when no one needs it, `"image/avif"`; an upload of such a file is then refused.
+uses it. With `unstrippableImages: "store"`, add the types that are never cleaned to `deniedTypes`
+to keep them out of the library, for example `"image/heic"`, `"image/heif"`, `"image/tiff"` and, when
+no one needs it, `"image/avif"`; an upload of such a file is then refused as a type that is not allowed.
 
 ## Anonymous reads
 
@@ -575,12 +596,13 @@ Not included: image resizing, tags, linking media to content documents.
 | `defaultLimit` | integer | no | – |
 | `listPermission` | string | no | `"media.list"` |
 | `stripImageMetadata` | boolean | no | `true` |
+| `unstrippableImages` | enum | no | `"reject"` |
 | `trashRetentionDays` | integer | no | `30` |
 | `storageMigrations` | enum | no | `"check"` |
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|
-| `media.upload` | Upload one or more files (multipart field `file`, repeatable). A single file returns the item; multiple files return per-file results. Idempotent: same folder, same filename and same bytes return the item that is already there, and the step then ends the pipeline itself (200), so no following step – notably events.emit:media.uploaded – runs for an upload that stored nothing | `files` | `result` | { folder?: string, provenance?: string } | object \| object (ends: object \| object) | 400 no file or invalid folder/provenance (per-file for a multi-file request); 409 the folder already has a file with that name, `details.field: "location"` (per-file for a multi-file request); the same bytes again are idempotent, not a conflict; 413 file exceeds maxBytes (per-file for a multi-file request); 415 type not allowed (per-file for a multi-file request) | – | no |
+| `media.upload` | Upload one or more files (multipart field `file`, repeatable). A single file returns the item; multiple files return per-file results. Idempotent: same folder, same filename and same bytes return the item that is already there, and the step then ends the pipeline itself (200), so no following step – notably events.emit:media.uploaded – runs for an upload that stored nothing | `files` | `result` | { folder?: string, provenance?: string } | object \| object (ends: object \| object) | 400 no file or invalid folder/provenance (per-file for a multi-file request); 409 the folder already has a file with that name, `details.field: "location"` (per-file for a multi-file request); the same bytes again are idempotent, not a conflict; 413 file exceeds maxBytes (per-file for a multi-file request); 415 type not allowed, or an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is "reject" (per-file for a multi-file request) | – | no |
 | `media.update` | Rename, move, set provenance or texts (alt/title/description per locale); the file's key and path never change | `params.id` | `result` | { filename?: string, folder?: string, provenance?: object, locale?: string, alt?: string \| null, title?: string \| null, description?: string \| null } ?locale: string | { id: string, path: string, filename: string, folder: string, contentType: string, size: number, createdAt: number, updatedAt: number, provenance: object, width: number \| null, height: number \| null, alt: string \| null, title: string \| null, description: string \| null } | 400 invalid name, folder or text (texts are plain text, max 2000 chars); 404 not found; 409 the folder already has a file with that name, `details.field: "location"` | – | no |
 | `media.get` | Media metadata | `params.id` | `result` | ?locale: string | { id: string, path: string, filename: string, folder: string, contentType: string, size: number, createdAt: number, updatedAt: number, provenance: object, width: number \| null, height: number \| null, alt: string \| null, title: string \| null, description: string \| null } | 400 unknown locale; 404 not found | – | no |
 | `media.list` | List media, newest first; anonymous callers may only fetch by ids | `identity?` | `result` | ?folder: string, recursive: boolean, q: string, sort: string, type: "image" \| "video" \| "other", limit: integer, offset: integer, ids: string, locale: string | { items: object[], total: number, … } | 400 invalid folder, unknown locale, invalid type, or limit above maxLimit; 401 no identity and no ids (unless anonymousList is "all"); 403 no ids and, with an authz module, no listPermission | – | no |

@@ -4,14 +4,14 @@ import { dirname, extname, relative, resolve as resolvePath, sep } from "node:pa
 import type { Introspection, PipelineManifest, PipelineStepManifest } from "@michaelthielemann/kestrel";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { LoadedMediaFile, MediaFile, MediaFiles, MediaFilesError, MediaFilter } from "@michaelthielemann/kestrel-contracts/media";
-import { canonicalMediaType, mediaTypeAllowed, mediaTypeEssence, mediaTypeMatches, NEUTRAL_EXTENSION, NEUTRAL_TYPE, publicFormOf, verifiedMediaType } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
+import { canonicalMediaType, mediaTypeAllowed, mediaTypeEssence, mediaTypeMatches, NEUTRAL_EXTENSION, NEUTRAL_TYPE, publicFormOf, sniffMediaType, verifiedMediaType } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
 import type { Document, Filter, FindOptions, Persistence, Schema } from "@michaelthielemann/kestrel-contracts/persistence";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { noteRead } from "@michaelthielemann/kestrel/reads";
 import { imageSize } from "./imageSize.ts";
-import { stripImageMetadata } from "./stripMetadata.ts";
+import { stripImageMetadata, type StripResult } from "./stripMetadata.ts";
 
 export const COLLECTION = "media_items";
 export const FOLDERS = "media_folders";
@@ -125,6 +125,8 @@ export interface Config {
   trashRetentionDays?: number | undefined;
   /** Whether `upload` removes EXIF, XMP, IPTC, comments and the like from JPEG, PNG, WebP and GIF files before storing them; `true` when absent. */
   stripImageMetadata?: boolean | undefined;
+  /** What `upload` does, while `stripImageMetadata` is on, with an image whose metadata it cannot remove: `"reject"` refuses it with `UNSUPPORTED`, `"store"` stores it as sent; `"reject"` when absent. */
+  unstrippableImages?: "reject" | "store" | undefined;
 }
 
 /** Why a trash, restore, selection or purge left an id alone. */
@@ -363,6 +365,17 @@ function unsanitisedUpload(pipeline: PipelineManifest): string | null {
     if (writer !== undefined) return `runs ${writer.name} between ${SANITIZE_STEP} and ${UPLOAD_STEP}, which writes the uploaded files again`;
   }
   return null;
+}
+
+const METADATA_FORMATS: Readonly<Record<string, string>> = { "image/avif": "an AVIF image", "image/heic": "a HEIC image", "image/heif": "a HEIF image", "image/tiff": "a TIFF image", "image/jxl": "a JPEG XL image" };
+const STORE_HINT = 'The operator can set unstrippableImages: "store" to store such files as they are sent.';
+
+function unstrippableMessage(filename: string, stripped: StripResult, essence: string, data: Uint8Array): string | null {
+  const name = safeName(filename);
+  if (stripped.kind === "malformed") return `media/default: ${name} could not be read to its end, so its metadata, such as the place it was taken, cannot be removed and it was not stored – save or export it again as JPEG, PNG, WebP or GIF and upload that. ${STORE_HINT}`;
+  if (stripped.kind !== "unsupported") return null;
+  const format = METADATA_FORMATS[essence] ?? METADATA_FORMATS[sniffMediaType(data) ?? ""];
+  return format === undefined ? null : `media/default: ${name} is ${format} and its metadata, such as the place it was taken, cannot be removed, so it was not stored – convert it to JPEG or PNG and upload that. ${STORE_HINT}`;
 }
 
 const ORIGINS = new Set<string>(["human", "ai", "mixed", "unknown"]);
@@ -928,11 +941,15 @@ export async function createMediaDefault(config: Config, blobs: Blobstore, db: P
       const sanitized = svgSanitized && essence === SVG;
       const name = nameFor(file.filename, contentType, sanitized);
       const location = keyFor(folderPath.value, name);
+      const stripped = stripImageMetadata(file.data);
+      const stripping = config.stripImageMetadata !== false;
+      if (stripping && config.unstrippableImages !== "store") {
+        const refusal = unstrippableMessage(file.filename, stripped, essence, file.data);
+        if (refusal !== null) return err(failure("UNSUPPORTED", refusal));
+      }
       const released = await releaseFailed(location);
       if (isErr(released)) return released;
-      const stripped = stripImageMetadata(file.data);
       const strippedData = stripped.kind === "stripped" ? stripped.data : file.data;
-      const stripping = config.stripImageMetadata !== false;
       if (stripping && stripped.kind === "malformed") logWarn(logger, `media/default: could not remove the metadata from ${name}, it is stored as uploaded`, { name });
       const data = stripping ? strippedData : file.data;
       const checksum = createHash("sha256").update(data).digest("hex");
