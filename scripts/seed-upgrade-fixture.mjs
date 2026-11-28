@@ -7,8 +7,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deflateSync, crc32 } from "node:zlib";
 
-export const VERSION = "5.8.1";
-export const TAG = `v${VERSION}`;
+export const DEFAULT_VERSION = "5.8.1";
 export const DEMO_PASSWORD = "kestrel-demo";
 export const EDITOR_PASSWORD = "fixture-editor-pw";
 export const IMAGE_SIZES = [
@@ -19,7 +18,6 @@ export const IMAGE_SIZES = [
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, "..");
-const DEFAULT_OUT = join(REPO, "fixtures", "upgrade", VERSION);
 const SEED_COPY = "seed-upgrade-fixture.mjs";
 const SCOPE = "@michaelthielemann";
 export const BACKUP_KEY = "backups/kestrel.db";
@@ -35,15 +33,23 @@ function run(command, args, options = {}) {
   if (result.status !== 0) fail(`${command} ${args.join(" ")} exited with ${result.status ?? result.signal}`);
 }
 
+/** The output directory a fixture of `version` is written to without `--out`. */
+export function defaultOut(version) {
+  return join(REPO, "fixtures", "upgrade", version);
+}
+
 function parseArgs(argv) {
-  const parsed = { out: DEFAULT_OUT, keepWork: false, seed: false };
+  const parsed = { version: DEFAULT_VERSION, out: undefined, keepWork: false, seed: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--out") parsed.out = resolve(argv[++i] ?? fail("--out needs a directory"));
+    else if (arg === "--version") parsed.version = argv[++i] ?? fail("--version needs a release version");
     else if (arg === "--keep-work") parsed.keepWork = true;
     else if (arg === "--seed") parsed.seed = true;
     else fail(`unknown argument ${arg}`);
   }
+  if (!Object.hasOwn(SEEDS, parsed.version)) fail(`no seed for version ${parsed.version}; known: ${VERSIONS.join(", ")}`);
+  parsed.out ??= defaultOut(parsed.version);
   return parsed;
 }
 
@@ -57,20 +63,22 @@ function listFiles(dir, base = dir) {
   return out.sort();
 }
 
-function prepareProject(work) {
-  const archive = spawnSync("git", ["archive", TAG, "examples/minimal"], { cwd: REPO, maxBuffer: 64 * 1024 * 1024 });
-  if (archive.status !== 0) fail(`git archive ${TAG} failed; fetch the tag first (git fetch --tags)`);
+function prepareProject(work, version) {
+  const tag = `v${version}`;
+  const archive = spawnSync("git", ["archive", tag, "examples/minimal"], { cwd: REPO, maxBuffer: 64 * 1024 * 1024 });
+  if (archive.status !== 0) fail(`git archive ${tag} failed; fetch the tag first (git fetch --tags)`);
   const extracted = spawnSync("tar", ["-x", "-C", work], { input: archive.stdout });
   if (extracted.status !== 0) fail("tar could not unpack the reference instance");
   const project = join(work, "project");
   cpSync(join(work, "examples", "minimal"), project, { recursive: true });
   rmSync(join(work, "examples"), { recursive: true, force: true });
-  for (const leftover of ["config.test.ts", "manifest.json", "openapi.json", "README.md"]) rmSync(join(project, leftover), { force: true });
+  for (const leftover of ["manifest.json", "openapi.json", "README.md"]) rmSync(join(project, leftover), { force: true });
+  for (const name of readdirSync(project)) if (name.endsWith(".test.ts")) rmSync(join(project, name), { force: true });
 
   const manifest = JSON.parse(readFileSync(join(project, "package.json"), "utf8"));
   const dependencies = {};
-  for (const name of Object.keys(manifest.dependencies)) dependencies[name] = VERSION;
-  dependencies[`${SCOPE}/kestrel-backup-blobstore`] = VERSION;
+  for (const name of Object.keys(manifest.dependencies)) dependencies[name] = version;
+  dependencies[`${SCOPE}/kestrel-backup-blobstore`] = version;
   writeFileSync(join(project, "package.json"), `${JSON.stringify({ name: "upgrade-fixture-project", private: true, type: "module", dependencies }, null, 2)}\n`);
   return project;
 }
@@ -89,23 +97,24 @@ function installedVersions(project) {
 }
 
 async function generate(options) {
+  const { version } = options;
   if (existsSync(options.out) && readdirSync(options.out).length > 0) fail(`${options.out} is not empty; remove it first`);
   const work = mkdtempSync(join(tmpdir(), "kestrel-upgrade-fixture-"));
   try {
-    const project = prepareProject(work);
+    const project = prepareProject(work, version);
     run("npm", ["install", "--no-audit", "--no-fund", "--loglevel=error", "--save-exact"], { cwd: project });
     const versions = installedVersions(project);
-    const wrong = Object.entries(versions).filter(([name, version]) => name.startsWith("@michaelthielemann/") && version !== VERSION);
-    if (wrong.length > 0) fail(`installed packages differ from ${VERSION}: ${wrong.map(([n, v]) => `${n}@${v}`).join(", ")}`);
+    const wrong = Object.entries(versions).filter(([name, installed]) => name.startsWith("@michaelthielemann/") && installed !== version);
+    if (wrong.length > 0) fail(`installed packages differ from ${version}: ${wrong.map(([n, v]) => `${n}@${v}`).join(", ")}`);
 
     cpSync(fileURLToPath(import.meta.url), join(project, SEED_COPY));
-    run(process.execPath, ["--disable-warning=ExperimentalWarning", SEED_COPY, "--seed"], { cwd: project });
+    run(process.execPath, ["--disable-warning=ExperimentalWarning", SEED_COPY, "--seed", "--version", version], { cwd: project });
 
     const summary = JSON.parse(readFileSync(join(project, "seed-summary.json"), "utf8"));
     mkdirSync(options.out, { recursive: true });
     cpSync(join(project, "data", "kestrel.db"), join(options.out, "kestrel.db"));
     cpSync(join(project, "data", "blobs"), join(options.out, "blobs"), { recursive: true });
-    const manifest = { version: VERSION, password: { admin: DEMO_PASSWORD, editor: EDITOR_PASSWORD }, packages: versions, ...summary, blobs: listFiles(join(options.out, "blobs")) };
+    const manifest = { version, password: { admin: DEMO_PASSWORD, editor: EDITOR_PASSWORD }, packages: versions, ...summary, blobs: listFiles(join(options.out, "blobs")) };
     writeFileSync(join(options.out, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
     const bytes = listFiles(options.out).reduce((sum, file) => sum + statSync(join(options.out, file)).size, 0);
     console.log(`fixture written to ${options.out} (${manifest.blobs.length} blobs, ${bytes} bytes)`);
@@ -159,7 +168,186 @@ const UPLOADS = [
 const RASTER_COUNT = UPLOADS.filter((upload) => upload.contentType === "image/png").length;
 const FOLDERS = ["gallery", "gallery/2026", "gallery/2026/summer", "team", "docs", "archive"];
 
-async function seed() {
+const page = (slug, title, body, extra = {}) => ({ slug, title, body, status: "published", ...extra });
+const prose = (text) => ({ id: `p-${text.length}`, type: "prose", props: { body: `<p>${text}</p>` } });
+const markup = (id, html) => ({ id, type: "prose", props: { body: html } });
+
+async function variantsDone(call, admin) {
+  const status = await call("imagesStatus", {}, admin);
+  return status.sizes.length === IMAGE_SIZES.length && status.sizes.every((size) => size.variants.done === RASTER_COUNT);
+}
+
+async function signIn(call) {
+  const admin = (await call("login", { body: { username: "admin", password: DEMO_PASSWORD } })).token;
+  await call("createUser", { body: { username: "fixture-editor", password: EDITOR_PASSWORD, roles: ["editor"] } }, admin);
+  const editor = (await call("login", { body: { username: "fixture-editor", password: EDITOR_PASSWORD } })).token;
+  return { admin, editor };
+}
+
+async function uploadAll(call, admin) {
+  for (const folder of FOLDERS) await call("createMediaFolder", { params: { path: folder }, body: { path: folder } }, admin);
+  const media = {};
+  for (const upload of UPLOADS) {
+    media[upload.key] = await call("uploadMedia", { body: { folder: upload.folder }, files: [{ field: "file", filename: upload.filename, contentType: upload.contentType, data: upload.data() }] }, admin);
+  }
+  await call("updateMedia", { params: { id: media.logo.id }, body: { locale: "de", alt: "Firmenlogo", title: "Logo" } }, admin);
+  await call("updateMedia", { params: { id: media.logo.id }, body: { locale: "en", alt: "Company logo", title: "Logo" } }, admin);
+  await call("updateMedia", { params: { id: media.galleryPhoto.id }, body: { locale: "en", alt: "A gallery photo" } }, admin);
+  return media;
+}
+
+async function settingsAndRedirects(call, admin) {
+  await call("setSettings", { body: { locale: "de", title: "Beispielseite", description: "Erfundene Inhalte", navigation: [{ label: "Start", path: "/" }, { label: "Über uns", path: "/about" }] } }, admin);
+  await call("setSettings", { body: { locale: "en", title: "Example site", description: "Invented content", navigation: [{ label: "Start", path: "/" }] } }, admin);
+  await call("setRedirects", { body: { rules: [{ from: "/old-about", to: "/about", status: "301" }, { from: "/team", to: "/about", status: "302" }] } }, admin);
+}
+
+async function labelFirstRevision(call, admin, id) {
+  const revisions = await call("pageRevisions", { params: { id }, body: {}, query: { locale: "de" } }, admin);
+  await call("labelPageRevision", { params: { id, revisionId: revisions.items.at(-1).id }, body: { label: "first version" } }, admin);
+}
+
+async function fill581({ kestrel, call, until, root, isErr }) {
+  const { admin, editor } = await signIn(call);
+  const media = await uploadAll(call, admin);
+  await until("variants of every raster image", () => variantsDone(call, admin));
+
+  const file = (item) => `/media/${item.id}/file`;
+  const variant = (item, size, ext) => `/media/${item.id}/variants/${size}.${ext}`;
+  const aboutMedia = markup("m-about", [
+    `<p><img src="${file(media.teamPhoto)}" alt="Team"> <img src="${file(media.galleryPhoto)}" alt="Gallery"></p>`,
+    `<p><img src="${variant(media.teamPhoto, "thumb", "webp")}" alt="Team thumbnail"> <img src="${variant(media.galleryPhoto, "thumb", "webp")}" alt="Gallery thumbnail"></p>`,
+    `<p><img src="${variant(media.beach, "small", "webp")}" alt="Beach"> <img src="${variant(media.beach, "wide", "png")}" alt="Beach, wide"></p>`,
+    `<p><img src="${file(media.beach)}" alt="Beach original"> <img src="${file(media.mark)}" alt="Mark"> <a href="${file(media.guide)}">Guide</a></p>`,
+  ].join(""));
+  const galleryMedia = markup("m-gallery", `<p><img src="${variant(media.lost, "thumb", "webp")}" alt="Missing original"> <img src="${variant(media.galleryPhoto, "wide", "png")}" alt="Gallery, wide"></p>`);
+  const homeEnMedia = markup("m-home-en", `<p><img src="${file(media.logo)}" alt="Logo"> <img src="${variant(media.logo, "small", "webp")}" alt="Logo, small"></p>`);
+  const imageBlock = (id) => ({ id: `i-${id.slice(0, 8)}`, type: "image", props: { image: id, alt: "Fixture image" } });
+
+  const create = async (token, body) => (await call("createPage", { body }, token)).document;
+  const home = await create(admin, { locale: "de", ...page("home", "Startseite", [{ id: "h1", type: "hero", props: { heading: "Willkommen", image: media.logo.id } }, prose('Eine erfundene Startseite. <a href="https://example.com/info">Mehr</a>')], { hero: media.logo.id }) });
+  await call("updatePage", { params: { id: home.id }, body: { locale: "en", ...page("home", "Home", [{ id: "h1", type: "hero", props: { heading: "Welcome", image: media.logo.id } }, prose("An invented start page."), homeEnMedia], { hero: media.logo.id }) } }, admin);
+  const about = await create(admin, { locale: "de", ...page("about", "Über uns", [prose("Das Team."), imageBlock(media.teamPhoto.id)], { hero: media.teamPhoto.id }) });
+  const gallery = await create(admin, { locale: "de", ...page("gallery", "Galerie", [imageBlock(media.galleryPhoto.id), imageBlock(media.beach.id), imageBlock(media.lost.id), galleryMedia], { hero: media.beach.id }) });
+  const draft = await create(editor, { locale: "de", ...page("entwurf", "Entwurf", [prose("Noch nicht fertig.")], { status: "draft" }) });
+
+  await settingsAndRedirects(call, admin);
+  await call("replicationSnapshot", {}, admin);
+
+  await call("updatePage", { params: { id: home.id }, body: { locale: "de", title: "Startseite (neu)", hero: media.galleryPhoto.id } }, admin);
+  await labelFirstRevision(call, admin, home.id);
+  await call("updatePage", { params: { id: about.id }, body: { locale: "de", body: [prose("Das Team, erweitert."), imageBlock(media.teamPhoto.id), imageBlock(media.logo.id), aboutMedia] } }, admin);
+  await call("updatePage", { params: { id: gallery.id }, body: { locale: "de", hero: media.lost.id } }, admin);
+  await call("updatePage", { params: { id: draft.id }, body: { locale: "de", title: "Entwurf 2" } }, editor);
+  await call("replicate", {});
+  await call("rebuildReferences", {}, admin);
+  await call("rebuildLinks", {}, admin);
+  await call("publishAllPages", {}, admin);
+  await call("syncImages", {}, admin);
+  await call("logout", {}, editor);
+
+  const persistence = kestrel.contracts.get({ name: "persistence@1" });
+  const variants = await persistence.findMany("images_variants", { mediaId: { eq: media.galleryPhoto.id }, size: { eq: "thumb" } }, { limit: 1 });
+  const original = isErr(variants) ? undefined : variants.value.items[0];
+  if (original === undefined) throw new Error("no thumb variant to duplicate");
+  const copy = { ...original };
+  delete copy.id;
+  for (let i = 0; i < 2; i++) {
+    const added = await persistence.createOne("images_variants", { ...copy, updatedAt: original.updatedAt + i + 1 });
+    if (isErr(added)) throw new Error(`cannot duplicate a variant row: ${added.error.message}`);
+  }
+
+  rmSync(join(root, "data", "blobs", media.lost.key), { force: true });
+
+  return {
+    media: Object.fromEntries(Object.entries(media).map(([name, item]) => [name, { id: item.id, key: item.key, folder: item.folder, filename: item.filename }])),
+    missingOriginal: media.lost.id,
+    duplicatedVariant: { mediaId: media.galleryPhoto.id, size: "thumb", rows: 3 },
+    pages: { home: home.id, about: about.id, gallery: gallery.id, draft: draft.id },
+  };
+}
+
+async function fill601({ kestrel, call, until, root, isErr }) {
+  const persistence = kestrel.contracts.get({ name: "persistence@1" });
+  const rowsOf = async (collection, filter = {}) => {
+    const found = await persistence.findMany(collection, filter, { limit: 500 });
+    if (isErr(found)) throw new Error(`cannot read ${collection}: ${found.error.message}`);
+    return found.value.items;
+  };
+
+  const { admin, editor } = await signIn(call);
+  const media = await uploadAll(call, admin);
+  await until("variants of every raster image", () => variantsDone(call, admin));
+  const keys = new Map((await rowsOf("media_items")).map((row) => [row.id, row.key]));
+  const variantPaths = {};
+  for (const [name, item] of Object.entries(media)) {
+    const read = await call("getMedia", { params: { id: item.id } }, admin);
+    variantPaths[name] = Object.fromEntries((read.variants ?? []).map((v) => [v.size, v.path]));
+  }
+
+  const file = (name) => media[name].path;
+  const variant = (name, size) => variantPaths[name][size] ?? fail(`no ${size} variant of ${name}`);
+  const aboutMedia = markup("m-about", [
+    `<p><img src="${file("teamPhoto")}" alt="Team"> <img src="${file("galleryPhoto")}" alt="Gallery"></p>`,
+    `<p><img src="${variant("teamPhoto", "thumb")}" alt="Team thumbnail"> <img src="${variant("galleryPhoto", "thumb")}" alt="Gallery thumbnail"></p>`,
+    `<p><img src="${variant("beach", "small")}" alt="Beach"> <img src="${variant("beach", "wide")}" alt="Beach, wide"></p>`,
+    `<p><img src="${file("beach")}" alt="Beach original"> <img src="${file("mark")}" alt="Mark"> <a href="${file("guide")}">Guide</a></p>`,
+  ].join(""));
+  const galleryMedia = markup("m-gallery", `<p><img src="${variant("lost", "thumb")}" alt="Missing original"> <img src="${variant("galleryPhoto", "wide")}" alt="Gallery, wide"></p>`);
+  const homeEnMedia = markup("m-home-en", `<p><img src="${file("logo")}" alt="Logo"> <img src="${variant("logo", "small")}" alt="Logo, small"></p>`);
+  const imageBlock = (name) => ({ id: `i-${media[name].id.slice(0, 8)}`, type: "image", props: { image: media[name].path, alt: "Fixture image" } });
+
+  const create = (token, body) => call("createPage", { body }, token);
+  const home = await create(admin, { locale: "de", ...page("home", "Startseite", [{ id: "h1", type: "hero", props: { heading: "Willkommen", image: media.logo.path } }, prose('Eine erfundene Startseite. <a href="https://example.com/info">Mehr</a>')], { hero: media.logo.id }) });
+  await call("updatePage", { params: { id: home.id }, body: { locale: "en", ...page("home", "Home", [{ id: "h1", type: "hero", props: { heading: "Welcome", image: media.logo.path } }, prose("An invented start page."), homeEnMedia], { hero: media.logo.id }) } }, admin);
+  const about = await create(admin, { locale: "de", ...page("about", "Über uns", [prose("Das Team."), imageBlock("teamPhoto")], { hero: media.teamPhoto.id }) });
+  const history = await create(admin, { locale: "de", ...page("geschichte", "Geschichte", [prose("Eine erfundene Chronik.")], { parent: about.id }) });
+  const gallery = await create(admin, { locale: "de", ...page("gallery", "Galerie", [imageBlock("galleryPhoto"), imageBlock("beach"), galleryMedia], { hero: media.beach.id }) });
+  const draft = await create(editor, { locale: "de", ...page("entwurf", "Entwurf", [prose("Noch nicht fertig.")], { status: "draft" }) });
+
+  await settingsAndRedirects(call, admin);
+
+  await call("updatePage", { params: { id: home.id }, body: { locale: "de", title: "Startseite (neu)", hero: media.galleryPhoto.id } }, admin);
+  await labelFirstRevision(call, admin, home.id);
+  await call("updatePage", { params: { id: about.id }, body: { locale: "de", body: [prose("Das Team, erweitert."), imageBlock("teamPhoto"), imageBlock("logo"), aboutMedia] } }, admin);
+  await call("updatePage", { params: { id: gallery.id }, body: { locale: "de", hero: media.lost.id } }, admin);
+  await call("rebuildReferences", {}, admin);
+  await call("rebuildLinks", {}, admin);
+  await call("publishAllPages", {}, admin);
+  await call("syncImages", {}, admin);
+  await call("syncPublicMedia", {});
+
+  const blobs = join(root, "data", "blobs");
+  const exported = ["site/index.html", "site/en/index.html", "site/about/index.html", "site/about/geschichte/index.html", "site/gallery/index.html", "site/llms.txt", "site/llms-full.txt", "site/sitemap.xml", "site/robots.txt", "site/redirects.json"];
+  await until("the static export", async () => {
+    const busy = (await rowsOf("delivery_publish_status")).filter((row) => row.staleAt != null || row.claimedBy != null);
+    if (busy.length > 0 || !exported.every((key) => existsSync(join(blobs, key)))) return false;
+    return readFileSync(join(blobs, "site", "llms-full.txt"), "utf8").includes("Startseite (neu)");
+  });
+
+  await call("replicationSnapshot", {}, admin);
+  await call("updatePage", { params: { id: draft.id }, body: { locale: "de", title: "Entwurf 2" } }, editor);
+  await call("replicate", {});
+  await call("logout", {}, editor);
+
+  rmSync(join(blobs, keys.get(media.lost.id)), { force: true });
+
+  return {
+    media: Object.fromEntries(Object.entries(media).map(([name, item]) => [name, { id: item.id, key: keys.get(item.id), folder: item.folder, filename: item.filename, path: item.path }])),
+    missingOriginal: media.lost.id,
+    pages: { home: home.id, about: about.id, history: history.id, gallery: gallery.id, draft: draft.id },
+  };
+}
+
+const SEEDS = {
+  "5.8.1": { fill: fill581, backups: 2 },
+  "6.0.1": { fill: fill601, backups: 1 },
+};
+
+/** The release versions this generator has a seed for. */
+export const VERSIONS = Object.freeze(Object.keys(SEEDS));
+
+async function seed(version) {
   const { boot } = await import("@michaelthielemann/kestrel");
   const { loadConfig, loadModules, loadPipelines } = await import("@michaelthielemann/kestrel/load");
   const { isErr } = await import("@michaelthielemann/kestrel/result");
@@ -192,78 +380,7 @@ async function seed() {
     throw new Error(`timed out waiting for ${label}`);
   };
 
-  const admin = (await call("login", { body: { username: "admin", password: DEMO_PASSWORD } })).token;
-  await call("createUser", { body: { username: "fixture-editor", password: EDITOR_PASSWORD, roles: ["editor"] } }, admin);
-  const editor = (await call("login", { body: { username: "fixture-editor", password: EDITOR_PASSWORD } })).token;
-
-  for (const folder of FOLDERS) await call("createMediaFolder", { params: { path: folder }, body: { path: folder } }, admin);
-  const media = {};
-  for (const upload of UPLOADS) {
-    const item = await call("uploadMedia", { body: { folder: upload.folder }, files: [{ field: "file", filename: upload.filename, contentType: upload.contentType, data: upload.data() }] }, admin);
-    media[upload.key] = item;
-  }
-  await call("updateMedia", { params: { id: media.logo.id }, body: { locale: "de", alt: "Firmenlogo", title: "Logo" } }, admin);
-  await call("updateMedia", { params: { id: media.logo.id }, body: { locale: "en", alt: "Company logo", title: "Logo" } }, admin);
-  await call("updateMedia", { params: { id: media.galleryPhoto.id }, body: { locale: "en", alt: "A gallery photo" } }, admin);
-  await until("variants of every raster image", async () => {
-    const status = await call("imagesStatus", {}, admin);
-    return status.sizes.length === IMAGE_SIZES.length && status.sizes.every((size) => size.variants.done === RASTER_COUNT);
-  });
-
-  const page = (slug, title, body, extra = {}) => ({ slug, title, body, status: "published", ...extra });
-  const prose = (text) => ({ id: `p-${text.length}`, type: "prose", props: { body: `<p>${text}</p>` } });
-  const file = (item) => `/media/${item.id}/file`;
-  const variant = (item, size, ext) => `/media/${item.id}/variants/${size}.${ext}`;
-  const markup = (id, html) => ({ id, type: "prose", props: { body: html } });
-  const aboutMedia = markup("m-about", [
-    `<p><img src="${file(media.teamPhoto)}" alt="Team"> <img src="${file(media.galleryPhoto)}" alt="Gallery"></p>`,
-    `<p><img src="${variant(media.teamPhoto, "thumb", "webp")}" alt="Team thumbnail"> <img src="${variant(media.galleryPhoto, "thumb", "webp")}" alt="Gallery thumbnail"></p>`,
-    `<p><img src="${variant(media.beach, "small", "webp")}" alt="Beach"> <img src="${variant(media.beach, "wide", "png")}" alt="Beach, wide"></p>`,
-    `<p><img src="${file(media.beach)}" alt="Beach original"> <img src="${file(media.mark)}" alt="Mark"> <a href="${file(media.guide)}">Guide</a></p>`,
-  ].join(""));
-  const galleryMedia = markup("m-gallery", `<p><img src="${variant(media.lost, "thumb", "webp")}" alt="Missing original"> <img src="${variant(media.galleryPhoto, "wide", "png")}" alt="Gallery, wide"></p>`);
-  const homeEnMedia = markup("m-home-en", `<p><img src="${file(media.logo)}" alt="Logo"> <img src="${variant(media.logo, "small", "webp")}" alt="Logo, small"></p>`);
-  const imageBlock = (id) => ({ id: `i-${id.slice(0, 8)}`, type: "image", props: { image: id, alt: "Fixture image" } });
-
-  const create = async (token, body) => (await call("createPage", { body }, token)).document;
-  const home = await create(admin, { locale: "de", ...page("home", "Startseite", [{ id: "h1", type: "hero", props: { heading: "Willkommen", image: media.logo.id } }, prose('Eine erfundene Startseite. <a href="https://example.com/info">Mehr</a>')], { hero: media.logo.id }) });
-  await call("updatePage", { params: { id: home.id }, body: { locale: "en", ...page("home", "Home", [{ id: "h1", type: "hero", props: { heading: "Welcome", image: media.logo.id } }, prose("An invented start page."), homeEnMedia], { hero: media.logo.id }) } }, admin);
-  const about = await create(admin, { locale: "de", ...page("about", "Über uns", [prose("Das Team."), imageBlock(media.teamPhoto.id)], { hero: media.teamPhoto.id }) });
-  const gallery = await create(admin, { locale: "de", ...page("gallery", "Galerie", [imageBlock(media.galleryPhoto.id), imageBlock(media.beach.id), imageBlock(media.lost.id), galleryMedia], { hero: media.beach.id }) });
-  const draft = await create(editor, { locale: "de", ...page("entwurf", "Entwurf", [prose("Noch nicht fertig.")], { status: "draft" }) });
-
-  await call("setSettings", { body: { locale: "de", title: "Beispielseite", description: "Erfundene Inhalte", navigation: [{ label: "Start", path: "/" }, { label: "Über uns", path: "/about" }] } }, admin);
-  await call("setSettings", { body: { locale: "en", title: "Example site", description: "Invented content", navigation: [{ label: "Start", path: "/" }] } }, admin);
-  await call("setRedirects", { body: { rules: [{ from: "/old-about", to: "/about", status: "301" }, { from: "/team", to: "/about", status: "302" }] } }, admin);
-
-  await call("replicationSnapshot", {}, admin);
-
-  await call("updatePage", { params: { id: home.id }, body: { locale: "de", title: "Startseite (neu)", hero: media.galleryPhoto.id } }, admin);
-  const revisions = await call("pageRevisions", { params: { id: home.id }, body: {}, query: { locale: "de" } }, admin);
-  await call("labelPageRevision", { params: { id: home.id, revisionId: revisions.items.at(-1).id }, body: { label: "first version" } }, admin);
-  await call("updatePage", { params: { id: about.id }, body: { locale: "de", body: [prose("Das Team, erweitert."), imageBlock(media.teamPhoto.id), imageBlock(media.logo.id), aboutMedia] } }, admin);
-  await call("updatePage", { params: { id: gallery.id }, body: { locale: "de", hero: media.lost.id } }, admin);
-  await call("updatePage", { params: { id: draft.id }, body: { locale: "de", title: "Entwurf 2" } }, editor);
-  await call("replicate", {});
-  await call("rebuildReferences", {}, admin);
-  await call("rebuildLinks", {}, admin);
-  await call("publishAllPages", {}, admin);
-  await call("syncImages", {}, admin);
-  await call("logout", {}, editor);
-
-  const persistence = kestrel.contracts.get({ name: "persistence@1" });
-  const variants = await persistence.findMany("images_variants", { mediaId: { eq: media.galleryPhoto.id }, size: { eq: "thumb" } }, { limit: 1 });
-  const original = isErr(variants) ? undefined : variants.value.items[0];
-  if (original === undefined) throw new Error("no thumb variant to duplicate");
-  const copy = { ...original };
-  delete copy.id;
-  for (let i = 0; i < 2; i++) {
-    const added = await persistence.createOne("images_variants", { ...copy, updatedAt: original.updatedAt + i + 1 });
-    if (isErr(added)) throw new Error(`cannot duplicate a variant row: ${added.error.message}`);
-  }
-
-  const blobs = join(root, "data", "blobs");
-  rmSync(join(blobs, media.lost.key), { force: true });
+  const filled = await SEEDS[version].fill({ kestrel, call, until, root, isErr });
 
   await call("replicate", {});
   await kestrel.stop();
@@ -274,22 +391,20 @@ async function seed() {
   for (const table of tables) counts[table] = db.prepare(`select count(*) as n from "${table}"`).get().n;
   db.close();
 
+  const blobs = join(root, "data", "blobs");
   const { createBackupBlobstore } = await import(`${SCOPE}/kestrel-backup-blobstore/impl`);
   const { createBlobstoreFilesystem } = await import(`${SCOPE}/kestrel-blobstore-filesystem/impl`);
   let backupClock = Date.now();
   const backup = createBackupBlobstore({ file: join(root, "data", "kestrel.db"), key: BACKUP_KEY, restoreOnStart: false, versions: 3 }, createBlobstoreFilesystem({ root: blobs }), () => backupClock);
   let backedUp;
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < SEEDS[version].backups; i++) {
     backedUp = await backup.backup();
     if (isErr(backedUp)) throw new Error(`cannot back up the database: ${backedUp.error.message}`);
     backupClock += 60_000;
   }
 
   const summary = {
-    media: Object.fromEntries(Object.entries(media).map(([name, item]) => [name, { id: item.id, key: item.key, folder: item.folder, filename: item.filename }])),
-    missingOriginal: media.lost.id,
-    duplicatedVariant: { mediaId: media.galleryPhoto.id, size: "thumb", rows: 3 },
-    pages: { home: home.id, about: about.id, gallery: gallery.id, draft: draft.id },
+    ...filled,
     imageSizes: IMAGE_SIZES.map((size) => size.name),
     config: { images: { sizes: IMAGE_SIZES }, httpTriggers: false, triggers: "event-only" },
     collections: counts,
@@ -302,7 +417,7 @@ const entry = process.argv[1];
 if (entry !== undefined && existsSync(entry) && realpathSync(entry) === fileURLToPath(import.meta.url)) {
   try {
     const options = parseArgs(process.argv.slice(2));
-    if (options.seed) await seed();
+    if (options.seed) await seed(options.version);
     else await generate(options);
   } catch (error) {
     if (!(error instanceof GeneratorError)) throw error;
