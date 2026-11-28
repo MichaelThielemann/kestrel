@@ -74,6 +74,6 @@ Pipelines in `examples/minimal` using these steps:
 - **auditAuth** (event auth.loggedIn, event auth.loggedOut): **`audit.record`**
 - **auditUsers** (event user.auditAnonymizeRetried, event user.revisionsReassignRetried): **`audit.recordActor`**
 - **pruneAudit** (cron 45 3 * * *): **`audit.prune`**
-- **retryAnonymizeAuditUser** (POST /admin/users/:id/audit/anonymize): `authn.requireUser` → `authz.requireRole` → `authz.require:users.manage` → `authn.requireAbsentUser` → **`audit.anonymize`** → `events.emit:user.auditAnonymizeRetried` → `events.relay`
+- **retryAnonymizeAuditUser** (POST /admin/users/:id/audit/anonymize): `authn.requireUser` → `authz.requireRole` → `authz.require:users.manage` → `authn.requireRecentAuth:300` → `authn.requireAbsentUser` → **`audit.anonymize`** → `events.emit:user.auditAnonymizeRetried` → `events.relay`
 
 <!-- kestrel-docs:end -->

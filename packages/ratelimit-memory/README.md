@@ -117,6 +117,8 @@ Not included: shared limits across processes (needs a store-backed module).
 
 Pipelines in `examples/minimal` using these steps:
 
+- **changePassword** (POST /me/password): `authn.requireUser` → `authz.requireRole` → **`ratelimit.check:passwordCheck`** → `authn.changePassword`
+- **confirmPassword** (POST /me/confirm-password): `authn.requireUser` → `authz.requireRole` → **`ratelimit.check:passwordCheck`** → `authn.confirmPassword`
 - **login** (POST /login): **`ratelimit.check:login`** → `authn.login` → `events.emit:auth.loggedIn` → `events.relay`
 - **sweepRateLimits** (cron */5 * * * *): **`ratelimit.sweep`**
 

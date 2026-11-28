@@ -808,11 +808,73 @@ async function failedPipelines(kestrel: Instance, admin: Session): Promise<strin
   return boundaryCast<{ recentFailures: { pipeline: string }[] }>(stats.result, "json").recentFailures.map((failure) => failure.pipeline);
 }
 
-describe("user pipelines validate role names", () => {
-  it("declares authz.validateRoles:roles right after authz.require:users.manage on create and update", async () => {
+describe("examples/minimal: re-authentication before critical actions", () => {
+  const GUARDED: Array<[string, string]> = [
+    ["createUser", "authz.require:users.manage"],
+    ["updateUser", "authz.require:users.manage"],
+    ["deleteUser", "authz.require:users.manage"],
+    ["setPassword", "authz.require:users.manage"],
+    ["deactivateUser", "authz.require:users.manage"],
+    ["activateUser", "authz.require:users.manage"],
+    ["retryAnonymizeAuditUser", "authz.require:users.manage"],
+    ["replicationRestore", "authz.require:system.manage"],
+  ];
+
+  it("runs authn.requireRecentAuth:300 right after the permission step of the eight user and restore pipelines", async () => {
     const pipelines = new Map((await loadPipelines(root, "pipelines")).map((p) => [p.name, pipelineSteps(p.steps)]));
-    expect(pipelines.get("createUser")).toEqual(["authn.requireUser", "authz.requireRole", "authz.require:users.manage", "authz.validateRoles:roles", "authn.createUser", "events.emit:user.created", "events.relay"]);
-    expect(pipelines.get("updateUser")).toEqual(["authn.requireUser", "authz.requireRole", "authz.require:users.manage", "authz.validateRoles:roles", "authn.updateUser", "events.emit:user.updated", "events.relay"]);
+    for (const [name, permission] of GUARDED) {
+      const steps = pipelines.get(name)!;
+      expect(steps[steps.indexOf(permission) + 1], name).toBe("authn.requireRecentAuth:300");
+    }
+  });
+
+  it("answers 403 REAUTH_REQUIRED once the password check of the session is older than the window, and lets the action through after confirmPassword", async () => {
+    const capture: { persistence?: Persistence } = {};
+    const { kestrel, dispose } = await bootIsolated(undefined, capture);
+    try {
+      const admin = await login(kestrel, "admin", "kestrel-demo");
+      const payload = { username: "ina", password: "long-enough", roles: ["editor"] };
+      const fresh = await kestrel.run("createUser", { trigger, headers: bearer(admin.token), payload });
+      expect(fresh.status).toBe(200);
+      const staled = await capture.persistence!.updateMany("authn_sessions", {}, { authTime: Date.now() - 301_000 });
+      expect(staled.ok).toBe(true);
+      const refused = await kestrel.run("createUser", { trigger, headers: bearer(admin.token), payload: { ...payload, username: "ivo" } });
+      expect([refused.status, refused.code]).toEqual([403, "REAUTH_REQUIRED"]);
+      const confirmed = await kestrel.run("confirmPassword", { trigger, headers: bearer(admin.token), payload: { password: "kestrel-demo" } });
+      expect(confirmed.status).toBe(200);
+      const again = await kestrel.run("createUser", { trigger, headers: bearer(admin.token), payload: { ...payload, username: "ivo" } });
+      expect(again.status).toBe(200);
+    } finally {
+      await dispose();
+    }
+  });
+
+  it("serves POST /me/confirm-password through confirmPassword and counts wrong passwords of confirmPassword and changePassword in the passwordCheck bucket", async () => {
+    const config = await loadConfig(join(root, "kestrel.config.ts"));
+    expect(config.triggers.filter((t) => "http" in t).map((t) => [(t as { http: string }).http, t.pipeline])).toContainEqual(["POST /me/confirm-password", "confirmPassword"]);
+    const pipelines = new Map((await loadPipelines(root, "pipelines")).map((p) => [p.name, pipelineSteps(p.steps)]));
+    expect(pipelines.get("confirmPassword")).toEqual(["authn.requireUser", "authz.requireRole", "ratelimit.check:passwordCheck", "authn.confirmPassword"]);
+    expect(pipelines.get("changePassword")).toEqual(["authn.requireUser", "authz.requireRole", "ratelimit.check:passwordCheck", "authn.changePassword"]);
+    const { kestrel, dispose } = await bootIsolated();
+    try {
+      const admin = await login(kestrel, "admin", "kestrel-demo");
+      const statuses: number[] = [];
+      for (let attempt = 0; attempt < 3; attempt++) statuses.push((await kestrel.run("confirmPassword", { trigger, headers: bearer(admin.token), payload: { password: "wrong" } })).status);
+      for (let attempt = 0; attempt < 2; attempt++) statuses.push((await kestrel.run("changePassword", { trigger, headers: bearer(admin.token), payload: { currentPassword: "wrong", newPassword: "another-long-one" } })).status);
+      expect(statuses).toEqual([400, 400, 400, 400, 400]);
+      const blocked = await kestrel.run("confirmPassword", { trigger, headers: bearer(admin.token), payload: { password: "kestrel-demo" } });
+      expect(blocked.status).toBe(429);
+    } finally {
+      await dispose();
+    }
+  });
+});
+
+describe("user pipelines validate role names", () => {
+  it("declares authz.validateRoles:roles right after authn.requireRecentAuth:300 on create and update", async () => {
+    const pipelines = new Map((await loadPipelines(root, "pipelines")).map((p) => [p.name, pipelineSteps(p.steps)]));
+    expect(pipelines.get("createUser")).toEqual(["authn.requireUser", "authz.requireRole", "authz.require:users.manage", "authn.requireRecentAuth:300", "authz.validateRoles:roles", "authn.createUser", "events.emit:user.created", "events.relay"]);
+    expect(pipelines.get("updateUser")).toEqual(["authn.requireUser", "authz.requireRole", "authz.require:users.manage", "authn.requireRecentAuth:300", "authz.validateRoles:roles", "authn.updateUser", "events.emit:user.updated", "events.relay"]);
   });
 
   it("rejects an unknown role on create, creating no user", async () => {
@@ -894,12 +956,12 @@ describe("user deletion wiring", () => {
     expect(config.triggers.filter((t) => "cron" in t).map((t) => t.pipeline)).toContain("pruneAudit");
 
     const pipelines = new Map((await loadPipelines(root, "pipelines")).map((p) => [p.name, pipelineSteps(p.steps)]));
-    expect(pipelines.get("deleteUser")).toEqual(["authn.requireUser", "authz.requireRole", "authz.require:users.manage", "authn.deleteUser", "events.emit:user.deleted?with=result", "events.relay"]);
+    expect(pipelines.get("deleteUser")).toEqual(["authn.requireUser", "authz.requireRole", "authz.require:users.manage", "authn.requireRecentAuth:300", "authn.deleteUser", "events.emit:user.deleted?with=result", "events.relay"]);
     expect(pipelines.get("reassignRevisionAuthor")).toEqual(["authn.verifyUser:result.reassignTo", "revisions.reassignAuthor"]);
     expect(pipelines.get("anonymizeAuditUser")).toEqual(["audit.anonymize"]);
     expect(pipelines.get("retryReassignRevisionAuthor")).toEqual(["authn.requireUser", "authz.requireRole", "authz.require:users.manage", "authn.requireAbsentUser", "authn.verifyUser:reassignTo", "revisions.reassignAuthor", "events.emit:user.revisionsReassignRetried", "events.relay"]);
     expect(pipelines.get("auditUsers")).toEqual(["audit.recordActor"]);
-    expect(pipelines.get("retryAnonymizeAuditUser")).toEqual(["authn.requireUser", "authz.requireRole", "authz.require:users.manage", "authn.requireAbsentUser", "audit.anonymize", "events.emit:user.auditAnonymizeRetried", "events.relay"]);
+    expect(pipelines.get("retryAnonymizeAuditUser")).toEqual(["authn.requireUser", "authz.requireRole", "authz.require:users.manage", "authn.requireRecentAuth:300", "authn.requireAbsentUser", "audit.anonymize", "events.emit:user.auditAnonymizeRetried", "events.relay"]);
     expect(pipelines.get("pruneAudit")).toEqual(["audit.prune"]);
   });
 

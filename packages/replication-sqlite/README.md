@@ -414,7 +414,7 @@ Pipelines in `examples/minimal` using these steps:
 
 - **replicate** (cron * * * * *): **`replication.sync`**
 - **replicationPoints** (GET /admin/replication/points): `authn.requireUser` → `authz.requireRole` → `authz.require:system.manage` → **`replication.listPoints`**
-- **replicationRestore** (POST /admin/replication/restore): `authn.requireUser` → `authz.requireRole` → `authz.require:system.manage` → **`replication.prepareRestore`**
+- **replicationRestore** (POST /admin/replication/restore): `authn.requireUser` → `authz.requireRole` → `authz.require:system.manage` → `authn.requireRecentAuth:300` → **`replication.prepareRestore`**
 - **replicationSnapshot** (POST /admin/replication/snapshot): `authn.requireUser` → `authz.requireRole` → `authz.require:system.manage` → **`replication.snapshot`**
 - **replicationStatus** (GET /admin/replication/status): `authn.requireUser` → `authz.requireRole` → `authz.require:system.manage` → **`replication.readStatus`**
 

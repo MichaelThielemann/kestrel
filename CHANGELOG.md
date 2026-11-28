@@ -21,7 +21,7 @@
   such pipeline (a step besides an `authz.*` one declares `security: "required"`, no `authz.require` step) is reported
   as a boot warning `{ code: "module-warning", module: "authz/roles", check: "missing-permission", pipeline }`,
   because `authz.requireRole` only refuses an account without a configured role and every account with one may call the
-  pipeline. It boots as before. `missingPermissionWarnings` is exported from `./impl`. `examples/minimal` lists `me`, `logout`, `changePassword` and `contentModel`. A project
+  pipeline. It boots as before. `missingPermissionWarnings` is exported from `./impl`. `examples/minimal` lists `me`, `logout`, `changePassword`, `confirmPassword` and `contentModel`. A project
   with a pipeline of its own that runs `authn.requireUser` without an `authz.require` step logs this warning on every
   boot, has it in `kestrel.warnings`, and fails `kestrel check --fail-on warning` until the step or the entry in
   `permissionlessPipelines` is there. An entry replaces the default list, so it repeats `me` and `logout`; a pipeline
@@ -413,6 +413,14 @@
 
 ### Fixed
 
+- `examples/minimal` (the reference instance `docs/api.md` describes) matches the wiring its editors use. `readPage` and
+  `listPages` run `site.attachPaths:pages?reachable`, so anonymous callers receive `_paths`. `createUser`,
+  `updateUser`, `deleteUser`, `setPassword`, `deactivateUser`, `activateUser`, `retryAnonymizeAuditUser` and
+  `replicationRestore` run `authn.requireRecentAuth:300` after their `authz.require` step and answer 403
+  `REAUTH_REQUIRED` once the session's password check is older than 300 seconds. The new pipeline `confirmPassword`
+  (`POST /me/confirm-password`) refreshes it, and `confirmPassword` and `changePassword` check the new
+  `ratelimit-memory` bucket `passwordCheck` (5 wrong passwords in 300 seconds per account). A project that copied these
+  pipelines gets the same behaviour by adding the steps. `docs/api.md` documents the routes and answers.
 - `media-default`: logs a warning at setup when `maxBytes` is above 32 MiB. An upload keeps the whole file in memory and `media.serve` reads the whole blob before answering, without `Range` support, so a large `maxBytes` or video held by this module puts memory pressure on the process; the warning carries `maxBytes` and the threshold. The README describes the limit and where large files belong.
 - `kestrel-contracts`: `createFakePersistence().updateMany` behaves like `persistence-sqlite` in two cases. A patch that sets a
   unique field to one non-`null` value on more than one matching row answers `CONFLICT` with `details: { collection, field }`

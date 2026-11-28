@@ -31,7 +31,7 @@ export default defineConfig({
           redirectRules: ["from", "pattern", "target", "status"],
         },
         publicWrites: ["login"],
-        permissionlessPipelines: ["me", "logout", "changePassword", "contentModel"],
+        permissionlessPipelines: ["me", "logout", "changePassword", "confirmPassword", "contentModel"],
       },
     },
     {
@@ -70,7 +70,7 @@ export default defineConfig({
     { use: "@michaelthielemann/kestrel-audit-persistence", config: { retentionDays: 365 } },
     { use: "@michaelthielemann/kestrel-events-inmemory", config: {} },
     { use: "@michaelthielemann/kestrel-events-direct", config: {} },
-    { use: "@michaelthielemann/kestrel-ratelimit-memory", config: { buckets: { login: { limit: 5, windowSeconds: 60 } } } },
+    { use: "@michaelthielemann/kestrel-ratelimit-memory", config: { buckets: { login: { limit: 5, windowSeconds: 60 }, passwordCheck: { limit: 5, windowSeconds: 300, maxBlockSeconds: 900, key: "identity", counts: "failures" } } } },
     { use: "@michaelthielemann/kestrel-insights", config: {} },
   ],
   triggers: [
@@ -78,6 +78,7 @@ export default defineConfig({
     { http: "POST /logout", pipeline: "logout" },
     { http: "GET /me", pipeline: "me" },
     { http: "POST /me/password", pipeline: "changePassword" },
+    { http: "POST /me/confirm-password", pipeline: "confirmPassword" },
     { http: "GET /users", pipeline: "listUsers" },
     { http: "GET /roles", pipeline: "listRoles" },
     { http: "POST /users", pipeline: "createUser" },

@@ -302,6 +302,12 @@ describe("examples/minimal: what a caller without an identity receives", () => {
     await example?.dispose();
   });
 
+  let seededExample: Seeded | undefined;
+  async function seededOnce(): Promise<Seeded> {
+    seededExample ??= await seed(booted().base);
+    return seededExample;
+  }
+
   function grantFor(spec: string): Grant {
     const resource = spec.slice("authz.fields:".length).split("?")[0]!;
     const paths = config.anonymousFields?.[resource];
@@ -335,7 +341,7 @@ describe("examples/minimal: what a caller without an identity receives", () => {
 
   it("answers every public read over HTTP with nothing outside its grant, and a signed-in caller a superset of it", async () => {
     const { base } = booted();
-    const seeded = await seed(base);
+    const seeded = await seededOnce();
     const table = requestsFor(seeded);
     const answered = new Set<string>();
     for (const pipeline of anonymousPipelines(config, manifest)) {
@@ -382,6 +388,19 @@ describe("examples/minimal: what a caller without an identity receives", () => {
       }
     }
     expect([...answered].sort()).toEqual(anonymousPipelines(config, manifest).map((p) => p.name).sort());
+  });
+
+  it("gives readPage and listPages the public path of each page", async () => {
+    const seeded = await seededOnce();
+    const { base } = booted();
+    const one = await request(base, "GET", `/pages/${seeded.programmId}`);
+    expect(one.status).toBe(200);
+    expect(boundaryCast<{ _paths: unknown }>(one.json, "json")._paths).toEqual({ de: "/programm", en: null });
+    const list = await request(base, "GET", "/pages");
+    expect(list.status).toBe(200);
+    const items = boundaryCast<{ items: Array<{ id: string; _paths?: unknown }> }>(list.json, "json").items;
+    expect(items.length).toBeGreaterThan(0);
+    for (const item of items) expect(item._paths, item.id).toBeDefined();
   });
 });
 

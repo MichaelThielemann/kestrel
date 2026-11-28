@@ -202,9 +202,12 @@ never relies on that.
 | POST | `/login` | `{ username, password }` | `{ token, identity: { id, claims: { username, roles } } }`; 401 on wrong credentials; 429 after 5 failed attempts/minute per IP |
 | POST | `/logout` | – | `{ ok: true }` |
 | GET | `/me` | – | `{ id, claims: { username, roles } }` |
-| POST | `/me/password` | `{ currentPassword, newPassword }` | `{ ok: true }`; ends every other session |
+| POST | `/me/password` | `{ currentPassword, newPassword }` | `{ ok: true }`; ends every other session; 429 after 5 wrong passwords in 5 minutes, counted together with `/me/confirm-password` per account |
+| POST | `/me/confirm-password` | `{ password }` | `{ ok: true }`; marks the session as freshly authenticated for the routes that answer 403 `REAUTH_REQUIRED`; 400 on a wrong password, 429 after 5 wrong passwords in 5 minutes |
 
 ## Users (permission `users.manage`, i.e. admin)
+
+Every route below that changes a user or its password (create, update, set password, deactivate, activate, delete and `POST /admin/users/:id/audit/anonymize`) also needs a recent password check: 403 `REAUTH_REQUIRED` when the session's password was last checked, at login or through `POST /me/confirm-password`, more than 300 seconds ago. `POST /admin/replication/restore` answers the same way.
 
 | Method | Path | Body | Response |
 |---|---|---|---|
@@ -350,13 +353,13 @@ identical paths.
 
 | Method | Path | Body / Query | Response |
 |---|---|---|---|
-| GET | `/pages` | `?locale=&limit=&offset=&sort=-updatedAt` | `{ items: [...], total }` – published only; `sort=-updatedAt` also orders an anonymous caller's list, whose items carry no `updatedAt` |
+| GET | `/pages` | `?locale=&limit=&offset=&sort=-updatedAt` | `{ items: [...], total }` – published only, each item with `_paths` (anonymous callers too); `sort=-updatedAt` also orders an anonymous caller's list, whose items carry no `updatedAt` |
 | GET | `/admin/pages` | same as above | every status (permission `pages.manage`) |
 | GET | `/admin/pages/:id` | `?locale=` | document, every status, with `_paths` for every language that has a valid path, drafts included (permission `pages.manage`; `/admin/pages` carries the same per item) |
 | POST | `/admin/pages/path-preview` | `{ id?, locale?, slug }` | `{ path, reachable, reason, conflict, shadows, exposesParentSlug }` – the path a save would give, before saving; `reason` names only a problem of the path (invalid, taken, a page above without a slug) and is `null` for a free, valid path, while `reachable` also needs the stored page to be published in that language, so it is `false` for a page not saved yet (`pages.write`) |
 | GET | `/admin/pages/tree` | – | `[{ id, parent, label, paths }]` – every page with its parent and valid paths per language (`pages.manage`) |
 | POST | `/admin/paths/rebuild` | – | `{ indexed, conflicts }` – recomputes every page path from the stored pages; also runs after migrations (`pages.manage`) |
-| GET | `/pages/:id` | `?locale=` | document (strict, no fallback) – published only, otherwise 404 |
+| GET | `/pages/:id` | `?locale=` | document (strict, no fallback) with `_paths` – published only, otherwise 404 |
 | POST | `/pages` | fields (+ `locale`) | `{ …document, _events }` – the saved document plus `_events` reporting the triggered `publishPage` run (static delivery per language; the run only requests `llms.txt`, `sitemap.xml` and `robots.txt`, which are written afterwards and never inside the request), which runs before the response is sent unless `events-queue` does not relay `publishPage` (its own lane, left out of an array `relayPipelines`, a delay, `relayMs: 0`, or a `relayMs` budget that runs out before the row is claimed), in which case `_events.status` is `"pending"` and the render is picked up after the request, not before (see `events.relay` in the pipelines guide); 400 with a field name on a validation error, e.g. `pages: hero references media/<id> which does not exist` or a slug whose path is reserved (`/media`) or starts with a language code; 409 when another page holds the path, naming path, language and occupant (`details.conflicts: [{ path, locale, type, id, label, moving }]`, `details.fields` on `slug` or `parent`); 400 on `parent` for a cycle, a missing parent or the home page; 400 when the save would move more than `maxCascade` (1000) paths |
 | PATCH | `/pages/:id` | partial fields (+ `locale`) | `{ …document, _events }` as with POST |
 | DELETE | `/pages/:id/translations/:locale` | – | `{ …document in the default language, _events }` – deletes only this translation, see below (`pages.write`) |
@@ -898,7 +901,7 @@ configurable).
 | GET | `/admin/replication/status` | – | `{ generation, lineage, shippedFrames, lastSyncAt, lastSnapshotAt, lastCheckpointAt, walBytes, segmentsSinceSnapshot, pendingRestore, note }` |
 | GET | `/admin/replication/points` | – | `[{ generation, at, kind: snapshot \| wal, key }]` – restore points, chronological |
 | POST | `/admin/replication/snapshot` | – | `{ generation, bytes }` – a new generation immediately |
-| POST | `/admin/replication/restore` | `{ generation?, at? }` (`at` in ms or ISO; omitted = latest) | `{ generation, at, file, restartRequired: true }` – rebuilds the DB at that point in time next to the live DB; **takes effect on the next start on the same disk** (the open DB can't be replaced while running); on an ephemeral disk such as Cloud Foundry the next start is a new instance that never sees the file, so the restore has no effect there; 404 if there's no snapshot before `at` |
+| POST | `/admin/replication/restore` | `{ generation?, at? }` (`at` in ms or ISO; omitted = latest) | `{ generation, at, file, restartRequired: true }` – rebuilds the DB at that point in time next to the live DB; **takes effect on the next start on the same disk** (the open DB can't be replaced while running); on an ephemeral disk such as Cloud Foundry the next start is a new instance that never sees the file, so the restore has no effect there; 404 if there's no snapshot before `at`; 403 `REAUTH_REQUIRED` when the session's password was last checked more than 300 seconds ago (see `POST /me/confirm-password`) |
 
 UI suggestion: pick a point from `points` → `restore` → show a "restart required" notice;
 `status.segmentsSinceSnapshot` counts the WAL segments the current generation has written or queued since its snapshot; a restore reads every one that reached the replica. `status.pendingRestore` shows that a restore is waiting. `status.note` is `null` or the hint of the module's health: syncs

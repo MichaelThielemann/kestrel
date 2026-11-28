@@ -1552,6 +1552,7 @@
               "me",
               "logout",
               "changePassword",
+              "confirmPassword",
               "contentModel"
             ],
             "redacted": false,
@@ -3898,7 +3899,8 @@
                 "key": "ip",
                 "field": "username",
                 "counts": "requests"
-              }
+              },
+              "passwordCheck": "[redacted]"
             },
             "redacted": false
           },
@@ -14628,6 +14630,22 @@
           }
         },
         {
+          "spec": "authn.requireRecentAuth:300",
+          "name": "authn.requireRecentAuth",
+          "module": "authn/multi",
+          "description": {
+            "summary": "Require that the session's password was checked within the last 300 seconds, at login or through authn.confirmPassword; otherwise 403 REAUTH_REQUIRED",
+            "reads": [
+              "token"
+            ],
+            "writes": [],
+            "errors": {
+              "401": "not authenticated",
+              "403": "the last password check is older than the window (`REAUTH_REQUIRED`)"
+            }
+          }
+        },
+        {
           "spec": "authn.activateUser",
           "name": "authn.activateUser",
           "module": "authn/multi",
@@ -15183,6 +15201,36 @@
           }
         },
         {
+          "spec": "ratelimit.check:passwordCheck",
+          "name": "ratelimit.check",
+          "module": "ratelimit/memory",
+          "description": {
+            "summary": "Rate limit bucket passwordCheck, counted by identity",
+            "reads": [
+              "identity"
+            ],
+            "writes": [],
+            "input": {
+              "type": "object",
+              "properties": {
+                "username": {
+                  "type": "string",
+                  "maxLength": 320
+                },
+                "email": {
+                  "type": "string",
+                  "maxLength": 320
+                }
+              },
+              "additionalProperties": true
+            },
+            "errors": {
+              "400": "an account name longer than 320 characters",
+              "429": "too many requests"
+            }
+          }
+        },
+        {
           "spec": "authn.changePassword",
           "name": "authn.changePassword",
           "module": "authn/multi",
@@ -15292,6 +15340,116 @@
               "required": [
                 "removed"
               ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "confirmPassword",
+      "steps": [
+        {
+          "spec": "authn.requireUser",
+          "name": "authn.requireUser",
+          "module": "authn/multi",
+          "description": {
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "reads": [],
+            "writes": [
+              "token",
+              "identity"
+            ],
+            "security": "required",
+            "errors": {
+              "401": "not authenticated",
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+            }
+          }
+        },
+        {
+          "spec": "authz.requireRole",
+          "name": "authz.requireRole",
+          "module": "authz/roles",
+          "description": {
+            "summary": "Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names",
+            "reads": [
+              "identity?"
+            ],
+            "writes": [],
+            "errors": {
+              "401": "not authenticated",
+              "403": "this account has no role"
+            }
+          }
+        },
+        {
+          "spec": "ratelimit.check:passwordCheck",
+          "name": "ratelimit.check",
+          "module": "ratelimit/memory",
+          "description": {
+            "summary": "Rate limit bucket passwordCheck, counted by identity",
+            "reads": [
+              "identity"
+            ],
+            "writes": [],
+            "input": {
+              "type": "object",
+              "properties": {
+                "username": {
+                  "type": "string",
+                  "maxLength": 320
+                },
+                "email": {
+                  "type": "string",
+                  "maxLength": 320
+                }
+              },
+              "additionalProperties": true
+            },
+            "errors": {
+              "400": "an account name longer than 320 characters",
+              "429": "too many requests"
+            }
+          }
+        },
+        {
+          "spec": "authn.confirmPassword",
+          "name": "authn.confirmPassword",
+          "module": "authn/multi",
+          "description": {
+            "summary": "Confirm the caller's password; marks the session as freshly authenticated for authn.requireRecentAuth",
+            "reads": [
+              "token"
+            ],
+            "writes": [
+              "result"
+            ],
+            "input": {
+              "type": "object",
+              "properties": {
+                "password": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "password"
+              ],
+              "additionalProperties": false
+            },
+            "output": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "ok"
+              ]
+            },
+            "errors": {
+              "400": "the password is missing or wrong",
+              "401": "not authenticated"
             }
           }
         }
@@ -16099,6 +16257,22 @@
           }
         },
         {
+          "spec": "authn.requireRecentAuth:300",
+          "name": "authn.requireRecentAuth",
+          "module": "authn/multi",
+          "description": {
+            "summary": "Require that the session's password was checked within the last 300 seconds, at login or through authn.confirmPassword; otherwise 403 REAUTH_REQUIRED",
+            "reads": [
+              "token"
+            ],
+            "writes": [],
+            "errors": {
+              "401": "not authenticated",
+              "403": "the last password check is older than the window (`REAUTH_REQUIRED`)"
+            }
+          }
+        },
+        {
           "spec": "authz.validateRoles:roles",
           "name": "authz.validateRoles",
           "module": "authz/roles",
@@ -16330,6 +16504,22 @@
             "errors": {
               "401": "not authenticated",
               "403": "missing permission users.manage"
+            }
+          }
+        },
+        {
+          "spec": "authn.requireRecentAuth:300",
+          "name": "authn.requireRecentAuth",
+          "module": "authn/multi",
+          "description": {
+            "summary": "Require that the session's password was checked within the last 300 seconds, at login or through authn.confirmPassword; otherwise 403 REAUTH_REQUIRED",
+            "reads": [
+              "token"
+            ],
+            "writes": [],
+            "errors": {
+              "401": "not authenticated",
+              "403": "the last password check is older than the window (`REAUTH_REQUIRED`)"
             }
           }
         },
@@ -17637,6 +17827,22 @@
             "errors": {
               "401": "not authenticated",
               "403": "missing permission users.manage"
+            }
+          }
+        },
+        {
+          "spec": "authn.requireRecentAuth:300",
+          "name": "authn.requireRecentAuth",
+          "module": "authn/multi",
+          "description": {
+            "summary": "Require that the session's password was checked within the last 300 seconds, at login or through authn.confirmPassword; otherwise 403 REAUTH_REQUIRED",
+            "reads": [
+              "token"
+            ],
+            "writes": [],
+            "errors": {
+              "401": "not authenticated",
+              "403": "the last password check is older than the window (`REAUTH_REQUIRED`)"
             }
           }
         },
@@ -22699,6 +22905,38 @@
           }
         },
         {
+          "spec": "site.attachPaths:pages?reachable",
+          "name": "site.attachPaths",
+          "module": "site/default",
+          "description": {
+            "summary": "Add _paths (locale → path) to the pages result, reachable paths only",
+            "reads": [
+              "result"
+            ],
+            "writes": [
+              "result"
+            ],
+            "extendsItems": {
+              "type": "object",
+              "properties": {
+                "_paths": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "description": "public path per locale; null where the document is not reachable (site.attachPaths without ?reachable: not valid)"
+                }
+              },
+              "required": [
+                "_paths"
+              ]
+            }
+          }
+        },
+        {
           "spec": "authz.fields:pages?shape=list",
           "name": "authz.fields",
           "module": "authz/roles",
@@ -26387,6 +26625,38 @@
           }
         },
         {
+          "spec": "site.attachPaths:pages?reachable",
+          "name": "site.attachPaths",
+          "module": "site/default",
+          "description": {
+            "summary": "Add _paths (locale → path) to the pages result, reachable paths only",
+            "reads": [
+              "result"
+            ],
+            "writes": [
+              "result"
+            ],
+            "extendsItems": {
+              "type": "object",
+              "properties": {
+                "_paths": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "description": "public path per locale; null where the document is not reachable (site.attachPaths without ?reachable: not valid)"
+                }
+              },
+              "required": [
+                "_paths"
+              ]
+            }
+          }
+        },
+        {
           "spec": "authz.fields:pages?shape=item",
           "name": "authz.fields",
           "module": "authz/roles",
@@ -28040,6 +28310,22 @@
             "errors": {
               "401": "not authenticated",
               "403": "missing permission system.manage"
+            }
+          }
+        },
+        {
+          "spec": "authn.requireRecentAuth:300",
+          "name": "authn.requireRecentAuth",
+          "module": "authn/multi",
+          "description": {
+            "summary": "Require that the session's password was checked within the last 300 seconds, at login or through authn.confirmPassword; otherwise 403 REAUTH_REQUIRED",
+            "reads": [
+              "token"
+            ],
+            "writes": [],
+            "errors": {
+              "401": "not authenticated",
+              "403": "the last password check is older than the window (`REAUTH_REQUIRED`)"
             }
           }
         },
@@ -29807,6 +30093,22 @@
             "errors": {
               "401": "not authenticated",
               "403": "missing permission users.manage"
+            }
+          }
+        },
+        {
+          "spec": "authn.requireRecentAuth:300",
+          "name": "authn.requireRecentAuth",
+          "module": "authn/multi",
+          "description": {
+            "summary": "Require that the session's password was checked within the last 300 seconds, at login or through authn.confirmPassword; otherwise 403 REAUTH_REQUIRED",
+            "reads": [
+              "token"
+            ],
+            "writes": [],
+            "errors": {
+              "401": "not authenticated",
+              "403": "the last password check is older than the window (`REAUTH_REQUIRED`)"
             }
           }
         },
@@ -31674,6 +31976,22 @@
             "errors": {
               "401": "not authenticated",
               "403": "missing permission users.manage"
+            }
+          }
+        },
+        {
+          "spec": "authn.requireRecentAuth:300",
+          "name": "authn.requireRecentAuth",
+          "module": "authn/multi",
+          "description": {
+            "summary": "Require that the session's password was checked within the last 300 seconds, at login or through authn.confirmPassword; otherwise 403 REAUTH_REQUIRED",
+            "reads": [
+              "token"
+            ],
+            "writes": [],
+            "errors": {
+              "401": "not authenticated",
+              "403": "the last password check is older than the window (`REAUTH_REQUIRED`)"
             }
           }
         },
@@ -34382,6 +34700,22 @@
           }
         },
         {
+          "spec": "authn.requireRecentAuth:300",
+          "name": "authn.requireRecentAuth",
+          "module": "authn/multi",
+          "description": {
+            "summary": "Require that the session's password was checked within the last 300 seconds, at login or through authn.confirmPassword; otherwise 403 REAUTH_REQUIRED",
+            "reads": [
+              "token"
+            ],
+            "writes": [],
+            "errors": {
+              "401": "not authenticated",
+              "403": "the last password check is older than the window (`REAUTH_REQUIRED`)"
+            }
+          }
+        },
+        {
           "spec": "authz.validateRoles:roles",
           "name": "authz.validateRoles",
           "module": "authz/roles",
@@ -35300,6 +35634,11 @@
         "method": "POST",
         "path": "/me/password",
         "pipeline": "changePassword"
+      },
+      {
+        "method": "POST",
+        "path": "/me/confirm-password",
+        "pipeline": "confirmPassword"
       },
       {
         "method": "GET",

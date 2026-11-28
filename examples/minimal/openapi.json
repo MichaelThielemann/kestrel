@@ -7207,7 +7207,7 @@
     "/admin/replication/restore": {
       "post": {
         "operationId": "replicationRestore",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission system.manage → Rebuild the database at a point in time next to the live file; applied on the next start on the same disk, lost on an ephemeral disk",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission system.manage → Require that the session's password was checked within the last 300 seconds, at login or through authn.confirmPassword; otherwise 403 REAUTH_REQUIRED → Rebuild the database at a point in time next to the live file; applied on the next start on the same disk, lost on an ephemeral disk",
         "tags": [
           "admin"
         ],
@@ -7216,6 +7216,7 @@
           "authn.requireUser",
           "authz.requireRole",
           "authz.require:system.manage",
+          "authn.requireRecentAuth:300",
           "replication.prepareRestore"
         ],
         "parameters": [],
@@ -7274,7 +7275,7 @@
             }
           },
           "403": {
-            "description": "missing permission system.manage",
+            "description": "the last password check is older than the window (`REAUTH_REQUIRED`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -7604,7 +7605,7 @@
     "/admin/users/{id}/audit/anonymize": {
       "post": {
         "operationId": "retryAnonymizeAuditUser",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission users.manage → Require that params.id is the id of no user, active or not; the guard of the routes that clean up after a deleted user. An id that is not a UUID, the form of every user id, is refused → Strip the user in `params.id` or the event payload's `id` from every audit entry: their identity id and every param holding it go, and in a run started by an event also the login name in `payload.result.username` from sign-in entries; the event, its time and the other params stay → Emit event \"user.auditAnonymizeRetried\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission users.manage → Require that the session's password was checked within the last 300 seconds, at login or through authn.confirmPassword; otherwise 403 REAUTH_REQUIRED → Require that params.id is the id of no user, active or not; the guard of the routes that clean up after a deleted user. An id that is not a UUID, the form of every user id, is refused → Strip the user in `params.id` or the event payload's `id` from every audit entry: their identity id and every param holding it go, and in a run started by an event also the login name in `payload.result.username` from sign-in entries; the event, its time and the other params stay → Emit event \"user.auditAnonymizeRetried\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "admin"
         ],
@@ -7613,6 +7614,7 @@
           "authn.requireUser",
           "authz.requireRole",
           "authz.require:users.manage",
+          "authn.requireRecentAuth:300",
           "authn.requireAbsentUser",
           "audit.anonymize",
           "events.emit:user.auditAnonymizeRetried",
@@ -7730,7 +7732,7 @@
             }
           },
           "403": {
-            "description": "missing permission users.manage",
+            "description": "the last password check is older than the window (`REAUTH_REQUIRED`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -8511,10 +8513,147 @@
         ]
       }
     },
+    "/me/confirm-password": {
+      "post": {
+        "operationId": "confirmPassword",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Rate limit bucket passwordCheck, counted by identity → Confirm the caller's password; marks the session as freshly authenticated for authn.requireRecentAuth",
+        "tags": [
+          "me"
+        ],
+        "x-kestrel-pipeline": "confirmPassword",
+        "x-kestrel-steps": [
+          "authn.requireUser",
+          "authz.requireRole",
+          "ratelimit.check:passwordCheck",
+          "authn.confirmPassword"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "ok",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "the password is missing or wrong",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "this account has no role",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "too many requests",
+            "headers": {
+              "Retry-After": {
+                "description": "seconds until the client may retry",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "temporarily unavailable; retry after the Retry-After header",
+            "headers": {
+              "Retry-After": {
+                "description": "seconds until the client may retry",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "password": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "password"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/me/password": {
       "post": {
         "operationId": "changePassword",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Change own password",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Rate limit bucket passwordCheck, counted by identity → Change own password",
         "tags": [
           "me"
         ],
@@ -8522,6 +8661,7 @@
         "x-kestrel-steps": [
           "authn.requireUser",
           "authz.requireRole",
+          "ratelimit.check:passwordCheck",
           "authn.changePassword"
         ],
         "parameters": [],
@@ -8566,6 +8706,24 @@
           },
           "403": {
             "description": "this account has no role",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "too many requests",
+            "headers": {
+              "Retry-After": {
+                "description": "seconds until the client may retry",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -12939,7 +13097,7 @@
     "/pages": {
       "get": {
         "operationId": "listPages",
-        "summary": "Identify the caller if a valid token is present; a state-changing request authenticated by the session cookie must come from the same origin → Requires permission pages.read → List pages → Keep only the pages fields the caller may see: anonymousFields.pages without an identity or a configured role; otherwise everything when one of its roles has no field grant for pages, else the union of its roles' grants and the anonymous one; a caller kept to a grant may sort only by a field it names whole or by id, createdAt and updatedAt",
+        "summary": "Identify the caller if a valid token is present; a state-changing request authenticated by the session cookie must come from the same origin → Requires permission pages.read → List pages → Add _paths (locale → path) to the pages result, reachable paths only → Keep only the pages fields the caller may see: anonymousFields.pages without an identity or a configured role; otherwise everything when one of its roles has no field grant for pages, else the union of its roles' grants and the anonymous one; a caller kept to a grant may sort only by a field it names whole or by id, createdAt and updatedAt",
         "tags": [
           "pages"
         ],
@@ -12948,6 +13106,7 @@
           "authn.identifyUser",
           "authz.require:pages.read",
           "content.list:pages?status=published",
+          "site.attachPaths:pages?reachable",
           "authz.fields:pages?shape=list"
         ],
         "parameters": [
@@ -13643,7 +13802,7 @@
       },
       "get": {
         "operationId": "readPage",
-        "summary": "Identify the caller if a valid token is present; a state-changing request authenticated by the session cookie must come from the same origin → Requires permission pages.read → One pages document → Keep only the pages fields the caller may see: anonymousFields.pages without an identity or a configured role; otherwise everything when one of its roles has no field grant for pages, else the union of its roles' grants and the anonymous one",
+        "summary": "Identify the caller if a valid token is present; a state-changing request authenticated by the session cookie must come from the same origin → Requires permission pages.read → One pages document → Add _paths (locale → path) to the pages result, reachable paths only → Keep only the pages fields the caller may see: anonymousFields.pages without an identity or a configured role; otherwise everything when one of its roles has no field grant for pages, else the union of its roles' grants and the anonymous one",
         "tags": [
           "pages"
         ],
@@ -13652,6 +13811,7 @@
           "authn.identifyUser",
           "authz.require:pages.read",
           "content.get:pages?status=published",
+          "site.attachPaths:pages?reachable",
           "authz.fields:pages?shape=item"
         ],
         "parameters": [
@@ -15718,7 +15878,7 @@
       },
       "post": {
         "operationId": "createUser",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission users.manage → Validate the role names at payload.roles against the configured roles; an absent value passes. authz.validateRoles:roles reads payload.roles, the shape authn.createUser and authn.updateUser accept → Create a user → Emit event \"user.created\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission users.manage → Require that the session's password was checked within the last 300 seconds, at login or through authn.confirmPassword; otherwise 403 REAUTH_REQUIRED → Validate the role names at payload.roles against the configured roles; an absent value passes. authz.validateRoles:roles reads payload.roles, the shape authn.createUser and authn.updateUser accept → Create a user → Emit event \"user.created\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "users"
         ],
@@ -15727,6 +15887,7 @@
           "authn.requireUser",
           "authz.requireRole",
           "authz.require:users.manage",
+          "authn.requireRecentAuth:300",
           "authz.validateRoles:roles",
           "authn.createUser",
           "events.emit:user.created",
@@ -15854,7 +16015,7 @@
             }
           },
           "403": {
-            "description": "missing permission users.manage",
+            "description": "the last password check is older than the window (`REAUTH_REQUIRED`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -15941,7 +16102,7 @@
     "/users/{id}": {
       "delete": {
         "operationId": "deleteUser",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission users.manage → Delete a user and their sessions for good; `reassignTo` names the active user their authored history moves to, without it the history is anonymised → Emit event \"user.deleted?with=result\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission users.manage → Require that the session's password was checked within the last 300 seconds, at login or through authn.confirmPassword; otherwise 403 REAUTH_REQUIRED → Delete a user and their sessions for good; `reassignTo` names the active user their authored history moves to, without it the history is anonymised → Emit event \"user.deleted?with=result\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "users"
         ],
@@ -15950,6 +16111,7 @@
           "authn.requireUser",
           "authz.requireRole",
           "authz.require:users.manage",
+          "authn.requireRecentAuth:300",
           "authn.deleteUser",
           "events.emit:user.deleted?with=result",
           "events.relay"
@@ -16089,7 +16251,7 @@
             }
           },
           "403": {
-            "description": "missing permission users.manage",
+            "description": "the last password check is older than the window (`REAUTH_REQUIRED`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -16300,7 +16462,7 @@
       },
       "patch": {
         "operationId": "updateUser",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission users.manage → Validate the role names at payload.roles against the configured roles; an absent value passes. authz.validateRoles:roles reads payload.roles, the shape authn.createUser and authn.updateUser accept → Rename a user or set their roles (a role change ends their sessions) → Emit event \"user.updated\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission users.manage → Require that the session's password was checked within the last 300 seconds, at login or through authn.confirmPassword; otherwise 403 REAUTH_REQUIRED → Validate the role names at payload.roles against the configured roles; an absent value passes. authz.validateRoles:roles reads payload.roles, the shape authn.createUser and authn.updateUser accept → Rename a user or set their roles (a role change ends their sessions) → Emit event \"user.updated\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "users"
         ],
@@ -16309,6 +16471,7 @@
           "authn.requireUser",
           "authz.requireRole",
           "authz.require:users.manage",
+          "authn.requireRecentAuth:300",
           "authz.validateRoles:roles",
           "authn.updateUser",
           "events.emit:user.updated",
@@ -16445,7 +16608,7 @@
             }
           },
           "403": {
-            "description": "missing permission users.manage",
+            "description": "the last password check is older than the window (`REAUTH_REQUIRED`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -16535,7 +16698,7 @@
     "/users/{id}/activate": {
       "post": {
         "operationId": "activateUser",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission users.manage → Activate a user",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission users.manage → Require that the session's password was checked within the last 300 seconds, at login or through authn.confirmPassword; otherwise 403 REAUTH_REQUIRED → Activate a user",
         "tags": [
           "users"
         ],
@@ -16544,6 +16707,7 @@
           "authn.requireUser",
           "authz.requireRole",
           "authz.require:users.manage",
+          "authn.requireRecentAuth:300",
           "authn.activateUser"
         ],
         "parameters": [
@@ -16596,7 +16760,7 @@
             }
           },
           "403": {
-            "description": "missing permission users.manage",
+            "description": "the last password check is older than the window (`REAUTH_REQUIRED`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -16654,7 +16818,7 @@
     "/users/{id}/deactivate": {
       "post": {
         "operationId": "deactivateUser",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission users.manage → Deactivate a user (ends their sessions) → Emit event \"user.deactivated\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission users.manage → Require that the session's password was checked within the last 300 seconds, at login or through authn.confirmPassword; otherwise 403 REAUTH_REQUIRED → Deactivate a user (ends their sessions) → Emit event \"user.deactivated\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "users"
         ],
@@ -16663,6 +16827,7 @@
           "authn.requireUser",
           "authz.requireRole",
           "authz.require:users.manage",
+          "authn.requireRecentAuth:300",
           "authn.deactivateUser",
           "events.emit:user.deactivated",
           "events.relay"
@@ -16779,7 +16944,7 @@
             }
           },
           "403": {
-            "description": "missing permission users.manage",
+            "description": "the last password check is older than the window (`REAUTH_REQUIRED`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -16847,7 +17012,7 @@
     "/users/{id}/password": {
       "put": {
         "operationId": "setPassword",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission users.manage → Set another user's password (ends their sessions); one's own password changes only through changePassword",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission users.manage → Require that the session's password was checked within the last 300 seconds, at login or through authn.confirmPassword; otherwise 403 REAUTH_REQUIRED → Set another user's password (ends their sessions); one's own password changes only through changePassword",
         "tags": [
           "users"
         ],
@@ -16856,6 +17021,7 @@
           "authn.requireUser",
           "authz.requireRole",
           "authz.require:users.manage",
+          "authn.requireRecentAuth:300",
           "authn.setPassword"
         ],
         "parameters": [
@@ -16908,7 +17074,7 @@
             }
           },
           "403": {
-            "description": "missing permission users.manage",
+            "description": "the last password check is older than the window (`REAUTH_REQUIRED`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -18978,11 +19144,22 @@
                     "type": "boolean"
                   },
                   "description": "per locale: required localized fields present"
+                },
+                "_paths": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "description": "public path per locale; null where the document is not reachable (site.attachPaths without ?reachable: not valid)"
                 }
               },
               "required": [
-                "id",
+                "_paths",
                 "createdAt",
+                "id",
                 "updatedAt"
               ]
             }
@@ -19083,9 +19260,20 @@
                     "type": "boolean"
                   },
                   "description": "per locale: required localized fields present"
+                },
+                "_paths": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "description": "public path per locale; null where the document is not reachable (site.attachPaths without ?reachable: not valid)"
                 }
               },
               "required": [
+                "_paths",
                 "id"
               ],
               "additionalProperties": false
@@ -19200,11 +19388,22 @@
               "type": "boolean"
             },
             "description": "per locale: required localized fields present"
+          },
+          "_paths": {
+            "type": "object",
+            "additionalProperties": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "description": "public path per locale; null where the document is not reachable (site.attachPaths without ?reachable: not valid)"
           }
         },
         "required": [
-          "id",
+          "_paths",
           "createdAt",
+          "id",
           "updatedAt"
         ]
       },
@@ -19290,9 +19489,20 @@
               "type": "boolean"
             },
             "description": "per locale: required localized fields present"
+          },
+          "_paths": {
+            "type": "object",
+            "additionalProperties": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "description": "public path per locale; null where the document is not reachable (site.attachPaths without ?reachable: not valid)"
           }
         },
         "required": [
+          "_paths",
           "id"
         ],
         "additionalProperties": false

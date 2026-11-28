@@ -93,6 +93,6 @@ Not included: cascading deletes, automatic clearing of dangling references, expa
 | `references.report` | Broken references | – | `result` | ?target: string | object[] | 400 unknown target | – | yes |
 | `references.rebuild` | Rebuild the reference index | – | `result` | – | { documents: number, entries: number, … } | – | – | no |
 
-Used by 18 of 113 pipelines in `examples/minimal`.
+Used by 18 of 114 pipelines in `examples/minimal`.
 
 <!-- kestrel-docs:end -->
