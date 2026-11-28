@@ -202,6 +202,11 @@
 - `kestrel-ops`, `target-cloudfoundry`: `kestrel update` warns (`verify ready`) when the readiness answer is 200 and
   its body is not a JSON object, for instance because a proxy cut it. The verdict still follows the status. A
   `ReadyProbe` of outcome `ready` has the new optional field `note`.
+- `kestrel-ops`: the verification check `render-started` of a deploy counts only a page written since the start under
+  the delivery prefix (`<prefix>index.html` or `<prefix><path>/index.html`). Index files such as `sitemap.xml`,
+  `robots.txt` or `llms.txt`, build assets and public media copies do not count, so a release that wrote only those no
+  longer passes it. When the `site.jsonl` of the run's cutover backup lists no page, the check is skipped and its
+  detail says so. `VerifyInput` has the new optional field `cutoverBackup`; without it the check applies.
 - `kestrel-ops`: `backup prune` deletes the `manifest.json` of a backup before its other keys. A prune that stops
   between two deletes leaves a backup that `backup list` shows as `incomplete` and the next prune removes. Earlier, it
   deleted the keys in list order, so a stop could leave a backup without `db.sqlite` that `backup list` still showed

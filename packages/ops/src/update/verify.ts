@@ -1,7 +1,7 @@
 import { messageOf, recordQuietly } from "../context.ts";
 import { Interrupted } from "../interrupt.ts";
 import { listGenerations, readAcknowledgement, type Generation } from "../replica.ts";
-import { readManifest } from "../backup.ts";
+import { readManifest, siteKeys } from "../backup.ts";
 import { readUpdateRun, reportOf } from "./journal.ts";
 import { guardRollback, wroteSinceStart } from "./rollback.ts";
 import { stoppedAfterRollback } from "./status.ts";
@@ -31,6 +31,12 @@ function advanced(gens: readonly Generation[], first: Generation): boolean {
   return later || gens.some((g) => g.name > first.name && g.snapshot !== null);
 }
 
+function isPageKey(prefix: string, key: string): boolean {
+  if (!key.startsWith(prefix)) return false;
+  const rest = key.slice(prefix.length);
+  return rest === "index.html" || rest.endsWith("/index.html");
+}
+
 const check = (name: VerifyCheck["name"], ok: boolean, detail: string, hard = true): VerifyCheck => ({ name, hard, ok, detail });
 
 const describeProbe = (probe: ReadyProbe): string => (probe.outcome === "unverifiable" ? `${probe.reason}${probe.status === null ? "" : ` (${probe.status})`}` : probe.outcome === "starting" ? `the release still boots (${probe.status})` : `answered ${probe.status}`);
@@ -43,9 +49,12 @@ const describeProbe = (probe: ReadyProbe): string => (probe.outcome === "unverif
  * `applied.json` of the promoted generation names it and the nonce of its `origin.json`, since a runtime writes it at
  * the first sync after the start; the release's own generation, sorting after the promoted one, shows its
  * first snapshot; within `update.syncWindowSeconds` a WAL segment written after that snapshot, or a later generation
- * with a snapshot, shows that the sync advances (`origin.json`, `applied.json` and `sealed.json` do not count); a key under the
- * delivery prefix newer than the start shows that a render began within `update.renderTimeoutSeconds`. The soft
- * check `pages` (the delivery prefix holds keys) only warns. When reading the store or the target throws during a
+ * with a snapshot, shows that the sync advances (`origin.json`, `applied.json` and `sealed.json` do not count); a page
+ * under the delivery prefix written since the start (`<prefix>index.html` or `<prefix><path>/index.html`) shows that a render began within `update.renderTimeoutSeconds`; index files such as
+ * `sitemap.xml`, `robots.txt` or `llms.txt`, build assets and public media copies do not count. When the `site.jsonl`
+ * of `input.cutoverBackup` lists no page under the delivery prefix, there is nothing to render: `render-started` is
+ * skipped and recorded as passed with a detail that says so. The soft check `pages` (the delivery prefix holds keys)
+ * only warns. When reading the store or the target throws during a
  * check, the check `readable` fails and the verdict is `unverifiable`: a check that cannot be read halts, it does not
  * roll back.
  */
@@ -92,10 +101,18 @@ async function checkRelease(ctx: UpdateContext, input: VerifyInput, checks: Veri
       checks.push(check("sync-advances", advanced(later, first), advanced(later, first) ? `generation ${first.name} was synced after its first snapshot` : `nothing reached generation ${first.name} after its first snapshot within ${ctx.update.syncWindowSeconds} s; the replication stands`));
     }
     const delivery = ctx.env.app.deliveryPrefix;
-    const rendered = await until(ctx, ctx.update.renderTimeoutSeconds, () => ctx.app.list(delivery), (list) => list.some((info) => info.lastModified >= input.startedAt));
-    const fresh = rendered.filter((info) => info.lastModified >= input.startedAt).length;
-    checks.push(check("render-started", fresh > 0, fresh > 0 ? `${fresh} key(s) under ${delivery} written since the start` : `no key under ${delivery} was written within ${ctx.update.renderTimeoutSeconds} s of the start; the release did not render again`));
-    checks.push(check("pages", rendered.length > 0, `${rendered.length} key(s) under ${delivery}`, false));
+    const backupKeys = input.cutoverBackup == null ? null : await siteKeys(ctx, input.cutoverBackup);
+    if (backupKeys !== null && !backupKeys.some((key) => isPageKey(delivery, key))) {
+      checks.push(check("render-started", true, `skipped: the site.jsonl of cutover backup ${input.cutoverBackup ?? ""} lists no page under ${delivery}, so there is nothing to render`));
+      const listed = await ctx.app.list(delivery);
+      checks.push(check("pages", listed.length > 0, `${listed.length} key(s) under ${delivery}`, false));
+    } else {
+      const fresh = (list: readonly { key: string; lastModified: number }[]): number => list.filter((info) => info.lastModified >= input.startedAt && isPageKey(delivery, info.key)).length;
+      const rendered = await until(ctx, ctx.update.renderTimeoutSeconds, () => ctx.app.list(delivery), (list) => fresh(list) > 0);
+      const pages = fresh(rendered);
+      checks.push(check("render-started", pages > 0, pages > 0 ? `${pages} page(s) under ${delivery} written since the start` : `no page under ${delivery} (index.html at the prefix or below a path) was written within ${ctx.update.renderTimeoutSeconds} s of the start; the release did not render again`));
+      checks.push(check("pages", rendered.length > 0, `${rendered.length} key(s) under ${delivery}`, false));
+    }
   }
   if (running) {
     const [instance, crashes] = await platformChecks(ctx, input.startedAt);
@@ -191,5 +208,5 @@ export async function verifyCommand(ctx: UpdateContext, run: UpdateRun): Promise
   const startedAt = typeof recorded === "number" ? recorded : (start?.at ?? run.lastAt);
   await ctx.journal.record("verify", "started", { phase: "verify" });
   const promoted = run.promoted;
-  return concludeVerify(ctx, "verify", await ctx.steps.verify(ctx, { promoted, startedAt }), (read) => ({ ...read, stagedDroplet: read.stagedDroplet ?? run.stagedDroplet, cutoverBackup: read.cutoverBackup ?? run.cutoverBackup, promoted: read.promoted ?? promoted }));
+  return concludeVerify(ctx, "verify", await ctx.steps.verify(ctx, { promoted, startedAt, cutoverBackup: run.cutoverBackup }), (read) => ({ ...read, stagedDroplet: read.stagedDroplet ?? run.stagedDroplet, cutoverBackup: read.cutoverBackup ?? run.cutoverBackup, promoted: read.promoted ?? promoted }));
 }

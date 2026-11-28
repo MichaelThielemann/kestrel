@@ -3,11 +3,12 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { FakeApp } from "../fakeApp.fixture.ts";
 import { PREFIXES } from "../harness.fixture.ts";
+import { keys, toJsonl } from "../layout.ts";
 import { buildDatabase, listGenerations, markerKey, promote, stableGenerations, type Promoted } from "../replica.ts";
 import { appClock } from "../serverTime.ts";
 import type { FakeRelease } from "./fakeUpdateTarget.fixture.ts";
 import { createUpdateHarness, type UpdateHarness } from "./harness.fixture.ts";
-import type { UpdateContext, VerifyResult } from "./types.ts";
+import type { UpdateContext, VerifyCheck, VerifyResult } from "./types.ts";
 import { verifyRelease } from "./verify.ts";
 
 const harnesses: UpdateHarness[] = [];
@@ -46,6 +47,7 @@ async function startOnPromoted(release: Partial<FakeRelease> = {}, seed: (app: F
 }
 
 const verify = ({ ctx, promoted, startedAt }: Started): Promise<VerifyResult> => verifyRelease(ctx, { promoted, startedAt });
+const render = (result: VerifyResult): VerifyCheck | undefined => result.checks.find((c) => c.name === "render-started");
 const failed = (result: VerifyResult): string[] => result.checks.filter((c) => c.hard && !c.ok).map((c) => c.name);
 
 async function ownKeys(s: Started): Promise<string[]> {
@@ -223,6 +225,41 @@ describe("verifying a started release", { timeout: 20_000 }, () => {
     const result = await verify(await startOnPromoted({ renders: false }));
     expect(result.verdict).toBe("failed");
     expect(failed(result)).toContain("render-started");
+  });
+
+  it("does not count public media copies, index files or an uploaded index image written since the start as a render", async () => {
+    const s = await startOnPromoted({ renders: false });
+    for (const key of ["media/harbour.jpg", "sitemap.xml", "robots.txt", "llms.txt", "_nuxt/entry.js", "index.jpg", "about/index.jpg"]) await s.h.store.put(`${PREFIXES.delivery}${key}`, new TextEncoder().encode(key));
+    const result = await verify(s);
+    expect(result.verdict).toBe("failed");
+    expect(render(result)).toMatchObject({ ok: false, detail: expect.stringContaining("no page under") as unknown });
+  });
+
+  it("counts a page written since the start as a render, at the root and below a path", async () => {
+    for (const key of ["index.html", "en/kontakt/index.html"]) {
+      const s = await startOnPromoted({ renders: false });
+      await s.h.store.put(`${PREFIXES.delivery}${key}`, new TextEncoder().encode("<h1>Page</h1>"));
+      const result = await verify(s);
+      expect(render(result), key).toEqual({ name: "render-started", hard: true, ok: true, detail: `1 page(s) under ${PREFIXES.delivery} written since the start` });
+    }
+  });
+
+  it("skips the render check when the cutover backup lists no page under the delivery prefix", async () => {
+    const s = await startOnPromoted({ renders: false });
+    const id = "prod-20261001T000000Z-cutover-0001";
+    const entry = (key: string) => ({ key, size: 1, etag: "e", object: `objects/${key}@e`, objectEtag: "e" });
+    await s.ctx.backups.put(s.ctx.location + keys.site(id), toJsonl([entry(`${PREFIXES.delivery}sitemap.xml`), entry(`${PREFIXES.delivery}media/harbour.jpg`)]));
+    const result = await verifyRelease(s.ctx, { promoted: s.promoted, startedAt: s.startedAt, cutoverBackup: id });
+    expect(failed(result)).not.toContain("render-started");
+    expect(render(result)).toEqual({ name: "render-started", hard: true, ok: true, detail: `skipped: the site.jsonl of cutover backup ${id} lists no page under ${PREFIXES.delivery}, so there is nothing to render` });
+  });
+
+  it("keeps the render check when the cutover backup lists a page", async () => {
+    const s = await startOnPromoted({ renders: false });
+    const id = "prod-20261001T000000Z-cutover-0002";
+    await s.ctx.backups.put(s.ctx.location + keys.site(id), toJsonl([{ key: `${PREFIXES.delivery}home/index.html`, size: 1, etag: "e", object: "objects/x@e", objectEtag: "e" }]));
+    const result = await verifyRelease(s.ctx, { promoted: s.promoted, startedAt: s.startedAt, cutoverBackup: id });
+    expect(render(result)?.ok).toBe(false);
   });
 
   it("cannot tell, instead of failing, when the store cannot be read during a check", async () => {

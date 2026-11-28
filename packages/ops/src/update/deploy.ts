@@ -259,7 +259,7 @@ async function afterStop(ctx: UpdateContext, flow: Flow, entry: Entry): Promise<
     }
     step = "verify";
     await record(ctx, "verify", "started");
-    result = await ctx.steps.verify(ctx, { promoted: { generation: promoted.generation, nonce: promoted.nonce }, startedAt: flow.startedAt ?? ctx.clock() });
+    result = await ctx.steps.verify(ctx, { promoted: { generation: promoted.generation, nonce: promoted.nonce }, startedAt: flow.startedAt ?? ctx.clock(), cutoverBackup: flow.cutoverBackup });
   } catch (error) {
     if (error instanceof Interrupted) throw new Interrupted(error.signal, interruptedAfterStop(ctx, step));
     const failure = fixedText`${literal(step)}: ${messageOf(error)}`;

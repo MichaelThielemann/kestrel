@@ -293,7 +293,7 @@ export async function readManifest(ctx: Pick<OpsContext, "backups" | "location">
 
 type JsonLines<T> = { entries: T[] } | { missing: true } | { unreadable: string };
 
-async function readJsonl<T>(ctx: OpsContext, key: string): Promise<JsonLines<T>> {
+async function readJsonl<T>(ctx: Pick<OpsContext, "backups">, key: string): Promise<JsonLines<T>> {
   const data = await ctx.backups.get(key);
   if (data === null) return { missing: true };
   try {
@@ -301,6 +301,12 @@ async function readJsonl<T>(ctx: OpsContext, key: string): Promise<JsonLines<T>>
   } catch (cause) {
     return { unreadable: `no valid JSON lines: ${messageOf(cause)}` };
   }
+}
+
+/** The keys a backup's `site.jsonl` lists; null when it is missing or cannot be parsed. */
+export async function siteKeys(ctx: Pick<OpsContext, "backups" | "location">, id: string): Promise<string[] | null> {
+  const list = await readJsonl<SiteEntry>(ctx, ctx.location + keys.site(id));
+  return "entries" in list ? list.entries.map((entry) => entry.key) : null;
 }
 
 const problemOf = (list: JsonLines<unknown>): string | null => ("missing" in list ? "missing" : "unreadable" in list ? list.unreadable : null);

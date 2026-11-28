@@ -239,6 +239,11 @@ export interface VerifyInput {
   promoted: { generation: string; nonce: string };
   /** When the start was requested, by the store's clock; keys and segments after it count as the new release's. */
   startedAt: number;
+  /**
+   * The run's cutover backup. When its `site.jsonl` lists no page under the delivery prefix, the check `render-started`
+   * is skipped; without it, or when that file cannot be read, the check applies.
+   */
+  cutoverBackup?: string | null;
 }
 
 /** The result of verification. */
