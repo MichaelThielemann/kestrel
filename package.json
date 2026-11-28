@@ -18,7 +18,8 @@
     "clean": "rm -rf packages/*/dist packages/*/tsconfig.tsbuildinfo",
     "docs:generate": "node --disable-warning=ExperimentalWarning scripts/docs.ts",
     "contracts:freeze": "node --disable-warning=ExperimentalWarning scripts/contractsFreeze.ts",
-    "docs:check": "node --disable-warning=ExperimentalWarning scripts/docs.ts --check"
+    "docs:check": "node --disable-warning=ExperimentalWarning scripts/docs.ts --check",
+    "storage:check": "node --disable-warning=ExperimentalWarning scripts/storageCheck.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

@@ -12,7 +12,9 @@ All packages share one version and are published together from the workspace.
    so a version published minutes ago never runs on the machine that later tags the release.
 3. Bump the version in every `packages/*/package.json` (same number everywhere) and
    `packages/core/src/version.ts` (the workspace test fails when they differ), add an entry to
-   `CHANGELOG.md` and run `pnpm docs:generate` (the committed manifest carries the versions).
+   `CHANGELOG.md` and run `pnpm docs:generate` (the committed manifest carries the versions) and
+   `pnpm storage:check --write` (the storage-shape lock carries the version; `pnpm test` fails while it names an
+   older one).
    Run `pnpm contracts:freeze --release`, which stamps the `Unreleased` markers in
    `packages/contracts/surface.json` with the version (`pnpm test` fails while one is left after the
    `## Unreleased` section of `CHANGELOG.md` was emptied for the release). A major release that removes a frozen

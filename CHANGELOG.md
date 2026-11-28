@@ -185,6 +185,10 @@
   version of the host package. A `--from` above the engine's major, a `--from-host` without a host plugin and a
   plugin rule's `since` that is not a version are `upgrade/from` warnings. `Rule` has the optional member `since` for
   this, and `PLUGIN_API_VERSION` is `7`; `PLUGIN_API_MIN` stays `4`, so a host declaring `pluginApi: 6` keeps loading.
+- Workspace: `pnpm storage:check` compares the collections every module creates with
+  `fixtures/storage-shapes.json` and fails on a change that comes with neither a storage migration nor an `additive`
+  entry; `pnpm test` runs the same check, and `--write` rewrites the lock. Each storage migration is named in the
+  section of its release by a line `Storage migration: <id>`.
 
 ### Changed
 
@@ -1361,6 +1365,8 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
     with their number and ids.
   - `images-default:variant-slots` fills in the `slot` of 5.x variant and retired rows, keeping the
     newest finished row of a slot and reporting the rows it drops.
+  - Storage migration: media-default:id-key-layout
+  - Storage migration: images-default:variant-slots
   - Both modules take `storageMigrations: "check" | "apply"` (default `check`). `check` refuses to
     start on data in an older shape and names the migration and the command that runs it
     (`kestrel upgrade migrate --db <file> --blobs-dir <dir>`, or `kestrel update`); `apply` runs

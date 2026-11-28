@@ -85,6 +85,7 @@ pnpm lint && pnpm typecheck && pnpm test
 pnpm start            # boots examples/minimal
 pnpm build            # emits dist/ (js + d.ts) for every package via tsc -b
 pnpm docs:generate    # rewrites the generated README sections and examples/minimal/manifest.json; CI runs docs:check
+pnpm storage:check    # compares the collections the modules create with fixtures/storage-shapes.json
 ```
 
 Inside the workspace, packages resolve to their TypeScript sources; `publishConfig` switches the
@@ -94,6 +95,24 @@ consumer project outside the workspace from the tarballs — see [`RELEASING.md`
 Sections between `<!-- kestrel-docs:start -->` and `<!-- kestrel-docs:end -->` — the table above and
 one block per package README — are written from the instance manifest by `pnpm docs:generate`.
 Never edit them by hand; CI compares them.
+
+`pnpm storage:check` boots the module set of `examples/minimal` and a second set with `events-queue`, `mfa-totp`
+and a fixed content model that holds every `content-default` field type once plain, once localized and once
+unique, then compares each collection they create (declared fields, columns with type and nullability, unique
+indexes, owning package) with `fixtures/storage-shapes.json`; the tables `content-default` derives from the
+example's own content model are left out. `pnpm test` runs the same check. A change to a collection fails unless
+the owning package's `./storage` export has a storage migration whose `introducedIn` is newer than the lock's
+`version`, or the lock's `additive` list holds an entry for it: `{ "collection": "<name>", "fields": ["<field>"],
+"note": "<why>" }` for added fields, or without `fields` for a new collection. A removed field, a type change or a
+uniqueness change needs a migration. The check also fails on an `additive` entry that covers no change, on a
+collection whose owning package is not the one the lock names, and on a workspace version newer than the lock's.
+`pnpm storage:check --write` rewrites the lock with the current shapes, the workspace version and an empty
+`additive` list, and writes nothing while a change is unjustified.
+
+Each storage migration is named in `CHANGELOG.md`, in the section of the release its `introducedIn` names
+(`## Unreleased` while that section does not exist yet), by a line `Storage migration: <id>`, for example
+`- Storage migration: media-default:id-key-layout`; `pnpm test` fails on a migration without that line and on a
+line naming no migration.
 
 ## Conventions
 

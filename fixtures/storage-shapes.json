@@ -1,0 +1,3167 @@
+{
+  "additive": [],
+  "collections": {
+    "audit_entries": {
+      "columns": {
+        "at": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "event": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "eventId": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "id": {
+          "notNull": false,
+          "primaryKey": true,
+          "type": "TEXT"
+        },
+        "identityId": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "ip": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "params": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        }
+      },
+      "package": "audit-persistence",
+      "schema": {
+        "at": {
+          "type": "number",
+          "unique": false
+        },
+        "event": {
+          "type": "string",
+          "unique": false
+        },
+        "eventId": {
+          "type": "string",
+          "unique": false
+        },
+        "identityId": {
+          "type": "string",
+          "unique": false
+        },
+        "ip": {
+          "type": "string",
+          "unique": false
+        },
+        "params": {
+          "type": "json",
+          "unique": false
+        }
+      },
+      "unique": {
+        "sqlite_autoindex_audit_entries_1": [
+          "id"
+        ]
+      }
+    },
+    "authn_sessions": {
+      "columns": {
+        "authTime": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "expiresAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "id": {
+          "notNull": false,
+          "primaryKey": true,
+          "type": "TEXT"
+        },
+        "userId": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        }
+      },
+      "package": "authn-multi",
+      "schema": {
+        "authTime": {
+          "type": "number",
+          "unique": false
+        },
+        "expiresAt": {
+          "type": "number",
+          "unique": false
+        },
+        "userId": {
+          "type": "string",
+          "unique": false
+        }
+      },
+      "unique": {
+        "sqlite_autoindex_authn_sessions_1": [
+          "id"
+        ]
+      }
+    },
+    "authn_users": {
+      "columns": {
+        "active": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "INTEGER"
+        },
+        "createdAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "id": {
+          "notNull": false,
+          "primaryKey": true,
+          "type": "TEXT"
+        },
+        "passwordHash": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "roles": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "username": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        }
+      },
+      "package": "authn-multi",
+      "schema": {
+        "active": {
+          "type": "boolean",
+          "unique": false
+        },
+        "createdAt": {
+          "type": "number",
+          "unique": false
+        },
+        "passwordHash": {
+          "type": "string",
+          "unique": false
+        },
+        "roles": {
+          "type": "json",
+          "unique": false
+        },
+        "username": {
+          "type": "string",
+          "unique": true
+        }
+      },
+      "unique": {
+        "authn_users_username_unique": [
+          "username"
+        ],
+        "sqlite_autoindex_authn_users_1": [
+          "id"
+        ]
+      }
+    },
+    "content_migrations": {
+      "columns": {
+        "appliedAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "documents": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "durationMs": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "id": {
+          "notNull": false,
+          "primaryKey": true,
+          "type": "TEXT"
+        }
+      },
+      "package": "migrations-default",
+      "schema": {
+        "appliedAt": {
+          "type": "number",
+          "unique": false
+        },
+        "documents": {
+          "type": "number",
+          "unique": false
+        },
+        "durationMs": {
+          "type": "number",
+          "unique": false
+        }
+      },
+      "unique": {
+        "sqlite_autoindex_content_migrations_1": [
+          "id"
+        ]
+      }
+    },
+    "delivery_changes": {
+      "columns": {
+        "id": {
+          "notNull": false,
+          "primaryKey": true,
+          "type": "TEXT"
+        },
+        "ids": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "type": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        }
+      },
+      "package": "delivery-static",
+      "schema": {
+        "ids": {
+          "type": "json",
+          "unique": false
+        },
+        "type": {
+          "type": "string",
+          "unique": false
+        }
+      },
+      "unique": {
+        "sqlite_autoindex_delivery_changes_1": [
+          "id"
+        ]
+      }
+    },
+    "delivery_dependencies": {
+      "columns": {
+        "depId": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "depLocale": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "depType": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "docId": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "filter": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "id": {
+          "notNull": false,
+          "primaryKey": true,
+          "type": "TEXT"
+        },
+        "kind": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "locale": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "output": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "path": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "rules": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "type": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        }
+      },
+      "package": "delivery-static",
+      "schema": {
+        "depId": {
+          "type": "string",
+          "unique": false
+        },
+        "depLocale": {
+          "type": "string",
+          "unique": false
+        },
+        "depType": {
+          "type": "string",
+          "unique": false
+        },
+        "docId": {
+          "type": "string",
+          "unique": false
+        },
+        "filter": {
+          "type": "json",
+          "unique": false
+        },
+        "kind": {
+          "type": "string",
+          "unique": false
+        },
+        "locale": {
+          "type": "string",
+          "unique": false
+        },
+        "output": {
+          "type": "string",
+          "unique": false
+        },
+        "path": {
+          "type": "string",
+          "unique": false
+        },
+        "rules": {
+          "type": "json",
+          "unique": false
+        },
+        "type": {
+          "type": "string",
+          "unique": false
+        }
+      },
+      "unique": {
+        "sqlite_autoindex_delivery_dependencies_1": [
+          "id"
+        ]
+      }
+    },
+    "delivery_dependency_sets": {
+      "columns": {
+        "createdAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "id": {
+          "notNull": false,
+          "primaryKey": true,
+          "type": "TEXT"
+        },
+        "keys": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "output": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "replaces": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "state": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        }
+      },
+      "package": "delivery-static",
+      "schema": {
+        "createdAt": {
+          "type": "number",
+          "unique": false
+        },
+        "keys": {
+          "type": "json",
+          "unique": false
+        },
+        "output": {
+          "type": "string",
+          "unique": false
+        },
+        "replaces": {
+          "type": "string",
+          "unique": false
+        },
+        "state": {
+          "type": "string",
+          "unique": false
+        }
+      },
+      "unique": {
+        "sqlite_autoindex_delivery_dependency_sets_1": [
+          "id"
+        ]
+      }
+    },
+    "delivery_publish_status": {
+      "columns": {
+        "claimedAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "claimedBy": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "depCount": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "depSet": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "docId": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "error": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "id": {
+          "notNull": false,
+          "primaryKey": true,
+          "type": "TEXT"
+        },
+        "locale": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "path": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "pendingRemoval": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "publishedAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "staleAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "staleAttempts": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "staleError": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "staleRetryAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "staleToken": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "state": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "type": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "updatedAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "version": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "writtenKeys": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        }
+      },
+      "package": "delivery-static",
+      "schema": {
+        "claimedAt": {
+          "type": "number",
+          "unique": false
+        },
+        "claimedBy": {
+          "type": "string",
+          "unique": false
+        },
+        "depCount": {
+          "type": "number",
+          "unique": false
+        },
+        "depSet": {
+          "type": "string",
+          "unique": false
+        },
+        "docId": {
+          "type": "string",
+          "unique": false
+        },
+        "error": {
+          "type": "string",
+          "unique": false
+        },
+        "locale": {
+          "type": "string",
+          "unique": false
+        },
+        "path": {
+          "type": "string",
+          "unique": false
+        },
+        "pendingRemoval": {
+          "type": "json",
+          "unique": false
+        },
+        "publishedAt": {
+          "type": "number",
+          "unique": false
+        },
+        "staleAt": {
+          "type": "number",
+          "unique": false
+        },
+        "staleAttempts": {
+          "type": "number",
+          "unique": false
+        },
+        "staleError": {
+          "type": "string",
+          "unique": false
+        },
+        "staleRetryAt": {
+          "type": "number",
+          "unique": false
+        },
+        "staleToken": {
+          "type": "string",
+          "unique": false
+        },
+        "state": {
+          "type": "string",
+          "unique": false
+        },
+        "type": {
+          "type": "string",
+          "unique": false
+        },
+        "updatedAt": {
+          "type": "number",
+          "unique": false
+        },
+        "version": {
+          "type": "number",
+          "unique": false
+        },
+        "writtenKeys": {
+          "type": "json",
+          "unique": false
+        }
+      },
+      "unique": {
+        "sqlite_autoindex_delivery_publish_status_1": [
+          "id"
+        ]
+      }
+    },
+    "delivery_state": {
+      "columns": {
+        "id": {
+          "notNull": false,
+          "primaryKey": true,
+          "type": "TEXT"
+        },
+        "seq": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "updatedAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "value": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        }
+      },
+      "package": "delivery-static",
+      "schema": {
+        "seq": {
+          "type": "number",
+          "unique": false
+        },
+        "updatedAt": {
+          "type": "number",
+          "unique": false
+        },
+        "value": {
+          "type": "string",
+          "unique": false
+        }
+      },
+      "unique": {
+        "sqlite_autoindex_delivery_state_1": [
+          "id"
+        ]
+      }
+    },
+    "events_queue": {
+      "columns": {
+        "attempts": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "availableAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "coalesceKey": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "createdAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "error": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "finishedAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "id": {
+          "notNull": false,
+          "primaryKey": true,
+          "type": "TEXT"
+        },
+        "lane": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "lockedAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "lockedBy": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "name": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "originKey": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "payload": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "pipeline": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "runId": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "state": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        }
+      },
+      "package": "events-queue",
+      "schema": {
+        "attempts": {
+          "type": "number",
+          "unique": false
+        },
+        "availableAt": {
+          "type": "number",
+          "unique": false
+        },
+        "coalesceKey": {
+          "type": "string",
+          "unique": true
+        },
+        "createdAt": {
+          "type": "number",
+          "unique": false
+        },
+        "error": {
+          "type": "string",
+          "unique": false
+        },
+        "finishedAt": {
+          "type": "number",
+          "unique": false
+        },
+        "lane": {
+          "type": "string",
+          "unique": false
+        },
+        "lockedAt": {
+          "type": "number",
+          "unique": false
+        },
+        "lockedBy": {
+          "type": "string",
+          "unique": false
+        },
+        "name": {
+          "type": "string",
+          "unique": false
+        },
+        "originKey": {
+          "type": "string",
+          "unique": false
+        },
+        "payload": {
+          "type": "json",
+          "unique": false
+        },
+        "pipeline": {
+          "type": "string",
+          "unique": false
+        },
+        "runId": {
+          "type": "string",
+          "unique": false
+        },
+        "state": {
+          "type": "string",
+          "unique": false
+        }
+      },
+      "unique": {
+        "events_queue_coalesceKey_unique": [
+          "coalesceKey"
+        ],
+        "sqlite_autoindex_events_queue_1": [
+          "id"
+        ]
+      }
+    },
+    "images_framing": {
+      "columns": {
+        "crops": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "focus": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "height": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "id": {
+          "notNull": false,
+          "primaryKey": true,
+          "type": "TEXT"
+        },
+        "mediaId": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "updatedAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "width": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        }
+      },
+      "package": "images-default",
+      "schema": {
+        "crops": {
+          "type": "json",
+          "unique": false
+        },
+        "focus": {
+          "type": "json",
+          "unique": false
+        },
+        "height": {
+          "type": "number",
+          "unique": false
+        },
+        "mediaId": {
+          "type": "string",
+          "unique": true
+        },
+        "updatedAt": {
+          "type": "number",
+          "unique": false
+        },
+        "width": {
+          "type": "number",
+          "unique": false
+        }
+      },
+      "unique": {
+        "images_framing_mediaId_unique": [
+          "mediaId"
+        ],
+        "sqlite_autoindex_images_framing_1": [
+          "id"
+        ]
+      }
+    },
+    "images_hidden": {
+      "columns": {
+        "hidden": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "INTEGER"
+        },
+        "id": {
+          "notNull": false,
+          "primaryKey": true,
+          "type": "TEXT"
+        },
+        "mediaId": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "updatedAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "version": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        }
+      },
+      "package": "images-default",
+      "schema": {
+        "hidden": {
+          "type": "boolean",
+          "unique": false
+        },
+        "mediaId": {
+          "type": "string",
+          "unique": true
+        },
+        "updatedAt": {
+          "type": "number",
+          "unique": false
+        },
+        "version": {
+          "type": "number",
+          "unique": false
+        }
+      },
+      "unique": {
+        "images_hidden_mediaId_unique": [
+          "mediaId"
+        ],
+        "sqlite_autoindex_images_hidden_1": [
+          "id"
+        ]
+      }
+    },
+    "images_items": {
+      "columns": {
+        "id": {
+          "notNull": false,
+          "primaryKey": true,
+          "type": "TEXT"
+        },
+        "mediaId": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "redo": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "INTEGER"
+        },
+        "request": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "updatedAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "writer": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "writerUntil": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        }
+      },
+      "package": "images-default",
+      "schema": {
+        "mediaId": {
+          "type": "string",
+          "unique": true
+        },
+        "redo": {
+          "type": "boolean",
+          "unique": false
+        },
+        "request": {
+          "type": "string",
+          "unique": false
+        },
+        "updatedAt": {
+          "type": "number",
+          "unique": false
+        },
+        "writer": {
+          "type": "string",
+          "unique": false
+        },
+        "writerUntil": {
+          "type": "number",
+          "unique": false
+        }
+      },
+      "unique": {
+        "images_items_mediaId_unique": [
+          "mediaId"
+        ],
+        "sqlite_autoindex_images_items_1": [
+          "id"
+        ]
+      }
+    },
+    "images_jobs": {
+      "columns": {
+        "cursor": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "done": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "error": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "failed": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "finishedAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "id": {
+          "notNull": false,
+          "primaryKey": true,
+          "type": "TEXT"
+        },
+        "startedAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "state": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "total": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "updatedAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        }
+      },
+      "package": "images-default",
+      "schema": {
+        "cursor": {
+          "type": "string",
+          "unique": false
+        },
+        "done": {
+          "type": "number",
+          "unique": false
+        },
+        "error": {
+          "type": "json",
+          "unique": false
+        },
+        "failed": {
+          "type": "number",
+          "unique": false
+        },
+        "finishedAt": {
+          "type": "json",
+          "unique": false
+        },
+        "startedAt": {
+          "type": "number",
+          "unique": false
+        },
+        "state": {
+          "type": "string",
+          "unique": false
+        },
+        "total": {
+          "type": "number",
+          "unique": false
+        },
+        "updatedAt": {
+          "type": "number",
+          "unique": false
+        }
+      },
+      "unique": {
+        "sqlite_autoindex_images_jobs_1": [
+          "id"
+        ]
+      }
+    },
+    "images_retired": {
+      "columns": {
+        "file": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "id": {
+          "notNull": false,
+          "primaryKey": true,
+          "type": "TEXT"
+        },
+        "mediaId": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "retiredAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "slot": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        }
+      },
+      "package": "images-default",
+      "schema": {
+        "file": {
+          "type": "string",
+          "unique": false
+        },
+        "mediaId": {
+          "type": "string",
+          "unique": false
+        },
+        "retiredAt": {
+          "type": "number",
+          "unique": false
+        },
+        "slot": {
+          "type": "string",
+          "unique": true
+        }
+      },
+      "unique": {
+        "images_retired_slot_unique": [
+          "slot"
+        ],
+        "sqlite_autoindex_images_retired_1": [
+          "id"
+        ]
+      }
+    },
+    "images_sizes": {
+      "columns": {
+        "fit": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "format": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "height": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "id": {
+          "notNull": false,
+          "primaryKey": true,
+          "type": "TEXT"
+        },
+        "name": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "quality": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "source": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "updatedAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "width": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        }
+      },
+      "package": "images-default",
+      "schema": {
+        "fit": {
+          "type": "string",
+          "unique": false
+        },
+        "format": {
+          "type": "string",
+          "unique": false
+        },
+        "height": {
+          "type": "number",
+          "unique": false
+        },
+        "name": {
+          "type": "string",
+          "unique": false
+        },
+        "quality": {
+          "type": "number",
+          "unique": false
+        },
+        "source": {
+          "type": "string",
+          "unique": false
+        },
+        "updatedAt": {
+          "type": "number",
+          "unique": false
+        },
+        "width": {
+          "type": "number",
+          "unique": false
+        }
+      },
+      "unique": {
+        "sqlite_autoindex_images_sizes_1": [
+          "id"
+        ]
+      }
+    },
+    "images_variants": {
+      "columns": {
+        "attempts": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "bytes": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "crop": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "error": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "format": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "height": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "id": {
+          "notNull": false,
+          "primaryKey": true,
+          "type": "TEXT"
+        },
+        "key": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "mediaId": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "originalHeight": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "originalWidth": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "renderedCrop": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "renders": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "size": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "slot": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "spec": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "state": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "updatedAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "width": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        }
+      },
+      "package": "images-default",
+      "schema": {
+        "attempts": {
+          "type": "number",
+          "unique": false
+        },
+        "bytes": {
+          "type": "number",
+          "unique": false
+        },
+        "crop": {
+          "type": "string",
+          "unique": false
+        },
+        "error": {
+          "type": "json",
+          "unique": false
+        },
+        "format": {
+          "type": "string",
+          "unique": false
+        },
+        "height": {
+          "type": "number",
+          "unique": false
+        },
+        "key": {
+          "type": "string",
+          "unique": false
+        },
+        "mediaId": {
+          "type": "string",
+          "unique": false
+        },
+        "originalHeight": {
+          "type": "number",
+          "unique": false
+        },
+        "originalWidth": {
+          "type": "number",
+          "unique": false
+        },
+        "renderedCrop": {
+          "type": "string",
+          "unique": false
+        },
+        "renders": {
+          "type": "number",
+          "unique": false
+        },
+        "size": {
+          "type": "string",
+          "unique": false
+        },
+        "slot": {
+          "type": "string",
+          "unique": true
+        },
+        "spec": {
+          "type": "string",
+          "unique": false
+        },
+        "state": {
+          "type": "string",
+          "unique": false
+        },
+        "updatedAt": {
+          "type": "number",
+          "unique": false
+        },
+        "width": {
+          "type": "number",
+          "unique": false
+        }
+      },
+      "unique": {
+        "images_variants_slot_unique": [
+          "slot"
+        ],
+        "sqlite_autoindex_images_variants_1": [
+          "id"
+        ]
+      }
+    },
+    "kestrel_storage_versions": {
+      "columns": {
+        "id": {
+          "notNull": false,
+          "primaryKey": true,
+          "type": "TEXT"
+        },
+        "migrations": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "module": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "updatedAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "version": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        }
+      },
+      "package": "contracts",
+      "schema": {
+        "migrations": {
+          "type": "json",
+          "unique": false
+        },
+        "module": {
+          "type": "string",
+          "unique": true
+        },
+        "updatedAt": {
+          "type": "number",
+          "unique": false
+        },
+        "version": {
+          "type": "string",
+          "unique": false
+        }
+      },
+      "unique": {
+        "kestrel_storage_versions_module_unique": [
+          "module"
+        ],
+        "sqlite_autoindex_kestrel_storage_versions_1": [
+          "id"
+        ]
+      }
+    },
+    "links_index": {
+      "columns": {
+        "checkedAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "error": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "field": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "fromId": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "fromType": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "id": {
+          "notNull": false,
+          "primaryKey": true,
+          "type": "TEXT"
+        },
+        "locale": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "ok": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "INTEGER"
+        },
+        "status": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "url": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        }
+      },
+      "package": "links-default",
+      "schema": {
+        "checkedAt": {
+          "type": "number",
+          "unique": false
+        },
+        "error": {
+          "type": "string",
+          "unique": false
+        },
+        "field": {
+          "type": "string",
+          "unique": false
+        },
+        "fromId": {
+          "type": "string",
+          "unique": false
+        },
+        "fromType": {
+          "type": "string",
+          "unique": false
+        },
+        "locale": {
+          "type": "string",
+          "unique": false
+        },
+        "ok": {
+          "type": "boolean",
+          "unique": false
+        },
+        "status": {
+          "type": "number",
+          "unique": false
+        },
+        "url": {
+          "type": "string",
+          "unique": false
+        }
+      },
+      "unique": {
+        "sqlite_autoindex_links_index_1": [
+          "id"
+        ]
+      }
+    },
+    "media_folders": {
+      "columns": {
+        "createdAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "id": {
+          "notNull": false,
+          "primaryKey": true,
+          "type": "TEXT"
+        },
+        "path": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        }
+      },
+      "package": "media-default",
+      "schema": {
+        "createdAt": {
+          "type": "number",
+          "unique": false
+        },
+        "path": {
+          "type": "string",
+          "unique": false
+        }
+      },
+      "unique": {
+        "sqlite_autoindex_media_folders_1": [
+          "id"
+        ]
+      }
+    },
+    "media_items": {
+      "columns": {
+        "alt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "checksum": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "contentType": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "createdAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "description": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "filename": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "folder": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "height": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "id": {
+          "notNull": false,
+          "primaryKey": true,
+          "type": "TEXT"
+        },
+        "key": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "location": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "provenance": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "size": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "sourceChecksum": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "status": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "svgSanitized": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "INTEGER"
+        },
+        "title": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "trashVersion": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "trashedAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "updatedAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "width": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        }
+      },
+      "package": "media-default",
+      "schema": {
+        "alt": {
+          "type": "json",
+          "unique": false
+        },
+        "checksum": {
+          "type": "string",
+          "unique": false
+        },
+        "contentType": {
+          "type": "string",
+          "unique": false
+        },
+        "createdAt": {
+          "type": "number",
+          "unique": false
+        },
+        "description": {
+          "type": "json",
+          "unique": false
+        },
+        "filename": {
+          "type": "string",
+          "unique": false
+        },
+        "folder": {
+          "type": "string",
+          "unique": false
+        },
+        "height": {
+          "type": "number",
+          "unique": false
+        },
+        "key": {
+          "type": "string",
+          "unique": true
+        },
+        "location": {
+          "type": "string",
+          "unique": true
+        },
+        "provenance": {
+          "type": "json",
+          "unique": false
+        },
+        "size": {
+          "type": "number",
+          "unique": false
+        },
+        "sourceChecksum": {
+          "type": "string",
+          "unique": false
+        },
+        "status": {
+          "type": "string",
+          "unique": false
+        },
+        "svgSanitized": {
+          "type": "boolean",
+          "unique": false
+        },
+        "title": {
+          "type": "json",
+          "unique": false
+        },
+        "trashVersion": {
+          "type": "number",
+          "unique": false
+        },
+        "trashedAt": {
+          "type": "number",
+          "unique": false
+        },
+        "updatedAt": {
+          "type": "number",
+          "unique": false
+        },
+        "width": {
+          "type": "number",
+          "unique": false
+        }
+      },
+      "unique": {
+        "media_items_key_unique": [
+          "key"
+        ],
+        "media_items_location_unique": [
+          "location"
+        ],
+        "sqlite_autoindex_media_items_1": [
+          "id"
+        ]
+      }
+    },
+    "media_legacy_keys": {
+      "columns": {
+        "id": {
+          "notNull": false,
+          "primaryKey": true,
+          "type": "TEXT"
+        },
+        "key": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "mediaId": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "recordedAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        }
+      },
+      "package": "media-default",
+      "schema": {
+        "key": {
+          "type": "string",
+          "unique": true
+        },
+        "mediaId": {
+          "type": "string",
+          "unique": false
+        },
+        "recordedAt": {
+          "type": "number",
+          "unique": false
+        }
+      },
+      "unique": {
+        "media_legacy_keys_key_unique": [
+          "key"
+        ],
+        "sqlite_autoindex_media_legacy_keys_1": [
+          "id"
+        ]
+      }
+    },
+    "mfa_factors": {
+      "columns": {
+        "confirmed": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "INTEGER"
+        },
+        "createdAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "devices": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "enrollment": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "failures": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "id": {
+          "notNull": false,
+          "primaryKey": true,
+          "type": "TEXT"
+        },
+        "knownFailures": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "knownLockedUntil": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "knownLocks": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "lastStep": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "lockedUntil": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "locks": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "recovery": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "rev": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "secret": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "userId": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        }
+      },
+      "package": "mfa-totp",
+      "schema": {
+        "confirmed": {
+          "type": "boolean",
+          "unique": false
+        },
+        "createdAt": {
+          "type": "number",
+          "unique": false
+        },
+        "devices": {
+          "type": "json",
+          "unique": false
+        },
+        "enrollment": {
+          "type": "string",
+          "unique": false
+        },
+        "failures": {
+          "type": "number",
+          "unique": false
+        },
+        "knownFailures": {
+          "type": "number",
+          "unique": false
+        },
+        "knownLockedUntil": {
+          "type": "number",
+          "unique": false
+        },
+        "knownLocks": {
+          "type": "number",
+          "unique": false
+        },
+        "lastStep": {
+          "type": "number",
+          "unique": false
+        },
+        "lockedUntil": {
+          "type": "number",
+          "unique": false
+        },
+        "locks": {
+          "type": "number",
+          "unique": false
+        },
+        "recovery": {
+          "type": "json",
+          "unique": false
+        },
+        "rev": {
+          "type": "number",
+          "unique": false
+        },
+        "secret": {
+          "type": "string",
+          "unique": false
+        },
+        "userId": {
+          "type": "string",
+          "unique": true
+        }
+      },
+      "unique": {
+        "mfa_factors_userId_unique": [
+          "userId"
+        ],
+        "sqlite_autoindex_mfa_factors_1": [
+          "id"
+        ]
+      }
+    },
+    "redirects_auto_paths": {
+      "columns": {
+        "docId": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "id": {
+          "notNull": false,
+          "primaryKey": true,
+          "type": "TEXT"
+        },
+        "kind": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "locale": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "seq": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "type": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        }
+      },
+      "package": "redirects-default",
+      "schema": {
+        "docId": {
+          "type": "string",
+          "unique": false
+        },
+        "kind": {
+          "type": "string",
+          "unique": false
+        },
+        "locale": {
+          "type": "string",
+          "unique": false
+        },
+        "seq": {
+          "type": "number",
+          "unique": false
+        },
+        "type": {
+          "type": "string",
+          "unique": false
+        }
+      },
+      "unique": {
+        "sqlite_autoindex_redirects_auto_paths_1": [
+          "id"
+        ]
+      }
+    },
+    "redirects_auto_targets": {
+      "columns": {
+        "id": {
+          "notNull": false,
+          "primaryKey": true,
+          "type": "TEXT"
+        },
+        "path": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "seq": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        }
+      },
+      "package": "redirects-default",
+      "schema": {
+        "path": {
+          "type": "json",
+          "unique": false
+        },
+        "seq": {
+          "type": "number",
+          "unique": false
+        }
+      },
+      "unique": {
+        "sqlite_autoindex_redirects_auto_targets_1": [
+          "id"
+        ]
+      }
+    },
+    "references_index": {
+      "columns": {
+        "broken": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "INTEGER"
+        },
+        "checkedAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "field": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "fromId": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "fromType": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "id": {
+          "notNull": false,
+          "primaryKey": true,
+          "type": "TEXT"
+        },
+        "locale": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "toId": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "toTarget": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "via": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        }
+      },
+      "package": "references-default",
+      "schema": {
+        "broken": {
+          "type": "boolean",
+          "unique": false
+        },
+        "checkedAt": {
+          "type": "number",
+          "unique": false
+        },
+        "field": {
+          "type": "string",
+          "unique": false
+        },
+        "fromId": {
+          "type": "string",
+          "unique": false
+        },
+        "fromType": {
+          "type": "string",
+          "unique": false
+        },
+        "locale": {
+          "type": "string",
+          "unique": false
+        },
+        "toId": {
+          "type": "string",
+          "unique": false
+        },
+        "toTarget": {
+          "type": "string",
+          "unique": false
+        },
+        "via": {
+          "type": "string",
+          "unique": false
+        }
+      },
+      "unique": {
+        "sqlite_autoindex_references_index_1": [
+          "id"
+        ]
+      }
+    },
+    "references_meta": {
+      "columns": {
+        "hash": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "id": {
+          "notNull": false,
+          "primaryKey": true,
+          "type": "TEXT"
+        }
+      },
+      "package": "references-default",
+      "schema": {
+        "hash": {
+          "type": "string",
+          "unique": false
+        }
+      },
+      "unique": {
+        "sqlite_autoindex_references_meta_1": [
+          "id"
+        ]
+      }
+    },
+    "revisions_entries": {
+      "columns": {
+        "authorId": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "authorName": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "bytes": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "collection": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "createdAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "documentId": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "id": {
+          "notNull": false,
+          "primaryKey": true,
+          "type": "TEXT"
+        },
+        "kind": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "label": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "live": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "INTEGER"
+        },
+        "locale": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "parentId": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "skipped": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "INTEGER"
+        },
+        "snapshot": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "status": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        }
+      },
+      "package": "revisions-default",
+      "schema": {
+        "authorId": {
+          "type": "string",
+          "unique": false
+        },
+        "authorName": {
+          "type": "string",
+          "unique": false
+        },
+        "bytes": {
+          "type": "number",
+          "unique": false
+        },
+        "collection": {
+          "type": "string",
+          "unique": false
+        },
+        "createdAt": {
+          "type": "number",
+          "unique": false
+        },
+        "documentId": {
+          "type": "string",
+          "unique": false
+        },
+        "kind": {
+          "type": "string",
+          "unique": false
+        },
+        "label": {
+          "type": "string",
+          "unique": false
+        },
+        "live": {
+          "type": "boolean",
+          "unique": false
+        },
+        "locale": {
+          "type": "string",
+          "unique": false
+        },
+        "parentId": {
+          "type": "string",
+          "unique": false
+        },
+        "skipped": {
+          "type": "boolean",
+          "unique": false
+        },
+        "snapshot": {
+          "type": "json",
+          "unique": false
+        },
+        "status": {
+          "type": "string",
+          "unique": false
+        }
+      },
+      "unique": {
+        "sqlite_autoindex_revisions_entries_1": [
+          "id"
+        ]
+      }
+    },
+    "revisions_heads": {
+      "columns": {
+        "collection": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "documentId": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "id": {
+          "notNull": false,
+          "primaryKey": true,
+          "type": "TEXT"
+        },
+        "locale": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "revisionId": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "updatedAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        }
+      },
+      "package": "revisions-default",
+      "schema": {
+        "collection": {
+          "type": "string",
+          "unique": false
+        },
+        "documentId": {
+          "type": "string",
+          "unique": false
+        },
+        "locale": {
+          "type": "string",
+          "unique": false
+        },
+        "revisionId": {
+          "type": "string",
+          "unique": false
+        },
+        "updatedAt": {
+          "type": "number",
+          "unique": false
+        }
+      },
+      "unique": {
+        "sqlite_autoindex_revisions_heads_1": [
+          "id"
+        ]
+      }
+    },
+    "site_docs": {
+      "columns": {
+        "createdAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "docId": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "id": {
+          "notNull": false,
+          "primaryKey": true,
+          "type": "TEXT"
+        },
+        "live": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "INTEGER"
+        },
+        "locale": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "own": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "parent": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "strong": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "INTEGER"
+        },
+        "tail": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "type": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "updatedAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "valid": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "INTEGER"
+        }
+      },
+      "package": "site-default",
+      "schema": {
+        "createdAt": {
+          "type": "number",
+          "unique": false
+        },
+        "docId": {
+          "type": "string",
+          "unique": false
+        },
+        "live": {
+          "type": "boolean",
+          "unique": false
+        },
+        "locale": {
+          "type": "string",
+          "unique": false
+        },
+        "own": {
+          "type": "string",
+          "unique": false
+        },
+        "parent": {
+          "type": "string",
+          "unique": false
+        },
+        "strong": {
+          "type": "boolean",
+          "unique": false
+        },
+        "tail": {
+          "type": "string",
+          "unique": false
+        },
+        "type": {
+          "type": "string",
+          "unique": false
+        },
+        "updatedAt": {
+          "type": "number",
+          "unique": false
+        },
+        "valid": {
+          "type": "boolean",
+          "unique": false
+        }
+      },
+      "unique": {
+        "sqlite_autoindex_site_docs_1": [
+          "id"
+        ]
+      }
+    },
+    "site_meta": {
+      "columns": {
+        "hash": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "id": {
+          "notNull": false,
+          "primaryKey": true,
+          "type": "TEXT"
+        },
+        "ref": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "value": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        }
+      },
+      "package": "site-default",
+      "schema": {
+        "hash": {
+          "type": "string",
+          "unique": false
+        },
+        "ref": {
+          "type": "string",
+          "unique": false
+        },
+        "value": {
+          "type": "number",
+          "unique": false
+        }
+      },
+      "unique": {
+        "sqlite_autoindex_site_meta_1": [
+          "id"
+        ]
+      }
+    },
+    "site_paths": {
+      "columns": {
+        "docId": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "id": {
+          "notNull": false,
+          "primaryKey": true,
+          "type": "TEXT"
+        },
+        "locale": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "strength": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "tail": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "type": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        }
+      },
+      "package": "site-default",
+      "schema": {
+        "docId": {
+          "type": "string",
+          "unique": false
+        },
+        "locale": {
+          "type": "string",
+          "unique": false
+        },
+        "strength": {
+          "type": "string",
+          "unique": false
+        },
+        "tail": {
+          "type": "string",
+          "unique": false
+        },
+        "type": {
+          "type": "string",
+          "unique": false
+        }
+      },
+      "unique": {
+        "sqlite_autoindex_site_paths_1": [
+          "id"
+        ]
+      }
+    },
+    "site_runs": {
+      "columns": {
+        "announced": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "INTEGER"
+        },
+        "at": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "id": {
+          "notNull": false,
+          "primaryKey": true,
+          "type": "TEXT"
+        },
+        "moves": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "runId": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "seq": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "touched": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        }
+      },
+      "package": "site-default",
+      "schema": {
+        "announced": {
+          "type": "boolean",
+          "unique": false
+        },
+        "at": {
+          "type": "number",
+          "unique": false
+        },
+        "moves": {
+          "type": "json",
+          "unique": false
+        },
+        "runId": {
+          "type": "string",
+          "unique": false
+        },
+        "seq": {
+          "type": "number",
+          "unique": false
+        },
+        "touched": {
+          "type": "json",
+          "unique": false
+        }
+      },
+      "unique": {
+        "sqlite_autoindex_site_runs_1": [
+          "id"
+        ]
+      }
+    },
+    "storage_fields": {
+      "columns": {
+        "boolean": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "INTEGER"
+        },
+        "boolean_localized__de": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "INTEGER"
+        },
+        "boolean_localized__en": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "INTEGER"
+        },
+        "boolean_unique": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "INTEGER"
+        },
+        "createdAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "date": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "date_localized__de": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "date_localized__en": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "date_unique": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "enum": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "enum_localized__de": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "enum_localized__en": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "enum_unique": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "id": {
+          "notNull": false,
+          "primaryKey": true,
+          "type": "TEXT"
+        },
+        "json": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "json_localized__de": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "json_localized__en": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "json_unique": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "number": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "number_localized__de": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "number_localized__en": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "number_unique": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "ref": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "ref_localized__de": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "ref_localized__en": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "ref_unique": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "richtext": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "richtext_localized__de": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "richtext_localized__en": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "richtext_unique": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "slug": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "slug_localized__de": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "slug_localized__en": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "slug_unique": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "text": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "text_localized__de": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "text_localized__en": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "text_unique": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "updatedAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        }
+      },
+      "package": "content-default",
+      "schema": {
+        "boolean": {
+          "type": "boolean",
+          "unique": false
+        },
+        "boolean_localized__de": {
+          "type": "boolean",
+          "unique": false
+        },
+        "boolean_localized__en": {
+          "type": "boolean",
+          "unique": false
+        },
+        "boolean_unique": {
+          "type": "boolean",
+          "unique": true
+        },
+        "createdAt": {
+          "type": "number",
+          "unique": false
+        },
+        "date": {
+          "type": "number",
+          "unique": false
+        },
+        "date_localized__de": {
+          "type": "number",
+          "unique": false
+        },
+        "date_localized__en": {
+          "type": "number",
+          "unique": false
+        },
+        "date_unique": {
+          "type": "number",
+          "unique": true
+        },
+        "enum": {
+          "type": "string",
+          "unique": false
+        },
+        "enum_localized__de": {
+          "type": "string",
+          "unique": false
+        },
+        "enum_localized__en": {
+          "type": "string",
+          "unique": false
+        },
+        "enum_unique": {
+          "type": "string",
+          "unique": true
+        },
+        "json": {
+          "type": "json",
+          "unique": false
+        },
+        "json_localized__de": {
+          "type": "json",
+          "unique": false
+        },
+        "json_localized__en": {
+          "type": "json",
+          "unique": false
+        },
+        "json_unique": {
+          "type": "json",
+          "unique": true
+        },
+        "number": {
+          "type": "number",
+          "unique": false
+        },
+        "number_localized__de": {
+          "type": "number",
+          "unique": false
+        },
+        "number_localized__en": {
+          "type": "number",
+          "unique": false
+        },
+        "number_unique": {
+          "type": "number",
+          "unique": true
+        },
+        "ref": {
+          "type": "string",
+          "unique": false
+        },
+        "ref_localized__de": {
+          "type": "string",
+          "unique": false
+        },
+        "ref_localized__en": {
+          "type": "string",
+          "unique": false
+        },
+        "ref_unique": {
+          "type": "string",
+          "unique": true
+        },
+        "richtext": {
+          "type": "string",
+          "unique": false
+        },
+        "richtext_localized__de": {
+          "type": "string",
+          "unique": false
+        },
+        "richtext_localized__en": {
+          "type": "string",
+          "unique": false
+        },
+        "richtext_unique": {
+          "type": "string",
+          "unique": true
+        },
+        "slug": {
+          "type": "string",
+          "unique": false
+        },
+        "slug_localized__de": {
+          "type": "string",
+          "unique": false
+        },
+        "slug_localized__en": {
+          "type": "string",
+          "unique": false
+        },
+        "slug_unique": {
+          "type": "string",
+          "unique": true
+        },
+        "text": {
+          "type": "string",
+          "unique": false
+        },
+        "text_localized__de": {
+          "type": "string",
+          "unique": false
+        },
+        "text_localized__en": {
+          "type": "string",
+          "unique": false
+        },
+        "text_unique": {
+          "type": "string",
+          "unique": true
+        },
+        "updatedAt": {
+          "type": "number",
+          "unique": false
+        }
+      },
+      "unique": {
+        "sqlite_autoindex_storage_fields_1": [
+          "id"
+        ],
+        "storage_fields_boolean_unique_unique": [
+          "boolean_unique"
+        ],
+        "storage_fields_date_unique_unique": [
+          "date_unique"
+        ],
+        "storage_fields_enum_unique_unique": [
+          "enum_unique"
+        ],
+        "storage_fields_json_unique_unique": [
+          "json_unique"
+        ],
+        "storage_fields_number_unique_unique": [
+          "number_unique"
+        ],
+        "storage_fields_ref_unique_unique": [
+          "ref_unique"
+        ],
+        "storage_fields_richtext_unique_unique": [
+          "richtext_unique"
+        ],
+        "storage_fields_slug_unique_unique": [
+          "slug_unique"
+        ],
+        "storage_fields_text_unique_unique": [
+          "text_unique"
+        ]
+      }
+    }
+  },
+  "version": "6.0.1"
+}
