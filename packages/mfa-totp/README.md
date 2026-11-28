@@ -58,7 +58,7 @@ owner's device: its codes neither count towards the lock nor wait for it, and a 
 set from other devices in place. Each code is still accepted once. Wrong codes from known devices
 count towards a lock of their own instead, kept in `mfa_factors` next to the factor's: after
 `knownDeviceMaxFailures` of them in a row (default five times `maxFailures`) every known device of the
-account waits `knownDeviceLockSeconds` (default a day) and gets 429 `RATE_LIMITED`, while unknown
+account waits `knownDeviceLockSeconds` (default a day, doubling with each repeat up to 30 days) and gets 429 `RATE_LIMITED`, while unknown
 devices still sign in under the factor's own lock; a correct code from a known device clears the
 count. Like the factor's count it survives a restart, so a stolen device cookie gets at most that many
 codes checked per lock, also across restarts. The device's own rate-limit budget in
@@ -164,13 +164,13 @@ if (factor === "delete") {
 }
 if (factor === "clear") {
   change("user.secondFactorReset", () => {
-    const { changes } = db.prepare(`UPDATE mfa_factors SET "secret" = '', "confirmed" = 0, "lastStep" = 0, "recovery" = '[]', "failures" = 0, "locks" = 0, "lockedUntil" = 0, "knownFailures" = 0, "knownLockedUntil" = 0, "devices" = '[]', "enrollment" = NULL, "rev" = "rev" + 1 WHERE "userId" = ?`).run(userId);
+    const { changes } = db.prepare(`UPDATE mfa_factors SET "secret" = '', "confirmed" = 0, "lastStep" = 0, "recovery" = '[]', "failures" = 0, "locks" = 0, "lockedUntil" = 0, "knownFailures" = 0, "knownLocks" = 0, "knownLockedUntil" = 0, "devices" = '[]', "enrollment" = NULL, "rev" = "rev" + 1 WHERE "userId" = ?`).run(userId);
     endSessions();
     return changes;
   });
 }
 if (factor === "unlock") {
-  change("user.secondFactorUnlocked", () => db.prepare('UPDATE mfa_factors SET "failures" = 0, "locks" = 0, "lockedUntil" = 0, "knownFailures" = 0, "knownLockedUntil" = 0, "rev" = "rev" + 1 WHERE "userId" = ?').run(userId).changes);
+  change("user.secondFactorUnlocked", () => db.prepare('UPDATE mfa_factors SET "failures" = 0, "locks" = 0, "lockedUntil" = 0, "knownFailures" = 0, "knownLocks" = 0, "knownLockedUntil" = 0, "rev" = "rev" + 1 WHERE "userId" = ?').run(userId).changes);
 }
 if (hash) {
   change("user.passwordSet", () => {
@@ -183,7 +183,7 @@ if (hash) {
 
 On a host with a fixed disk, stopping the server first works too, with the same statements in any SQLite
 shell: `DELETE FROM mfa_factors WHERE "userId" = '<id>';`, `UPDATE mfa_factors SET "failures" = 0,
-"locks" = 0, "lockedUntil" = 0, "knownFailures" = 0, "knownLockedUntil" = 0, "rev" = "rev" + 1 WHERE "userId" =
+"locks" = 0, "lockedUntil" = 0, "knownFailures" = 0, "knownLocks" = 0, "knownLockedUntil" = 0, "rev" = "rev" + 1 WHERE "userId" =
 '<id>';`, and for the password `UPDATE
 authn_users SET "passwordHash" = '<hash>' WHERE "id" = '<id>';` followed by `DELETE FROM authn_sessions WHERE
 "userId" = '<id>';`. On Cloud Foundry, do not stop the app: the file lives on the container's disk and goes
@@ -236,6 +236,6 @@ from a running session.
 | `mfa.reset` | Remove another user's second factor and answer the one-time enrollment code its owner needs to set up a new one; run it after a step that ends that user's sessions | `identity?`, `params.id` | `result` | – | { ok: boolean, enrollmentCode: string, … } | 400 the caller's own account | – | no |
 | `mfa.forget` | Remove the second factor of the user in params.id or the event payload's id, e.g. on user.deleted | `params.id?`, `payload.id?` | – | { id?: string \| null, … } | – | 400 no user id | – | no |
 | `mfa.listEnrolled` | The ids of the users with a confirmed second factor | – | `result` | – | string[] | – | – | no |
-| `mfa.listFactorStates` | The second-factor state of every user with a stored factor, by user id: confirmed, pending (set up or reset, not confirmed yet) or none; a user missing from it has none | – | `result` | – | object | – | – | no |
+| `mfa.listFactorStates` | The second-factor state of every user with a stored factor, by user id: confirmed, pending (set up or reset, not confirmed yet) or none; a user missing from it has none. The step checks no permission itself: a pipeline puts authz.require:users.manage in front of it | – | `result` | – | object | – | – | no |
 
 <!-- kestrel-docs:end -->

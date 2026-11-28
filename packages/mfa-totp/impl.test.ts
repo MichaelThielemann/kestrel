@@ -343,6 +343,29 @@ describe("mfa/totp checks", () => {
     expect(expectOk(await env.mfa.check(ALICE, codeAt(secret, env.now()), { knownDevice: true, deviceId: "device-b" }))).toEqual({ kind: "pass" });
   });
 
+  it("doubles the lock of the known devices' path with each repeat and starts again after a correct code", async () => {
+    const env = await setup();
+    const { secret } = await enroll(env, ALICE, DEVICE);
+    const wrong = () => (codeAt(secret, env.now()) === "000000" ? "111111" : "000000");
+    const DAY = 86_400_000;
+    const lockWithWrongCodes = async (): Promise<void> => {
+      for (let i = 0; i < 50; i++) {
+        env.advance(30_000);
+        expectOk(await env.mfa.check(ALICE, wrong(), DEVICE));
+      }
+    };
+    await lockWithWrongCodes();
+    env.advance(DAY + 60_000);
+    await lockWithWrongCodes();
+    env.advance(DAY * 1.5);
+    expect(expectOk(await env.mfa.check(ALICE, codeAt(secret, env.now()), DEVICE))).toMatchObject({ kind: "refuse", reason: "locked" });
+    env.advance(DAY * 0.7);
+    expect(expectOk(await env.mfa.check(ALICE, codeAt(secret, env.now()), DEVICE))).toEqual({ kind: "pass" });
+    await lockWithWrongCodes();
+    env.advance(DAY * 1.2);
+    expect(expectOk(await env.mfa.check(ALICE, codeAt(secret, env.now()), DEVICE))).toEqual({ kind: "pass" });
+  });
+
   it("forgets the known devices with a reset, so a device listed before counts as unknown for the new factor", async () => {
     const env = await setup();
     await enroll(env, ALICE, DEVICE);
@@ -361,7 +384,7 @@ describe("mfa/totp checks", () => {
   it("keeps treating every device with a valid cookie as known for a factor stored without the device list, until its next reset", async () => {
     const env = await setup();
     const { secret } = await enroll(env);
-    expectOk(await env.db.updateMany(FACTORS, { userId: ALICE.id }, { devices: null, knownFailures: null, knownLockedUntil: null }));
+    expectOk(await env.db.updateMany(FACTORS, { userId: ALICE.id }, { devices: null, knownFailures: null, knownLocks: null, knownLockedUntil: null }));
     const wrong = () => (codeAt(secret, env.now()) === "000000" ? "111111" : "000000");
     for (let i = 0; i < 10; i++) {
       env.advance(30_000);

@@ -172,7 +172,7 @@ export default defineModule({
       output: { type: "array", items: { type: "string" } },
     },
     listFactorStates: {
-      summary: "The second-factor state of every user with a stored factor, by user id: confirmed, pending (set up or reset, not confirmed yet) or none; a user missing from it has none",
+      summary: "The second-factor state of every user with a stored factor, by user id: confirmed, pending (set up or reset, not confirmed yet) or none; a user missing from it has none. The step checks no permission itself: a pipeline puts authz.require:users.manage in front of it",
       reads: [],
       writes: ["result"],
       output: { type: "object", additionalProperties: { type: "string", enum: ["none", "pending", "confirmed"] } },

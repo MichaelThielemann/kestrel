@@ -243,11 +243,13 @@
   empties the list as well.
 - `mfa-totp`: wrong codes from a known device count towards a lock of their own, kept in `mfa_factors`: after
   `knownDeviceMaxFailures` of them in a row (default five times `maxFailures`, so 50) the known devices of the
-  account wait `knownDeviceLockSeconds` (default 86400) and get 429 `RATE_LIMITED`. Before, only the in-memory device
+  account wait `knownDeviceLockSeconds` (default 86400, doubling with each repeat up to 30 days, and back to the start
+  after a correct code from a known device) and get 429 `RATE_LIMITED`. Before, only the in-memory device
   budget of `ratelimit-memory` bounded them, and a restart refilled it. The factor's own lock still does not apply to
   known devices, and unknown devices still sign in while the known devices' path is locked. The recovery script in
-  the README lifts this lock with `unlock` and `clear` as well. Stored factors need no migration; the new columns
-  start at zero.
+  the README lifts this lock with `unlock` and `clear` as well. Stored factors need no migration: the new columns are
+  added empty (`NULL`), existing factors read the counts as 0, have no device list and keep the 6.0 behaviour (every
+  device with a valid cookie counts as known) until their next reset.
 - `kestrel-ops`: the TSDoc of `migrateCopy` and of `MigrateResult.changedTables` says what `migrate-check` checks:
   a storage migration still pending, and a table the storage phase changed although no module converted anything.
   It no longer claims that only the content-migration ledger and migrated collections may change; what the local
