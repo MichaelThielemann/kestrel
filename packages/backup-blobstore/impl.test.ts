@@ -91,7 +91,7 @@ describe("backup/blobstore", () => {
 
     const dst = createBackupBlobstore({ file, key: "backups/kestrel.db", restoreOnStart: true, versions: 0 }, blobs);
     expect(await exists(file)).toBe(false);
-    expect(await dst.restoreWhenMissing()).toEqual({ restored: true, key: "backups/kestrel.db", size: 5 });
+    expect(await dst.restoreWhenMissing()).toEqual({ restored: true, key: "backups/kestrel.db", size: 5, verified: true });
     expect(await readFile(file, "utf8")).toBe("hello");
   });
 
@@ -103,7 +103,7 @@ describe("backup/blobstore", () => {
     await writeFile(file, "live");
     blobs.blobs.set("backups/db", { data: new TextEncoder().encode("stale"), contentType: "application/octet-stream" });
     const b = createBackupBlobstore({ file, key: "backups/db", restoreOnStart: true, versions: 0 }, blobs);
-    expect(await b.restoreWhenMissing()).toEqual({ restored: false, key: "backups/db", size: 0 });
+    expect(await b.restoreWhenMissing()).toEqual({ restored: false, key: "backups/db", size: 0, verified: false });
     expect(await readFile(file, "utf8")).toBe("live");
   });
 
@@ -111,7 +111,7 @@ describe("backup/blobstore", () => {
     const dir = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "kestrel-backup-"));
     dirs.push(dir);
     const b = createBackupBlobstore({ file: join(dir, "x.db"), key: "none", restoreOnStart: true, versions: 0 }, fakeBlobstore());
-    expect(await b.restoreWhenMissing()).toEqual({ restored: false, key: "none", size: 0 });
+    expect(await b.restoreWhenMissing()).toEqual({ restored: false, key: "none", size: 0, verified: false });
     const error = expectErr(await b.prepareRestore(), "NOT_FOUND");
     expect(error.message).toMatch(/no backup at none/);
     expect(await exists(join(dir, "x.db"))).toBe(false);
@@ -128,7 +128,7 @@ describe("backup/blobstore", () => {
     await writeFile(`${file}-wal`, "wal");
     const b = createBackupBlobstore({ file, key: "backups/db", restoreOnStart: false, versions: 0 }, blobs);
 
-    expect(expectOk(await b.prepareRestore())).toEqual({ prepared: true, key: "backups/db", size: 11, file: pendingRestoreFile(file) });
+    expect(expectOk(await b.prepareRestore())).toEqual({ prepared: true, key: "backups/db", size: 11, file: pendingRestoreFile(file), verified: false });
     expect(await readFile(file, "utf8")).toBe("live");
     expect(await readFile(restoreMarker(file), "utf8")).toBe("backups/db");
 
@@ -183,7 +183,7 @@ describe("backup/blobstore", () => {
     }
     const versions = expectOk(await b.versions());
     expect(versions).toEqual([versionKey("backups/db", Date.UTC(2026, 0, 1) + 120_000), versionKey("backups/db", Date.UTC(2026, 0, 1) + 60_000)]);
-    expect(blobs.blobs.size).toBe(3);
+    expect(blobs.blobs.size).toBe(6);
     expect(expectOk(await b.prepareRestore(versions[1]))).toMatchObject({ prepared: true, key: versions[1], size: 2 });
     expect(await applyPendingRestore(file)).toMatchObject({ key: versions[1] });
     expect(await readFile(file, "utf8")).toBe("v2");

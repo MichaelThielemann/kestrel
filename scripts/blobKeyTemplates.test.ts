@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { boundaryCast } from "../packages/core/src/cast.ts";
+import { checksumKey } from "../packages/backup-blobstore/impl.ts";
 import { blobKeyTemplates as deliveryTemplates } from "../packages/delivery-static/blobKeys.ts";
 import { blobKeyTemplates as imagesTemplates } from "../packages/images-default/blobKeys.ts";
 import { blobKeyTemplates as mediaTemplates } from "../packages/media-default/blobKeys.ts";
@@ -90,7 +91,7 @@ describe.each(FIXTURE_VERSIONS)("the blob key templates of the modules, on the %
     const configs = await projectModuleConfigs();
     templates = MODULES.flatMap(([module, of]) => of(configs.get(module) ?? {}).map((template) => ({ ...template, module, matcher: /$^/ })));
     const replicaPrefix = replicationConfig.parse(configs.get("@michaelthielemann/kestrel-replication-sqlite") ?? {}).prefix;
-    transport = (key) => key.startsWith(replicaPrefix) || key === manifest.backup.key || key.startsWith(`${manifest.backup.key}.`);
+    transport = (key) => key.startsWith(replicaPrefix) || key === manifest.backup.key || key.startsWith(`${manifest.backup.key}.`) || key.startsWith(checksumKey(manifest.backup.key, manifest.backup.key));
 
     const { kestrel } = await bootCurrent(copy, manifest);
     try {

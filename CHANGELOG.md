@@ -4,6 +4,16 @@
 
 ### Added
 
+- `backup-blobstore`, `replication-sqlite`, `ops`: backups, their versions, replica snapshots and WAL segments, and the
+  snapshot `kestrel promote` places, get a SHA-256 checksum next to them: `<key>-sha256` (and
+  `<key>-sha256.<iso-time>` for a version) in backup-blobstore, `<key>.sha256` in the replica, each holding
+  `{ "sha256": <hex>, "size": <bytes> }`. Rotation and pruning remove a checksum with its object. Every restore
+  compares the object with its checksum before it writes anything and refuses one that differs, or a checksum that
+  cannot be read, with `TRANSIENT` naming both keys; at the start that is a boot error and no file is written. An
+  object without a checksum, as 6.0 wrote it, is restored as before with a warning in the log. `restoreFromBlobs`
+  reports such objects in the new `unverified` field of its result; `prepareRestore` and `restoreWhenMissing` of
+  backup-blobstore return `verified`. The checksum protects against damaged and cut-off uploads, not against
+  someone who can write to the blobstore.
 - `links-default`, `references-default`: the optional config option `reportVerb` (no default) filters `links.report` and
   `references.report` by the caller's rights. With it set, a report keeps only the rows whose collection the caller
   may `<fromType>.<reportVerb>` (for example `pages.manage` with `reportVerb: "manage"`), asking `authz@1` once per
@@ -317,6 +327,11 @@
 
 ### Changed
 
+- `replication-sqlite`: the rebuild of a missing file under `restoreOnStart` refuses a generation whose snapshot is
+  stamped more than five minutes after the machine's time, before it writes any file, with a boot error naming the
+  generation and the remedy (check the clock, or move the generation out of `<prefix>gen/`). The snapshot's time is
+  compared, not the generation's name. Nothing is removed from the replica; restores to a point in time are
+  unchanged.
 - `authz-roles`: the boot error for a pipeline that answers anonymous callers without ending with `authz.fields` now
   adds that `authz.fields` is no access gate, and names `authn.requireUser` with `authz.requireRole`, or `publicWrites`
   with a rate limit, for a pipeline that changes data; the start of the message is unchanged. `kestrel upgrade`'s

@@ -31,6 +31,25 @@ replica without a snapshot starts the database empty: the start logs one info li
 The note calls the empty start expected on a first start; on any other start it points at a blobstore or prefix that
 is not this environment's, since the first sync writes the empty database as the newest generation.
 
+**Checksums.** Every snapshot and WAL segment gets a checksum next to it, `<key>.sha256`, holding
+`{ "sha256": <hex>, "size": <bytes> }` and written after the object itself; no listing of the replica reads it as a
+snapshot or a segment, and pruning removes it with its object. When the checksum cannot be written, the object stays
+shipped, the module logs a warning and writes the checksum before anything else at the next sync. Every restore (the
+rebuild of a missing file under `restoreOnStart`, `replication.prepareRestore` and the rebuilds of `kestrel-ops`)
+compares each snapshot and segment with its checksum as it reads it, before anything is written: an object that
+differs, or a checksum that cannot be read, fails the restore with `TRANSIENT` naming both keys and carrying
+`details.checksumKey`, and at the start that is a boot error that writes no file. Objects without a checksum, such as
+those an earlier release wrote, are applied as before; `restoreFromBlobs` names them in `unverified`, and the start
+and `replication.prepareRestore` log a warning. The checksum guards against a damaged or cut-off upload, not against
+someone who can write to the blobstore: they can replace the checksum along with the object.
+
+The rebuild of a missing file under `restoreOnStart` refuses a generation whose snapshot is stamped more than five
+minutes after the time of the machine, before it writes any file: a process whose clock ran ahead wrote it, or the
+clock of this machine is behind. The boot error names the generation and says to check the clock, or to move the
+generation out of `<prefix>gen/` and start again. The time compared is that of the snapshot (the `at` of its
+restore point), not the name, so a generation named after such a generation, as the next one is, is restored.
+Nothing is removed from the replica, and a restore to a point in time is not affected.
+
 A point-in-time restore through `replication.prepareRestore` writes `<file>.restore` and takes effect when the
 process starts again on the same disk. On an ephemeral disk, such as Cloud Foundry, a restart is a new instance
 with an empty disk: the staged file is gone, `restoreOnStart` rebuilds the newest generation and the restore has

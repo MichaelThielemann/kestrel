@@ -66,7 +66,8 @@ function memoryBlobs(): Blobstore & { blobs: Map<string, Uint8Array> } {
       return ok();
     },
     async get(k) {
-      return ok(blobs.get(k) ?? null);
+      const blob = blobs.get(k);
+      return ok(blob ? new Uint8Array(blob) : null);
     },
     async remove(k) {
       blobs.delete(k);

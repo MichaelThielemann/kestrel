@@ -11,6 +11,7 @@ import type { ModuleHealth } from "@michaelthielemann/kestrel/defineModule";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { logWarn, silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
+import { checksumDocument, checksumKey, verifyChecksum } from "./checksum.ts";
 import { readSnapshot, type WalState } from "./snapshot.ts";
 import { applySegment, FRAME_HEADER_SIZE, FrameScanner, frameSize, parseWalHeader, WAL_HEADER_SIZE, walHeaderChecksum, type WalChecksum, type WalHeader } from "./wal.ts";
 import { emptyWalHeader } from "./walHeader.ts";
@@ -261,6 +262,8 @@ export function applyPendingRestore(file: string, beforeSwap: () => void = () =>
   return true;
 }
 
+export { checksumDocument, checksumKey, verifyChecksum } from "./checksum.ts";
+
 /** What {@link restoreFromBlobs} rebuilt. */
 export interface RestoredReplica {
   generation: string;
@@ -270,6 +273,8 @@ export interface RestoredReplica {
   segments: number;
   /** How many bytes of the snapshot and the segments were read. */
   bytes: number;
+  /** The keys of the snapshot and segments read without a checksum next to them, as an older release wrote them; every other one matched its checksum. */
+  unverified: string[];
 }
 
 const RESTORE_PARALLEL_READS = 8;
@@ -285,7 +290,16 @@ interface SegmentRead {
   settled: Promise<void>;
 }
 
-async function applySegments(blobs: Blobstore, segments: readonly Point[], sizes: ReadonlyMap<string, number> | undefined, apply: (point: Point, data: Uint8Array) => void): Promise<Result<{ segments: number; bytes: number }, KestrelError<"NOT_FOUND" | "TRANSIENT">>> {
+async function readVerified(blobs: Blobstore, key: string, unverified: string[]): Promise<Result<Uint8Array | null, BlobstoreError>> {
+  const blob = await blobs.get(key);
+  if (isErr(blob) || blob.value === null) return blob;
+  const verified = await verifyChecksum(blobs, key, blob.value);
+  if (isErr(verified)) return verified;
+  if (!verified.value) unverified.push(key);
+  return blob;
+}
+
+async function applySegments(blobs: Blobstore, segments: readonly Point[], sizes: ReadonlyMap<string, number> | undefined, apply: (point: Point, data: Uint8Array) => void, unverified: string[]): Promise<Result<{ segments: number; bytes: number }, KestrelError<"NOT_FOUND" | "TRANSIENT">>> {
   const reads: SegmentRead[] = [];
   let applied = 0;
   let running = 0;
@@ -307,7 +321,7 @@ async function applySegments(blobs: Blobstore, segments: readonly Point[], sizes
         if (read.fault !== null) halted = true;
         pump();
       };
-      read.settled = blobs.get(point.key).then(
+      read.settled = readVerified(blobs, point.key, unverified).then(
         (segment) => {
           if (isErr(segment)) read.fault = { error: segment.error };
           else if (segment.value === null) read.fault = { error: failure("NOT_FOUND", `replication/sqlite: segment ${point.key} is missing`) };
@@ -393,16 +407,23 @@ export async function restoreFromBlobs(blobs: Blobstore, prefix: string, target:
     for (let seq = 0; seq < bound; seq++) if (!shown.has(seq)) missing.push(seq);
     if (missing.length > 0) return err(failure("NOT_FOUND", `replication/sqlite: generation ${generation} lacks WAL segment${missing.length > 1 ? "s" : ""} ${missing.join(", ")} up to ${new Date(until).toISOString()}, so its state at that time cannot be rebuilt`));
   }
-  const blob = await blobs.get(snapshot.key);
+  const unverified: string[] = [];
+  const blob = await readVerified(blobs, snapshot.key, unverified);
   if (isErr(blob)) return blob;
   if (blob.value === null) return err(failure("NOT_FOUND", `replication/sqlite: snapshot ${snapshot.key} is missing`));
   let image = blob.value;
   const snapshotBytes = blob.value.byteLength;
   let at = snapshot.at;
-  const applying = await applySegments(blobs, segments, known, (point, data) => {
-    image = applySegment(image, data);
-    at = point.at;
-  });
+  const applying = await applySegments(
+    blobs,
+    segments,
+    known,
+    (point, data) => {
+      image = applySegment(image, data);
+      at = point.at;
+    },
+    unverified,
+  );
   if (isErr(applying)) return applying;
   mkdirSync(dirname(outFile), { recursive: true });
   const part = partFile(outFile);
@@ -419,7 +440,7 @@ export async function restoreFromBlobs(blobs: Blobstore, prefix: string, target:
     if (isDiskFull(e)) return err(failure("TRANSIENT", `replication/sqlite: no space left to write the restored image of generation ${generation} (${image.byteLength} bytes) to ${dirname(outFile)}; free space there and restore again`, { details: { diskFull: true, bytes: image.byteLength, directory: dirname(outFile) }, cause: e }));
     throw e;
   }
-  return ok({ generation, at, segments: applying.value.segments, bytes: snapshotBytes + applying.value.bytes });
+  return ok({ generation, at, segments: applying.value.segments, bytes: snapshotBytes + applying.value.bytes, unverified: unverified.sort() });
 }
 
 const isDiskFull = (e: unknown): boolean => e instanceof Error && "code" in e && (e.code === "ENOSPC" || e.code === "EDQUOT");
@@ -720,7 +741,7 @@ export function createReplicationSqlite(config: Config, blobs: Blobstore, now: (
   let closed = false;
   let stopping = false;
   let reading = false;
-  let pending: Array<{ key: string; data: Uint8Array }> = [];
+  let pending: Array<{ key: string; data: Uint8Array; contentType?: string }> = [];
   let orphan: { snapshot: string; origin: string | null } | null = null;
   const onStop = new Set<() => void>();
   const logger = options.logger ?? silentLogger;
@@ -794,11 +815,19 @@ export function createReplicationSqlite(config: Config, blobs: Blobstore, now: (
     const cleared = await removeOrphan();
     if (isErr(cleared)) return cleared;
     for (let next = pending[0]; next !== undefined; next = pending[0]) {
-      const put = await blobs.put(next.key, next.data, { contentType: "application/octet-stream" });
+      const put = await blobs.put(next.key, next.data, { contentType: next.contentType ?? "application/octet-stream" });
       if (isErr(put)) return put;
       pending.shift();
     }
     return ok();
+  };
+
+  const putChecksum = async (key: string, data: Uint8Array): Promise<void> => {
+    const entry = { key: checksumKey(key), data: checksumDocument(data), contentType: "application/json" };
+    const put = await blobs.put(entry.key, entry.data, { contentType: entry.contentType });
+    if (!isErr(put)) return;
+    pending.push(entry);
+    logWarn(logger, "replication/sqlite: could not write the checksum of an object it shipped; the next sync tries again", { key, error: put.error.message });
   };
 
   const observe = (listing: ReplicaListing): void => {
@@ -883,6 +912,7 @@ export function createReplicationSqlite(config: Config, blobs: Blobstore, now: (
       cursor = position === null ? null : { ...position };
       pending = [];
       lastSnapshotAt = at;
+      await putChecksum(snapshotKey, image);
       return ok({ generation: gen, bytes: image.byteLength });
     } finally {
       copyBack?.cancel();
@@ -913,13 +943,15 @@ export function createReplicationSqlite(config: Config, blobs: Blobstore, now: (
         if (scanner.committedFrames === 0) return ok();
         const checksum = scanner.checksum;
         const taken = scanner.takeSegment(at.headerBytes);
-        const put = await blobs.put(segmentKey(currentGeneration, now()), taken.segment, { contentType: "application/octet-stream" });
+        const key = segmentKey(currentGeneration, now());
+        const put = await blobs.put(key, taken.segment, { contentType: "application/octet-stream" });
         if (isErr(put)) return put;
         seq += 1;
         at = { ...at, frame: at.frame + taken.frames, checksum };
         cursor = at;
         bytes += taken.segment.byteLength;
         frames += taken.frames;
+        await putChecksum(key, taken.segment);
         return ok();
       };
       for (let offset = WAL_HEADER_SIZE + at.frame * size; !scanner.stopped; ) {
@@ -958,7 +990,8 @@ export function createReplicationSqlite(config: Config, blobs: Blobstore, now: (
   const keepTail = (currentGeneration: string, tail: ReturnType<typeof readCommittedSync>): { bytes: number; frames: number } => {
     if (!tail) return { bytes: 0, frames: 0 };
     if (tail.frames > 0) {
-      pending.push({ key: segmentKey(currentGeneration, now()), data: tail.segment });
+      const key = segmentKey(currentGeneration, now());
+      pending.push({ key, data: tail.segment }, { key: checksumKey(key), data: checksumDocument(tail.segment), contentType: "application/json" });
       seq += 1;
     }
     cursor = { ...tail.at, frame: tail.at.frame + tail.frames, checksum: tail.checksum };
@@ -1073,9 +1106,12 @@ export function createReplicationSqlite(config: Config, blobs: Blobstore, now: (
       const newest = Math.max(unstamp(gen.slice(0, 16)), ...points.filter((p) => p.generation === gen).map((p) => p.at));
       const successorSnapshot = generations[generations.indexOf(gen) + 1];
       if (newest >= cutoff || successorSnapshot === undefined || unstamp(successorSnapshot.slice(0, 16)) > cutoff) continue;
-      const keys = [...points.filter((x) => x.generation === gen).map((p) => p.key), ...[...(markers.get(gen) ?? [])].map((marker) => markerKey(config.prefix, gen, marker))];
+      const objects = points.filter((x) => x.generation === gen).map((p) => p.key);
+      const keys = [...objects, ...[...(markers.get(gen) ?? [])].map((marker) => markerKey(config.prefix, gen, marker))];
       for (const key of keys) {
         if (stopping) return ok(removed);
+        const removedSum = objects.includes(key) ? await blobs.remove(checksumKey(key)) : ok();
+        if (isErr(removedSum)) return removedSum;
         const removedOne = await blobs.remove(key);
         if (isErr(removedOne)) return removedOne;
         removed += 1;
@@ -1115,9 +1151,11 @@ export function createReplicationSqlite(config: Config, blobs: Blobstore, now: (
       return ok();
     }
     const header = cursor === null ? emptyWalHeader(pageSize) : cursor.headerBytes.slice(0, WAL_HEADER_SIZE);
-    const put = await blobs.put(segmentKey(current, now()), header, { contentType: "application/octet-stream" });
+    const key = segmentKey(current, now());
+    const put = await blobs.put(key, header, { contentType: "application/octet-stream" });
     if (isErr(put)) return put;
     seq += 1;
+    await putChecksum(key, header);
     firstSync = "done";
     return ok();
   };
@@ -1265,6 +1303,7 @@ export function createReplicationSqlite(config: Config, blobs: Blobstore, now: (
         const out = restoreMarker(file);
         const result = await restoreFromBlobs(blobs, config.prefix, target, out);
         if (isErr(result)) return result;
+        if (result.value.unverified.length > 0) logWarn(logger, "replication/sqlite: rebuilt the restore from objects that have no checksum, as an older release wrote them, without checking them", { generation: result.value.generation, unverified: result.value.unverified.length });
         restorePrepared = true;
         return ok({ generation: result.value.generation, at: result.value.at, file: out, restartRequired: true as const });
       }),

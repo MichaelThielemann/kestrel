@@ -5,7 +5,8 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { stamp, unstamp } from "./layout.ts";
 import { MemoryBucket, memoryStore } from "./memoryStore.ts";
-import { listGenerations, promote, stableGenerations, type PromoteInput } from "./replica.ts";
+import { restoreFromBlobs } from "@michaelthielemann/kestrel-replication-sqlite/impl";
+import { blobstoreOf, listGenerations, promote, stableGenerations, type PromoteInput } from "./replica.ts";
 import { serverClock } from "./serverTime.ts";
 import { sha256File, vacuumInto } from "./sqlite.ts";
 import type * as Sqlite from "./sqlite.ts";
@@ -85,13 +86,25 @@ describe("promote", () => {
     expect(promoted.nonce).toMatch(/^[0-9a-f]{32}$/);
   });
 
-  it("writes the snapshot first and origin.json last, with requestedAt as ISO 8601", async () => {
+  it("writes the snapshot first, then its checksum, and origin.json last, with requestedAt as ISO 8601", async () => {
     const bucket = new MemoryBucket("order");
     const promoted = await promote(input(bucket));
     const base = `database/gen/${promoted.generation}/`;
-    expect(bucket.writes.filter((w) => w.key.startsWith(base)).map((w) => w.key.slice(base.length))).toEqual(["snapshot.db", "origin.json"]);
+    expect(bucket.writes.filter((w) => w.key.startsWith(base)).map((w) => w.key.slice(base.length))).toEqual(["snapshot.db", "snapshot.db.sha256", "origin.json"]);
     const origin: unknown = JSON.parse(new TextDecoder().decode(bucket.objects.get(`${base}origin.json`)?.data));
     expect(Reflect.get(Object(origin), "requestedAt")).toBe("2026-11-14T12:00:00.250Z");
+  });
+
+  it("writes the checksum of the placed snapshot, which a restore of the generation checks", async () => {
+    const bucket = new MemoryBucket("checksum");
+    const promoted = await promote(input(bucket));
+    const key = `database/gen/${promoted.generation}/snapshot.db`;
+    expect(JSON.parse(new TextDecoder().decode(bucket.objects.get(`${key}.sha256`)?.data))).toEqual({ sha256: promoted.sha256, size: promoted.bytes });
+    const restored = await restoreFromBlobs(blobstoreOf(memoryStore(bucket)), "database/", {}, join(dir, "restored.db"));
+    expect(restored.ok && restored.value.unverified).toEqual([]);
+    bucket.objects.set(key, { ...bucket.objects.get(key)!, data: new Uint8Array(promoted.bytes) });
+    const refused = await restoreFromBlobs(blobstoreOf(memoryStore(bucket)), "database/", {}, join(dir, "refused.db"));
+    expect(refused.ok ? null : refused.error.message).toContain(`${key} does not match its checksum`);
   });
 
   it("leaves no origin.json behind when the snapshot upload fails", async () => {

@@ -47,6 +47,14 @@ function unlistedSegmentsError(file: string, prefix: string, generation: string,
   return `replication/sqlite: refusing to restore ${file} from generation ${generation}: its sealed.json names ${segments} WAL segments, but repeated listings of ${prefix}gen/${generation}/wal/ show only ${segments - missing}. The blobstore lists new keys late, or segments were removed. Start again once the listing shows them all; to restore from the listed segments alone, move ${prefix}gen/${generation}/sealed.json aside.`;
 }
 
+function futureGenerationError(file: string, prefix: string, generation: string, takenAt: number, now: number): string {
+  return `replication/sqlite: refusing to restore ${file} from generation ${generation}: its snapshot is stamped ${new Date(takenAt).toISOString()}, more than ${FUTURE_TOLERANCE_MS / 60_000} minutes after this machine's time ${new Date(now).toISOString()}. A process whose clock ran ahead wrote it, or the clock of this machine is behind. Check the clock of this machine; if it is right, move ${prefix}gen/${generation}/ out of ${prefix}gen/ and start again.`;
+}
+
+const FUTURE_TOLERANCE_MS = 5 * 60_000;
+
+const UNVERIFIED_LOG = "replication/sqlite: restored from objects that have no checksum, as an older release wrote them, without checking them";
+
 const rebuildFile = (file: string): string => `${file}.rebuilding`;
 
 interface StartListing {
@@ -126,11 +134,14 @@ async function restoreMissingFile(config: Config, blobs: Blobstore, logger: Logg
     logger.info("replication/sqlite: the replica holds no snapshot, so the database starts empty", { file: config.file, prefix: config.prefix });
     return { ...startListing, empty: true };
   }
+  const chosen = listing.points.filter((p) => p.kind === "snapshot").sort((a, b) => (a.generation < b.generation ? -1 : a.generation > b.generation ? 1 : 0)).at(-1);
+  if (chosen !== undefined && chosen.at > at + FUTURE_TOLERANCE_MS) throw new Error(futureGenerationError(config.file, config.prefix, chosen.generation, chosen.at, at));
   const rebuilt = rebuildFile(config.file);
   const restoreStartedAt = performance.now();
   const restored = await restoreFromBlobs(blobs, config.prefix, {}, rebuilt, listing.points, listing.sizes);
   if (isErr(restored)) throw new Error(restored.error.message, { cause: restored.error });
-  const { generation, at: restoredAt, segments: appliedSegments, bytes } = restored.value;
+  const { generation, at: restoredAt, segments: appliedSegments, bytes, unverified } = restored.value;
+  if (unverified.length > 0) logWarn(logger, UNVERIFIED_LOG, { file: config.file, generation, unverified: unverified.length });
   const measured: RestoreMeasure = { durationMs: Math.round(performance.now() - restoreStartedAt), segments: appliedSegments, bytes };
   const recorded = await recordRebuild(config, blobs, logger, bootStartedAt, generation, listing.markers.get(generation)?.has("applied") === true, measured, { at: restoredAt, unsealed: generation === newest && segments === null });
   for (const suffix of ["-wal", "-shm"]) rmSync(config.file + suffix, { force: true });

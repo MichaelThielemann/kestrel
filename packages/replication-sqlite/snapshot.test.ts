@@ -627,15 +627,16 @@ describe("replication/sqlite first syncs of a process on which nothing is writte
     const { generation } = expectOk(first);
     expect(reads.length).toBeGreaterThan(2);
     expect(reads.every((at, i) => i === 0 || at > (reads[i - 1] ?? at))).toBe(true);
-    expect(uploads).toEqual(["snapshot.db"]);
+    expect(uploads).toEqual(["snapshot.db", "snapshot.db.sha256"]);
 
     expect(expectOk(await repl.sync()).frames).toBe(0);
-    expect(uploads).toHaveLength(2);
-    expect(uploads[1]).toMatch(/^wal\/\d{6}-000000-\d{8}T\d{6}Z\.wal$/);
-    const segment = l.blobs.blobs.get(`replica/gen/${generation}/${uploads[1] ?? ""}`) ?? new Uint8Array();
+    expect(uploads).toHaveLength(4);
+    expect(uploads[2]).toMatch(/^wal\/\d{6}-000000-\d{8}T\d{6}Z\.wal$/);
+    expect(uploads[3]).toBe(`${uploads[2] ?? ""}.sha256`);
+    const segment = l.blobs.blobs.get(`replica/gen/${generation}/${uploads[2] ?? ""}`) ?? new Uint8Array();
     expect(same(segment, new Uint8Array(readFileSync(`${l.file}-wal`)).subarray(0, WAL_HEADER_SIZE))).toBe(true);
     expectOk(await repl.sync());
-    expect(uploads).toHaveLength(2);
+    expect(uploads).toHaveLength(4);
 
     const snapshot = snapshotOf(l.blobs, generation);
     expect(same(snapshot, referenceSnapshot(l.file))).toBe(true);

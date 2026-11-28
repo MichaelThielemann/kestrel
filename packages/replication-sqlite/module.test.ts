@@ -16,7 +16,7 @@ import { acquireInstanceLock, instanceLockFile, type InstanceLock } from "@micha
 import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, ok } from "@michaelthielemann/kestrel/result";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
-import { restoreFromBlobs, type Replication } from "./impl.ts";
+import { checksumDocument, checksumKey, restoreFromBlobs, type Replication } from "./impl.ts";
 import module, { configSchema } from "./module.ts";
 
 function fakeBlobs(): Blobstore & { blobs: Map<string, { data: Uint8Array; contentType: string }> } {
@@ -248,7 +248,9 @@ function image(rows: number): Uint8Array {
 }
 
 function place(blobs: ReturnType<typeof fakeBlobs>, generation: string, rows: number, origin: { nonce?: string } | null): void {
-  blobs.blobs.set(`replica/gen/${generation}/snapshot.db`, { data: image(rows), contentType: "application/vnd.sqlite3" });
+  const data = image(rows);
+  blobs.blobs.set(`replica/gen/${generation}/snapshot.db`, { data, contentType: "application/vnd.sqlite3" });
+  blobs.blobs.set(checksumKey(`replica/gen/${generation}/snapshot.db`), { data: checksumDocument(data), contentType: "application/json" });
   if (origin) blobs.blobs.set(`replica/gen/${generation}/origin.json`, { data: new TextEncoder().encode(JSON.stringify({ kind: "restore", source: "backup-1", requestedAt: "2026-01-01T00:00:00Z", ...origin })), contentType: "application/json" });
 }
 
@@ -378,7 +380,7 @@ describe("replication/sqlite teardown seal", () => {
       expect(written.at(-1)).toBe(`replica/gen/${generation}/sealed.json`);
       expect(written.slice(0, -1).length).toBeGreaterThan(0);
       expect(written.slice(0, -1).every((key) => key.startsWith(`replica/gen/${generation}/wal/`))).toBe(true);
-      const segments = [...blobs.blobs.keys()].filter((key) => key.startsWith(`replica/gen/${generation}/wal/`)).length;
+      const segments = [...blobs.blobs.keys()].filter((key) => key.startsWith(`replica/gen/${generation}/wal/`) && key.endsWith(".wal")).length;
       expect(readJson(blobs, `replica/gen/${generation}/sealed.json`)).toEqual({ lineage: expect.any(Number) as unknown, lastFrame: expect.any(Number) as unknown, segments, at: Date.UTC(2026, 0, 1, 0, 5) });
       const out = join(dir, "restored.db");
       expect((await restoreFromBlobs(blobs, "replica/", { generation }, out)).ok).toBe(true);
@@ -826,7 +828,7 @@ describe("replication/sqlite restore of a sealed generation", () => {
     await module.teardown!(first.instance);
     removeDatabase(file);
     const written = [...blobs.blobs.keys()].filter((key) => !before.has(key));
-    expect(written).toEqual([expect.stringMatching(/\/wal\/000001-000000-\d{8}T\d{6}Z\.wal$/), expect.stringMatching(/\/sealed\.json$/)]);
+    expect(written).toEqual([expect.stringMatching(/\/wal\/000001-000000-\d{8}T\d{6}Z\.wal$/), expect.stringMatching(/\/wal\/000001-000000-\d{8}T\d{6}Z\.wal\.sha256$/), expect.stringMatching(/\/sealed\.json$/)]);
     return { file, blobs, written };
   }
 
@@ -1077,7 +1079,7 @@ describe("replication/sqlite start restore log line", () => {
     expect(restored[0]).toMatchObject({ level: "info", data: { file, generation, ...measured } });
     const data = restored[0]?.data ?? {};
     expect(data.segments).toBeGreaterThanOrEqual(3);
-    const sizes = [...blobs.blobs].filter(([k]) => k.includes(`/gen/${generation}/`) && (k.endsWith("snapshot.db") || k.includes("/wal/"))).map(([, b]) => b.data.byteLength);
+    const sizes = [...blobs.blobs].filter(([k]) => k.includes(`/gen/${generation}/`) && (k.endsWith("snapshot.db") || k.endsWith(".wal"))).map(([, b]) => b.data.byteLength);
     expect(data.bytes).toBe(sizes.reduce((a, b) => a + b, 0));
   });
 

@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
-import { markerKey, restoreFromBlobs, type Applied, type Origin, type Seal } from "@michaelthielemann/kestrel-replication-sqlite/impl";
+import { checksumDocument, checksumKey, markerKey, restoreFromBlobs, type Applied, type Origin, type Seal } from "@michaelthielemann/kestrel-replication-sqlite/impl";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok } from "@michaelthielemann/kestrel/result";
 import { OpsError } from "./errors.ts";
@@ -375,6 +375,7 @@ export async function promote(input: PromoteInput): Promise<Promoted> {
     const base = `${input.prefix}gen/${generation}/`;
     await input.beforePlace?.(generation);
     await input.store.put(`${base}snapshot.db`, bytes, { contentType: "application/vnd.sqlite3" });
+    await input.store.put(checksumKey(`${base}snapshot.db`), checksumDocument(bytes), { contentType: "application/json" });
     await input.store.put(markerKey(input.prefix, generation, "origin"), jsonBytes(origin), { contentType: "application/json" });
     const sleep = input.poll?.sleep ?? defaultSleep;
     for (let i = 0; ; i++) {

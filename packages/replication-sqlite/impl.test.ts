@@ -12,7 +12,7 @@ import type { Deps } from "@michaelthielemann/kestrel/defineModule";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, ok } from "@michaelthielemann/kestrel/result";
-import { applyPendingRestore, createReplicationSqlite, listReplica, listSealedReplica, restoreFromBlobs, restoreMarker, type Replication } from "./impl.ts";
+import { applyPendingRestore, checksumDocument, checksumKey, createReplicationSqlite, listReplica, listSealedReplica, restoreFromBlobs, restoreMarker, type Replication } from "./impl.ts";
 import module from "./module.ts";
 
 function fakeBlobs(): Blobstore & { blobs: Map<string, { data: Uint8Array; contentType: string }>; failNext(code: "TRANSIENT"): void } {
@@ -37,7 +37,8 @@ function fakeBlobs(): Blobstore & { blobs: Map<string, { data: Uint8Array; conte
     async get(k) {
       const e = injected();
       if (e) return err(e);
-      return ok(blobs.get(k)?.data ?? null);
+      const blob = blobs.get(k)?.data;
+      return ok(blob ? new Uint8Array(blob) : null);
     },
     async remove(k) {
       const e = injected();
@@ -142,7 +143,7 @@ describe("replication/sqlite", () => {
     const second = expectOk(await repl.snapshot()).generation;
     expect(first.slice(0, 16)).toBe(second.slice(0, 16));
     expect(first).not.toBe(second);
-    expect([...blobs.blobs.keys()].sort()).toEqual([`replica/gen/${first}/snapshot.db`, `replica/gen/${second}/snapshot.db`].sort());
+    expect([...blobs.blobs.keys()].sort()).toEqual([`replica/gen/${first}/snapshot.db`, `replica/gen/${first}/snapshot.db.sha256`, `replica/gen/${second}/snapshot.db`, `replica/gen/${second}/snapshot.db.sha256`].sort());
     const points = expectOk(await repl.points());
     expect(points).toHaveLength(2);
     expect(points.every((point) => Number.isFinite(point.at))).toBe(true);
@@ -193,6 +194,7 @@ describe("replication/sqlite", () => {
     const snapshot = blobs.blobs.get(key);
     if (!snapshot) throw new Error("snapshot missing");
     snapshot.data.fill(0xff, 100);
+    blobs.blobs.set(checksumKey(key), { data: checksumDocument(snapshot.data), contentType: "application/json" });
     const error = expectErr(await restoreResult({}), "TRANSIENT");
     expect(error.message).toContain(gen);
     expect(error.message).toContain("quick_check");
@@ -206,11 +208,11 @@ describe("replication/sqlite", () => {
     const snap = expectOk(await repl.snapshot());
     expect(snap.generation).toMatch(/^\d{8}T\d{6}Z-[0-9a-f]{44}$/);
     expect([...blobs.blobs.keys()].filter((k) => k.includes("/gen/null/"))).toEqual([]);
-    expect([...blobs.blobs.keys()]).toEqual([`replica/gen/${snap.generation}/snapshot.db`]);
+    expect([...blobs.blobs.keys()]).toEqual([`replica/gen/${snap.generation}/snapshot.db`, `replica/gen/${snap.generation}/snapshot.db.sha256`]);
     clock.advance(30_000);
     insert(2);
     expectOk(await repl.sync());
-    expect([...blobs.blobs.keys()].filter((k) => k.includes("/wal/")).every((k) => k.startsWith(`replica/gen/${snap.generation}/wal/`))).toBe(true);
+    expect([...blobs.blobs.keys()].filter((k) => k.endsWith(".wal")).every((k) => k.startsWith(`replica/gen/${snap.generation}/wal/`))).toBe(true);
     expect((await restoreResult({})).ok).toBe(true);
 
     blobs.blobs.set("replica/gen/null/wal/000001-000000-20260101T000000Z.wal", { data: new Uint8Array([1]), contentType: "application/octet-stream" });
@@ -250,7 +252,7 @@ describe("replication/sqlite", () => {
     insert(10);
     expectOk(await repl.sync());
     expect(readFileSync(`${file}-wal`).byteLength).toBeLessThanOrEqual(walAfterCheckpoint);
-    const segments = [...blobs.blobs.keys()].filter((k) => k.includes("/wal/")).sort();
+    const segments = [...blobs.blobs.keys()].filter((k) => k.endsWith(".wal")).sort();
     expect(segments.length).toBeGreaterThanOrEqual(2);
     expect(new Set(segments.map((k) => /wal\/(\d+)-/.exec(k)?.[1])).size).toBeGreaterThanOrEqual(2);
     expect(await restoredCount({})).toMatchObject({ n: 30, ok: "ok" });
@@ -490,7 +492,7 @@ describe("replication/sqlite generation order, seal and other writers", () => {
 
     const sealed = expectOk(await repl.seal());
 
-    const segments = [...blobs.blobs.keys()].filter((key) => key.startsWith(`replica/gen/${generation}/wal/`));
+    const segments = [...blobs.blobs.keys()].filter((key) => key.startsWith(`replica/gen/${generation}/wal/`) && key.endsWith(".wal"));
     const seal = { lineage: expect.any(Number) as unknown, lastFrame: (await repl.status()).shippedFrames, segments: segments.length, at: clock.now() };
     expect(readJson(blobs, `replica/gen/${generation}/sealed.json`)).toEqual(seal);
     expect(sealed).toEqual({ generation, ...seal });
@@ -527,7 +529,7 @@ describe("replication/sqlite generation order, seal and other writers", () => {
     insert(2);
     const sealed = expectOk(await repl.seal());
     if (sealed === null) throw new Error("expected a seal");
-    expect([...blobs.blobs.keys()].sort()).toEqual([`replica/gen/${sealed.generation}/sealed.json`, `replica/gen/${sealed.generation}/snapshot.db`]);
+    expect([...blobs.blobs.keys()].sort()).toEqual([`replica/gen/${sealed.generation}/sealed.json`, `replica/gen/${sealed.generation}/snapshot.db`, `replica/gen/${sealed.generation}/snapshot.db.sha256`]);
     expect(sealed).toMatchObject({ segments: 0 });
     expect(await restoredCount({})).toMatchObject({ generation: sealed.generation, n: 2, ok: "ok" });
   });
@@ -909,7 +911,7 @@ interface Observation {
 
 function observedBlobs(inner: ReturnType<typeof fakeBlobs>, options: { latency?: (index: number) => number; size?: (key: string, actual: number) => number; faults?: Map<number, Fault> } = {}): Blobstore & { seen: Observation } {
   const seen: Observation = { inFlight: 0, maxInFlight: 0, maxOutstandingBytes: 0, outstandingWhenStarted: new Map(), startsAfterFailure: 0, started: [] };
-  const segmentKeys = (): string[] => [...inner.blobs.keys()].filter((k) => k.includes("/wal/")).sort();
+  const segmentKeys = (): string[] => [...inner.blobs.keys()].filter((k) => k.endsWith(".wal")).sort();
   const sizeOf = (key: string): number => options.size?.(key, inner.blobs.get(key)?.data.byteLength ?? 0) ?? inner.blobs.get(key)?.data.byteLength ?? 0;
   const delivered = new Set<string>();
   let failed = false;
@@ -962,7 +964,7 @@ async function replicaWithSegments(count: number, rows = 1) {
     s.insert(rows);
     expectOk(await s.repl.sync());
   }
-  const keys = [...s.blobs.blobs.keys()].filter((k) => k.includes("/wal/")).sort();
+  const keys = [...s.blobs.blobs.keys()].filter((k) => k.endsWith(".wal")).sort();
   const rowsOf = (file: string): string[] => {
     const db = new DatabaseSync(file, { readOnly: true });
     try {
@@ -995,14 +997,14 @@ describe("restoreFromBlobs with many segments", () => {
     const s = await replicaWithSegments(5);
     const { run } = s.restoreTo(s.blobs);
     const restored = expectOk(await run());
-    const all = [...s.blobs.blobs].filter(([k]) => /\/gen\/[^/]+\/(snapshot\.db|wal\/)/.test(k));
+    const all = [...s.blobs.blobs].filter(([k]) => /\/gen\/[^/]+\/(snapshot\.db|wal\/[^/]+\.wal)$/.test(k));
     expect(restored.segments).toBe(s.keys.length);
     expect(restored.bytes).toBe(all.reduce((sum, [, b]) => sum + b.data.byteLength, 0));
   });
 
   it("keeps the segments it holds that are not applied yet under 64 MiB by their listed sizes", async () => {
     const s = await replicaWithSegments(24);
-    const store = observedBlobs(s.blobs, { size: (key) => (key.includes("/wal/") ? 20 * MB : 1024), latency: (index) => 2 + ((index * 7) % 5) });
+    const store = observedBlobs(s.blobs, { size: (key) => (key.endsWith(".wal") ? 20 * MB : 1024), latency: (index) => 2 + ((index * 7) % 5) });
     const { out, run } = s.restoreTo(store);
     expectOk(await run());
     expect(store.seen.maxOutstandingBytes).toBeLessThanOrEqual(64 * MB);
@@ -1014,7 +1016,7 @@ describe("restoreFromBlobs with many segments", () => {
   it("lets a segment above the limit through when nothing else is held, and starts nothing beside it", async () => {
     const s = await replicaWithSegments(12);
     const big = s.keys[5] ?? "";
-    const store = observedBlobs(s.blobs, { size: (key) => (key === big ? 100 * MB : key.includes("/wal/") ? 1024 : 4096), latency: (index) => (index === 5 ? 20 : 2) });
+    const store = observedBlobs(s.blobs, { size: (key) => (key === big ? 100 * MB : key.endsWith(".wal") ? 1024 : 4096), latency: (index) => (index === 5 ? 20 : 2) });
     const { out, run } = s.restoreTo(store);
     expectOk(await run());
     expect(store.seen.outstandingWhenStarted.get(big)).toBe(100 * MB);
@@ -1031,7 +1033,7 @@ describe("restoreFromBlobs with many segments", () => {
     s.app.prepare("INSERT INTO t (v) VALUES (?)").run("x".repeat(6 * MB));
     s.insert(2);
     expectOk(await s.repl.sync());
-    const segments = [...s.blobs.blobs].filter(([k]) => k.includes("/wal/"));
+    const segments = [...s.blobs.blobs].filter(([k]) => k.endsWith(".wal"));
     expect(Math.max(...segments.map(([, b]) => b.data.byteLength))).toBeGreaterThan(4 * MB);
     const store = observedBlobs(s.blobs);
     const out = join(s.dir, "big.db");
@@ -1110,7 +1112,7 @@ describe("prepareRestore answer", () => {
 });
 
 describe("status segmentsSinceSnapshot", () => {
-  const shipped = (blobs: ReturnType<typeof fakeBlobs>, generation: string): number => [...blobs.blobs.keys()].filter((k) => k.includes(`/${generation}/wal/`)).length;
+  const shipped = (blobs: ReturnType<typeof fakeBlobs>, generation: string): number => [...blobs.blobs.keys()].filter((k) => k.includes(`/${generation}/wal/`) && k.endsWith(".wal")).length;
 
   it("counts the segments of the current generation and starts over with every snapshot", async () => {
     const s = setup();
@@ -1143,7 +1145,7 @@ describe("restoreFromBlobs to a point in time", () => {
       expectOk(await s.repl.sync());
       times.push(s.clock.now());
     }
-    const segments = [...s.blobs.blobs.keys()].filter((key) => key.includes("/wal/")).sort();
+    const segments = [...s.blobs.blobs.keys()].filter((key) => key.endsWith(".wal")).sort();
     expect(segments).toHaveLength(steps.length);
     const generation = segments[0]?.split("/")[2] ?? "";
     return { ...s, times, segments, generation };

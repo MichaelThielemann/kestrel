@@ -69,7 +69,7 @@ function replicate(file: string, blobs: Blobstore): Replication {
   return replication;
 }
 
-const segmentsOf = (blobs: { blobs: Map<string, Uint8Array> }, generation: string): Array<[string, Uint8Array]> => [...blobs.blobs].filter(([key]) => key.startsWith(`${PREFIX}gen/${generation}/wal/`)).sort(([a], [b]) => (a < b ? -1 : 1));
+const segmentsOf = (blobs: { blobs: Map<string, Uint8Array> }, generation: string): Array<[string, Uint8Array]> => [...blobs.blobs].filter(([key]) => key.startsWith(`${PREFIX}gen/${generation}/wal/`) && key.endsWith(".wal")).sort(([a], [b]) => (a < b ? -1 : 1));
 
 function snapshotOf(blobs: { blobs: Map<string, Uint8Array> }, generation: string): Uint8Array {
   const data = blobs.blobs.get(`${PREFIX}gen/${generation}/snapshot.db`);

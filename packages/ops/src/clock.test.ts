@@ -49,13 +49,13 @@ describe("restore and the store's clock", () => {
       await h.app.export();
       await h.app.stop();
       const newest = (await listGenerations(store, PREFIXES.replica)).at(-1);
-      const future = stamp(Date.now() + 6 * 60 * 60 * 1000);
+      const future = stamp(Date.now() + 2 * 60 * 1000);
       const sealed = newest?.files["sealed.json"];
       if (!newest?.snapshot || !sealed) throw new Error("a sealed generation expected");
       await store.copy(newest.snapshot.key, `${PREFIXES.replica}gen/${future}/snapshot.db`);
       for (const segment of newest.segments) await store.copy(segment.key, segment.key.replace(newest.name, future));
       await store.copy(sealed.key, `${PREFIXES.replica}gen/${future}/sealed.json`);
-      const origin: Origin = { kind: "restore", source: "a tool whose clock ran ahead", requestedAt: new Date(Date.now() + 6 * 60 * 60 * 1000).toISOString(), nonce: "ahead" };
+      const origin: Origin = { kind: "restore", source: "a tool whose clock ran ahead", requestedAt: new Date(Date.now() + 2 * 60 * 1000).toISOString(), nonce: "ahead" };
       await store.put(`${PREFIXES.replica}gen/${future}/origin.json`, new TextEncoder().encode(JSON.stringify(origin)));
       await h.app.start();
       const writesBefore = bucket.writes.length;
