@@ -752,11 +752,13 @@ export async function boot(input: BootInput): Promise<Kestrel> {
   const run = (name: string, ctxInput: ContextInput): Promise<RunResult> => {
     const pipeline = pipelines.get(name);
     if (!pipeline) throw new Error(`unknown pipeline "${name}"`);
+    if (torndown) logWarn(logger, `run() of pipeline "${name}" after stop(): its modules are torn down`, { pipeline: name });
     return runs.track(() => runPipeline(pipeline, ctxInput, logger, hub.observer, { validateOutput, stepLog: config.stepLog, ...(atomicScope === undefined ? {} : { atomicScope }) }), name);
   };
   const triggers: Triggers = { http: routes, events, crons };
 
   let server: Server | undefined;
+  let stopCron: (() => void) | undefined;
   let quiesced = false;
   let torndown = false;
 
@@ -774,7 +776,7 @@ export async function boot(input: BootInput): Promise<Kestrel> {
     async start() {
       const started: { http?: AddressInfo } = {};
       if (events.length > 0 && eventHook?.triggers?.event) stoppers.push(eventHook.triggers.event(instances.get(eventHook), events, run, logger));
-      if (crons.length > 0) stoppers.push(startCron(crons, run, logger, undefined, config.longRunThresholdMs));
+      if (crons.length > 0) stopCron = startCron(crons, run, logger, undefined, config.longRunThresholdMs);
       const http = config.http;
       if (http !== null) {
         server = createHttpServer(routes, run, logger, {
@@ -801,6 +803,8 @@ export async function boot(input: BootInput): Promise<Kestrel> {
         quiesced = true;
         quiesceAll(ordered, instances, logger);
       }
+      stopCron?.();
+      stopCron = undefined;
       const deadline = Date.now() + (options.timeoutMs ?? config.shutdownTimeoutMs);
       let httpError: Error | undefined;
       const s = server;

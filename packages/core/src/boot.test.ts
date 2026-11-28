@@ -1610,7 +1610,78 @@ describe("boot", () => {
     expect(kestrel.health()).toEqual({ ok: true, restartRequired: false, modules: [] });
   });
 
-  it("stops cron and event triggers only after the in-flight runs are drained", async () => {
+  it("stops the cron trigger at the start of stop(), so no tick starts a run while the in-flight runs drain", async () => {
+    let started = 0;
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const mod = defineModule({
+      name: "ticking/step",
+      provides: [],
+      requires: [],
+      configSchema: z.object({}).strict(),
+      async setup() {
+        return {};
+      },
+      steps: () => ({ wait: async (ctx: Context) => { started++; await gate; return ok(ctx); } }),
+      describe: () => ({ wait: { summary: "wait for the gate", reads: [], writes: [] } }),
+    });
+    kestrel = await boot({
+      config: { modules: [{ use: "./ticking", config: {} }], triggers: [{ cron: "* * * * *", pipeline: "ticking" }], http: null },
+      modules: [mod],
+      pipelines: [definePipeline({ name: "ticking", steps: ["ticking.wait"] })],
+      logger: silentLogger,
+    });
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-01-01T00:00:59.500Z"));
+      await kestrel.start();
+      const running = kestrel.run("ticking", { trigger: { kind: "event", name: "page.created" } });
+      expect(started).toBe(1);
+      const stopping = kestrel.stop({ timeoutMs: 600_000 });
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(started).toBe(1);
+      release();
+      await running;
+      expect(await stopping).toEqual({ drained: true });
+      expect(started).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("warns when run() is called after stop() and still runs the pipeline", async () => {
+    const warnings: Array<{ message: string; data: Record<string, unknown> | undefined }> = [];
+    const logger = { ...silentLogger, warn: (message: string, data?: Record<string, unknown>) => warnings.push({ message, data }) };
+    let ran = 0;
+    const mod = defineModule({
+      name: "late/step",
+      provides: [],
+      requires: [],
+      configSchema: z.object({}).strict(),
+      async setup() {
+        return {};
+      },
+      steps: () => ({ go: async (ctx: Context) => { ran++; return ok(ctx); } }),
+      describe: () => ({ go: { summary: "count the run", reads: [], writes: [] } }),
+    });
+    const instance = await boot({
+      config: { modules: [{ use: "./late", config: {} }], triggers: [], http: null },
+      modules: [mod],
+      pipelines: [definePipeline({ name: "late", steps: ["late.go"] })],
+      logger,
+    });
+    await instance.stop();
+    expect(warnings).toEqual([]);
+    const result = await instance.run("late", { trigger: { kind: "event", name: "page.created" } });
+    expect(result.status).toBe(200);
+    expect(ran).toBe(1);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.message).toMatch(/pipeline "late".*after stop\(\)/);
+    expect(warnings[0]?.data).toEqual({ pipeline: "late" });
+    expect(() => instance.run("unknown", { trigger: { kind: "event", name: "page.created" } })).toThrow(/unknown pipeline "unknown"/);
+  });
+
+  it("stops the event triggers only after the in-flight runs are drained", async () => {
     const order: string[] = [];
     let release = () => {};
     const gate = new Promise<void>((resolve) => { release = resolve; });

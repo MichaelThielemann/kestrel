@@ -128,9 +128,11 @@ one machine, and the offset keeps the line readable in local time without losing
 `stop()` first calls every module's `quiesce()` hook, once, synchronously and in reverse boot
 order, so a module that starts work of its own (a queue worker claiming jobs) stops doing so before
 the shutdown waits for anything; a hook that throws is logged and the shutdown goes on. It then
-closes the listener, waits for the in-flight runs and for connections still sending a request or
-receiving a response, then drops the remaining connections, stops the cron and event triggers and
-tears the modules down in reverse boot order. The deadline is `stop({ timeoutMs })`
+stops the cron trigger, so no tick starts a run during the shutdown, closes the listener, waits for
+the in-flight runs and for connections still sending a request or receiving a response, then drops
+the remaining connections, stops the event triggers and tears the modules down in reverse boot
+order. A `kestrel.run()` after `stop()` logs a warning naming the pipeline and still runs it,
+against modules that are already torn down. The deadline is `stop({ timeoutMs })`
 or the top-level config `shutdownTimeoutMs` (default 30000); the returned `{ drained }` says whether
 everything finished inside it. The `kestrel` binary wires SIGINT/SIGTERM to `stop()` (exit 1 when the
 deadline is hit) and logs `unhandledRejection`/`uncaughtException` before stopping and exiting 1.

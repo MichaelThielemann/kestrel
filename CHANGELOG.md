@@ -268,6 +268,10 @@
 
 ### Fixed
 
+- `core`: `stop()` stops the cron trigger right after the modules' `quiesce()` hooks, before it waits for the
+  in-flight runs, so a tick at a minute boundary during the shutdown no longer starts a run that lengthens the drain
+  or is overtaken by `teardown`. The event triggers still stop after the drain. A `kestrel.run()` after `stop()` now
+  logs a warning naming the pipeline; it still runs as before.
 - `media-default`: `media.trash` and `media.restore` no longer stop at the first store failure of a block. Earlier, an
   id whose status had changed stayed in its new state while the step answered the error, so `images.hideMany`,
   `images.showMany` and the event did not run for the ids already moved and the admin reported every id as failed.
