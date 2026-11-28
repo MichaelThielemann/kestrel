@@ -32,7 +32,7 @@ const MODEL = {
   },
 };
 
-async function boot(extra: Record<string, unknown> = {}) {
+async function boot(extra: Record<string, unknown> = {}, logger: Logger = silentLogger) {
   const db = createFakePersistence();
   const providers = new Map<string, unknown>([[PERSISTENCE.name, db]]);
   const deps: Deps = {
@@ -41,7 +41,7 @@ async function boot(extra: Record<string, unknown> = {}) {
       return boundaryCast<T>(providers.get(contract.name), "host");
     },
     find: <T>(contract: Contract<T>): T | undefined => boundaryCast<T | undefined>(providers.get(contract.name), "host"),
-    logger: silentLogger,
+    logger,
     root: process.cwd(),
     eventTriggers: [],
   };
@@ -502,30 +502,18 @@ describe("content/default: locale codes", () => {
   const localized = { notes: { kind: "multi", fields: { title: { type: "text", localized: true } } } };
   const plain = { notes: { kind: "multi", fields: { title: "text" } } };
 
-  async function bootWith(extra: Record<string, unknown>, logger: Logger = silentLogger) {
-    const db = createFakePersistence();
-    const deps: Deps = {
-      get: <T>(contract: Contract<T>): T => boundaryCast<T>(contract.name === PERSISTENCE.name ? db : undefined, "host"),
-      find: <T>(): T | undefined => undefined,
-      logger,
-      root: process.cwd(),
-      eventTriggers: [],
-    };
-    return { instance: await module.setup(configSchema.parse(extra), deps), db };
-  }
-
   function recording(): { logger: Logger; warnings: string[] } {
     const warnings: string[] = [];
     return { warnings, logger: { ...silentLogger, warn: (message: string) => void warnings.push(message) } };
   }
 
   it("refuses a code outside the pattern at boot when a field is localized, naming the code", async () => {
-    await expect(bootWith({ types: localized, locales: ["de", "de.CH"], defaultLocale: "de" })).rejects.toThrow(/"de\.CH"/);
+    await expect(boot({ types: localized, locales: ["de", "de.CH"], defaultLocale: "de" })).rejects.toThrow(/"de\.CH"/);
   });
 
   it("boots with a warning naming the code when no field is localized", async () => {
     const { logger, warnings } = recording();
-    const { instance } = await bootWith({ types: plain, locales: ["de", "de.CH"], defaultLocale: "de" }, logger);
+    const { instance } = await boot({ types: plain, locales: ["de", "de.CH"], defaultLocale: "de" }, logger);
     expect(boundaryCast<{ locales: string[] }>((await run(["content.describeModel"], {}, instance)).result, "host").locales).toEqual(["de", "de.CH"]);
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain('"de.CH"');
@@ -533,17 +521,17 @@ describe("content/default: locale codes", () => {
 
   it("does not warn for valid codes", async () => {
     const { logger, warnings } = recording();
-    await bootWith({ types: plain, locales: ["de-CH", "de_AT"], defaultLocale: "de-CH" }, logger);
+    await boot({ types: plain, locales: ["de-CH", "de_AT"], defaultLocale: "de-CH" }, logger);
     expect(warnings).toEqual([]);
   });
 
   it("refuses de-CH next to de_CH and next to de-ch at boot when a field is localized, naming both", async () => {
-    await expect(bootWith({ types: localized, locales: ["de-CH", "de_CH"], defaultLocale: "de-CH" })).rejects.toThrow(/"de-CH" and "de_CH"/);
-    await expect(bootWith({ types: localized, locales: ["de-CH", "de-ch"], defaultLocale: "de-CH" })).rejects.toThrow(/"de-CH" and "de-ch"/);
+    await expect(boot({ types: localized, locales: ["de-CH", "de_CH"], defaultLocale: "de-CH" })).rejects.toThrow(/"de-CH" and "de_CH"/);
+    await expect(boot({ types: localized, locales: ["de-CH", "de-ch"], defaultLocale: "de-CH" })).rejects.toThrow(/"de-CH" and "de-ch"/);
   });
 
   it("boots de-CH with a localized field and keeps the code in the model", async () => {
-    const { instance, db } = await bootWith({ types: localized, locales: ["de-CH", "fr-CH"], defaultLocale: "de-CH" });
+    const { instance, db } = await boot({ types: localized, locales: ["de-CH", "fr-CH"], defaultLocale: "de-CH" });
     const res = await run(["content.create:notes"], { body: { title: "Grüezi" }, query: { locale: "de-CH" } }, instance);
     expect(res.status).toBe(200);
     const row = await db.findOne<Document>("notes", { id: boundaryCast<ContentDocument>(res.result, "host").id });
@@ -581,9 +569,13 @@ describe("content/default: list?sortable=", () => {
     expect(failed).toMatchObject({ ok: false, error: { code: "VALIDATION" } });
   });
 
-  it("allows the system fields id, createdAt and updatedAt", async () => {
+  it("allows the system fields id, createdAt and updatedAt when they are listed, and only then", async () => {
     const { instance, step } = await seeded("?sortable=id,createdAt,updatedAt");
     for (const sort of ["id", "-createdAt", "updatedAt"]) expect((await run([step], { query: { sort } }, instance)).status, sort).toBe(200);
+    const narrow = await run(["content.list:notes?sortable=slug"], { query: { sort: "id" } }, instance);
+    expect(narrow).toMatchObject({ status: 400, code: "VALIDATION" });
+    const direct = module.steps!(instance).list("notes?sortable=slug");
+    expect(await direct(createContext({ trigger: { kind: "http", name: "t" }, payload: { sort: "-createdAt" } }))).toMatchObject({ ok: false, error: { code: "VALIDATION" } });
   });
 
   it("keeps today's behaviour without sortable: any field of the type sorts", async () => {
@@ -619,6 +611,21 @@ describe("content/default: list?sortable=", () => {
     expect(query.sort).toMatchObject({ type: "string", enum: ["slug", "-slug", "id", "-id"] });
     const open = module.describe!(instance).list;
     expect(boundaryCast<{ sort: Record<string, unknown> }>((typeof open === "function" ? open("notes") : open).query, "host").sort.enum).toBeUndefined();
+  });
+
+  it("warns at boot for a list step with ?sortable= on a type that has a field named sortable, and for no other", async () => {
+    const warnings: string[] = [];
+    const logger: Logger = { ...silentLogger, warn: (message: string) => void warnings.push(message) };
+    const types = { rows: { kind: "multi", fields: { sortable: "text", title: "text" } }, notes: MODEL.types.notes };
+    const { instance } = await boot({ types }, logger);
+    const steps = module.steps!(instance);
+    steps.list("rows");
+    steps.list("notes?sortable=slug");
+    expect(warnings).toEqual([]);
+    steps.list("rows?sortable=x");
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("content.list:rows?sortable=x");
+    expect(warnings[0]).toContain('field named "sortable"');
   });
 
   it("leaves ?sortable=x a fixed filter on a type that has a field named sortable", async () => {

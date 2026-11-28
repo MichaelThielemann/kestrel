@@ -325,6 +325,9 @@ export default defineModule({
     list: stepFactory(checked(content, "list", (arg: string) => {
       const { type, fixed, sortable } = listArgument(content.model(), arg);
       if (sortable !== undefined) assertSortableFields(content.model(), `content.list:${arg}`, type, sortable);
+      else if (Object.hasOwn(parseStepArgument(arg).raw, SORTABLE) && Object.hasOwn(content.model().types[type]?.fields ?? {}, SORTABLE)) {
+        logWarn(content.logger, `content/default: content.list:${arg}: "${type}" has a field named "${SORTABLE}", so ?${SORTABLE}= is a fixed filter on it and restricts no sort; a later major reserves the name`, { step: `content.list:${arg}`, type });
+      }
       const { fallback: fallbackFlag, ...filter } = fixed;
       assertNoFallbackWithFilter(fallbackFlag, filter);
       return async (ctx: Context) => {

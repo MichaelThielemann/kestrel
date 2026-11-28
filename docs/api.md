@@ -366,7 +366,7 @@ identical paths.
 …`), and so is a field an anonymous caller does not receive: a caller kept to a field grant sorts
 only by a field it receives whole, or by `id`, `createdAt` and `updatedAt`, even where the answer
 leaves the two timestamps out. A name such as `constructor` is an unknown field. A pipeline can restrict `sort` to a list with the step argument
-`content.list:pages?sortable=title,date` (fields of the type, `id`, `createdAt`, `updatedAt`); any other `sort` → 400, and the
+`content.list:pages?sortable=title,date` (fields of the type or the system fields `id`, `createdAt`, `updatedAt`, each only when listed); any other `sort` → 400, and the
 `sort` parameter of the OpenAPI document lists the allowed values, `title` and `-title`. `limit` and `offset` must be integers (`limit` ≥ 1, `offset` ≥ 0); an invalid value or a
 `limit` above the ceiling (`maxLimit` in the `content/default` config, default 200) → 400. Without
 `limit`, the list returns at most `defaultLimit` items (`content/default` config, default `maxLimit`);
