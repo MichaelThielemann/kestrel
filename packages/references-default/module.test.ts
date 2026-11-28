@@ -305,10 +305,14 @@ describe("references/default: reportVerb", () => {
     for (const reportVerb of ["", "pages.manage", "*"]) expect(configSchema.safeParse({ targets, reportVerb }).success, reportVerb).toBe(false);
   });
 
-  it("describes the report as reading the identity", async () => {
-    const { instance } = await boot();
-    const report = boundaryCast<Record<string, StepDescription>>(module.describe!(instance), "host").report;
-    expect(report?.reads).toEqual(["identity?"]);
+  it("describes the report as reading the identity only with reportVerb", async () => {
+    const reportReads = async (options: Parameters<typeof boot>[0]) => {
+      const { instance } = await boot(options);
+      return boundaryCast<Record<string, StepDescription>>(module.describe!(instance), "host").report?.reads;
+    };
+    expect(await reportReads({ config: { reportVerb: "manage" }, authz: grantingAuthz({}) })).toEqual(["identity?"]);
+    expect(await reportReads({ authz: grantingAuthz({}) })).toEqual([]);
+    expect(await reportReads({})).toEqual([]);
   });
 });
 

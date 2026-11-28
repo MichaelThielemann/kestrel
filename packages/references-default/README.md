@@ -44,7 +44,7 @@ wiring bugs throw (unknown type, unknown target).
 | `references.guardAll:<target>` | `result.ids` | – | CONFLICT (`details.referenced`), TRANSIENT |
 | `references.dropReferenced:<target>` | `result.ids`, `result.skipped?` | `result.ids`, `result.skipped` | TRANSIENT |
 | `references.scan` | – | `result` | TRANSIENT |
-| `references.report` | `identity?` | `result` | VALIDATION (unknown `?target=`), TRANSIENT |
+| `references.report` | `identity?` (with `reportVerb`) | `result` | VALIDATION (unknown `?target=`), TRANSIENT |
 | `references.rebuild` | – | `result` | TRANSIENT |
 
 `references.check:<type>` runs before `content.create/update` (DANGLING_REF when a referenced id
@@ -99,7 +99,7 @@ the error `can` answers. With `reportVerb` set and no module providing `authz@1`
 | `references.guardAll:<arg>` | Refuse while any of result.ids of <arg> is referenced | `result.ids` | – | – | – | 409 still referenced | – | no |
 | `references.dropReferenced:<arg>` | Keep only the <arg> ids in result.ids that nothing references and add each referenced one to result.skipped as { id, reason: "referenced" }, so a following delete leaves it alone | `result.ids`, `result.skipped?` | `result.ids`, `result.skipped` | – | { ids: string[], skipped: object[], … } | – | – | no |
 | `references.scan` | Re-check every reference | – | `result` | – | { checked: number, broken: number, … } | – | – | no |
-| `references.report` | Broken references; with reportVerb only those of collections the caller may <fromType>.<reportVerb> | `identity?` | `result` | ?target: string | object[] | 400 unknown target | – | yes |
+| `references.report` | Broken references; with reportVerb only those of collections the caller may <fromType>.<reportVerb> | – | `result` | ?target: string | object[] | 400 unknown target | – | yes |
 | `references.rebuild` | Rebuild the reference index | – | `result` | – | { documents: number, entries: number, … } | – | – | no |
 
 Used by 18 of 114 pipelines in `examples/minimal`.

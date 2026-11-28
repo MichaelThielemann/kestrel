@@ -164,7 +164,7 @@ export default defineModule({
     },
   }),
 
-  describe: () => ({
+  describe: (refs) => ({
     check: (type: string) => ({ summary: `Referenced ids of ${type} must exist`, reads: [], writes: [], input: { type: "object", additionalProperties: true }, errors: { 400: "a referenced document does not exist" }, atomicSafe: true }),
     index: (type: string) => ({ summary: `Index the references of a ${type} document`, reads: ["result.id"], writes: [], atomicSafe: true }),
     unindex: (type: string) => ({ summary: `Drop indexed references of a ${type} document`, reads: ["params.id"], writes: [], errors: { 400: "missing id" }, atomicSafe: true }),
@@ -196,7 +196,7 @@ export default defineModule({
     scan: { summary: "Re-check every reference", reads: [], writes: ["result"], output: { type: "object", properties: { checked: { type: "number" }, broken: { type: "number" } }, required: ["checked", "broken"] } },
     report: {
       summary: "Broken references; with reportVerb only those of collections the caller may <fromType>.<reportVerb>",
-      reads: ["identity?"],
+      reads: refs.reportAccess === undefined ? [] : ["identity?"],
       writes: ["result"],
       query: { target: { type: "string" } },
       errors: { 400: "unknown target" },

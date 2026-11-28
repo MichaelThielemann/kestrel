@@ -11113,9 +11113,7 @@
       "factory": false,
       "description": {
         "summary": "Broken references; with reportVerb only those of collections the caller may <fromType>.<reportVerb>",
-        "reads": [
-          "identity?"
-        ],
+        "reads": [],
         "writes": [
           "result"
         ],
@@ -11280,9 +11278,7 @@
       "factory": false,
       "description": {
         "summary": "Broken links; with reportVerb only those of collections the caller may <fromType>.<reportVerb>",
-        "reads": [
-          "identity?"
-        ],
+        "reads": [],
         "writes": [
           "result"
         ],
@@ -14997,9 +14993,7 @@
           "module": "links/default",
           "description": {
             "summary": "Broken links; with reportVerb only those of collections the caller may <fromType>.<reportVerb>",
-            "reads": [
-              "identity?"
-            ],
+            "reads": [],
             "writes": [
               "result"
             ],
@@ -15132,9 +15126,7 @@
           "module": "references/default",
           "description": {
             "summary": "Broken references; with reportVerb only those of collections the caller may <fromType>.<reportVerb>",
-            "reads": [
-              "identity?"
-            ],
+            "reads": [],
             "writes": [
               "result"
             ],
