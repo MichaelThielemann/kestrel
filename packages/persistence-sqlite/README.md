@@ -1,7 +1,14 @@
 # persistence/sqlite
 `persistence@1` on top of Node's built-in `node:sqlite` (no native dependency). One table per
 collection, `id TEXT PRIMARY KEY`, columns from the schema (`boolean` as 0/1, `json` as text).
-`ensureCollection` adds missing columns to existing tables; it never drops or retypes them. A field
+`ensureCollection` adds missing columns to existing tables; it never drops or retypes them, and it
+warns about what it leaves behind: a column whose stored type differs from the declared one (collection,
+field, both types; the column is not converted) and a column the schema no longer names that still holds
+values (collection, column, count; the data stays for a rollback). The second warning repeats at every
+start: no call on the contract can empty a column the schema no longer names, so it ends only when the
+field is declared again or the column is emptied directly on the database; there is no acknowledgement. An
+empty orphaned column stays silent. `string` and `json` are both `TEXT` and
+are not told apart. Both warnings go through the logger and `ensureCollection` still answers `ok`. A field
 declared as `{ type, unique: true }` gets a `UNIQUE INDEX` (`<collection>_<field>_unique`; `NULL`
 stays repeatable, as in SQLite); the index is dropped again when the declaration goes. Existing rows
 that already share a value make `ensureCollection` throw (collection, field, value, count) – boot

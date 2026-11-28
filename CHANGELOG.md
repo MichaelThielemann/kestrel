@@ -269,6 +269,12 @@
 
 ### Changed
 
+- `persistence-sqlite`: `ensureCollection` logs a warning for each column of an existing table whose stored type
+  differs from the declared one (collection, field, both types), and for each column outside the schema that still
+  holds values (collection, column, count). A renamed model field, which leaves its data in the old column and shows an
+  empty new one, and a field whose type changed, which keeps its old column type, no longer pass unnoticed. Nothing
+  is converted or removed and `ensureCollection` still answers `ok`; an empty orphaned column stays silent.
+  The rename sequence in the upgrade guide names the warning.
 - `core`, `h3`: the `http` log line of a request answered with status 500 or above is written through
   `logger.error` instead of `logger.info`, in the core server and in `kestrel-h3`'s handler. With `consoleLogger` that
   line moves from stdout to stderr and carries `"level":"error"`; a filter on `level: info` plus `message: http` no

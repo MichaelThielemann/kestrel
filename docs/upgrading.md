@@ -597,6 +597,17 @@ Where a stored value can exist, rename it in two phases instead of trusting a me
 4. Only then run this tool and upgrade to 6.0.0 — by that point the field no longer starts with `_`
    and this rule has nothing to ask about.
 
+The same order serves any later rename of a model field, run on a release that has the warning. After
+step 3, `persistence-sqlite` logs a warning at every start naming the old column and the number of
+values it still holds ("is not part of the schema but holds N values"); the data stays in place so that
+the previous release can still boot against the database and be rolled back to. Nothing in the content
+API or in a migration can empty a column the model no longer names, so the warning does not end by
+itself, and there is no setting that acknowledges it. The ways out are to declare the field again, or to
+empty the column directly on the database (`UPDATE "<table>" SET "<column>" = NULL` with the instance
+stopped and a backup taken), which gives up the rollback copy of those values. A column that was declared
+with another type than the stored one is reported the same way, once per start, and is not converted;
+a change between `string` and `json` is not reported, as both are `TEXT`.
+
 #### responses-delivery-members
 An HTTP-triggered pipeline running a delivery step answers with the 6.0.0 response shape:
 `delivery.publish` merges `{ document, delivery }` into `_delivery` instead of replacing the result

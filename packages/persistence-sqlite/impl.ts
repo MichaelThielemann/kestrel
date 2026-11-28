@@ -11,6 +11,8 @@ import { err, failure, isErr, ok, type KestrelError, type Result } from "@michae
 import { fieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/persistence";
 import type { Document, FieldDefinition, FieldType, Filter, FindManyOptions, NewDocument, Page, PageWithoutTotal, Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence";
 
+import { warnSchemaDrift, type TableColumn } from "./schemaDrift.ts";
+
 export interface Config {
   file: string;
   busyTimeoutMs?: number | undefined;
@@ -479,10 +481,12 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
         const columns = Object.entries(definitions).map(([f, { type }]) => `${quote(f, "field")} ${COLUMN_TYPE[type]}`);
         const created = run(() => {
           db.exec(`CREATE TABLE IF NOT EXISTS ${table} ("id" TEXT PRIMARY KEY${columns.map((c) => `, ${c}`).join("")})`);
-          const existing = new Set(boundaryCast<Array<{ name: string }>>(db.prepare(`PRAGMA table_info(${table})`).all(), "host").map((c) => c.name));
+          const existing = boundaryCast<TableColumn[]>(db.prepare(`PRAGMA table_info(${table})`).all(), "host");
+          const existingNames = new Set(existing.map((c) => c.name));
           for (const [field, { type }] of Object.entries(definitions)) {
-            if (!existing.has(field)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${quote(field, "field")} ${COLUMN_TYPE[type]}`);
+            if (!existingNames.has(field)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${quote(field, "field")} ${COLUMN_TYPE[type]}`);
           }
+          warnSchemaDrift(db, logger, name, table, definitions, existing, COLUMN_TYPE);
           const indexes = new Set(boundaryCast<Array<{ name: string }>>(db.prepare(`PRAGMA index_list(${table})`).all(), "host").map((i) => i.name));
           for (const [field, { unique }] of Object.entries(definitions)) {
             const index = uniqueIndexName(name, field);

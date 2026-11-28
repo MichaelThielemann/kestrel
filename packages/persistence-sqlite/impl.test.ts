@@ -8,6 +8,7 @@ import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/test
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { createContext, type Context } from "@michaelthielemann/kestrel/context";
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
+import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { isOk, type Result } from "@michaelthielemann/kestrel/result";
 import { createPersistenceSqlite, type PersistenceSqlite } from "./impl.ts";
 import module from "./module.ts";
@@ -173,5 +174,74 @@ describe("persistence/sqlite steps", () => {
     );
     expectErr(await steps.checkpoint(ctx()), "TRANSIENT");
     await expect(steps.snapshot("copy.db")(ctx())).rejects.toThrow(/boom/);
+  });
+});
+
+interface Warning {
+  message: string;
+  data: Record<string, unknown> | undefined;
+}
+
+function warningRecorder(): { logger: Logger; warnings: Warning[] } {
+  const warnings: Warning[] = [];
+  return { warnings, logger: { step() {}, info() {}, warn: (message, data) => warnings.push({ message, data }), error() {} } };
+}
+
+describe("persistence/sqlite: schema drift on an existing table", () => {
+  it("warns once per column whose declared type differs from the stored one, and still answers ok", async () => {
+    const { logger, warnings } = warningRecorder();
+    const db = createPersistenceSqlite({ file: ":memory:" }, { logger });
+    expectOk(await db.ensureCollection("docs", { views: "string", title: "string" }));
+    expectOk(await db.createOne("docs", { id: "1", views: "9", title: "a" }));
+    expect(warnings).toHaveLength(0);
+
+    expectOk(await db.ensureCollection("docs", { views: "number", title: "string" }));
+
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.data).toEqual({ collection: "docs", field: "views", stored: "TEXT", declared: "REAL" });
+    expect(warnings[0]?.message).toContain('"docs.views"');
+    expect(warnings[0]?.message).toContain("TEXT");
+    expect(warnings[0]?.message).toContain("REAL");
+  });
+
+  it("compares the stored type case-insensitively and does not tell string from json", async () => {
+    const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-sqlite-"));
+    const file = join(dir, "t.db");
+    const raw = new DatabaseSync(file);
+    raw.exec('CREATE TABLE "t" ("id" TEXT PRIMARY KEY, "a" text, "b" real, "c" integer)');
+    raw.close();
+    const { logger, warnings } = warningRecorder();
+    const db = createPersistenceSqlite({ file }, { logger });
+    expectOk(await db.ensureCollection("t", { a: "json", b: "number", c: "boolean" }));
+    expect(warnings).toHaveLength(0);
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("warns about an orphaned column that holds values, with the count, and ignores an empty one", async () => {
+    const { logger, warnings } = warningRecorder();
+    const db = createPersistenceSqlite({ file: ":memory:" }, { logger });
+    expectOk(await db.ensureCollection("docs", { teaser: "string", legacy: "string", title: "string" }));
+    expectOk(await db.createOne("docs", { id: "1", teaser: "x", legacy: null, title: "a" }));
+    expectOk(await db.createOne("docs", { id: "2", teaser: "y", legacy: null, title: "b" }));
+    expectOk(await db.createOne("docs", { id: "3", teaser: null, legacy: null, title: "c" }));
+
+    expectOk(await db.ensureCollection("docs", { summary: "string", title: "string" }));
+
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.data).toEqual({ collection: "docs", column: "teaser", values: 2 });
+    expect(warnings[0]?.message).toContain('"docs.teaser"');
+    expect(expectOk(await db.findOne("docs", { id: "1" }))).toEqual({ id: "1", summary: null, title: "a" });
+  });
+
+  it("stays silent when the schema is unchanged, for all four field types", async () => {
+    const { logger, warnings } = warningRecorder();
+    const schema = { s: "string", n: "number", b: "boolean", j: "json" } as const;
+    const db = createPersistenceSqlite({ file: ":memory:" }, { logger });
+    expectOk(await db.ensureCollection("t", schema));
+    expectOk(await db.createOne("t", { id: "1", s: "x", n: 1, b: true, j: { a: 1 } }));
+    expectOk(await db.ensureCollection("t", schema));
+    expectOk(await db.ensureCollection("t", { ...schema, extra: "string" }));
+    expect(warnings).toHaveLength(0);
   });
 });
