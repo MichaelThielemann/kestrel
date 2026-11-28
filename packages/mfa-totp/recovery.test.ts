@@ -195,6 +195,20 @@ describe("recovering the only administrator against a running instance", () => {
     await kestrel.stop();
   });
 
+  it("lifts the lock of the known devices' path together with the factor's lock", async () => {
+    const { kestrel, post, file } = await bootInstance(false);
+    await enroll(post, "owner", OLD_PASSWORD, -1);
+    const writer = new DatabaseSync(file);
+    writer.prepare('UPDATE mfa_factors SET "knownFailures" = 7, "knownLockedUntil" = ?').run(Date.now() + 3_600_000);
+    writer.close();
+
+    expect((await runScript(file, await ownerId(file), { FACTOR: "unlock" })).status).toBe(0);
+    const reader = new DatabaseSync(file, { readOnly: true });
+    expect({ ...reader.prepare('SELECT "knownFailures", "knownLockedUntil" FROM mfa_factors').get() }).toEqual({ knownFailures: 0, knownLockedUntil: 0 });
+    reader.close();
+    await kestrel.stop();
+  });
+
   it("clears the factor row, so the account sets up a new factor without an enrollment code while another account has one", async () => {
     const { kestrel, post, file } = await bootInstance(true);
     await enrollTwo(post);

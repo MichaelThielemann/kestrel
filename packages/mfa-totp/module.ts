@@ -23,6 +23,8 @@ export const configSchema = z
     recoveryCodes: z.number().int().min(5).max(20).default(10),
     maxFailures: z.number().int().min(3).max(100).default(10).describe("Wrong codes in a row after which the factor is locked"),
     lockSeconds: z.number().int().positive().default(900).describe("How long the first lock lasts; each further one lasts twice as long, at most a day"),
+    knownDeviceMaxFailures: z.number().int().min(3).max(1000).optional().describe("Wrong codes in a row from known devices after which their path is locked; five times maxFailures when unset"),
+    knownDeviceLockSeconds: z.number().int().positive().default(86_400).describe("How long the lock of the known devices' path lasts"),
     requireEnrollmentCode: z.boolean().default(false).describe("Whether an account that never had a factor also needs an enrollment code, issued by a reset, to set one up"),
   })
   .strict();
@@ -129,12 +131,12 @@ export default defineModule({
 
   describe: () => ({
     check: {
-      summary: "After authn.login: check the second factor with payload.code (a time-based or a recovery code). A refusal ends the session the login opened; a code that confirms a new factor adds result.recoveryCodes, shown once. From a known device, wrong codes neither count towards nor wait for the factor's lock",
+      summary: "After authn.login: check the second factor with payload.code (a time-based or a recovery code). A refusal ends the session the login opened; a code that confirms a new factor adds result.recoveryCodes, shown once. From a known device, wrong codes neither count towards nor wait for the factor's lock; they count towards a lock of the known devices' path, knownDeviceMaxFailures in a row for knownDeviceLockSeconds",
       reads: ["identity", "token", "knownDevice?"],
       writes: ["result?"],
       input: { type: "object", properties: { code: { type: "string" } }, additionalProperties: true },
       extendsOutput: { type: "object", properties: { recoveryCodes: { type: "array", items: { type: "string" } } }, required: [] },
-      errors: { 401: "the code is wrong or used (`UNAUTHENTICATED`), a code is needed (`SECOND_FACTOR_REQUIRED`), or the account must set up a second factor first (`SECOND_FACTOR_SETUP_REQUIRED`)", 429: "too many wrong codes in a row; the factor is locked for a while (`RATE_LIMITED`)" },
+      errors: { 401: "the code is wrong or used (`UNAUTHENTICATED`), a code is needed (`SECOND_FACTOR_REQUIRED`), or the account must set up a second factor first (`SECOND_FACTOR_SETUP_REQUIRED`)", 429: "too many wrong codes in a row; the factor, or for a known device the known devices' path, is locked for a while (`RATE_LIMITED`)" },
     },
     startSetup: {
       summary: "Check the password through authn@1 and start setting up a second factor: answers the new secret and its otpauth URI to the caller it identified; the next login with a code for it confirms it",

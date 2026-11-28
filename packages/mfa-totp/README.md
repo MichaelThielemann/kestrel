@@ -55,10 +55,15 @@ rate-limit module; a correct code clears it, and so does a reset.
 codes. When `ratelimit-memory` recognised a device cookie for the account (`knownDevices`, see its
 README), `knownDevice` is on the context and `mfa.check` treats the request as coming from the
 owner's device: its codes neither count towards the lock nor wait for it, and a pass leaves a lock
-set from other devices in place. Each code is still accepted once. The device's own rate-limit
-budget bounds its wrong codes instead; once that is used up, the device counts as unknown again.
-That budget lives in memory, so a restart gives a known device a fresh one, while the factor's own
-lock survives it.
+set from other devices in place. Each code is still accepted once. Wrong codes from known devices
+count towards a lock of their own instead, kept in `mfa_factors` next to the factor's: after
+`knownDeviceMaxFailures` of them in a row (default five times `maxFailures`) every known device of the
+account waits `knownDeviceLockSeconds` (default a day) and gets 429 `RATE_LIMITED`, while unknown
+devices still sign in under the factor's own lock; a correct code from a known device clears the
+count. Like the factor's count it survives a restart, so a stolen device cookie gets at most that many
+codes checked per lock, also across restarts. The device's own rate-limit budget in
+`ratelimit-memory` bounds its wrong codes on top of that; once that is used up, the device counts as
+unknown again.
 
 **Locked out.** When the only administrator has lost the device and the recovery codes, is locked, or has
 forgotten the password, nobody can reset the account through the product: `mfa.reset` refuses the caller's own
@@ -149,13 +154,13 @@ if (factor === "delete") {
 }
 if (factor === "clear") {
   change("user.secondFactorReset", () => {
-    const { changes } = db.prepare(`UPDATE mfa_factors SET "secret" = '', "confirmed" = 0, "lastStep" = 0, "recovery" = '[]', "failures" = 0, "locks" = 0, "lockedUntil" = 0, "enrollment" = NULL, "rev" = "rev" + 1 WHERE "userId" = ?`).run(userId);
+    const { changes } = db.prepare(`UPDATE mfa_factors SET "secret" = '', "confirmed" = 0, "lastStep" = 0, "recovery" = '[]', "failures" = 0, "locks" = 0, "lockedUntil" = 0, "knownFailures" = 0, "knownLockedUntil" = 0, "enrollment" = NULL, "rev" = "rev" + 1 WHERE "userId" = ?`).run(userId);
     endSessions();
     return changes;
   });
 }
 if (factor === "unlock") {
-  change("user.secondFactorUnlocked", () => db.prepare('UPDATE mfa_factors SET "failures" = 0, "locks" = 0, "lockedUntil" = 0, "rev" = "rev" + 1 WHERE "userId" = ?').run(userId).changes);
+  change("user.secondFactorUnlocked", () => db.prepare('UPDATE mfa_factors SET "failures" = 0, "locks" = 0, "lockedUntil" = 0, "knownFailures" = 0, "knownLockedUntil" = 0, "rev" = "rev" + 1 WHERE "userId" = ?').run(userId).changes);
 }
 if (hash) {
   change("user.passwordSet", () => {
@@ -168,7 +173,8 @@ if (hash) {
 
 On a host with a fixed disk, stopping the server first works too, with the same statements in any SQLite
 shell: `DELETE FROM mfa_factors WHERE "userId" = '<id>';`, `UPDATE mfa_factors SET "failures" = 0,
-"locks" = 0, "lockedUntil" = 0, "rev" = "rev" + 1 WHERE "userId" = '<id>';`, and for the password `UPDATE
+"locks" = 0, "lockedUntil" = 0, "knownFailures" = 0, "knownLockedUntil" = 0, "rev" = "rev" + 1 WHERE "userId" =
+'<id>';`, and for the password `UPDATE
 authn_users SET "passwordHash" = '<hash>' WHERE "id" = '<id>';` followed by `DELETE FROM authn_sessions WHERE
 "userId" = '<id>';`. On Cloud Foundry, do not stop the app: the file lives on the container's disk and goes
 with it. Keep at least two administrator accounts so that none of this is needed; `authn-multi` warns at boot
@@ -186,6 +192,7 @@ Config: `issuer` (the name an app shows, default `Kestrel`), `secretKey` (requir
 `previousSecretKeys` (default `[]`, secret), `enforce`
 (`"all"` default, `"none"`, or `{ permissions: [...] }` for the accounts holding one of them),
 `recoveryCodes` (default 10), `maxFailures` (default 10), `lockSeconds` (default 900),
+`knownDeviceMaxFailures` (default five times `maxFailures`), `knownDeviceLockSeconds` (default 86400),
 `requireEnrollmentCode` (default `false`).
 
 Throttle the login and the setup pipeline per address and per account (`ratelimit-memory`); a wrong code
@@ -205,11 +212,13 @@ from a running session.
 | `recoveryCodes` | integer | no | `10` |
 | `maxFailures` | integer | no | `10` |
 | `lockSeconds` | integer | no | `900` |
+| `knownDeviceMaxFailures` | integer | no | – |
+| `knownDeviceLockSeconds` | integer | no | `86400` |
 | `requireEnrollmentCode` | boolean | no | `false` |
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|
-| `mfa.check` | After authn.login: check the second factor with payload.code (a time-based or a recovery code). A refusal ends the session the login opened; a code that confirms a new factor adds result.recoveryCodes, shown once. From a known device, wrong codes neither count towards nor wait for the factor's lock | `identity`, `token`, `knownDevice?` | `result?` | { code?: string, … } | { recoveryCodes?: string[], … } | 401 the code is wrong or used (`UNAUTHENTICATED`), a code is needed (`SECOND_FACTOR_REQUIRED`), or the account must set up a second factor first (`SECOND_FACTOR_SETUP_REQUIRED`); 429 too many wrong codes in a row; the factor is locked for a while (`RATE_LIMITED`) | – | no |
+| `mfa.check` | After authn.login: check the second factor with payload.code (a time-based or a recovery code). A refusal ends the session the login opened; a code that confirms a new factor adds result.recoveryCodes, shown once. From a known device, wrong codes neither count towards nor wait for the factor's lock; they count towards a lock of the known devices' path, knownDeviceMaxFailures in a row for knownDeviceLockSeconds | `identity`, `token`, `knownDevice?` | `result?` | { code?: string, … } | { recoveryCodes?: string[], … } | 401 the code is wrong or used (`UNAUTHENTICATED`), a code is needed (`SECOND_FACTOR_REQUIRED`), or the account must set up a second factor first (`SECOND_FACTOR_SETUP_REQUIRED`); 429 too many wrong codes in a row; the factor, or for a known device the known devices' path, is locked for a while (`RATE_LIMITED`) | – | no |
 | `mfa.startSetup` | Check the password through authn@1 and start setting up a second factor: answers the new secret and its otpauth URI to the caller it identified; the next login with a code for it confirms it | – | `identity`, `result` | { username?: string, email?: string, password: string, enrollmentCode?: string } | { secret: string, uri: string, … } | 401 invalid credentials; 403 the account needs the enrollment code a reset issued (`ENROLLMENT_CODE_REQUIRED`, `details.enrollmentCodeGiven` false when the body carried none); 409 the account already has a second factor | – | no |
 | `mfa.reset` | Remove another user's second factor and answer the one-time enrollment code its owner needs to set up a new one; run it after a step that ends that user's sessions | `identity?`, `params.id` | `result` | – | { ok: boolean, enrollmentCode: string, … } | 400 the caller's own account | – | no |
 | `mfa.forget` | Remove the second factor of the user in params.id or the event payload's id, e.g. on user.deleted | `params.id?`, `payload.id?` | – | { id?: string \| null, … } | – | 400 no user id | – | no |

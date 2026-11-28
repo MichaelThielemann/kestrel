@@ -20,6 +20,10 @@ export interface Config {
   maxFailures: number;
   /** How long the first lock lasts; each further one lasts twice as long, at most a day. */
   lockSeconds: number;
+  /** Wrong codes in a row from known devices after which their path is locked; five times `maxFailures` when unset. */
+  knownDeviceMaxFailures?: number | undefined;
+  /** How long the lock of the known devices' path lasts; a day when unset. */
+  knownDeviceLockSeconds?: number | undefined;
   /** Whether an account that never had a factor also needs an enrollment code, issued by a reset; it applies once some account has a confirmed factor. */
   requireEnrollmentCode: boolean;
 }
@@ -34,6 +38,8 @@ interface FactorRow extends Document {
   failures: number;
   locks: number;
   lockedUntil: number;
+  knownFailures?: number | null;
+  knownLockedUntil?: number | null;
   rev: number;
   enrollment: string | null;
 }
@@ -53,7 +59,7 @@ export const ENROLLMENT_CODE_STATUS = 403;
 
 /** Where a check comes from. */
 export interface CheckOrigin {
-  /** The request comes from a device the account signed in from before: its codes neither count towards nor wait for the lock that wrong codes from other devices set, and a pass leaves that lock in place. */
+  /** The request comes from a device the account signed in from before: its codes neither count towards nor wait for the lock that wrong codes from other devices set, and a pass leaves that lock in place. They count towards a lock of their own instead, `knownDeviceMaxFailures` wrong codes in a row for `knownDeviceLockSeconds`. */
   knownDevice?: boolean | undefined;
 }
 
@@ -174,7 +180,7 @@ export async function createMfaTotp(config: Config, db: Persistence, now: () => 
   const recoveryDigests = (code: string): string[] => recoveryKeys.map((k) => createHmac("sha256", k).update(normalized(code)).digest("base64url"));
   const recoveryDigest = (code: string): string => createHmac("sha256", recoveryKey).update(normalized(code)).digest("base64url");
   const enrollmentDigest = (code: string): string => createHmac("sha256", recoveryKey).update(`enrollment:${normalized(code)}`).digest("base64url");
-  const ready = await db.ensureCollection(FACTORS, { userId: { type: "string", unique: true }, secret: "string", confirmed: "boolean", lastStep: "number", recovery: "json", createdAt: "number", failures: "number", locks: "number", lockedUntil: "number", rev: "number", enrollment: "string" });
+  const ready = await db.ensureCollection(FACTORS, { userId: { type: "string", unique: true }, secret: "string", confirmed: "boolean", lastStep: "number", recovery: "json", createdAt: "number", failures: "number", locks: "number", lockedUntil: "number", knownFailures: "number", knownLockedUntil: "number", rev: "number", enrollment: "string" });
   if (isErr(ready)) throw new Error(`mfa/totp: setup failed: ${ready.error.message}`);
 
   const factorOf = (userId: string): Promise<Result<FactorRow | null, PersistenceError>> => db.findOne<FactorRow>(FACTORS, { userId });
@@ -234,7 +240,10 @@ export async function createMfaTotp(config: Config, db: Persistence, now: () => 
     return row === null ? ok(undefined) : busy();
   };
 
-  const lockedFor = (row: FactorRow): number => Math.ceil(((row.lockedUntil ?? 0) - now()) / 1000);
+  const knownMaxFailures = config.knownDeviceMaxFailures ?? config.maxFailures * 5;
+  const knownLockMs = (config.knownDeviceLockSeconds ?? MAX_LOCK_SECONDS) * 1000;
+  const lockEnd = (row: FactorRow, known: boolean): number => (known ? row.knownLockedUntil : row.lockedUntil) ?? 0;
+  const lockedFor = (row: FactorRow, known: boolean): number => Math.ceil((lockEnd(row, known) - now()) / 1000);
 
   const countAttempt = (row: FactorRow): Promise<Result<FactorRow | undefined, MfaError>> =>
     update(row, (current) => {
@@ -246,11 +255,19 @@ export async function createMfaTotp(config: Config, db: Persistence, now: () => 
       return { failures: locking ? 0 : failures, locks, lockedUntil };
     });
 
-  const settle = async (row: FactorRow, plan: (row: FactorRow) => Partial<Omit<FactorRow, "id">> | undefined, answer: Check, clearLock: boolean): Promise<Result<Check, MfaError>> => {
+  const countKnownAttempt = (row: FactorRow): Promise<Result<FactorRow | undefined, MfaError>> =>
+    update(row, (current) => {
+      if (current.secret === "" || (current.knownLockedUntil ?? 0) > now()) return undefined;
+      const knownFailures = (current.knownFailures ?? 0) + 1;
+      const locking = knownFailures >= knownMaxFailures;
+      return { knownFailures: locking ? 0 : knownFailures, knownLockedUntil: locking ? now() + knownLockMs : (current.knownLockedUntil ?? 0) };
+    });
+
+  const settle = async (row: FactorRow, plan: (row: FactorRow) => Partial<Omit<FactorRow, "id">> | undefined, answer: Check, known: boolean): Promise<Result<Check, MfaError>> => {
     const settled = await update(row, (current) => {
       const patch = plan(current);
       if (patch === undefined) return undefined;
-      return clearLock ? { ...patch, failures: 0, locks: 0, lockedUntil: 0 } : patch;
+      return known ? { ...patch, knownFailures: 0, knownLockedUntil: 0 } : { ...patch, failures: 0, locks: 0, lockedUntil: 0 };
     });
     if (isErr(settled)) return settled;
     return ok(settled.value !== undefined ? answer : { kind: "refuse", reason: "wrong" });
@@ -267,14 +284,14 @@ export async function createMfaTotp(config: Config, db: Persistence, now: () => 
       const known = origin.knownDevice === true;
 
       if (row !== null && given !== "") {
-        const counted = known ? ok(row) : await countAttempt(row);
+        const counted = known ? await countKnownAttempt(row) : await countAttempt(row);
         if (isErr(counted)) return counted;
         const attempt = counted.value;
         if (attempt === undefined) {
           const fresh = await factorOf(identity.id);
           if (isErr(fresh)) return fresh;
           const lockedRow = fresh.value;
-          return ok(lockedRow !== null && (lockedRow.lockedUntil ?? 0) > now() ? { kind: "refuse", reason: "locked", retryAfterSeconds: lockedFor(lockedRow) } : WRONG);
+          return ok(lockedRow !== null && lockEnd(lockedRow, known) > now() ? { kind: "refuse", reason: "locked", retryAfterSeconds: lockedFor(lockedRow, known) } : WRONG);
         }
         const secret = opened(attempt);
         const step = secret === undefined ? undefined : matchingStep(secret.secret, attempt.lastStep, given);
@@ -282,7 +299,7 @@ export async function createMfaTotp(config: Config, db: Persistence, now: () => 
         const sameSecret = (current: FactorRow): boolean => current.secret === attempt.secret;
 
         if (attempt.confirmed) {
-          if (step !== undefined) return settle(attempt, (current) => (sameSecret(current) && step > current.lastStep ? { lastStep: step, ...resealed } : undefined), { kind: "pass" }, !known);
+          if (step !== undefined) return settle(attempt, (current) => (sameSecret(current) && step > current.lastStep ? { lastStep: step, ...resealed } : undefined), { kind: "pass" }, known);
           const digests = new Set(recoveryDigests(given));
           if (!attempt.recovery.some((stored) => digests.has(stored))) return ok(WRONG);
           return settle(
@@ -292,7 +309,7 @@ export async function createMfaTotp(config: Config, db: Persistence, now: () => 
               return kept.length < current.recovery.length ? { recovery: kept } : undefined;
             },
             { kind: "pass" },
-            !known,
+            known,
           );
         }
 
@@ -302,7 +319,7 @@ export async function createMfaTotp(config: Config, db: Persistence, now: () => 
           attempt,
           (current) => (!current.confirmed && sameSecret(current) && step > current.lastStep ? { confirmed: true, lastStep: step, recovery: recoveryCodes.map(recoveryDigest), enrollment: null, ...resealed } : undefined),
           { kind: "pass", recoveryCodes },
-          !known,
+          known,
         );
       }
 
@@ -334,7 +351,7 @@ export async function createMfaTotp(config: Config, db: Persistence, now: () => 
       const secret = randomBytes(20);
       const sealed = seal(key, secret);
       const stored = row === null
-        ? await db.createOne<FactorRow>(FACTORS, { userId: identity.id, secret: sealed, confirmed: false, lastStep: 0, recovery: [], createdAt: now(), failures: 0, locks: 0, lockedUntil: 0, rev: 0, enrollment: null })
+        ? await db.createOne<FactorRow>(FACTORS, { userId: identity.id, secret: sealed, confirmed: false, lastStep: 0, recovery: [], createdAt: now(), failures: 0, locks: 0, lockedUntil: 0, knownFailures: 0, knownLockedUntil: 0, rev: 0, enrollment: null })
         : await db.updateOne<FactorRow>(FACTORS, row.id, { secret: sealed, lastStep: 0, recovery: [], rev: (row.rev ?? 0) + 1 });
       if (isErr(stored)) return stored;
       const encoded = base32Encode(secret);
@@ -346,7 +363,7 @@ export async function createMfaTotp(config: Config, db: Persistence, now: () => 
       const removed = await db.deleteMany(FACTORS, { userId });
       if (isErr(removed)) return removed;
       const enrollmentCode = recoveryCode();
-      const created = await db.createOne<FactorRow>(FACTORS, { userId, secret: "", confirmed: false, lastStep: 0, recovery: [], createdAt: now(), failures: 0, locks: 0, lockedUntil: 0, rev: 0, enrollment: enrollmentDigest(enrollmentCode) });
+      const created = await db.createOne<FactorRow>(FACTORS, { userId, secret: "", confirmed: false, lastStep: 0, recovery: [], createdAt: now(), failures: 0, locks: 0, lockedUntil: 0, knownFailures: 0, knownLockedUntil: 0, rev: 0, enrollment: enrollmentDigest(enrollmentCode) });
       if (isErr(created)) return created;
       return ok({ enrollmentCode });
     },
