@@ -1045,14 +1045,23 @@ the *reference*: who wrote something and who was logged in when.
 | Where | What is stored | How it disappears |
 |---|---|---|
 | `authn_users` | username, scrypt password hash, roles, active, createdAt | `DELETE /users/:id` removes the row for good |
-| `authn_sessions` | session token, user id, expiry | deleted with the user, on logout, on a role or password change, and by the hourly cleanup cron |
+| `authn_sessions` | SHA-256 digest of the session token (the row id), user id, expiry | deleted with the user, on logout, on a role or password change, and by the hourly cleanup cron |
 | `revisions_entries` | `author: { id, name }` per revision — the username as a snapshot of that moment | the `user.deleted` event moves every revision to `reassignTo` or anonymises it to `{ id: null, name: null }`; snapshots, count and order stay untouched |
-| `audit_entries` | `identityId` (who acted) and route params (which may carry a user id) per login and logout; the attempted username of a failed sign-in | the same event anonymises them — `identityId` becomes `null`, params naming that user are dropped, and so is the username of a sign-in attempt that names the deleted user's login name; event and time remain — and `audit.prune` deletes everything older than `retentionDays` (365 in this instance) via the nightly cron |
-| Log lines | run id, pipeline, step, duration, status | the process's logs, never stored by Kestrel itself |
+| `audit_entries` | `identityId` (who acted), the client address `ip` and route params (which may carry a user id) per login and logout; the attempted username of a failed sign-in | the same event anonymises them — `identityId` becomes `null`, params naming that user are dropped, and so is the username of a sign-in attempt that names the deleted user's login name; event, time and `ip` remain until `audit.prune` deletes everything older than `retentionDays` (365 in this instance) via the nightly cron |
+| `mfa_factors` (`mfa-totp`) | `userId`, the sealed TOTP secret, the digests of the recovery codes | a pipeline on `user.deleted` that runs `mfa.forget` removes the row |
+| `events_queue` (`events-queue`) | the whole event envelope as `payload` once an event has a subscriber; every envelope carries `identity` (`{ id, claims: { username, roles } }`) and `ip` | `events.purgeDone`, once a cron pipeline runs it, deletes delivered rows after `retentionDays` (7 by default); a dead letter stays until it is delivered again |
+| Replica generations (`replication-sqlite`) | copies of the whole database, password hashes and second factors included | a generation goes after `retentionSeconds` (48 hours by default); the newest is always kept |
+| Backups (`kestrel-ops`) | the whole database, password hashes and second factors included | `backup prune` keeps the newest backups per kind (`retention`, optionally `maxAgeDays`), see `packages/ops/README.md`, "Retention and prune"; a deleted account lives on in every backup taken before |
+| Log lines | run id, pipeline, step, duration, status; on an `http` line also the full client address `ip` and the `path`, which can name a user (`/users/:id`) | Kestrel writes them to the process output and keeps no copy; whoever collects that output decides how long they stay |
 
-Nothing else carries a user reference: page documents, media items, the reference and link indexes,
-delivery status and revision *snapshots* hold no user id. Tokens and password hashes never leave the
-backend, and neither ever appears in an event payload.
+Page documents, media items, the reference and link indexes, delivery status and revision
+*snapshots* hold no user id. A session token and a password hash appear in no event payload; the
+replica generations and backups above are where they are stored outside the live tables.
+
+**Access requests.** A copy of the data is `kestrel restore --to local <dir> --backup <id>` (with
+`kestrel-ops`; without it, read the SQLite file directly). The rows of one person are in `authn_users`
+(`id`, `username`), `audit_entries.identityId`, `revisions_entries.authorId` and `mfa_factors.userId`;
+an `events_queue` row names the person inside its `payload`.
 
 **How a deletion runs.** `DELETE /users/:id` deletes the user and their sessions and emits
 `user.deleted` with `{ eventId, event, at, runId, identity, params, id, result: { ok: true, username,
@@ -1061,8 +1070,9 @@ snapshot, no secrets. With `events-queue` that payload stays in its table until 
 the delivered event after `retentionDays`. Two
 pipelines listen to it: one runs `authn.verifyUser:result.reassignTo` then
 `revisions.reassignAuthor`, the other `audit.anonymize`, which also drops `result.username` from the
-sign-in entries that name it. The audit log is only ever anonymised, never reassigned: a login belongs to
-nobody else.
+sign-in entries that name it. The audit log is only ever anonymised, never reassigned: a login
+belongs to nobody else. With `mfa-totp`, add a pipeline on `user.deleted` that runs `mfa.forget`;
+without it the factor's row stays.
 
 **Both reassignment routes run `authn.verifyUser` first, each reading its own path.**
 `authn.verifyUser` is a factory step: `authn.verifyUser:reassignTo` reads `payload.reassignTo` (the

@@ -276,6 +276,12 @@
 
 ### Fixed
 
+- `docs/api.md`, "Personal data", lists `mfa_factors`, `events_queue`, the `ip` and `path` of the `http` log line, replica
+  generations and backups with how each is removed or kept, names `mfa.forget` among the listeners of `user.deleted`,
+  describes the session id as the SHA-256 digest of the token and says that the `ip` of an audit entry stays after
+  anonymising until `audit.prune`. The sentences that nothing else carries a user reference and that password hashes
+  never leave the backend are gone, and two sentences say how to answer an access request. The `audit-persistence`
+  README says the same about `ip`.
 - `docs/pipelines.md` and `docs/architecture.md` no longer say that the boot's dataflow check proves a read value
   exists: it proves that an earlier step writes the path or an overlapping one, not the shape of the value, so a step
   that reads a field such as `result.id` checks it at run time. The example now uses `links.extract:<type>`, which

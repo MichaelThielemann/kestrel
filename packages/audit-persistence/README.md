@@ -11,8 +11,8 @@ sign-in entry (see below). `audit.anonymize` removes them for one user — `iden
 every param holding their id is dropped, and in a run started by an event the `username` param of every
 entry that holds the login name in `payload.result.username` goes too, as `authn.deleteUser` reports it
 in its result and `events.emit:user.deleted?with=result` carries it. The event, its time and the other
-params stay, so the log keeps telling that something happened without telling who. An
-entry is never moved to another user: a login belongs to nobody else. Run it from a pipeline on
+params stay, so the log keeps telling that something happened without naming the user; the `ip` of
+an entry stays until `audit.prune` removes it. An entry is never moved to another user: a login belongs to nobody else. Run it from a pipeline on
 `user.deleted`; it is idempotent, so a failed run can simply be repeated from an admin route. That
 route must run `authn.requireAbsentUser` first: the step acts on whatever id it is given, so on an
 existing user it would erase their trail, and it refuses an id that is not a UUID, the form of every `authn-multi` user id, with 400. Emit an event after the step and record it with
