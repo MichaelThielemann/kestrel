@@ -466,9 +466,10 @@ const result = await checkBoot(box.input, { setup: box.setup });
 
 ## Logging
 
-The `kestrel` binary logs JSON lines to stdout: one `step` line per step (`runId`, pipeline, step,
-duration, outcome) and one `info` line with the message `http` per request. The top-level `stepLog`
-decides which steps write their line:
+The `kestrel` binary logs JSON lines: one `step` line per step (`runId`, pipeline, step, duration,
+outcome) and one line with the message `http` per request, `error` from status 500 and `info`
+below. `error` and `warn` lines go to stderr, the others to stdout. The
+top-level `stepLog` decides which steps write their line:
 
 | `stepLog` | `step` lines |
 |---|---|
@@ -476,9 +477,10 @@ decides which steps write their line:
 | `"errors"` | every step whose outcome is not `ok`: `fail(<CODE>)` or `error` |
 | `"off"` | none |
 
-`stepLog` only filters the `step` lines. The `error` lines for a step that throws or fails with a
-cause, the `http` lines, run observers and everything built on them, such as insights and the audit
-trail, are the same in every mode. Under high load `"errors"` or `"off"` saves one synchronous log
+`stepLog` only filters the `step` lines. The lines for a step that throws (`error`) or fails with a
+cause (`error` from status 500, `warn`, with the stack, below status 500), the `http` lines, run
+observers and everything built on them, such as insights and the audit trail, are the same in every
+mode. Under high load `"errors"` or `"off"` saves one synchronous log
 write per step; `"all"` is the setting for debugging. There is no other level or format setting: an
 embedded host passes its own `Logger` to `boot({ logger })`.
 

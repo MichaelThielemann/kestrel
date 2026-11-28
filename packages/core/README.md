@@ -118,8 +118,9 @@ line and is echoed as the `x-request-id` response header next to `x-kestrel-run-
 ## Logging
 The runner writes one `logger.step` entry per step. The top-level config `stepLog` (or the
 `stepLog` option of `runPipeline` from `@michaelthielemann/kestrel/runner`) narrows that to the steps whose outcome is not `ok` (`"errors"`)
-or to none (`"off"`); the default `"all"` writes every one. Run observers and the `logger.error`
-lines for a thrown step or a failure with a cause do not depend on it.
+or to none (`"off"`); the default `"all"` writes every one. Run observers and the lines for a
+thrown step or a failure with a cause do not depend on it: a thrown step and a cause from status
+500 write `logger.error`, a cause below status 500 writes `logger.warn` with its stack.
 
 `consoleLogger` stamps every line with ISO 8601 and the local UTC offset rather than `Z`: it runs on
 one machine, and the offset keeps the line readable in local time without losing the absolute point.

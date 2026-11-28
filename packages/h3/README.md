@@ -21,10 +21,10 @@ handler wrapping the adapter reads the pipeline a request was routed to with `ro
 
 ### Request log
 With `logger` (the core's `Logger`, e.g. the one passed to `boot()`), the handler writes one
-`logger.info("http", …)` line per request with the fields of the core server's line: `runId`
-(the `X-Kestrel-Run-Id` of the response), `requestId` (a valid incoming `X-Request-Id`), `method`,
-`path` (with the mount path, without the query string), `pipeline`, `status`, `ms` and `ip`. A
-request refused before its pipeline ran gets a line too, with a `reason` and, when no route
+`"http"` line per request, through `logger.error` from status 500 and through `logger.info` below,
+with the fields of the core server's line: `runId` (the `X-Kestrel-Run-Id` of the response),
+`requestId` (a valid incoming `X-Request-Id`), `method`, `path` (with the mount path, without the
+query string), `pipeline`, `status`, `ms` and `ip`. A request refused before its pipeline ran gets a line too, with a `reason` and, when no route
 matched, no `pipeline`:
 
 | Status | `reason` |

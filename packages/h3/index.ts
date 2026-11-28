@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { appendResponseHeader, eventHandler, getRequestHeaders, getRequestURL, readRawBody, setResponseHeaders, setResponseStatus, type EventHandler, type H3Event } from "h3";
-import { bodyRefusal, clientIpResolver, errorResponse, hasDotSegment, httpLogLine, matchRoute, multipartRefusal, parseQuery, parseRequestBody, readRequestBody, requestIdOf, responseForRun, type ClientIpOptions, type ContextInput, type MultipartLimits, type HttpResponse, type Kestrel, type Logger } from "@michaelthielemann/kestrel";
+import { bodyRefusal, clientIpResolver, errorResponse, hasDotSegment, logHttpLine, matchRoute, multipartRefusal, parseQuery, parseRequestBody, readRequestBody, requestIdOf, responseForRun, type ClientIpOptions, type ContextInput, type MultipartLimits, type HttpResponse, type Kestrel, type Logger } from "@michaelthielemann/kestrel";
 
 export interface KestrelHandlerOptions extends ClientIpOptions {
   mountPath?: string;
   maxBodyBytes?: number;
   multipart?: MultipartLimits;
   inlineTypes?: readonly string[];
-  /** Writes one `logger.info("http", …)` line per request, the same fields as the core server's line; a refusal before the pipeline adds `reason`. Without it the handler logs nothing. */
+  /** Writes one `"http"` line per request, `logger.error` from status 500 and `logger.info` below, with the same fields as the core server's line; a refusal before the pipeline adds `reason`. Without it the handler logs nothing. */
   logger?: Logger;
 }
 
@@ -104,7 +104,7 @@ export function createKestrelHandler(kestrel: KestrelRunner, options: KestrelHan
     if (logger === undefined) return;
     const { response, pipeline, reason, declaredBytes } = handled;
     const path = reason === "invalid path: dot segment" ? rawPathname(event) : getRequestURL(event).pathname;
-    logger.info("http", httpLogLine({ runId: response.headers["x-kestrel-run-id"] ?? randomUUID(), requestId, method: event.method, path, pipeline, status: response.status, begin, ip, reason, declaredBytes }));
+    logHttpLine(logger, { runId: response.headers["x-kestrel-run-id"] ?? randomUUID(), requestId, method: event.method, path, pipeline, status: response.status, begin, ip, reason, declaredBytes });
   }
 
   return eventHandler(async (event) => {
@@ -120,7 +120,7 @@ export function createKestrelHandler(kestrel: KestrelRunner, options: KestrelHan
       const pipeline = routed.get(event);
       const runId = randomUUID();
       if (!event.node.res.headersSent) setResponseHeaders(event, requestId === undefined ? { "x-kestrel-run-id": runId } : { "x-kestrel-run-id": runId, "x-request-id": requestId });
-      logger?.info("http", httpLogLine({ runId, requestId, method: event.method, path: rawPathname(event), pipeline, status: 500, begin, ip, reason: "handler failed" }));
+      if (logger !== undefined) logHttpLine(logger, { runId, requestId, method: event.method, path: rawPathname(event), pipeline, status: 500, begin, ip, reason: "handler failed" });
       throw err;
     }
     report(event, begin, requestId, ip, handled);

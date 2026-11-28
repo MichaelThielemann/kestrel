@@ -615,6 +615,11 @@ export function httpLogLine(entry: HttpLogEntry): Record<string, unknown> {
   };
 }
 
+/** Writes the `http` line of {@link httpLogLine}: through `logger.error` from status 500, through `logger.info` below. */
+export function logHttpLine(logger: Logger, entry: HttpLogEntry): void {
+  logger[entry.status >= 500 ? "error" : "info"]("http", httpLogLine(entry));
+}
+
 /** A request whose body could not be read or parsed, as both HTTP paths answer and log it. */
 export interface BodyRefusal {
   response: HttpResponse;
@@ -766,7 +771,7 @@ export function createHttpServer(routes: readonly Route[], run: Runner, logger: 
 
   function logRequest(req: IncomingMessage, begin: number, requestId: string | undefined, ip: string | undefined, answer: Answer): void {
     const { response, pipeline, reason, declaredBytes } = answer;
-    logger.info("http", httpLogLine({ runId: response.headers["x-kestrel-run-id"], requestId, method: req.method, path: answer.path ?? rawPath(req), pipeline, status: response.status, begin, ip, reason, declaredBytes }));
+    logHttpLine(logger, { runId: response.headers["x-kestrel-run-id"], requestId, method: req.method, path: answer.path ?? rawPath(req), pipeline, status: response.status, begin, ip, reason, declaredBytes });
   }
 }
 

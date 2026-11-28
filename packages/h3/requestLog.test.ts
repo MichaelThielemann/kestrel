@@ -220,6 +220,27 @@ describe("kestrel-h3 request log", () => {
     expect(res.headers.get("x-request-id")).toBe("req-500");
   });
 
+  it("writes the line on error from status 500 and on info below", async () => {
+    const levels: string[] = [];
+    const logger: Logger = { step() {}, info: (m) => levels.push(`info ${m}`), warn() {}, error: (m) => levels.push(`error ${m}`) };
+    kestrel = await boot({ config, modules: [notes], pipelines, logger: silentLogger });
+    const unavailable: KestrelRunner = { triggers: kestrel.triggers, run: async (pipeline) => ({ runId: "run-2", status: pipeline === "echo" ? 503 : 200, result: {} }) };
+    const base = await listen(unavailable, { logger });
+    expect((await fetch(`${base}/nowhere`)).status).toBe(404);
+    expect((await fetch(`${base}/notes/1`)).status).toBe(503);
+    expect(levels).toEqual(["info http", "error http"]);
+  });
+
+  it("writes the line of a throwing handler on error", async () => {
+    const levels: string[] = [];
+    const logger: Logger = { step() {}, info: (m) => levels.push(`info ${m}`), warn() {}, error: (m) => levels.push(`error ${m}`) };
+    kestrel = await boot({ config, modules: [notes], pipelines, logger: silentLogger });
+    const failing: KestrelRunner = { triggers: kestrel.triggers, run: () => Promise.reject(new Error("store gone")) };
+    const base = await listen(failing, { logger });
+    await fetch(`${base}/notes/1`);
+    expect(levels).toEqual(["error http"]);
+  });
+
   it("logs only the path of an absolute-form request target, without userinfo or host", async () => {
     const { logger, lines } = collectingLogger();
     kestrel = await boot({ config, modules: [notes], pipelines, logger: silentLogger });

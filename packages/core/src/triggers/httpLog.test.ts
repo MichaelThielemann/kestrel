@@ -155,6 +155,25 @@ describe("http server request log", () => {
     expect(http).toEqual([expect.objectContaining({ runId: res.headers.get("x-kestrel-run-id"), requestId: "req-500", method: "GET", path: "/notes/1", pipeline: "readNote", status: 500, reason: "handler failed" })]);
   });
 
+  it("writes the line on error from status 500 and on info below", async () => {
+    const levels: string[] = [];
+    const logger: Logger = { step() {}, info: (m) => levels.push(`info ${m}`), warn: (m) => levels.push(`warn ${m}`), error: (m) => levels.push(`error ${m}`) };
+    const unavailable: Runner = async (pipeline) => ({ runId: "run-2", status: pipeline === "createNote" ? 503 : 200, result: {} });
+    const base = await serve(logger, unavailable);
+    expect((await fetch(`${base}/notes/1`)).status).toBe(200);
+    expect((await fetch(`${base}/nowhere`)).status).toBe(404);
+    expect((await fetch(`${base}/notes`, { method: "POST", headers: json, body: "{}" })).status).toBe(503);
+    expect(levels).toEqual(["info http", "info http", "error http"]);
+  });
+
+  it("writes the line of a failed handler on error", async () => {
+    const levels: string[] = [];
+    const logger: Logger = { step() {}, info: (m) => levels.push(`info ${m}`), warn() {}, error: (m) => levels.push(`error ${m}`) };
+    const base = await serve(logger, () => Promise.reject(new Error("store gone")));
+    expect((await fetch(`${base}/notes/1`)).status).toBe(500);
+    expect(levels.filter((l) => l.endsWith(" http"))).toEqual(["error http"]);
+  });
+
   it("keeps bodies, cookies, header values and query strings out of the line", async () => {
     const { logger, lines } = collectingLogger();
     const base = await serve(logger, echo, { maxBodyBytes: 512 });

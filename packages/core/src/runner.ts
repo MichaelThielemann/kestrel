@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { AtomicScope } from "./atomic.ts";
 import { createContext, DONE, type Context, type ContextInput } from "./context.ts";
-import type { Logger, StepLog } from "./logger.ts";
+import { logWarn, type Logger, type StepLog } from "./logger.ts";
 import type { RunEndEvent, RunObserver, RunStartEvent, StepStartEvent } from "./observer.ts";
 import type { ResolvedStep } from "./registry.ts";
 import { failure, isKestrelError, type KestrelError } from "./errors.ts";
@@ -9,7 +9,6 @@ import { isErr, type Result } from "./result.ts";
 import { coerceQuery, resolveOutputSchema, validateSchema, type SchemaProblem } from "./schema.ts";
 import { isPlainObject, isRecord } from "./guards.ts";
 import type { StepDescription } from "./defineModule.ts";
-import { logWarn } from "./logger.ts";
 import { writeRoot } from "./writes.ts";
 
 export interface ResolvedPipeline {
@@ -40,7 +39,7 @@ export interface RunPipelineOptions {
   validateOutput?: boolean;
   /** Wraps an atomic group in one all-or-nothing scope; absent when no loaded module provides one, in which case no pipeline has a group (boot guarantees it). */
   atomicScope?: AtomicScope;
-  /** Which step outcomes reach `logger.step`: `"all"` (the default) every one, `"errors"` every outcome but `ok`, `"off"` none. The observer and the error lines for a thrown step or a failure with a cause are the same in every mode. */
+  /** Which step outcomes reach `logger.step`: `"all"` (the default) every one, `"errors"` every outcome but `ok`, `"off"` none. The observer and the log lines for a thrown step or a failure with a cause (`error`, `warn` below status 500) are the same in every mode. */
   stepLog?: "all" | "errors" | "off";
 }
 
@@ -284,7 +283,10 @@ async function runStep(
       log(`fail(${error.code})`, error.status);
       if (error.cause !== undefined) {
         const cause = error.cause instanceof Error ? { stack: error.cause.stack ?? error.cause.message } : { cause: error.cause };
-        logger.error(`pipeline "${pipelineName}" step "${step.name}" failed with a cause`, { runId, code: error.code, ...cause });
+        const line = `pipeline "${pipelineName}" step "${step.name}" failed with a cause`;
+        const data = { runId, code: error.code, ...cause };
+        if (error.status < 500) logWarn(logger, line, data);
+        else logger.error(line, data);
       }
       return {
         kind: "err",

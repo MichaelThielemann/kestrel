@@ -199,6 +199,14 @@
 
 ### Changed
 
+- `core`, `h3`: the `http` log line of a request answered with status 500 or above is written through
+  `logger.error` instead of `logger.info`, in the core server and in `kestrel-h3`'s handler. With `consoleLogger` that
+  line moves from stdout to stderr and carries `"level":"error"`; a filter on `level: info` plus `message: http` no
+  longer sees those requests. Fields and message text are unchanged, and lines below 500 stay on `info`.
+- `core`: `logHttpLine(logger, entry)` writes the `http` line with that level rule; the core server and `kestrel-h3` both use it.
+- `core`: the line `pipeline "…" step "…" failed with a cause` is written through `logger.warn` (stack included) when the
+  failure's status is below 500, so a business conflict such as a unique violation answered with 409 no longer raises an
+  `error` line. From status 500 it stays on `logger.error`; a logger without `warn` receives the line through `info`.
 - `core`: a cron tick skipped because the previous run of its pipeline has been going for at least
   `longRunThresholdMs` is logged with `logger.error`, naming the pipeline and the time it has been running, instead of
   `warn`. A tick skipped behind a shorter run is still a `warn` line.
