@@ -242,10 +242,10 @@ export function createReferencesDefault(config: Config, content: Content, db: Pe
   const index: References["index"] = async (type, id) => {
     knownType(type);
     await ready;
-    const deleted = await db.deleteMany(INDEX, { fromType: type, fromId: id });
-    if (isErr(deleted)) return deleted;
     const entries = await entriesOf(type, id);
     if (isErr(entries)) return entries;
+    const deleted = await db.deleteMany(INDEX, { fromType: type, fromId: id });
+    if (isErr(deleted)) return deleted;
     if (entries.value.length > 0) {
       const created = await db.createMany<IndexEntry>(INDEX, entries.value);
       if (isErr(created)) return created;
@@ -265,7 +265,7 @@ export function createReferencesDefault(config: Config, content: Content, db: Pe
         if (indexedType(row.fromType)) {
           const doc = await content.get(row.fromType, row.fromId);
           if (isErr(doc)) return doc;
-          if (doc.value !== null) continue;
+          if (doc.value !== null && doc.value.id === row.fromId) continue;
         }
         const deleted = await db.deleteMany(INDEX, { fromType: row.fromType, fromId: row.fromId });
         if (isErr(deleted)) return deleted;

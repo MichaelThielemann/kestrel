@@ -18,6 +18,7 @@ const model: ContentModel = {
   types: {
     pages: { kind: "multi", fields: { title: "text", hero: { type: "ref", to: "media" }, parent: { type: "ref", to: "pages", localized: true }, body: { type: "json", localized: true } } },
     notes: { kind: "multi", fields: { text: "text" } },
+    settings: { kind: "single", fields: { logo: { type: "ref", to: "media" } } },
   },
 };
 
@@ -36,7 +37,7 @@ function fakeContent(): Content & { docs: Map<string, Record<string, unknown>> }
     model: () => model,
     validate: () => ({ ok: true, data: {} }),
     async get(type, id, options) {
-      const row = id === undefined ? undefined : docs.get(id);
+      const row = model.types[type]?.kind === "single" ? [...docs.values()].find((r) => r.type === type) : id === undefined ? undefined : docs.get(id);
       return ok(row && row.type === type ? resolve(row, options?.locale ?? "de") : null);
     },
     async list(type, filter = {}, options = {}) {
@@ -147,7 +148,7 @@ describe("references/default", () => {
   describe("rebuild in place", () => {
     type Refs = ReturnType<typeof createReferencesDefault>;
 
-    async function withListHook(hook: (call: number, refs: Refs, content: Content) => Promise<Result<void, ContentError>>) {
+    async function withListHook(hook: (call: number, refs: Refs, content: Content) => Promise<Result<void, ContentError>>, onGet?: (refs: Refs) => Promise<void>) {
       const db = createFakePersistence();
       await db.ensureCollection("asset_rows", { filename: "string" });
       await db.createOne("asset_rows", { id: "m1", filename: "a.png" });
@@ -155,6 +156,10 @@ describe("references/default", () => {
       let calls = 0;
       const hooked: Content = {
         ...content,
+        async get(type, id, options) {
+          if (onGet !== undefined) await onGet(refs);
+          return content.get(type, id, options);
+        },
         async list(type, filter, options) {
           const page = await content.list(type, filter, options);
           calls += 1;
@@ -177,7 +182,37 @@ describe("references/default", () => {
         expectOk(await refs.index("pages", page.id));
       }
       expect(expectOk(await refs.rebuild())).toEqual({ documents: 120, entries: 120 });
-      expect(seen).toEqual([120, 120]);
+      expect(seen).toEqual([120, 120, 120]);
+    });
+
+    it("keeps the entries of a document visible while index() reads it", async () => {
+      const seen: number[] = [];
+      let sampling = false;
+      const { content, refs } = await withListHook(async () => ok(undefined), async (live) => {
+        if (!sampling) return;
+        sampling = false;
+        seen.push(expectOk(await live.referrers("media", "m1")).length);
+        sampling = true;
+      });
+      const page = await createDoc(content, "pages", { title: "a", hero: "m1" });
+      expectOk(await refs.index("pages", page.id));
+      sampling = true;
+      expectOk(await refs.index("pages", page.id));
+      expectOk(await refs.rebuild());
+      sampling = false;
+      expect(seen.length).toBeGreaterThan(1);
+      expect(seen.every((count) => count === 1)).toBe(true);
+    });
+
+    it("removes the entries of a single type document that was replaced by another id", async () => {
+      const { db, content, refs } = await withListHook(async () => ok(undefined));
+      const first = await createDoc(content, "settings", { logo: "m1" });
+      expectOk(await refs.index("settings", first.id));
+      content.docs.delete(first.id);
+      const second = await createDoc(content, "settings", { logo: "m1" });
+      expect(expectOk(await refs.rebuild())).toEqual({ documents: 1, entries: 1 });
+      const rows = expectOk(await db.findMany<IndexEntry>(INDEX, { fromType: "settings" })).items;
+      expect(rows.map((r) => r.fromId)).toEqual([second.id]);
     });
 
     it("removes entries of missing documents and of types without ref or json fields, keeps a document saved during the run", async () => {

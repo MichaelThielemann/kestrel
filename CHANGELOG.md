@@ -345,8 +345,9 @@
 
 ### Fixed
 
-- `references-default`: `references.rebuild` no longer empties the index before it refills it. It replaces the
-  entries of each document in turn and, at the end, removes those of documents that no longer exist and of types
+- `references-default`: `references.rebuild` no longer empties the index before it refills it. It reads each
+  document and only then replaces its entries, as `references.index` now does too, and at the end removes the entries
+  of documents that no longer exist (for a single type, of every id other than the current document's) and of types
   without `ref` or `json` fields. While a rebuild ran, `references.guard`, `references.guardAll` and
   `references.dropReferenced` saw an incomplete index and let a referenced target be deleted, and a rebuild that
   failed left the index incomplete until the next successful one; now every referrer stays visible during the run and
