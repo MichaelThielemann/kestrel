@@ -183,9 +183,10 @@
 ### Fixed
 
 - `kestrel-ops`: `update status`, and `nextCommand`, name `kestrel update rollback --env … --run …` for a run in
-  `rolling-back` whose `update rollback` ended after it stopped the app and began its `pre-restore` backup but before
-  its rollback began. Earlier, they named `update resume`, which refuses such a run with "nothing to resume"; the app
-  stayed stopped. `update status` names `update resume` only for a run `update resume` continues.
+  `rolling-back` that `update resume` does not continue: an `update rollback` that ended before its rollback began,
+  or a verification that failed after `accept`. Earlier, they named `update resume`, which refuses such a run with
+  "nothing to resume", so the app could stay stopped. `update status` names `update resume` only for a run
+  `update resume` continues.
 - `replication-sqlite`: `restoreFromBlobs` with `at`, and so `replication.prepareRestore` with `at`, applies the WAL
   segments in key order up to the first one stamped after the time and answers `NOT_FOUND`, naming the generation
   and the missing numbers, when a segment number below that first later segment's is missing; no `<file>.restore`

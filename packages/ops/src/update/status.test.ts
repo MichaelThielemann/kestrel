@@ -198,6 +198,7 @@ describe("the next command of a run and update resume", () => {
       if (OPEN_STATES.has(run.state)) expect(next, label).not.toBeNull();
       if (run.state === "rolling-back" && action === null) {
         expect(next, label).toBe(`kestrel update rollback --env prod --run ${runId}`);
+        expect(run.cutoverBackup, label).not.toBeNull();
         rollbackNamed += 1;
       }
     }
