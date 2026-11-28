@@ -163,6 +163,110 @@ describe("http response headers from a run", () => {
   });
 });
 
+describe("conditional answers to If-None-Match", () => {
+  const file = (headers: Record<string, string>) => ({ ...binaryResult(new TextEncoder().encode("<urlset/>"), "application/xml", "sitemap.xml"), headers });
+  const served = (extra: Partial<RunResult> = {}): RunResult => ({ runId: "run-1", status: 200, result: file({ etag: '"abc"', "cache-control": "no-cache" }), ...extra });
+  const tagged = (etag: string): Partial<RunResult> => ({ result: file({ etag, "cache-control": "no-cache" }) });
+  const answer = (ifNoneMatch: string | undefined, method = "GET", result: RunResult = served()) => responseForRun(result, [], { method, ifNoneMatch });
+
+  it("answers 304 without a body and keeps the ETag and the cache headers when the tag matches", () => {
+    const res = answer('"abc"');
+    expect(res.status).toBe(304);
+    expect(res.body).toEqual("");
+    expect(res.headers).toMatchObject({ etag: '"abc"', "cache-control": "no-cache", "x-kestrel-run-id": "run-1" });
+    expect(res.headers["content-length"]).toBeUndefined();
+    expect(res.headers["content-type"]).toBeUndefined();
+  });
+
+  it("compares weakly: a weak tag matches its strong twin and the other way round", () => {
+    expect(answer('W/"abc"').status).toBe(304);
+    expect(answer('"abc"', "GET", served(tagged('W/"abc"'))).status).toBe(304);
+  });
+
+  it("matches any tag of a list, a list entry that contains a comma, and *", () => {
+    expect(answer('"x", "abc" , "y"').status).toBe(304);
+    expect(answer('"a,b", W/"abc"').status).toBe(304);
+    expect(answer("*").status).toBe(304);
+  });
+
+  it("answers 304 to HEAD as well", () => {
+    expect(answer('"abc"', "HEAD").status).toBe(304);
+  });
+
+  it("answers the full 200 for a tag that differs, a malformed header and a missing header", () => {
+    for (const header of ['"abd"', "abc", 'W/abc', '"ab"', undefined]) {
+      const res = answer(header);
+      expect(res.status).toBe(200);
+      expect(res.headers.etag).toBe('"abc"');
+      expect(res.body).toEqual(new TextEncoder().encode("<urlset/>"));
+    }
+  });
+
+  it("answers 200 when the response has no ETag", () => {
+    expect(answer('"abc"', "GET", served({ result: file({ "cache-control": "no-cache" }) })).status).toBe(200);
+    expect(answer("*", "GET", served({ result: file({}) })).status).toBe(200);
+  });
+
+  it("leaves other methods and other statuses alone", () => {
+    expect(answer('"abc"', "POST").status).toBe(200);
+    expect(answer('"abc"', "GET", served({ status: 201 })).status).toBe(201);
+    const failed = answer('"abc"', "GET", { runId: "run-2", status: 404, error: "no", code: "NOT_FOUND", retryable: false, headers: { etag: '"abc"' } });
+    expect(failed.status).toBe(404);
+  });
+
+  it("keeps the cookies of the run on a 304", () => {
+    expect(answer('"abc"', "GET", served({ cookies: ["a=1; HttpOnly"] })).cookies).toEqual(["a=1; HttpOnly"]);
+  });
+
+  it("does not change the answer when no request is given", () => {
+    expect(responseForRun(served()).status).toBe(200);
+  });
+});
+
+describe("http server and If-None-Match", () => {
+  let close: (() => Promise<void>) | undefined;
+  afterEach(async () => {
+    await close?.();
+    close = undefined;
+  });
+  const file: Runner = async () => ({ runId: "run-1", status: 200, result: { ...binaryResult(new TextEncoder().encode("User-agent: *"), "text/plain", "robots.txt"), headers: { etag: '"r1"', "cache-control": "no-cache" } } });
+
+  async function serve(run: Runner): Promise<string> {
+    const server = createHttpServer([parseRoute("GET /robots.txt", "robots"), parseRoute("HEAD /robots.txt", "robots")], run, silentLogger);
+    const address = await listen(server, 0, "127.0.0.1");
+    close = () => new Promise((resolve) => { server.closeAllConnections(); server.close(() => resolve()); });
+    return `http://127.0.0.1:${address.port}`;
+  }
+
+  it("answers a matching GET with an empty 304 and a mismatching or plain GET with the file", async () => {
+    const base = await serve(file);
+    const matched = await fetch(`${base}/robots.txt`, { headers: { "if-none-match": '"r1"' } });
+    expect(matched.status).toBe(304);
+    expect(await matched.text()).toBe("");
+    expect(matched.headers.get("etag")).toBe('"r1"');
+    expect(matched.headers.get("cache-control")).toBe("no-cache");
+    const other = await fetch(`${base}/robots.txt`, { headers: { "if-none-match": '"r0"' } });
+    expect(other.status).toBe(200);
+    expect(await other.text()).toBe("User-agent: *");
+    expect(other.headers.get("content-security-policy")).toBe("default-src 'none'; sandbox");
+    expect((await fetch(`${base}/robots.txt`)).status).toBe(200);
+  });
+
+  it("answers HEAD with 304 for a matching tag and with 200 and no body otherwise", async () => {
+    const base = await serve(file);
+    expect((await fetch(`${base}/robots.txt`, { method: "HEAD", headers: { "if-none-match": 'W/"r1"' } })).status).toBe(304);
+    const plain = await fetch(`${base}/robots.txt`, { method: "HEAD" });
+    expect(plain.status).toBe(200);
+    expect(plain.headers.get("etag")).toBe('"r1"');
+    expect(await plain.text()).toBe("");
+  });
+
+  it("does not answer 304 for a response without an ETag", async () => {
+    const base = await serve(async () => ({ runId: "run-1", status: 200, result: { ok: true } }));
+    expect((await fetch(`${base}/robots.txt`, { headers: { "if-none-match": "*" } })).status).toBe(200);
+  });
+});
+
 describe("http error format", () => {
   const failed: RunResult = { runId: "run-1", status: 400, error: "pages: slug must be unique", code: "VALIDATION", retryable: false, step: "content.create", details: { fields: [{ field: "slug", message: "must be unique" }] } };
 

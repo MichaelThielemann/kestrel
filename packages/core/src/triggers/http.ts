@@ -360,8 +360,39 @@ function metaOf(result: RunResult): ResponseMeta {
   return meta;
 }
 
-export function responseForRun(result: RunResult, extraInline: readonly string[] = []): HttpResponse {
-  const response = result.status >= 400 ? buildResponse(result.status, errorBody(result), metaOf(result), extraInline, result.headers) : buildResponse(result.status, result.result, metaOf(result), extraInline, result.headers);
+/** The part of a request that decides whether a 200 answer is replaced by a 304. */
+export interface ConditionalRequest {
+  method: string;
+  ifNoneMatch?: string | undefined;
+}
+
+const ENTITY_TAG = /(?:W\/)?"[^"]*"/g;
+const OPAQUE_TAG = /^(?:W\/)?("[^"]*")$/;
+
+function ifNoneMatchHolds(header: string, etag: string): boolean {
+  if (header.trim() === "*") return true;
+  const current = OPAQUE_TAG.exec(etag.trim())?.[1];
+  if (current === undefined) return false;
+  return (header.match(ENTITY_TAG) ?? []).some((tag) => OPAQUE_TAG.exec(tag)?.[1] === current);
+}
+
+const REPRESENTATION_HEADERS = ["content-length", "content-type", "content-disposition"];
+
+function notModified(response: HttpResponse, request: ConditionalRequest): HttpResponse {
+  const etag = response.headers.etag;
+  if (response.status !== 200 || etag === undefined || request.ifNoneMatch === undefined || (request.method !== "GET" && request.method !== "HEAD")) return response;
+  if (!ifNoneMatchHolds(request.ifNoneMatch, etag)) return response;
+  return { ...response, status: 304, headers: Object.fromEntries(Object.entries(response.headers).filter(([name]) => !REPRESENTATION_HEADERS.includes(name))), body: "" };
+}
+
+/**
+ * The HTTP answer of a finished run. With `request`, a GET or HEAD answer of status 200 that carries an
+ * `ETag` becomes an empty 304 with the same ETag and cache headers when the request's `If-None-Match`
+ * matches by weak comparison; every other answer is returned unchanged.
+ */
+export function responseForRun(result: RunResult, extraInline: readonly string[] = [], request?: ConditionalRequest): HttpResponse {
+  const built = result.status >= 400 ? buildResponse(result.status, errorBody(result), metaOf(result), extraInline, result.headers) : buildResponse(result.status, result.result, metaOf(result), extraInline, result.headers);
+  const response = request === undefined ? built : notModified(built, request);
   return result.cookies === undefined || result.cookies.length === 0 ? response : { ...response, cookies: result.cookies };
 }
 
@@ -729,7 +760,8 @@ export function createHttpServer(routes: readonly Route[], run: Runner, logger: 
     const input: ContextInput = { trigger: { kind: "http", name: `${req.method} ${url.pathname}` }, payload: { ...query, ...body.payload }, body: body.payload, query, params: match.params, headers, files: body.files };
     if (ip !== undefined) input.ip = ip;
 
-    return { response: responseForRun(await run(pipeline, input), options.inlineTypes), pipeline, path };
+    const ifNoneMatch = req.headers["if-none-match"];
+    return { response: responseForRun(await run(pipeline, input), options.inlineTypes, { method: req.method ?? "GET", ifNoneMatch: typeof ifNoneMatch === "string" ? ifNoneMatch : undefined }), pipeline, path };
   }
 
   function logRequest(req: IncomingMessage, begin: number, requestId: string | undefined, ip: string | undefined, answer: Answer): void {
