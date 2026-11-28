@@ -291,9 +291,9 @@ longer shows it. An item stored as `application/octet-stream` is not affected.
 release stored keeps its metadata through `migrate`, and its public copy and `/media/<id>/<name>` publish
 it as before. Uploading the same file again answers the stored item and stores nothing, and a cleaned
 copy at the same place is refused with `CONFLICT`. AVIF, HEIC, HEIF and TIFF files, and a JPEG or PNG
-that cannot be read to its end, keep their metadata in 6.0.0 too. Releases after 6.0.1 refuse such
-uploads by default (`unstrippableImages`, which the `media-default` README describes); set it to `"store"`
-to keep storing them as sent.
+that cannot be read to its end, keep their metadata in 6.0.0 too. They keep being stored as sent; the
+option `unstrippableImages: "reject"` of later releases refuses them instead (the `media-default` README
+describes it).
 
 After the update, check the converted blob store for originals that still carry a position or a
 camera, for example with
