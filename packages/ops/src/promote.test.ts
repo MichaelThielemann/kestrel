@@ -2,12 +2,26 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { stamp, unstamp } from "./layout.ts";
 import { MemoryBucket, memoryStore } from "./memoryStore.ts";
 import { listGenerations, promote, stableGenerations, type PromoteInput } from "./replica.ts";
 import { serverClock } from "./serverTime.ts";
+import { sha256File, vacuumInto } from "./sqlite.ts";
+import type * as Sqlite from "./sqlite.ts";
 import type { Target, TargetStatus } from "./target.ts";
+
+const vacuums = vi.hoisted(() => ({ sources: [] as string[] }));
+vi.mock("./sqlite.ts", async (importOriginal) => {
+  const real = await importOriginal<typeof Sqlite>();
+  return {
+    ...real,
+    vacuumInto: (source: string, target: string): void => {
+      vacuums.sources.push(source);
+      real.vacuumInto(source, target);
+    },
+  };
+});
 
 const fast = { delayMs: 1, attempts: 50, sleep: async () => {} };
 
@@ -34,7 +48,10 @@ describe("promote", () => {
     db.exec(`INSERT INTO pages VALUES ('home', 'Home')`);
     db.close();
   });
-  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+  afterEach(() => {
+    vacuums.sources = [];
+    rmSync(dir, { recursive: true, force: true });
+  });
 
   const input = (bucket: MemoryBucket, overrides: Partial<PromoteInput> = {}): PromoteInput => ({
     store: memoryStore(bucket),
@@ -120,6 +137,39 @@ describe("promote", () => {
     expect(db.prepare(`SELECT * FROM pages`).all()).toEqual([{ id: "home", title: "Home" }]);
     db.close();
     expect(readFileSync(copy).byteLength).toBe(promoted.bytes);
+  });
+
+  it("uploads a file that still hashes to verifiedSha256 as it is, without VACUUM INTO, and reads it back as before", async () => {
+    const vacuumed = join(dir, "vacuumed.db");
+    vacuumInto(database, vacuumed);
+    const sha256 = sha256File(vacuumed);
+    vacuums.sources = [];
+    const bucket = new MemoryBucket("v");
+    const promoted = await promote(input(bucket, { database: vacuumed, verifiedSha256: sha256 }));
+    expect(vacuums.sources).toEqual([]);
+    expect(promoted.sha256).toBe(sha256);
+    expect(bucket.objects.get(`database/gen/${promoted.generation}/snapshot.db`)?.data).toEqual(new Uint8Array(readFileSync(vacuumed)));
+  });
+
+  it("copies the file with VACUUM INTO when it hashes to another value than verifiedSha256, or without it", async () => {
+    const vacuumed = join(dir, "vacuumed.db");
+    vacuumInto(database, vacuumed);
+    vacuums.sources = [];
+    const changed = await promote(input(new MemoryBucket("w"), { database: vacuumed, verifiedSha256: "0".repeat(64) }));
+    expect(vacuums.sources).toEqual([vacuumed]);
+    expect(changed.sha256).not.toBe(sha256File(vacuumed));
+    const without = await promote(input(new MemoryBucket("x"), { database: vacuumed }));
+    expect(vacuums.sources).toEqual([vacuumed, vacuumed]);
+    expect(without.sha256).not.toBe(sha256File(vacuumed));
+  });
+
+  it("refuses a file that hashes to verifiedSha256 but fails integrity_check once read back", async () => {
+    const broken = join(dir, "broken.db");
+    vacuumInto(database, broken);
+    const page = new Uint8Array(readFileSync(broken));
+    page.fill(0xff, 100, page.byteLength);
+    writeFileSync(broken, page);
+    await expect(promote(input(new MemoryBucket("y"), { database: broken, verifiedSha256: sha256File(broken) }))).rejects.toThrow(/integrity_check after reading it back/);
   });
 
   it("waits until a lagging listing shows the promoted generation as the newest", async () => {

@@ -7,7 +7,7 @@ import { failure } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok } from "@michaelthielemann/kestrel/result";
 import { OpsError } from "./errors.ts";
 import { hex, jsonBytes, parseJsonOrNull, stamp, unstamp, type SealState } from "./layout.ts";
-import { integrityCheck, sha256, sha256File, vacuumInto } from "./sqlite.ts";
+import { integrityCheck, sha256, vacuumInto } from "./sqlite.ts";
 import type { ObjectInfo, ObjectStore } from "./store.ts";
 import type { Target, TargetStatus } from "./target.ts";
 
@@ -297,8 +297,14 @@ export interface PromoteInput {
   store: ObjectStore;
   prefix: string;
   target: Target;
-  /** A closed database file; it is copied with `VACUUM INTO`, never uploaded as is. */
+  /** A closed database file; it is copied with `VACUUM INTO` before the upload unless it hashes to {@link PromoteInput.verifiedSha256}. */
   database: string;
+  /**
+   * The sha256 of `database` when it was written with `VACUUM INTO` and passed `integrity_check` already, such as the
+   * database of a verified backup. A file that still hashes to it is uploaded as it is, without that copy and the
+   * `integrity_check` before the upload; the snapshot read back is checked as always.
+   */
+  verifiedSha256?: string;
   origin: Omit<Origin, "nonce" | "requestedAt">;
   /** The server's time now, see `serverClock`. */
   serverNow: () => number;
@@ -354,12 +360,17 @@ export async function promote(input: PromoteInput): Promise<Promoted> {
   if (existing.some((g) => g.name.startsWith(generation))) throw new OpsError(`refusing to promote: generation ${generation} already exists`, 1, generation);
   const work = mkdtempSync(join(tmpdir(), "kestrel-ops-promote-"));
   try {
-    const copy = join(work, "snapshot.db");
-    vacuumInto(input.database, copy);
-    const verdict = integrityCheck(copy);
-    if (verdict !== "ok") throw new OpsError(`refusing to promote: the database fails integrity_check: ${verdict}`, 1, "db.sqlite");
-    const digest = sha256File(copy);
-    const bytes = new Uint8Array(readFileSync(copy));
+    const given = input.verifiedSha256 === undefined ? null : new Uint8Array(readFileSync(input.database));
+    let bytes: Uint8Array;
+    if (given !== null && sha256(given) === input.verifiedSha256) bytes = given;
+    else {
+      const copy = join(work, "snapshot.db");
+      vacuumInto(input.database, copy);
+      const verdict = integrityCheck(copy);
+      if (verdict !== "ok") throw new OpsError(`refusing to promote: the database fails integrity_check: ${verdict}`, 1, "db.sqlite");
+      bytes = new Uint8Array(readFileSync(copy));
+    }
+    const digest = sha256(bytes);
     const origin: Origin = { ...input.origin, requestedAt: new Date(input.clock()).toISOString(), nonce: hex(16) };
     const base = `${input.prefix}gen/${generation}/`;
     await input.beforePlace?.(generation);

@@ -1,16 +1,17 @@
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ok } from "@michaelthielemann/kestrel-contracts/errors";
 import type { ModuleStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
-import { listBackups } from "../backup.ts";
+import { listBackups, readManifest } from "../backup.ts";
 import { LOCATION, PREFIXES } from "../harness.fixture.ts";
 import { Interrupted } from "../interrupt.ts";
 import { jsonBytes, keys, parseJsonOrNull, stamp } from "../layout.ts";
 import { MemoryBucket, memoryStore } from "../memoryStore.ts";
 import { listGenerations } from "../replica.ts";
 import { sha256File } from "../sqlite.ts";
+import type * as Sqlite from "../sqlite.ts";
 import type { ObjectStore } from "../store.ts";
 import { abort } from "./abort.ts";
 import { accept } from "./accept.ts";
@@ -29,9 +30,22 @@ import type * as Storages from "./storages.ts";
 const storages = vi.hoisted(() => ({ list: [] as ModuleStorage[] }));
 vi.mock("./storages.ts", async (importOriginal) => ({ ...(await importOriginal<typeof Storages>()), releaseStorages: async () => storages.list }));
 
+const vacuums = vi.hoisted(() => ({ sources: [] as string[] }));
+vi.mock("../sqlite.ts", async (importOriginal) => {
+  const real = await importOriginal<typeof Sqlite>();
+  return {
+    ...real,
+    vacuumInto: (source: string, target: string): void => {
+      vacuums.sources.push(source);
+      real.vacuumInto(source, target);
+    },
+  };
+});
+
 const harnesses: UpdateHarness[] = [];
 afterEach(async () => {
   storages.list = [];
+  vacuums.sources = [];
   for (const h of harnesses.splice(0)) await h.dispose();
 });
 
@@ -1101,5 +1115,157 @@ describe("the deploy run a command without --run picks", { timeout: 30_000 }, ()
     expect(status.run).toMatchObject({ runId: s.ctx.run.id, state: "verified", next: `kestrel update accept --env prod --run ${s.ctx.run.id}` });
     expect(status.latestAttempt).toMatchObject({ runId: refusedCtx.run.id, state: "untouched" });
     expect(renderStatus(status).join("\n")).toContain(`newest attempt ${refusedCtx.run.id}`);
+  });
+});
+
+describe("the cutover database a deploy without a migration promotes", { timeout: 30_000 }, () => {
+  const CUTOVER_DB = /backups\/[^/]+-cutover-[^/]+\/db\.sqlite$/;
+
+  interface Counted {
+    h: UpdateHarness;
+    gets: () => number;
+    beforePut: { hook: ((key: string) => void) | null };
+  }
+
+  function counted(): Counted {
+    const inner = memoryStore(new MemoryBucket("kestrel-test"));
+    let gets = 0;
+    const beforePut: Counted["beforePut"] = { hook: null };
+    const store: ObjectStore = {
+      ...inner,
+      get: async (key) => {
+        if (CUTOVER_DB.test(key)) gets += 1;
+        return inner.get(key);
+      },
+      put: async (key, data, options) => {
+        beforePut.hook?.(key);
+        return inner.put(key, data, options);
+      },
+    };
+    const h = createUpdateHarness({ store });
+    harnesses.push(h);
+    return { h, gets: () => gets, beforePut };
+  }
+
+  function storageModule(h: UpdateHarness, pending: number): void {
+    storages.list = [{ module: "media/default", version: "6.0.0", convertsFrom: "5.0.0", migrations: [{ id: "media-default:key-layout", introducedIn: "6.0.0", kind: "auto", blobWrites: true, summary: "moves originals", detect: async () => ok({ pending, sample: [] }), plan: async () => ok({ counts: {}, notes: [] }), apply: async () => ok({ counts: {}, notes: [] }) }] }];
+    const scope = join(h.releaseDir, "node_modules", "@michaelthielemann");
+    mkdirSync(scope, { recursive: true });
+    symlinkSync(resolve(dirname(new URL(import.meta.url).pathname), "..", "..", "..", "persistence-sqlite"), join(scope, "kestrel-persistence-sqlite"));
+  }
+
+  async function started(c: Counted, storage: UpdatePlan["storage"] = []): Promise<{ ctx: UpdateContext; steps: Fakes }> {
+    await c.h.target.start();
+    await c.h.target.app?.seed();
+    const steps = fakes();
+    const ctx = await c.h.context({ answers: ANSWERS, steps: { rollback: steps.rollback, retire: steps.retire, migrateCopy: steps.migrateCopy } });
+    await receiptFor(ctx, storage);
+    return { ctx, steps };
+  }
+
+  async function promotedAsBackedUp(ctx: UpdateContext, runId: string): Promise<boolean> {
+    const run = await readUpdateRun(ctx, runId);
+    const manifest = await readManifest(ctx, run.cutoverBackup ?? "");
+    const promoted = run.records.filter((r) => r.step === "promote" && r.state === "done").at(-1);
+    return manifest?.db?.sha256 !== undefined && promoted?.data.sha256 === manifest.db.sha256;
+  }
+
+  const promoteVacuums = (): string[] => vacuums.sources.filter((source) => !source.endsWith(".source.db"));
+
+  async function killedBeforeMigrate(c: Counted, ctx: UpdateContext): Promise<UpdateRun> {
+    c.beforePut.hook = (key) => {
+      if (!key.endsWith("-migrate-started.json")) return;
+      c.beforePut.hook = null;
+      throw new Interrupted("SIGTERM");
+    };
+    await expect(deploy(ctx)).rejects.toBeInstanceOf(Interrupted);
+    const run = await readUpdateRun(ctx, ctx.run.id);
+    expect(run.lastDone).toEqual({ phase: "deploy", step: "cutover-backup" });
+    return run;
+  }
+
+  it("downloads the database of the cutover backup only to verify it and promotes it as it is, without VACUUM INTO", async () => {
+    const c = counted();
+    storageModule(c.h, 0);
+    const { ctx } = await started(c);
+    const outcome = await deploy(ctx);
+    expect(outcome, outcome.message).toMatchObject({ exitCode: 0, state: "verified" });
+    expect(c.gets()).toBe(1);
+    expect(promoteVacuums()).toEqual([]);
+    expect(await promotedAsBackedUp(ctx, ctx.run.id)).toBe(true);
+  });
+
+  it("downloads it again once the local copy of the cutover backup no longer matches its manifest, and still promotes it as it is", async () => {
+    const c = counted();
+    const { ctx } = await started(c);
+    c.beforePut.hook = (key) => {
+      if (!key.endsWith("-cutover-backup-done.json")) return;
+      c.beforePut.hook = null;
+      const local = readdirSync(ctx.workspace.dir).find((name) => /-cutover-[0-9a-f]+\.db$/.test(name));
+      if (local !== undefined) appendFileSync(ctx.workspace.path(local), "changed");
+    };
+    const outcome = await deploy(ctx);
+    expect(outcome, outcome.message).toMatchObject({ exitCode: 0, state: "verified" });
+    expect(c.gets()).toBe(2);
+    expect(promoteVacuums()).toEqual([]);
+    expect(await promotedAsBackedUp(ctx, ctx.run.id)).toBe(true);
+  });
+
+  it("downloads it only to verify it and for the migration of the copy when a storage migration is pending", async () => {
+    const c = counted();
+    storageModule(c.h, 2);
+    const pending: UpdatePlan["storage"] = [{ module: "media/default", id: "media-default:key-layout", kind: "auto", blobWrites: true, pending: 2, introducedIn: "6.0.0", stored: null }];
+    const { ctx, steps } = await started(c, pending);
+    const outcome = await deploy(ctx);
+    expect(outcome, outcome.message).toMatchObject({ exitCode: 0, state: "verified" });
+    expect(steps.migrateCopy).toHaveBeenCalledTimes(1);
+    expect(c.gets()).toBe(2);
+    expect(promoteVacuums()).toEqual([ctx.workspace.path("migrated.db")]);
+  });
+
+  it("reuses the local copy when the same process continues the run, and promotes it as it is", async () => {
+    const c = counted();
+    const { ctx } = await started(c);
+    const run = await killedBeforeMigrate(c, ctx);
+    const before = c.gets();
+    const outcome = await continueDeploy(ctx, run);
+    expect(outcome, outcome.message).toMatchObject({ exitCode: 0, state: "verified" });
+    expect(c.gets()).toBe(before);
+    expect(promoteVacuums()).toEqual([]);
+    expect(await promotedAsBackedUp(ctx, run.runId)).toBe(true);
+  });
+
+  it("downloads it as before in a new process that resumes the run, plans on a copy of its own and promotes the download as it is", async () => {
+    const c = counted();
+    storageModule(c.h, 0);
+    const { ctx, steps } = await started(c);
+    const run = await killedBeforeMigrate(c, ctx);
+    const before = c.gets();
+    const resumed = await c.h.context({ run, answers: ANSWERS, steps: { rollback: steps.rollback, retire: steps.retire, migrateCopy: steps.migrateCopy } });
+    const outcome = await resume(resumed, run);
+    expect(outcome, outcome.message).toMatchObject({ exitCode: 0, state: "verified" });
+    expect(c.gets() - before).toBe(2);
+    expect(promoteVacuums()).toEqual([]);
+    expect(await promotedAsBackedUp(resumed, run.runId)).toBe(true);
+  });
+
+  it("plans on a copy of its own, so the database it promotes stays as backed up, when the gate of the resumed run recorded no plan", async () => {
+    const c = counted();
+    storageModule(c.h, 0);
+    const { ctx, steps } = await started(c);
+    const run = await killedBeforeMigrate(c, ctx);
+    const gate = run.records.find((r) => r.phase === "deploy" && r.step === "gate" && r.state === "done");
+    if (gate === undefined) throw new Error("no gate record");
+    const key = LOCATION + keys.journal(run.runId, gate.seq, "gate", "done");
+    const entry: unknown = parseJsonOrNull((await c.h.store.get(key)) ?? new Uint8Array());
+    const data: unknown = typeof entry === "object" && entry !== null ? Reflect.get(entry, "data") : null;
+    if (typeof entry !== "object" || entry === null || typeof data !== "object" || data === null) throw new Error("unreadable gate record");
+    await c.h.store.put(key, jsonBytes({ ...entry, data: { ...data, receipt: null, planHash: null } }));
+    const unplanned = await readUpdateRun(ctx, run.runId);
+    const resumed = await c.h.context({ run: unplanned, answers: ANSWERS, steps: { rollback: steps.rollback, retire: steps.retire, migrateCopy: steps.migrateCopy } });
+    const outcome = await resume(resumed, unplanned);
+    expect(outcome, outcome.message).toMatchObject({ exitCode: 0, state: "verified" });
+    expect(promoteVacuums()).toEqual([]);
+    expect(await promotedAsBackedUp(resumed, run.runId)).toBe(true);
   });
 });

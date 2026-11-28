@@ -4,6 +4,10 @@
 
 ### Added
 
+- `kestrel-ops`: `promote` takes `verifiedSha256`, the sha256 of a database file that was written with `VACUUM INTO`
+  and passed `integrity_check` already. A file that still hashes to it is uploaded as it is, without another
+  `VACUUM INTO` and the `integrity_check` before the upload; the snapshot it reads back is checked as before. Without
+  the field, or for a file that hashes to another value, `promote` copies the file with `VACUUM INTO` as before.
 - `authn-multi`: boot logs a warning while exactly one active account holds `adminPermission`, since losing that
   account's password or second factor blocks user management, system and restore. The check needs `authz@1` and a
   logger, runs at every start and has no switch; a second admin account ends it. `createAuthnMulti` takes the logger
@@ -128,6 +132,12 @@
 
 ### Changed
 
+- `kestrel-ops`: `update deploy` keeps the app down for less time. It takes the database of the cutover backup from
+  the copy it just wrote and verified instead of downloading it again, unless that copy is gone or no longer matches
+  the backup's manifest, as in an `update resume` from another process. A deploy without a migration promotes that
+  database as it is, without another `VACUUM INTO`; with a migration, `promote` copies the migrated database as
+  before. With a database of about 1.1 GB on a store on the same machine, the downtime fell from about 40 s to
+  about 35 s.
 - `replication-sqlite`: `restoreFromBlobs` reads the WAL segments of a generation with up to eight reads at once and
   at most 64 MiB reserved for the reads under way and the segments not applied yet, then applies them in key order, so
   the reads of a generation with many segments overlap instead of following each other. This covers the
