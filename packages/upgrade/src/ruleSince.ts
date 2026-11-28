@@ -1,4 +1,6 @@
-import type { LoadIssue, Rule } from "./plugin.ts";
+import type { Rule } from "./plugin.ts";
+import type { Finding } from "./report.ts";
+import { ENGINE_MAJOR, upgradingDocs } from "./ruleHelpers.ts";
 
 /** The versions a run names as the project's starting point; a rule with `since` is filtered only against the one that applies to it. */
 export interface RuleRange {
@@ -8,38 +10,59 @@ export interface RuleRange {
   fromHost?: string;
 }
 
-const VERSION_RE = /^(\d+)\.(\d+)\.(\d+)$/;
+interface Version {
+  core: [number, number, number];
+  prerelease: boolean;
+}
 
-function parts(version: string): [number, number, number] | undefined {
+const VERSION_RE = /^(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?$/;
+
+function parse(version: string): Version | undefined {
   const match = VERSION_RE.exec(version);
-  return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : undefined;
+  return match ? { core: [Number(match[1]), Number(match[2]), Number(match[3])], prerelease: match[4] !== undefined } : undefined;
 }
 
-export function isPlainVersion(version: string): boolean {
-  return parts(version) !== undefined;
+/** True for `<major>.<minor>.<patch>` with an optional prerelease suffix, the form `--from` and `--from-host` take. */
+export function isFromVersion(version: string): boolean {
+  return parse(version) !== undefined;
 }
 
-function below(a: [number, number, number], b: [number, number, number]): boolean {
-  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i]! < b[i]!;
-  return false;
+function below(from: Version, since: Version): boolean {
+  for (let i = 0; i < 3; i++) if (from.core[i] !== since.core[i]) return from.core[i]! < since.core[i]!;
+  return from.prerelease;
 }
 
 /**
  * Keeps the rules that apply to a project coming from `from`: every rule without `since`, and a rule
- * with `since` only while `from` is below it. Without `from` every rule stays. A `since` that is not
- * a plain version keeps its rule and becomes an issue naming `owner`.
+ * with `since` only while `from` is below it (a prerelease is below its release). Without `from`
+ * every rule stays. A `since` that is not a plain `<major>.<minor>.<patch>` keeps its rule and
+ * becomes a warning naming `owner`.
  */
-export function rulesSince(rules: readonly Rule[], from: string | undefined, owner: string): { rules: Rule[]; issues: LoadIssue[] } {
-  const start = from === undefined ? undefined : parts(from);
-  const issues: LoadIssue[] = [];
+export function rulesSince(rules: readonly Rule[], from: string | undefined, owner: string): { rules: Rule[]; warnings: string[] } {
+  const start = from === undefined ? undefined : parse(from);
+  const warnings: string[] = [];
   const kept = rules.filter((rule) => {
     if (rule.since === undefined) return true;
-    const since = parts(rule.since);
-    if (since === undefined) {
-      issues.push({ message: `${owner} rule "${rule.id}" has since "${rule.since}", which is not a version such as 6.0.1; the rule runs on every check` });
+    const since = parse(rule.since);
+    if (since === undefined || since.prerelease) {
+      warnings.push(`${owner} rule "${rule.id}" has since "${rule.since}", which is not a version such as 6.0.1; the rule runs on every check`);
       return true;
     }
     return start === undefined || below(start, since);
   });
-  return { rules: kept, issues };
+  return { rules: kept, warnings };
+}
+
+/** The warnings about the starting versions themselves: a `--from` above this engine's major, a `--from-host` without a host plugin to apply it to. */
+export function rangeWarnings(range: RuleRange, hasPlugin: boolean): string[] {
+  const warnings: string[] = [];
+  const from = range.from === undefined ? undefined : parse(range.from);
+  if (from !== undefined && from.core[0] > ENGINE_MAJOR) warnings.push(`--from ${range.from} names a major above this engine's ${ENGINE_MAJOR}; run the CLI of that major instead`);
+  if (range.fromHost !== undefined && !hasPlugin) warnings.push(`--from-host ${range.fromHost} has no effect: no host plugin owns this project`);
+  return warnings;
+}
+
+/** An `upgrade/from` warning finding. */
+export function fromWarningFinding(message: string, index: number): Finding {
+  return { id: `upgrade/from:${index}`, rule: "upgrade/from", severity: "warning", tier: "source", where: {}, message, suggestion: "check the --from, --from-host and since values", fix: { kind: "none" }, docs: upgradingDocs("updating-within-6x") };
 }

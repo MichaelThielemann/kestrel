@@ -398,8 +398,14 @@ the new version, so the flag is the only way to drop a rule. The built-in rules 
 `since: "6.0.0"` are the ones for the 5.8 -> 6.0 jump: `steps/removed`, `modules/delivery-media`,
 `modules/images-media-option`, `imports/removed-export`, `imports/contract-helpers`,
 `types/breaking-signatures`, `responses/breaking-step-shapes`, `delivery/export-llms`,
-`delivery/site-url`, `scripts/kestrel-binaries`, `zod/record-key`, `zod/object-default` and
-`zod/describe-order`. The others, `deps/kestrel-range` among them, run on every check.
+`delivery/site-url`, `zod/record-key` and `zod/object-default`. The others run on every check:
+`deps/kestrel-range` and `scripts/kestrel-binaries`, for example, also report what a 6.x project can
+still get wrong, and several rules for the 5.8 -> 6.0 jump carry no `since` yet and keep running.
+
+`--from` takes a prerelease such as `6.1.0-rc.1` as well; it counts as below `6.1.0`. A `--from`
+above this engine's major, a `--from-host` when no host plugin owns the project, and a plugin rule
+whose `since` is not a plain version are reported as `upgrade/from` warnings; the run goes on, and
+the rule with such a `since` runs.
 
 A host plugin's rules give `since` as a version of the host package instead. `--from-host <version>`
 names the version of the host package the project comes from and filters those rules the same way;
@@ -489,6 +495,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`site/path-events`](#site-path-events) | load | manual (error / warning) | `routes` without an `events@1` provider, or without a pipeline on `site.pathsMoved` |
 | [`redirects/requires-persistence`](#redirects-requires-persistence) | load | manual | `redirects-default` without a `persistence@1` provider |
 | [`imports/redirects-impl`](#imports-redirects-impl) | load | none (info) | a local module importing `kestrel-redirects-default/impl` |
+| [`upgrade/from`](#updating-within-6x) | source | none (warning) | a `--from` above the engine's major, a `--from-host` without a host plugin, or a plugin rule's `since` that is not a version |
 | [`deps/kestrel-range`](#deps-kestrel-range), `deps/mixed-majors`, `deps/pre-install` | source | auto / manual / none | a `@michaelthielemann/kestrel*` dependency range |
 | [`deps/zod-range`](#deps-zod-range) | source | auto | a `zod` dependency range that admits a release below 4.6.6 or another major |
 | [`zod/record-key`](#zod-record-key) | source | auto | a `z.record` call with only a value schema |

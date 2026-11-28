@@ -182,7 +182,6 @@ function otherFileFindings(ctx: SourceRuleContext): Finding[] {
 /** `scripts/kestrel-binaries`: rewrites the removed `kestrel-openapi`/`kestrel-upgrade` binaries and every unscoped fetch of `kestrel`/`kestrel-cli` in package.json scripts, and reports both in other project files (an unscoped fetch as an error, also in Markdown). */
 export const kestrelBinariesRule: SourceRule = {
   id: RULE,
-  since: "6.0.0",
   needs: "source",
   check(ctx) {
     return [...packageScriptFindings(ctx), ...otherFileFindings(ctx)];

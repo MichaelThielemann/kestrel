@@ -456,7 +456,6 @@ export const zodObjectDefaultRule: SourceRule = {
 /** `zod/describe-order`: a `.describe()` followed by an object method such as `.strict()` or `.partial()`, or by `.or()`, `.and()`, an enum's `.extract()`/`.exclude()` or a tuple's `.rest()`, each of which in zod 4 returns a schema without the description, so a `"secret"` mark is lost; the fix moves the `.describe()` after the last such method. */
 export const zodDescribeOrderRule: SourceRule = {
   id: "zod/describe-order",
-  since: "6.0.0",
   needs: "source",
   check(ctx) {
     return scanZodFiles(ctx, describeOrderEdits).map(({ file, edits }) =>

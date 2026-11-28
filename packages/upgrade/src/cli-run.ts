@@ -19,7 +19,7 @@ import type { AskFix, LoadedProject, MediaWiring, Rule, RuleContext, RunUpgradeC
 import { detectPlugin, mergeRules, mergeSandboxEntries } from "./pluginRules.ts";
 import { renderHuman, summarize, whereOf, type Edit, type Finding, type Severity, type UpgradeReport } from "./report.ts";
 import { DEFAULT_RULES, readFileOrUndefined } from "./rules.ts";
-import { isPlainVersion, type RuleRange } from "./ruleSince.ts";
+import { fromWarningFinding, isFromVersion, type RuleRange } from "./ruleSince.ts";
 import { ENGINE_MAJOR, hookFailedFinding, KESTREL_RANGE, packageJsonPath, ruleCheckFailedFinding, upgradingDocs, verifyEditsWith, type VerifyEditsResult } from "./ruleHelpers.ts";
 import { sandboxBootInput, type SandboxTable } from "./sandbox.ts";
 import { createScratchCopy, removeScratchCopy, type ScratchCopy } from "./scratch.ts";
@@ -79,10 +79,11 @@ async function resolveProject(root: string, entry: string | undefined, scratchDi
   if (plugin === undefined) {
     const { project, issues, unsetEnv } = await loadBackendProject(scratchDir, entry === undefined ? undefined : resolve(root, entry));
     const reload = (dir: string): Promise<LoadResult> => loadBackendProject(dir, entry === undefined ? undefined : resolve(root, entry));
-    const { rules, issues: ruleIssues } = mergeRules(DEFAULT_RULES, undefined, range);
-    return { ...(project === undefined ? {} : { project }), issues: [...ruleIssues, ...issues], unsetEnv: unsetEnv ?? [], rules, reload };
+    const { rules, issues: ruleIssues, warnings } = mergeRules(DEFAULT_RULES, undefined, range);
+    return { ...(project === undefined ? {} : { project }), issues: [...ruleIssues, ...issues], unsetEnv: unsetEnv ?? [], findings: warnings.map(fromWarningFinding), rules, reload };
   }
-  const { rules, issues: ruleIssues } = mergeRules(DEFAULT_RULES, plugin, range);
+  const { rules, issues: ruleIssues, warnings } = mergeRules(DEFAULT_RULES, plugin, range);
+  const fromFindings = warnings.map(fromWarningFinding);
   const { entries, issues: sandboxIssues } = mergeSandboxEntries(plugin);
   const mergeIssues = [...ruleIssues, ...sandboxIssues];
   const sandboxEntries = entries === undefined ? {} : { sandboxEntries: entries };
@@ -109,7 +110,7 @@ async function resolveProject(root: string, entry: string | undefined, scratchDi
       ...(project === undefined ? {} : { project }),
       issues: [...mergeIssues, ...issues],
       unsetEnv: mergeUnsetEnv(unsetEnv, recording.stop()),
-      findings: finding ? [finding] : [],
+      findings: [...fromFindings, ...(finding ? [finding] : [])],
       rules,
       ...sandboxEntries,
       ...locators,
@@ -118,7 +119,7 @@ async function resolveProject(root: string, entry: string | undefined, scratchDi
       reload,
     };
   } catch (err) {
-    return { issues: [...mergeIssues, { message: err instanceof Error ? err.message : String(err) }], unsetEnv: recording.stop(), rules, ...sandboxEntries, ...locators, reload };
+    return { issues: [...mergeIssues, { message: err instanceof Error ? err.message : String(err) }], unsetEnv: recording.stop(), findings: fromFindings, rules, ...sandboxEntries, ...locators, reload };
   } finally {
     recording.stop();
   }
@@ -242,7 +243,7 @@ interface BuildOptions {
 function versionFlag(args: ParsedArgs, name: string): string | undefined {
   const value = args.flags.get(name);
   if (value === undefined) return undefined;
-  if (typeof value !== "string" || !isPlainVersion(value)) throw new Error(`--${name} needs a version such as 6.0.1, the one the project comes from`);
+  if (typeof value !== "string" || !isFromVersion(value)) throw new Error(`--${name} needs a version such as 6.0.1, the one the project comes from`);
   return value;
 }
 

@@ -31,8 +31,11 @@ function rulesOf(report: UpgradeReport | undefined): string[] {
   return (report?.findings ?? []).map((f) => f.rule);
 }
 
-async function projectWithOldBinaries(): Promise<void> {
-  await writeFile(join(dir, "package.json"), JSON.stringify({ name: "app", scripts: { openapi: "kestrel-openapi --out openapi.json" }, dependencies: {} }));
+const JUMP_RULE = "zod/record-key";
+
+async function projectWithZod3Record(): Promise<void> {
+  await writeFile(join(dir, "package.json"), JSON.stringify({ name: "app", dependencies: {} }));
+  await writeFile(join(dir, "schema.ts"), 'import { z } from "zod";\nexport const tags = z.record(z.string());\n');
 }
 
 function hostProject(): LoadResult {
@@ -57,29 +60,31 @@ function hostPlugin(rules: readonly Rule[]): UpgradePlugin {
 
 describe("since on the built-in rules", () => {
   it("runs a rule with since on every check without --from", async () => {
-    await projectWithOldBinaries();
+    await projectWithZod3Record();
     const { report } = await run(["check"]);
-    expect(rulesOf(report)).toContain("scripts/kestrel-binaries");
+    expect(rulesOf(report)).toContain(JUMP_RULE);
   });
 
   it("runs a rule with since when --from is below it", async () => {
-    await projectWithOldBinaries();
-    const { report } = await run(["check", "--from", "5.8.1"]);
-    expect(rulesOf(report)).toContain("scripts/kestrel-binaries");
+    await projectWithZod3Record();
+    for (const from of ["5.8.1", "6.0.0-rc.1"]) {
+      const { report } = await run(["check", "--from", from]);
+      expect(rulesOf(report)).toContain(JUMP_RULE);
+    }
   });
 
   it("skips a rule with since when --from is at or above it", async () => {
-    await projectWithOldBinaries();
-    for (const from of ["6.0.0", "6.0.1"]) {
+    await projectWithZod3Record();
+    for (const from of ["6.0.0", "6.0.1", "6.1.0-rc.1"]) {
       const { report } = await run(["check", "--from", from]);
-      expect(rulesOf(report)).not.toContain("scripts/kestrel-binaries");
+      expect(rulesOf(report)).not.toContain(JUMP_RULE);
     }
   });
 
   it("filters the fix command the same way", async () => {
-    await projectWithOldBinaries();
-    expect(rulesOf((await run(["fix"])).report)).toContain("scripts/kestrel-binaries");
-    expect(rulesOf((await run(["fix", "--from", "6.0.1"])).report)).not.toContain("scripts/kestrel-binaries");
+    await projectWithZod3Record();
+    expect(rulesOf((await run(["fix"])).report)).toContain(JUMP_RULE);
+    expect(rulesOf((await run(["fix", "--from", "6.0.1"])).report)).not.toContain(JUMP_RULE);
   });
 
   it("keeps the rules without since under --from", async () => {
@@ -89,13 +94,28 @@ describe("since on the built-in rules", () => {
   });
 
   it("refuses a --from that is not a version", async () => {
-    await projectWithOldBinaries();
+    await projectWithZod3Record();
     for (const argv of [["check", "--from", "six"], ["check", "--from"], ["fix", "--from", "6.1"], ["check", "--from-host", "latest"]]) {
       const { code, report, stderr } = await run(argv);
       expect(code).toBe(2);
       expect(report).toBeUndefined();
       expect(stderr.join("\n")).toMatch(/--from(-host)? needs a version such as 6\.0\.1/);
     }
+  });
+
+  it("warns about a --from above the engine's major and still runs", async () => {
+    await projectWithZod3Record();
+    const { report } = await run(["check", "--from", `${ENGINE_MAJOR + 1}.0.0`]);
+    const warning = report?.findings.find((f) => f.rule === "upgrade/from");
+    expect(warning?.severity).toBe("warning");
+    expect(warning?.message).toContain(`major above this engine's ${ENGINE_MAJOR}`);
+  });
+
+  it("warns about a --from-host when no host plugin owns the project", async () => {
+    await projectWithZod3Record();
+    const { report } = await run(["check", "--from-host", "3.0.1"]);
+    expect(report?.findings.find((f) => f.rule === "upgrade/from")?.message).toContain("no host plugin owns this project");
+    expect(rulesOf(report)).toContain(JUMP_RULE);
   });
 
   it("gives every built-in since a valid version within the engine's major", () => {
@@ -108,8 +128,8 @@ describe("since on the built-in rules", () => {
 
   it("marks only the 5.8 -> 6.0 rules with since and leaves the version-independent ones without", () => {
     const withSince = new Map(DEFAULT_RULES.filter((r) => r.since !== undefined).map((r) => [r.id, r.since]));
-    for (const id of ["steps/removed", "scripts/kestrel-binaries", "imports/removed-export", "imports/contract-helpers", "delivery/export-llms", "delivery/site-url"]) expect(withSince.get(id), id).toBe("6.0.0");
-    for (const id of ["deps/kestrel-range", "offer/event-queue", "authz/anonymous-read-only", "runtime/single-process"]) expect(withSince.has(id), id).toBe(false);
+    for (const id of ["steps/removed", JUMP_RULE, "zod/object-default", "imports/removed-export", "imports/contract-helpers", "delivery/export-llms", "delivery/site-url"]) expect(withSince.get(id), id).toBe("6.0.0");
+    for (const id of ["deps/kestrel-range", "scripts/kestrel-binaries", "zod/describe-order", "offer/event-queue", "authz/anonymous-read-only", "runtime/single-process"]) expect(withSince.has(id), id).toBe(false);
   });
 });
 
@@ -134,14 +154,17 @@ describe("since on a plugin's rules", () => {
     await writeFile(join(dir, "package.json"), JSON.stringify({ name: "app", dependencies: {} }));
     const { report } = await run(["check", "--from-host", "3.0.1"], [hostPlugin([hostRule("host/odd", "soon")])]);
     expect(rulesOf(report)).toContain("host/odd");
-    expect(report?.findings.some((f) => f.message.includes('rule "host/odd"') && f.message.includes('"soon"'))).toBe(true);
+    const warning = report?.findings.find((f) => f.rule === "upgrade/from");
+    expect(warning?.severity).toBe("warning");
+    expect(warning?.message).toContain('rule "host/odd" has since "soon"');
+    expect(rulesOf(report)).not.toContain("load/failed");
   });
 });
 
 describe("docs/upgrading.md", () => {
   it("lists exactly the built-in rules that carry since", async () => {
     const docs = await readFile(join(dirname(PACKAGE_JSON), "..", "..", "docs", "upgrading.md"), "utf8");
-    const listed = /are the ones for the 5\.8 -> 6\.0 jump:([\s\S]*?)\. The others/.exec(docs)?.[1] ?? "";
+    const listed = /are the ones for the 5\.8 -> 6\.0 jump:([\s\S]*?)\. The others run/.exec(docs)?.[1] ?? "";
     const ids = [...listed.matchAll(/`([a-z]+\/[a-z0-9-]+)`/g)].map((m) => m[1]).sort();
     expect(ids).toEqual(DEFAULT_RULES.filter((r) => r.since !== undefined).map((r) => r.id).sort());
   });

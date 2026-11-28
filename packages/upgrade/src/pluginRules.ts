@@ -1,5 +1,5 @@
 import type { LoadIssue, Rule, UpgradePlugin } from "./plugin.ts";
-import { rulesSince, type RuleRange } from "./ruleSince.ts";
+import { rangeWarnings, rulesSince, type RuleRange } from "./ruleSince.ts";
 import type { SandboxTable } from "./sandbox.ts";
 import { collidingSandboxEntries } from "./sandboxTable.ts";
 
@@ -24,7 +24,7 @@ export async function detectPlugin(plugins: readonly UpgradePlugin[], root: stri
  * version has already reached: a built-in rule against `range.from`, a plugin rule against
  * `range.fromHost`.
  */
-export function mergeRules(defaultRules: readonly Rule[], plugin: UpgradePlugin | undefined, range: RuleRange = {}): { rules: Rule[]; issues: LoadIssue[] } {
+export function mergeRules(defaultRules: readonly Rule[], plugin: UpgradePlugin | undefined, range: RuleRange = {}): { rules: Rule[]; issues: LoadIssue[]; warnings: string[] } {
   const builtInIds = new Set(defaultRules.map((r) => r.id));
   const pluginRules = plugin?.rules ?? [];
   const colliding = pluginRules.filter((r) => builtInIds.has(r.id));
@@ -32,7 +32,7 @@ export function mergeRules(defaultRules: readonly Rule[], plugin: UpgradePlugin 
   const collidingIds = new Set(colliding.map((r) => r.id));
   const builtIn = rulesSince(defaultRules, range.from, "built-in");
   const own = rulesSince(pluginRules.filter((r) => !collidingIds.has(r.id)), range.fromHost, `plugin "${plugin?.kind ?? ""}"`);
-  return { rules: [...builtIn.rules, ...own.rules], issues: [...issues, ...builtIn.issues, ...own.issues] };
+  return { rules: [...builtIn.rules, ...own.rules], issues, warnings: [...rangeWarnings(range, plugin !== undefined), ...builtIn.warnings, ...own.warnings] };
 }
 
 export function mergeSandboxEntries(plugin: UpgradePlugin): { entries?: SandboxTable; issues: LoadIssue[] } {
