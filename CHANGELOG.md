@@ -250,6 +250,13 @@
   `localeColumnKey(locale)` and `localizedColumn(field, locale)` in `helpers/content-locale` build that name;
   `kestrel upgrade data` uses them to read the stored columns.
 
+- `content-default`: the step argument `sortable=<field,field>` of `content.list`, for example
+  `content.list:pages?sortable=title,date`. A `sort` outside the listed fields (and `id`, `createdAt`, `updatedAt`, which
+  are always allowed once the argument is set) answers 400 `VALIDATION`, the `sort` query parameter in `describe()` and
+  the OpenAPI document carries the allowed values as an `enum` (`title` and `-title`), and a name the type does not have
+  fails the boot with `step-argument`. It is no fixed filter; on a type with a field named `sortable`, `?sortable=x`
+  stays a fixed filter. Without the argument every field of the type sorts as before.
+
 ### Changed
 
 - `core`, `h3`: the `http` log line of a request answered with status 500 or above is written through

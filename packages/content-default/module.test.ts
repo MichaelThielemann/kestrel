@@ -5,7 +5,7 @@ import type { ContentDocument } from "@michaelthielemann/kestrel-contracts/conte
 import { PERSISTENCE, type Document } from "@michaelthielemann/kestrel-contracts/persistence";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
-import type { Context, Step, StepFactory } from "@michaelthielemann/kestrel/context";
+import { createContext, type Context, type Step, type StepFactory } from "@michaelthielemann/kestrel/context";
 import type { Contract } from "@michaelthielemann/kestrel/defineContract";
 import type { Deps } from "@michaelthielemann/kestrel/defineModule";
 import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
@@ -551,6 +551,88 @@ describe("content/default: locale codes", () => {
   });
 });
 
+describe("content/default: list?sortable=", () => {
+  async function seeded(arg: string) {
+    const { instance } = await boot();
+    for (const [slug, title] of [["b", "Beta"], ["a", "Alpha"], ["c", "Gamma"]] as const) await run(["content.create:notes"], { body: { slug, title, status: "draft" } }, instance);
+    return { instance, step: `content.list:notes${arg}` };
+  }
+  const slugs = (res: RunResult): string[] => boundaryCast<{ items: Array<{ slug: string }> }>(res.result, "host").items.map((i) => i.slug);
+
+  it("answers a sort inside the list, ascending and descending", async () => {
+    const { instance, step } = await seeded("?sortable=slug,createdAt");
+    expect(slugs(await run([step], { query: { sort: "slug" } }, instance))).toEqual(["a", "b", "c"]);
+    expect(slugs(await run([step], { query: { sort: "-slug" } }, instance))).toEqual(["c", "b", "a"]);
+    expect((await run([step], { query: { sort: "createdAt" } }, instance)).status).toBe(200);
+  });
+
+  it("answers 400 VALIDATION for a sort outside the list and 200 without a sort", async () => {
+    const { instance, step } = await seeded("?sortable=slug");
+    const outside = await run([step], { query: { sort: "title" } }, instance);
+    expect(outside).toMatchObject({ status: 400, code: "VALIDATION" });
+    expect(outside.details?.problems).toEqual([expect.objectContaining({ path: "$.sort" })]);
+    expect((await run([step], {}, instance)).status).toBe(200);
+  });
+
+  it("refuses a sort outside the list inside the step too, when it is called without the runner", async () => {
+    const { instance } = await seeded("");
+    const list = module.steps!(instance).list("notes?sortable=slug");
+    const failed = await list(createContext({ trigger: { kind: "http", name: "t" }, payload: { sort: "title" } }));
+    expect(failed).toMatchObject({ ok: false, error: { code: "VALIDATION" } });
+  });
+
+  it("allows the system fields id, createdAt and updatedAt", async () => {
+    const { instance, step } = await seeded("?sortable=id,createdAt,updatedAt");
+    for (const sort of ["id", "-createdAt", "updatedAt"]) expect((await run([step], { query: { sort } }, instance)).status, sort).toBe(200);
+  });
+
+  it("keeps today's behaviour without sortable: any field of the type sorts", async () => {
+    const { instance } = await seeded("");
+    expect(slugs(await run(["content.list:notes"], { query: { sort: "-slug" } }, instance))).toEqual(["c", "b", "a"]);
+    expect((await run(["content.list:notes"], { query: { sort: "nope" } }, instance)).status).toBe(400);
+  });
+
+  it("fails to build the step with step-argument when sortable names an unknown field or none", async () => {
+    const { instance } = await boot();
+    const steps = module.steps!(instance);
+    for (const arg of ["notes?sortable=slug,nope", "notes?sortable="]) {
+      let caught: unknown;
+      try {
+        steps.list(arg);
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught, arg).toBeInstanceOf(KestrelBootError);
+      expect(caught, arg).toMatchObject({ code: "step-argument", module: "content/default" });
+    }
+  });
+
+  it("does not treat sortable as a fixed filter", async () => {
+    const { instance, step } = await seeded("?sortable=slug");
+    expect(slugs(await run([step], {}, instance))).toHaveLength(3);
+  });
+
+  it("describes sort with an enum of the listed fields in both directions", async () => {
+    const { instance } = await boot();
+    const list = module.describe!(instance).list;
+    const query = boundaryCast<{ sort: unknown }>((typeof list === "function" ? list("notes?sortable=slug,id") : list).query, "host");
+    expect(query.sort).toMatchObject({ type: "string", enum: ["slug", "-slug", "id", "-id"] });
+    const open = module.describe!(instance).list;
+    expect(boundaryCast<{ sort: Record<string, unknown> }>((typeof open === "function" ? open("notes") : open).query, "host").sort.enum).toBeUndefined();
+  });
+
+  it("leaves ?sortable=x a fixed filter on a type that has a field named sortable", async () => {
+    const types = { rows: { kind: "multi", fields: { sortable: "text", title: "text" } } };
+    const { instance } = await boot({ types });
+    await run(["content.create:rows"], { body: { sortable: "x", title: "one" } }, instance);
+    await run(["content.create:rows"], { body: { sortable: "y", title: "two" } }, instance);
+    const res = await run(["content.list:rows?sortable=x"], {}, instance);
+    expect(boundaryCast<{ items: Array<{ title: string }> }>(res.result, "host").items.map((i) => i.title)).toEqual(["one"]);
+    const list = module.describe!(instance).list;
+    expect(boundaryCast<{ sort: Record<string, unknown> }>((typeof list === "function" ? list("rows?sortable=x") : list).query, "host").sort.enum).toBeUndefined();
+  });
+});
+
 describe("content/default: atomicSafe is pinned", () => {
   it("every step is atomic-safe", async () => {
     const { instance } = await boot();
@@ -661,8 +743,20 @@ describe("content/default: step arguments the content model does not know", () =
     await kestrel.stop();
   });
 
+  it("refuses to boot a list whose sortable names an unknown field, as a step-argument problem", async () => {
+    const input = {
+      config: { modules: [{ use: "./persistence-fake.ts" }, { use: "@michaelthielemann/kestrel-content-default", config: model }], triggers: [] },
+      modules: [persistence, module],
+      pipelines: [definePipeline({ name: "p", steps: ["content.list:pages?sortable=title,nope"] })],
+      logger: silentLogger,
+    };
+    const checked = await checkBoot(input, { setup: "all" });
+    expect(checked.errors).toEqual([expect.objectContaining({ code: "step-argument", pipeline: "p" })]);
+    expect(checked.errors[0]?.reason).toContain('"nope"');
+  });
+
   it("stays silent for known types, fields and options, system fields, fallback and an option that looks like a number", async () => {
-    const steps = ["content.list:pages?status=published", "content.get:pages?fallback=true", "content.list:pages?id=x&createdAt=1&updatedAt=2", "content.list:levels?rank=1", "content.update:pages", "content.removeTranslation:pages", "content.validate:levels"];
+    const steps = ["content.list:pages?status=published", "content.get:pages?fallback=true", "content.list:pages?id=x&createdAt=1&updatedAt=2", "content.list:levels?rank=1", "content.list:pages?sortable=title,id", "content.list:pages?status=published&sortable=updatedAt", "content.update:pages", "content.removeTranslation:pages", "content.validate:levels"];
     const { warnings, kestrel } = await bootWith(steps);
     expect(warnings).toEqual([]);
     await kestrel.stop();

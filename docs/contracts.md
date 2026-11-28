@@ -417,4 +417,8 @@ that the client cannot override. That same step refuses to also carry `?fallback
 status-unaware by contract, so a filtered read must never use it; combining them fails to boot,
 naming the step and pointing at `site.resolve` instead.
 
+The step argument `sortable=<field,field>` of `content.list` is no filter: it names the fields a client may sort by (fields
+of the type and `id`, `createdAt`, `updatedAt`), and any other `sort` is `VALIDATION`. A name that is not a field of the
+type fails the boot with `step-argument`. On a type that has a field named `sortable`, `?sortable=x` stays a fixed filter.
+
 A type only becomes its own module once it needs *behavior* (media: upload into `blobstore@1`).

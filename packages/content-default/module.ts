@@ -35,12 +35,12 @@ const LOCALE_CODE = /^[A-Za-z0-9_-]+$/;
 
 type ContentInstance = ContentDefault & { maxLimit: number; defaultLimit: number; rejectNullRequired: boolean; logger: Logger };
 
-function argumentProblems(model: ContentModel, type: string, raw: Record<string, string>): string[] {
+function argumentProblems(model: ContentModel, type: string, raw: Record<string, string>, verb: string): string[] {
   const definition = Object.hasOwn(model.types, type) ? model.types[type] : undefined;
   if (definition === undefined) return [`the content model has no type "${type}"`];
   const problems: string[] = [];
   for (const [field, value] of Object.entries(raw)) {
-    if (field === "fallback" || SYSTEM_FIELDS.has(field)) continue;
+    if (field === "fallback" || SYSTEM_FIELDS.has(field) || (verb === "list" && field === SORTABLE && !Object.hasOwn(definition.fields, SORTABLE))) continue;
     const declared = Object.hasOwn(definition.fields, field) ? definition.fields[field] : undefined;
     if (declared === undefined) problems.push(`"${type}" has no field "${field}"`);
     else if (typeof declared !== "string" && declared.type === "enum" && !(declared.options ?? []).includes(value)) problems.push(`"${type}.${field}" has no option "${value}" (${(declared.options ?? []).join(", ")})`);
@@ -49,11 +49,40 @@ function argumentProblems(model: ContentModel, type: string, raw: Record<string,
 }
 
 const FILTERED = new Set(["get", "list"]);
+const SORTABLE = "sortable";
+
+interface ListArgument {
+  type: string;
+  fixed: Record<string, unknown>;
+  sortable?: string[];
+}
+
+function listArgument(model: ContentModel, arg: string): ListArgument {
+  const { target, fixed, raw } = parseStepArgument(arg);
+  const declared = Object.hasOwn(model.types, target) && Object.hasOwn(model.types[target]?.fields ?? {}, SORTABLE);
+  if (!Object.hasOwn(raw, SORTABLE) || declared) return { type: target, fixed };
+  const { [SORTABLE]: _sortable, ...rest } = fixed;
+  void _sortable;
+  const fields = [...new Set((raw[SORTABLE] ?? "").split(",").map((f) => f.trim()).filter((f) => f !== ""))];
+  return { type: target, fixed: rest, sortable: fields };
+}
+
+function assertSortableFields(model: ContentModel, step: string, type: string, fields: readonly string[]): void {
+  if (fields.length === 0) throw new KestrelBootError("content/default", `${step}: sortable names no field`, "step-argument");
+  const declared = Object.hasOwn(model.types, type) ? model.types[type]?.fields : undefined;
+  if (declared === undefined) return;
+  const unknown = fields.filter((f) => !SYSTEM_FIELDS.has(f) && !Object.hasOwn(declared, f));
+  if (unknown.length > 0) throw new KestrelBootError("content/default", `${step}: sortable names ${unknown.map((f) => `"${f}"`).join(", ")}, which "${type}" does not have`, "step-argument");
+}
+
+function sortValues(fields: readonly string[]): string[] {
+  return fields.flatMap((f) => [f, `-${f}`]);
+}
 
 function checked<S>(content: ContentInstance, verb: string, build: (arg: string) => S): (arg: string) => S {
   return (arg: string) => {
     const { target, raw } = FILTERED.has(verb) ? parseStepArgument(arg) : { target: arg, raw: {} };
-    const problems = argumentProblems(content.model(), target, raw);
+    const problems = argumentProblems(content.model(), target, raw, verb);
     if (problems.length > 0) {
       const step = `content.${verb}:${arg}`;
       logWarn(content.logger, `content/default: ${step}: ${problems.join("; ")}; every call of the step fails or finds nothing, and a later major refuses it at boot`, { step, type: target });
@@ -103,7 +132,7 @@ function expectedOf(ctx: Context): Result<{ expectedUpdatedAt?: number }, Kestre
   return ok({ expectedUpdatedAt: Number(text) });
 }
 
-function listOptions(ctx: Context, maxLimit: number, defaultLimit: number): Result<ListOptions, KestrelError> {
+function listOptions(ctx: Context, maxLimit: number, defaultLimit: number, sortable?: readonly string[]): Result<ListOptions, KestrelError> {
   const options: ListOptions = { limit: defaultLimit };
   const limit = integerParam(ctx, "limit");
   if (isErr(limit)) return limit;
@@ -120,6 +149,7 @@ function listOptions(ctx: Context, maxLimit: number, defaultLimit: number): Resu
   }
   const sort = first(ctx.payload.sort);
   if (sort !== undefined && sort !== "") {
+    if (sortable !== undefined && !sortValues(sortable).includes(sort)) return ctx.fail("VALIDATION", `content/default: sort must be one of ${sortValues(sortable).join(", ")}`);
     const desc = sort.startsWith("-");
     options.sort = { [desc ? sort.slice(1) : sort]: desc ? "desc" : "asc" };
   }
@@ -162,6 +192,11 @@ function describeContent(content: ContentInstance) {
   const STALE = "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt)";
   const pageSchema = (type: string): JsonSchema => ({ type: "object", properties: { items: { type: "array", items: docSchema(type) }, total: { type: "number" } }, required: ["items", "total"] });
   const typeOf = (arg: string): string => parseStepArgument(arg).target;
+  const sortQuery = (arg: string): JsonSchema => {
+    const { sortable } = listArgument(model, arg);
+    const base: JsonSchema = { type: "string", description: "field name, prefix - for descending" };
+    return sortable === undefined ? base : { ...base, enum: sortValues(sortable) };
+  };
   const canMiss = (arg: string): boolean => {
     const { target: type, fixed } = parseStepArgument(arg);
     const { fallback: _fallback, ...filter } = fixed;
@@ -191,7 +226,7 @@ function describeContent(content: ContentInstance) {
       summary: `List ${typeOf(arg)}`,
       reads: [],
       writes: ["result"],
-      query: { ...localeQuery(), limit: { type: "integer", minimum: 1, maximum: content.maxLimit }, offset: { type: "integer", minimum: 0 }, sort: { type: "string", description: "field name, prefix - for descending" } },
+      query: { ...localeQuery(), limit: { type: "integer", minimum: 1, maximum: content.maxLimit }, offset: { type: "integer", minimum: 0 }, sort: sortQuery(arg) },
       output: pageSchema(typeOf(arg)),
       errors: { 400: "invalid limit, offset, sort or locale" },
       atomicSafe: true,
@@ -288,11 +323,12 @@ export default defineModule({
       };
     })),
     list: stepFactory(checked(content, "list", (arg: string) => {
-      const { target: type, fixed } = parseStepArgument(arg);
+      const { type, fixed, sortable } = listArgument(content.model(), arg);
+      if (sortable !== undefined) assertSortableFields(content.model(), `content.list:${arg}`, type, sortable);
       const { fallback: fallbackFlag, ...filter } = fixed;
       assertNoFallbackWithFilter(fallbackFlag, filter);
       return async (ctx: Context) => {
-        const parsed = listOptions(ctx, content.maxLimit, content.defaultLimit);
+        const parsed = listOptions(ctx, content.maxLimit, content.defaultLimit, sortable);
         if (isErr(parsed)) return parsed;
         const locale = localeOf(ctx, fixed);
         const page = await content.list(type, filter, { ...parsed.value, ...locale });
