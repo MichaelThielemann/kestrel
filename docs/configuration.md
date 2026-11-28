@@ -158,8 +158,10 @@ Three forms, all equal-standing inputs to the same runner:
   going, the tick is skipped and logged as a warning, or as an error naming the pipeline and its run
   time once that run has been going for `longRunThresholdMs`. A run past that threshold also appears
   in `kestrel.health()` as a note (see `docs/architecture.md`); nothing ends it. Each minute is
-  evaluated at most once, also when a timer fires a little early; a minute missed while the event
-  loop was blocked or the process was down is not made up. The fields are read in the local time
+  evaluated at most once, also when a timer fires a little early; minutes missed while the event
+  loop was blocked are logged as a warning and not made up, nor are those of a time the process was
+  down. When the system clock steps back, the scheduler logs a warning and evaluates the minutes
+  from the new time on, so a minute can run again. The fields are read in the local time
   zone of the process, so an expression in the hour of a daylight saving change can be skipped or
   run twice; run the process in UTC to avoid that.
 

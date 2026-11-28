@@ -22,9 +22,18 @@ export function startCron(entries: readonly CronEntry[], run: Runner, logger: Lo
   const tick = () => {
     const date = now();
     const minute = Math.floor(date.getTime() / 60_000);
-    if (minute <= lastMinute) {
+    if (minute === lastMinute) {
       schedule();
       return;
+    }
+    const minuteIso = (m: number) => new Date(m * 60_000).toISOString();
+    if (minute < lastMinute) {
+      logWarn(logger, `cron: the clock stepped back from ${minuteIso(lastMinute)} to ${minuteIso(minute)}; evaluating ${minuteIso(minute)}`, { from: minuteIso(lastMinute), to: minuteIso(minute) });
+    } else if (minute > lastMinute + 1) {
+      const skippedMinutes = minute - lastMinute - 1;
+      const from = minuteIso(lastMinute + 1);
+      const to = minuteIso(minute - 1);
+      logWarn(logger, `cron: skipped ${skippedMinutes} minute${skippedMinutes === 1 ? "" : "s"} from ${from} to ${to}; they are not made up`, { skippedMinutes, from, to });
     }
     lastMinute = minute;
     for (const entry of entries) {

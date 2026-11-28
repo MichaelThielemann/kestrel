@@ -126,6 +126,55 @@ describe("startCron", () => {
     stop();
   });
 
+  it("warns and evaluates again when the clock steps back", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-01T00:10:00.000Z"));
+    const { logger, warnings } = collectingLogger();
+    let skewMs = 0;
+    const now = () => new Date(Date.now() - skewMs);
+    const minutes: string[] = [];
+    const run: Runner = async () => {
+      minutes.push(now().toISOString().slice(11, 16));
+      return { runId: `r${minutes.length}`, status: 200 };
+    };
+
+    const stop = startCron([createCronEntry("* * * * *", "sync")], run, logger, now);
+    await vi.advanceTimersByTimeAsync(60_000);
+    skewMs = 600_000;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(minutes).toEqual(["00:11", "00:02"]);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.message).toMatch(/clock stepped back from 2026-01-01T00:11:00.000Z to 2026-01-01T00:02:00.000Z/);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(minutes).toEqual(["00:11", "00:02", "00:03"]);
+    expect(warnings).toHaveLength(1);
+    stop();
+  });
+
+  it("warns about minutes it skipped without making them up", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
+    const { logger, warnings } = collectingLogger();
+    let skewMs = 0;
+    const now = () => new Date(Date.now() - skewMs);
+    const minutes: string[] = [];
+    const run: Runner = async () => {
+      minutes.push(now().toISOString().slice(11, 16));
+      return { runId: `r${minutes.length}`, status: 200 };
+    };
+
+    const stop = startCron([createCronEntry("* * * * *", "sync")], run, logger, now);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(warnings).toHaveLength(0);
+    skewMs = -180_000;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(minutes).toEqual(["00:01", "00:05"]);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.message).toMatch(/skipped 3 minutes from 2026-01-01T00:02:00.000Z to 2026-01-01T00:04:00.000Z/);
+    expect(warnings[0]?.data).toEqual({ skippedMinutes: 3, from: "2026-01-01T00:02:00.000Z", to: "2026-01-01T00:04:00.000Z" });
+    stop();
+  });
+
   it("logs a failing run and keeps ticking", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
