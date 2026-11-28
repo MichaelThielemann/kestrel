@@ -1,6 +1,7 @@
 import { readManifest } from "../backup.ts";
 import { messageOf } from "../context.ts";
-import { readUpdateRun, reportOf, retirePending, RUN_STEP } from "./journal.ts";
+import { readUpdateRun, reportOf } from "./journal.ts";
+import { begunRollback, failedAfterStop, resumeAction } from "./resumeAction.ts";
 import { finishStartedRollback, guardRollback, startedPrevious, type StartedPrevious } from "./rollback.ts";
 import { stoppedAfterRollback } from "./status.ts";
 import { retireStep, verifyCommand } from "./verify.ts";
@@ -11,11 +12,6 @@ async function outcome(ctx: UpdateContext, runId: string, exitCode: UpdateExitCo
   const run = await readUpdateRun(ctx, runId).catch(() => null);
   return { exitCode, runId, state: run?.state ?? fallback, message, report: run === null ? { runId, steps: [], downtimeMs: null } : reportOf(run) };
 }
-
-const afterLastAccept = (run: UpdateRun): UpdateRecord[] => {
-  const accepted = run.records.map((r) => r.step === "accept" && r.state === "done").lastIndexOf(true);
-  return run.records.slice(accepted + 1);
-};
 
 function reasonOf(record: UpdateRecord): RollbackReason {
   const kind = record.data.reason;
@@ -51,13 +47,6 @@ async function finishOrGuard(ctx: UpdateContext, run: UpdateRun, started: Starte
   return rollBackAgain(ctx, run, reason);
 }
 
-function failedAfterStop(run: UpdateRun): string | null {
-  if (run.state !== "down" && run.state !== "verifying") return null;
-  const last = run.records.filter((r) => r.phase === "deploy" && r.step !== RUN_STEP && r.step !== "run-done" && r.step !== "run-failed").at(-1);
-  if (last === undefined || last.state !== "failed" || last.step === "stop") return null;
-  return `${last.step}: ${typeof last.data.error === "string" ? last.data.error : "failed"}`;
-}
-
 async function guardAgain(ctx: UpdateContext, run: UpdateRun): Promise<string | null> {
   if (run.cutoverBackup === null) return null;
   const manifest = await readManifest(ctx, run.cutoverBackup);
@@ -81,16 +70,12 @@ async function guardAgain(ctx: UpdateContext, run: UpdateRun): Promise<string | 
  * refused after `accept` is not resumed.
  */
 export async function resume(ctx: UpdateContext, run: UpdateRun): Promise<UpdateOutcome> {
-  const since = afterLastAccept(run);
-  const begun = since.filter((r) => r.step === "rollback" && r.state === "started").at(-1);
-  const verifyFailed = since.some((r) => r.step === "verify" && r.state === "done" && (r.phase === "deploy" || r.phase === "verify") && r.data.verdict === "failed");
-  const accepted = since.length < run.records.length;
-  const failedStep = failedAfterStop(run);
-  const action = retirePending(run) ? "retire" : run.state === "rolling-back" ? (begun !== undefined ? "rollback" : verifyFailed && !accepted ? "rollback-failed-verify" : null) : run.state === "halted" ? "verify" : failedStep !== null ? "rollback-failed-step" : run.state === "deploying" || run.state === "down" || run.state === "verifying" ? "deploy" : null;
+  const action = resumeAction(run);
   if (action === null) return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`run ${literal(run.runId)} is ${literal(run.state)}; there is nothing to resume${run.state === "rolling-back" ? literal(" (no rollback began; update rollback starts one)") : literal("")}`, run.state);
   await ctx.journal.record("resume", "started", { phase: "resume", state: run.state, lastDone: run.lastDone });
   switch (action) {
     case "rollback": {
+      const begun = begunRollback(run);
       const reason: RollbackReason = begun === undefined ? { kind: "automatic", failure: "verification failed" } : reasonOf(begun);
       const started = startedPrevious(run);
       return started === null ? rollBackAgain(ctx, run, reason) : finishOrGuard(ctx, run, started, reason);
@@ -99,7 +84,7 @@ export async function resume(ctx: UpdateContext, run: UpdateRun): Promise<Update
     case "rollback-failed-step": {
       const refused = await guardAgain(ctx, run);
       if (refused !== null) return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`not rolled back: ${refused}; run update resume --env ${literal(ctx.envName)} --run ${literal(run.runId)} again with the answer`, run.state);
-      return rollBackAgain(ctx, run, { kind: "automatic", failure: failedStep ?? "verification failed" });
+      return rollBackAgain(ctx, run, { kind: "automatic", failure: failedAfterStop(run) ?? "verification failed" });
     }
     case "verify":
       if (run.promoted === null) return outcome(ctx, run.runId, UPDATE_EXIT.refused, fixedText`run ${literal(run.runId)} is halted without a recorded promotion; run update rollback or update abort`, run.state);

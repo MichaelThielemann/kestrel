@@ -1,7 +1,8 @@
 import { parseJsonOrNull } from "../layout.ts";
 import { fixedText, literal } from "../redact.ts";
 import { stableList } from "../store.ts";
-import { listUpdateRuns, readUpdateRun, reportOf, retirePending, RUN_STEP } from "./journal.ts";
+import { listUpdateRuns, readUpdateRun, reportOf, RUN_STEP } from "./journal.ts";
+import { resumeAction } from "./resumeAction.ts";
 import { obsoleteSavedCode } from "./savedCode.ts";
 import { OPEN_STATES, type UpdateContext, type UpdateReport, type UpdateRun, type UpdateRunState, type VersionSet } from "./types.ts";
 
@@ -68,22 +69,28 @@ export function stoppedAfterRollback(ctx: Pick<UpdateContext, "envName">, what: 
 /**
  * The command run `run`, opened by `command`, needs next, or null when it needs nothing; for a run whose rollback left
  * the app stopped, a deploy of the previous release ({@link previousReleaseDeploy}); for a verified or accepted run whose retire of the previous
- * releases did not end, `update resume`.
+ * releases did not end, `update resume`. `update resume` is named only for a run it continues; a `rolling-back` run
+ * whose rollback did not begin and that `update resume` does not roll back needs `update rollback`.
  */
 export function nextCommand(run: UpdateRun, command: string): string | null {
   const scope = fixedText`--env ${literal(run.env)} --run ${literal(run.runId)}`;
   if (command === "update prepare") return run.state === "prepared" ? fixedText`node .kestrel-ops/run.mjs deploy --env ${literal(run.env)}` : null;
-  if (retirePending(run)) return fixedText`kestrel update resume ${scope}`;
+  const action = resumeAction(run);
+  const resume = fixedText`kestrel update resume ${scope}`;
+  const resumeOr = (otherwise: string): string => (action === null ? otherwise : resume);
+  const rollback = fixedText`kestrel update rollback ${scope}`;
+  const abort = fixedText`kestrel update abort ${scope}`;
+  if (action === "retire") return resume;
   switch (run.state) {
     case "deploying":
-      return fixedText`kestrel update abort ${scope}`;
+      return abort;
     case "down":
-      return run.records.some((r) => r.phase === "deploy" && r.step === "stop" && r.state === "done") ? fixedText`kestrel update resume ${scope}` : fixedText`kestrel update abort ${scope}`;
+      return run.records.some((r) => r.phase === "deploy" && r.step === "stop" && r.state === "done") ? resumeOr(abort) : abort;
     case "verifying":
     case "rolling-back":
-      return fixedText`kestrel update resume ${scope}`;
+      return resumeOr(rollback);
     case "halted":
-      return run.records.filter((r) => r.step === "verify" && r.state === "done").at(-1)?.data.held === true ? fixedText`kestrel update rollback ${scope}` : fixedText`kestrel update resume ${scope}`;
+      return run.records.filter((r) => r.step === "verify" && r.state === "done").at(-1)?.data.held === true ? rollback : resumeOr(rollback);
     case "verified":
       return fixedText`kestrel update accept ${scope}`;
     case "accepted":

@@ -19,7 +19,7 @@ import { computePlan, pinsCutover, planHash, releaseContentMigrations, replicaCo
 import { previousReleaseStart, startedPrevious } from "./rollback.ts";
 import { releaseStorages } from "./storages.ts";
 import type { RecordedConfiguration } from "./target.ts";
-import { UPDATE_EXIT, type RollbackResult, type UpdateContext, type UpdateOutcome, type UpdatePlan, type UpdateReceipt, type UpdateRecord, type UpdateRun, type VerifyResult, type VersionSet } from "./types.ts";
+import { UPDATE_EXIT, type DeployStep, type RollbackResult, type UpdateContext, type UpdateOutcome, type UpdatePlan, type UpdateReceipt, type UpdateRecord, type UpdateRun, type VerifyResult, type VersionSet } from "./types.ts";
 import { stoppedAfterRollback } from "./status.ts";
 import { concludeVerify, outcomeOf } from "./verify.ts";
 
@@ -37,7 +37,7 @@ interface Flow {
   startedBefore: boolean;
 }
 
-const record = (ctx: UpdateContext, step: string, state: "started" | "done" | "failed" | "skipped", data: Record<string, unknown> = {}): Promise<void> => ctx.journal.record(step, state, { phase: "deploy", ...data });
+const record = (ctx: UpdateContext, step: DeployStep, state: "started" | "done" | "failed" | "skipped", data: Record<string, unknown> = {}): Promise<void> => ctx.journal.record(step, state, { phase: "deploy", ...data });
 
 const sleeper = (ctx: UpdateContext) => ctx.poll.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
 
@@ -114,7 +114,7 @@ function stopQuestion(ctx: UpdateContext, plan: UpdatePlan): string {
  * cutover state; unverifiable halts with exit 1 and leaves the new release running.
  */
 export async function deploy(ctx: UpdateContext): Promise<UpdateOutcome> {
-  let step = "gate";
+  let step: DeployStep = "gate";
   let stopBegun = false;
   let flow: Flow;
   try {
@@ -169,7 +169,7 @@ async function failedStop(ctx: UpdateContext, error: unknown): Promise<UpdateOut
   return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`the deploy failed at stop: ${messageOf(error)}; the app ${now === null ? literal("may be stopped (its state cannot be read)") : literal("is stopped")} and did not start again; do not start it by hand while the run is open; run update abort --env ${literal(ctx.envName)} --run ${literal(ctx.run.id)}`);
 }
 
-function interruptedAfterStop(ctx: UpdateContext, step: string): string {
+function interruptedAfterStop(ctx: UpdateContext, step: DeployStep): string {
   const scope = fixedText`--env ${literal(ctx.envName)} --run ${literal(ctx.run.id)}`;
   const state = step === "verify" ? "the new release runs and is not verified" : step === "start" ? "the new release may be starting and is not verified" : "the app is stopped; do not start it by hand";
   return fixedText`${state}; run update resume ${scope} to continue the run, or update abort ${scope} to end it`;
@@ -184,7 +184,7 @@ async function afterStop(ctx: UpdateContext, flow: Flow, entry: Entry): Promise<
   const order: Entry[] = ["seal", "cutover-backup", "migrate", "swap", "start", "verify"];
   const from = order.indexOf(entry);
   const at = (e: Entry): boolean => order.indexOf(e) >= from;
-  let step: string = entry;
+  let step: DeployStep = entry;
   let result: VerifyResult;
   try {
     if (at("seal")) {

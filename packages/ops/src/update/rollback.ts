@@ -17,13 +17,19 @@ import { updateKeys } from "./layout.ts";
 import { reportedVersions, runtimeOf } from "./plan.ts";
 import { stoppedAfterRollback } from "./status.ts";
 import type { ConfigurationRestore, RecordedConfiguration } from "./target.ts";
-import { OPEN_STATES, UPDATE_EXIT, type DerivedReport, type RollbackReason, type RollbackResult, type UpdateContext, type UpdateExitCode, type UpdateOutcome, type UpdateRun, type UpdateRunState } from "./types.ts";
+import { OPEN_STATES, UPDATE_EXIT, type DerivedReport, type RollbackReason, type RollbackResult, type RollbackStep, type UpdateContext, type UpdateExitCode, type UpdateOutcome, type UpdateRecord, type UpdateRun, type UpdateRunState } from "./types.ts";
 import { fixedLines, fixedText, literal } from "../redact.ts";
 
 /** The table a rollback adds to the database it promotes for a release before 6, holding one marker row per rollback. */
 export const PROVENANCE_TABLE = "kestrel_ops_provenance";
 
 const DELIVERY_PASSES = 5;
+
+type RollbackJournalStep = RollbackStep | "rollback" | "unpin";
+
+const record = (ctx: UpdateContext, step: RollbackJournalStep, state: UpdateRecord["state"], data: Record<string, unknown> = {}): Promise<void> => ctx.journal.record(step, state, data);
+
+const recordFailure = (ctx: UpdateContext, step: RollbackJournalStep, data: Record<string, unknown>): Promise<void> => recordQuietly(ctx, step, "failed", data);
 
 const sleepOf = (ctx: UpdateContext): ((ms: number) => Promise<void>) => ctx.poll.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
 
@@ -139,37 +145,37 @@ async function stopAndSeal(ctx: UpdateContext, run: UpdateRun): Promise<SealStat
       ctx.out.warn(`the stopped replica could not be read: ${messageOf(cause)}`);
       return null;
     });
-    await ctx.journal.record("seal", "done", seal === null ? { state: "unreadable" } : { state: seal.state, generation: seal.generation });
+    await record(ctx, "seal", "done", seal === null ? { state: "unreadable" } : { state: seal.state, generation: seal.generation });
     return seal?.state ?? "unreadable";
   }
-  await ctx.journal.record("stop", "skipped", { reason: "the app is stopped" });
+  await record(ctx, "stop", "skipped", { reason: "the app is stopped" });
   const seal = await readSeal(ctx, runtimeOf(running) ?? runtimeOf(await reportedVersions(ctx))).catch(() => null);
   const state = seal?.state ?? "unreadable";
-  await ctx.journal.record("seal", state === "sealed" ? "skipped" : "done", seal === null ? { state } : { state, generation: seal.generation });
+  await record(ctx, "seal", state === "sealed" ? "skipped" : "done", seal === null ? { state } : { state, generation: seal.generation });
   return state;
 }
 
 async function restoreDroplet(ctx: UpdateContext, run: UpdateRun, recorded: RecordedConfiguration | null): Promise<boolean> {
   const wanted = run.previousDroplet ?? recorded?.droplet ?? null;
   if (wanted === null) {
-    await ctx.journal.record("restore-droplet", "failed", { reason: "the run recorded no previous droplet" });
+    await record(ctx, "restore-droplet", "failed", { reason: "the run recorded no previous droplet" });
     ctx.out.error("the run recorded no previous droplet; the app stays stopped on the cutover state");
     return false;
   }
   if ((await ctx.target.currentDroplet()) === wanted) {
-    await ctx.journal.record("restore-droplet", "skipped", { droplet: wanted });
+    await record(ctx, "restore-droplet", "skipped", { droplet: wanted });
     return true;
   }
   if ((await ctx.target.listDroplets()).some((d) => d.guid === wanted)) {
     await ctx.target.setDroplet(wanted);
-    await ctx.journal.record("restore-droplet", "done", { droplet: wanted });
+    await record(ctx, "restore-droplet", "done", { droplet: wanted });
     return true;
   }
   const key = updateKeys.droplet(ctx.envName, run.runId, wanted);
   const bits = await ctx.backups.get(ctx.location + key);
   if (bits === null || ctx.target.restoreDroplet === undefined) {
     const reason = `droplet ${wanted} is gone and ${bits === null ? "no bits of it were saved" : "the target cannot upload droplet bits"}`;
-    await ctx.journal.record("restore-droplet", "failed", { droplet: wanted, reason });
+    await record(ctx, "restore-droplet", "failed", { droplet: wanted, reason });
     ctx.out.error(`${reason}; the app stays stopped on the cutover state: deploy the previous release again and start it`);
     return false;
   }
@@ -177,7 +183,7 @@ async function restoreDroplet(ctx: UpdateContext, run: UpdateRun, recorded: Reco
   writeFileSync(file, bits, { mode: 0o600 });
   const uploaded = await ctx.target.restoreDroplet(file);
   await ctx.target.setDroplet(uploaded);
-  await ctx.journal.record("restore-droplet", "done", { droplet: uploaded, savedAs: key, replaces: wanted });
+  await record(ctx, "restore-droplet", "done", { droplet: uploaded, savedAs: key, replaces: wanted });
   return true;
 }
 
@@ -216,15 +222,15 @@ async function rollBackStopped(ctx: UpdateContext, run: UpdateRun, manifest: Man
   writeMarker(dbFile, marker, run.runId, ctx.clock());
   const clock = await appClock(ctx);
   const promoted = await promote({ store: ctx.app, prefix: ctx.env.app.replicaPrefix, target: ctx.target, database: dbFile, origin: { kind: "restore", source: manifest.id }, serverNow: clock.now, skewMs: clock.skewMs, clock: ctx.clock, poll: ctx.poll });
-  await ctx.journal.record("re-promote", "done", { generation: promoted.generation, nonce: promoted.nonce, sha256: promoted.sha256, sessionsDeleted, marker });
+  await record(ctx, "re-promote", "done", { generation: promoted.generation, nonce: promoted.nonce, sha256: promoted.sha256, sessionsDeleted, marker });
 
   const blobs = await jsonl<BlobEntry>(ctx, keys.blobs(manifest.id));
   const originalsRestored = await restoreOriginals(ctx, blobs, false);
-  await ctx.journal.record("restore-originals", "done", { restored: originalsRestored });
+  await record(ctx, "restore-originals", "done", { restored: originalsRestored });
 
   const delivery = await replaceDelivery(ctx, await jsonl<SiteEntry>(ctx, keys.site(manifest.id)), clock);
   const derived = await compareDerived(ctx, manifest.id);
-  await ctx.journal.record("restore-delivery", "done", { written: delivery.written.length, removed: delivery.removed.length, relisted: delivery.relisted, derived: derivedRecord(derived) });
+  await record(ctx, "restore-delivery", "done", { written: delivery.written.length, removed: delivery.removed.length, relisted: delivery.relisted, derived: derivedRecord(derived) });
   const differing = [...derived.added, ...derived.changed, ...derived.missing];
   if (differing.length > 0) ctx.out.warn(fixedText`derived keys differ from the cutover backup ${literal(manifest.id)}: ${derived.added.length} added, ${derived.changed.length} changed, ${derived.missing.length} missing, such as ${differing.slice(0, 5).join(", ")}; the release renders them again`);
 
@@ -232,32 +238,32 @@ async function rollBackStopped(ctx: UpdateContext, run: UpdateRun, manifest: Man
   let configuration: ConfigurationRestore = { set: [], removed: [], unchanged: [], unrestorable: [] };
   if (recorded === null) {
     ctx.out.warn(fixedText`run ${literal(run.runId)} recorded no configuration; the app keeps its current one`);
-    await ctx.journal.record("restore-configuration", "skipped", { reason: "no recorded configuration" });
+    await record(ctx, "restore-configuration", "skipped", { reason: "no recorded configuration" });
   } else {
     configuration = await ctx.target.restoreConfiguration(recorded);
-    await ctx.journal.record("restore-configuration", "done", { ...configuration });
+    await record(ctx, "restore-configuration", "done", { ...configuration });
     for (const name of configuration.unrestorable) ctx.out.warn(`${name} holds another value than when the update began; its old value is not known and was not restored`);
   }
 
   const result: RollbackResult = { ended: "stopped", generation: promoted.generation, seal, delivery, originalsRestored, configuration: { set: configuration.set, removed: configuration.removed, unrestorable: configuration.unrestorable }, derived };
   if (!(await restoreDroplet(ctx, run, recorded))) {
-    await ctx.journal.record("start", "skipped", { reason: "no previous droplet to start" });
-    await ctx.journal.record("rollback", "done", { ended: "stopped", generation: promoted.generation });
+    await record(ctx, "start", "skipped", { reason: "no previous droplet to start" });
+    await record(ctx, "rollback", "done", { ended: "stopped", generation: promoted.generation });
     return result;
   }
 
   await waitUntilStartable(ctx, promoted.at, clock);
-  await ctx.journal.record("start", "started", { generation: promoted.generation });
+  await record(ctx, "start", "started", { generation: promoted.generation });
   progress.started = true;
   await startTarget(ctx);
   try {
-    await ctx.journal.record("rollback-verify", "done", await verifyPrevious(ctx, promoted, marker));
+    await record(ctx, "rollback-verify", "done", await verifyPrevious(ctx, promoted, marker));
   } catch (error) {
-    await recordQuietly(ctx, "rollback-verify", "failed", { message: messageOf(error) });
+    await recordFailure(ctx, "rollback-verify", { message: messageOf(error) });
     throw error;
   }
-  if (await releaseUpdatePin(ctx, manifest.id, run.runId)) await ctx.journal.record("unpin", "done", { backupId: manifest.id });
-  await ctx.journal.record("rollback", "done", { ended: "previous-release", generation: promoted.generation });
+  if (await releaseUpdatePin(ctx, manifest.id, run.runId)) await record(ctx, "unpin", "done", { backupId: manifest.id });
+  await record(ctx, "rollback", "done", { ended: "previous-release", generation: promoted.generation });
   return { ...result, ended: "previous-release" };
 }
 
@@ -285,13 +291,13 @@ export async function rollback(ctx: UpdateContext, run: UpdateRun, reason: Rollb
   }
   const manifest = await readManifest(ctx, run.cutoverBackup);
   if (manifest === null) throw new OpsError(fixedText`the cutover backup ${literal(run.cutoverBackup)} of run ${literal(run.runId)} does not exist or is incomplete`, 1, run.cutoverBackup);
-  await ctx.journal.record("rollback", "started", { phase: "rollback", reason: reason.kind, ...(reason.kind === "automatic" ? { failure: reason.failure } : {}), cutoverBackup: manifest.id });
+  await record(ctx, "rollback", "started", { phase: "rollback", reason: reason.kind, ...(reason.kind === "automatic" ? { failure: reason.failure } : {}), cutoverBackup: manifest.id });
   const progress = { started: false };
   try {
     await checkClockForPromotion(ctx);
     return await rollBackStopped(ctx, run, manifest, progress);
   } catch (error) {
-    await recordQuietly(ctx, "rollback", "failed", { message: messageOf(error) });
+    await recordFailure(ctx, "rollback", { message: messageOf(error) });
     ctx.out.error(fixedText`the rollback of run ${literal(run.runId)} did not finish: ${messageOf(error)}; ${progress.started ? literal("update resume verifies the started previous release again") : literal("update resume runs it again from its first step")}`);
     throw error;
   }
@@ -356,13 +362,13 @@ export async function finishStartedRollback(ctx: UpdateContext, run: UpdateRun, 
   if (status.state !== "started" || status.instances === 0 || started.droplet === null || (await ctx.target.currentDroplet()) !== started.droplet) return null;
   try {
     if (!(await ctx.target.waitReady(ctx.readyTimeoutMs))) throw new OpsError(`the previous release did not become ready within ${Math.round(ctx.readyTimeoutMs / 1000)} s`, 1, "target");
-    await ctx.journal.record("rollback-verify", "done", { phase: "rollback", ...(await verifyPrevious(ctx, started, started.marker)) });
+    await record(ctx, "rollback-verify", "done", { phase: "rollback", ...(await verifyPrevious(ctx, started, started.marker)) });
   } catch (error) {
-    await recordQuietly(ctx, "rollback-verify", "failed", { phase: "rollback", message: messageOf(error) });
+    await recordFailure(ctx, "rollback-verify", { phase: "rollback", message: messageOf(error) });
     throw error;
   }
-  if (run.cutoverBackup !== null && (await releaseUpdatePin(ctx, run.cutoverBackup, run.runId))) await ctx.journal.record("unpin", "done", { backupId: run.cutoverBackup });
-  await ctx.journal.record("rollback", "done", { ended: "previous-release", generation: started.generation });
+  if (run.cutoverBackup !== null && (await releaseUpdatePin(ctx, run.cutoverBackup, run.runId))) await record(ctx, "unpin", "done", { backupId: run.cutoverBackup });
+  await record(ctx, "rollback", "done", { ended: "previous-release", generation: started.generation });
   return { ended: "previous-release", generation: started.generation };
 }
 
@@ -381,7 +387,7 @@ async function promotedInPlace(ctx: UpdateContext, run: UpdateRun): Promise<stri
 }
 
 async function restartPrevious(ctx: UpdateContext, run: UpdateRun, reason: RollbackReason): Promise<RollbackResult> {
-  await ctx.journal.record("rollback", "started", { phase: "rollback", reason: reason.kind, ...(reason.kind === "automatic" ? { failure: reason.failure } : {}), cutoverBackup: null });
+  await record(ctx, "rollback", "started", { phase: "rollback", reason: reason.kind, ...(reason.kind === "automatic" ? { failure: reason.failure } : {}), cutoverBackup: null });
   try {
     const promoted = await promotedInPlace(ctx, run);
     if (promoted !== null) throw new OpsError(fixedText`run ${literal(run.runId)} shows no cutover backup, but ${promoted}; the previous release does not start on it. Once the journal lists the cutover backup, update resume --env ${literal(ctx.envName)} --run ${literal(run.runId)} rolls back to it`, 1, "rollback");
@@ -390,19 +396,19 @@ async function restartPrevious(ctx: UpdateContext, run: UpdateRun, reason: Rollb
     const recorded = await recordedConfiguration(ctx, run.runId);
     const result: RollbackResult = { ended: "stopped", generation, seal, delivery: { written: [], removed: [], relisted: 0 }, originalsRestored: [], configuration: { set: [], removed: [], unrestorable: [] }, derived: { added: [], changed: [], missing: [] } };
     if (!(await restoreDroplet(ctx, run, recorded))) {
-      await ctx.journal.record("start", "skipped", { reason: "no previous droplet to start" });
-      await ctx.journal.record("rollback", "done", { ended: "stopped", generation });
+      await record(ctx, "start", "skipped", { reason: "no previous droplet to start" });
+      await record(ctx, "rollback", "done", { ended: "stopped", generation });
       return result;
     }
-    await ctx.journal.record("start", "started", { generation, reason: "nothing was promoted" });
+    await record(ctx, "start", "started", { generation, reason: "nothing was promoted" });
     await startTarget(ctx);
     const ready = await ctx.target.probeReady();
     if (ready.outcome !== "ready") throw new OpsError(`the previous release started but its readiness answers ${ready.outcome}${ready.status === null ? "" : ` (${ready.status})`}`, 1, "target");
-    await ctx.journal.record("rollback-verify", "done", { ready: ready.status, provenance: "unchanged", generation });
-    await ctx.journal.record("rollback", "done", { ended: "previous-release", generation });
+    await record(ctx, "rollback-verify", "done", { ready: ready.status, provenance: "unchanged", generation });
+    await record(ctx, "rollback", "done", { ended: "previous-release", generation });
     return { ...result, ended: "previous-release" };
   } catch (error) {
-    await recordQuietly(ctx, "rollback", "failed", { message: messageOf(error) });
+    await recordFailure(ctx, "rollback", { message: messageOf(error) });
     ctx.out.error(fixedText`the rollback of run ${literal(run.runId)} did not finish: ${messageOf(error)}; update resume runs it again from its first step`);
     throw error;
   }

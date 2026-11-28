@@ -409,6 +409,9 @@ the same comparison. A run whose failed verification is recorded but whose rollb
 whose step after the stop failed before its automatic rollback began, go through that stop, question and
 `pre-restore` backup too and are rolled back, a halted run is verified again, and a verified run whose retire did
 not finish retires the older releases. A run that has not finished its stop is not resumed; `update abort` ends it.
+An `update rollback` that ended after it stopped the app and began its `pre-restore` backup but before its rollback
+began leaves the run `rolling-back` with nothing for `update resume` to continue; `update status` names `update
+rollback` for it, which goes through the stop, the question and the `pre-restore` backup again and rolls back.
 `kestrel update abort` ends an open run: before the promotion it starts the previous release on the unchanged
 replica and releases the pin on the cutover backup, after it it rolls back first.
 

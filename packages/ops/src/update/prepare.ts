@@ -13,7 +13,7 @@ import { updateKeys } from "./layout.ts";
 import { UNCHECKED_READINESS, unreachableReadiness } from "./gate.ts";
 import { computePlan, openDatabase, pendingStorage, planHash, replicaCopy, sourceMajor } from "./plan.ts";
 import { releaseStorages } from "./storages.ts";
-import { UPDATE_EXIT, type Rehearsal, type RehearsalCheck, type UpdateContext, type UpdateOutcome, type UpdatePlan, type UpdateReceipt } from "./types.ts";
+import { UPDATE_EXIT, type PREPARE_STEPS, type Rehearsal, type RehearsalCheck, type UpdateContext, type UpdateOutcome, type UpdatePlan, type UpdateReceipt } from "./types.ts";
 import { outcomeOf } from "./verify.ts";
 import { fixedText, literal } from "../redact.ts";
 
@@ -32,7 +32,9 @@ export interface PrepareResult {
 /** How many referenced originals the rehearsal reads back without `fullMedia`. */
 export const REHEARSAL_SAMPLE = 25;
 
-const record = (ctx: UpdateContext, step: string, state: "started" | "done" | "failed", data: Record<string, unknown> = {}): Promise<void> => ctx.journal.record(step, state, { phase: "prepare", ...data });
+type PrepareStep = (typeof PREPARE_STEPS)[number];
+
+const record = (ctx: UpdateContext, step: PrepareStep, state: "started" | "done" | "failed", data: Record<string, unknown> = {}): Promise<void> => ctx.journal.record(step, state, { phase: "prepare", ...data });
 
 /**
  * A store that reads through to `base` and keeps every write in memory, so a rehearsed migration never changes a key
@@ -215,7 +217,7 @@ async function warnUnknownRuntime(ctx: UpdateContext, plan: UpdatePlan): Promise
   ctx.out.warn(fixedText`the running replication runtime version is unknown: neither an earlier deploy nor the target outside the release's own installation names it, so the deploy's stop waits up to ${ctx.update.sealTimeoutSeconds} s for a seal, which a runtime before ${SEALING_MAJOR} never writes; to name it, point the target's dir at an installation of the running release and run update prepare again, or lower update.sealTimeoutSeconds for that one deploy`);
 }
 
-async function failed(ctx: UpdateContext, step: string, message: string, exitCode: 1 | 2 = 1): Promise<never> {
+async function failed(ctx: UpdateContext, step: PrepareStep, message: string, exitCode: 1 | 2 = 1): Promise<never> {
   await record(ctx, step, "failed", { error: message }).catch(() => undefined);
   throw new OpsError(message, exitCode, step);
 }
@@ -235,7 +237,7 @@ async function failed(ctx: UpdateContext, step: string, message: string, exitCod
  * `receipt`. A failed rehearsal check writes no receipt and ends with exit 1.
  */
 export async function prepare(ctx: UpdateContext, options: PrepareOptions): Promise<PrepareResult> {
-  let step = "preflight";
+  let step: PrepareStep = "preflight";
   try {
     await record(ctx, "preflight", "started");
     const pre = await preflightProblems(ctx);

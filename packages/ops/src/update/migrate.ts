@@ -16,7 +16,7 @@ import type { ObjectStore } from "../store.ts";
 import { CONTENT_LEDGER, runContentMigrations } from "./contentMigrations.ts";
 import { openDatabase, refuseUnsanitizedSvgs } from "./plan.ts";
 import { releaseStorages } from "./storages.ts";
-import type { MigrateInput, MigrateResult, UpdateContext } from "./types.ts";
+import type { MigrateInput, MigrateResult, MigrateStep, UpdateContext } from "./types.ts";
 
 const PHASE = "contentMigrations";
 const FINISHED = new Set<ModuleRun["state"]>(["current", "recorded", "unrecorded", "migrated"]);
@@ -150,7 +150,7 @@ const pendingIds = (modules: readonly ModuleRun[]): string[] => modules.flatMap(
  * migration the plan does not name.
  */
 export async function migrateCopy(ctx: UpdateContext, input: MigrateInput): Promise<MigrateResult> {
-  const record = (step: string, state: "started" | "done", data: Record<string, unknown> = {}): Promise<void> => ctx.journal.record(step, state, { phase: PHASE, ...data });
+  const record = (step: MigrateStep, state: "started" | "done", data: Record<string, unknown> = {}): Promise<void> => ctx.journal.record(step, state, { phase: PHASE, ...data });
   const { outFile } = input;
   const cutover = `${outFile}.cutover`;
 
