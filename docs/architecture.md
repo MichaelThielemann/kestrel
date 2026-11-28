@@ -127,11 +127,12 @@ In both cases: only pipelines with a trigger are reachable from outside.
    `triggers.event` — the core ships none and therefore knows no contract name for it. An event
    trigger whose event no pipeline emits (`events.emit:<name>`) and no module declares in
    `emits` is logged as a warning, not a boot error.
-7. Call every module's `attach(instance, { describe, observe, health })` with the read-only view of
-   the booted instance: `describe()` is the static manifest (`kestrel.describe()`), `observe()`
-   registers a run observer that sees every run and step start and end (`kestrel.observe()`),
-   `health()` is the aggregate instance health (`kestrel.health()`, see below); a returned function
-   runs on `stop()`. `insights/default` is the module that uses `describe`/`observe`; `authz/roles`
+7. Call every module's `attach(instance, { describe, observe, health, warn })` with the read-only
+   view of the booted instance: `describe()` is the static manifest (`kestrel.describe()`),
+   `observe()` registers a run observer that sees every run and step start and end
+   (`kestrel.observe()`), `health()` is the aggregate instance health (`kestrel.health()`, see
+   below), and `warn()` adds a `module-warning` to the boot warnings; a returned function runs on
+   `stop()`. `insights/default` is the module that uses `describe`/`observe`; `authz/roles`
    checks there that every pipeline running an `anonymous: "required"` step lets anonymous callers
    through, and that every pipeline an anonymous caller reaches over HTTP ends with `authz.fields`
    and fits the field grants.

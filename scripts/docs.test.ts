@@ -236,12 +236,24 @@ describe("unexpectedBootWarnings", () => {
     const other: BootWarning = { ...unemitted, pipeline: "onOther" };
     expect(unexpectedBootWarnings([unemitted], [other])).toEqual([unemitted]);
   });
+
+  it("matches a module warning by module, check and pipeline", () => {
+    const warning: BootWarning = { code: "module-warning", message: "odd", module: "probe/warner", check: "probe-check", pipeline: "probe" };
+    expect(unexpectedBootWarnings([warning], [{ code: "module-warning", module: "probe/warner", check: "probe-check", pipeline: "probe" }])).toEqual([]);
+    expect(unexpectedBootWarnings([warning], [{ code: "module-warning", module: "probe/warner", check: "probe-check" }])).toEqual([warning]);
+    expect(unexpectedBootWarnings([warning], [{ code: "module-warning", module: "probe/warner", check: "other-check", pipeline: "probe" }])).toEqual([warning]);
+  });
 });
 
 describe("formatBootWarning", () => {
   it("names the pipeline and the event", () => {
     const warning: BootWarning = { code: "unemitted-event", message: "event trigger listens to an event no pipeline emits via events.emit and no module declares in emits", pipeline: "onCreated", event: "page.creted" };
     expect(formatBootWarning(warning)).toBe('pipeline "onCreated", event "page.creted": event trigger listens to an event no pipeline emits via events.emit and no module declares in emits');
+  });
+
+  it("names the module, the check and, when there is one, the pipeline", () => {
+    expect(formatBootWarning({ code: "module-warning", message: "odd", module: "probe/warner", check: "probe-check", pipeline: "probe" })).toBe('module "probe/warner", check "probe-check", pipeline "probe": odd');
+    expect(formatBootWarning({ code: "module-warning", message: "odd", module: "probe/warner", check: "probe-check" })).toBe('module "probe/warner", check "probe-check": odd');
   });
 });
 
@@ -327,6 +339,13 @@ describe("unexpectedLogEntries", () => {
   it("does not report a warn entry that matches a boot warning's message, pipeline and event", () => {
     const entries: LogEntry[] = [{ level: "warn", message: unemitted.message, data: { pipeline: unemitted.pipeline, event: unemitted.event } }];
     expect(unexpectedLogEntries(entries, [unemitted])).toEqual([]);
+  });
+
+  it("does not report a warn entry that matches a module warning's message, module, check and pipeline", () => {
+    const warning: BootWarning = { code: "module-warning", message: "odd", module: "probe/warner", check: "probe-check", pipeline: "probe" };
+    const entries: LogEntry[] = [{ level: "warn", message: "odd", data: { module: "probe/warner", check: "probe-check", pipeline: "probe" } }];
+    expect(unexpectedLogEntries(entries, [warning])).toEqual([]);
+    expect(unexpectedLogEntries([{ level: "warn", message: "odd", data: { module: "probe/warner", check: "other-check", pipeline: "probe" } }], [warning])).toHaveLength(1);
   });
 
   it("reports a warn entry that does not match any boot warning", () => {

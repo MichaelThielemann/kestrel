@@ -7,6 +7,7 @@ import { missingMethods, type Contract } from "./defineContract.ts";
 import { checkDataflow, checkDataflowCollecting } from "./dataflow.ts";
 import { configSchema, type KestrelConfig, type KestrelConfigInput } from "./defineConfig.ts";
 import { stepPrefix, type ContractLookup, type Deps, type EventEntry, type InstanceHealth, type Introspection, type ModuleDefinition, type ModuleHealth, type StepDescription, type StepDescriptions } from "./defineModule.ts";
+import { moduleWarningChannel, type BootWarning, type UnemittedEventWarning, type UnwrittenOptionalReadWarning } from "./bootWarning.ts";
 import { buildManifest, type Manifest } from "./describe.ts";
 import { pipelineSteps, type PipelineDefinition } from "./definePipeline.ts";
 import { resolveEntries } from "./resolveEntries.ts";
@@ -27,6 +28,7 @@ import { createAllowlist } from "./triggers/allowlist.ts";
 import { createHttpServer, listen, parseRoute, routePattern, type Route } from "./triggers/http.ts";
 
 export type { BootProblem } from "./sink.ts";
+export type { BootWarning, ModuleWarning, UnemittedEventWarning, UnwrittenOptionalReadWarning } from "./bootWarning.ts";
 
 export interface BootInput {
   config: KestrelConfigInput;
@@ -50,38 +52,6 @@ export interface StopOptions {
 
 export interface StopResult {
   drained: boolean;
-}
-
-/**
- * A condition boot detects but does not treat as fatal.
- *
- * A discriminated union on `code`; today's members are {@link UnemittedEventWarning} and
- * {@link UnwrittenOptionalReadWarning}. A minor release may add further codes, so code reading
- * `kestrel.warnings` must handle a `code` it does not recognize instead of assuming the shape of
- * this union's current members.
- *
- * Every field besides `code` and `message` names the context of the condition and is a string.
- */
-export type BootWarning = UnemittedEventWarning | UnwrittenOptionalReadWarning;
-
-/** An event trigger's event that no pipeline emits via `events.emit` and no module declares in `emits`. */
-export interface UnemittedEventWarning {
-  code: "unemitted-event";
-  message: string;
-  pipeline: string;
-  event: string;
-}
-
-/**
- * An optional read (`"key?"`) whose key no registered step writes, optional or not, and no
- * trigger provides — almost always a typo in the key rather than a genuinely absent value.
- */
-export interface UnwrittenOptionalReadWarning {
-  code: "unwritten-optional-read";
-  message: string;
-  pipeline: string;
-  step: string;
-  key: string;
 }
 
 export interface Kestrel extends Introspection {
@@ -685,7 +655,7 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
   checkUndeclaredRequired(sink, pipelines);
   checkOutputFold(sink, pipelines);
   checkTerminalOutputPlacement(sink, pipelines);
-  const warnings = [...warnUnemittedEvents(ordered, definitions, events, logger), ...warnUnwrittenOptionalReads(pipelines, steps, logger)];
+  const warnings: BootWarning[] = [...warnUnemittedEvents(ordered, definitions, events, logger), ...warnUnwrittenOptionalReads(pipelines, steps, logger)];
 
   const hub = createObserverHub(logger);
   let manifest: Manifest | undefined;
@@ -715,6 +685,7 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
     return { ok, restartRequired, modules };
   };
   const introspection: Introspection = { describe, observe: hub.observe, health };
+  const channel = moduleWarningChannel(warnings, () => manifest, logger);
 
   const shouldAttach = !sink.collecting || (errors.length === 0 && notSetUp.size === 0);
   const stoppers: Array<() => void> = [];
@@ -723,13 +694,14 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
       if (!mod.attach || notSetUp.has(mod)) continue;
       let detach: ReturnType<NonNullable<ModuleDefinition["attach"]>>;
       try {
-        detach = mod.attach(instances.get(mod), introspection);
+        detach = mod.attach(instances.get(mod), channel.contextFor(mod.name, introspection));
       } catch (err) {
         sink.fail("attach-failed", mod.name, `attach() threw: ${err instanceof Error ? err.message : String(err)}`);
         continue;
       }
       if (typeof detach === "function") stoppers.push(detach);
     }
+    channel.close();
   } else {
     for (const mod of ordered) {
       if (mod.attach) notChecked.push({ kind: "attach", name: mod.name, because: "a boot problem exists, or a module was not set up" });

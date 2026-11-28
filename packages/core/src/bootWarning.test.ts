@@ -1,0 +1,84 @@
+import { describe, expect, expectTypeOf, it } from "vitest";
+import { z } from "zod";
+import { boot, checkBoot, type BootWarning } from "./boot.ts";
+import { defineModule, type AttachContext, type Introspection, type ModuleDefinition } from "./defineModule.ts";
+import type { Manifest } from "./describe.ts";
+import { silentLogger, type Logger } from "./logger.ts";
+
+function attaching(name: string, attach: (kestrel: AttachContext) => void): ModuleDefinition {
+  return defineModule({
+    name,
+    provides: [],
+    requires: [],
+    configSchema: z.object({}).strict(),
+    async setup() {
+      return {};
+    },
+    attach: (_instance, kestrel) => attach(kestrel),
+  });
+}
+
+function input(modules: readonly ModuleDefinition[], logger: Logger = silentLogger) {
+  return { config: { modules: modules.map((_, i) => ({ use: `./m${i}.ts`, config: {} })), triggers: [], http: null }, modules, pipelines: [], logger };
+}
+
+const WARNING = { check: "probe-check", message: "the probe found something odd", pipeline: "probe" };
+const EXPECTED: BootWarning = { code: "module-warning", message: "the probe found something odd", module: "probe/warner", check: "probe-check", pipeline: "probe" };
+
+describe("module-warning", () => {
+  it("lands in kestrel.warnings and in describe().warnings, with the module name the core sets", async () => {
+    const kestrel = await boot(input([attaching("probe/warner", (k) => k.warn?.(WARNING))]));
+    expect(kestrel.warnings).toEqual([EXPECTED]);
+    expect(kestrel.describe().warnings).toEqual([EXPECTED]);
+    await kestrel.stop();
+  });
+
+  it("omits pipeline when the module names none", async () => {
+    const kestrel = await boot(input([attaching("probe/warner", (k) => k.warn?.({ check: "probe-check", message: "odd" }))]));
+    expect(kestrel.warnings).toEqual([{ code: "module-warning", message: "odd", module: "probe/warner", check: "probe-check" }]);
+    await kestrel.stop();
+  });
+
+  it("reaches a manifest another module built and kept earlier in the attach phase", async () => {
+    let kept: Manifest | undefined;
+    const keeper = attaching("probe/keeper", (k) => {
+      kept = k.describe();
+    });
+    const kestrel = await boot(input([keeper, attaching("probe/warner", (k) => k.warn?.(WARNING))]));
+    expect(kept?.warnings).toEqual([EXPECTED]);
+    expect(kestrel.describe()).toBe(kept);
+    await kestrel.stop();
+  });
+
+  it("is logged through logger.warn with module, check and pipeline", async () => {
+    const logged: Array<{ message: string; data: Record<string, unknown> | undefined }> = [];
+    const logger: Logger = { ...silentLogger, warn: (message, data) => logged.push({ message, data }) };
+    const kestrel = await boot(input([attaching("probe/warner", (k) => k.warn?.(WARNING))], logger));
+    expect(logged).toEqual([{ message: "the probe found something odd", data: { module: "probe/warner", check: "probe-check", pipeline: "probe" } }]);
+    await kestrel.stop();
+  });
+
+  it("is in checkBoot()'s warnings and its manifest", async () => {
+    const check = await checkBoot(input([attaching("probe/warner", (k) => k.warn?.(WARNING))]), { setup: "all" });
+    expect(check.errors).toEqual([]);
+    expect(check.warnings).toEqual([EXPECTED]);
+    expect(check.manifest?.warnings).toEqual([EXPECTED]);
+  });
+
+  it("throws when a module calls warn after the attach phase ended", async () => {
+    let held: AttachContext | undefined;
+    const kestrel = await boot(input([attaching("probe/warner", (k) => {
+      held = k;
+    })]));
+    expect(() => held?.warn?.(WARNING)).toThrow(/probe\/warner: warn\(\) was called after the attach phase ended/);
+    expect(kestrel.warnings).toEqual([]);
+    await kestrel.stop();
+  });
+
+  it("keeps a hand-built Introspection without warn a valid argument of attach", () => {
+    const introspection: Introspection = { describe: () => { throw new Error("not used"); }, observe: () => () => {}, health: () => ({ ok: true, restartRequired: false, modules: [] }) };
+    expectTypeOf(introspection).toExtend<Parameters<NonNullable<ModuleDefinition["attach"]>>[1]>();
+    const mod = attaching("probe/warner", (k) => k.warn?.(WARNING));
+    expect(() => mod.attach?.({}, introspection)).not.toThrow();
+  });
+});

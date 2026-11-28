@@ -163,6 +163,27 @@ export interface Introspection {
   health: () => InstanceHealth;
 }
 
+/** A condition a module found while it attached and reports as a boot warning; see {@link AttachContext.warn}. */
+export interface ModuleWarningInput {
+  /** A stable name of the check that found the condition, so a reader can tell the checks apart without parsing `message`. */
+  check: string;
+  message: string;
+  /** The pipeline the condition concerns, when it concerns one. */
+  pipeline?: string;
+}
+
+/** What a module's `attach` hook receives: the {@link Introspection} of the booted instance and the boot warning channel. */
+export interface AttachContext extends Introspection {
+  /**
+   * Reports a non-fatal condition as a `module-warning` in `kestrel.warnings`, in `checkBoot()`'s warnings and
+   * in the warnings of the manifest `describe()` returns, also one built earlier in the attach phase; the core
+   * sets `module` to the calling module's name and logs the entry through `logger.warn`. Throws when called
+   * after the attach phase ended. Optional, so an `Introspection` built by hand still serves as the argument
+   * of `attach`; a module calls it as `kestrel.warn?.(…)`.
+   */
+  warn?(warning: ModuleWarningInput): void;
+}
+
 export type Detach = () => void;
 
 export interface ModuleDefinition<N extends string = string, T extends StepMap = StepMap> {
@@ -179,7 +200,7 @@ export interface ModuleDefinition<N extends string = string, T extends StepMap =
   emits?: readonly string[];
   triggers?: ModuleTriggers<unknown>;
   /** Runs once at the end of boot, after every module is set up and every pipeline resolved; a returned function runs on `stop()`. */
-  attach?(instance: unknown, kestrel: Introspection): Detach | void;
+  attach?(instance: unknown, kestrel: AttachContext): Detach | void;
   /**
    * Runs once at the start of `stop()`, synchronously, before the in-flight runs drain, in reverse
    * boot order. A module stops starting new work of its own here (claiming queued jobs, polling) and
@@ -207,7 +228,7 @@ export type ModuleInput<N extends string, S extends ZodTypeAny, P, T extends Ste
   setup(config: output<S>, deps: Deps): Promise<P>;
   emits?: readonly string[];
   triggers?: ModuleTriggers<P>;
-  attach?(instance: P, kestrel: Introspection): Detach | void;
+  attach?(instance: P, kestrel: AttachContext): Detach | void;
   quiesce?(instance: P): void;
   teardown?(instance: P): void | Promise<void>;
   atomicScope?(instance: P, info: AtomicScopeInfo, body: () => Promise<AtomicVerdict>): Promise<AtomicOutcome>;

@@ -10,9 +10,11 @@ returned as `kestrel.warnings: BootWarning[]`, so a caller can assert the list i
 against a logger that discards warnings; the same list is also in `describe().warnings`, so a
 module's `attach()` hook and `insights.readManifest` see it without a separate channel.
 `BootWarning` is a discriminated union on `code`;
-today's members are `{ code: "unemitted-event", message, pipeline, event }` and `{ code:
+today's members are `{ code: "unemitted-event", message, pipeline, event }`, `{ code:
 "unwritten-optional-read", message, pipeline, step, key }` (an optional read, `"key?"`, whose key
-no step of any booted pipeline writes and no trigger provides — almost always a typo), and a
+no step of any booted pipeline writes and no trigger provides — almost always a typo) and `{ code:
+"module-warning", message, module, check, pipeline? }` (a condition a module reported from its
+`attach()` hook; `check` is the module's stable name for the check that found it), and a
 future minor release may add further codes, so code reading `kestrel.warnings` must handle a
 `code` it does not recognize. A step that writes `result` without declaring `output`,
 `extendsOutput`, `extendsItems`, `binary: true` or, when its sole `result` write is optional
@@ -45,8 +47,13 @@ synchronously and with no I/O: `ok: false` means a readiness probe should route 
 While a run has been going for at least the top-level config `longRunThresholdMs` (default
 300000), it adds one entry `{ module: "kestrel", ok: true, note }` naming each such run, which
 changes neither. A module reaches all three through its
-`attach(instance, { describe, observe, health })` hook, called at the end of boot; a returned
-function runs on `stop()`.
+`attach(instance, { describe, observe, health, warn })` hook (`AttachContext`), called at the end
+of boot; a returned function runs on `stop()`. `warn({ check, message, pipeline? })` reports a
+non-fatal condition as a `module-warning`: the core sets `module`, logs it through `logger.warn`
+and adds it to `kestrel.warnings`, to `checkBoot()`'s `warnings` and to the manifest's `warnings`,
+also to a manifest a module already took from `describe()` earlier in the attach phase. A call after
+the attach phase throws. `warn` is optional in the type, so an `Introspection` built by hand still
+serves as `attach`'s argument; a module calls it as `kestrel.warn?.(…)`.
 
 ## Checking a config without booting
 `checkBoot(input, { setup })` runs every check `boot()` runs and returns every problem in
