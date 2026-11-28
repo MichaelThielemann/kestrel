@@ -379,6 +379,7 @@ function scanZodFiles(ctx: SourceRuleContext, scan: (file: string, source: strin
 /** `zod/record-key`: a one-argument `z.record(value)`, which zod 4's signature no longer accepts; the fix inserts `z.string()` as the key schema zod 3 assumed. */
 export const zodRecordKeyRule: SourceRule = {
   id: "zod/record-key",
+  since: "6.0.0",
   needs: "source",
   check(ctx) {
     return scanZodFiles(ctx, recordKeyEdits).map(({ file, edits }) =>
@@ -390,6 +391,7 @@ export const zodRecordKeyRule: SourceRule = {
 /** `zod/object-default`: an object-literal `.default({...})` on an object, union or intersection schema, also one held in a variable of the same file; zod 4 returns that object as written, so the fix renames it to `.prefault()`, which parses it and fills nested defaults as zod 3's `.default()` did. One on a schema the rule cannot trace (including `z.preprocess`, `z.lazy`, `z.pipe`, `z.custom` and a `.pipe()` or `.transform()` in the chain), a default given as a variable or a function on such a schema with nested defaults, an array or record default holding objects, returned by a function or not a literal whose element schema has nested defaults, and one that holds objects or is not a literal on an array or record whose element schema it cannot trace are manual warnings. Nested defaults are found through the local variables the schema refers to, at any depth. */
 export const zodObjectDefaultRule: SourceRule = {
   id: "zod/object-default",
+  since: "6.0.0",
   needs: "source",
   check(ctx) {
     const findings: Finding[] = [];
@@ -454,6 +456,7 @@ export const zodObjectDefaultRule: SourceRule = {
 /** `zod/describe-order`: a `.describe()` followed by an object method such as `.strict()` or `.partial()`, or by `.or()`, `.and()`, an enum's `.extract()`/`.exclude()` or a tuple's `.rest()`, each of which in zod 4 returns a schema without the description, so a `"secret"` mark is lost; the fix moves the `.describe()` after the last such method. */
 export const zodDescribeOrderRule: SourceRule = {
   id: "zod/describe-order",
+  since: "6.0.0",
   needs: "source",
   check(ctx) {
     return scanZodFiles(ctx, describeOrderEdits).map(({ file, edits }) =>

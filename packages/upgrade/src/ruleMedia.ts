@@ -62,6 +62,7 @@ function mediaWiringFindings(ctx: RuleContext, delivery: ModuleListEntry, mediaD
 /** `modules/delivery-media`: delivery-static's old `media` option is removed; media-default/images-default's `publicCopy` replaces the rewriting it did. */
 export const deliveryMediaRule: Rule = {
   id: DELIVERY_MEDIA_RULE_ID,
+  since: "6.0.0",
   check(untypedCtx) {
     const ctx = untypedCtx as InternalRuleContext;
     const delivery = moduleEntry(ctx, "delivery-static");
@@ -181,6 +182,7 @@ function removedExportsImported(source: string): string[] {
 /** `imports/removed-export`: `rewriteMedia`, `MediaMatch`, `MediaConfig`, `contentTypeByExtension` are no longer exported from `kestrel-delivery-static/impl`, and `migrateKeys` no longer exists — custom code using any of them must be rewritten by hand. */
 export const removedExportRule: Rule = {
   id: REMOVED_EXPORT_RULE_ID,
+  since: "6.0.0",
   check(ctx) {
     const findings: Finding[] = [];
     for (const [moduleName, file] of ctx.project.moduleFiles) {
@@ -515,6 +517,7 @@ const MEDIA_COLLECTION = "media_items";
 /** `modules/images-media-option`: images-default's `media` option (the collection it read media-default's rows from) is removed; it reads media only through `media@1` now. */
 export const imagesMediaOptionRule: Rule = {
   id: IMAGES_MEDIA_OPTION_RULE_ID,
+  since: "6.0.0",
   check(ctx) {
     const images = moduleEntry(ctx, "images-default");
     if (images === undefined || !isRecord(images.config) || !("media" in images.config)) return [];

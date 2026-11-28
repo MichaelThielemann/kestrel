@@ -6,7 +6,10 @@ import { useToken } from "./useToken.ts";
 
 export { whereOf } from "./report.ts";
 
-export const KESTREL_RANGE = "^6.0.0";
+/** The major of this engine: the kestrel major a project is upgraded to. */
+export const ENGINE_MAJOR = 6;
+
+export const KESTREL_RANGE = `^${ENGINE_MAJOR}.0.0`;
 
 const UPGRADING_DOCS_URL = "https://github.com/MichaelThielemann/kestrel/blob/main/docs/upgrading.md";
 

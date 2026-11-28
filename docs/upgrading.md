@@ -380,6 +380,34 @@ stop writes, drain, stop the 5.8 process, deploy 6.0.
    `running` must be 0 on all of them. Only once drained, swap the module. A row still in the queue
    when the module is removed is never delivered.
 
+## Updating within 6.x
+
+A project that already runs 6.x meets none of the 5.8 -> 6.0 breaks, yet `check` and `fix` run every
+rule unless told where the project comes from. Name the kestrel version the project runs before the
+update with `--from`:
+
+```
+kestrel upgrade check --from 6.0.1
+kestrel upgrade fix --write --from 6.0.1
+```
+
+A rule can carry `since`, the version whose change it checks for. With `--from <version>` such a
+rule runs only while `<version>` is below its `since`; a rule without `since` runs on every check.
+Without `--from` every rule runs, also after `pnpm install`, when the installed packages already show
+the new version, so the flag is the only way to drop a rule. The built-in rules with
+`since: "6.0.0"` are the ones for the 5.8 -> 6.0 jump: `steps/removed`, `modules/delivery-media`,
+`modules/images-media-option`, `imports/removed-export`, `imports/contract-helpers`,
+`types/breaking-signatures`, `responses/breaking-step-shapes`, `delivery/export-llms`,
+`delivery/site-url`, `scripts/kestrel-binaries`, `zod/record-key`, `zod/object-default` and
+`zod/describe-order`. The others, `deps/kestrel-range` among them, run on every check.
+
+A host plugin's rules give `since` as a version of the host package instead. `--from-host <version>`
+names the version of the host package the project comes from and filters those rules the same way;
+without it every rule of the plugin runs, whatever `--from` says. A value that is not
+`<major>.<minor>.<patch>` is a usage error (exit `2`).
+
+An update to the next major runs that major's CLI, one major after the other.
+
 ## Rule reference
 
 Every finding's `docs` field links to one of the anchors below.
@@ -1522,7 +1550,11 @@ classification never imports a plugin.
   loaded this round, so it still finds and fixes what never depended on that — a dependency range in
   `package.json`, say, the way the built-in `deps/kestrel-range` does. Declare `needs: "source"` only
   for a rule that genuinely reads and edits files by their own path; one that reaches into
-  `ctx.project` has nothing to read when the project itself failed to load.
+  `ctx.project` has nothing to read when the project itself failed to load. A rule's optional
+  `since` is the version of the host package whose change it checks for; `--from-host` then skips it
+  for a project that already comes from that version or a later one (see
+  [Updating within 6.x](#updating-within-6x)). Available from plugin API `7`; an older engine runs
+  the rule regardless.
 - `locateSteps?`, `locateModelFields?` — locate a pipeline's step array(s) or a content type's fields
   object literal directly, for a project layout where a pipeline is not a
   `definePipeline({ name, steps })` call or a content type does not sit at
@@ -1633,7 +1665,8 @@ without running the CLI: `root` and `scratch` default to the directory of `proje
 `overrides` replaces any of them. A member `RuleContext` gains later gets its default there, so a
 test built on it keeps compiling.
 
-`PLUGIN_API_VERSION` is the version of this plugin API, `6` as 6.0.0 ships it. It covers every type
+`PLUGIN_API_VERSION` is the version of this plugin API: `7`, which added `Rule.since` (6.0.x ships
+`6`). It covers every type
 `./plugin` exports, the ones a plugin returns to the engine as much as the ones it receives:
 `UpgradePlugin`, `LoadResult`, `LoadedProject`, `LoadIssue`, `PipelineFile`, `DataContentModel` and
 its parts, `SwitchEditsResult`, `Rule` with its `needs` values, `RuleContext`/`SourceRuleContext`, the

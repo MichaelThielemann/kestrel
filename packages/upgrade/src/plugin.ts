@@ -195,6 +195,15 @@ export function createRuleContext(project: LoadedProject, overrides: Partial<Omi
 export interface ProjectRule {
   id: string;
   needs?: "project";
+  /**
+   * The version in which the change this rule guards against arrived, as `<major>.<minor>.<patch>`.
+   * A rule without it runs on every check. With it, the rule is skipped when the run names the
+   * version the project comes from and that version is not below `since`: `--from` for the built-in
+   * rules (a kestrel version), `--from-host` for a plugin's rules (a version of the host package).
+   * Without the matching flag every rule runs. Available from plugin API `7`; an older engine runs
+   * the rule regardless.
+   */
+  since?: string;
   /** Turns the loaded project, its boot check and any prior answers into this round's findings for this rule. */
   check(ctx: RuleContext): readonly Finding[] | Promise<readonly Finding[]>;
 }
@@ -207,6 +216,8 @@ export interface ProjectRule {
 export interface SourceRule {
   id: string;
   needs: "source";
+  /** As {@link ProjectRule.since}. */
+  since?: string;
   /** Turns the project's root, its files and any prior answers into this round's findings for this rule. */
   check(ctx: SourceRuleContext): readonly Finding[] | Promise<readonly Finding[]>;
 }

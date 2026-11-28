@@ -7,7 +7,7 @@ import { isRecord } from "./guards.ts";
 import { removeDependency, setDependencyRange } from "./packageJson.ts";
 import type { Rule, RuleContext, SourceRule } from "./plugin.ts";
 import type { Edit, Finding } from "./report.ts";
-import { combineEditParts, finding, KESTREL_RANGE, moduleEntry, packageJsonPath, upgradingDocs } from "./ruleHelpers.ts";
+import { combineEditParts, ENGINE_MAJOR, finding, KESTREL_RANGE, moduleEntry, packageJsonPath, upgradingDocs } from "./ruleHelpers.ts";
 import { bootWrapRules } from "./ruleBootWraps.ts";
 import { contractHelperImportsRule } from "./ruleContractHelpers.ts";
 import { DELIVERY_INDEX_RULES } from "./ruleDeliveryIndexes.ts";
@@ -95,6 +95,7 @@ const REMOVED_STEPS: Record<string, string> = { "media.folderItems": "media.list
 
 export const removedStepsRule: Rule = {
   id: "steps/removed",
+  since: "6.0.0",
   check(ctx) {
     const findings: Finding[] = [];
     for (const { file, pipelines } of ctx.project.pipelineFiles) {
@@ -154,14 +155,14 @@ function cliPackageFinding(pkgFile: string, source: string, hasKestrel: boolean,
   const inOther = blockEntry(pkg, other, CLI_PACKAGE);
   if (inTarget === undefined && inOther === undefined && !hasKestrel && pluginKind === undefined) return undefined;
   const edits: Edit[] = [];
-  if (inTarget === undefined || majorOf(inTarget) !== 6) edits.push(setDependencyRange(pkgFile, source, target, CLI_PACKAGE, KESTREL_RANGE));
+  if (inTarget === undefined || majorOf(inTarget) !== ENGINE_MAJOR) edits.push(setDependencyRange(pkgFile, source, target, CLI_PACKAGE, KESTREL_RANGE));
   if (inOther !== undefined) {
     const removed = removeDependency(pkgFile, source, other, CLI_PACKAGE);
     if (removed !== undefined) edits.push(removed);
   }
   if (edits.length === 0) return undefined;
   const why = pluginKind === undefined ? "its `kestrel` command starts the server, so production installs need it" : `the host plugin "${pluginKind}" starts the server, so the command is a development tool here`;
-  const message = inTarget === undefined && inOther === undefined ? `${CLI_PACKAGE} is missing; the kestrel command lives in that package from 6.0.0` : inTarget === undefined ? `${CLI_PACKAGE} is in ${other}, not ${target}` : `${CLI_PACKAGE} is at ${inTarget}, not a 6.x range`;
+  const message = inTarget === undefined && inOther === undefined ? `${CLI_PACKAGE} is missing; the kestrel command lives in that package from 6.0.0` : inTarget === undefined ? `${CLI_PACKAGE} is in ${other}, not ${target}` : `${CLI_PACKAGE} is at ${inTarget}, not a ${ENGINE_MAJOR}.x range`;
   return finding(`deps/kestrel-range:${CLI_PACKAGE}`, "deps/kestrel-range", message, `set ${CLI_PACKAGE} to "${KESTREL_RANGE}" in ${target} (${why})`, { file: pkgFile, module: CLI_PACKAGE }, edits, upgradingDocs("deps-kestrel-range"));
 }
 
@@ -177,9 +178,9 @@ export const kestrelRangeRule: SourceRule = {
     for (const dep of ranges) {
       if (dep.name === CLI_PACKAGE && dep.map !== "peerDependencies") continue;
       const major = majorOf(dep.range);
-      if (major === 6) continue;
+      if (major === ENGINE_MAJOR) continue;
       const edit = setDependencyRange(pkgFile, source, dep.map, dep.name, KESTREL_RANGE);
-      findings.push(finding(`deps/kestrel-range:${dep.name}`, "deps/kestrel-range", `${dep.name} is at ${dep.range}, not a 6.x range`, `set ${dep.name} to "${KESTREL_RANGE}"`, { file: pkgFile, module: dep.name }, [edit], upgradingDocs("deps-kestrel-range")));
+      findings.push(finding(`deps/kestrel-range:${dep.name}`, "deps/kestrel-range", `${dep.name} is at ${dep.range}, not a ${ENGINE_MAJOR}.x range`, `set ${dep.name} to "${KESTREL_RANGE}"`, { file: pkgFile, module: dep.name }, [edit], upgradingDocs("deps-kestrel-range")));
     }
     const hasKestrel = ranges.some((dep) => dep.map !== "peerDependencies");
     const cli = cliPackageFinding(pkgFile, source, hasKestrel, pluginKindOf(ctx));

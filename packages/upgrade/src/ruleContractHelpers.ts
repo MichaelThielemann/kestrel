@@ -141,6 +141,7 @@ function scanFile(file: string, source: string): Scan {
 /** `imports/contract-helpers`: a consumer import of a contracts helper by a subpath the package does not export. */
 export const contractHelperImportsRule: Rule = {
   id: RULE_ID,
+  since: "6.0.0",
   check(ctx) {
     const findings: Finding[] = [];
     for (const file of projectSourceFiles(ctx.scratch)) {

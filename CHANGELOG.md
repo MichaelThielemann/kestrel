@@ -178,6 +178,12 @@
   missing. A start on a replica without a snapshot logs one info line and adds a note to the health, still `ok`, until
   the process ends; before, it started empty without a trace. `ReplicationOptions` has the new `startNote`, and the
   function `namedByTimeAlone` is exported.
+- `kestrel upgrade check` and `fix` take `--from <version>`, the kestrel version the project comes from. A rule
+  with `since` then runs only while that version is below its `since`, so an update within 6.x no longer lists the
+  5.8 -> 6.0 rules; the rules for that jump carry `since: "6.0.0"`, every other rule runs as before. Without `--from`
+  every rule runs. `--from-host <version>` filters the rules of a host plugin the same way, against a version of the
+  host package. `Rule` has the optional member `since` for this, and `PLUGIN_API_VERSION` is `7`; `PLUGIN_API_MIN`
+  stays `4`, so a host declaring `pluginApi: 6` keeps loading.
 
 ### Changed
 

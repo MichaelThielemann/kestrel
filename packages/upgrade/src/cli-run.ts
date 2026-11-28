@@ -19,7 +19,8 @@ import type { AskFix, LoadedProject, MediaWiring, Rule, RuleContext, RunUpgradeC
 import { detectPlugin, mergeRules, mergeSandboxEntries } from "./pluginRules.ts";
 import { renderHuman, summarize, whereOf, type Edit, type Finding, type Severity, type UpgradeReport } from "./report.ts";
 import { DEFAULT_RULES, readFileOrUndefined } from "./rules.ts";
-import { hookFailedFinding, packageJsonPath, ruleCheckFailedFinding, upgradingDocs, verifyEditsWith, type VerifyEditsResult } from "./ruleHelpers.ts";
+import { isPlainVersion, type RuleRange } from "./ruleSince.ts";
+import { ENGINE_MAJOR, hookFailedFinding, KESTREL_RANGE, packageJsonPath, ruleCheckFailedFinding, upgradingDocs, verifyEditsWith, type VerifyEditsResult } from "./ruleHelpers.ts";
 import { sandboxBootInput, type SandboxTable } from "./sandbox.ts";
 import { createScratchCopy, removeScratchCopy, type ScratchCopy } from "./scratch.ts";
 import { verifiesAfterEdit } from "./verify.ts";
@@ -74,13 +75,14 @@ async function withDerivedContentModel(project: LoadedProject | undefined, plugi
   }
 }
 
-async function resolveProject(root: string, entry: string | undefined, scratchDir: string, plugin: UpgradePlugin | undefined, cache: Map<string, unknown>): Promise<ResolvedProject> {
+async function resolveProject(root: string, entry: string | undefined, scratchDir: string, plugin: UpgradePlugin | undefined, cache: Map<string, unknown>, range: RuleRange): Promise<ResolvedProject> {
   if (plugin === undefined) {
     const { project, issues, unsetEnv } = await loadBackendProject(scratchDir, entry === undefined ? undefined : resolve(root, entry));
     const reload = (dir: string): Promise<LoadResult> => loadBackendProject(dir, entry === undefined ? undefined : resolve(root, entry));
-    return { ...(project === undefined ? {} : { project }), issues, unsetEnv: unsetEnv ?? [], rules: DEFAULT_RULES, reload };
+    const { rules, issues: ruleIssues } = mergeRules(DEFAULT_RULES, undefined, range);
+    return { ...(project === undefined ? {} : { project }), issues: [...ruleIssues, ...issues], unsetEnv: unsetEnv ?? [], rules, reload };
   }
-  const { rules, issues: ruleIssues } = mergeRules(DEFAULT_RULES, plugin);
+  const { rules, issues: ruleIssues } = mergeRules(DEFAULT_RULES, plugin, range);
   const { entries, issues: sandboxIssues } = mergeSandboxEntries(plugin);
   const mergeIssues = [...ruleIssues, ...sandboxIssues];
   const sandboxEntries = entries === undefined ? {} : { sandboxEntries: entries };
@@ -234,6 +236,20 @@ interface BuildOptions {
   plugins?: readonly UpgradePlugin[] | undefined;
   pluginCache?: Map<string, unknown>;
   hosts?: HostScan | undefined;
+  range?: RuleRange;
+}
+
+function versionFlag(args: ParsedArgs, name: string): string | undefined {
+  const value = args.flags.get(name);
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || !isPlainVersion(value)) throw new Error(`--${name} needs a version such as 6.0.1, the one the project comes from`);
+  return value;
+}
+
+function ruleRangeOf(args: ParsedArgs): RuleRange {
+  const from = versionFlag(args, "from");
+  const fromHost = versionFlag(args, "from-host");
+  return { ...(from === undefined ? {} : { from }), ...(fromHost === undefined ? {} : { fromHost }) };
 }
 
 function bootErrorFinding(problem: BootProblem): Finding {
@@ -360,27 +376,27 @@ async function buildReport(root: string, entry: string | undefined, options: Bui
         tier: "source",
         where: {},
         message: "the project's @michaelthielemann/kestrel* dependencies mix majors",
-        suggestion: "run fix to bump every out-of-range dependency to ^6.0.0, then pnpm install",
+        suggestion: `run fix to bump every out-of-range dependency to ${KESTREL_RANGE}, then pnpm install`,
         fix: { kind: "manual" },
         docs: upgradingDocs("deps-kestrel-range"),
       });
     }
-    if (kestrelMajor !== undefined && kestrelMajor < 6) {
+    if (kestrelMajor !== undefined && kestrelMajor < ENGINE_MAJOR) {
       findings.push({
         id: "deps/pre-install",
         rule: "deps/pre-install",
         severity: "info",
         tier: "source",
         where: {},
-        message: "the 5.x packages are installed; this run sees the source tier only",
-        suggestion: "install the 6.0.0 packages and run check again for the load and boot checks",
+        message: `the ${kestrelMajor}.x packages are installed; this run sees the source tier only`,
+        suggestion: `install the ${ENGINE_MAJOR}.0.0 packages and run check again for the load and boot checks`,
         fix: { kind: "none" },
         docs: upgradingDocs(),
       });
     }
 
     const pluginCache = options.pluginCache ?? new Map<string, unknown>();
-    const { project, issues, unsetEnv, findings: resolvedFindings, rules, sandboxEntries, locateSteps, locateModelFields, switchEdits, idempotentPipelines, mediaWiring, reload } = await resolveProject(root, entry, scratch.dir, plugin, pluginCache);
+    const { project, issues, unsetEnv, findings: resolvedFindings, rules, sandboxEntries, locateSteps, locateModelFields, switchEdits, idempotentPipelines, mediaWiring, reload } = await resolveProject(root, entry, scratch.dir, plugin, pluginCache, options.range ?? {});
     findings.push(...loadIssuesAsFindings(issues), ...(resolvedFindings ?? []));
     const unsetEnvWarning = unsetEnvFinding(unsetEnv);
     if (unsetEnvWarning !== undefined) findings.push(unsetEnvWarning);
@@ -407,7 +423,7 @@ async function buildReport(root: string, entry: string | undefined, options: Bui
     const editsCacheKey = (edits: readonly Edit[]): string => JSON.stringify(edits.map((e) => [e.file, e.start, e.end, e.text, e.create === true]));
 
     if (project) {
-      if (kestrelMajor === 6 && !versions.mixedMajors) {
+      if (kestrelMajor === ENGINE_MAJOR && !versions.mixedMajors) {
         tiers = { ...tiers, load: "done" };
         const box = sandboxBootInput(project.input, { dir: scratch.dir, consent: options.runSetupUses, ...(sandboxEntries === undefined ? {} : { entries: sandboxEntries }) });
         outside = box.outside;
@@ -566,7 +582,7 @@ async function buildReport(root: string, entry: string | undefined, options: Bui
     const report: UpgradeReport = {
       schema: 1,
       tool: { name: "kestrel-upgrade", version: TOOL_VERSION },
-      target: "6.0.0",
+      target: `${ENGINE_MAJOR}.0.0`,
       project: { root, kind: project?.kind ?? plugin?.kind ?? "unknown", installed: versions.installed },
       tiers,
       ...(sandboxInfo === undefined ? {} : { sandbox: sandboxInfo }),
@@ -600,7 +616,8 @@ async function runCheck(args: ParsedArgs, stdout: (line: string) => void, option
   const failOn = failOnOf(args);
   const runSetupUses = args.repeated.get("run-setup") ?? [];
   const dataReport = readDataReport(stringFlag(args, "data-report"));
-  const { report } = await buildReport(root, entry, { runSetupUses, answers: new Map(), dataReport, forceMajor: options.forceInstalledMajor, plugins: options.plugins, hosts: options.hosts });
+  const range = ruleRangeOf(args);
+  const { report } = await buildReport(root, entry, { runSetupUses, answers: new Map(), dataReport, forceMajor: options.forceInstalledMajor, plugins: options.plugins, hosts: options.hosts, range });
   const { rejectedIds, conflictsWith, pathExists, unsafeTargets } = verifyAndApply(report.findings, root);
   const findings = downgradeRejected(report.findings, rejectedIds, conflictsWith, pathExists, unsafeTargets);
   const verifiedReport: UpgradeReport = { ...report, findings, summary: summarize(findings) };
@@ -753,14 +770,14 @@ interface AskLoopResult {
   previewBoot?: (edits: readonly Edit[]) => Promise<BootPreview | undefined>;
 }
 
-async function resolveQuestions(root: string, entry: string | undefined, runSetupUses: readonly string[], dataReport: Record<string, unknown> | undefined, fromFile: ReadonlyMap<string, string> | undefined, yes: boolean, interactive: boolean, prompt: PromptFn, forceMajor: number | undefined, plugins: readonly UpgradePlugin[] | undefined, hosts: HostScan, known: ReadonlyMap<string, string> = new Map()): Promise<AskLoopResult & { unknownIds: string[]; staleIds: string[]; invalidAnswers: Array<{ id: string; value: string }> }> {
+async function resolveQuestions(root: string, entry: string | undefined, runSetupUses: readonly string[], dataReport: Record<string, unknown> | undefined, fromFile: ReadonlyMap<string, string> | undefined, yes: boolean, interactive: boolean, prompt: PromptFn, forceMajor: number | undefined, plugins: readonly UpgradePlugin[] | undefined, hosts: HostScan, range: RuleRange, known: ReadonlyMap<string, string> = new Map()): Promise<AskLoopResult & { unknownIds: string[]; staleIds: string[]; invalidAnswers: Array<{ id: string; value: string }> }> {
   const answers = new Map<string, string>(known);
   const everAsked = new Set<string>();
   const askedFixes = new Map<string, AskFix>();
   const pluginCache = new Map<string, unknown>();
   let built: BuildResult | undefined;
   for (let round = 0; round < 8; round++) {
-    built = await buildReport(root, entry, { runSetupUses, answers, dataReport, forceMajor, plugins, pluginCache, hosts });
+    built = await buildReport(root, entry, { runSetupUses, answers, dataReport, forceMajor, plugins, pluginCache, hosts, range });
     const asks = askFindings(built.report.findings);
     for (const { fix } of asks) {
       everAsked.add(fix.question);
@@ -810,6 +827,7 @@ async function runFix(args: ParsedArgs, stdout: (line: string) => void, stderr: 
   const dataReport = readDataReport(stringFlag(args, "data-report"));
   const answersFile = stringFlag(args, "answers");
   const fromFile = answersFile === undefined ? undefined : parseAnswersFile(readFileSync(resolve(answersFile), "utf8"));
+  const range = ruleRangeOf(args);
   const interactive = options.isInteractive ?? process.stdin.isTTY === true;
   const prompt = options.prompt ?? ttyPrompt;
 
@@ -838,7 +856,7 @@ async function runFix(args: ParsedArgs, stdout: (line: string) => void, stderr: 
   let staleIds: string[] | undefined;
   let changed: Array<[string, { source: string; current: string }]> = [];
   for (let round = 0; round < (write ? MAX_FIX_PASSES : 1); round++) {
-    pass = await resolveQuestions(root, entry, runSetupUses, dataReport, fromFile, yes, interactive, prompt, options.forceInstalledMajor, options.plugins, hosts, answers);
+    pass = await resolveQuestions(root, entry, runSetupUses, dataReport, fromFile, yes, interactive, prompt, options.forceInstalledMajor, options.plugins, hosts, range, answers);
     for (const [id, value] of pass.answers) answers.set(id, value);
     unknownIds = unknownIds === undefined ? pass.unknownIds : unknownIds.filter((id) => pass!.unknownIds.includes(id));
     staleIds = staleIds === undefined ? pass.staleIds : staleIds.filter((id) => pass!.staleIds.includes(id));

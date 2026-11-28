@@ -75,6 +75,7 @@ export const busSubscriberQueueRule: Rule = {
 /** `types/breaking-signatures`: `Deps`, `Introspection`, `PipelineDefinition["steps"]`, `ModuleManifest`, `FakePersistence`, `Manifest`, `Kestrel["contracts"]`, `Media`, `MediaItem`, `MediaStatus` and `Images` all gained required members or values, and a module's `configSchema` is a zod 4 schema; only the consumer's own typecheck sees a violation. */
 export const typeSignaturesRule: SourceRule = {
   id: "types/breaking-signatures",
+  since: "6.0.0",
   needs: "source",
   check() {
     return [
@@ -110,6 +111,7 @@ const STEP_SHAPE_CHANGES: Record<string, string> = {
 /** `responses/breaking-step-shapes`: flags a pipeline running one of a handful of steps whose 6.0.0 response or manifest shape differs from 5.8's. */
 export const breakingStepShapesRule: Rule = {
   id: "responses/breaking-step-shapes",
+  since: "6.0.0",
   check(ctx) {
     const findings: Finding[] = [];
     for (const def of ctx.project.input.pipelines) {

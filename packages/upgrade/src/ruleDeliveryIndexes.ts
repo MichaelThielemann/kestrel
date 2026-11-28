@@ -22,6 +22,7 @@ function pipelinesOn(ctx: RuleContext, event: string): Set<string> {
 /** `delivery/export-llms`: `delivery.exportLlms` is gone; a request runs `delivery.requestIndexes` instead, and a `delivery.llmsStale` job runs `delivery.exportLlmsFull`. */
 export const exportLlmsRule: Rule = {
   id: "delivery/export-llms",
+  since: "6.0.0",
   check(ctx) {
     const runs = runsStep(ctx);
     const llmsJobs = pipelinesOn(ctx, LLMS_STALE);
@@ -54,6 +55,7 @@ export const exportLlmsRule: Rule = {
 /** `delivery/site-url`: `delivery-static` takes `siteUrl` at the top level of its config, shared by llms.txt, sitemap.xml and robots.txt, and refuses `llms.siteUrl`. */
 export const siteUrlRule: Rule = {
   id: "delivery/site-url",
+  since: "6.0.0",
   check(ctx) {
     const entry = moduleEntry(ctx, "delivery-static");
     if (entry === undefined || !isRecord(entry.config) || !isRecord(entry.config.llms) || !("siteUrl" in entry.config.llms)) return [];

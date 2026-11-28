@@ -1,4 +1,5 @@
 import type { LoadIssue, Rule, UpgradePlugin } from "./plugin.ts";
+import { rulesSince, type RuleRange } from "./ruleSince.ts";
 import type { SandboxTable } from "./sandbox.ts";
 import { collidingSandboxEntries } from "./sandboxTable.ts";
 
@@ -19,15 +20,19 @@ export async function detectPlugin(plugins: readonly UpgradePlugin[], root: stri
  * built-in one is a load error naming both the id and the plugin, and the merged list excludes that
  * rule — the built-in keeps running under that id, since a plugin needing different behaviour for a
  * built-in rule reaches for a hook (`locateSteps`, `locateModelFields`, `dataModel`, `switchEdits`),
- * never a same-id replacement.
+ * never a same-id replacement. `range` then drops the rules whose `since` the project's starting
+ * version has already reached: a built-in rule against `range.from`, a plugin rule against
+ * `range.fromHost`.
  */
-export function mergeRules(defaultRules: readonly Rule[], plugin: UpgradePlugin | undefined): { rules: Rule[]; issues: LoadIssue[] } {
+export function mergeRules(defaultRules: readonly Rule[], plugin: UpgradePlugin | undefined, range: RuleRange = {}): { rules: Rule[]; issues: LoadIssue[] } {
   const builtInIds = new Set(defaultRules.map((r) => r.id));
   const pluginRules = plugin?.rules ?? [];
   const colliding = pluginRules.filter((r) => builtInIds.has(r.id));
   const issues: LoadIssue[] = colliding.map((r) => ({ message: `plugin "${plugin?.kind ?? ""}" registers a rule id "${r.id}" that collides with a built-in rule; rename it` }));
   const collidingIds = new Set(colliding.map((r) => r.id));
-  return { rules: [...defaultRules, ...pluginRules.filter((r) => !collidingIds.has(r.id))], issues };
+  const builtIn = rulesSince(defaultRules, range.from, "built-in");
+  const own = rulesSince(pluginRules.filter((r) => !collidingIds.has(r.id)), range.fromHost, `plugin "${plugin?.kind ?? ""}"`);
+  return { rules: [...builtIn.rules, ...own.rules], issues: [...issues, ...builtIn.issues, ...own.issues] };
 }
 
 export function mergeSandboxEntries(plugin: UpgradePlugin): { entries?: SandboxTable; issues: LoadIssue[] } {
