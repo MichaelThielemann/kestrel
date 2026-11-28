@@ -2812,6 +2812,10 @@
               },
               "default": []
             },
+            "precompress": {
+              "type": "boolean",
+              "default": false
+            },
             "siteUrl": {
               "type": "string"
             },
@@ -3046,6 +3050,17 @@
             ],
             "redacted": false,
             "default": []
+          },
+          {
+            "path": "precompress",
+            "type": "boolean",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": false,
+            "redacted": false,
+            "default": false
           },
           {
             "path": "siteUrl",

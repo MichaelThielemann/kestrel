@@ -29,6 +29,18 @@ are stored under `<prefix><path>` once per process, before any page of the rende
 output is stored exactly as the renderer returned it: this module never scans or rewrites it, so
 any media reference it contains (a URL a media module already returned as data) reaches the export
 unchanged, in whatever spelling the renderer produced.
+`precompress: true` (default `false`) writes a gzip copy `<key>.gz` next to every text file this module writes: the
+pages, the assets the renderer returns, `robots.txt`, `sitemap.xml`, `llms.txt` and `llms-full.txt`. Images, PDF and
+other binary content get none. A server that serves the export from the file system can hand the copy out as it is
+(nginx `gzip_static on;`) instead of compressing the file on every request; with a store behind another service, such
+as S3, the copies are written but nothing serves them, so leave the option off there. Set `gzip_static` only together
+with this option. A copy is removed before its source is written and written after it, so it is never older than the
+file it belongs to, and it is recorded in `writtenKeys` as `<format>.gz`, so unpublishing a page, moving it to another path,
+or rendering it with the option off removes it with the page. A failed write of a copy fails the render (`error`, the copy
+removed). Index files drop a copy left by an earlier run with the option on the first time the process writes them. A
+copy of an asset stays until the asset is written again with the option on; assets are not removed on unpublish.
+The one-time orphan removal treats `index.<ext>.gz` like `index.<ext>`.
+
 `reservedPaths` (e.g. `["/api", "/admin", "/media"]`) names paths the origin – not this export –
 owns. A page whose path equals or lies under one of them is not written; its status becomes
 `error` with `path <path> is reserved (<reserved>)`, and the previous live output (if any) stays. A
@@ -500,6 +512,7 @@ Not included: CDN invalidation, a sitemap index for more than 50 000 URLs.
 | `prefixPrimary` | boolean | no | `false` |
 | `fallback` | boolean | no | `true` |
 | `reservedPaths` | array | no | `[]` |
+| `precompress` | boolean | no | `false` |
 | `siteUrl` | string | no | – |
 | `sitemap` | boolean | no | `true` |
 | `robots` | union | no | `{}` |

@@ -12,6 +12,7 @@ import type { Renderer, RenderInput, RenderOutput, RendererError } from "@michae
 import type { Site } from "@michaelthielemann/kestrel-contracts/site";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { observeReads, type ObservedRead } from "@michaelthielemann/kestrel/reads";
+import { copyKeyOf, gzipBytes, isCompressible } from "./compress.ts";
 import { canonicalJson, normalizeReads, type DependencySpec } from "./dependencies.ts";
 import { dependencyPrefix, dependencyRowId, scan, setIdOf, statusIdOf, type DependencyKind, type OutputRef } from "./keys.ts";
 import { createIndexFiles, INDEX_FILE_NAMES, isIndexFileName, readIndexFile, ROBOTS_KEY, SITEMAP_KEY, type ExportCount, type IndexCandidate, type IndexFile, type IndexFileName } from "./indexes.ts";
@@ -269,7 +270,7 @@ const ORPHAN_CANDIDATES = "orphans:candidates";
 const INDEXES_OUTCOME = "export:indexes";
 const LLMS_FULL_OUTCOME = "export:llmsFull";
 const DELIVERED_CONFIG = "delivered-config";
-const INDEX_FILE = /^index\.([A-Za-z0-9]+)$/;
+const INDEX_FILE = /^index\.([A-Za-z0-9]+)(?:\.gz)?$/;
 const SITE_FILES = new Set([ROBOTS_KEY, SITEMAP_KEY, LLMS_KEY]);
 const SEQUENCE = "changes";
 const SEQUENCE_WIDTH = 16;
@@ -973,6 +974,22 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
     }
   };
 
+  const putFile = async (key: string, data: Uint8Array, contentType: string, copyOnRecord: boolean, noteCopy: (copyKey: string) => void = () => {}): Promise<Result<void, KestrelError>> => {
+    const compress = config.precompress && isCompressible(contentType);
+    const copyKey = copyKeyOf(key);
+    const packed = compress ? await gzipBytes(data) : null;
+    if (compress || copyOnRecord) {
+      const gone = await blobs.remove(copyKey);
+      if (isErr(gone)) return gone;
+    }
+    const stored = await blobs.put(key, data, { contentType });
+    if (isErr(stored) || packed === null) return stored;
+    noteCopy(copyKey);
+    const copied = await blobs.put(copyKey, packed, { contentType: "application/gzip" });
+    if (isErr(copied)) await blobs.remove(copyKey);
+    return copied;
+  };
+
   const renderLocale = async (flight: Flight, type: string, id: string, locale: string | undefined): Promise<Result<RenderOutcome, DeliveryError>> => {
     const tc = typeConfig(type);
     const output: OutputRef = { type, docId: id, locale: locale ?? "" };
@@ -1010,12 +1027,13 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
     if ("failure" in rendered) return failed(rendered.failure, { renderPath: null, written: {} }, reads);
 
     const written: Record<string, string> = {};
+    const recorded = new Set(Object.values(before?.writtenKeys ?? {}));
     try {
       for (const { output: out } of rendered.outputs) {
         for (const asset of out.assets ?? []) {
           const assetKey = `${config.prefix}${asset.path.replace(/^\/+/, "")}`;
           if (uploadedAssets.has(assetKey)) continue;
-          const put = await blobs.put(assetKey, bytes(asset.data), { contentType: asset.contentType });
+          const put = await putFile(assetKey, bytes(asset.data), asset.contentType, false);
           if (isErr(put)) return failed(put.error.message, { renderPath: path, written }, reads);
           uploadedAssets.add(assetKey);
         }
@@ -1023,7 +1041,9 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
       for (const { format, output: out } of rendered.outputs) {
         const key = keyFor(config.prefix, path, out.extension);
         written[format] = key;
-        const stored = await blobs.put(key, bytes(out.data), { contentType: out.contentType });
+        const stored = await putFile(key, bytes(out.data), out.contentType, recorded.has(copyKeyOf(key)), (copy) => {
+          written[copyKeyOf(format)] = copy;
+        });
         if (isErr(stored)) return failed(stored.error.message, { renderPath: path, written }, reads);
       }
     } catch (error) {
@@ -1076,7 +1096,7 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
   };
 
   const indexFiles = createIndexFiles(
-    { siteUrl, sitemap: config.sitemap, robots, llms: config.llms, prefix: config.prefix },
+    { siteUrl, sitemap: config.sitemap, robots, llms: config.llms, prefix: config.prefix, precompress: config.precompress },
     {
       content,
       blobs,

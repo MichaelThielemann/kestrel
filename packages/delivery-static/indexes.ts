@@ -5,6 +5,7 @@ import { publishedLocale } from "@michaelthielemann/kestrel-contracts/helpers/co
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
+import { copyKeyOf, gzipBytes, isCompressible } from "./compress.ts";
 import { pageUrl } from "./site-url.ts";
 import { BODY_HEADING_OFFSET, bodyOf, buildLlmsTxt, extractMain, htmlToMarkdown, LLMS_CONTENT_TYPE, LLMS_FULL_KEY, LLMS_KEY, llmsFullPieces, type LlmsConfig, type LlmsFullPage, type LlmsFullSection, type LlmsSection } from "./llms.ts";
 
@@ -141,6 +142,8 @@ export interface IndexFilesConfig {
   robots: { policy: RobotsPolicy; extra: string[] } | null;
   llms: LlmsConfig;
   prefix: string;
+  /** Writes a gzip copy `<name>.gz` next to every text index file. */
+  precompress?: boolean;
 }
 
 export interface IndexFilesDeps {
@@ -224,6 +227,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps): IndexFiles {
   const { content, blobs, logger } = deps;
   const written = new Map<string, string>();
+  const copyDropped = new Set<string>();
   const siteOrigin = config.siteUrl === undefined ? undefined : new URL(config.siteUrl).origin;
 
   const stopped = (): KestrelError => failure("TRANSIENT", "delivery/static: the process is stopping, the export runs again after the restart");
@@ -261,8 +265,23 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
     const { parts, hash } = encoded.value;
     if (written.get(key) === hash) return ok(hash);
     written.delete(key);
-    const put = await blobs.put(key, await joined(parts), { contentType });
+    const body = await joined(parts);
+    const compress = config.precompress === true && isCompressible(contentType);
+    const packed = compress ? await gzipBytes(body) : null;
+    if (compress || !copyDropped.has(key)) {
+      const gone = await blobs.remove(copyKeyOf(key));
+      if (isErr(gone)) return gone;
+      copyDropped.add(key);
+    }
+    const put = await blobs.put(key, body, { contentType });
     if (isErr(put)) return put;
+    if (packed !== null) {
+      const copied = await blobs.put(copyKeyOf(key), packed, { contentType: "application/gzip" });
+      if (isErr(copied)) {
+        await blobs.remove(copyKeyOf(key));
+        return copied;
+      }
+    }
     written.set(key, hash);
     return ok(hash);
   };
@@ -271,8 +290,11 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
     const key = `${config.prefix}${name}`;
     if (written.get(key) === REMOVED) return ok();
     written.delete(key);
+    const copyGone = await blobs.remove(copyKeyOf(key));
+    if (isErr(copyGone)) return copyGone;
     const removed = await blobs.remove(key);
     if (isErr(removed)) return removed;
+    copyDropped.add(key);
     written.set(key, REMOVED);
     return ok();
   };

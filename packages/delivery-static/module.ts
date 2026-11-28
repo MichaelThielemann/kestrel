@@ -45,6 +45,7 @@ export const configSchema = z
     prefixPrimary: z.boolean().default(false),
     fallback: z.boolean().default(true),
     reservedPaths: z.array(z.string().regex(/^(\/[A-Za-z0-9._-]+)+$/)).default([]),
+    precompress: z.boolean().default(false),
     siteUrl: siteUrlSchema.optional(),
     sitemap: z.boolean().default(true),
     robots: z
