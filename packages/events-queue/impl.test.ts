@@ -488,6 +488,93 @@ describe("events/queue crash recovery: a run that started counts an attempt", ()
     expect((await rows())[0]).toMatchObject({ state: "done", attempts: 0 });
   });
 
+  it("a batch row that starts after lockTtlSeconds of waiting behind another run is not taken for a crash while it runs", async () => {
+    const { clock, boot, rows, untilStarted } = await processes();
+    const first = gate();
+    const second = gate();
+    const a = await boot(async (_pipeline, input) => {
+      await (input.payload?.n === 1 ? first.opened : second.opened);
+      return OK;
+    }, "a@host");
+    await a.enqueue("x", { n: 1 });
+    clock.t += 1;
+    await a.enqueue("x", { n: 2 });
+    const tickA = a.tick();
+    await untilStarted();
+    clock.t += 60_000;
+    first.open();
+    for (let i = 0; i < 200 && (await rows())[0]!.state !== "done"; i++) await new Promise((r) => setTimeout(r, 1));
+    await untilStarted();
+    expect((await rows())[1]).toMatchObject({ state: "running", lockedAt: clock.t, startedAt: clock.t });
+
+    clock.t += 1_000;
+    const b = await boot(async () => OK, "b@host");
+    expect(await b.tick()).toBe(0);
+    expect((await rows())[1]).toMatchObject({ state: "running", attempts: 0, error: null });
+    second.open();
+    expect(await tickA).toBe(2);
+    expect((await rows()).map((r) => [r.state, r.attempts])).toEqual([
+      ["done", 0],
+      ["done", 0],
+    ]);
+  });
+
+  it("a run that outlives lockTtlSeconds costs an attempt on another instance and leaves its row dead there at maxAttempts", async () => {
+    const { clock, boot, rows, untilStarted } = await processes({ maxAttempts: 1 });
+    const run = gate();
+    const a = await boot(async () => {
+      await run.opened;
+      return OK;
+    }, "a@host");
+    await a.enqueue("x", {});
+    const tickA = a.tick();
+    await untilStarted();
+    clock.t += 60_000;
+    await (await boot(async () => OK, "b@host")).tick();
+    expect((await rows())[0]).toMatchObject({ state: "dead", attempts: 1, error: CRASH });
+    run.open();
+    await tickA;
+    expect((await rows())[0]).toMatchObject({ state: "dead", attempts: 1, error: CRASH });
+  });
+
+  it("a run that outlives lockTtlSeconds and then succeeds marks its row done after another instance counted it back to pending", async () => {
+    const { clock, boot, rows, untilStarted } = await processes();
+    const run = gate();
+    const a = await boot(async () => {
+      await run.opened;
+      return OK;
+    }, "a@host");
+    await a.enqueue("x", {});
+    const tickA = a.tick();
+    await untilStarted();
+    clock.t += 60_000;
+    expect(await (await boot(async () => OK, "b@host")).tick()).toBe(0);
+    expect((await rows())[0]).toMatchObject({ state: "pending", attempts: 1 });
+    run.open();
+    await tickA;
+    expect((await rows())[0]).toMatchObject({ state: "done", error: null, startedAt: null });
+  });
+
+  it("one reclaim reads at most batch expired rows, oldest lock first, and the next tick takes the rest", async () => {
+    const { db, clock, boot, rows } = await processes();
+    const queue = await boot(never);
+    for (const n of [1, 2, 3]) {
+      await queue.enqueue("x", { n });
+      const row = (await rows()).find((r) => r.payload.n === n)!;
+      expectOk(await db.updateOne<QueueRow>(QUEUE, row.id, { state: "running", lockedAt: clock.t - n, lockedBy: "gone@host", startedAt: clock.t - n }));
+    }
+    clock.t += 60_000;
+    const next = await boot(async () => OK);
+    await next.tick();
+    expect((await rows()).map((r) => [r.payload.n, r.attempts])).toEqual([
+      [1, 0],
+      [2, 1],
+      [3, 1],
+    ]);
+    await next.tick();
+    expect((await rows()).map((r) => r.attempts)).toEqual([1, 1, 1]);
+  });
+
   it("a claimed row another process took over before its run started is not run", async () => {
     const { clock, boot, rows, untilStarted } = await processes();
     const first = gate();
@@ -1753,10 +1840,10 @@ describe("events/queue retry: a pending row of the same key supersedes a failed 
   it("no outcome patch ever writes coalesceKey, whether the row is done, retried, dead or superseded", async () => {
     const { db, queue, clock } = await make({ maxAttempts: 2 });
     const patches: Record<string, unknown>[] = [];
-    const originalUpdateOne = db.updateOne.bind(db);
-    db.updateOne = boundaryCast<typeof db.updateOne>(async (collection: string, id: string, patch: Record<string, unknown>) => {
-      patches.push(patch);
-      return originalUpdateOne(collection, id, boundaryCast<Parameters<typeof originalUpdateOne>[2]>(patch, "host"));
+    const originalUpdateMany = db.updateMany.bind(db);
+    db.updateMany = boundaryCast<typeof db.updateMany>(async (collection: string, filter: Record<string, unknown>, patch: Record<string, unknown>) => {
+      if (JSON.stringify(filter.state) === JSON.stringify({ ne: "dead" })) patches.push(patch);
+      return originalUpdateMany(collection, boundaryCast<Parameters<typeof originalUpdateMany>[1]>(filter, "host"), boundaryCast<Parameters<typeof originalUpdateMany>[2]>(patch, "host"));
     }, "host");
     let calls = 0;
     queue.setDelivery([{ event: "x", pipeline: "p1" }, { event: "y", pipeline: "p2" }], async (pipeline) => {
@@ -2125,6 +2212,7 @@ describe("events/queue tick queries", () => {
     if (keys === "availableAt,lane,pipeline,state" && filter.lane === "main") return "claim";
     if (keys === "availableAt,lane,state") return "claimLane";
     if (keys === "state" || keys === "id,state") return "discover";
+    if (keys === "lockedAt,state" || keys === "lane,lockedAt,state") return "reclaim";
     return `unexpected ${keys}`;
   }
 
@@ -2143,7 +2231,7 @@ describe("events/queue tick queries", () => {
     await queue.tickLane("pages");
 
     const paged = spy.mock.calls.filter(([, , options]) => options?.limit !== undefined);
-    expect([...new Set(paged.map(([, filter]) => label(filter)))].sort()).toEqual(["claim", "claimLane", "discover", "fanOut"]);
+    expect([...new Set(paged.map(([, filter]) => label(filter)))].sort()).toEqual(["claim", "claimLane", "discover", "fanOut", "reclaim"]);
     for (const [, , options] of paged) expect(options).toMatchObject({ withTotal: false });
   });
 });

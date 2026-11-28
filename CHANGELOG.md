@@ -316,7 +316,10 @@
   failed run is; with `maxAttempts: 1` a run that a deploy cuts off is `dead` instead of running again. A row that was
   claimed but not started, such as the rest of a main-loop batch, and a row the same process is still running count
   nothing. Each row records the start of its run in the new field `startedAt` of `QueueRow` (`number | null`); a row
-  stored by an earlier version has `null` and is reclaimed without counting.
+  stored by an earlier version has `null` and is reclaimed without counting. The lock of a row counts again from the
+  start of its run, so a row that waited behind the rest of its batch is not taken for a crash. A run on another
+  instance that outlives `lockTtlSeconds` costs an attempt too; when that makes its row `dead`, the end of the run no
+  longer changes the row.
 - `docs/api.md`, "Personal data", lists `mfa_factors`, `events_queue`, the `ip` and `path` of the `http` log line, replica
   generations and backups with how each is removed or kept, names `mfa.forget` among the listeners of `user.deleted`,
   describes the session id as the SHA-256 digest of the token and says that the `ip` of an audit entry stays after

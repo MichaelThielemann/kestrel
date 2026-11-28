@@ -251,21 +251,23 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
     return undefined;
   }
 
-  async function markStarted(row: QueueRow): Promise<boolean> {
-    const started = await db.updateMany<QueueRow>(QUEUE, { id: row.id, state: "running", lockedBy: row.lockedBy, lockedAt: row.lockedAt }, { startedAt: now() });
+  async function markStarted(row: QueueRow): Promise<QueueRow | undefined> {
+    const at = now();
+    const started = await db.updateMany<QueueRow>(QUEUE, { id: row.id, state: "running", lockedBy: row.lockedBy, lockedAt: row.lockedAt }, { startedAt: at, lockedAt: at });
     if (isErr(started)) {
       logger.error("events/queue: cannot mark a claimed row as started, it is not run and goes back to pending once its lock expires", { id: row.id, error: started.error.message });
-      return false;
+      return undefined;
     }
-    return started.value === 1;
+    return started.value === 1 ? { ...row, lockedAt: at, startedAt: at } : undefined;
   }
 
   async function deliver(row: QueueRow): Promise<{ ran: false } | { ran: true; error: string | undefined; superseded: boolean }> {
     inFlight.set(row.id, (inFlight.get(row.id) ?? 0) + 1);
     try {
-      if (!(await markStarted(row))) return { ran: false };
-      const error = await runRow(row);
-      return { ran: true, error, superseded: await settle(row, error) };
+      const started = await markStarted(row);
+      if (!started) return { ran: false };
+      const error = await runRow(started);
+      return { ran: true, error, superseded: await settle(started, error) };
     } finally {
       const left = (inFlight.get(row.id) ?? 1) - 1;
       if (left > 0) inFlight.set(row.id, left);
@@ -317,7 +319,7 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
         logger.error("events/queue: handler failed, will retry", { id: row.id, event: row.name, pipeline: row.pipeline, attempts, retryInSeconds: backoff, error });
       }
     }
-    const updated = await db.updateOne<QueueRow>(QUEUE, row.id, patch);
+    const updated = await db.updateMany<QueueRow>(QUEUE, { id: row.id, state: { ne: "dead" } }, patch);
     if (isErr(updated)) logger.error("events/queue: cannot record the outcome, the lock expires and the event runs again", { id: row.id, error: updated.error.message });
     return superseded;
   }
@@ -367,7 +369,7 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
 
   async function reclaimExpiredLocks(scope: Filter): Promise<void> {
     const at = now();
-    const expired = await db.findMany<QueueRow>(QUEUE, { ...scope, state: "running", lockedAt: { lte: at - config.lockTtlSeconds * 1000 } }, { withTotal: false });
+    const expired = await db.findMany<QueueRow>(QUEUE, { ...scope, state: "running", lockedAt: { lte: at - config.lockTtlSeconds * 1000 } }, { sort: { lockedAt: "asc" }, limit: config.batch, withTotal: false });
     if (isErr(expired)) throw new Error(expired.error.message);
     let released = 0;
     for (const row of expired.value.items) {

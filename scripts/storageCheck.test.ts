@@ -29,7 +29,7 @@ function nextPatch(version: string): string {
 
 function lockCopy(edit: (lock: StorageLock) => void = () => {}): string {
   const path = join(dir, `lock-${Math.random().toString(36).slice(2)}.json`);
-  const lock = parseLock(readFileSync(lockPath, "utf8"));
+  const lock = { ...parseLock(readFileSync(lockPath, "utf8")), collections: structuredClone(recording), additive: [] };
   edit(lock);
   writeFileSync(path, serializeLock(lock));
   return path;
@@ -38,7 +38,7 @@ function lockCopy(edit: (lock: StorageLock) => void = () => {}): string {
 describe("storage-shape lock", () => {
   it("matches the storage shapes the modules record at boot", async () => {
     const report = await runStorageCheck({ recording, migrations });
-    expect(report.lines.filter((line) => !line.endsWith("collections match"))).toEqual([]);
+    expect(report.lines.filter((line) => !line.endsWith("collections match") && !line.startsWith("justified: "))).toEqual([]);
     expect(report.ok).toBe(true);
   });
 

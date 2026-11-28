@@ -1,5 +1,13 @@
 {
-  "additive": [],
+  "additive": [
+    {
+      "collection": "events_queue",
+      "fields": [
+        "startedAt"
+      ],
+      "note": "nullable; rows stored before read as null and are reclaimed uncounted; 6.0.x ignores the column"
+    }
+  ],
   "collections": {
     "audit_entries": {
       "columns": {
@@ -756,11 +764,6 @@
           "primaryKey": false,
           "type": "TEXT"
         },
-        "startedAt": {
-          "notNull": false,
-          "primaryKey": false,
-          "type": "REAL"
-        },
         "state": {
           "notNull": false,
           "primaryKey": false,
@@ -823,10 +826,6 @@
         },
         "runId": {
           "type": "string",
-          "unique": false
-        },
-        "startedAt": {
-          "type": "number",
           "unique": false
         },
         "state": {
