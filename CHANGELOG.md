@@ -319,7 +319,7 @@
 
 ### Fixed
 
-- `docs/pipelines.md`: the render-lane example puts only `publishPage` into the lane. `unpublishPage` renders nothing, and in a lane a deleted page would stay served until the lane runs. The note on a failed blob write no longer lists a page file before its assets.
+- `docs/pipelines.md`: the render-lane example puts only `publishPage` into the lane. `unpublishPage` renders nothing, and in a lane a deleted page would stay served until the lane runs. The note on a failed blob write no longer lists a page file before its assets and names a page whose gzip copy could not be written.
 - `delivery-static`: a render writes the assets of every format before the first page. A failed asset upload used to
   leave the new page live at its path without its scripts while the status read `error` with the old output kept; it now
   leaves the previous page untouched.

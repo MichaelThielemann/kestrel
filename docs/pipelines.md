@@ -938,8 +938,9 @@ What this does and does not change:
   (`RENDER_FAILED`, a timeout, a reserved path, a failed blob write) is recorded on the status row
   as `state: "error"` and the step still succeeds, so the queue row is done and the queue does not
   retry it. A renderer failure, a timeout or a reserved path keeps the previous output. A failed
-  blob write does not: files written before the failure (the pages of earlier formats) can
-  already hold the new render while the row reports `error`. Only a failing step, such
+  blob write does not: files written before the failure (the pages of earlier formats, or a page
+  whose gzip copy could not be written, which is then live without its copy) can already hold the new render while
+  the row reports `error`. Only a failing step, such
   as a `TRANSIENT` from `content@1`, `site@1` or the persistence, is retried with `backoffSeconds`
   and ends dead after `maxAttempts`. `delivery.publish` is idempotent, so a repeated run writes the
   same output. The failed render marks its output for a re-render and counts as its first attempt,
