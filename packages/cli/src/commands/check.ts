@@ -42,7 +42,7 @@ function where(parts: Record<string, string | undefined>): string {
     .join(" · ");
 }
 
-function renderHuman(report: CheckReport): string {
+export function renderHuman(report: CheckReport): string {
   const lines: string[] = [];
   const plugins = report.plugins.length === 0 ? "none" : report.plugins.map((p) => `${p.package} ${p.version}`).join(", ");
   lines.push(`kestrel check · ${report.project.root} · kind ${report.project.kind} · kestrel ${report.project.installed["@michaelthielemann/kestrel"] ?? "unknown"} · plugins: ${plugins}`);
@@ -60,7 +60,7 @@ function renderHuman(report: CheckReport): string {
   }
   for (const warning of report.warnings) {
     const record: Record<string, unknown> = { ...warning };
-    const detail = where({ pipeline: typeof record.pipeline === "string" ? record.pipeline : undefined, event: typeof record.event === "string" ? record.event : undefined, module: typeof record.module === "string" ? record.module : undefined });
+    const detail = where({ pipeline: typeof record.pipeline === "string" ? record.pipeline : undefined, event: typeof record.event === "string" ? record.event : undefined, module: typeof record.module === "string" ? record.module : undefined, check: typeof record.check === "string" ? record.check : undefined });
     lines.push(`warning  ${warning.code.padEnd(17)} ${detail}`.trimEnd());
     if (typeof record.message === "string") lines.push(`         ${record.message}`);
   }

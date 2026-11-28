@@ -10,7 +10,8 @@
   and to `describe().warnings`, including a manifest another module already took in its own `attach()`, and logs it
   through `logger.warn`; `module` is set by the core, and a call after the attach phase throws. An `attach()` declared
   with an `Introspection` parameter and a hand-built `Introspection` passed to `attach()` stay valid. Code that reads
-  `kestrel.warnings` already has to accept a `code` it does not know.
+  `kestrel.warnings` already has to accept a `code` it does not know. `kestrel check` names a warning's `check` in its
+  text output.
 - `media-default`: the subpath `@michaelthielemann/kestrel-media-default/transliterate` exports `transliterate(text)`, the
   function file names go through: `ä`, `ö`, `ü`, `ß` and their capitals become `ae`, `oe`, `ue`, `ss` and `Ae`, `Oe`,
   `Ue`, `SS`, other Latin accents are dropped, other scripts stay. It has no dependencies.

@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "
 import { join, relative } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
-import type { CheckReport } from "../src/commands/check.ts";
+import { renderHuman, type CheckReport } from "../src/commands/check.ts";
 import { copyProject, FIXTURES, MINIMAL, removeDir, runCli, tempDir } from "./harness.ts";
 
 const dirs: string[] = [];
@@ -95,5 +95,25 @@ describe("kestrel check", { timeout: 60_000 }, () => {
     writeFileSync(join(dir, "package.json"), "{}");
     const result = await runCli(["check", "--root", dir]);
     expect(result.code).toBe(2);
+  });
+});
+
+describe("kestrel check text output", () => {
+  it("names the module, the check and the pipeline of a module warning", () => {
+    const checked: CheckReport = {
+      schema: 1,
+      tool: { name: "kestrel", version: "0.0.0" },
+      project: { root: "/project", kind: "backend", installed: {} },
+      plugins: [],
+      issues: [],
+      errors: [],
+      warnings: [{ code: "module-warning", message: "the probe found something odd", module: "probe/warner", check: "probe-check", pipeline: "probe" }],
+      notChecked: [],
+      host: [],
+      sandbox: { rewritten: [], consented: [], outside: [] },
+    };
+    const lines = renderHuman(checked).split("\n");
+    expect(lines[1]).toBe("warning  module-warning    pipeline probe · module probe/warner · check probe-check");
+    expect(lines[2]).toBe("         the probe found something odd");
   });
 });
