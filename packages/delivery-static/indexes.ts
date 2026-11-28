@@ -227,7 +227,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps): IndexFiles {
   const { content, blobs, logger } = deps;
   const written = new Map<string, string>();
-  const copyDropped = new Set<string>();
   const siteOrigin = config.siteUrl === undefined ? undefined : new URL(config.siteUrl).origin;
 
   const stopped = (): KestrelError => failure("TRANSIENT", "delivery/static: the process is stopping, the export runs again after the restart");
@@ -268,10 +267,9 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
     const body = await joined(parts);
     const compress = config.precompress === true && isCompressible(contentType);
     const packed = compress ? await gzipBytes(body) : null;
-    if (compress || !copyDropped.has(key)) {
+    if (isCompressible(contentType)) {
       const gone = await blobs.remove(copyKeyOf(key));
       if (isErr(gone)) return gone;
-      copyDropped.add(key);
     }
     const put = await blobs.put(key, body, { contentType });
     if (isErr(put)) return put;
@@ -294,7 +292,6 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
     if (isErr(copyGone)) return copyGone;
     const removed = await blobs.remove(key);
     if (isErr(removed)) return removed;
-    copyDropped.add(key);
     written.set(key, REMOVED);
     return ok();
   };

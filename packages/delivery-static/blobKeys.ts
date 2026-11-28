@@ -14,7 +14,7 @@ export interface BlobKeyTemplate {
 
 /**
  * The blob keys delivery/static writes with `input` as its config: the rendered output of every published path
- * and the index files the config turns on. A renderer asset is written at the path the renderer names and has no
+ * and the index files the config turns on. A renderer asset and its gzip copy are written at the path the renderer names and have no
  * template here.
  */
 export function blobKeyTemplates(input: unknown): BlobKeyTemplate[] {
@@ -25,8 +25,15 @@ export function blobKeyTemplates(input: unknown): BlobKeyTemplate[] {
     [LLMS_KEY]: true,
     [LLMS_FULL_KEY]: config.llms.full,
   };
+  const files = INDEX_FILE_NAMES.filter((file) => written[file]);
   return [
     { name: "rendered output", option: "prefix", prefix: config.prefix, pattern: "{path/}index.{extension}" },
-    ...INDEX_FILE_NAMES.filter((file) => written[file]).map((file) => ({ name: file, option: "prefix", prefix: config.prefix, pattern: file })),
+    ...files.map((file) => ({ name: file, option: "prefix", prefix: config.prefix, pattern: file })),
+    ...(config.precompress
+      ? [
+          { name: "gzip copy of a rendered output", option: "prefix", prefix: config.prefix, pattern: "{path/}index.{extension}.gz" },
+          ...files.map((file) => ({ name: `${file}.gz`, option: "prefix", prefix: config.prefix, pattern: `${file}.gz` })),
+        ]
+      : []),
   ];
 }

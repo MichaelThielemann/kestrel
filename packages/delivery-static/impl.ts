@@ -978,7 +978,7 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
     const compress = config.precompress && isCompressible(contentType);
     const copyKey = copyKeyOf(key);
     const packed = compress ? await gzipBytes(data) : null;
-    if (compress || copyOnRecord) {
+    if (isCompressible(contentType) || copyOnRecord) {
       const gone = await blobs.remove(copyKey);
       if (isErr(gone)) return gone;
     }

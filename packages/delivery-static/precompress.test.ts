@@ -67,27 +67,30 @@ function store(): Store {
   };
 }
 
-const renderer: Renderer = {
-  formats: () => ["html", "pdf"],
-  async render(input) {
-    const html = input.format === "html";
-    return ok({
-      data: html ? `<h1>${String(input.document.title)}</h1>` : "pdf bytes",
-      contentType: html ? "text/html" : "application/pdf",
-      extension: input.format,
-      assets: html
-        ? [
-            { path: "/_app/app.js", data: "console.log(1)", contentType: "text/javascript" },
-            { path: "/_app/logo.png", data: "png bytes", contentType: "image/png" },
-          ]
-        : [],
-    });
-  },
-};
+function rendererWith(script: string): Renderer {
+  return {
+    formats: () => ["html", "pdf"],
+    async render(input) {
+      const html = input.format === "html";
+      return ok({
+        data: html ? `<h1>${String(input.document.title)}</h1>` : "pdf bytes",
+        contentType: html ? "text/html" : "application/pdf",
+        extension: input.format,
+        assets: html
+          ? [
+              { path: "/_app/app.js", data: script, contentType: "text/javascript" },
+              { path: "/_app/logo.png", data: "png bytes", contentType: "image/png" },
+            ]
+          : [],
+      });
+    },
+  };
+}
 
 interface Options {
   precompress: boolean;
   formats?: string[];
+  asset?: string;
   db?: Persistence;
   content?: Content;
   blobs?: Store;
@@ -99,7 +102,7 @@ async function setup(options: Options) {
   const content = options.content ?? (await createContentDefault(model, db));
   const blobs = options.blobs ?? store();
   const config = configSchema.parse({ types: { pages: { home: "home" } }, prefix: "site/", formats: options.formats ?? ["html"], precompress: options.precompress, siteUrl: "https://example.org", robots: { policy: "allow" } });
-  const delivery = await createDeliveryStatic(config, { content, site: createSiteDefault(content), renderer, blobs, db, logger: silentLogger }, options.now);
+  const delivery = await createDeliveryStatic(config, { content, site: createSiteDefault(content), renderer: rendererWith(options.asset ?? "console.log(1)"), blobs, db, logger: silentLogger }, options.now);
   instances.push(delivery);
   const create = async (slug: string): Promise<string> => expectOk(await content.create("pages", { slug, title: slug, status: "published" })).id;
   const text = (key: string): string | undefined => {
@@ -186,6 +189,17 @@ describe("delivery/static: precompress", () => {
     expect(second.text("site/seite/index.html")).toBe("<h1>Neu</h1>");
     expectOk(await second.delivery.exportIndexes());
     expect([...second.blobs.files.keys()].filter((key) => key.endsWith("robots.txt.gz") || key.endsWith("sitemap.xml.gz"))).toEqual([]);
+  });
+
+  it("removes the copy of an asset that a new build writes while the option is off", async () => {
+    const first = await setup({ precompress: true, asset: "console.log(1)" });
+    expectOk(await first.delivery.publish("pages", await first.create("seite")));
+    expect(first.unzipped("site/_app/app.js.gz")).toBe("console.log(1)");
+    await first.delivery.close();
+    const second = await setup({ precompress: false, asset: "console.log(2)", db: first.db, content: first.content, blobs: first.blobs });
+    expectOk(await second.delivery.publishAll("pages"));
+    expect(second.text("site/_app/app.js")).toBe("console.log(2)");
+    expect(second.blobs.files.has("site/_app/app.js.gz")).toBe(false);
   });
 
   it("removes the copy of an orphaned page together with the page", async () => {

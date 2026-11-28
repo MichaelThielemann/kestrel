@@ -169,3 +169,36 @@ describe.each(FIXTURE_VERSIONS)("the blob key templates of the modules, on the %
     for (const key of keys.filter(transport)) expect(templates.filter((template) => template.matcher.test(key)).map((t) => t.name), key).toEqual([]);
   });
 });
+
+describe("the blob key templates of delivery-static with precompress", () => {
+  const base = { types: { pages: {} }, prefix: "site/", siteUrl: "https://example.org", llms: { full: true } };
+  const names = (input: unknown): string[] => deliveryTemplates(input).map((template) => template.name);
+
+  it("lists the gzip copies only when the option is set", () => {
+    expect(names(base)).toEqual(["rendered output", "sitemap.xml", "robots.txt", "llms.txt", "llms-full.txt"]);
+    expect(names({ ...base, precompress: true })).toEqual([
+      "rendered output",
+      "sitemap.xml",
+      "robots.txt",
+      "llms.txt",
+      "llms-full.txt",
+      "gzip copy of a rendered output",
+      "sitemap.xml.gz",
+      "robots.txt.gz",
+      "llms.txt.gz",
+      "llms-full.txt.gz",
+    ]);
+  });
+
+  it("matches every copy with its own template, and no source with a copy template", () => {
+    const templates = deliveryTemplates({ ...base, precompress: true }).map((template) => ({ ...template, matcher: matcherOf(template, [], []) }));
+    const matching = (key: string): string[] => templates.filter((template) => template.matcher.test(key)).map((template) => template.name);
+    expect(matching("site/index.html.gz")).toEqual(["rendered output", "gzip copy of a rendered output"]);
+    expect(matching("site/en/kontakt/index.pdf.gz")).toEqual(["rendered output", "gzip copy of a rendered output"]);
+    expect(matching("site/index.html")).toEqual(["rendered output"]);
+    for (const file of ["sitemap.xml", "robots.txt", "llms.txt", "llms-full.txt"]) {
+      expect(matching(`site/${file}.gz`)).toEqual([`${file}.gz`]);
+      expect(matching(`site/${file}`)).toEqual([file]);
+    }
+  });
+});
