@@ -57,3 +57,36 @@ describe("fakePersistence.failScope", () => {
     if (rollback.kind === "failed") expect(rollback.phase).toBe("rollback");
   });
 });
+
+describe("fakePersistence: updateMany on unique fields and with an empty patch", () => {
+  const setup = async () => {
+    const db = createFakePersistence();
+    expectOk(await db.ensureCollection("users", { email: { type: "string", unique: true }, name: "string" }));
+    expectOk(await db.createOne("users", { id: "a", email: "a@x", name: "A" }));
+    expectOk(await db.createOne("users", { id: "b", email: "b@x", name: "B" }));
+    return db;
+  };
+
+  it("answers CONFLICT and writes nothing when one new unique value would land on several rows", async () => {
+    const db = await setup();
+    const conflict = expectErr(await db.updateMany("users", {}, { email: "same@x" }), "CONFLICT");
+    expect(conflict.details).toEqual({ collection: "users", field: "email" });
+    expect(expectOk(await db.findMany("users", {})).items).toEqual([
+      { id: "a", email: "a@x", name: "A" },
+      { id: "b", email: "b@x", name: "B" },
+    ]);
+  });
+
+  it("allows one unique value on a single hit and null on several rows", async () => {
+    const db = await setup();
+    expect(expectOk(await db.updateMany("users", { name: "A" }, { email: "same@x" }))).toBe(1);
+    expect(expectOk(await db.updateMany("users", {}, { email: null }))).toBe(2);
+  });
+
+  it("answers 0 for an empty patch and still throws on an unknown field", async () => {
+    const db = await setup();
+    expect(expectOk(await db.updateMany("users", {}, {}))).toBe(0);
+    expect(expectOk(await db.updateMany("users", { nope: 1 }, {}))).toBe(0);
+    await expect(db.updateMany("users", {}, { nope: 1 })).rejects.toThrow(/unknown field "nope"/);
+  });
+});

@@ -366,6 +366,9 @@
 
 ### Fixed
 
+- `kestrel-contracts`: `createFakePersistence().updateMany` behaves like `persistence-sqlite` in two cases. A patch that sets a
+  unique field to one non-`null` value on more than one matching row answers `CONFLICT` with `details: { collection, field }`
+  and writes nothing, where it used to give every row the same value. An empty patch answers `0` instead of the number of matches.
 - `references-default`: `references.rebuild` no longer empties the index before it refills it. It reads each
   document and only then replaces its entries, as `references.index` now does too, and at the end removes the entries
   of documents that no longer exist (for a single type, of every id other than the current document's) and of types

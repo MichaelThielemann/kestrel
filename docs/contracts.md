@@ -103,7 +103,7 @@ only walks pages, such as a prefix scan over a large collection, passes `withTot
 has no `total` and the provider runs no count. Leaving `withTotal` out or passing `true` keeps `total`.
 
 `E = PersistenceError` is everywhere `CONFLICT | NOT_FOUND | TRANSIENT`; only `createOne`/
-`createMany` answer `CONFLICT`, only `updateOne` answers `NOT_FOUND`, every method can return
+`createMany`/`updateOne`/`updateMany` answer `CONFLICT`, only `updateOne` answers `NOT_FOUND`, every method can return
 `TRANSIENT` (e.g. `SQLITE_BUSY`). An unknown collection, an unknown field, `id` inside the
 schema, a non-string for a string column all stay `throw` — wiring errors, not a `Result`.
 

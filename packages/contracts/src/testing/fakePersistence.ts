@@ -426,12 +426,20 @@ export function createFakePersistence(): FakePersistence {
       return routed(collection, () => {
         const injectedError = injected();
         if (injectedError) return err(injectedError);
-        const { rows } = table(collection);
+        const { rows, schema } = table(collection);
+        const normalized = normalize(schema, patch);
+        if (Object.keys(normalized).every((field) => field === "id")) return ok(0);
         const hits = selectEntries(collection, filter);
-        const normalized = normalize(table(collection).schema, patch);
         for (const [id, row] of hits) {
           const violation = uniqueViolation(collection, { ...row, ...normalized }, id);
           if (violation) return err(violation);
+        }
+        if (hits.length > 1) {
+          for (const [field, { type, unique }] of Object.entries(schema)) {
+            if (unique && field in normalized && encode(type, normalized[field]) !== null) {
+              return err(failure("CONFLICT", `fakePersistence: "${collection}.${field}" must be unique`, { details: { collection, field } }));
+            }
+          }
         }
         for (const [id, row] of hits) rows.set(id, { ...row, ...normalized, id: row.id });
         return ok(hits.length);
