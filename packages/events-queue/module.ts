@@ -78,7 +78,8 @@ const NO_SUBSCRIBER_RUN: Runner = () => Promise.reject(new Error("events/queue: 
 
 function limitOf(ctx: Context): number {
   const raw = first(ctx.payload.limit) ?? (typeof ctx.payload.limit === "number" ? String(ctx.payload.limit) : undefined);
-  return raw === undefined ? DEFAULT_LIST_LIMIT : Math.min(MAX_LIST_LIMIT, Number(raw));
+  const limit = raw === undefined || raw.trim() === "" ? Number.NaN : Number(raw);
+  return Number.isInteger(limit) && limit > 0 ? Math.min(MAX_LIST_LIMIT, limit) : DEFAULT_LIST_LIMIT;
 }
 
 type Instance = EventsQueue & { offs: Unsubscribe[]; logger: Logger; relayPipelines: string[] | "all"; lanes: Record<string, string[]>; delayMs: Record<string, number> };

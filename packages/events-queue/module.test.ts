@@ -7,7 +7,7 @@ import { eventDeliveryStepTests, type EventDeliveryFixture } from "@michaelthiel
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
-import type { Context } from "@michaelthielemann/kestrel/context";
+import { createContext, type Context } from "@michaelthielemann/kestrel/context";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Contract } from "@michaelthielemann/kestrel/defineContract";
 import type { Deps } from "@michaelthielemann/kestrel/defineModule";
@@ -198,6 +198,21 @@ describe("events/queue module steps via runPipeline", () => {
     expect(typeof finishedAt).toBe("number");
     expect((await run(["events.readDeliveryStatus"], {}, instance)).result).toMatchObject({ dead: 1, lastDeadAt: finishedAt });
     expect(boundaryCast<{ items: unknown[] }>((await run(["events.listRunning"], {}, instance)).result, "json").items).toEqual([]);
+  });
+
+  it.each(["abc", "2.5", "-3", ""])("listDead and listRunning read %j as ?limit the default 50 when a step receives it unvalidated", async (limit) => {
+    const { instance } = await setup();
+    const asked: number[] = [];
+    const spied: EventsQueue = {
+      ...instance,
+      listDead: (n) => (asked.push(n), instance.listDead(n)),
+      listRunning: (n) => (asked.push(n), instance.listRunning(n)),
+    };
+    const steps = module.steps!(spied);
+    const ctx = () => createContext({ trigger: { kind: "http", name: "t" }, payload: { limit } });
+    expectOk(await steps.listDead(ctx()));
+    expectOk(await steps.listRunning(ctx()));
+    expect(asked).toEqual([50, 50]);
   });
 
   it("purgeDone reports the removed rows", async () => {

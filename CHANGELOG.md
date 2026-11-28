@@ -12,7 +12,8 @@
   `events.readDeliveryStatus` then show it, and `events.retryDead:one` requeues it. This is the way out for a row whose
   run hangs or ends the process. A run that is still going when its row is `dead` ends without changing the row.
   `EventsQueue` has the matching methods `listRunning()` and `abandon()`. Both steps check no permission, so put
-  `authz.require:<permission>` in front of them, as for `events.retryDead`.
+  `authz.require:<permission>` in front of them, as for `events.retryDead`. `events.listDead` and `events.listRunning` take
+  a `limit` that reaches them without the query check and is no whole number above 0 as the default 50.
 - `audit-persistence`: the new config key `recordAttemptedUsername` (`true` by default). With `false`, the entries
   `auth.failed` and `auth.secondFactorRequested` carry no `params.username`: pipeline, step, code, address and time
   stay. The default keeps recording the name as before. `securityEntry` takes an optional third argument

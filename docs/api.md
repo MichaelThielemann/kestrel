@@ -1051,6 +1051,8 @@ names and response shapes are not.
 | GET `/admin/events/running` | `events.listRunning` | `{ items: [{ id, name, pipeline, lane, attempts, lockedAt, lockedBy, startedAt, createdAt, runId }] }` – the claimed rows of every process, oldest lock first (`?limit`, max 500); `startedAt` is `null` while the run has not started |
 | POST `/admin/events/:id/abandon` | `events.abandon` | `{ abandoned: 1 }` – moves a pending or running event to the dead-letter state with the error `abandoned by an administrator`; 404 when there is no pending or running event with that id |
 
+Every route in this table goes behind `authn.requireUser` and `authz.require:system.manage`: none of these steps checks a permission itself.
+
 ### Event delivery status
 
 `events.readDeliveryStatus` is on both delivery modules, so a consumer wires one route regardless
