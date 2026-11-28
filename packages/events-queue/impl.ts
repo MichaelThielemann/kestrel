@@ -319,7 +319,8 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
         logger.error("events/queue: handler failed, will retry", { id: row.id, event: row.name, pipeline: row.pipeline, attempts, retryInSeconds: backoff, error });
       }
     }
-    const updated = await db.updateMany<QueueRow>(QUEUE, { id: row.id, state: { ne: "dead" } }, patch);
+    let updated = await db.updateMany<QueueRow>(QUEUE, { id: row.id, state: "running", lockedBy: row.lockedBy, lockedAt: row.lockedAt }, patch);
+    if (!isErr(updated) && updated.value === 0) updated = await db.updateMany<QueueRow>(QUEUE, { id: row.id, state: "pending" }, patch);
     if (isErr(updated)) logger.error("events/queue: cannot record the outcome, the lock expires and the event runs again", { id: row.id, error: updated.error.message });
     return superseded;
   }

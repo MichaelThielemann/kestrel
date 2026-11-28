@@ -318,8 +318,9 @@
   nothing. Each row records the start of its run in the new field `startedAt` of `QueueRow` (`number | null`); a row
   stored by an earlier version has `null` and is reclaimed without counting. The lock of a row counts again from the
   start of its run, so a row that waited behind the rest of its batch is not taken for a crash. A run on another
-  instance that outlives `lockTtlSeconds` costs an attempt too; when that makes its row `dead`, the end of the run no
-  longer changes the row.
+  instance that outlives `lockTtlSeconds` costs an attempt too. The end of such a run records its outcome only while
+  the row is still its own or back at `pending`, never over a row that is `dead`, `done` or claimed again by another
+  instance.
 - `docs/api.md`, "Personal data", lists `mfa_factors`, `events_queue`, the `ip` and `path` of the `http` log line, replica
   generations and backups with how each is removed or kept, names `mfa.forget` among the listeners of `user.deleted`,
   describes the session id as the SHA-256 digest of the token and says that the `ip` of an audit entry stays after

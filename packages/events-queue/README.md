@@ -22,7 +22,8 @@ expires; that row may then run a second time. A row's lock counts from its claim
 start of its run, so a row that waited in a batch is not taken for a crash. Another instance cannot
 tell a run that outlives `lockTtlSeconds` from a crash: it counts that run as a failed attempt, and
 at `maxAttempts` the row stays `dead` even when the run then succeeds; a run that ends after its row
-was counted back to `pending` still records its own outcome. Delivery is therefore at least once
+was counted back to `pending` still records its own outcome, but never over a row another
+instance has claimed again or delivered. Delivery is therefore at least once
 per pipeline; a listener pipeline must be idempotent (`payload.eventId` is the dedup key). The
 triggering pipeline does not wait for delivery; `emit` rejects only when the row cannot be
 written, and the `events.emit` step then fails the run with the persistence error (503

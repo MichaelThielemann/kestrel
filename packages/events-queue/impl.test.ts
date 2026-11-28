@@ -575,6 +575,61 @@ describe("events/queue crash recovery: a run that started counts an attempt", ()
     expect((await rows()).map((r) => r.attempts)).toEqual([1, 1, 1]);
   });
 
+  it.each([
+    ["succeeds", OK],
+    ["fails", { runId: "r", status: 500, error: "down", code: "INTERNAL", retryable: false } satisfies RunResult],
+  ])("a run that outlives lockTtlSeconds and then %s leaves the row alone while another instance runs it", async (_label, outcome) => {
+    const { clock, boot, rows, untilStarted } = await processes();
+    const runA = gate();
+    const runB = gate();
+    const a = await boot(async () => {
+      await runA.opened;
+      return outcome;
+    }, "a@host");
+    await a.enqueue("x", {});
+    const tickA = a.tick();
+    await untilStarted();
+    clock.t += 60_000;
+    const b = await boot(async () => {
+      await runB.opened;
+      return OK;
+    }, "b@host");
+    expect(await b.tick()).toBe(0);
+    clock.t += 10_000;
+    const tickB = b.tick();
+    await untilStarted();
+    const held = (await rows())[0];
+    expect(held).toMatchObject({ state: "running", lockedBy: "b@host", attempts: 1 });
+    runA.open();
+    await tickA;
+    expect((await rows())[0]).toEqual(held);
+    runB.open();
+    expect(await tickB).toBe(1);
+    expect((await rows())[0]).toMatchObject({ state: "done", attempts: 1, error: null });
+  });
+
+  it("a run that outlives lockTtlSeconds and then fails leaves a row another instance has delivered done", async () => {
+    const { clock, boot, rows, untilStarted } = await processes();
+    const runA = gate();
+    const a = await boot(async () => {
+      await runA.opened;
+      return { runId: "r", status: 500, error: "down", code: "INTERNAL", retryable: false };
+    }, "a@host");
+    await a.enqueue("x", {});
+    const tickA = a.tick();
+    await untilStarted();
+    clock.t += 60_000;
+    const b = await boot(async () => OK, "b@host");
+    expect(await b.tick()).toBe(0);
+    clock.t += 10_000;
+    expect(await b.tick()).toBe(1);
+    const delivered = (await rows())[0];
+    expect(delivered).toMatchObject({ state: "done", attempts: 1 });
+    runA.open();
+    await tickA;
+    expect((await rows())[0]).toEqual(delivered);
+  });
+
   it("a claimed row another process took over before its run started is not run", async () => {
     const { clock, boot, rows, untilStarted } = await processes();
     const first = gate();
@@ -1842,7 +1897,7 @@ describe("events/queue retry: a pending row of the same key supersedes a failed 
     const patches: Record<string, unknown>[] = [];
     const originalUpdateMany = db.updateMany.bind(db);
     db.updateMany = boundaryCast<typeof db.updateMany>(async (collection: string, filter: Record<string, unknown>, patch: Record<string, unknown>) => {
-      if (JSON.stringify(filter.state) === JSON.stringify({ ne: "dead" })) patches.push(patch);
+      if (patch.state !== undefined && patch.state !== "running") patches.push(patch);
       return originalUpdateMany(collection, boundaryCast<Parameters<typeof originalUpdateMany>[1]>(filter, "host"), boundaryCast<Parameters<typeof originalUpdateMany>[2]>(patch, "host"));
     }, "host");
     let calls = 0;
