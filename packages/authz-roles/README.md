@@ -18,6 +18,15 @@ than an `authz.*` one declares `security: "required"` (such as `authn.requireUse
 unless `rolelessPipelines` names it (default `["me", "logout"]`).
 `kestrel upgrade`'s `pipelines/require-role` inserts the step.
 
+`authz.requireRole` refuses only an account without a configured role: every account that has one
+passes it. A pipeline that needs a signed-in caller therefore also needs an `authz.require:<permission>`
+step for what it does. At `attach()` this module reports a boot warning (`module-warning`, check
+`missing-permission`, in `kestrel.warnings`) for every pipeline an HTTP trigger runs that has a step
+other than an `authz.*` one declaring `security: "required"` and no `authz.require` step. Pipelines
+every signed-in account may run, such as changing one's own password, go into
+`permissionlessPipelines` (default `["me", "logout"]`; a project that sets it lists those two as
+well). The pipeline boots either way. `missingPermissionWarnings` in `./impl` exposes the same rule.
+
 **Write pipelines without sign-in.** At `attach()` this module reports a boot warning
 (`module-warning`, check `public-write`, in `kestrel.warnings`) for every pipeline an HTTP trigger
 with a method other than `GET`, `HEAD` and `OPTIONS` (`POST`, `PUT`, `PATCH`, `DELETE`) runs that a caller without an identity gets through: no step
@@ -116,6 +125,7 @@ Not included: ownership/resource checks (the `resource` argument is ignored), ro
 | `fields` | record | no | `{}` |
 | `rolelessPipelines` | array | no | `["me","logout"]` |
 | `publicWrites` | array | no | `[]` |
+| `permissionlessPipelines` | array | no | `["me","logout"]` |
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|

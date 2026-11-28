@@ -136,7 +136,9 @@ In both cases: only pipelines with a trigger are reachable from outside.
    checks there that every pipeline running an `anonymous: "required"` step lets anonymous callers
    through, and that every pipeline an anonymous caller reaches over HTTP ends with `authz.fields`
    and fits the field grants; it warns through `warn()` about a write pipeline a caller without
-   an identity gets through that its `publicWrites` does not name.
+   an identity gets through that its `publicWrites` does not name, and about an HTTP pipeline
+   that needs a signed-in caller but runs no `authz.require` step that its
+   `permissionlessPipelines` does not name.
 
 If any step fails: abort with `KestrelBootError { module, reason }`.
 

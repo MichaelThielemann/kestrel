@@ -16,7 +16,18 @@
   logs a `public-write` warning for it on every boot, has it in `kestrel.warnings`, and fails
   `kestrel check --fail-on warning` until the entry is there. For a login, the upgrade step is
   `publicWrites: ["login"]` in the `authz-roles` config.
-- `upgrade`: the rule `pipelines/public-write` lists those warnings as boot-tier findings with a manual fix.
+- `authz-roles`: the config option `permissionlessPipelines` (default `["me", "logout"]`) lists the pipelines an HTTP
+  trigger runs that need a signed-in caller and may run without an `authz.require` step. At `attach()` every other
+  such pipeline (a step besides an `authz.*` one declares `security: "required"`, no `authz.require` step) is reported
+  as a boot warning `{ code: "module-warning", module: "authz/roles", check: "missing-permission", pipeline }`,
+  because `authz.requireRole` only refuses an account without a configured role and every account with one may call the
+  pipeline. It boots as before. `missingPermissionWarnings` is exported from `./impl`. `examples/minimal` lists `me`, `logout`, `changePassword` and `contentModel`. A project
+  with a pipeline of its own that runs `authn.requireUser` without an `authz.require` step logs this warning on every
+  boot, has it in `kestrel.warnings`, and fails `kestrel check --fail-on warning` until the step or the entry in
+  `permissionlessPipelines` is there. An entry replaces the default list, so it repeats `me` and `logout`; a pipeline
+  in `rolelessPipelines` goes into `permissionlessPipelines` as well.
+- `upgrade`: the rule `pipelines/public-write` lists the `public-write`, `public-write-rate-limit` and `missing-permission`
+  warnings as boot-tier findings with a manual fix.
 - `kestrel`: a module can report a boot warning from its `attach()` hook. The hook's second parameter is now
   `AttachContext`, which extends `Introspection` with an optional `warn({ check, message, pipeline? })`. A call adds
   `{ code: "module-warning", message, module, check, pipeline? }` to `kestrel.warnings`, to `checkBoot()`'s `warnings`

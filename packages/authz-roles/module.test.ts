@@ -622,3 +622,22 @@ describe("authz/roles: a write pipeline without a gate is a boot warning", () =>
     await kestrel.stop();
   });
 });
+
+describe("authz/roles: a signed-in pipeline without a permission is a boot warning", () => {
+  const pipelines = [definePipeline({ name: "listRecords", steps: ["records.signIn", "authn.requireUser", "authz.requireRole", "records.get"] })];
+  const bootSignedIn = (authzConfig: Record<string, unknown>) => bootRecordsSignedIn(authzConfig, pipelines);
+  const grants = { roles: { editor: ["*"] } };
+
+  it("lands in kestrel.warnings and describe().warnings as a module-warning of authz/roles", async () => {
+    const kestrel = await bootSignedIn(grants);
+    expect(kestrel.warnings).toMatchObject([{ code: "module-warning", module: "authz/roles", check: "missing-permission", pipeline: "listRecords" }]);
+    expect(kestrel.describe().warnings).toEqual(kestrel.warnings);
+    await kestrel.stop();
+  });
+
+  it("is gone once permissionlessPipelines names the pipeline", async () => {
+    const kestrel = await bootSignedIn({ ...grants, permissionlessPipelines: ["listRecords"] });
+    expect(kestrel.warnings).toEqual([]);
+    await kestrel.stop();
+  });
+});

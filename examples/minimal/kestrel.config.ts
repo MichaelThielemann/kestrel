@@ -31,6 +31,7 @@ export default defineConfig({
           redirectRules: ["from", "pattern", "target", "status"],
         },
         publicWrites: ["login"],
+        permissionlessPipelines: ["me", "logout", "changePassword", "contentModel"],
       },
     },
     {

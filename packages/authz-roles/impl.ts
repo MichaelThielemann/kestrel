@@ -20,6 +20,8 @@ export interface Config {
   rolelessPipelines?: readonly string[];
   /** Pipelines an HTTP trigger with a method other than `GET`, `HEAD` and `OPTIONS` runs that are meant to be reachable without signing in; every other such pipeline is reported unless it requires a signed-in caller or a permission `anonymous` lacks. */
   publicWrites?: readonly string[];
+  /** Pipelines that need a signed-in caller and may run without an `authz.require` step: any account with a configured role may call them; every other such pipeline an HTTP trigger runs is reported. */
+  permissionlessPipelines?: readonly string[];
 }
 
 /** The pipelines open to any signed-in account unless config says otherwise: reading one's own identity and signing out. */
@@ -312,10 +314,18 @@ export function fieldGrantProblems(config: Config, manifest: Pick<Manifest, "pip
 const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 /** A condition `attach` reports as a boot warning; `check` names the check that found it. */
-export interface PublicWriteWarning {
-  check: "public-write" | "public-write-rate-limit";
+export interface GateWarning {
+  check: "public-write" | "public-write-rate-limit" | "missing-permission";
   pipeline: string;
   message: string;
+}
+
+function routesOf(manifest: Pick<Manifest, "triggers">, wanted: (method: string) => boolean): Map<string, string[]> {
+  const routes = new Map<string, string[]>();
+  for (const route of manifest.triggers.http) {
+    if (wanted(route.method.toUpperCase())) routes.set(route.pipeline, [...(routes.get(route.pipeline) ?? []), `${route.method} ${route.path}`]);
+  }
+  return routes;
 }
 
 function gated(config: Config, pipeline: PipelineManifest): boolean {
@@ -330,14 +340,11 @@ function gated(config: Config, pipeline: PipelineManifest): boolean {
  * `publicWrites`. `public-write-rate-limit`: when a module registers `ratelimit.check`, one warning per pipeline in
  * `publicWrites` that does not run it before its first step outside `ratelimit.*`.
  */
-export function publicWriteWarnings(config: Config, manifest: Pick<Manifest, "pipelines" | "triggers" | "steps">): PublicWriteWarning[] {
+export function publicWriteWarnings(config: Config, manifest: Pick<Manifest, "pipelines" | "triggers" | "steps">): GateWarning[] {
   const listed = new Set(config.publicWrites ?? []);
-  const writeRoutes = new Map<string, string[]>();
-  for (const route of manifest.triggers.http) {
-    if (!READ_METHODS.has(route.method.toUpperCase())) writeRoutes.set(route.pipeline, [...(writeRoutes.get(route.pipeline) ?? []), `${route.method} ${route.path}`]);
-  }
+  const writeRoutes = routesOf(manifest, (method) => !READ_METHODS.has(method));
   const rateLimited = manifest.steps.some((step) => step.name === "ratelimit.check");
-  const warnings: PublicWriteWarning[] = [];
+  const warnings: GateWarning[] = [];
   for (const pipeline of manifest.pipelines) {
     const routes = writeRoutes.get(pipeline.name);
     if (routes !== undefined && !listed.has(pipeline.name) && !gated(config, pipeline)) {
@@ -353,6 +360,26 @@ export function publicWriteWarnings(config: Config, manifest: Pick<Manifest, "pi
   return warnings;
 }
 
+/**
+ * `missing-permission`: one warning per pipeline an HTTP trigger runs that needs a signed-in caller (a step other
+ * than an `authz.*` one declares `security: "required"`) but runs no `authz.require` step, unless config names it in
+ * `permissionlessPipelines`. `authz.requireRole` only refuses an account without a configured role, so every account
+ * with one may call such a pipeline.
+ */
+export function missingPermissionWarnings(config: Config, manifest: Pick<Manifest, "pipelines" | "triggers">): GateWarning[] {
+  const exempt = new Set(config.permissionlessPipelines ?? DEFAULT_ROLELESS_PIPELINES);
+  const routed = routesOf(manifest, () => true);
+  const warnings: GateWarning[] = [];
+  for (const pipeline of manifest.pipelines) {
+    const routes = routed.get(pipeline.name);
+    if (routes === undefined || exempt.has(pipeline.name)) continue;
+    const signIn = pipeline.steps.find((step) => step.description.security === "required" && !step.name.startsWith("authz."));
+    if (signIn === undefined || requiredPermissions(pipeline).length > 0) continue;
+    warnings.push({ check: "missing-permission", pipeline: pipeline.name, message: `authz/roles: pipeline "${pipeline.name}" on ${routes.join(", ")} needs a signed-in caller but runs no authz.require step, so every account with a configured role may call it – add authz.require:<permission> for what it does, or name the pipeline in permissionlessPipelines when every signed-in account may run it` });
+  }
+  return warnings;
+}
+
 export interface AuthzRoles extends Authz {
   canAnonymous(permission: string): boolean;
   /** Whether the identity holds at least one role the config defines. */
@@ -361,7 +388,7 @@ export interface AuthzRoles extends Authz {
   fieldsFor(identity: Identity | undefined, resource: string): "all" | FieldTree | undefined;
   /** See {@link answersOf}. */
   answersOf(resource: string): Record<string, string[]>;
-  /** Checks the booted pipelines: reports {@link publicWriteWarnings} through `kestrel.warn` and throws on every other problem, one per line. */
+  /** Checks the booted pipelines: reports {@link publicWriteWarnings} and {@link missingPermissionWarnings} through `kestrel.warn` and throws on every other problem, one per line. */
   attach(kestrel: AttachContext): Detach;
   /** Per booted pipeline: `granted` when the caller passes every `authz.require` step, `denied` when it fails one, `unknown` when the pipeline has none. Without an identity the `anonymous` grants decide, as in `authz.require`; a signed-in caller holds its roles' grants and the `anonymous` ones. */
   describePipelineAccess(identity: Identity | undefined): Record<string, PipelineVerdict>;
@@ -404,7 +431,7 @@ export function createAuthzRoles(config: Config): AuthzRoles {
     },
     attach(kestrel) {
       const manifest = kestrel.describe();
-      for (const warning of publicWriteWarnings(config, manifest)) kestrel.warn?.(warning);
+      for (const warning of [...publicWriteWarnings(config, manifest), ...missingPermissionWarnings(config, manifest)]) kestrel.warn?.(warning);
       assertAnonymousAccess(config, manifest);
       const problems = [...roleGateProblems(config, manifest), ...fieldGrantProblems(config, manifest)];
       if (problems.length > 0) throw new Error(problems.join("\n"));

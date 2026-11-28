@@ -4,7 +4,7 @@ import { authzContractTests } from "@michaelthielemann/kestrel-contracts/authz.c
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { createContext } from "@michaelthielemann/kestrel/context";
 import type { Deps } from "@michaelthielemann/kestrel/defineModule";
-import { anonymousCan, anonymousPipelines, answersOf, assertAnonymousAccess, createAuthzRoles, fieldGrantProblems, fieldSet, matches, publicWriteWarnings, requiredPermissions, type Config, type PublicWriteWarning } from "./impl.ts";
+import { anonymousCan, anonymousPipelines, answersOf, assertAnonymousAccess, createAuthzRoles, fieldGrantProblems, fieldSet, matches, missingPermissionWarnings, publicWriteWarnings, requiredPermissions, type Config, type GateWarning } from "./impl.ts";
 import module from "./module.ts";
 
 const config = { roles: { admin: ["*"], editor: ["pages.*", "media.read"] }, roleClaim: "roles", anonymous: ["pages.read"] };
@@ -460,7 +460,7 @@ describe("publicWriteWarnings", () => {
     };
   }
 
-  const expected = (pipeline: string, route: string): PublicWriteWarning => ({
+  const expected = (pipeline: string, route: string): GateWarning => ({
     check: "public-write",
     pipeline,
     message: `authz/roles: pipeline "${pipeline}" (${route}) lets a caller without an identity through: no step requires a signed-in caller, and no authz.require checks a permission anonymous lacks – run authn.requireUser and authz.requireRole before its first step that changes data, or name the pipeline in publicWrites when it is meant to be reachable without signing in`,
@@ -510,5 +510,70 @@ describe("publicWriteWarnings", () => {
     authz.attach({ ...introspection, warn: (warning) => reported.push(warning) })();
     expect(reported).toEqual([expected("removeRevision", "DELETE /api/removeRevision/:id")]);
     expect(() => authz.attach(introspection)()).not.toThrow();
+  });
+});
+
+describe("missingPermissionWarnings", () => {
+  const config: Config = { roles: { editor: ["pages.*"] }, roleClaim: "roles", anonymous: ["pages.read"] };
+  const signedIn = described("authn.requireUser", { writes: ["identity"], security: "required" });
+  const requireRole = described("authz.requireRole", { reads: ["identity?"], writes: [] });
+  const changeUsers = described("authn.createUser", { writes: ["result"] });
+
+  function routed(pipelines: Array<[string, Array<PipelineManifest["steps"][number]>]>, http = pipelines.map(([name]) => name)): Manifest {
+    return {
+      ...fieldManifest(pipelines, http),
+      triggers: { http: http.map((pipeline) => ({ method: pipeline === "createUser" ? "POST" : "GET", path: `/${pipeline}`, pipeline })), events: [], crons: [] },
+    };
+  }
+
+  const expected = (pipeline: string, route: string): GateWarning => ({
+    check: "missing-permission",
+    pipeline,
+    message: `authz/roles: pipeline "${pipeline}" on ${route} needs a signed-in caller but runs no authz.require step, so every account with a configured role may call it – add authz.require:<permission> for what it does, or name the pipeline in permissionlessPipelines when every signed-in account may run it`,
+  });
+
+  it("reports an HTTP pipeline that requires a signed-in caller without an authz.require step, with its routes", () => {
+    const manifest = routed([
+      ["createUser", [signedIn, requireRole, changeUsers]],
+      ["listUsers", [signedIn, requireRole, described("authn.listUsers", { writes: ["result"] })]],
+    ]);
+    expect(missingPermissionWarnings(config, manifest)).toEqual([expected("createUser", "POST /createUser"), expected("listUsers", "GET /listUsers")]);
+  });
+
+  it("reports nothing for a pipeline with an authz.require step, in an atomic group or after the work step as well", () => {
+    const manifest = routed([
+      ["gated", [signedIn, requireRole, { ...gate("users.manage"), atomic: 1 }, changeUsers]],
+      ["gatedLate", [signedIn, requireRole, changeUsers, gate("users.manage")]],
+    ]);
+    expect(missingPermissionWarnings(config, manifest)).toEqual([]);
+  });
+
+  it("reports nothing for a pipeline that does not require a signed-in caller or has no HTTP trigger", () => {
+    const manifest = routed(
+      [
+        ["public", [identify, gate("pages.read"), getMedia]],
+        ["internal", [signedIn, requireRole, changeUsers]],
+      ],
+      ["public"],
+    );
+    expect(missingPermissionWarnings(config, manifest)).toEqual([]);
+  });
+
+  it("exempts me and logout by default, and exactly the pipelines permissionlessPipelines names when it is set", () => {
+    const manifest = routed([
+      ["me", [signedIn, requireRole]],
+      ["logout", [signedIn]],
+      ["changePassword", [signedIn, requireRole, changeUsers]],
+    ]);
+    expect(missingPermissionWarnings(config, manifest).map((w) => w.pipeline)).toEqual(["changePassword"]);
+    expect(missingPermissionWarnings({ ...config, permissionlessPipelines: ["changePassword"] }, manifest).map((w) => w.pipeline)).toEqual(["me", "logout"]);
+    expect(missingPermissionWarnings({ ...config, permissionlessPipelines: ["me", "logout", "changePassword"] }, manifest)).toEqual([]);
+  });
+
+  it("is reported through warn from attach", () => {
+    const manifest = routed([["createUser", [signedIn, requireRole, changeUsers]]]);
+    const reported: unknown[] = [];
+    createAuthzRoles(config).attach({ describe: () => manifest, observe: () => () => {}, health: () => ({ ok: true, restartRequired: false, modules: [] }), warn: (warning) => reported.push(warning) })();
+    expect(reported).toEqual([expected("createUser", "POST /createUser")]);
   });
 });

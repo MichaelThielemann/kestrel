@@ -8,9 +8,10 @@ const AUTHZ_MODULE = "authz/roles";
 const SUGGESTIONS: Readonly<Record<string, (pipeline: string) => string>> = {
   "public-write": (pipeline) => `run authn.requireUser and authz.requireRole, followed by an authz.require:<permission> step for what the pipeline does, before "${pipeline}"'s first step that changes data, or name the pipeline in authz-roles' publicWrites when it is meant to be reachable without signing in`,
   "public-write-rate-limit": (pipeline) => `put ratelimit.check:<bucket> first in "${pipeline}"`,
+  "missing-permission": (pipeline) => `add authz.require:<permission> for what "${pipeline}" does, or name the pipeline in authz-roles' permissionlessPipelines when every signed-in account may run it`,
 };
 
-/** With authz-roles, the write pipelines a caller without an identity reaches without being listed in `publicWrites`, and the listed ones that skip a registered `ratelimit.check`: boot warnings, left to the author. */
+/** With authz-roles, the write pipelines a caller without an identity reaches without being listed in `publicWrites`, the listed ones that skip a registered `ratelimit.check`, and the signed-in pipelines without an `authz.require` step that `permissionlessPipelines` does not name: boot warnings, left to the author. */
 export const publicWriteRule: Rule = {
   id: RULE_ID,
   check(ctx) {

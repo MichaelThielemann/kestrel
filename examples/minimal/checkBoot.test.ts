@@ -30,6 +30,7 @@ describe("examples/minimal boot check manifest", { timeout: 30_000 }, () => {
     try {
       const check = await checkBoot(await isolatedInput(dataDir), { setup: "all" });
       expect(check.errors).toEqual([]);
+      expect(check.warnings).toEqual([]);
       const kestrel = await boot(await isolatedInput(dataDir));
       try {
         expect(check.manifest).toEqual(kestrel.describe());

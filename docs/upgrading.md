@@ -431,7 +431,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`steps/removed`](#steps-removed) | source | auto | a string-literal reference to a removed step |
 | [`pipelines/verified-user`](#pipelines-verified-user) | load | auto / ask / manual | `revisions.reassignAuthor` with no verify step ahead of it |
 | [`pipelines/require-role`](#pipelines-require-role) | load | auto | `authn.requireUser` with no `authz.requireRole` after it, with authz-roles |
-| [`pipelines/public-write`](#pipelines-public-write) | boot | manual (warning) | a pipeline on a trigger other than GET, HEAD and OPTIONS that a caller without an identity reaches, not in authz-roles' `publicWrites`; a listed one without a registered `ratelimit.check` first |
+| [`pipelines/public-write`](#pipelines-public-write) | boot | manual (warning) | a pipeline on a trigger other than GET, HEAD and OPTIONS that a caller without an identity reaches, not in authz-roles' `publicWrites`; a listed one without a registered `ratelimit.check` first; a signed-in pipeline without an `authz.require` step, not in `permissionlessPipelines` |
 | [`authz/media-list`](#authz-media-list) | load | auto | a role in authz-roles' config that grants `media.read` but not the media listing permission, with media-default |
 | [`steps/undeclared-output`](#steps-undeclared-output) | boot | ask | a step writes `result` without declaring its shape |
 | [`steps/undeclared-required`](#steps-undeclared-required) | boot | ask (no default) | an output schema declares properties without `required` |
@@ -550,6 +550,13 @@ the pipeline in authz-roles' `publicWrites` when it is meant to be reachable wit
 such as a login. When a module registers `ratelimit.check`, a pipeline in `publicWrites` that does
 not run it before its first step outside `ratelimit.*` is reported too (check
 `public-write-rate-limit`). The pipeline boots either way; the fix is left to you.
+
+The same rule reports a pipeline an HTTP trigger runs that needs a signed-in caller but runs no
+`authz.require` step (check `missing-permission`): `authz.requireRole` only refuses an account without a
+configured role, so every account with one may call it. Add `authz.require:<permission>` for what the
+pipeline does, or name the pipeline in authz-roles' `permissionlessPipelines` (default
+`["me", "logout"]`) when every signed-in account may run it. A pipeline in `rolelessPipelines` is
+listed in `permissionlessPipelines` as well.
 
 #### authz-media-list
 With an `authz@1` module, media-default lists media only for callers holding `listPermission`

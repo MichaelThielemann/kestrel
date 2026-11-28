@@ -958,6 +958,15 @@ describe("pipelines/public-write", () => {
     expect(findings[0]?.docs).toBe(upgradingDocs("pipelines-public-write"));
   });
 
+  it("lists a missing-permission warning with the permission hint and the same docs anchor", async () => {
+    const p = await project({ pipelines: [{ name: "listUsers", steps: ["authn.requireUser", "authz.requireRole"] }] });
+    const check: BootCheck = { errors: [], warnings: [warning("missing-permission", "listUsers")], notChecked: [] };
+    const findings = await publicWriteRule.check(contextFor(p, { check }));
+    expect(findings.map((f) => [f.id, f.severity, f.tier, f.fix.kind])).toEqual([["pipelines/public-write:missing-permission:listUsers", "warning", "boot", "manual"]]);
+    expect(findings[0]?.suggestion).toBe('add authz.require:<permission> for what "listUsers" does, or name the pipeline in authz-roles\' permissionlessPipelines when every signed-in account may run it');
+    expect(findings[0]?.docs).toBe(upgradingDocs("pipelines-public-write"));
+  });
+
   it("ignores another module's warnings, an unknown check and other codes", async () => {
     const p = await project({});
     const check: BootCheck = { errors: [], warnings: [warning("public-write", "x", "other/module"), warning("constructor", "x"), { code: "unemitted-event", message: "m", pipeline: "x", event: "e" }], notChecked: [] };

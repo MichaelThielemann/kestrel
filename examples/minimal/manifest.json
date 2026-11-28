@@ -1367,6 +1367,18 @@
               },
               "default": [],
               "description": "Pipelines an HTTP trigger with a method other than GET, HEAD and OPTIONS runs that are meant to be reachable without signing in; every other such pipeline without a gate is reported as a boot warning"
+            },
+            "permissionlessPipelines": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "default": [
+                "me",
+                "logout"
+              ],
+              "description": "Pipelines an HTTP trigger runs that need a signed-in caller and may run without an authz.require step, so that any account with a configured role may call them; every other such pipeline is reported as a boot warning"
             }
           },
           "required": [
@@ -1528,6 +1540,25 @@
             ],
             "redacted": false,
             "default": []
+          },
+          {
+            "path": "permissionlessPipelines",
+            "type": "array",
+            "required": false,
+            "secret": false,
+            "set": true,
+            "status": "set",
+            "value": [
+              "me",
+              "logout",
+              "changePassword",
+              "contentModel"
+            ],
+            "redacted": false,
+            "default": [
+              "me",
+              "logout"
+            ]
           }
         ]
       },

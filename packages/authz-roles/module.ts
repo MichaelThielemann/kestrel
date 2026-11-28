@@ -23,6 +23,7 @@ export const configSchema = z
     fields: z.record(z.string(), fieldGrants).default({}),
     rolelessPipelines: z.array(z.string().min(1)).default([...DEFAULT_ROLELESS_PIPELINES]).describe("Pipelines that need a signed-in caller but serve an account without a configured role; every other such pipeline must run authz.requireRole"),
     publicWrites: z.array(z.string().min(1)).default([]).describe("Pipelines an HTTP trigger with a method other than GET, HEAD and OPTIONS runs that are meant to be reachable without signing in; every other such pipeline without a gate is reported as a boot warning"),
+    permissionlessPipelines: z.array(z.string().min(1)).default([...DEFAULT_ROLELESS_PIPELINES]).describe("Pipelines an HTTP trigger runs that need a signed-in caller and may run without an authz.require step, so that any account with a configured role may call them; every other such pipeline is reported as a boot warning"),
   })
   .strict()
   .superRefine((config, issues) => {
