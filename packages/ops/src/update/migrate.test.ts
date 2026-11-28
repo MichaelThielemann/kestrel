@@ -197,4 +197,34 @@ describe("the migration of the cutover copy", () => {
     const error = await migrateCopy(ctx, { cutoverBackup: backupId, plan: plan([]), outFile: join(work, "migrated.sqlite") }).catch((caught: unknown) => caught);
     expect(error instanceof OpsError ? error.message : error).toContain("differs from its manifest");
   });
+
+  it("refuses a storage phase that changes a table although no module converted anything", async () => {
+    const work = workDir();
+    const h = harness();
+    const database = join(work, "cutover.sqlite");
+    counterDatabase(database);
+    const { ctx, backupId } = await cutoverOf(h, database);
+    const scope = join(h.releaseDir, "node_modules", "@michaelthielemann");
+    mkdirSync(join(scope, "kestrel-stray"), { recursive: true });
+    symlinkSync(join(REPO, "packages", "persistence-sqlite"), join(scope, "kestrel-persistence-sqlite"), "dir");
+    writeFileSync(join(scope, "kestrel-stray", "package.json"), JSON.stringify({ name: "@michaelthielemann/kestrel-stray", version: "6.0.0", type: "module", exports: { "./storage": "./storage.mjs" } }));
+    writeFileSync(
+      join(scope, "kestrel-stray", "storage.mjs"),
+      `const done = { ok: true, value: { counts: {}, notes: [] } };
+export function storage() {
+  return { module: "stray/default", version: "6.0.0", convertsFrom: "5.0.0", migrations: [{ id: "stray-default:settings", introducedIn: "6.0.0", kind: "auto", blobWrites: false, summary: "writes a row while it detects",
+    detect: async (ctx) => {
+      await ctx.db.ensureCollection("stray_settings", { value: "string" });
+      await ctx.db.createOne("stray_settings", { value: "written" });
+      return { ok: true, value: { pending: 0, sample: [] } };
+    },
+    plan: async () => done, apply: async () => done }] };
+}
+`,
+    );
+    const release = { ...ctx.release, versions: { "@michaelthielemann/kestrel-stray": "6.0.0", "@michaelthielemann/kestrel-persistence-sqlite": "6.0.0" } };
+    const error = await migrateCopy({ ...ctx, release }, { cutoverBackup: backupId, plan: plan([]), outFile: join(work, "migrated.sqlite") }).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(OpsError);
+    expect(error instanceof OpsError ? [error.exitCode, error.message] : error).toEqual([1, expect.stringMatching(/the migration changed .*stray_settings.* although no migration converted it/)]);
+  });
 });

@@ -267,7 +267,7 @@ export interface MigrateResult {
   storage: ModuleRun[];
   /** Content migrations applied by the local start, in order. */
   content: string[];
-  /** Tables whose rows differ from the cutover copy; only the content-migration ledger and migrated collections may. */
+  /** Tables whose rows differ from the cutover copy after both phases, such as the content-migration ledger, the storage versions and the migrated collections. */
   changedTables: string[];
 }
 

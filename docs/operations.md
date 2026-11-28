@@ -373,9 +373,10 @@ The `migrate` step works on a copy and records its own steps in the journal (pha
   environment of exactly the host's `localBootEnv` and the `localBoot.env` values, never a variable of the
   deploy job's own environment, so it sees no credential of the tool. A start that applies a migration the plan
   does not name, or becomes ready without applying one it names, is refused.
-- `migrate-check` refuses a storage migration still pending on the copy and a table a phase changed without
-  converting anything, and records the tables that differ from the cutover copy: the content-migration ledger,
-  the storage versions and the migrated collections.
+- `migrate-check` refuses a storage migration still pending on the copy and a table the storage phase changed
+  although no module converted anything, and records the tables that differ from the cutover copy, such as the
+  content-migration ledger, the storage versions and the migrated collections. What the local start of the content
+  phase writes is recorded, not checked table by table; the release writes the same at its own start.
 
 ```json
 "update": {

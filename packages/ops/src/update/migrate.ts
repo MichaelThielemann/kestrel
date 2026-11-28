@@ -13,7 +13,7 @@ import { fixedText } from "../redact.ts";
 import { keys } from "../layout.ts";
 import { sha256, sha256File, tables } from "../sqlite.ts";
 import type { ObjectStore } from "../store.ts";
-import { CONTENT_LEDGER, runContentMigrations } from "./contentMigrations.ts";
+import { runContentMigrations } from "./contentMigrations.ts";
 import { openDatabase, refuseUnsanitizedSvgs } from "./plan.ts";
 import { releaseStorages } from "./storages.ts";
 import type { MigrateInput, MigrateResult, MigrateStep, UpdateContext } from "./types.ts";
@@ -146,8 +146,9 @@ const pendingIds = (modules: readonly ModuleRun[]): string[] => modules.flatMap(
  * killed in the middle of a migration that is not idempotent starts again from the same state; applies the planned
  * storage-shape migrations with blob writes going expand-only into the app's store through server-side copies while
  * the app is stopped; applies the content migrations through `runContentMigrations`; then checks that no storage
- * migration is pending and that only the content-migration ledger and migrated collections changed. Refuses a
- * migration the plan does not name.
+ * migration is pending and that the storage phase changed no table besides the storage versions unless a module
+ * converted something, and records the tables that differ from the cutover copy. Refuses a migration the plan does
+ * not name.
  */
 export async function migrateCopy(ctx: UpdateContext, input: MigrateInput): Promise<MigrateResult> {
   const record = (step: MigrateStep, state: "started" | "done", data: Record<string, unknown> = {}): Promise<void> => ctx.journal.record(step, state, { phase: PHASE, ...data });
@@ -191,10 +192,8 @@ export async function migrateCopy(ctx: UpdateContext, input: MigrateInput): Prom
   settle(outFile);
   if (still.length > 0) throw new OpsError(`storage migrations are still pending on the migrated copy: ${still.join(", ")}`, 1, "migrate-check");
   const byStorage = new Set(changedTables(cutover, afterStorage));
-  const byBoot = changedTables(afterStorage, outFile);
-  const stray = byBoot.filter((table) => table !== CONTENT_LEDGER && content.applied.length === 0);
   const strayStorage = [...byStorage].filter((table) => table !== STORAGE_VERSIONS && !storage.some((m) => m.state === "migrated"));
-  if (stray.length > 0 || strayStorage.length > 0) throw new OpsError(`the migration changed ${[...strayStorage, ...stray].join(", ")} although no migration converted it`, 1, "migrate-check");
+  if (strayStorage.length > 0) throw new OpsError(`the migration changed ${strayStorage.join(", ")} although no migration converted it`, 1, "migrate-check");
   const changed = changedTables(cutover, outFile);
   const sha = sha256File(outFile);
   for (const file of [cutover, afterStorage]) rmSync(file, { force: true });
