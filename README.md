@@ -100,14 +100,21 @@ Never edit them by hand; CI compares them.
 and a fixed content model that holds every `content-default` field type once plain, once localized and once
 unique, then compares each collection they create (declared fields, columns with type and nullability, unique
 indexes, owning package) with `fixtures/storage-shapes.json`; the tables `content-default` derives from the
-example's own content model are left out. `pnpm test` runs the same check. A change to a collection fails unless
-the owning package's `./storage` export has a storage migration whose `introducedIn` is newer than the lock's
-`version`, or the lock's `additive` list holds an entry for it: `{ "collection": "<name>", "fields": ["<field>"],
-"note": "<why>" }` for added fields, or without `fields` for a new collection. A removed field, a type change or a
-uniqueness change needs a migration. The check also fails on an `additive` entry that covers no change, on a
-collection whose owning package is not the one the lock names, and on a workspace version newer than the lock's.
-`pnpm storage:check --write` rewrites the lock with the current shapes, the workspace version and an empty
-`additive` list, and writes nothing while a change is unjustified.
+example's own content model are left out. `pnpm test` runs the same check, and a second test fails when a package
+whose source calls `ensureCollection` has no collection in the lock and is not on its named exemption list.
+
+A change to a collection fails unless the lock justifies it. Its `migrated` list names the storage migration that
+converts the collection, `{ "collection": "<name>", "migration": "<id>" }`, which must be a migration of the
+collection's owning package in its `./storage` export with an `introducedIn` newer than the lock's `version`. Its
+`additive` list declares a change that needs none,
+`{ "collection": "<name>", "fields": ["<field>"], "note": "<why>" }` for added fields, or without `fields` for a new collection; such an entry is right only when the rows
+stored before stay valid without the field and the previous release reads the collection unchanged. A field that
+old rows must be filled in for, such as the `slot` of `images-default` in 6.0.0, needs a migration, and so does a
+removed field, a type change or a uniqueness change. The check also fails on a `migrated` or `additive` entry that
+covers no change, on a `migrated` entry naming an unknown or not newer migration, on a collection whose owning
+package is not the one the lock names, and on a workspace version newer than the lock's.
+`pnpm storage:check --write` rewrites the lock with the current shapes, the workspace version and empty `migrated`
+and `additive` lists, and writes nothing while a change is unjustified.
 
 Each storage migration is named in `CHANGELOG.md`, in the section of the release its `introducedIn` names
 (`## Unreleased` while that section does not exist yet), by a line `Storage migration: <id>`, for example

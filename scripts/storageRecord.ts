@@ -28,14 +28,19 @@ function frameFile(line: string): string | null {
   return raw.startsWith("file://") ? fileURLToPath(raw) : raw;
 }
 
-/** The workspace package (its directory name under `packages/`) whose code made the `ensureCollection` call that `stack` was captured in. */
+/**
+ * The workspace package (its directory name under `packages/`) whose code made the `ensureCollection` call that
+ * `stack` was captured in; `null` when no package frame is found or the first one is `core`, which owns no collection
+ * and appears first only when the module's own frame was lost across an `await`.
+ */
 export function owningPackage(stack: string): string | null {
   for (const line of stack.split("\n").slice(1)) {
     const file = frameFile(line);
     if (file === null || !file.startsWith(packagesDir)) continue;
     const inPackages = file.slice(packagesDir.length);
     if (PASS_THROUGH.some((p) => inPackages.startsWith(p))) continue;
-    return inPackages.split(sep)[0] ?? null;
+    const owner = inPackages.split(sep)[0] ?? null;
+    return owner === "core" ? null : owner;
   }
   return null;
 }

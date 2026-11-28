@@ -186,8 +186,8 @@
   plugin rule's `since` that is not a version are `upgrade/from` warnings. `Rule` has the optional member `since` for
   this, and `PLUGIN_API_VERSION` is `7`; `PLUGIN_API_MIN` stays `4`, so a host declaring `pluginApi: 6` keeps loading.
 - Workspace: `pnpm storage:check` compares the collections every module creates with
-  `fixtures/storage-shapes.json` and fails on a change that comes with neither a storage migration nor an `additive`
-  entry; `pnpm test` runs the same check, and `--write` rewrites the lock. Each storage migration is named in the
+  `fixtures/storage-shapes.json` and fails on a change the lock does not justify by a `migrated` entry naming a newer
+  storage migration of the owning package or by an `additive` entry; `pnpm test` runs the same check, and `--write` rewrites the lock. Each storage migration is named in the
   section of its release by a line `Storage migration: <id>`.
 
 ### Changed

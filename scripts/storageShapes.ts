@@ -36,10 +36,17 @@ export interface AdditiveEntry {
   note: string;
 }
 
+/** Names the storage migration of the collection's owning package that converts a changed collection to its new shape. */
+export interface MigratedEntry {
+  collection: string;
+  migration: string;
+}
+
 export interface StorageLock {
   version: string;
   collections: Recording;
   additive: AdditiveEntry[];
+  migrated: MigratedEntry[];
 }
 
 /** The id and release of one storage migration of a package's `./storage` export. */
@@ -122,13 +129,17 @@ function isAdditive(value: unknown): value is AdditiveEntry {
   return isRecord(value) && typeof value.collection === "string" && typeof value.note === "string" && (value.fields === undefined || isStringArray(value.fields));
 }
 
+function isMigrated(value: unknown): value is MigratedEntry {
+  return isRecord(value) && typeof value.collection === "string" && typeof value.migration === "string";
+}
+
 /** Parses the lock file's text; throws when it does not hold a lock. */
 export function parseLock(text: string): StorageLock {
   const value: unknown = JSON.parse(text);
-  if (!isRecord(value) || typeof value.version !== "string" || !everyValue(value.collections, isCollection) || !Array.isArray(value.additive) || !value.additive.every(isAdditive)) {
-    throw new Error(`${LOCK_FILE} is not a storage-shape lock ({ version, collections, additive })`);
+  if (!isRecord(value) || typeof value.version !== "string" || !everyValue(value.collections, isCollection) || !Array.isArray(value.additive) || !value.additive.every(isAdditive) || !Array.isArray(value.migrated) || !value.migrated.every(isMigrated)) {
+    throw new Error(`${LOCK_FILE} is not a storage-shape lock ({ version, collections, additive, migrated })`);
   }
-  return { version: value.version, collections: value.collections, additive: value.additive };
+  return { version: value.version, collections: value.collections, additive: value.additive, migrated: value.migrated };
 }
 
 function fieldShape(collection: RecordedCollection, field: string): string {
@@ -198,20 +209,37 @@ function additiveCovers(entry: AdditiveEntry, change: ShapeChange): boolean {
 }
 
 function remedy(change: ShapeChange, version: string): string {
-  const migration = `add a storage migration to the ./storage export of ${change.package} whose introducedIn is newer than ${version}`;
+  const migration = `add a storage migration to the ./storage export of ${change.package} whose introducedIn is newer than ${version} and an entry { "collection": "${change.collection}", "migration": "<its id>" } to "migrated" in ${LOCK_FILE}`;
   if (change.kind === "added field") return `${migration}, or an entry { "collection": "${change.collection}", "fields": ["${change.field ?? ""}"], "note": "..." } to "additive" in ${LOCK_FILE}`;
   if (change.kind === "added collection") return `${migration}, or an entry { "collection": "${change.collection}", "note": "..." } to "additive" in ${LOCK_FILE}`;
   return `${migration}; an "additive" entry in ${LOCK_FILE} covers only added fields and new collections, not this change`;
 }
 
-/** Compares a recording with the lock and justifies each change by a newer storage migration of its package or by an additive entry. */
+function ownerOf(lock: StorageLock, recording: Recording, collection: string): string | undefined {
+  return recording[collection]?.package ?? lock.collections[collection]?.package;
+}
+
+function migrationOf(input: CheckInput, entry: MigratedEntry): MigrationRef | undefined {
+  const owner = ownerOf(input.lock, input.recording, entry.collection);
+  return owner === undefined ? undefined : (input.migrations[owner] ?? []).find((m) => m.id === entry.migration);
+}
+
+/**
+ * Compares a recording with the lock and justifies each change by a `migrated` entry naming a storage migration of
+ * the collection's owning package that is newer than the lock, or by an additive entry.
+ */
 export function checkStorage(input: CheckInput): CheckResult {
-  const { lock, recording, workspaceVersion, migrations } = input;
+  const { lock, recording, workspaceVersion } = input;
   const changes = diffShapes(lock.collections, recording);
   const justified: JustifiedChange[] = [];
   const unjustified: string[] = [];
+  const usable = (entry: MigratedEntry): MigrationRef | undefined => {
+    const migration = migrationOf(input, entry);
+    return migration !== undefined && compareVersions(migration.introducedIn, lock.version) > 0 ? migration : undefined;
+  };
   for (const change of changes) {
-    const migration = (migrations[change.package] ?? []).find((m) => compareVersions(m.introducedIn, lock.version) > 0);
+    const entry = lock.migrated.find((e) => e.collection === change.collection && usable(e) !== undefined);
+    const migration = entry === undefined ? undefined : usable(entry);
     const additive = lock.additive.find((entry) => additiveCovers(entry, change));
     if (migration !== undefined) justified.push({ ...change, justifiedBy: `storage migration ${migration.id} (introduced in ${migration.introducedIn})` });
     else if (additive !== undefined) justified.push({ ...change, justifiedBy: `additive entry: ${additive.note}` });
@@ -223,6 +251,13 @@ export function checkStorage(input: CheckInput): CheckResult {
     const idle = entry.fields === undefined ? (covering(entry) ? [] : [""]) : entry.fields.length === 0 ? [""] : entry.fields.filter((field) => !covering({ ...entry, fields: [field] })).map((field) => ` names field "${field}", which`);
     for (const which of idle) problems.push(`the additive entry for collection "${entry.collection}"${which} covers no change; remove it from ${LOCK_FILE}`);
   }
+  for (const entry of lock.migrated) {
+    const migration = migrationOf(input, entry);
+    const owner = ownerOf(lock, recording, entry.collection) ?? "no package";
+    if (migration === undefined) problems.push(`the migrated entry for collection "${entry.collection}" names "${entry.migration}", which is not a storage migration of ${owner}; fix or remove it in ${LOCK_FILE}`);
+    else if (compareVersions(migration.introducedIn, lock.version) <= 0) problems.push(`the migrated entry for collection "${entry.collection}" names "${entry.migration}", introduced in ${migration.introducedIn}, not newer than the lock's ${lock.version}; remove it from ${LOCK_FILE}`);
+    else if (!changes.some((change) => change.collection === entry.collection)) problems.push(`the migrated entry for collection "${entry.collection}" covers no change; remove it from ${LOCK_FILE}`);
+  }
   for (const [name, locked] of Object.entries(lock.collections)) {
     const current = recording[name];
     if (current !== undefined && current.package !== locked.package) problems.push(`collection "${name}" belongs to ${current.package}, the lock names ${locked.package}; run ${WRITE_COMMAND}`);
@@ -231,9 +266,9 @@ export function checkStorage(input: CheckInput): CheckResult {
   return { ok: problems.length === 0, justified, unjustified, problems };
 }
 
-/** The lock `--write` writes: the recording at the workspace version with no additive entries, or the refusals when a change is unjustified. */
+/** The lock `--write` writes: the recording at the workspace version with no additive or migrated entries, or the refusals when a change is unjustified. */
 export function nextLock(input: CheckInput): { lock: StorageLock } | { refused: string[] } {
   const result = checkStorage(input);
   if (result.unjustified.length > 0) return { refused: result.unjustified };
-  return { lock: { version: input.workspaceVersion, collections: sortedKeys(input.recording), additive: [] } };
+  return { lock: { version: input.workspaceVersion, collections: sortedKeys(input.recording), additive: [], migrated: [] } };
 }

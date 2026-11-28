@@ -84,9 +84,11 @@ describe("storage-shape check of a changed recording", () => {
     expect((await runStorageCheck({ recording: changed(), migrations, lockPath: path })).ok).toBe(false);
   });
 
-  it("passes every change with a migration of images-default newer than the lock", async () => {
+  it("passes every change with a migrated entry naming a migration of images-default newer than the lock, and not without the entry", async () => {
     const withMigration = { ...migrations, "images-default": [...(migrations["images-default"] ?? []), { id: "images-default:width-text", introducedIn: nextPatch(version()) }] };
-    const report = await runStorageCheck({ recording: changed(), migrations: withMigration, lockPath: lockCopy() });
+    expect((await runStorageCheck({ recording: changed(), migrations: withMigration, lockPath: lockCopy() })).ok).toBe(false);
+    const path = lockCopy((lock) => lock.migrated.push({ collection: "images_sizes", migration: "images-default:width-text" }, { collection: "images_variants", migration: "images-default:width-text" }));
+    const report = await runStorageCheck({ recording: changed(), migrations: withMigration, lockPath: path });
     expect(report.ok).toBe(true);
     expect(report.lines.filter((line) => line.startsWith("justified:"))).toHaveLength(2);
   });
@@ -112,7 +114,7 @@ describe("storage-shape check of a changed recording", () => {
     const report = await runStorageCheck({ recording: added(), migrations, lockPath: path, write: true, version: nextPatch(version()) });
     expect(report).toMatchObject({ ok: true, wrote: true });
     const written = parseLock(readFileSync(path, "utf8"));
-    expect(written).toEqual({ version: nextPatch(version()), collections: added(), additive: [] });
+    expect(written).toEqual({ version: nextPatch(version()), collections: added(), additive: [], migrated: [] });
     expect((await runStorageCheck({ recording: added(), migrations, lockPath: path, version: nextPatch(version()) })).ok).toBe(true);
   });
 
@@ -132,6 +134,7 @@ describe("owningPackage", () => {
   it("names contracts for a collection a contracts helper defines, reads file URLs, and finds no owner outside the packages", () => {
     expect(owningPackage(["Error", `    at async readStorageVersions (file://${join(workspace, "packages/contracts/src/helpers/shape-migrations.ts")}:324:20)`, frame("packages/media-default/impl.ts")].join("\n"))).toBe("contracts");
     expect(owningPackage(["Error", "    at x (node:internal/process/task_queues:105:5)", frame("scripts/docs.ts")].join("\n"))).toBeNull();
+    expect(owningPackage(["Error", "    at x (node:internal/process/task_queues:105:5)", frame("packages/core/src/boot.ts"), frame("packages/media-default/impl.ts")].join("\n"))).toBeNull();
   });
 
   it("is what the lock records for the shared storage-version collection", () => {

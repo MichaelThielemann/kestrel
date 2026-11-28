@@ -83,7 +83,7 @@ export async function runStorageCheck(options: StorageCheckOptions = {}): Promis
   const lock = readLock(lockPath);
   if (lock === null) {
     if (!options.write) return { ok: false, wrote: false, lines: [`${LOCK_FILE} is missing; run pnpm storage:check --write`] };
-    writeFileSync(lockPath, serializeLock({ version, collections: recording, additive: [] }));
+    writeFileSync(lockPath, serializeLock({ version, collections: recording, additive: [], migrated: [] }));
     return { ok: true, wrote: true, lines: [`wrote ${LOCK_FILE} (${Object.keys(recording).length} collections, ${version})`] };
   }
   const input = { lock, recording, workspaceVersion: version, migrations };

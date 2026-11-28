@@ -19,7 +19,7 @@ const LOCKED: Recording = {
 };
 
 function input(recording: Recording, overrides: Partial<StorageLock> = {}, extra: Partial<CheckInput> = {}): CheckInput {
-  return { lock: { version: "6.0.1", collections: LOCKED, additive: [], ...overrides }, recording, workspaceVersion: "6.0.1", migrations: {}, ...extra };
+  return { lock: { version: "6.0.1", collections: LOCKED, additive: [], migrated: [], ...overrides }, recording, workspaceVersion: "6.0.1", migrations: {}, ...extra };
 }
 
 describe("diffShapes", () => {
@@ -89,11 +89,30 @@ describe("checkStorage", () => {
     expect(result.problems).toContain('the additive entry for collection "things" names field "size", which covers no change; remove it from fixtures/storage-shapes.json');
   });
 
-  it("justifies any change of a package by a migration newer than the lock, and only by a newer one", () => {
-    const newer = checkStorage(input(retyped(), {}, { migrations: { "things-default": [{ id: "things-default:sizes", introducedIn: "6.1.0" }] } }));
+  it("justifies a change only by a migrated entry naming a migration of the owning package newer than the lock", () => {
+    const sizes = { migrations: { "things-default": [{ id: "things-default:sizes", introducedIn: "6.1.0" }] } };
+    const newer = checkStorage(input(retyped(), { migrated: [{ collection: "things", migration: "things-default:sizes" }] }, sizes));
     expect(newer).toMatchObject({ ok: true, justified: [{ kind: "changed type", justifiedBy: "storage migration things-default:sizes (introduced in 6.1.0)" }] });
-    expect(checkStorage(input(retyped(), {}, { migrations: { "things-default": [{ id: "things-default:old", introducedIn: "6.0.1" }] } })).ok).toBe(false);
-    expect(checkStorage(input(retyped(), {}, { migrations: { "others-default": [{ id: "others-default:x", introducedIn: "7.0.0" }] } })).ok).toBe(false);
+    expect(checkStorage(input(retyped(), {}, sizes)).ok).toBe(false);
+    const old = checkStorage(input(retyped(), { migrated: [{ collection: "things", migration: "things-default:old" }] }, { migrations: { "things-default": [{ id: "things-default:old", introducedIn: "6.0.1" }] } }));
+    expect(old.ok).toBe(false);
+    expect(old.problems).toContain('the migrated entry for collection "things" names "things-default:old", introduced in 6.0.1, not newer than the lock\'s 6.0.1; remove it from fixtures/storage-shapes.json');
+    const foreign = checkStorage(input(retyped(), { migrated: [{ collection: "things", migration: "others-default:x" }] }, { migrations: { "others-default": [{ id: "others-default:x", introducedIn: "7.0.0" }] } }));
+    expect(foreign.ok).toBe(false);
+    expect(foreign.problems).toContain('the migrated entry for collection "things" names "others-default:x", which is not a storage migration of things-default; fix or remove it in fixtures/storage-shapes.json');
+  });
+
+  it("does not let a migration for one collection justify a change of another collection of the same package", () => {
+    const current: Recording = { ...retyped(), extra: collection("things-default", { a: { type: "string" } }) };
+    const lock: Recording = { ...structuredClone(LOCKED), extra: collection("things-default", { a: { type: "string" }, b: { type: "string" } }) };
+    const result = checkStorage({ ...input(current, { collections: lock, migrated: [{ collection: "things", migration: "things-default:sizes" }] }, { migrations: { "things-default": [{ id: "things-default:sizes", introducedIn: "6.1.0" }] } }) });
+    expect(result.ok).toBe(false);
+    expect(result.unjustified).toEqual([expect.stringContaining('collection "extra" (things-default): removed field "b"')]);
+  });
+
+  it("fails on a migrated entry that covers no change", () => {
+    const result = checkStorage(input(structuredClone(LOCKED), { migrated: [{ collection: "things", migration: "things-default:sizes" }] }, { migrations: { "things-default": [{ id: "things-default:sizes", introducedIn: "6.1.0" }] } }));
+    expect(result.problems).toEqual(['the migrated entry for collection "things" covers no change; remove it from fixtures/storage-shapes.json']);
   });
 
   it("justifies a new collection by an additive entry without fields, and a removed one only by a migration", () => {
@@ -102,7 +121,7 @@ describe("checkStorage", () => {
     expect(checkStorage(input(current, { additive: [{ collection: "fresh", fields: ["a"], note: "new" }] })).ok).toBe(false);
     const removed: Recording = { things: structuredClone(LOCKED.things!) };
     expect(checkStorage(input(removed, { additive: [{ collection: "others", note: "gone" }] })).ok).toBe(false);
-    expect(checkStorage(input(removed, {}, { migrations: { "others-default": [{ id: "others-default:drop", introducedIn: "6.0.2" }] } })).ok).toBe(true);
+    expect(checkStorage(input(removed, { migrated: [{ collection: "others", migration: "others-default:drop" }] }, { migrations: { "others-default": [{ id: "others-default:drop", introducedIn: "6.0.2" }] } })).ok).toBe(true);
   });
 
   it("fails on an additive entry that covers nothing", () => {
@@ -127,17 +146,17 @@ describe("nextLock", () => {
     expect(nextLock(input(structuredClone({ ...LOCKED, others: collection("others-default", { label: { type: "number" } }) })))).toEqual({ refused: [expect.stringContaining('collection "others" (others-default): changed type "label"')] });
   });
 
-  it("writes the recording at the workspace version with no additive entries", () => {
+  it("writes the recording at the workspace version with no additive or migrated entries", () => {
     const current: Recording = { ...structuredClone(LOCKED), fresh: collection("fresh-default", {}) };
     const next = nextLock(input(current, { additive: [{ collection: "fresh", note: "new" }] }, { workspaceVersion: "6.1.0" }));
-    expect(next).toEqual({ lock: { version: "6.1.0", collections: current, additive: [] } });
+    expect(next).toEqual({ lock: { version: "6.1.0", collections: current, additive: [], migrated: [] } });
     expect(Object.keys("lock" in next ? next.lock.collections : {})).toEqual(["fresh", "others", "things"]);
   });
 });
 
 describe("serializeLock and parseLock", () => {
   it("writes sorted keys and reads back what it wrote", () => {
-    const lock: StorageLock = { version: "6.0.1", collections: { b: LOCKED.things!, a: LOCKED.others! }, additive: [{ note: "n", collection: "a", fields: ["z", "y"] }] };
+    const lock: StorageLock = { version: "6.0.1", collections: { b: LOCKED.things!, a: LOCKED.others! }, additive: [{ note: "n", collection: "a", fields: ["z", "y"] }], migrated: [{ migration: "a-default:m", collection: "a" }] };
     const text = serializeLock(lock);
     expect(text.endsWith("}\n")).toBe(true);
     expect(text.indexOf('"additive"')).toBeLessThan(text.indexOf('"collections"'));
