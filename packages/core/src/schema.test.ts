@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { StepDescription } from "./defineModule.ts";
-import { coerceQuery, findMissingRequired, resolveOutputSchema, resolveResultSchema, validateSchema } from "./schema.ts";
+import { coerceQuery, findMissingRequired, findUnsupportedKeywords, resolveOutputSchema, resolveResultSchema, validateSchema } from "./schema.ts";
 
 const step = (partial: Partial<StepDescription>): StepDescription => ({ summary: "s", reads: [], writes: [], ...partial });
 
@@ -441,3 +441,73 @@ describe("findMissingRequired", () => {
   });
 });
 
+
+describe("findUnsupportedKeywords", () => {
+  it("names a keyword outside the tolerated set with its path", () => {
+    expect(findUnsupportedKeywords({ type: "object", allOf: [{ required: ["a"] }] }, "$.input")).toEqual([{ path: "$.input", keyword: "allOf" }]);
+  });
+
+  it("reports every keyword of a schema, in the order it declares them", () => {
+    expect(findUnsupportedKeywords({ type: "array", uniqueItems: true, multipleOf: 2 })).toEqual([
+      { path: "$", keyword: "uniqueItems" },
+      { path: "$", keyword: "multipleOf" },
+    ]);
+  });
+
+  it("tolerates the evaluated keywords, the keywords accepted without evaluation, the annotations and x- extensions", () => {
+    const schema = {
+      type: "object",
+      properties: { a: { type: "string", enum: ["x"], const: "x", pattern: "x", minLength: 1, maxLength: 2 } },
+      required: ["a"],
+      additionalProperties: false,
+      oneOf: [{ type: "object" }],
+      anyOf: [{ type: "object" }],
+      minimum: 1,
+      maximum: 2,
+      minItems: 1,
+      items: { type: "string" },
+      maxItems: 2,
+      maxProperties: 2,
+      exclusiveMinimum: 0,
+      exclusiveMaximum: 3,
+      description: "d",
+      title: "t",
+      default: {},
+      examples: [{}],
+      format: "uri",
+      writeOnly: true,
+      "x-internal": true,
+    };
+    expect(findUnsupportedKeywords(schema)).toEqual([]);
+  });
+
+  it("walks properties, items, a schema-valued additionalProperties and the oneOf/anyOf branches", () => {
+    const schema = {
+      type: "object",
+      properties: { list: { type: "array", items: { type: "object", not: {} } }, tuple: { type: "array", items: [{ type: "string", contains: {} }] } },
+      additionalProperties: { type: "string", multipleOf: 2 },
+      oneOf: [{ type: "object", if: {} }],
+      anyOf: [{ type: "object", $ref: "#/x" }],
+    };
+    expect(findUnsupportedKeywords(schema, "$.output")).toEqual([
+      { path: "$.output.properties.list.items", keyword: "not" },
+      { path: "$.output.properties.tuple.items[0]", keyword: "contains" },
+      { path: "$.output.additionalProperties", keyword: "multipleOf" },
+      { path: "$.output.oneOf[0]", keyword: "if" },
+      { path: "$.output.anyOf[0]", keyword: "$ref" },
+    ]);
+  });
+
+  it("does not read a property named like a keyword, nor the values of enum, const, default and examples, as schemas", () => {
+    const schema = { type: "object", properties: { allOf: { type: "string" }, not: { type: "string" } }, default: { allOf: [] }, examples: [{ not: 1 }], enum: [{ allOf: 1 }], const: { not: 1 } };
+    expect(findUnsupportedKeywords(schema)).toEqual([]);
+  });
+
+  it("does not descend into a keyword it reports", () => {
+    expect(findUnsupportedKeywords({ allOf: [{ uniqueItems: true }] })).toEqual([{ path: "$", keyword: "allOf" }]);
+  });
+
+  it("skips a boolean or non-object sub-schema", () => {
+    expect(findUnsupportedKeywords({ type: "object", additionalProperties: true, items: true, properties: { a: true, b: null } })).toEqual([]);
+  });
+});

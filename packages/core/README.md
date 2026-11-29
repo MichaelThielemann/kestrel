@@ -12,7 +12,10 @@ module's `attach()` hook and `insights.readManifest` see it without a separate c
 `BootWarning` is a discriminated union on `code`;
 today's members are `{ code: "unemitted-event", message, pipeline, event }`, `{ code:
 "unwritten-optional-read", message, pipeline, step, key }` (an optional read, `"key?"`, whose key
-no step of any booted pipeline writes and no trigger provides — almost always a typo) and `{ code:
+no step of any booted pipeline writes and no trigger provides — almost always a typo), `{ code:
+"unsupported-schema-keyword", message, step, path, keyword }` (a keyword in a step's `input`,
+`query`, `output`, `extendsOutput`, `extendsItems` or `terminalOutput` that the validator neither
+evaluates nor accepts as a limit or annotation, once per step) and `{ code:
 "module-warning", message, module, check, pipeline? }` (a condition a module reported from its
 `attach()` hook; `check` is the module's stable name for the check that found it), and a
 future minor release may add further codes, so code reading `kestrel.warnings` must handle a

@@ -243,6 +243,12 @@ describe("unexpectedBootWarnings", () => {
     expect(unexpectedBootWarnings([warning], [{ code: "module-warning", module: "probe/warner", check: "probe-check" }])).toEqual([warning]);
     expect(unexpectedBootWarnings([warning], [{ code: "module-warning", module: "probe/warner", check: "other-check", pipeline: "probe" }])).toEqual([warning]);
   });
+
+  it("matches an unsupported schema keyword by step, path and keyword", () => {
+    const warning: BootWarning = { code: "unsupported-schema-keyword", message: "odd", step: "probe.run", path: "$.input", keyword: "allOf" };
+    expect(unexpectedBootWarnings([warning], [{ code: "unsupported-schema-keyword", step: "probe.run", path: "$.input", keyword: "allOf" }])).toEqual([]);
+    expect(unexpectedBootWarnings([warning], [{ code: "unsupported-schema-keyword", step: "probe.run", path: "$.output", keyword: "allOf" }])).toEqual([warning]);
+  });
 });
 
 describe("formatBootWarning", () => {
@@ -254,6 +260,10 @@ describe("formatBootWarning", () => {
   it("names the module, the check and, when there is one, the pipeline", () => {
     expect(formatBootWarning({ code: "module-warning", message: "odd", module: "probe/warner", check: "probe-check", pipeline: "probe" })).toBe('module "probe/warner", check "probe-check", pipeline "probe": odd');
     expect(formatBootWarning({ code: "module-warning", message: "odd", module: "probe/warner", check: "probe-check" })).toBe('module "probe/warner", check "probe-check": odd');
+  });
+
+  it("names the step, the path and the keyword of an unsupported schema keyword", () => {
+    expect(formatBootWarning({ code: "unsupported-schema-keyword", message: "odd", step: "probe.run", path: "$.input", keyword: "allOf" })).toBe('step "probe.run", path "$.input", keyword "allOf": odd');
   });
 });
 
@@ -346,6 +356,12 @@ describe("unexpectedLogEntries", () => {
     const entries: LogEntry[] = [{ level: "warn", message: "odd", data: { module: "probe/warner", check: "probe-check", pipeline: "probe" } }];
     expect(unexpectedLogEntries(entries, [warning])).toEqual([]);
     expect(unexpectedLogEntries([{ level: "warn", message: "odd", data: { module: "probe/warner", check: "other-check", pipeline: "probe" } }], [warning])).toHaveLength(1);
+  });
+
+  it("does not report a warn entry that matches an unsupported schema keyword's message, step, path and keyword", () => {
+    const warning: BootWarning = { code: "unsupported-schema-keyword", message: "odd", step: "probe.run", path: "$.input", keyword: "allOf" };
+    expect(unexpectedLogEntries([{ level: "warn", message: "odd", data: { step: "probe.run", path: "$.input", keyword: "allOf" } }], [warning])).toEqual([]);
+    expect(unexpectedLogEntries([{ level: "warn", message: "odd", data: { step: "probe.run", path: "$.output", keyword: "allOf" } }], [warning])).toHaveLength(1);
   });
 
   it("reports a warn entry that does not match any boot warning", () => {

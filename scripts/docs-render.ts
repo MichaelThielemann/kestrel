@@ -1,4 +1,4 @@
-import type { BootWarning, JsonSchema, Logger, Manifest, ModuleManifest, ModuleWarning, StepDescription, StepManifest, UnemittedEventWarning, UnwrittenOptionalReadWarning } from "../packages/core/src/index.ts";
+import type { BootWarning, JsonSchema, Logger, Manifest, ModuleManifest, ModuleWarning, StepDescription, StepManifest, UnemittedEventWarning, UnsupportedSchemaKeywordWarning, UnwrittenOptionalReadWarning } from "../packages/core/src/index.ts";
 import { STEP_SETS } from "../packages/contracts/src/helpers/steps.ts";
 
 export const START = "<!-- kestrel-docs:start -->";
@@ -153,7 +153,7 @@ export function rootTable(packages: PackageInfo[]): string {
   return [START, "| Package | Purpose |", "|---|---|", ...rows, END].join("\n");
 }
 
-export type BootWarningKey = Pick<UnemittedEventWarning, "code" | "pipeline" | "event"> | Pick<UnwrittenOptionalReadWarning, "code" | "pipeline" | "step" | "key"> | Pick<ModuleWarning, "code" | "module" | "check" | "pipeline">;
+export type BootWarningKey = Pick<UnemittedEventWarning, "code" | "pipeline" | "event"> | Pick<UnwrittenOptionalReadWarning, "code" | "pipeline" | "step" | "key"> | Pick<UnsupportedSchemaKeywordWarning, "code" | "step" | "path" | "keyword"> | Pick<ModuleWarning, "code" | "module" | "check" | "pipeline">;
 
 function bootWarningKey(warning: BootWarningKey): string {
   switch (warning.code) {
@@ -161,6 +161,8 @@ function bootWarningKey(warning: BootWarningKey): string {
       return `${warning.code}:${warning.pipeline}:${warning.event}`;
     case "unwritten-optional-read":
       return `${warning.code}:${warning.pipeline}:${warning.step}:${warning.key}`;
+    case "unsupported-schema-keyword":
+      return `${warning.code}:${warning.step}:${warning.path}:${warning.keyword}`;
     case "module-warning":
       return `${warning.code}:${warning.module}:${warning.check}:${warning.pipeline ?? ""}`;
     default: {
@@ -181,6 +183,8 @@ export function formatBootWarning(warning: BootWarning): string {
       return `pipeline "${warning.pipeline}", event "${warning.event}": ${warning.message}`;
     case "unwritten-optional-read":
       return `pipeline "${warning.pipeline}", step "${warning.step}", key "${warning.key}": ${warning.message}`;
+    case "unsupported-schema-keyword":
+      return `step "${warning.step}", path "${warning.path}", keyword "${warning.keyword}": ${warning.message}`;
     case "module-warning":
       return `module "${warning.module}", check "${warning.check}"${warning.pipeline === undefined ? "" : `, pipeline "${warning.pipeline}"`}: ${warning.message}`;
     default: {
@@ -217,6 +221,8 @@ function matchesBootWarning(entry: LogEntry, warning: BootWarning): boolean {
       return entry.message === warning.message && entry.data?.pipeline === warning.pipeline && entry.data?.event === warning.event;
     case "unwritten-optional-read":
       return entry.message === warning.message && entry.data?.pipeline === warning.pipeline && entry.data?.step === warning.step && entry.data?.key === warning.key;
+    case "unsupported-schema-keyword":
+      return entry.message === warning.message && entry.data?.step === warning.step && entry.data?.path === warning.path && entry.data?.keyword === warning.keyword;
     case "module-warning":
       return entry.message === warning.message && entry.data?.module === warning.module && entry.data?.check === warning.check && entry.data?.pipeline === warning.pipeline;
     default: {

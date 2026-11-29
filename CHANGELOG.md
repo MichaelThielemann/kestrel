@@ -4,6 +4,13 @@
 
 ### Added
 
+- `core`: the boot warning `unsupported-schema-keyword` (in `kestrel.warnings`, the manifest and `kestrel check`,
+  with `step`, `path` and `keyword`) for a keyword in a step's `input`, `query`, `output`, `extendsOutput`,
+  `extendsItems` or `terminalOutput` that the validator neither evaluates nor accepts as a limit or annotation, such
+  as `allOf`, `not` or `uniqueItems`. It is reported once per step, whatever the number of pipelines that use it;
+  `maxItems`, `maxProperties`, `exclusiveMinimum`, `exclusiveMaximum`, a schema-valued `additionalProperties`, the
+  annotations `description`, `title`, `default`, `examples`, `format`, `writeOnly` and `x-*` raise none. The
+  validator itself is unchanged. `kestrel check` now shows the step of a warning that names one.
 - `audit-persistence`: the step `audit.list` answers one page of audit entries, newest first, as `{ items, total }`,
   filtered by the query `event`, `identityId` and the span `from`–`to` of `at` (milliseconds, both included), with
   `limit` (1–200, default 50) and `offset`; other values answer 400. `Audit.list(query)` is the same read. The

@@ -1,0 +1,8 @@
+{
+  "name": "schema-keyword-fixture",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@michaelthielemann/kestrel": "*"
+  }
+}

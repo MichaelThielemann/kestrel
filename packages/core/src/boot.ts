@@ -7,7 +7,7 @@ import { missingMethods, type Contract } from "./defineContract.ts";
 import { checkDataflow, checkDataflowCollecting } from "./dataflow.ts";
 import { configSchema, type KestrelConfig, type KestrelConfigInput } from "./defineConfig.ts";
 import { stepPrefix, type ContractLookup, type Deps, type EventEntry, type InstanceHealth, type Introspection, type ModuleDefinition, type ModuleHealth, type StepDescription, type StepDescriptions } from "./defineModule.ts";
-import { moduleWarningChannel, type BootWarning, type UnemittedEventWarning, type UnwrittenOptionalReadWarning } from "./bootWarning.ts";
+import { moduleWarningChannel, warnUnsupportedSchemaKeywords, type BootWarning, type UnemittedEventWarning, type UnwrittenOptionalReadWarning } from "./bootWarning.ts";
 import { buildManifest, type Manifest } from "./describe.ts";
 import { pipelineSteps, type PipelineDefinition } from "./definePipeline.ts";
 import { resolveEntries } from "./resolveEntries.ts";
@@ -28,7 +28,7 @@ import { createAllowlist } from "./triggers/allowlist.ts";
 import { createHttpServer, listen, parseRoute, routePattern, type Route } from "./triggers/http.ts";
 
 export type { BootProblem } from "./sink.ts";
-export type { BootWarning, ModuleWarning, UnemittedEventWarning, UnwrittenOptionalReadWarning } from "./bootWarning.ts";
+export type { BootWarning, ModuleWarning, UnemittedEventWarning, UnsupportedSchemaKeywordWarning, UnwrittenOptionalReadWarning } from "./bootWarning.ts";
 
 export interface BootInput {
   config: KestrelConfigInput;
@@ -655,7 +655,7 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
   checkUndeclaredRequired(sink, pipelines);
   checkOutputFold(sink, pipelines);
   checkTerminalOutputPlacement(sink, pipelines);
-  const warnings: BootWarning[] = [...warnUnemittedEvents(ordered, definitions, events, logger), ...warnUnwrittenOptionalReads(pipelines, steps, logger)];
+  const warnings: BootWarning[] = [...warnUnemittedEvents(ordered, definitions, events, logger), ...warnUnwrittenOptionalReads(pipelines, steps, logger), ...warnUnsupportedSchemaKeywords(pipelines, logger)];
 
   const hub = createObserverHub(logger);
   let manifest: Manifest | undefined;

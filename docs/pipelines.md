@@ -667,6 +667,13 @@ them has a positive and a negative test. `maxItems`, `maxProperties`, `exclusive
 evaluated: a step that depends on such a limit checks it itself. The annotations `description`,
 `title`, `default`, `examples`, `format`, `writeOnly` and `x-*` are ignored.
 
+Any other keyword in `input`, `query`, `output`, `extendsOutput`, `extendsItems` or `terminalOutput`
+(`allOf`, `not`, `$ref`, `uniqueItems`, `patternProperties`, …) is not evaluated either, and
+`boot()` adds an `unsupported-schema-keyword` entry to `kestrel.warnings` naming the step, the
+JSON path and the keyword, once per step however many pipelines use it; `kestrel check` shows it
+too. Property names under `properties` and the values of `enum`, `const`, `default` and `examples`
+are not read as keywords. A step of a module that was not set up is not checked.
+
 Two checks keep the declarations honest: a static test in the core's suite parses every
 `packages/*/module.ts` and fails when a step whose handler (or a helper it calls) reads
 `ctx.payload` has neither `input` nor `query`, or when a literal object `input` leaves

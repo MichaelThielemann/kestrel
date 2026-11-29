@@ -329,6 +329,27 @@ describe("checkBoot: collecting every problem", () => {
     expect(check.warnings.map((w) => w.code)).not.toContain("unemitted-event");
   });
 
+  it("warns unsupported-schema-keyword once for a step two pipelines use, without an error", async () => {
+    const shaped = defineModule({
+      name: "shaped/store",
+      provides: [],
+      requires: [],
+      configSchema: z.object({}).strict(),
+      async setup() {
+        return {};
+      },
+      steps: () => ({ merge: async (ctx: Context) => ok({ ...ctx, result: "done" }) }),
+      describe: () => ({ merge: { summary: "merges", reads: [], writes: ["result"], input: { type: "object", allOf: [{ required: ["a"] }] }, output: { type: "string" } } }),
+    });
+    const first = definePipeline({ name: "mergeFirst", steps: ["shaped.merge"] });
+    const second = definePipeline({ name: "mergeSecond", steps: ["shaped.merge"] });
+    const input: BootInput = { config: { modules: [{ use: "./shaped-store", config: {} }], triggers: [] }, modules: [shaped], pipelines: [first, second], logger: silentLogger };
+    const check = await checkBoot(input, { setup: "all" });
+    expect(check.errors).toEqual([]);
+    expect(check.warnings).toHaveLength(1);
+    expect(check.warnings[0]).toMatchObject({ code: "unsupported-schema-keyword", step: "shaped.merge", path: "$.input", keyword: "allOf" });
+  });
+
   it("a step that fails to register makes a pipeline using it not-checked, without a duplicate unknown-step error", async () => {
     const broken: ModuleDefinition = {
       name: "broken/module",

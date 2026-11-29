@@ -89,6 +89,23 @@ describe("kestrel check", { timeout: 60_000 }, () => {
     expect((await runCli(["check", "--root", dir, "--bogus"])).code).toBe(2);
   });
 
+  it("names the step, the path and the keyword of a schema keyword the validator does not evaluate, once for two pipelines", async () => {
+    const dir = copyProject(join(FIXTURES, "schema-keyword"), "check-schema-keyword");
+    dirs.push(dir);
+    const json = await runCli(["check", "--json", "--root", dir, "--run-setup", "./modules/combine.ts"]);
+    expect(json.code).toBe(0);
+    const warnings = report(json.stdout).warnings.filter((w) => w.code === "unsupported-schema-keyword");
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatchObject({ code: "unsupported-schema-keyword", step: "combine.merge", path: "$.input", keyword: "allOf" });
+    const human = await runCli(["check", "--root", dir, "--run-setup", "./modules/combine.ts"]);
+    const lines = human.stdout.split("\n");
+    const line = lines.findIndex((l) => l.startsWith("warning  unsupported-schema-keyword"));
+    expect(lines[line]).toContain("step combine.merge");
+    expect(lines[line + 1]).toContain("$.input");
+    expect(lines[line + 1]).toContain("allOf");
+    expect((await runCli(["check", "--root", dir, "--fail-on", "warning", "--run-setup", "./modules/combine.ts"])).code).toBe(1);
+  });
+
   it("exits 2 when the directory is not a kestrel project", async () => {
     const dir = tempDir("check-empty");
     dirs.push(dir);
@@ -115,5 +132,23 @@ describe("kestrel check text output", () => {
     const lines = renderHuman(checked).split("\n");
     expect(lines[1]).toBe("warning  module-warning    pipeline probe · module probe/warner · check probe-check");
     expect(lines[2]).toBe("         the probe found something odd");
+  });
+
+  it("names the step of a schema keyword warning", () => {
+    const checked: CheckReport = {
+      schema: 1,
+      tool: { name: "kestrel", version: "0.0.0" },
+      project: { root: "/project", kind: "backend", installed: {} },
+      plugins: [],
+      issues: [],
+      errors: [],
+      warnings: [{ code: "unsupported-schema-keyword", message: 'step "combine.merge" declares the keyword "allOf" at $.input, which the validator does not evaluate', step: "combine.merge", path: "$.input", keyword: "allOf" }],
+      notChecked: [],
+      host: [],
+      sandbox: { rewritten: [], consented: [], outside: [] },
+    };
+    const lines = renderHuman(checked).split("\n");
+    expect(lines[1]).toBe("warning  unsupported-schema-keyword step combine.merge");
+    expect(lines[2]).toContain("$.input");
   });
 });

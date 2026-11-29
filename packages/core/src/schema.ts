@@ -262,6 +262,71 @@ export function findMissingRequired(schema: JsonSchema, path = ROOT): string[] {
   return hits;
 }
 
+const TOLERATED_KEYWORDS: ReadonlySet<string> = new Set([
+  "type",
+  "enum",
+  "const",
+  "pattern",
+  "minLength",
+  "maxLength",
+  "minimum",
+  "maximum",
+  "minItems",
+  "items",
+  "properties",
+  "required",
+  "additionalProperties",
+  "oneOf",
+  "anyOf",
+  "maxItems",
+  "maxProperties",
+  "exclusiveMinimum",
+  "exclusiveMaximum",
+  "description",
+  "title",
+  "default",
+  "examples",
+  "format",
+  "writeOnly",
+]);
+
+/** A schema keyword outside the tolerated set, at the `$`-rooted JSON path of the schema that carries it. */
+export interface UnsupportedKeyword {
+  path: string;
+  keyword: string;
+}
+
+function walkForUnsupportedKeywords(schema: unknown, path: string, hits: UnsupportedKeyword[]): void {
+  if (!isRecord(schema)) return;
+  for (const keyword of Object.keys(schema)) {
+    if (!TOLERATED_KEYWORDS.has(keyword) && !keyword.startsWith("x-")) hits.push({ path, keyword });
+  }
+  if (isRecord(schema.properties)) {
+    for (const [key, sub] of Object.entries(schema.properties)) walkForUnsupportedKeywords(sub, `${path}.properties.${key}`, hits);
+  }
+  const items = schema.items;
+  if (Array.isArray(items)) items.forEach((item, i) => walkForUnsupportedKeywords(item, `${path}.items[${i}]`, hits));
+  else walkForUnsupportedKeywords(items, `${path}.items`, hits);
+  walkForUnsupportedKeywords(schema.additionalProperties, `${path}.additionalProperties`, hits);
+  for (const keyword of ["oneOf", "anyOf"] as const) {
+    const branches = schema[keyword];
+    if (Array.isArray(branches)) branches.forEach((branch, i) => walkForUnsupportedKeywords(branch, `${path}.${keyword}[${i}]`, hits));
+  }
+}
+
+/**
+ * Every keyword under `schema` — at the schema itself, its properties, array items, a schema-valued
+ * `additionalProperties` and `oneOf`/`anyOf` branches — that is neither one the validator evaluates, one a
+ * declaration may carry without it being evaluated (`maxItems`, `maxProperties`, `exclusiveMinimum`,
+ * `exclusiveMaximum`), nor an annotation (`description`, `title`, `default`, `examples`, `format`, `writeOnly`,
+ * `x-*`). A keyword it reports is not descended into.
+ */
+export function findUnsupportedKeywords(schema: JsonSchema, path = ROOT): UnsupportedKeyword[] {
+  const hits: UnsupportedKeyword[] = [];
+  walkForUnsupportedKeywords(schema, path, hits);
+  return hits;
+}
+
 /**
  * Folds a pipeline's step descriptions, in order, into the schema its result ends up matching: `output`
  * replaces the active schema; `extendsOutput` merges into it, becomes the output if there was none yet,

@@ -60,7 +60,7 @@ export function renderHuman(report: CheckReport): string {
   }
   for (const warning of report.warnings) {
     const record: Record<string, unknown> = { ...warning };
-    const detail = where({ pipeline: typeof record.pipeline === "string" ? record.pipeline : undefined, event: typeof record.event === "string" ? record.event : undefined, module: typeof record.module === "string" ? record.module : undefined, check: typeof record.check === "string" ? record.check : undefined });
+    const detail = where({ pipeline: typeof record.pipeline === "string" ? record.pipeline : undefined, step: typeof record.step === "string" ? record.step : undefined, event: typeof record.event === "string" ? record.event : undefined, module: typeof record.module === "string" ? record.module : undefined, check: typeof record.check === "string" ? record.check : undefined });
     lines.push(`warning  ${warning.code.padEnd(17)} ${detail}`.trimEnd());
     if (typeof record.message === "string") lines.push(`         ${record.message}`);
   }
