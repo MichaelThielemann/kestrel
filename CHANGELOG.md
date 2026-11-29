@@ -11,7 +11,8 @@
   never above `maxBodyBytes`. Unset, `maxBodyBytes` applies to every body as before.
 - `h3`: the optional option `bodyReadTimeoutMs` (no default). A streamed body that has not arrived in full within it
   answers 408 `request timeout` with the log reason `body not received: request timeout`, without running the
-  pipeline. Unset, the handler waits as before. `readRequestBody` takes the timeout as an optional fourth argument;
+  pipeline. Unset, the handler waits as before. `createKestrelHandler` throws when `maxJsonBodyBytes` or
+  `bodyReadTimeoutMs` is not a positive integer. `readRequestBody` takes the timeout as an optional fourth argument;
   `bodyRefusal` answers its error with 408.
 - `core`: `handleHttp(request)` answers one HTTP request the way the built-in server and the h3 adapter do: it refuses
   a dot segment in the target (400), a path no route matches (404), a multipart body for a route without files (415)

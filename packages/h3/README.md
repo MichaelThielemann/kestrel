@@ -9,7 +9,8 @@ limits (`multipart: { maxParts, maxFiles, maxFields }`, defaults 120/20/100, 413
 past them; 415 for a multipart body to a route whose pipeline reads no files), client ip. Options: `mountPath` (default `""`, e.g. `/api`), `maxBodyBytes`,
 `maxJsonBodyBytes` (optional: the limit for a body that is not multipart, never above `maxBodyBytes`; unset,
 `maxBodyBytes` applies to every body), `bodyReadTimeoutMs` (optional: a streamed body that has not arrived in full
-within it answers 408 `request timeout`; unset, the handler waits as long as the host lets the request run),
+within it answers 408 `request timeout`; unset, the handler waits as long as the host lets the request run; both
+options must be positive integers, `createKestrelHandler` throws on any other value),
 `inlineTypes`, and the same peer policy as the core server – `trustedProxies` (default loopback;
 forwarding headers of any other peer are ignored and the peer is the client), `trustProxy` (the
 `X-Forwarded-For` entry `proxyHops` from the right, default 1; a shorter chain yields no address),

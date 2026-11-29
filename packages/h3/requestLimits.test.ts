@@ -379,6 +379,21 @@ function slowUpload(base: string, pauseMs: number): Promise<number> {
   });
 }
 
+describe("h3 adapter limit options", () => {
+  it("refuses a maxJsonBodyBytes or bodyReadTimeoutMs that is not a positive integer", async () => {
+    const { kestrel } = await bootProbe(null);
+    try {
+      for (const value of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+        expect(() => createKestrelHandler(kestrel, { maxJsonBodyBytes: value }), String(value)).toThrow(/maxJsonBodyBytes must be a positive integer/);
+        expect(() => createKestrelHandler(kestrel, { bodyReadTimeoutMs: value }), String(value)).toThrow(/bodyReadTimeoutMs must be a positive integer/);
+      }
+      expect(() => createKestrelHandler(kestrel, { maxJsonBodyBytes: 1, bodyReadTimeoutMs: 1 })).not.toThrow();
+    } finally {
+      await kestrel.stop({ timeoutMs: 100 });
+    }
+  });
+});
+
 describe("h3 adapter body read timeout", () => {
   let served: Served | undefined;
   afterEach(async () => {

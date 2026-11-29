@@ -55,14 +55,22 @@ function rawPathname(event: H3Event): string {
   return (event.node.req.originalUrl ?? event.path).replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, "").split(/[?#]/, 1)[0] || "/";
 }
 
+function positiveInteger(name: string, value: number | undefined): number | undefined {
+  if (value !== undefined && (!Number.isInteger(value) || value <= 0)) throw new Error(`createKestrelHandler: ${name} must be a positive integer, got ${String(value)}`);
+  return value;
+}
+
+/** Throws when `maxJsonBodyBytes` or `bodyReadTimeoutMs` is set to anything but a positive integer. */
 export function createKestrelHandler(kestrel: KestrelRunner, options: KestrelHandlerOptions = {}): EventHandler {
+  const maxJsonBodyBytes = positiveInteger("maxJsonBodyBytes", options.maxJsonBodyBytes);
+  const bodyReadTimeoutMs = positiveInteger("bodyReadTimeoutMs", options.bodyReadTimeoutMs);
   const mountPath = (options.mountPath ?? "").replace(/\/+$/, "");
   const maxBodyBytes = options.maxBodyBytes ?? 10 * 1024 * 1024;
   const resolveClient = clientIpResolver(options);
   const { logger } = options;
 
   function handle(event: H3Event, headers: Record<string, string>, requestId: string | undefined, ip: string | undefined): Promise<HttpHandled> {
-    const read = (maxBytes: number): Promise<Uint8Array | undefined> => (WITH_BODY.has(event.method) ? readBody(event, maxBytes, options.bodyReadTimeoutMs) : Promise.resolve(undefined));
+    const read = (maxBytes: number): Promise<Uint8Array | undefined> => (WITH_BODY.has(event.method) ? readBody(event, maxBytes, bodyReadTimeoutMs) : Promise.resolve(undefined));
     return handleHttp({
       method: event.method,
       target: event.node.req.originalUrl ?? event.path,
@@ -74,7 +82,7 @@ export function createKestrelHandler(kestrel: KestrelRunner, options: KestrelHan
       run: (pipeline, input) => kestrel.run(pipeline, input),
       read,
       maxBodyBytes,
-      maxJsonBodyBytes: options.maxJsonBodyBytes,
+      maxJsonBodyBytes,
       multipart: options.multipart,
       inlineTypes: options.inlineTypes,
       requestId,
