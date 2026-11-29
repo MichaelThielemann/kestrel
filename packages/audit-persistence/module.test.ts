@@ -7,7 +7,7 @@ import type { Contract } from "@michaelthielemann/kestrel/defineContract";
 import type { Deps, Introspection } from "@michaelthielemann/kestrel/defineModule";
 import type { RunEndEvent, RunObserver } from "@michaelthielemann/kestrel";
 import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
-import { silentLogger } from "@michaelthielemann/kestrel/logger";
+import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import { COLLECTION, type Audit } from "./impl.ts";
 import module from "./module.ts";
@@ -279,5 +279,92 @@ describe("audit/persistence recordActor", () => {
     const [entry] = expectOk(await db.findMany<Record<string, unknown> & { id: string }>(COLLECTION, {})).items;
     expect(entry).toMatchObject({ eventId: "e7", event: "user.auditAnonymizeRetried", at: 7, identityId: "admin", ip: "192.0.2.7", params: {} });
     expect(JSON.stringify(entry)).not.toContain("u7");
+  });
+});
+
+function capturingLogger(): Logger & { lines: { message: string; data: Record<string, unknown> }[] } {
+  const lines: { message: string; data: Record<string, unknown> }[] = [];
+  return { lines, step() {}, info(message, data = {}) { lines.push({ message, data }); }, warn() {}, error() {} };
+}
+
+async function bootLogged(config: Record<string, unknown> = {}) {
+  const db = createFakePersistence();
+  const logger = capturingLogger();
+  const instance = boundaryCast<Audit>(await module.setup(module.configSchema.parse(config), { ...makeDeps(db), logger }), "host");
+  return { instance, db, logger };
+}
+
+describe("audit/persistence log lines", () => {
+  function attachTo(instance: Audit) {
+    let observer: RunObserver | undefined;
+    const kestrel: Introspection = {
+      describe: () => { throw new Error("not needed"); },
+      observe: (o) => { observer = o; return () => { observer = undefined; }; },
+      health: () => ({ ok: true, restartRequired: false, modules: [] }),
+    };
+    module.attach?.(instance, kestrel);
+    return (event: Partial<RunEndEvent>) => observer?.runEnd?.({ runId: "r", pipeline: "login", trigger: { kind: "http", name: "POST /login" }, at: 1_000, ms: 1, status: 200, outcome: "ok", ...event });
+  }
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const auditLines = (logger: ReturnType<typeof capturingLogger>) => logger.lines.filter((line) => line.message === "audit").map((line) => line.data);
+
+  it("writes a line with category, event, time, ids and address for a failed sign-in, without the attempted username", async () => {
+    const { instance, logger } = await bootLogged();
+    const end = attachTo(instance);
+    end({ status: 401, outcome: "fail", code: "UNAUTHENTICATED", step: "authn.login", ip: "198.51.100.4", details: { username: "mallory" } });
+    await settle();
+    expect(auditLines(logger)).toEqual([{ category: "security", event: "auth.failed", at: 1_000, identityId: null, ip: "198.51.100.4", params: { pipeline: "login", step: "authn.login", code: "UNAUTHENTICATED" } }]);
+    expect(JSON.stringify(logger.lines)).not.toContain("mallory");
+  });
+
+  it("writes a line for an access.denied entry", async () => {
+    const { instance, logger } = await bootLogged();
+    const end = attachTo(instance);
+    end({ pipeline: "createUser", trigger: { kind: "http", name: "POST /users" }, status: 403, outcome: "fail", code: "FORBIDDEN", step: "authz.require:users.manage", ip: "198.51.100.5", identityId: "u2" });
+    await settle();
+    expect(auditLines(logger)).toEqual([{ category: "security", event: "access.denied", at: 1_000, identityId: "u2", ip: "198.51.100.5", params: { pipeline: "createUser", step: "authz.require:users.manage", code: "FORBIDDEN" } }]);
+  });
+
+  it("writes one line per recorded event and none for a redelivery with the same eventId", async () => {
+    const { instance, db, logger } = await bootLogged();
+    const envelope = { eventId: "e1", event: "user.created", at: 5, identity: { id: "admin", claims: {} }, params: {}, id: "u9", ip: "192.0.2.1" };
+    expect((await runPipeline(recordPipeline, { body: envelope }, { modules: [{ module, instance }] })).status).toBe(200);
+    expect((await runPipeline(recordPipeline, { body: envelope }, { modules: [{ module, instance }] })).status).toBe(200);
+    expect(expectOk(await db.count(COLLECTION, {}))).toBe(1);
+    expect(auditLines(logger)).toEqual([{ category: "security", event: "user.created", at: 5, eventId: "e1", identityId: "admin", ip: "192.0.2.1", params: { id: "u9" } }]);
+  });
+
+  it("writes the line of recordActor without params", async () => {
+    const { instance, logger } = await bootLogged();
+    const envelope = { eventId: "e7", event: "user.auditAnonymizeRetried", at: 7, identity: { id: "admin", claims: {} }, params: { id: "u7" }, id: "u7", ip: "192.0.2.7" };
+    await runPipeline(recordActorPipeline, { body: envelope }, { modules: [{ module, instance }] });
+    expect(auditLines(logger)).toEqual([{ category: "security", event: "user.auditAnonymizeRetried", at: 7, eventId: "e7", identityId: "admin", ip: "192.0.2.7" }]);
+    expect(JSON.stringify(logger.lines)).not.toContain("u7");
+  });
+
+  it("writes no line when the entry was not stored", async () => {
+    const { instance, db, logger } = await bootLogged();
+    db.failNext("TRANSIENT");
+    const res = await runPipeline(recordPipeline, { body: { eventId: "e2", event: "user.created", at: 5, identity: null, params: {} } }, { modules: [{ module, instance }] });
+    expect(res.status).toBe(503);
+    expect(auditLines(logger)).toEqual([]);
+  });
+});
+
+describe("audit/persistence params from the envelope", () => {
+  it("keeps the ids of an event about several objects as a JSON array", async () => {
+    const { instance, db } = await boot();
+    await runPipeline(recordPipeline, { body: { eventId: "e3", event: "media.trashed", at: 3, identity: { id: "editor", claims: {} }, params: {}, id: null, ids: ["m1", "m2"] } }, { modules: [{ module, instance }] });
+    const [entry] = expectOk(await db.findMany<Record<string, unknown> & { id: string }>(COLLECTION, {})).items;
+    expect(entry).toMatchObject({ event: "media.trashed", params: { ids: "[\"m1\",\"m2\"]" } });
+  });
+
+  it("keeps only the sorted roles of a result and nothing else of it", async () => {
+    const { instance, db } = await boot();
+    const result = { id: "u4", username: "nora", roles: ["editor", "admin"], active: true };
+    await runPipeline(recordPipeline, { body: { eventId: "e4", event: "user.updated", at: 4, identity: { id: "admin", claims: {} }, params: { id: "u4" }, id: "u4", result } }, { modules: [{ module, instance }] });
+    const [entry] = expectOk(await db.findMany<Record<string, unknown> & { id: string }>(COLLECTION, {})).items;
+    expect(entry?.params).toEqual({ id: "u4", roles: "[\"admin\",\"editor\"]" });
+    expect(JSON.stringify(entry)).not.toContain("nora");
   });
 });

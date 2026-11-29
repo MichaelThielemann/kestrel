@@ -29,6 +29,8 @@ interface EntryRow extends Document {
 
 export interface Audit {
   record(entry: AuditEntry): Promise<Result<void, PersistenceError>>;
+  /** Writes the entry like `record` and reports whether a row was written: `created` is `false` when an entry with the same `eventId` is already stored. */
+  recordOnce(entry: AuditEntry): Promise<Result<{ created: boolean }, PersistenceError>>;
   /**
    * Clears the identity id and every param that holds that user's id, so only the event, its time and
    * the other params remain; an entry never takes on a different user. With `username`, the login name
@@ -48,17 +50,25 @@ function withoutUser(params: Record<string, string>, identityId: string, usernam
 export async function createAuditPersistence(db: Persistence, now: () => number = Date.now): Promise<Audit> {
   const prepared = await db.ensureCollection(COLLECTION, { eventId: "string", event: "string", at: "number", identityId: "string", ip: "string", params: "json" });
   if (isErr(prepared)) throw new Error(`audit/persistence: ${prepared.error.message}`);
+  async function recordOnce(entry: AuditEntry): Promise<Result<{ created: boolean }, PersistenceError>> {
+    if (entry.eventId !== null) {
+      const existing = await db.findOne(COLLECTION, { eventId: entry.eventId });
+      if (isErr(existing)) return existing;
+      if (existing.value !== null) return ok({ created: false });
+    }
+    const created = await db.createOne(COLLECTION, { ...entry, ip: entry.ip ?? null });
+    if (isErr(created)) return created;
+    return ok({ created: true });
+  }
+
   return {
     async record(entry) {
-      if (entry.eventId !== null) {
-        const existing = await db.findOne(COLLECTION, { eventId: entry.eventId });
-        if (isErr(existing)) return existing;
-        if (existing.value !== null) return ok();
-      }
-      const created = await db.createOne(COLLECTION, { ...entry, ip: entry.ip ?? null });
-      if (isErr(created)) return created;
+      const recorded = await recordOnce(entry);
+      if (isErr(recorded)) return recorded;
       return ok();
     },
+
+    recordOnce,
 
     async anonymize(identityId, username) {
       const name = username === undefined || username === "" ? undefined : loggable(username);
@@ -86,13 +96,31 @@ export async function createAuditPersistence(db: Persistence, now: () => number 
   };
 }
 
+function strings(value: unknown): string[] | undefined {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : undefined;
+}
+
+function rolesOf(result: unknown): string[] | undefined {
+  return typeof result === "object" && result !== null && "roles" in result ? strings(result.roles) : undefined;
+}
+
+/**
+ * Builds the entry for an event envelope: the route params, the event's `id` as `params.id` and its `ids` as
+ * `params.ids` (a JSON array) where the route had no such param, and of a `result` only its `roles`, sorted, as
+ * `params.roles` (a JSON array); nothing else of the result.
+ */
 export function entryFromEventData(data: Record<string, unknown>): AuditEntry {
-  const { eventId, event, at, identity, params, id, ip } = data;
+  const { eventId, event, at, identity, params, id, ids, ip, result } = data;
   if (typeof event !== "string" || typeof at !== "number") throw new Error("audit/persistence: payload is not event data (expected event and at)");
   const identityId = typeof identity === "object" && identity !== null && "id" in identity && typeof identity.id === "string" ? identity.id : null;
   const own = typeof params === "object" && params !== null ? boundaryCast<Record<string, string>>(params, "json") : {};
-  const withId = typeof id === "string" && own.id === undefined ? { ...own, id } : own;
-  return { eventId: typeof eventId === "string" ? eventId : null, event, at, identityId, ip: typeof ip === "string" ? ip : null, params: withId };
+  const merged: Record<string, string> = { ...own };
+  if (typeof id === "string" && own.id === undefined) merged.id = id;
+  const idList = strings(ids);
+  if (idList !== undefined && own.ids === undefined) merged.ids = JSON.stringify(idList);
+  const roles = rolesOf(result);
+  if (roles !== undefined && own.roles === undefined) merged.roles = JSON.stringify([...roles].sort());
+  return { eventId: typeof eventId === "string" ? eventId : null, event, at, identityId, ip: typeof ip === "string" ? ip : null, params: merged };
 }
 
 const LOGGED_TEXT_LENGTH = 256;

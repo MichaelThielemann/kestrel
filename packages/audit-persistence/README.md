@@ -1,9 +1,12 @@
 # audit/persistence
 Writes one entry per event (`eventId`, `event`, `at`, `identityId`, `ip`, `params`) into the collection
 `audit_entries`; `ip` is the client address the emitting run had, and the event's `id` (the document
-or user it is about) lands in `params.id` when the route had none. Provides no contract, only the steps `audit.record`, `audit.anonymize` and
+or user it is about) lands in `params.id` when the route had none. An event about several objects
+carries their `ids`; they land in `params.ids` as a JSON array (`["m1","m2"]`). Of an event emitted
+`?with=result` only `result.roles` is kept, sorted, as a JSON array in `params.roles`, so
+`events.emit:user.updated?with=result` records the roles an account has after the change. Provides no contract, only the steps `audit.record`, `audit.anonymize` and
 `audit.prune`, meant for pipelines started by an event or a cron trigger. Results and payloads of
-the originating pipeline are never stored. Requires `persistence@1`.
+the originating pipeline are never stored, apart from those roles. Requires `persistence@1`.
 
 **Personal data.** An entry names a user by id: `identityId` (who acted) and any param that
 carries a user id (who was acted upon); no token, no body. The only name is the attempted username of a
@@ -39,6 +42,15 @@ pipeline, step, code, address and time. `audit.anonymize` removes the name when 
 user's login name, compared in that same form and case-sensitively, as `authn-multi` looks a user
 up; other spellings, names the user had before a rename and names of nobody stay until retention
 removes them.
+
+**Log line.** Every entry the module writes, from a step or as a security entry, is also written to the
+log as an `info` line with the message `audit` and the fields `category` (always `security`), `event`, `at`
+(milliseconds since the epoch), `eventId` (when the event had one), `identityId`, `ip` and `params` (left out when
+empty). A redelivered event that `record` skips writes no second line, and an entry that could not be stored
+writes none. The line never carries the attempted username of a sign-in entry, and the line of
+`audit.recordActor` carries no `params`, as its entry has none. Identity id, address and the ids in `params` stay
+in the log once written: neither `audit.anonymize` nor `retentionDays` reaches it; how long the lines stay is
+up to whoever collects the process output. A log drain is as trustworthy as the platform that runs it.
 
 **Retention.** `retentionDays` (no default) is how long an entry is kept. `audit.prune` deletes
 everything older than that and reports `{ removed }`; without the config key it fails 400, because

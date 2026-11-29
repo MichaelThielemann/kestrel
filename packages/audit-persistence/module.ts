@@ -1,10 +1,10 @@
 import { z } from "zod";
-import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
+import { PERSISTENCE, type PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence";
 import type { Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
-import { isErr, ok } from "@michaelthielemann/kestrel/result";
+import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
-import { createAuditPersistence, DEFAULT_FAILED_STEPS, entryFromEventData, securityThrottle, securityEntry, type Audit } from "./impl.ts";
+import { createAuditPersistence, DEFAULT_FAILED_STEPS, entryFromEventData, securityThrottle, securityEntry, type Audit, type AuditEntry } from "./impl.ts";
 
 export const configSchema = z
   .object({
@@ -22,6 +22,26 @@ const USER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 function userIdOf(ctx: Context): string | null {
   if (ctx.params.id !== undefined) return ctx.params.id;
   return typeof ctx.payload.id === "string" ? ctx.payload.id : null;
+}
+
+function logEntry(logger: Logger, entry: AuditEntry): void {
+  const params = Object.fromEntries(Object.entries(entry.params).filter(([key]) => key !== "username"));
+  logger.info("audit", {
+    category: "security",
+    event: entry.event,
+    at: entry.at,
+    ...(entry.eventId === null ? {} : { eventId: entry.eventId }),
+    identityId: entry.identityId,
+    ip: entry.ip ?? null,
+    ...(Object.keys(params).length === 0 ? {} : { params }),
+  });
+}
+
+async function recordAndLog(audit: Instance, entry: AuditEntry): Promise<Result<void, PersistenceError>> {
+  const recorded = await audit.recordOnce(entry);
+  if (isErr(recorded)) return recorded;
+  if (recorded.value.created) logEntry(audit.logger, entry);
+  return ok();
 }
 
 function deletedUsernameOf(ctx: Context): string | undefined {
@@ -49,7 +69,7 @@ export default defineModule({
       runEnd(event) {
         const entry = securityEntry(event, audit.failedSteps, { recordAttemptedUsername: audit.recordAttemptedUsername });
         if (entry === null || !keep(entry)) return;
-        void audit.record(entry).then((recorded) => {
+        void recordAndLog(audit, entry).then((recorded) => {
           if (isErr(recorded)) audit.logger.error("audit/persistence: a security entry was not recorded", { event: entry.event, code: recorded.error.code });
         });
       },
@@ -58,12 +78,12 @@ export default defineModule({
 
   steps: (audit) => ({
     record: async (ctx: Context) => {
-      const recorded = await audit.record(entryFromEventData(ctx.payload));
+      const recorded = await recordAndLog(audit, entryFromEventData(ctx.payload));
       if (isErr(recorded)) return ctx.fail(recorded.error);
       return ok(ctx);
     },
     recordActor: async (ctx: Context) => {
-      const recorded = await audit.record({ ...entryFromEventData(ctx.payload), params: {} });
+      const recorded = await recordAndLog(audit, { ...entryFromEventData(ctx.payload), params: {} });
       if (isErr(recorded)) return ctx.fail(recorded.error);
       return ok(ctx);
     },

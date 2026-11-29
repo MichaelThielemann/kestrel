@@ -4,6 +4,7 @@ import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import type { Context } from "@michaelthielemann/kestrel/context";
 import { failure, type CoreCode, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, type Err } from "@michaelthielemann/kestrel/result";
+import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import { COLLECTION, createAuditPersistence, entryFromEventData } from "./impl.ts";
 import module from "./module.ts";
 
@@ -22,6 +23,17 @@ describe("audit/persistence", () => {
     expectOk(await audit.record(entry));
     expectOk(await audit.record(entry));
     expect(expectOk(await db.count(COLLECTION, { eventId: "e1" }))).toBe(1);
+  });
+
+  it("recordOnce reports whether it wrote a row, and record answers the same either way", async () => {
+    const db = createFakePersistence();
+    const audit = await createAuditPersistence(db);
+    const entry = { eventId: "e1", event: "auth.loggedIn", at: 1, identityId: "admin", params: {} };
+    expect(expectOk(await audit.recordOnce(entry))).toEqual({ created: true });
+    expect(expectOk(await audit.recordOnce(entry))).toEqual({ created: false });
+    expect(expectOk(await audit.recordOnce({ ...entry, eventId: null }))).toEqual({ created: true });
+    expect(expectOk(await audit.record(entry))).toBeUndefined();
+    expect(expectOk(await db.count(COLLECTION, {}))).toBe(2);
   });
 
   it("stores every record when the events carry no eventId", async () => {
@@ -164,7 +176,7 @@ describe("audit/persistence record step", () => {
   it("stores an entry built from the event payload and returns ok(ctx)", async () => {
     const db = createFakePersistence();
     const audit = await createAuditPersistence(db);
-    const step = module.steps!(audit).record;
+    const step = module.steps!({ ...audit, securityEvents: true, recordAttemptedUsername: true, failedSteps: [], logger: silentLogger }).record;
     const ctx = fakeCtx({ event: "auth.loggedIn", at: 1, identity: { id: "admin", claims: {} }, params: {} });
 
     const result = await step(ctx);
@@ -177,7 +189,7 @@ describe("audit/persistence record step", () => {
   it("fails TRANSIENT (503, retryable) when persistence is down", async () => {
     const db = createFakePersistence();
     const audit = await createAuditPersistence(db);
-    const step = module.steps!(audit).record;
+    const step = module.steps!({ ...audit, securityEvents: true, recordAttemptedUsername: true, failedSteps: [], logger: silentLogger }).record;
     const ctx = fakeCtx({ event: "auth.loggedIn", at: 1, identity: null, params: {} });
     db.failNext("TRANSIENT");
 
