@@ -73,21 +73,20 @@ export function routePattern(route: Route): string {
   return `${route.method} /${route.segments.map((s) => (s.startsWith(":") ? ":" : s.startsWith("*") ? "*" : s)).join("/")}`;
 }
 
-const sortedRoutes = new WeakMap<readonly Route[], readonly Route[]>();
+const sortedRoutes = new WeakMap<readonly Route[], { length: number; sorted: readonly Route[] }>();
 
 function sortedBySpecificity(routes: readonly Route[]): readonly Route[] {
-  let sorted = sortedRoutes.get(routes);
-  if (sorted === undefined) {
-    sorted = [...routes].sort(bySpecificity);
-    sortedRoutes.set(routes, sorted);
-  }
+  const cached = sortedRoutes.get(routes);
+  if (cached !== undefined && cached.length === routes.length) return cached.sorted;
+  const sorted = [...routes].sort(bySpecificity);
+  sortedRoutes.set(routes, { length: routes.length, sorted });
   return sorted;
 }
 
 /**
  * The route a request path matches and its decoded params. Per segment a literal beats a `:param`, which beats the
- * end of a route, which beats a `*rest`. The order is computed once per `routes` array and kept for it, so an array
- * must not be mutated after its first use; a new array is sorted on its own first use.
+ * end of a route, which beats a `*rest`. The order is computed once per `routes` array and kept while its length
+ * stays the same; an array that grew or shrank is sorted again, an element overwritten in place goes unnoticed.
  */
 export function matchRoute(routes: readonly Route[], method: string, pathname: string): { route: Route; params: Record<string, string> } | undefined {
   const parts = pathname === "/" ? [] : pathname.replace(/\/+$/, "").slice(1).split("/");

@@ -58,6 +58,12 @@ describe("http routes", () => {
       expect(matchRoute(other, "GET", "/media/abc")?.route.pipeline).toBe("getMedia");
       const sortsOfRoutes = sort.mock.contexts.filter((list) => Array.isArray(list) && list.includes(param));
       expect(sortsOfRoutes).toHaveLength(2);
+      const growing = [wild, param];
+      expect(matchRoute(growing, "GET", "/media/folders")?.route.pipeline).toBe("getMedia");
+      growing.push(literal);
+      expect(matchRoute(growing, "GET", "/media/folders")?.route.pipeline).toBe("listFolders");
+      growing.pop();
+      expect(matchRoute(growing, "GET", "/media/folders")?.route.pipeline).toBe("getMedia");
     } finally {
       sort.mockRestore();
     }
