@@ -6,8 +6,8 @@
 
 - `cli`: `kestrel check` warns with `mixed-versions` (in `--json` under `host`, severity `warning`, `module` the
   package name, both versions in `reason`) about a backend module whose installed version differs from the core's,
-  such as after updating only the core. A module the project does not install itself, because a host package brings it
-  in, is looked up below that host package. A project that has such a mix and passes `--fail-on warning` now exits 1.
+  such as after updating only the core. With a host package, the copy installed below it counts, since the host loads
+  that one; the project's own copy is the fallback. A project that has such a mix and passes `--fail-on warning` now exits 1.
 - `upgrade`: `@michaelthielemann/kestrel-upgrade/hosts` exports `BACKEND_PACKAGE_NAMES`, the list of packages
   released together with the core.
 - `core`: the boot warning `unsupported-schema-keyword` (in `kestrel.warnings`, the manifest and `kestrel check`,

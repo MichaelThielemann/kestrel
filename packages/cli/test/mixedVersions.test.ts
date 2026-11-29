@@ -59,4 +59,18 @@ describe("mixedVersionProblems", () => {
     expect(problems.map((p) => p.module)).toEqual([images]);
     expect(problems[0]?.reason).toContain(`${images} 6.0.1`);
   });
+
+  it("prefers the copy below the host package over the version the manifest names, and falls back to the manifest when the host has none", () => {
+    const root = tempDir("mixed-host-first");
+    dirs.push(root);
+    writeFileSync(join(root, "package.json"), JSON.stringify({ name: "app", dependencies: { "example-host": "1.0.0" } }));
+    installAt(root, "example-host", "1.0.0");
+    installAt(join(root, "node_modules", "example-host"), images, "6.0.1");
+    const nested = mixedVersionProblems({ root, hostPackage: "example-host", manifest: manifestOf("6.0.2", [{ use: images, version: "6.0.2" }]) });
+    expect(nested.map((p) => p.module)).toEqual([images]);
+    expect(nested[0]?.reason).toContain(`${images} 6.0.1`);
+    const other = "@michaelthielemann/kestrel-media-default";
+    const fallback = mixedVersionProblems({ root, hostPackage: "example-host", manifest: manifestOf("6.0.2", [{ use: other, version: "6.0.1" }]) });
+    expect(fallback[0]?.reason).toContain(`${other} 6.0.1`);
+  });
 });

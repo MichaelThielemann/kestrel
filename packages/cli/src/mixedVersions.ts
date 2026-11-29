@@ -32,9 +32,9 @@ function versionBelowHost(root: string, hostPackage: string, name: string): stri
 
 /**
  * One `mixed-versions` warning for every module of a backend package whose installed version differs
- * from the core's. A module the manifest has no version for is looked up below the project's host
- * package, since a host package brings its backend modules in transitively; one that stays without a
- * version, and every module outside `BACKEND_PACKAGE_NAMES`, does not count.
+ * from the core's. With a host package the version is the one installed below it, since the host
+ * brings its backend modules in transitively and loads that copy; the manifest's version is the
+ * fallback. A module without any version, and every module outside `BACKEND_PACKAGE_NAMES`, does not count.
  */
 export function mixedVersionProblems(input: { root: string; hostPackage?: string; manifest?: Manifest }): HostProblem[] {
   const { manifest } = input;
@@ -44,7 +44,7 @@ export function mixedVersionProblems(input: { root: string; hostPackage?: string
   for (const mod of manifest.modules) {
     const name = packageNameOf(mod.use);
     if (!BACKEND_PACKAGE_NAMES.includes(name) || seen.has(name)) continue;
-    const version = mod.version ?? (input.hostPackage === undefined ? null : versionBelowHost(input.root, input.hostPackage, name));
+    const version = (input.hostPackage === undefined ? null : versionBelowHost(input.root, input.hostPackage, name)) ?? mod.version;
     if (version === null || version === manifest.core.version) continue;
     seen.add(name);
     problems.push({ code: "mixed-versions", severity: "warning", owner: "kestrel", module: name, reason: `${name} ${version} is installed next to @michaelthielemann/kestrel ${manifest.core.version}; the packages are released together, so update them to the same version` });
