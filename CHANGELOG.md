@@ -10,7 +10,9 @@
   as `allOf`, `not` or `uniqueItems`. It is reported once per step, whatever the number of pipelines that use it;
   `maxItems`, `maxProperties`, `exclusiveMinimum`, `exclusiveMaximum`, a schema-valued `additionalProperties`, the
   annotations `description`, `title`, `default`, `examples`, `format`, `writeOnly` and `x-*` raise none. The
-  validator itself is unchanged. `kestrel check` now shows the step of a warning that names one.
+  validator itself is unchanged. `kestrel check` now shows the step of a warning that names one. A project whose
+  own step declares such a keyword boots as before, logs the warning on every boot, has it in `kestrel.warnings`,
+  and fails `kestrel check --fail-on warning` until the declaration is cleaned.
 - `audit-persistence`: the step `audit.list` answers one page of audit entries, newest first, as `{ items, total }`,
   filtered by the query `event`, `identityId` and the span `from`–`to` of `at` (milliseconds, both included), with
   `limit` (1–200, default 50) and `offset`; other values answer 400. `Audit.list(query)` is the same read. The
