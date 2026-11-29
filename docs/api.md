@@ -398,7 +398,8 @@ the background, and the event `page.translationRemoved` fires with the language 
 Every `POST /pages` and `PATCH /pages/:id` records a full snapshot of what was saved, per language.
 Restoring is a new save: it runs the same chain as `PATCH`, so validation, sanitizing, the reference
 index, static delivery and `llms.txt` all behave exactly as on a normal edit — a restored page that
-carries the status `published` is republished immediately, a draft is not. Listing and reading a
+carries the status `published` is republished immediately, and one that carries a draft status takes a
+published language offline and removes its delivered files. Listing and reading a
 revision need `pages.manage`, restoring and labelling need `pages.write` (a restore *is* a write).
 
 | Method | Path | Body / Query | Response |
