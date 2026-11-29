@@ -659,11 +659,13 @@ match the step's own declaration never reaches the step:
   module catches meaning.
 
 The validator is `@michaelthielemann/kestrel/schema` (`validateSchema(schema, value)`,
-`coerceQuery(query, values)`), not ajv: it covers the JSON Schema keywords the shipped
-`describe()` blocks use (`type` including `"integer"` and the array form, `properties`,
-`required`, `additionalProperties`, `items`, `enum`, `const`, `oneOf`, `anyOf`, `pattern`,
-`minimum`, `maximum`, `minLength`, `maxLength`, `minItems`; `format` is ignored) and every
-keyword has a positive and a negative test.
+`coerceQuery(query, values)`), not ajv: it evaluates `type` (including `"integer"` and the array
+form), `properties`, `required`, `additionalProperties: false`, `items`, `enum`, `const`, `oneOf`,
+`anyOf`, `pattern`, `minimum`, `maximum`, `minLength`, `maxLength` and `minItems`, and every one of
+them has a positive and a negative test. `maxItems`, `maxProperties`, `exclusiveMinimum`,
+`exclusiveMaximum` and a schema-valued `additionalProperties` are accepted in a declaration but not
+evaluated: a step that depends on such a limit checks it itself. The annotations `description`,
+`title`, `default`, `examples`, `format`, `writeOnly` and `x-*` are ignored.
 
 Two checks keep the declarations honest: a static test in the core's suite parses every
 `packages/*/module.ts` and fails when a step whose handler (or a helper it calls) reads
