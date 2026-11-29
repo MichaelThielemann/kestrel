@@ -276,7 +276,10 @@ as `params`. JSON bodies land in `payload`,
 `multipart/form-data` puts text fields in `payload` and files in `files`
 (`http.maxBodyBytes`, default 10 MB, otherwise 413: a declared `Content-Length` over the limit is
 refused before any byte of the body is read, and a body without one stops being read the moment it
-passes the limit). A multipart body is parsed part by part against the one `boundary` parameter of a well-formed
+passes the limit). The body is read and parsed before the first step runs, so before any
+authentication step. `http.maxJsonBodyBytes` (no default) sets a lower limit for every body that is
+not `multipart/form-data`, on every route, also on one whose pipeline reads files; the declared
+`Content-Type` picks the limit before the body is read, and multipart keeps `http.maxBodyBytes`. A multipart body is parsed part by part against the one `boundary` parameter of a well-formed
 `Content-Type`; a malformed or repeated parameter, a missing boundary or a body that never reaches its
 closing delimiter answers 400. The first part past `http.multipart` (`maxParts` 120, `maxFiles` 20,
 `maxFields` 100 by default) answers 413 before it is decoded, so the rest of the body is never parsed.

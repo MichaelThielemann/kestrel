@@ -7,6 +7,9 @@ through the core's `handleHttp()`: route params and
 as soon as a streamed body passes it; the same `readRequestBody` as the core server), multipart
 limits (`multipart: { maxParts, maxFiles, maxFields }`, defaults 120/20/100, 413 at the first part
 past them; 415 for a multipart body to a route whose pipeline reads no files), client ip. Options: `mountPath` (default `""`, e.g. `/api`), `maxBodyBytes`,
+`maxJsonBodyBytes` (optional: the limit for a body that is not multipart, never above `maxBodyBytes`; unset,
+`maxBodyBytes` applies to every body), `bodyReadTimeoutMs` (optional: a streamed body that has not arrived in full
+within it answers 408 `request timeout`; unset, the handler waits as long as the host lets the request run),
 `inlineTypes`, and the same peer policy as the core server – `trustedProxies` (default loopback;
 forwarding headers of any other peer are ignored and the peer is the client), `trustProxy` (the
 `X-Forwarded-For` entry `proxyHops` from the right, default 1; a shorter chain yields no address),

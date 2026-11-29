@@ -27,6 +27,7 @@ export const configSchema = z
         host: z.string().default("127.0.0.1"),
         corsOrigin: z.string().min(1).optional(),
         maxBodyBytes: z.number().int().positive().default(10 * 1024 * 1024),
+        maxJsonBodyBytes: z.number().int().positive().optional(),
             multipart: z
               .object({
                 maxParts: z.number().int().positive().default(120),

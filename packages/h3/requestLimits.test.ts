@@ -33,7 +33,7 @@ function watch(server: Server): () => number {
 
 const PARTS = { maxParts: 5, maxFiles: 3, maxFields: 4 };
 
-async function bootProbe(http: { port: number; maxBodyBytes: number } | null): Promise<{ kestrel: Kestrel; runs: () => number }> {
+async function bootProbe(http: { port: number; maxBodyBytes: number; maxJsonBodyBytes?: number } | null): Promise<{ kestrel: Kestrel; runs: () => number }> {
   let runs = 0;
   const probe = defineModule({
     name: "probe/count",
@@ -63,16 +63,20 @@ async function bootProbe(http: { port: number; maxBodyBytes: number } | null): P
   return { kestrel, runs: () => runs };
 }
 
-async function coreServer(): Promise<Served> {
-  const { kestrel, runs } = await bootProbe({ port: 0, maxBodyBytes: LIMIT });
+interface Limits {
+  maxJsonBodyBytes?: number;
+}
+
+async function coreServer(limits: Limits = {}): Promise<Served> {
+  const { kestrel, runs } = await bootProbe({ port: 0, maxBodyBytes: LIMIT, ...limits });
   const port = (await kestrel.start()).http?.port ?? 0;
   return { base: `http://127.0.0.1:${port}`, bytesRead: () => 0, runs, close: async () => { await kestrel.stop({ timeoutMs: 100 }); } };
 }
 
-async function h3Adapter(): Promise<Served> {
+async function h3Adapter(limits: Limits & { bodyReadTimeoutMs?: number } = {}): Promise<Served> {
   const { kestrel, runs } = await bootProbe(null);
   const app = createApp();
-  app.use(createKestrelHandler(kestrel, { maxBodyBytes: LIMIT, multipart: PARTS }));
+  app.use(createKestrelHandler(kestrel, { maxBodyBytes: LIMIT, multipart: PARTS, ...limits }));
   const server = createServer(toNodeListener(app));
   const bytesRead = watch(server);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -307,6 +311,94 @@ describe.each([
     expect(served.runs()).toBe(0);
     const json = await fetch(`${served.base}/upload`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
     expect(json.status).toBe(200);
+  });
+});
+
+const JSON_LIMIT = 4 * 1024;
+
+describe.each([
+  ["core server", coreServer],
+  ["h3 adapter", h3Adapter],
+])("JSON body limit: %s", (_name, start) => {
+  let served: Served | undefined;
+  afterEach(async () => {
+    await served?.close();
+    served = undefined;
+  });
+
+  const json = (size: number) => JSON.stringify({ text: "x".repeat(size) });
+
+  it("answers 413 to a JSON body over maxJsonBodyBytes, on a route without files and on one whose pipeline reads files, without running the pipeline", async () => {
+    served = await start({ maxJsonBodyBytes: JSON_LIMIT });
+    for (const path of ["/upload", "/files"]) {
+      const answer = await fetch(`${served.base}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: json(JSON_LIMIT) });
+      expect(answer.status, path).toBe(413);
+      expect(await answer.json()).toMatchObject({ code: "PAYLOAD_TOO_LARGE", error: `body exceeds ${JSON_LIMIT} bytes` });
+    }
+    expect((await upload(served.base, { send: 64 * 1024 })).status).toBe(413);
+    expect(served.runs()).toBe(0);
+    const small = await fetch(`${served.base}/upload`, { method: "POST", headers: { "content-type": "application/json" }, body: json(16) });
+    expect(small.status).toBe(200);
+  });
+
+  it("keeps maxBodyBytes for a multipart upload to a route whose pipeline reads files", async () => {
+    served = await start({ maxJsonBodyBytes: JSON_LIMIT });
+    const data = new FormData();
+    data.append("file", new Blob(["x".repeat(LIMIT / 2)], { type: "text/plain" }), "big.txt");
+    const answer = await fetch(`${served.base}/files`, { method: "POST", body: data });
+    expect(answer.status).toBe(200);
+    expect(await answer.json()).toEqual({ files: 1, fields: 0 });
+  });
+
+  it("applies maxBodyBytes to JSON when maxJsonBodyBytes is not set", async () => {
+    served = await start();
+    const answer = await fetch(`${served.base}/upload`, { method: "POST", headers: { "content-type": "application/json" }, body: json(LIMIT / 2) });
+    expect(answer.status).toBe(200);
+    expect(served.runs()).toBe(1);
+  });
+});
+
+function slowUpload(base: string, pauseMs: number): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const body = "{}" + " ".repeat(14);
+    const req = request(`${base}/upload`, { method: "POST", headers: { "content-type": "application/json", "content-length": String(body.length) } });
+    req.write(body.slice(0, 8));
+    const timer = setTimeout(() => req.end(body.slice(8)), pauseMs);
+    req.on("response", (res) => {
+      clearTimeout(timer);
+      res.resume();
+      res.on("end", () => {
+        req.destroy();
+        resolve(res.statusCode ?? 0);
+      });
+    });
+    req.on("error", (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+  });
+}
+
+describe("h3 adapter body read timeout", () => {
+  let served: Served | undefined;
+  afterEach(async () => {
+    await served?.close();
+    served = undefined;
+  });
+
+  it("answers 408 to a body that has not arrived within bodyReadTimeoutMs, without running the pipeline", async () => {
+    served = await h3Adapter({ bodyReadTimeoutMs: 100 });
+    const started = performance.now();
+    expect(await slowUpload(served.base, 2000)).toBe(408);
+    expect(performance.now() - started).toBeLessThan(1500);
+    expect(served.runs()).toBe(0);
+    expect(await slowUpload(served.base, 10)).toBe(200);
+  });
+
+  it("waits for a slow body without bodyReadTimeoutMs", async () => {
+    served = await h3Adapter();
+    expect(await slowUpload(served.base, 300)).toBe(200);
+    expect(served.runs()).toBe(1);
   });
 });
 

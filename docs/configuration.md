@@ -183,6 +183,7 @@ event and cron triggers still run.
 | `host` | string | `"127.0.0.1"` | Interface to bind |
 | `corsOrigin` | string | – | Single allowed origin; omitted means no CORS headers. The browser may send `Content-Type`, `Authorization` and `X-Request-Id` and may read `X-Kestrel-Run-Id`, `X-Request-Id` and `Retry-After` |
 | `maxBodyBytes` | integer | `10485760` | A larger body answers 413, checked against `Content-Length` and while reading |
+| `maxJsonBodyBytes` | integer | – | The limit for every body that is not `multipart/form-data`, on every route, chosen by the declared `Content-Type` before reading; omitted, `maxBodyBytes` applies, and it never raises that limit |
 | `multipart.maxParts` | integer | `120` | Parts per `multipart/form-data` body; one more answers 413 |
 | `multipart.maxFiles` | integer | `20` | Parts with a `filename` per body; one more answers 413 |
 | `multipart.maxFields` | integer | `100` | Parts without a `filename` per body; one more answers 413 |

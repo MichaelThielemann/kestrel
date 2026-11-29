@@ -5,6 +5,10 @@ import { clientIpResolver, handleHttp, logHttpLine, readRequestBody, requestIdOf
 export interface KestrelHandlerOptions extends ClientIpOptions {
   mountPath?: string;
   maxBodyBytes?: number;
+  /** The limit for a body that is not `multipart/form-data`; unset, `maxBodyBytes` applies. Never above `maxBodyBytes`. */
+  maxJsonBodyBytes?: number;
+  /** How long reading a streamed body may take before the handler answers 408; unset, it waits as long as the host lets the request run. */
+  bodyReadTimeoutMs?: number;
   multipart?: MultipartLimits;
   inlineTypes?: readonly string[];
   /** Writes one `"http"` line per request, `logger.error` from status 500 and `logger.info` below, with the same fields as the core server's line; a refusal before the pipeline adds `reason`. Without it the handler logs nothing. */
@@ -33,9 +37,9 @@ function preBuffered(event: H3Event): boolean {
   return event._requestBody !== undefined || event.web?.request?.body != null || Symbol.for("h3RawBody") in req || "rawBody" in req || "body" in req || "__unenv__" in req;
 }
 
-async function readBody(event: H3Event, maxBytes: number): Promise<Uint8Array> {
+async function readBody(event: H3Event, maxBytes: number, timeoutMs: number | undefined): Promise<Uint8Array> {
   const contentLength = event.node.req.headers["content-length"];
-  if (!preBuffered(event)) return readRequestBody(event.node.req, maxBytes, contentLength);
+  if (!preBuffered(event)) return readRequestBody(event.node.req, maxBytes, contentLength, timeoutMs);
   const body = await readRawBody(event, false);
   return readRequestBody(body === undefined ? [] : [body], maxBytes, contentLength);
 }
@@ -58,7 +62,7 @@ export function createKestrelHandler(kestrel: KestrelRunner, options: KestrelHan
   const { logger } = options;
 
   function handle(event: H3Event, headers: Record<string, string>, requestId: string | undefined, ip: string | undefined): Promise<HttpHandled> {
-    const read = (maxBytes: number): Promise<Uint8Array | undefined> => (WITH_BODY.has(event.method) ? readBody(event, maxBytes) : Promise.resolve(undefined));
+    const read = (maxBytes: number): Promise<Uint8Array | undefined> => (WITH_BODY.has(event.method) ? readBody(event, maxBytes, options.bodyReadTimeoutMs) : Promise.resolve(undefined));
     return handleHttp({
       method: event.method,
       target: event.node.req.originalUrl ?? event.path,
@@ -70,6 +74,7 @@ export function createKestrelHandler(kestrel: KestrelRunner, options: KestrelHan
       run: (pipeline, input) => kestrel.run(pipeline, input),
       read,
       maxBodyBytes,
+      maxJsonBodyBytes: options.maxJsonBodyBytes,
       multipart: options.multipart,
       inlineTypes: options.inlineTypes,
       requestId,

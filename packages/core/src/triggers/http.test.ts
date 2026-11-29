@@ -380,6 +380,31 @@ describe("request body reading", () => {
     const body = source(10, 1024);
     expect((await readRequestBody(body.stream, 10 * 1024, "10240")).byteLength).toBe(10 * 1024);
   });
+
+  it("refuses a body that has not arrived within the timeout as a request timeout", async () => {
+    async function* stalled() {
+      yield new Uint8Array(4);
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      yield new Uint8Array(4);
+    }
+    const started = performance.now();
+    const err: unknown = await readRequestBody(stalled(), 1024, undefined, 50).catch((e: unknown) => e);
+    expect(performance.now() - started).toBeLessThan(900);
+    const refusal = bodyRefusal(err, { headers: { "content-length": "8" } });
+    expect([refusal.response.status, refusal.reason, refusal.declaredBytes]).toEqual([408, "body not received: request timeout", 8]);
+    expect(JSON.parse(String(refusal.response.body))).toMatchObject({ error: "request timeout", code: "TRANSIENT" });
+  });
+
+  it("reads a body that arrives within the timeout, and waits without one", async () => {
+    async function* slow() {
+      yield new Uint8Array(4);
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      yield new Uint8Array(4);
+    }
+    expect((await readRequestBody(slow(), 1024, undefined, 1000)).byteLength).toBe(8);
+    expect((await readRequestBody(slow(), 1024)).byteLength).toBe(8);
+    expect((await readRequestBody([new Uint8Array(3)], 1024, undefined, 1000)).byteLength).toBe(3);
+  });
 });
 
 describe("multipart parsing", () => {
@@ -849,6 +874,23 @@ describe("handleHttp", () => {
     const tooLarge = await handleHttp(requestOf("POST", "/echo", { headers: { "content-type": "application/json" }, req: { headers: { "content-length": "4096" } }, read: async (maxBytes) => readRequestBody([], maxBytes, "4096") }));
     expect([tooLarge.response.status, tooLarge.reason, tooLarge.declaredBytes, tooLarge.pipeline]).toEqual([413, "body exceeds 1024 bytes", 4096, "echo"]);
     expect(limits).toEqual([1024]);
+  });
+
+  it("reads a body that is not multipart with maxJsonBodyBytes, never above maxBodyBytes, and multipart with maxBodyBytes", async () => {
+    const limits: number[] = [];
+    const read = async (maxBytes: number): Promise<undefined> => {
+      limits.push(maxBytes);
+      return undefined;
+    };
+    const files = [parseRoute("POST /files", "upload")];
+    const post = (contentType: string | undefined, extra: Partial<HttpRequestInput>) => handleHttp(requestOf("POST", "/files", { routes: files, headers: contentType === undefined ? {} : { "content-type": contentType }, read, ...extra }));
+    await post("application/json", { maxJsonBodyBytes: 64 });
+    await post(undefined, { maxJsonBodyBytes: 64 });
+    await post("text/plain", { maxJsonBodyBytes: 64 });
+    await post("multipart/form-data; boundary=x", { maxJsonBodyBytes: 64 });
+    await post("application/json", { maxJsonBodyBytes: 4096 });
+    await post("application/json", {});
+    expect(limits).toEqual([64, 64, 64, 1024, 1024, 1024]);
   });
 
   it("answers a GET whose If-None-Match matches the ETag of the run with 304", async () => {

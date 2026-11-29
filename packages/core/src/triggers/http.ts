@@ -8,7 +8,10 @@ import { failure, type CoreCode } from "../errors.ts";
 import { logWarn, type Logger } from "../logger.ts";
 import type { RunResult, Runner } from "../runner.ts";
 import { createAllowlist } from "./allowlist.ts";
+import { BodyReadTimeout, BodyTooLarge, readRequestBody } from "./bodyRead.ts";
 import { isRecord } from "../guards.ts";
+
+export { BodyTooLarge, readRequestBody } from "./bodyRead.ts";
 
 export interface Route {
   method: string;
@@ -116,29 +119,10 @@ export function matchRoute(routes: readonly Route[], method: string, pathname: s
   return undefined;
 }
 
-export class BodyTooLarge extends Error {}
-
 /** A request body whose declared type is neither JSON nor multipart form data. */
 export class UnsupportedMediaType extends Error {}
 
 const JSON_TYPE = /^application\/(?:[\w.+-]+\+)?json$/;
-
-/**
- * Reads a request body into one buffer, throwing `BodyTooLarge` before the first chunk when the declared
- * `Content-Length` exceeds `maxBytes`, and otherwise as soon as the bytes read do; no chunk is pulled after that.
- */
-export async function readRequestBody(stream: AsyncIterable<Uint8Array> | Iterable<Uint8Array>, maxBytes: number, contentLength?: string): Promise<Buffer> {
-  const declared = contentLength === undefined || !/^\d+$/.test(contentLength.trim()) ? undefined : Number(contentLength.trim());
-  if (declared !== undefined && declared > maxBytes) throw new BodyTooLarge(`body exceeds ${maxBytes} bytes`);
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for await (const chunk of stream) {
-    size += chunk.byteLength;
-    if (size > maxBytes) throw new BodyTooLarge(`body exceeds ${maxBytes} bytes`);
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks);
-}
 
 export function parseQuery(searchParams: URLSearchParams): Record<string, unknown> {
   const payload: Record<string, unknown> = {};
@@ -533,6 +517,8 @@ export interface HttpOptions extends ClientIpOptions {
   allow?: readonly string[];
   corsOrigin?: string;
   maxBodyBytes?: number;
+  /** The limit for a body that is not `multipart/form-data`; unset, `maxBodyBytes` applies. Never above `maxBodyBytes`. */
+  maxJsonBodyBytes?: number;
   multipart?: MultipartLimits;
   healthPath?: string | null;
   health?: () => Pick<InstanceHealth, "ok" | "restartRequired">;
@@ -665,8 +651,8 @@ function bodyReason(err: unknown): string {
 
 /**
  * Maps an error thrown by `readRequestBody` or `parseRequestBody` to the refusal for it: 413 for
- * `BodyTooLarge`, 415 for `UnsupportedMediaType`, 408 when the server's request timeout ended the
- * read, 400 `invalid body: malformed HTTP framing` when the HTTP parser rejected the framing (not a connection that ended early), 400
+ * `BodyTooLarge`, 415 for `UnsupportedMediaType`, 408 when the server's request timeout or the `timeoutMs` of
+ * `readRequestBody` ended the read, 400 `invalid body: malformed HTTP framing` when the HTTP parser rejected the framing (not a connection that ended early), 400
  * `body not received: connection closed` when the client closed the connection first, and
  * 400 `invalid body: …` for a body that arrived but does not parse.
  */
@@ -677,11 +663,15 @@ export function bodyRefusal(err: unknown, req: BodyRequest, requestId?: string):
   if (err instanceof BodyTooLarge) return withDeclared({ response: errorResponse(413, err.message, requestId), reason: err.message });
   if (err instanceof UnsupportedMediaType) return { response: errorResponse(415, err.message, requestId), reason: "unsupported content type" };
   const socketError = req.socket?.errored ?? null;
-  if (errorCode(socketError) === "ERR_HTTP_REQUEST_TIMEOUT") return withDeclared({ response: errorResponse(408, "request timeout", requestId), reason: "body not received: request timeout" });
+  if (err instanceof BodyReadTimeout || errorCode(socketError) === "ERR_HTTP_REQUEST_TIMEOUT") return withDeclared({ response: errorResponse(408, "request timeout", requestId), reason: "body not received: request timeout" });
   const socketCode = errorCode(socketError);
   if (socketCode?.startsWith("HPE_") === true && socketCode !== "HPE_INVALID_EOF_STATE") return { response: errorResponse(400, "invalid body: malformed HTTP framing", requestId), reason: "invalid body: malformed HTTP framing" };
   if (socketError !== null || errorCode(err) === "ECONNRESET") return withDeclared({ response: errorResponse(400, "connection closed", requestId), reason: "body not received: connection closed" });
   return { response: errorResponse(400, `invalid body: ${err instanceof Error ? err.message : String(err)}`, requestId), reason: bodyReason(err) };
+}
+
+function bodyLimit(contentType: string, maxBodyBytes: number, maxJsonBodyBytes: number | undefined): number {
+  return isMultipart(contentType) || maxJsonBodyBytes === undefined ? maxBodyBytes : Math.min(maxJsonBodyBytes, maxBodyBytes);
 }
 
 /** One request as an HTTP path hands it to `handleHttp`. */
@@ -700,7 +690,10 @@ export interface HttpRequestInput {
   run: Runner;
   /** Reads the body, refusing more than `maxBytes` with `BodyTooLarge`; resolves `undefined` for a request without a body. */
   read: (maxBytes: number) => Promise<Uint8Array | undefined>;
+  /** The limit for a `multipart/form-data` body, and for any other body without `maxJsonBodyBytes`. */
   maxBodyBytes: number;
+  /** The limit for a body that is not `multipart/form-data`, chosen by its `Content-Type`; never above `maxBodyBytes`. */
+  maxJsonBodyBytes?: number | undefined;
   multipart?: MultipartLimits | undefined;
   inlineTypes?: readonly string[] | undefined;
   requestId?: string | undefined;
@@ -722,7 +715,7 @@ export interface HttpHandled {
  * Answers one HTTP request the way both HTTP paths do: a dot segment in the target is refused with 400, a path
  * no route matches with 404, a multipart body for a route without files with 415, and a body that cannot be read
  * or parsed with the answer of `bodyRefusal`; otherwise the pipeline runs and its result becomes the response,
- * a 304 included. The body is read through `read`, with the limit chosen here.
+ * a 304 included. The body is read through `read`, with the limit chosen here from the declared `Content-Type`.
  */
 export async function handleHttp(request: HttpRequestInput): Promise<HttpHandled> {
   const { method, headers, requestId } = request;
@@ -739,7 +732,7 @@ export async function handleHttp(request: HttpRequestInput): Promise<HttpHandled
   if (refusal !== undefined) return { response: refusal, pipeline, reason: "this route does not accept multipart/form-data" };
   let body: ParsedBody;
   try {
-    body = await parseRequestBody(contentType, (await request.read(request.maxBodyBytes)) ?? new Uint8Array(), request.multipart);
+    body = await parseRequestBody(contentType, (await request.read(bodyLimit(contentType, request.maxBodyBytes, request.maxJsonBodyBytes))) ?? new Uint8Array(), request.multipart);
   } catch (err) {
     return { ...bodyRefusal(err, request.req, requestId), pipeline };
   }
@@ -828,7 +821,7 @@ export function createHttpServer(routes: readonly Route[], run: Runner, logger: 
     const headers: Record<string, string> = {};
     for (const [k, v] of Object.entries(req.headers)) if (typeof v === "string") headers[k] = v;
     const read = (maxBytes: number): Promise<Uint8Array> => readRequestBody(req, maxBytes, req.headers["content-length"]);
-    const handled = await handleHttp({ method: req.method ?? "GET", target, url: () => url ?? new URL(target, "http://localhost"), path: (parsed) => parsed.pathname, headers, req, routes, run, read, maxBodyBytes: options.maxBodyBytes ?? 10 * 1024 * 1024, multipart: options.multipart, inlineTypes: options.inlineTypes, requestId, ip, routed });
+    const handled = await handleHttp({ method: req.method ?? "GET", target, url: () => url ?? new URL(target, "http://localhost"), path: (parsed) => parsed.pathname, headers, req, routes, run, read, maxBodyBytes: options.maxBodyBytes ?? 10 * 1024 * 1024, maxJsonBodyBytes: options.maxJsonBodyBytes, multipart: options.multipart, inlineTypes: options.inlineTypes, requestId, ip, routed });
     return { ...handled, path: url === undefined ? rawPath(req) : url.pathname };
   }
 

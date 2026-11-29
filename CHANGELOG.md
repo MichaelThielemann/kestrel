@@ -4,6 +4,15 @@
 
 ### Added
 
+- `core`, `h3`: the optional limit `maxJsonBodyBytes` (no default) for every request body that is not
+  `multipart/form-data`, on every route, chosen by the declared `Content-Type` before the body is read: `http.maxJsonBodyBytes`
+  in the config, `HttpOptions.maxJsonBodyBytes` and `KestrelHandlerOptions.maxJsonBodyBytes`. A larger body answers 413
+  before the pipeline runs, also on a route whose pipeline reads files; multipart keeps `maxBodyBytes`, and the limit is
+  never above `maxBodyBytes`. Unset, `maxBodyBytes` applies to every body as before.
+- `h3`: the optional option `bodyReadTimeoutMs` (no default). A streamed body that has not arrived in full within it
+  answers 408 `request timeout` with the log reason `body not received: request timeout`, without running the
+  pipeline. Unset, the handler waits as before. `readRequestBody` takes the timeout as an optional fourth argument;
+  `bodyRefusal` answers its error with 408.
 - `core`: `handleHttp(request)` answers one HTTP request the way the built-in server and the h3 adapter do: it refuses
   a dot segment in the target (400), a path no route matches (404), a multipart body for a route without files (415)
   and a body that cannot be read or parsed (the answer of `bodyRefusal`), runs the pipeline and returns the response
