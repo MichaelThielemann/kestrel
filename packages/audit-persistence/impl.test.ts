@@ -69,6 +69,23 @@ describe("audit/persistence", () => {
     expect(expectOk(await db.count(COLLECTION, { identityId: "u2" }))).toBe(1);
   });
 
+  it("removes the user's id from params.ids and keeps the other ids", async () => {
+    const db = createFakePersistence();
+    const audit = await createAuditPersistence(db);
+    expectOk(await audit.record({ eventId: null, event: "user.bulkChanged", at: 1, identityId: "admin", params: { ids: JSON.stringify(["u2", "u1", "u3"]) } }));
+    expectOk(await audit.record({ eventId: null, event: "user.bulkChanged", at: 2, identityId: "admin", params: { ids: JSON.stringify(["u1"]), scope: "all" } }));
+    expectOk(await audit.record({ eventId: null, event: "media.trashed", at: 3, identityId: "admin", params: { ids: JSON.stringify(["m1"]) } }));
+    expectOk(await audit.record({ eventId: null, event: "custom", at: 4, identityId: "admin", params: { ids: "not json u1" } }));
+
+    expect(expectOk(await audit.anonymize("u1"))).toBe(2);
+    const paramsAt = async (at: number) => expectOk(await db.findOne<{ id: string; params: Record<string, string> }>(COLLECTION, { at }))?.params;
+    expect(await paramsAt(1)).toEqual({ ids: "[\"u2\",\"u3\"]" });
+    expect(await paramsAt(2)).toEqual({ scope: "all" });
+    expect(await paramsAt(3)).toEqual({ ids: "[\"m1\"]" });
+    expect(await paramsAt(4)).toEqual({ ids: "not json u1" });
+    expect(expectOk(await audit.anonymize("u1"))).toBe(0);
+  });
+
   it("drops every param that holds the user's id whatever its name, and keeps params with other values", async () => {
     const db = createFakePersistence();
     const audit = await createAuditPersistence(db);

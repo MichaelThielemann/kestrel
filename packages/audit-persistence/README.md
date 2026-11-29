@@ -10,8 +10,8 @@ the originating pipeline are never stored, apart from those roles. Requires `per
 
 **Personal data.** An entry names a user by id: `identityId` (who acted) and any param that
 carries a user id (who was acted upon); no token, no body. The only name is the attempted username of a
-sign-in entry (see below). `audit.anonymize` removes them for one user — `identityId` becomes `null` and
-every param holding their id is dropped, and in a run started by an event the `username` param of every
+sign-in entry (see below). `audit.anonymize` removes them for one user — `identityId` becomes `null`,
+every param holding their id is dropped and their id leaves the list in `params.ids`, and in a run started by an event the `username` param of every
 entry that holds the login name in `payload.result.username` goes too, as `authn.deleteUser` reports it
 in its result and `events.emit:user.deleted?with=result` carries it. The event, its time and the other
 params stay, so the log keeps telling that something happened without naming the user; the `ip` of
@@ -44,7 +44,8 @@ up; other spellings, names the user had before a rename and names of nobody stay
 removes them.
 
 **Log line.** Every entry the module writes, from a step or as a security entry, is also written to the
-log as an `info` line with the message `audit` and the fields `category` (always `security`), `event`, `at`
+log as an `info` line with the message `audit` and the fields `category` (`security` for the entries
+recorded today), `event`, `at`
 (milliseconds since the epoch), `eventId` (when the event had one), `identityId`, `ip` and `params` (left out when
 empty). A redelivered event that `record` skips writes no second line, and an entry that could not be stored
 writes none. The line never carries the attempted username of a sign-in entry, and the line of
@@ -77,7 +78,7 @@ unavailable; it never fails otherwise.
 |---|---|---|---|---|---|---|---|---|
 | `audit.record` | Persist an audit log entry for an emitted event | `payload` | – | object | – | – | – | no |
 | `audit.recordActor` | Persist an audit log entry for an emitted event with its caller and address but without its params and id, so it names no one the event was about | `payload` | – | object | – | – | – | no |
-| `audit.anonymize` | Strip the user in `params.id` or the event payload's `id` from every audit entry: their identity id and every param holding it go, and in a run started by an event also the login name in `payload.result.username` from sign-in entries; the event, its time and the other params stay | `params.id`, `payload` | `result` | object | { entries: number, … } | 400 no user id, or an id that is not a UUID | – | no |
+| `audit.anonymize` | Strip the user in `params.id` or the event payload's `id` from every audit entry: their identity id, every param holding it and their id in `params.ids` go, and in a run started by an event also the login name in `payload.result.username` from sign-in entries; the event, its time and the other params stay | `params.id`, `payload` | `result` | object | { entries: number, … } | 400 no user id, or an id that is not a UUID | – | no |
 | `audit.prune` | Remove every audit entry older than the configured `retentionDays` | – | `result` | – | { removed: number, … } | 400 no `retentionDays` configured | – | no |
 
 Pipelines in `examples/minimal` using these steps:

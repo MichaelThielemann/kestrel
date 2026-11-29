@@ -32,7 +32,8 @@ export interface Audit {
   /** Writes the entry like `record` and reports whether a row was written: `created` is `false` when an entry with the same `eventId` is already stored. */
   recordOnce(entry: AuditEntry): Promise<Result<{ created: boolean }, PersistenceError>>;
   /**
-   * Clears the identity id and every param that holds that user's id, so only the event, its time and
+   * Clears the identity id and every param that holds that user's id, and removes the id from the JSON
+   * array in `params.ids` (the param goes when nothing else is left in it), so only the event, its time and
    * the other params remain; an entry never takes on a different user. With `username`, the login name
    * the user had, a `username` param that holds that name as a sign-in entry keeps it goes as well.
    * Returns how many entries changed; a second call for the same user changes nothing and returns 0.
@@ -42,9 +43,33 @@ export interface Audit {
   prune(retentionDays: number): Promise<Result<number, PersistenceError>>;
 }
 
+function idListOf(value: string): string[] | undefined {
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return Array.isArray(parsed) && parsed.every((item): item is string => typeof item === "string") ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function withoutUser(params: Record<string, string>, identityId: string, username: string | undefined): Record<string, string> {
-  const kept = Object.entries(params).filter(([key, value]) => value !== identityId && !(key === "username" && value === username));
-  return kept.length === Object.keys(params).length ? params : Object.fromEntries(kept);
+  let changed = false;
+  const kept: [string, string][] = [];
+  for (const [key, value] of Object.entries(params)) {
+    if (value === identityId || (key === "username" && value === username)) {
+      changed = true;
+      continue;
+    }
+    const ids = key === "ids" ? idListOf(value) : undefined;
+    if (ids === undefined || !ids.includes(identityId)) {
+      kept.push([key, value]);
+      continue;
+    }
+    changed = true;
+    const others = ids.filter((id) => id !== identityId);
+    if (others.length > 0) kept.push([key, JSON.stringify(others)]);
+  }
+  return changed ? Object.fromEntries(kept) : params;
 }
 
 export async function createAuditPersistence(db: Persistence, now: () => number = Date.now): Promise<Audit> {

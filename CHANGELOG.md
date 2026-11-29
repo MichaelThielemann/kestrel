@@ -4,14 +4,14 @@
 
 ### Added
 
-- `audit-persistence`: every entry the module writes is also an `info` log line `audit` with `category: "security"`,
-  the event, its time, `eventId`, `identityId`, `ip` and the params, without the attempted username of a sign-in and
+- `audit-persistence`: every entry the module writes is also an `info` log line `audit` with a `category` field
+  (`security` for the entries recorded today), the event, its time, `eventId`, `identityId`, `ip` and the params, without the attempted username of a sign-in and
   without params for `audit.recordActor`. A redelivered event writes no second line. `Audit.recordOnce(entry)` writes
   an entry like `record` and answers `{ created }`, `false` when the `eventId` was already stored; `record` is
   unchanged.
 - `audit-persistence`: an entry keeps the `ids` of its event as a JSON array in `params.ids`, and of a `result` only
   the sorted `roles` as a JSON array in `params.roles`, so `events.emit:user.updated?with=result` records the roles
-  after the change.
+  after the change. `audit.anonymize` removes the deleted user's id from `params.ids`.
 
 - `core`, `h3`: the optional limit `maxJsonBodyBytes` (no default) for every request body that is not
   `multipart/form-data`, on every route, chosen by the declared `Content-Type` before the body is read: `http.maxJsonBodyBytes`
