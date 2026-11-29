@@ -1,3 +1,4 @@
+/** The npm names of the packages that are released together with the core and share its version; a plugin's own package is not among them, even under the same scope. */
 export const BACKEND_PACKAGE_NAMES: readonly string[] = [
   "@michaelthielemann/kestrel",
   "@michaelthielemann/kestrel-audit-persistence",

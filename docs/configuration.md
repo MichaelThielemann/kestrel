@@ -278,6 +278,10 @@ checked.
   other files read while loading and that have no value in the run; the result holds only for that
   assignment of the variables, so set them as the deployed environment does. In `--json` it sits in
   `warnings` with `variables` (`name` and `files`) and `message`.
+  A `mixed-versions` warning names a backend package (`module`, in `--json` under `host`) whose installed
+  version differs from the core's, with both versions in `reason`; the backend packages are released
+  together, so update them to the same version. A package outside the backend package list is never
+  compared, and `--fail-on warning` fails on it like on any warning.
 - `explain <pipeline>` prints the pipeline's triggers and steps (owning module, atomic group,
   `reads`/`writes`, the event an `events.emit` step emits, the `events.relay` step), the events its
   modules declare in `emits`, and for each event every listening pipeline with its delivery:

@@ -8,6 +8,7 @@ import type { HostProblem, LoadedProject, LoadIssue } from "@michaelthielemann/k
 import { loadBackendProject, mergeUnsetEnv, startEnvRecording, type UnsetEnvRead } from "@michaelthielemann/kestrel-upgrade/project";
 import { mergeSandboxEntries, sandboxBootInput, type SandboxResult } from "@michaelthielemann/kestrel-upgrade/sandbox";
 import { createScratchCopy, removeScratchCopy } from "@michaelthielemann/kestrel-upgrade/scratch";
+import { mixedVersionProblems } from "./mixedVersions.ts";
 import { importProjectCore, isProjectLoad, projectCoreUrl, type ProjectCore } from "./projectCore.ts";
 import { cliVersion } from "./usage.ts";
 
@@ -197,6 +198,7 @@ export async function inspectProject(options: ProjectOptions): Promise<{ ok: tru
         host.push({ code: "host-checks-failed", severity: "error", owner: prepared.plugin?.package ?? "host", reason: `hostChecks() threw: ${err instanceof Error ? err.message : String(err)}` });
       }
     }
+    host.push(...mixedVersionProblems({ root: prepared.root, ...(prepared.plugin === undefined ? {} : { hostPackage: prepared.plugin.package }), ...(bootCheck.manifest === undefined ? {} : { manifest: bootCheck.manifest }) }));
     const { scratchDir, root } = prepared;
     const remapped: PreparedProject = { ...prepared, issues: remapPaths(prepared.issues, scratchDir, root) };
     return { prepared: remapped, bootCheck: remapPaths(bootCheck, scratchDir, root), host: remapPaths(host, scratchDir, root) };

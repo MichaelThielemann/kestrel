@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { BACKEND_PACKAGE_NAMES } from "./backendPackages.ts";
+import { BACKEND_PACKAGE_NAMES as FROM_HOSTS } from "./hosts.ts";
 
 const PACKAGES_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -27,5 +28,9 @@ function realPackageNames(): string[] {
 describe("BACKEND_PACKAGE_NAMES", () => {
   it("names exactly the packages this repo ships, so a new one is never mistaken for a plugin's own", () => {
     expect([...BACKEND_PACKAGE_NAMES].sort()).toEqual(realPackageNames());
+  });
+
+  it("is exported from ./hosts as the same list", () => {
+    expect(FROM_HOSTS).toBe(BACKEND_PACKAGE_NAMES);
   });
 });

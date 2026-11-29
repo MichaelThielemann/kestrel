@@ -51,6 +51,11 @@ kestrel help [<command>] | kestrel --help | kestrel --version
   other files read while loading and that have no value in the run; the result holds only for that
   assignment of the variables, so set them as the deployed environment does. The `--json` report lists
   it in `warnings` with `variables` (`name` and `files`) and `message`.
+  A `mixed-versions` warning (in `--json` under `host`, with `module` set to the package name) names a
+  backend package whose installed version differs from the core's: the packages are released together, so
+  a partial update that boots without a message shows up here. For a module the project does not install
+  itself, the version is read below the host package that brings it in. A package outside the backend
+  package list, such as a host package or a renderer, is never compared.
 - `explain` shows a pipeline's triggers and steps (with atomic groups, the events each step emits
   and the relay), then every pipeline listening to those events with its delivery (direct, or queue
   with lane and whether the request relays it; unknown where the manifest redacts the lane),

@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { renderHuman, type CheckReport } from "../src/commands/check.ts";
-import { copyProject, FIXTURES, MINIMAL, removeDir, runCli, tempDir } from "./harness.ts";
+import { CLI_DIR, copyProject, FIXTURES, MINIMAL, REPO, removeDir, runCli, tempDir } from "./harness.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -112,6 +112,92 @@ describe("kestrel check", { timeout: 60_000 }, () => {
     writeFileSync(join(dir, "package.json"), "{}");
     const result = await runCli(["check", "--root", dir]);
     expect(result.code).toBe(2);
+  });
+});
+
+const NO_NODE_PATH = { NODE_PATH: "" };
+
+function moduleSource(name: string): string {
+  return `import { z } from "zod";
+import { defineModule } from "@michaelthielemann/kestrel/defineModule";
+export default defineModule({ name: "probe/${name.replace(/[^a-z0-9]+/gi, "-")}", provides: [], requires: [], configSchema: z.object({}).strict(), async setup() { return {}; } });
+`;
+}
+
+function writePackage(dir: string, name: string, version: string, extra: Record<string, unknown> = {}): string {
+  const pkgDir = join(dir, "node_modules", name);
+  mkdirSync(pkgDir, { recursive: true });
+  writeFileSync(join(pkgDir, "package.json"), JSON.stringify({ name, version, type: "module", exports: { ".": "./module.mjs" }, ...extra }));
+  writeFileSync(join(pkgDir, "module.mjs"), moduleSource(name));
+  return pkgDir;
+}
+
+function linkedProject(label: string, uses: string[], dependencies: Record<string, string> = {}): string {
+  const dir = tempDir(label);
+  dirs.push(dir);
+  mkdirSync(join(dir, "node_modules", "@michaelthielemann"), { recursive: true });
+  symlinkSync(join(REPO, "packages", "core"), join(dir, "node_modules", "@michaelthielemann", "kestrel"), "dir");
+  symlinkSync(realpathSync(join(CLI_DIR, "node_modules", "zod")), join(dir, "node_modules", "zod"), "dir");
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "app", private: true, type: "module", dependencies: { "@michaelthielemann/kestrel": "*", ...dependencies } }));
+  writeFileSync(join(dir, "kestrel.config.ts"), `export default { modules: [${uses.map((use) => `{ use: ${JSON.stringify(use)}, config: {} }`).join(", ")}], triggers: [] };\n`);
+  return dir;
+}
+
+function mixedVersions(parsed: CheckReport): CheckReport["host"] {
+  return parsed.host.filter((h) => h.code === "mixed-versions");
+}
+
+describe("kestrel check names a mixed package set", { timeout: 60_000 }, () => {
+  const IMAGES = "@michaelthielemann/kestrel-images-default";
+
+  it("warns about a backend module installed at another version than the core, with the package and both versions, and fails with --fail-on warning", async () => {
+    const dir = linkedProject("mixed-root", [IMAGES]);
+    writePackage(dir, IMAGES, "0.0.1");
+    const core = boundaryCast<{ version: string }>(JSON.parse(readFileSync(join(REPO, "packages", "core", "package.json"), "utf8")), "json").version;
+    const json = await runCli(["check", "--json", "--root", dir], { env: NO_NODE_PATH });
+    expect(json.code).toBe(0);
+    const found = mixedVersions(report(json.stdout));
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ severity: "warning", owner: "kestrel", module: IMAGES });
+    expect(found[0]?.reason).toContain(`${IMAGES} 0.0.1`);
+    expect(found[0]?.reason).toContain(`@michaelthielemann/kestrel ${core}`);
+    const human = await runCli(["check", "--root", dir], { env: NO_NODE_PATH });
+    expect(human.stdout).toMatch(new RegExp(`^warning  mixed-versions\\s+module ${IMAGES}$`, "m"));
+    expect((await runCli(["check", "--root", dir, "--fail-on", "warning"], { env: NO_NODE_PATH })).code).toBe(1);
+  });
+
+  it("stays quiet for a module outside the backend package list, a path module and a module without a version", async () => {
+    const dir = linkedProject("mixed-outside", ["@michaelthielemann/kestrel-renderer-nuxt", "./modules/local.mjs"]);
+    writePackage(dir, "@michaelthielemann/kestrel-renderer-nuxt", "3.0.1");
+    mkdirSync(join(dir, "modules"));
+    writeFileSync(join(dir, "modules", "local.mjs"), moduleSource("local"));
+    const result = await runCli(["check", "--json", "--root", dir], { env: NO_NODE_PATH });
+    expect(result.code).toBe(0);
+    expect(report(result.stdout).host).toEqual([]);
+  });
+
+  it("finds a module that only the host package installs, not the project root", async () => {
+    const dir = linkedProject("mixed-host", [IMAGES], { "example-host": "1.0.0" });
+    const engine = `^${boundaryCast<{ version: string }>(JSON.parse(readFileSync(join(CLI_DIR, "package.json"), "utf8")), "json").version.split(".")[0] ?? "0"}.0.0`;
+    const host = writePackage(dir, "example-host", "1.0.0", { kestrel: { plugin: "./plugin.mjs", pluginApi: 6, engine } });
+    writeFileSync(
+      join(host, "plugin.mjs"),
+      `import { join } from "node:path";
+import probe from "./module.mjs";
+export default () => ({
+  kind: "example-host",
+  detect: () => true,
+  load: async (_root, scratch) => ({ project: { input: { config: { modules: [{ use: "${IMAGES}", config: {} }], triggers: [] }, modules: [probe], pipelines: [] }, kind: "example-host", configFile: join(scratch, "host.config.ts"), moduleFiles: new Map(), pipelineFiles: [] }, issues: [] }),
+});
+`,
+    );
+    writePackage(host, IMAGES, "0.0.1");
+    const result = await runCli(["check", "--json", "--root", dir], { env: NO_NODE_PATH });
+    expect(result.code, result.stderr).toBe(0);
+    const found = mixedVersions(report(result.stdout));
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ module: IMAGES });
+    expect(found[0]?.reason).toContain(`${IMAGES} 0.0.1`);
   });
 });
 

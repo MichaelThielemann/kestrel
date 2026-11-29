@@ -8,6 +8,8 @@ import { BACKEND_PACKAGE_NAMES } from "./backendPackages.ts";
 import { isRecord, isString } from "./guards.ts";
 import type { KestrelPluginHost, UpgradePlugin } from "./plugin.ts";
 
+export { BACKEND_PACKAGE_NAMES };
+
 const UPGRADE_PACKAGE_NAME = "@michaelthielemann/kestrel-upgrade";
 
 /** A direct dependency whose `kestrel` field passed every data check; its entry has not been imported yet. */

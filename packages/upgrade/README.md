@@ -67,7 +67,7 @@ functions below.
 `options.prompt`/`options.isInteractive` let a caller supply its own UI instead of a terminal. A host
 package registers its project loader and rules as a plugin through the `kestrel` field of its own
 `package.json` (see `docs/upgrading.md` § Registering a plugin); `./hosts` reads that field from a
-project's direct dependencies as data (`scanHosts`, `loadHostPlugins`, `selectHostPlugin`). `./plugin` carries the plugin API (`UpgradePlugin`, `Rule`, `RuleContext`,
+project's direct dependencies as data (`scanHosts`, `loadHostPlugins`, `selectHostPlugin`) and exports `BACKEND_PACKAGE_NAMES`, the packages released together with the core. `./plugin` carries the plugin API (`UpgradePlugin`, `Rule`, `RuleContext`,
 `KestrelPluginFactory`, `KestrelPluginHost`, `HostProblem`, `OpsFacts`, `PLUGIN_API_VERSION`, `PLUGIN_API_MIN`,
 and `createRuleContext` for a plugin's own rule tests) — see `docs/upgrading.md`'s "The plugin API" for the full surface, and `./codemods` for the edit,
 verify and AST-reading primitives a plugin's own rule or locator is written with, so it never needs
