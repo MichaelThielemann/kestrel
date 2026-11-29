@@ -1,5 +1,5 @@
 import { request } from "node:http";
-import { afterEach, describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { binaryResult } from "../context.ts";
 import { silentLogger } from "../logger.ts";
 import type { RunResult, Runner } from "../runner.ts";
@@ -38,6 +38,28 @@ describe("http routes", () => {
       expect(matchRoute(order, "GET", "/media/folders")?.route.pipeline).toBe("listFolders");
       expect(matchRoute(order, "GET", "/media/abc")?.route.pipeline).toBe("getMedia");
       expect(matchRoute(order, "GET", "/media/a/b")?.route.pipeline).toBe("catchAll");
+    }
+  });
+
+  it("sorts a route list by specificity once and keeps the order on every later call", () => {
+    const param = parseRoute("GET /media/:id", "getMedia");
+    const literal = parseRoute("GET /media/folders", "listFolders");
+    const wild = parseRoute("GET /media/*rest", "catchAll");
+    const routes = [wild, param, literal];
+    const sort = vi.spyOn(Array.prototype, "sort");
+    try {
+      for (let i = 0; i < 3; i++) {
+        expect(matchRoute(routes, "GET", "/media/folders")?.route.pipeline).toBe("listFolders");
+        expect(matchRoute(routes, "GET", "/media/abc")?.route.pipeline).toBe("getMedia");
+        expect(matchRoute(routes, "GET", "/media/a/b")?.route.pipeline).toBe("catchAll");
+      }
+      const other = [param, wild, literal];
+      expect(matchRoute(other, "GET", "/media/folders")?.route.pipeline).toBe("listFolders");
+      expect(matchRoute(other, "GET", "/media/abc")?.route.pipeline).toBe("getMedia");
+      const sortsOfRoutes = sort.mock.contexts.filter((list) => Array.isArray(list) && list.includes(param));
+      expect(sortsOfRoutes).toHaveLength(2);
+    } finally {
+      sort.mockRestore();
     }
   });
 

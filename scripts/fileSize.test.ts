@@ -10,7 +10,7 @@ const MAX_LINES = 600;
 const OVER_LIMIT: Readonly<Record<string, number>> = {
   "packages/core/src/boot.ts": 840,
   "packages/core/src/instanceLock.ts": 797,
-  "packages/core/src/triggers/http.ts": 786,
+  "packages/core/src/triggers/http.ts": 802,
   "packages/core/src/zodSchema.ts": 742,
   "packages/delivery-static/impl.ts": 2094,
   "packages/events-queue/impl.ts": 783,

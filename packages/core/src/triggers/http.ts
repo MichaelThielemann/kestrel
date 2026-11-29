@@ -73,9 +73,25 @@ export function routePattern(route: Route): string {
   return `${route.method} /${route.segments.map((s) => (s.startsWith(":") ? ":" : s.startsWith("*") ? "*" : s)).join("/")}`;
 }
 
+const sortedRoutes = new WeakMap<readonly Route[], readonly Route[]>();
+
+function sortedBySpecificity(routes: readonly Route[]): readonly Route[] {
+  let sorted = sortedRoutes.get(routes);
+  if (sorted === undefined) {
+    sorted = [...routes].sort(bySpecificity);
+    sortedRoutes.set(routes, sorted);
+  }
+  return sorted;
+}
+
+/**
+ * The route a request path matches and its decoded params. Per segment a literal beats a `:param`, which beats the
+ * end of a route, which beats a `*rest`. The order is computed once per `routes` array and kept for it, so an array
+ * must not be mutated after its first use; a new array is sorted on its own first use.
+ */
 export function matchRoute(routes: readonly Route[], method: string, pathname: string): { route: Route; params: Record<string, string> } | undefined {
   const parts = pathname === "/" ? [] : pathname.replace(/\/+$/, "").slice(1).split("/");
-  for (const route of [...routes].sort(bySpecificity)) {
+  for (const route of sortedBySpecificity(routes)) {
     if (route.method !== method) continue;
     const last = route.segments[route.segments.length - 1];
     const wildcard = last?.startsWith("*") ? route.segments.length - 1 : -1;
