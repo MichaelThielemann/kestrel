@@ -44,8 +44,8 @@ up; other spellings, names the user had before a rename and names of nobody stay
 removes them.
 
 **Log line.** Every entry the module writes, from a step or as a security entry, is also written to the
-log as an `info` line with the message `audit` and the fields `category` (`security` for the entries
-recorded today), `event`, `at`
+log as an `info` line with the message `audit` and the fields `category` (`security` for an event named
+`auth.*`, `access.*` or `user.*`, `change` for every other), `event`, `at`
 (milliseconds since the epoch), `eventId` (when the event had one), `identityId`, `ip` and `params` (left out when
 empty). A redelivered event that `record` skips writes no second line, and an entry that could not be stored
 writes none. The line never carries the attempted username of a sign-in entry, and the line of

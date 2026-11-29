@@ -24,10 +24,16 @@ function userIdOf(ctx: Context): string | null {
   return typeof ctx.payload.id === "string" ? ctx.payload.id : null;
 }
 
+const SECURITY_PREFIXES = ["auth.", "access.", "user."];
+
+function categoryOf(event: string): "security" | "change" {
+  return SECURITY_PREFIXES.some((prefix) => event.startsWith(prefix)) ? "security" : "change";
+}
+
 function logEntry(logger: Logger, entry: AuditEntry): void {
   const params = Object.fromEntries(Object.entries(entry.params).filter(([key]) => key !== "username"));
   logger.info("audit", {
-    category: "security",
+    category: categoryOf(entry.event),
     event: entry.event,
     at: entry.at,
     ...(entry.eventId === null ? {} : { eventId: entry.eventId }),

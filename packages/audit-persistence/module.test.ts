@@ -342,6 +342,22 @@ describe("audit/persistence log lines", () => {
     expect(JSON.stringify(logger.lines)).not.toContain("u7");
   });
 
+  it("names sign-in, access and account entries security and every other event change", async () => {
+    const { instance, logger } = await bootLogged();
+    const envelope = (eventId: string, event: string) => ({ eventId, event, at: 9, identity: { id: "admin", claims: {} }, params: {} });
+    for (const [eventId, event] of [["c1", "auth.loggedIn"], ["c2", "user.updated"], ["c3", "page.deleted"], ["c4", "settings.updated"], ["c5", "migrations.applied"], ["c6", "authority.changed"]] as const) {
+      await runPipeline(recordPipeline, { body: envelope(eventId, event) }, { modules: [{ module, instance }] });
+    }
+    expect(auditLines(logger).map((line) => [line.event, line.category])).toEqual([
+      ["auth.loggedIn", "security"],
+      ["user.updated", "security"],
+      ["page.deleted", "change"],
+      ["settings.updated", "change"],
+      ["migrations.applied", "change"],
+      ["authority.changed", "change"],
+    ]);
+  });
+
   it("writes no line when the entry was not stored", async () => {
     const { instance, db, logger } = await bootLogged();
     db.failNext("TRANSIENT");

@@ -487,7 +487,7 @@ write per step; `"all"` is the setting for debugging. There is no other level or
 embedded host passes its own `Logger` to `boot({ logger })`.
 
 With `audit-persistence`, every audit entry it stores is also an `info` line with the message `audit` and a
-`category` field (`security` for the entries recorded today); its fields are listed in that package's README,
+`category` field (`security` for sign-in, access and account events, `change` for every other); its fields are listed in that package's README,
 "Log line".
 
 The `http` line has the same fields in the core server and in `kestrel-h3`'s handler (given a
