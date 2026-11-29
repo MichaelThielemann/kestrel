@@ -995,7 +995,9 @@ or a cycle reads `"[object]"` / `"[circular]"`. Filesystem paths are shown as th
 A variable is redacted when any of the following is true:
 
 - its schema marks it secret (`writeOnly: true`, `format: "password"`, `x-secret: true` — which a
-  zod `.describe("secret")` produces),
+  zod `.describe("secret")` produces, also when `.optional()`, `.default()` or `.nullable()` and a
+  further `.describe()` wrap it; a `.describe()` on the same node replaces the mark, so call
+  `.describe("secret")` last there),
 - its key name looks like a credential (`password`, `secret`, `token`, `credential(s)`,
   `authorization`, `passphrase`, `salt`, `dsn`, a connection string, or `key`/`keys` combined with
   `api`, `access`, `private`, `signing`, … — a bare `key` on its own is treated as an object name

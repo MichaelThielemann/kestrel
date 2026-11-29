@@ -46,6 +46,18 @@ describe("toJsonSchema", () => {
   it("carries a plain description through", () => {
     expect(toJsonSchema(z.string().describe("the file"))).toEqual({ type: "string", description: "the file" });
   });
+
+  it("keeps the secret marker when a wrapper around it carries its own description", () => {
+    const field = z.string().url().describe("secret").optional().describe("Webhook URL with a token");
+    expect(toJsonSchema(field)).toEqual({ type: "string", format: "url", description: "Webhook URL with a token", writeOnly: true });
+    const defaulted = z.string().describe("secret").default("https://hooks.example/abc").nullable().describe("Webhook URL");
+    expect(toJsonSchema(defaulted)).toEqual({ anyOf: [{ type: "string" }, { type: "null" }], description: "Webhook URL", writeOnly: true });
+  });
+
+  it("loses the marker when a later describe() replaces it on the same node", () => {
+    const field = z.string().describe("secret").describe("Webhook URL");
+    expect(toJsonSchema(field)).toEqual({ type: "string", description: "Webhook URL" });
+  });
 });
 
 describe("toJsonSchema for formats, wrappers, literals and object modes", () => {
@@ -210,6 +222,17 @@ describe("describeConfigIssue for a value in a union", () => {
 });
 
 describe("describeConfig", () => {
+  it("redacts a field whose secret marker sits below another description and keeps writeOnly on a root schema marked that way", () => {
+    const notify = z.object({ notifyUrl: z.string().url().describe("secret").optional().describe("Webhook URL with a token") }).strict();
+    const raw = { notifyUrl: "https://hooks.example/abc?token=1" };
+    const { schema: described, variables } = describeConfig(notify, raw);
+    expect(variables).toEqual([{ path: "notifyUrl", type: "string", required: false, secret: true, set: true, status: "set", value: null, redacted: true }]);
+    expect(JSON.stringify(described)).not.toContain("hooks.example");
+    const root = z.object({ a: z.string() }).strict().describe("secret").optional().describe("Whole block");
+    expect(describeConfig(root, { a: "x" }).schema.writeOnly).toBe(true);
+    expect(describeConfig(z.object({ a: z.string() }).strict().describe("Whole block"), { a: "x" }).schema.writeOnly).toBeUndefined();
+  });
+
   it("lists one row per path with type, required, default, secret, set, status, value and redacted", () => {
     const { variables } = describeConfig(schema, { file: "./x.db", buckets: {}, passwordHash: "scrypt$abc", bootstrap: { username: "admin" }, kind: "a", up: () => {}, ttl: null });
     const byPath = Object.fromEntries(variables.map((v) => [v.path, v]));

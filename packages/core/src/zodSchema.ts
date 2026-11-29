@@ -60,6 +60,7 @@ interface Unwrapped {
   defaultValue?: () => unknown;
   defaultKind?: "default" | "prefault";
   description?: string;
+  secret: boolean;
   lazies: Schema[];
 }
 
@@ -171,11 +172,12 @@ function catchallOf(d: core.$ZodObjectDef): Schema | undefined {
 }
 
 function unwrap(schema: Schema): Unwrapped {
-  const out: Unwrapped = { inner: schema, optional: false, nullable: false, reshapes: false, lazies: [] };
+  const out: Unwrapped = { inner: schema, optional: false, nullable: false, reshapes: false, secret: false, lazies: [] };
   let current = schema;
   let required = false;
   for (;;) {
     const description = descriptionOf(current);
+    if (description === SECRET) out.secret = true;
     if (description !== undefined && out.description === undefined) out.description = description;
     const d = def(current);
     if (d.type === "optional") {
@@ -402,8 +404,8 @@ function containsSecret(schema: Schema, depth: number): boolean {
 }
 
 function isSecretNode(schema: Schema): boolean {
-  const { description, reshapes } = unwrap(schema);
-  return description === SECRET || (reshapes && containsSecret(schema, 0));
+  const { secret, reshapes } = unwrap(schema);
+  return secret || (reshapes && containsSecret(schema, 0));
 }
 
 function redactEntries(value: Record<string, unknown>, childOf: (key: string) => Schema | undefined, depth: number): Record<string, unknown> {
@@ -737,6 +739,6 @@ export function describeConfig(schema: Schema, raw: unknown, parsed?: unknown, d
   const variables: ConfigVariable[] = [];
   collectVariables(schema, raw, parsed, defaults, [], variables, { optional: false, default: undefined, redacted: false, unparsed: false, expanded: [] });
   const root = toJsonSchema(schema);
-  if (root.writeOnly === true && unwrap(schema).description !== SECRET) delete root.writeOnly;
+  if (root.writeOnly === true && !unwrap(schema).secret) delete root.writeOnly;
   return { schema: root, variables };
 }

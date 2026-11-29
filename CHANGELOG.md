@@ -484,6 +484,10 @@
 
 ### Fixed
 
+- `core`: a config field marked `.describe("secret")` stays secret when a wrapper around it (`.optional()`,
+  `.default()`, `.nullable()`) carries a description of its own: it is redacted in the manifest, gets `writeOnly` in
+  the JSON Schema and no `default`, as it does without the second description. Two `.describe()` calls on the same node still
+  keep only the last one, so `.describe("secret")` goes last there.
 - `core`: a `:param` segment whose decoded value contains `/` (sent as `%2F`) no longer matches, on the core
   server, in the h3 adapter and in `matchRoute`; the request answers 404, also on a consumer's own routes. This is
   the rule the docs already gave for every segment; before, only the `*rest` part refused it.
