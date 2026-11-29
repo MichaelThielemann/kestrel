@@ -1091,6 +1091,10 @@ Page documents, media items, the reference and link indexes, delivery status and
 *snapshots* hold no user id. A session token and a password hash appear in no event payload; the
 replica generations and backups above are where they are stored outside the live tables.
 
+Whoever holds `audit.read` (in this instance the admin role, through `*`) reads every audit entry through
+`GET /admin/audit`, with its client address `ip` and, while `recordAttemptedUsername` is on (the default), the
+username typed into a failed sign-in.
+
 **Access requests.** A copy of the data is `kestrel restore --to local <dir> --backup <id>` (with
 `kestrel-ops`; without it, read the SQLite file directly). The rows of one person are in `authn_users`
 (`id`, `username`), `audit_entries.identityId`, `revisions_entries.authorId` and `mfa_factors.userId`;

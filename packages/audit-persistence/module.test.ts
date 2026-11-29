@@ -1,15 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
+import { PERSISTENCE, type Filter } from "@michaelthielemann/kestrel-contracts/persistence";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Contract } from "@michaelthielemann/kestrel/defineContract";
-import type { Deps, Introspection } from "@michaelthielemann/kestrel/defineModule";
+import type { AttachContext, Deps, Introspection, ModuleWarningInput } from "@michaelthielemann/kestrel/defineModule";
 import type { RunEndEvent, RunObserver } from "@michaelthielemann/kestrel";
 import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
 import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
-import { COLLECTION, type Audit } from "./impl.ts";
+import { COLLECTION, createAuditPersistence, type Audit } from "./impl.ts";
 import module from "./module.ts";
 
 function makeDeps(db: ReturnType<typeof createFakePersistence>): Deps {
@@ -418,6 +418,30 @@ describe("audit/persistence list", () => {
     expect(page.items.map((item) => item.at)).toEqual([3_000, 2_000]);
   });
 
+  it("returns no entry outside the span when one is written while the page is read", async () => {
+    const db = createFakePersistence();
+    let writeLater = true;
+    const racing = new Proxy(db, {
+      get(target, prop, receiver) {
+        const value: unknown = Reflect.get(target, prop, receiver);
+        if (prop !== "count") return value;
+        return async (collection: string, filter: Filter) => {
+          const counted = await target.count(collection, filter);
+          if (writeLater) {
+            writeLater = false;
+            expectOk(await target.createOne(COLLECTION, { eventId: null, event: "auth.loggedIn", at: 9_000, identityId: null, ip: null, params: {} }));
+          }
+          return counted;
+        };
+      },
+    });
+    const audit = await createAuditPersistence(racing);
+    for (const at of [1_000, 2_000, 3_000, 4_000]) expectOk(await audit.record({ eventId: null, event: "auth.loggedIn", at, identityId: null, params: {} }));
+    const page = expectOk(await audit.list({ from: 1_500, to: 3_500, limit: 10, offset: 0 }));
+    expect(page.items.map((item) => item.at)).toEqual([3_000, 2_000]);
+    expect(page.total).toBe(2);
+  });
+
   it("returns 50 entries when no limit is given", async () => {
     const { instance } = await boot();
     for (let i = 0; i < 60; i++) expectOk(await instance.record({ eventId: null, event: "auth.loggedIn", at: i, identityId: null, params: {} }));
@@ -435,15 +459,26 @@ describe("audit/persistence list", () => {
 });
 
 describe("audit/persistence retention warning", () => {
-  async function warnings(config: Record<string, unknown>) {
-    const lines: string[] = [];
-    const logger: Logger = { step() {}, info() {}, warn(message) { lines.push(message); }, error() {} };
-    await module.setup(module.configSchema.parse(config), { ...makeDeps(createFakePersistence()), logger });
-    return lines;
+  async function warned(config: Record<string, unknown>) {
+    const reported: ModuleWarningInput[] = [];
+    const instance = await module.setup(module.configSchema.parse(config), makeDeps(createFakePersistence()));
+    const kestrel: AttachContext = {
+      describe: () => { throw new Error("not needed"); },
+      observe: () => () => {},
+      health: () => ({ ok: true, restartRequired: false, modules: [] }),
+      warn: (warning) => { reported.push(warning); },
+    };
+    const detach = module.attach?.(instance, kestrel);
+    if (typeof detach === "function") detach();
+    return reported;
   }
 
-  it("warns at boot when no retentionDays is configured, and stays quiet with one", async () => {
-    expect(await warnings({})).toEqual([expect.stringContaining("retentionDays")]);
-    expect(await warnings({ retentionDays: 90 })).toEqual([]);
+  it("reports a boot warning when no retentionDays is configured, also without security events, and none with one", async () => {
+    for (const config of [{}, { securityEvents: false }]) {
+      const reported = await warned(config);
+      expect(reported.map((warning) => warning.check)).toEqual(["retention"]);
+      expect(reported[0]?.message).toContain("retentionDays");
+    }
+    expect(await warned({ retentionDays: 90 })).toEqual([]);
   });
 });

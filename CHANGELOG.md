@@ -8,8 +8,8 @@
   filtered by the query `event`, `identityId` and the span `from`–`to` of `at` (milliseconds, both included), with
   `limit` (1–200, default 50) and `offset`; other values answer 400. `Audit.list(query)` is the same read. The
   example instance serves it as `GET /admin/audit` behind the permission `audit.read`.
-- `audit-persistence`: a warning at start when `retentionDays` is not configured, since entries are then kept until
-  someone deletes them. Nothing is deleted.
+- `audit-persistence`: the boot warning `retention` (in `kestrel.warnings`, the manifest and `kestrel check`) when
+  `retentionDays` is not configured, since entries are then kept until someone deletes them. Nothing is deleted.
 
 - `audit-persistence`: every entry the module writes is also an `info` log line `audit` with a `category` field
   (`security` for the entries recorded today), the event, its time, `eventId`, `identityId`, `ip` and the params, without the attempted username of a sign-in and

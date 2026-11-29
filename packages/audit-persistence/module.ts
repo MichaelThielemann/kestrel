@@ -97,11 +97,15 @@ export default defineModule({
 
   async setup(config, deps): Promise<Instance> {
     const audit = await createAuditPersistence(deps.get(PERSISTENCE));
-    if (config.retentionDays === undefined) logWarn(deps.logger, "audit/persistence: no retentionDays configured, so audit entries are kept until someone deletes them; set retentionDays to the period your policy names");
     return { ...audit, securityEvents: config.securityEvents, recordAttemptedUsername: config.recordAttemptedUsername, failedSteps: config.failedSteps, logger: deps.logger, ...(config.retentionDays === undefined ? {} : { retentionDays: config.retentionDays }) };
   },
 
   attach(audit, kestrel) {
+    if (audit.retentionDays === undefined) {
+      const message = "audit/persistence: no retentionDays configured, so audit entries are kept until someone deletes them; set retentionDays to the period your policy names";
+      if (kestrel.warn) kestrel.warn({ check: "retention", message });
+      else logWarn(audit.logger, message, { check: "retention" });
+    }
     if (!audit.securityEvents) return;
     const keep = securityThrottle();
     return kestrel.observe({

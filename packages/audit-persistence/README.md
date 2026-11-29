@@ -63,7 +63,8 @@ the attempted usernames included: run it behind `authn.requireUser` and a permis
 **Retention.** `retentionDays` (no default) is how long an entry is kept. `audit.prune` deletes
 everything older than that and reports `{ removed }`; without the config key it fails 400, because
 a prune with no rule would silently keep everything. Wire it to a cron trigger. Without `retentionDays` the module
-logs a warning at every start, because entries are then kept until someone deletes them; it deletes nothing.
+reports the boot warning `retention` at every start (in `kestrel.warnings`, the manifest and `kestrel check`),
+because entries are then kept until someone deletes them; it deletes nothing.
 
 An event redelivered with the same `eventId` is skipped: `record` looks the id up before inserting.
 `persistence@1` has no unique constraint, so the check is a read followed by a write — two

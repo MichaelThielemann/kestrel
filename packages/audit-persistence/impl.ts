@@ -70,9 +70,9 @@ function baseFilter(query: AuditQuery): Filter {
   return { ...(query.event === undefined ? {} : { event: query.event }), ...(query.identityId === undefined ? {} : { identityId: query.identityId }) };
 }
 
-function oneSidedSpan(query: AuditQuery): Filter {
-  if (query.from !== undefined) return { at: { gte: query.from } };
+function upperBound(query: AuditQuery): Filter {
   if (query.to !== undefined) return { at: { lte: query.to } };
+  if (query.from !== undefined) return { at: { gte: query.from } };
   return {};
 }
 
@@ -147,17 +147,18 @@ export async function createAuditPersistence(db: Persistence, now: () => number 
     },
 
     async list(query) {
-      const filter = { ...baseFilter(query), ...oneSidedSpan(query) };
-      let skipped = 0;
-      if (query.from !== undefined && query.to !== undefined) {
-        const later = await db.count(COLLECTION, { ...baseFilter(query), at: { gt: query.to } });
-        if (isErr(later)) return later;
-        skipped = later.value;
-      }
-      const page = await db.findMany<EntryRow>(COLLECTION, filter, { sort: { at: "desc" }, limit: query.limit, offset: query.offset + skipped });
+      const page = await db.findMany<EntryRow>(COLLECTION, { ...baseFilter(query), ...upperBound(query) }, { sort: { at: "desc" }, limit: query.limit, offset: query.offset });
       if (isErr(page)) return page;
-      const items = page.value.items.map((row) => ({ id: row.id, eventId: row.eventId, event: row.event, at: row.at, identityId: row.identityId, ip: row.ip, params: row.params }));
-      return ok({ items, total: Math.max(0, page.value.total - skipped) });
+      const { from } = query;
+      let earlier = 0;
+      if (from !== undefined && query.to !== undefined) {
+        const counted = await db.count(COLLECTION, { ...baseFilter(query), at: { lt: from } });
+        if (isErr(counted)) return counted;
+        earlier = counted.value;
+      }
+      const rows = from === undefined ? page.value.items : page.value.items.filter((row) => row.at >= from);
+      const items = rows.map((row) => ({ id: row.id, eventId: row.eventId, event: row.event, at: row.at, identityId: row.identityId, ip: row.ip, params: row.params }));
+      return ok({ items, total: Math.max(0, page.value.total - earlier) });
     },
 
     async prune(retentionDays) {
