@@ -11,7 +11,7 @@ import type { ModuleHealth } from "@michaelthielemann/kestrel/defineModule";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { logWarn, silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
-import { checksumDocument, checksumKey, verifyChecksum } from "./checksum.ts";
+import { checksumDocument, checksumKey, verifyChecksum, type ChecksumError } from "./checksum.ts";
 import { readSnapshot, type WalState } from "./snapshot.ts";
 import { applySegment, FRAME_HEADER_SIZE, FrameScanner, frameSize, parseWalHeader, WAL_HEADER_SIZE, walHeaderChecksum, type WalChecksum, type WalHeader } from "./wal.ts";
 import { emptyWalHeader } from "./walHeader.ts";
@@ -144,7 +144,7 @@ export interface Replication {
   seal(): Promise<Result<(Seal & { generation: string }) | null, BlobstoreError>>;
   snapshot(): Promise<Result<{ generation: string; bytes: number }, BlobstoreError>>;
   points(): Promise<Result<Point[], BlobstoreError>>;
-  prepareRestore(target: { generation?: string; at?: number }): Promise<Result<{ generation: string; at: number; file: string; restartRequired: true }, KestrelError<"NOT_FOUND" | "TRANSIENT">>>;
+  prepareRestore(target: { generation?: string; at?: number }): Promise<Result<{ generation: string; at: number; file: string; restartRequired: true }, KestrelError<"NOT_FOUND" | "TRANSIENT" | "CONFLICT">>>;
   status(): Promise<Status>;
   close(): void;
   /** Synchronous, no I/O: reports a prepared restore informationally, since the instance keeps serving until a host restarts it to apply it. */
@@ -262,7 +262,7 @@ export function applyPendingRestore(file: string, beforeSwap: () => void = () =>
   return true;
 }
 
-export { checksumDocument, checksumKey, verifyChecksum } from "./checksum.ts";
+export { checksumDocument, checksumKey, verifyChecksum, type ChecksumError } from "./checksum.ts";
 
 /** What {@link restoreFromBlobs} rebuilt. */
 export interface RestoredReplica {
@@ -280,7 +280,7 @@ export interface RestoredReplica {
 const RESTORE_PARALLEL_READS = 8;
 const RESTORE_PRELOAD_BYTES = 64 * 1024 * 1024;
 
-type SegmentFault = { error: KestrelError<"NOT_FOUND" | "TRANSIENT"> } | { thrown: unknown };
+type SegmentFault = { error: KestrelError<"NOT_FOUND" | "TRANSIENT" | "CONFLICT"> } | { thrown: unknown };
 
 interface SegmentRead {
   point: Point;
@@ -290,7 +290,7 @@ interface SegmentRead {
   settled: Promise<void>;
 }
 
-async function readVerified(blobs: Blobstore, key: string, unverified: string[]): Promise<Result<Uint8Array | null, BlobstoreError>> {
+async function readVerified(blobs: Blobstore, key: string, unverified: string[]): Promise<Result<Uint8Array | null, ChecksumError>> {
   const blob = await blobs.get(key);
   if (isErr(blob) || blob.value === null) return blob;
   const verified = await verifyChecksum(blobs, key, blob.value);
@@ -299,7 +299,7 @@ async function readVerified(blobs: Blobstore, key: string, unverified: string[])
   return blob;
 }
 
-async function applySegments(blobs: Blobstore, segments: readonly Point[], sizes: ReadonlyMap<string, number> | undefined, apply: (point: Point, data: Uint8Array) => void, unverified: string[]): Promise<Result<{ segments: number; bytes: number }, KestrelError<"NOT_FOUND" | "TRANSIENT">>> {
+async function applySegments(blobs: Blobstore, segments: readonly Point[], sizes: ReadonlyMap<string, number> | undefined, apply: (point: Point, data: Uint8Array) => void, unverified: string[]): Promise<Result<{ segments: number; bytes: number }, KestrelError<"NOT_FOUND" | "TRANSIENT" | "CONFLICT">>> {
   const reads: SegmentRead[] = [];
   let applied = 0;
   let running = 0;
@@ -381,7 +381,7 @@ async function applySegments(blobs: Blobstore, segments: readonly Point[], sizes
  * `TRANSIENT`, naming the image size and the directory and carrying `details.diskFull: true`; every other failed
  * write is thrown.
  */
-export async function restoreFromBlobs(blobs: Blobstore, prefix: string, target: { generation?: string; at?: number }, outFile: string, listed?: readonly Point[], sizes?: ReadonlyMap<string, number>): Promise<Result<RestoredReplica, KestrelError<"NOT_FOUND" | "TRANSIENT">>> {
+export async function restoreFromBlobs(blobs: Blobstore, prefix: string, target: { generation?: string; at?: number }, outFile: string, listed?: readonly Point[], sizes?: ReadonlyMap<string, number>): Promise<Result<RestoredReplica, KestrelError<"NOT_FOUND" | "TRANSIENT" | "CONFLICT">>> {
   let points: readonly Point[];
   let known = sizes;
   if (listed) points = listed;

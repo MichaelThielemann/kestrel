@@ -4312,7 +4312,8 @@
         },
         "errors": {
           "400": "invalid \"at\" value",
-          "404": "no snapshot before the requested point"
+          "404": "no snapshot before the requested point",
+          "409": "a snapshot or segment does not match its checksum"
         }
       }
     },
@@ -28416,7 +28417,8 @@
             },
             "errors": {
               "400": "invalid \"at\" value",
-              "404": "no snapshot before the requested point"
+              "404": "no snapshot before the requested point",
+              "409": "a snapshot or segment does not match its checksum"
             }
           }
         }

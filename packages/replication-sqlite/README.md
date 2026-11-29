@@ -36,19 +36,22 @@ is not this environment's, since the first sync writes the empty database as the
 snapshot or a segment, and pruning removes it with its object. When the checksum cannot be written, the object stays
 shipped, the module logs a warning and writes the checksum before anything else at the next sync. Every restore (the
 rebuild of a missing file under `restoreOnStart`, `replication.prepareRestore` and the rebuilds of `kestrel-ops`)
-compares each snapshot and segment with its checksum as it reads it, before anything is written: an object that
-differs, or a checksum that cannot be read, fails the restore with `TRANSIENT` naming both keys and carrying
-`details.checksumKey`, and at the start that is a boot error that writes no file. Objects without a checksum, such as
+compares each snapshot and segment with its checksum as it reads it, before anything is written. An object that
+differs, or a checksum that cannot be read, is read again together with its checksum: when they still differ, the
+restore fails with `CONFLICT` (not retryable) naming both keys and carrying `details.checksumKey`; when the second
+reads match, the object changed while it was read and the restore fails with `TRANSIENT`. At the start either is a
+boot error that writes no file. Objects without a checksum, such as
 those an earlier release wrote, are applied as before; `restoreFromBlobs` names them in `unverified`, and the start
 and `replication.prepareRestore` log a warning. The checksum guards against a damaged or cut-off upload, not against
 someone who can write to the blobstore: they can replace the checksum along with the object.
 
-The rebuild of a missing file under `restoreOnStart` refuses a generation whose snapshot is stamped more than five
-minutes after the time of the machine, before it writes any file: a process whose clock ran ahead wrote it, or the
-clock of this machine is behind. The boot error names the generation and says to check the clock, or to move the
-generation out of `<prefix>gen/` and start again. The time compared is that of the snapshot (the `at` of its
-restore point), not the name, so a generation named after such a generation, as the next one is, is restored.
-Nothing is removed from the replica, and a restore to a point in time is not affected.
+When the rebuild of a missing file under `restoreOnStart` restores a generation whose snapshot is stamped more than
+five minutes after the time of the machine, the start reports a boot warning
+`{ code: "module-warning", module: "replication/sqlite", check: "generation-ahead" }` (in `kestrel.warnings`,
+`checkBoot()` and the log) that names the generation and says to check the clock: a process whose clock ran ahead
+wrote it, or the clock of this machine is behind. The time compared is that of the snapshot (the `at` of its restore
+point), not the name, so a generation named after such a generation, as the next one is, draws none. The restore
+itself is unchanged.
 
 A point-in-time restore through `replication.prepareRestore` writes `<file>.restore` and takes effect when the
 process starts again on the same disk. On an ephemeral disk, such as Cloud Foundry, a restart is a new instance
@@ -427,7 +430,7 @@ keys, and nothing keeps a second process from writing.
 | `replication.snapshot` | Start a new generation with a full snapshot | – | `result` | – | { generation: string, bytes: number, … } | – | – | no |
 | `replication.listPoints` | Restore points (snapshots and WAL segments) | – | `result` | – | object[] | – | – | no |
 | `replication.readStatus` | Replication status; `note` carries the same hint as the module health, null when there is none | – | `result` | – | { generation: string \| null, lineage: number, shippedFrames: number, lastSyncAt: number \| null, lastSnapshotAt: number \| null, lastCheckpointAt: number \| null, walBytes: number, segmentsSinceSnapshot: number, pendingRestore: string \| null, note: string \| null, … } | – | – | no |
-| `replication.prepareRestore` | Rebuild the database at a point in time next to the live file; applied on the next start on the same disk, lost on an ephemeral disk | – | `result` | { generation?: string, at?: number \| string } | { generation: string, at: number, file: string, restartRequired: true, … } | 400 invalid "at" value; 404 no snapshot before the requested point | – | no |
+| `replication.prepareRestore` | Rebuild the database at a point in time next to the live file; applied on the next start on the same disk, lost on an ephemeral disk | – | `result` | { generation?: string, at?: number \| string } | { generation: string, at: number, file: string, restartRequired: true, … } | 400 invalid "at" value; 404 no snapshot before the requested point; 409 a snapshot or segment does not match its checksum | – | no |
 
 Pipelines in `examples/minimal` using these steps:
 

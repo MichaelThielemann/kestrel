@@ -8,8 +8,9 @@
   snapshot `kestrel promote` places, get a SHA-256 checksum next to them: `<key>-sha256` (and
   `<key>-sha256.<iso-time>` for a version) in backup-blobstore, `<key>.sha256` in the replica, each holding
   `{ "sha256": <hex>, "size": <bytes> }`. Rotation and pruning remove a checksum with its object. Every restore
-  compares the object with its checksum before it writes anything and refuses one that differs, or a checksum that
-  cannot be read, with `TRANSIENT` naming both keys; at the start that is a boot error and no file is written. An
+  compares the object with its checksum before it writes anything. One that differs, or a checksum that cannot be
+  read, is read again; when they still differ the restore fails with `CONFLICT` (not retryable) naming both keys, when
+  the second reads match it fails with `TRANSIENT`. At the start either is a boot error and no file is written. An
   object without a checksum, as 6.0 wrote it, is restored as before with a warning in the log. `restoreFromBlobs`
   reports such objects in the new `unverified` field of its result; `prepareRestore` and `restoreWhenMissing` of
   backup-blobstore return `verified`. The checksum protects against damaged and cut-off uploads, not against
@@ -327,11 +328,10 @@
 
 ### Changed
 
-- `replication-sqlite`: the rebuild of a missing file under `restoreOnStart` refuses a generation whose snapshot is
-  stamped more than five minutes after the machine's time, before it writes any file, with a boot error naming the
-  generation and the remedy (check the clock, or move the generation out of `<prefix>gen/`). The snapshot's time is
-  compared, not the generation's name. Nothing is removed from the replica; restores to a point in time are
-  unchanged.
+- `replication-sqlite`: when the rebuild of a missing file under `restoreOnStart` restores a generation whose snapshot
+  is stamped more than five minutes after the machine's time, the start reports a boot warning with
+  `check: "generation-ahead"` that names the generation and says to check the clock. The snapshot's time is compared,
+  not the generation's name. The restore itself is unchanged.
 - `authz-roles`: the boot error for a pipeline that answers anonymous callers without ending with `authz.fields` now
   adds that `authz.fields` is no access gate, and names `authn.requireUser` with `authz.requireRole`, or `publicWrites`
   with a rate limit, for a pipeline that changes data; the start of the message is unchanged. `kestrel upgrade`'s

@@ -4,7 +4,7 @@ import { BLOBSTORE, type Blobstore } from "@michaelthielemann/kestrel-contracts/
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
 import type { Manifest } from "@michaelthielemann/kestrel";
 import { first, type Context } from "@michaelthielemann/kestrel/context";
-import { defineModule, type Deps } from "@michaelthielemann/kestrel/defineModule";
+import { defineModule, type Deps, type ModuleWarningInput } from "@michaelthielemann/kestrel/defineModule";
 import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
@@ -29,7 +29,7 @@ export const configSchema = z
 
 const POINT = { type: "object", properties: { generation: { type: "string" }, at: { type: "number" }, kind: { type: "string", enum: ["snapshot", "wal"] }, key: { type: "string" } }, required: ["generation", "at", "kind", "key"] };
 
-type ReplicationInstance = Replication & { logger: Logger; lock: ProcessLock; reportedRestoreAt: () => number | null; reportRuns: Set<string> | null };
+type ReplicationInstance = Replication & { logger: Logger; lock: ProcessLock; reportedRestoreAt: () => number | null; reportRuns: Set<string> | null; bootWarnings: ModuleWarningInput[] };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -47,8 +47,11 @@ function unlistedSegmentsError(file: string, prefix: string, generation: string,
   return `replication/sqlite: refusing to restore ${file} from generation ${generation}: its sealed.json names ${segments} WAL segments, but repeated listings of ${prefix}gen/${generation}/wal/ show only ${segments - missing}. The blobstore lists new keys late, or segments were removed. Start again once the listing shows them all; to restore from the listed segments alone, move ${prefix}gen/${generation}/sealed.json aside.`;
 }
 
-function futureGenerationError(file: string, prefix: string, generation: string, takenAt: number, now: number): string {
-  return `replication/sqlite: refusing to restore ${file} from generation ${generation}: its snapshot is stamped ${new Date(takenAt).toISOString()}, more than ${FUTURE_TOLERANCE_MS / 60_000} minutes after this machine's time ${new Date(now).toISOString()}. A process whose clock ran ahead wrote it, or the clock of this machine is behind. Check the clock of this machine; if it is right, move ${prefix}gen/${generation}/ out of ${prefix}gen/ and start again.`;
+function aheadGenerationWarning(file: string, prefix: string, generation: string, takenAt: number, now: number): ModuleWarningInput {
+  return {
+    check: "generation-ahead",
+    message: `replication/sqlite: restored ${file} from generation ${generation}, whose snapshot is stamped ${new Date(takenAt).toISOString()}, more than ${FUTURE_TOLERANCE_MS / 60_000} minutes after this machine's time ${new Date(now).toISOString()}. A process whose clock ran ahead wrote it, or the clock of this machine is behind. Check the clock of this machine; if it is right, the data of ${prefix}gen/${generation}/ may not be the newest, and the generations this process writes are named after it.`,
+  };
 }
 
 const FUTURE_TOLERANCE_MS = 5 * 60_000;
@@ -63,6 +66,7 @@ interface StartListing {
 }
 
 interface MissingFileRestore {
+  warnings?: ModuleWarningInput[];
   listedBefore: StartListing;
   placed?: PlacedRestore;
   empty?: true;
@@ -135,7 +139,7 @@ async function restoreMissingFile(config: Config, blobs: Blobstore, logger: Logg
     return { ...startListing, empty: true };
   }
   const chosen = listing.points.filter((p) => p.kind === "snapshot").sort((a, b) => (a.generation < b.generation ? -1 : a.generation > b.generation ? 1 : 0)).at(-1);
-  if (chosen !== undefined && chosen.at > at + FUTURE_TOLERANCE_MS) throw new Error(futureGenerationError(config.file, config.prefix, chosen.generation, chosen.at, at));
+  const warnings = chosen !== undefined && chosen.at > at + FUTURE_TOLERANCE_MS ? [aheadGenerationWarning(config.file, config.prefix, chosen.generation, chosen.at, at)] : [];
   const rebuilt = rebuildFile(config.file);
   const restoreStartedAt = performance.now();
   const restored = await restoreFromBlobs(blobs, config.prefix, {}, rebuilt, listing.points, listing.sizes);
@@ -146,7 +150,8 @@ async function restoreMissingFile(config: Config, blobs: Blobstore, logger: Logg
   const recorded = await recordRebuild(config, blobs, logger, bootStartedAt, generation, listing.markers.get(generation)?.has("applied") === true, measured, { at: restoredAt, unsealed: generation === newest && segments === null });
   for (const suffix of ["-wal", "-shm"]) rmSync(config.file + suffix, { force: true });
   renameSync(rebuilt, config.file);
-  return recorded === undefined ? startListing : { ...startListing, placed: recorded };
+  const done = warnings.length === 0 ? startListing : { ...startListing, warnings };
+  return recorded === undefined ? done : { ...done, placed: recorded };
 }
 
 interface RestoreMeasure {
@@ -206,7 +211,7 @@ async function start(config: Config, deps: Deps, lock: ProcessLock): Promise<Rep
   }
   const replication = createReplicationSqlite(config, blobs, Date.now, options);
   await replication.settled();
-  return { ...replication, logger: deps.logger, lock, reportedRestoreAt: () => reportedRestoreAt(config.file), reportRuns: placed === null ? null : new Set<string>() };
+  return { ...replication, logger: deps.logger, lock, reportedRestoreAt: () => reportedRestoreAt(config.file), reportRuns: placed === null ? null : new Set<string>(), bootWarnings: restore?.warnings ?? [] };
 }
 
 export default defineModule({
@@ -227,6 +232,10 @@ export default defineModule({
   },
 
   attach(replication, kestrel) {
+    for (const warning of replication.bootWarnings) {
+      if (kestrel.warn) kestrel.warn(warning);
+      else logWarn(replication.logger, warning.message, { check: warning.check });
+    }
     const runs = replication.reportRuns;
     if (runs === null) return;
     const reporting = reportingSteps(kestrel.describe());
@@ -327,6 +336,6 @@ export default defineModule({
         required: ["generation", "lineage", "shippedFrames", "lastSyncAt", "lastSnapshotAt", "lastCheckpointAt", "walBytes", "segmentsSinceSnapshot", "pendingRestore", "note"],
       },
     },
-    prepareRestore: { summary: "Rebuild the database at a point in time next to the live file; applied on the next start on the same disk, lost on an ephemeral disk", reads: [], writes: ["result"], input: { type: "object", properties: { generation: { type: "string" }, at: { type: ["number", "string"], description: "milliseconds or ISO-8601; default latest" } }, additionalProperties: false }, output: { type: "object", properties: { generation: { type: "string" }, at: { type: "number" }, file: { type: "string" }, restartRequired: { type: "boolean", enum: [true] } }, required: ["generation", "at", "file", "restartRequired"] }, errors: { 400: 'invalid "at" value', 404: "no snapshot before the requested point" } },
+    prepareRestore: { summary: "Rebuild the database at a point in time next to the live file; applied on the next start on the same disk, lost on an ephemeral disk", reads: [], writes: ["result"], input: { type: "object", properties: { generation: { type: "string" }, at: { type: ["number", "string"], description: "milliseconds or ISO-8601; default latest" } }, additionalProperties: false }, output: { type: "object", properties: { generation: { type: "string" }, at: { type: "number" }, file: { type: "string" }, restartRequired: { type: "boolean", enum: [true] } }, required: ["generation", "at", "file", "restartRequired"] }, errors: { 400: 'invalid "at" value', 404: "no snapshot before the requested point", 409: "a snapshot or segment does not match its checksum" } },
   }),
 });

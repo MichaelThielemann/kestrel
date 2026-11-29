@@ -7294,6 +7294,16 @@
               }
             }
           },
+          "409": {
+            "description": "a snapshot or segment does not match its checksum",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "500": {
             "description": "internal error",
             "content": {

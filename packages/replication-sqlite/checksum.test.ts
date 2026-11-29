@@ -8,7 +8,7 @@ import { BLOBSTORE, type Blobstore } from "@michaelthielemann/kestrel-contracts/
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Contract } from "@michaelthielemann/kestrel/defineContract";
-import type { Deps } from "@michaelthielemann/kestrel/defineModule";
+import type { Deps, Introspection, ModuleWarningInput } from "@michaelthielemann/kestrel/defineModule";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, ok } from "@michaelthielemann/kestrel/result";
@@ -122,7 +122,8 @@ describe("replication/sqlite checksums", () => {
     const data = l.blobs.blobs.get(l.snapshot) ?? new Uint8Array();
     l.blobs.blobs.set(l.snapshot, data.subarray(0, data.byteLength - 1));
     const out = join(l.dir, "restored.db");
-    const error = expectErr(await restoreFromBlobs(l.blobs, "replica/", {}, out), "TRANSIENT");
+    const error = expectErr(await restoreFromBlobs(l.blobs, "replica/", {}, out), "CONFLICT");
+    expect(error.retryable).toBe(false);
     expect(error.message).toContain(`${l.snapshot} does not match its checksum ${l.snapshot}.sha256`);
     expect(error.details).toEqual({ key: l.snapshot, checksumKey: checksumKey(l.snapshot) });
     expect(readdirSync(l.dir).filter((name) => name.startsWith("restored"))).toEqual([]);
@@ -135,7 +136,7 @@ describe("replication/sqlite checksums", () => {
     data[data.byteLength - 1] = (data[data.byteLength - 1] ?? 0) ^ 0xff;
     l.blobs.blobs.set(segment, data);
     const out = join(l.dir, "restored.db");
-    expect(expectErr(await restoreFromBlobs(l.blobs, "replica/", {}, out), "TRANSIENT").message).toContain(`${segment} does not match its checksum`);
+    expect(expectErr(await restoreFromBlobs(l.blobs, "replica/", {}, out), "CONFLICT").message).toContain(`${segment} does not match its checksum`);
     expect(existsSync(out)).toBe(false);
     expect(existsSync(`${out}.part`)).toBe(false);
   });
@@ -143,7 +144,17 @@ describe("replication/sqlite checksums", () => {
   it("refuses a checksum it cannot read", async () => {
     const l = await replicaWithSegments();
     l.blobs.blobs.set(checksumKey(l.snapshot), new TextEncoder().encode("{"));
-    expect(expectErr(await restoreFromBlobs(l.blobs, "replica/", {}, join(l.dir, "restored.db")), "TRANSIENT").message).toContain(`${l.snapshot}.sha256, the checksum of ${l.snapshot}, cannot be read`);
+    expect(expectErr(await restoreFromBlobs(l.blobs, "replica/", {}, join(l.dir, "restored.db")), "CONFLICT").message).toContain(`${l.snapshot}.sha256, the checksum of ${l.snapshot}, cannot be read`);
+  });
+
+  it("answers TRANSIENT, and writes no file, when the snapshot read first does not match but the snapshot and checksum read again do", async () => {
+    const l = await replicaWithSegments();
+    let reads = 0;
+    const racing: Blobstore = { ...l.blobs, get: async (key) => (key === l.snapshot && reads++ === 0 ? ok(new Uint8Array([1, 2, 3])) : l.blobs.get(key)) };
+    const out = join(l.dir, "restored.db");
+    expect(expectErr(await restoreFromBlobs(racing, "replica/", {}, out), "TRANSIENT").message).toContain("changed while it was read");
+    expect(reads).toBe(2);
+    expect(existsSync(out)).toBe(false);
   });
 
   it("restores objects without a checksum, as an older release wrote them, and names them", async () => {
@@ -213,6 +224,16 @@ function deps(blobs: Blobstore, logger: Logger = silentLogger): Deps {
   };
 }
 
+const introspection: Introspection = {
+  describe: () => {
+    throw new Error("not needed");
+  },
+  observe: () => () => {},
+  health: () => {
+    throw new Error("not needed");
+  },
+};
+
 async function start(file: string, blobs: Blobstore, logger?: Logger): Promise<Replication> {
   const instance = boundaryCast<Replication>(await module.setup(configSchema.parse({ file, restoreOnStart: true }), deps(blobs, logger)), "host");
   open.push(instance);
@@ -220,16 +241,36 @@ async function start(file: string, blobs: Blobstore, logger?: Logger): Promise<R
 }
 
 describe("replication/sqlite start restore", () => {
-  it("refuses a generation whose snapshot is stamped more than 5 minutes ahead, before it writes any file", async () => {
+  it("restores a generation whose snapshot is stamped more than 5 minutes ahead and reports it as a boot warning", async () => {
     const blobs = store();
     const ahead = Math.ceil((Date.now() + 10 * 60_000) / 1000) * 1000;
     const generation = stamp(ahead);
     blobs.blobs.set(`replica/gen/${generation}/snapshot.db`, image(2));
-    const dir = freshDir();
-    const file = join(dir, "live.db");
-    await expect(start(file, blobs)).rejects.toThrow(`refusing to restore ${file} from generation ${generation}: its snapshot is stamped ${new Date(ahead).toISOString()}, more than 5 minutes after this machine's time`);
-    expect(readdirSync(dir)).toEqual([]);
-    expect([...blobs.blobs.keys()]).toEqual([`replica/gen/${generation}/snapshot.db`]);
+    const file = join(freshDir(), "live.db");
+    const instance = await start(file, blobs);
+    expect(rows(file)).toBe(2);
+    const reported: ModuleWarningInput[] = [];
+    module.attach?.(instance, { ...introspection, warn: (warning) => reported.push(warning) });
+    expect(reported).toEqual([{ check: "generation-ahead", message: expect.stringContaining(`restored ${file} from generation ${generation}, whose snapshot is stamped ${new Date(ahead).toISOString()}, more than 5 minutes after this machine's time`) as unknown }]);
+  });
+
+  it("logs the warning about a generation stamped ahead when attach has no warning channel", async () => {
+    const blobs = store();
+    const generation = stamp(Math.ceil((Date.now() + 10 * 60_000) / 1000) * 1000);
+    blobs.blobs.set(`replica/gen/${generation}/snapshot.db`, image(1));
+    const warnings: string[] = [];
+    const instance = await start(join(freshDir(), "live.db"), blobs, { ...silentLogger, warn: (message) => warnings.push(message) });
+    module.attach?.(instance, introspection);
+    expect(warnings.filter((message) => message.includes(`from generation ${generation}, whose snapshot is stamped`))).toHaveLength(1);
+  });
+
+  it("reports no boot warning for a generation stamped within 5 minutes", async () => {
+    const blobs = store();
+    blobs.blobs.set(`replica/gen/${stamp(Math.floor((Date.now() + 60_000) / 1000) * 1000)}/snapshot.db`, image(1));
+    const instance = await start(join(freshDir(), "live.db"), blobs);
+    const reported: ModuleWarningInput[] = [];
+    module.attach?.(instance, { ...introspection, warn: (warning) => reported.push(warning) });
+    expect(reported).toEqual([]);
   });
 
   it("restores a generation named after one stamped ahead whose snapshot was taken now", async () => {

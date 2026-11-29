@@ -15,8 +15,8 @@ export interface Config {
 
 export interface Backup {
   backup(): Promise<Result<{ key: string; size: number; versions: string[] }, BlobstoreError>>;
-  /** `verified` is false for a backup without a checksum, such as one an older release wrote; a backup that does not match its checksum is refused with `TRANSIENT`. */
-  prepareRestore(key?: string): Promise<Result<{ prepared: true; key: string; size: number; file: string; verified: boolean }, KestrelError<"NOT_FOUND" | "TRANSIENT">>>;
+  /** `verified` is false for a backup without a checksum, such as one an older release wrote; a backup that does not match its checksum on a second read either is refused with `CONFLICT`, one that changed while it was read with `TRANSIENT`. */
+  prepareRestore(key?: string): Promise<Result<{ prepared: true; key: string; size: number; file: string; verified: boolean }, KestrelError<"NOT_FOUND" | "TRANSIENT" | "CONFLICT">>>;
   /** Downloads the latest backup when the file is missing; `beforeCommit` runs after the download, before the download takes the place of the file. Throws, leaving no file, when the backup does not match its checksum. */
   restoreWhenMissing(beforeCommit?: () => void): Promise<{ restored: boolean; key: string; size: number; verified: boolean }>;
   versions(): Promise<Result<string[], BlobstoreError>>;
@@ -90,19 +90,35 @@ export function createBackupBlobstore(config: Config, blobs: Blobstore, now: () 
     if (key !== config.key && !key.startsWith(`${config.key}.`)) throw new Error(`backup/blobstore: key ${JSON.stringify(key)} is not a backup of ${config.key}`);
   };
 
-  const verify = async (key: string, data: Uint8Array): Promise<Result<boolean, BlobstoreError>> => {
-    const sumKey = checksumKey(config.key, key);
-    const stored = await blobs.get(sumKey);
+  const compare = async (key: string, data: Uint8Array): Promise<Result<"match" | "missing" | "unreadable" | { expected: { sha256: string; size: number }; actual: string }, BlobstoreError>> => {
+    const stored = await blobs.get(checksumKey(config.key, key));
     if (isErr(stored)) return stored;
-    if (stored.value === null) return ok(false);
+    if (stored.value === null) return ok("missing");
     const expected = readChecksum(stored.value);
-    if (expected === null) return err(failure("TRANSIENT", `backup/blobstore: ${sumKey}, the checksum of ${key}, cannot be read, so ${key} is not restored. Restore another version, or remove ${sumKey} to restore ${key} without a check`));
+    if (expected === null) return ok("unreadable");
     const actual = sha256(data);
-    if (expected.sha256 === actual && expected.size === data.byteLength) return ok(true);
-    return err(failure("TRANSIENT", `backup/blobstore: ${key} does not match its checksum ${sumKey} (${data.byteLength} bytes with sha256 ${actual}, expected ${expected.size} bytes with sha256 ${expected.sha256}): the backup is damaged or its upload was cut off, so it is not restored. Restore another version, or remove ${sumKey} to restore ${key} without a check`, { details: { key, checksumKey: sumKey } }));
+    return ok(expected.sha256 === actual && expected.size === data.byteLength ? "match" : { expected, actual });
   };
 
-  const download = async (key: string, destination: string, beforeCommit: () => void = () => {}): Promise<Result<{ size: number; verified: boolean } | null, BlobstoreError>> => {
+  const verify = async (key: string, data: Uint8Array): Promise<Result<boolean, KestrelError<"NOT_FOUND" | "TRANSIENT" | "CONFLICT">>> => {
+    const first = await compare(key, data);
+    if (isErr(first)) return first;
+    if (first.value === "match") return ok(true);
+    if (first.value === "missing") return ok(false);
+    const sumKey = checksumKey(config.key, key);
+    const details = { key, checksumKey: sumKey };
+    const again = await blobs.get(key);
+    if (isErr(again)) return again;
+    const second = again.value === null ? null : await compare(key, again.value);
+    if (second !== null && isErr(second)) return second;
+    if (second === null || second.value === "match" || second.value === "missing") return err(failure("TRANSIENT", `backup/blobstore: ${key} or its checksum ${sumKey} changed while it was read, as a backup running at the same time does; restore again`, { details }));
+    const remedy = `Restore another version, or remove ${sumKey} to restore ${key} without a check`;
+    const found = second.value;
+    if (found === "unreadable") return err(failure("CONFLICT", `backup/blobstore: ${sumKey}, the checksum of ${key}, cannot be read, so ${key} is not restored. ${remedy}`, { details }));
+    return err(failure("CONFLICT", `backup/blobstore: ${key} does not match its checksum ${sumKey} (${again.value?.byteLength ?? 0} bytes with sha256 ${found.actual}, expected ${found.expected.size} bytes with sha256 ${found.expected.sha256}): the backup is damaged or its upload was cut off, so it is not restored. ${remedy}`, { details }));
+  };
+
+  const download = async (key: string, destination: string, beforeCommit: () => void = () => {}): Promise<Result<{ size: number; verified: boolean } | null, KestrelError<"NOT_FOUND" | "TRANSIENT" | "CONFLICT">>> => {
     const blob = await blobs.get(key);
     if (isErr(blob)) return blob;
     if (blob.value === null) return ok(null);

@@ -111,12 +111,30 @@ describe("backup/blobstore checksums", () => {
     expectOk(await backup.backup());
     const version = versionKey(KEY, Date.UTC(2026, 0, 1));
     blobs.blobs.set(version, encode("liv"));
-    const error = expectErr(await backup.prepareRestore(version), "TRANSIENT");
+    const error = expectErr(await backup.prepareRestore(version), "CONFLICT");
+    expect(error.retryable).toBe(false);
     expect(error.message).toContain(`${version} does not match its checksum`);
     expect(error.details).toEqual({ key: version, checksumKey: checksumKey(KEY, version) });
     expect(await exists(pendingRestoreFile(file))).toBe(false);
     expect(await exists(restoreMarker(file))).toBe(false);
     expect(await readFile(file, "utf8")).toBe("live");
+  });
+
+  it("answers TRANSIENT, and stages nothing, when the backup read first does not match but the backup and checksum read again do", async () => {
+    const dir = await workDir();
+    const file = join(dir, "kestrel.db");
+    await writeFile(file, "live");
+    const blobs = store();
+    const backup = createBackupBlobstore({ file, key: KEY, restoreOnStart: false, versions: 0 }, blobs);
+    await writeFile(file, "newer");
+    expectOk(await backup.backup());
+    await writeFile(file, "live");
+    let reads = 0;
+    const racing: Blobstore = { ...blobs, get: async (key) => (key === KEY && reads++ === 0 ? ok(encode("older")) : blobs.get(key)) };
+    const error = expectErr(await createBackupBlobstore({ file, key: KEY, restoreOnStart: false, versions: 0 }, racing).prepareRestore(), "TRANSIENT");
+    expect(error.message).toContain("changed while it was read");
+    expect(reads).toBe(2);
+    expect(await exists(pendingRestoreFile(file))).toBe(false);
   });
 
   it("refuses a checksum it cannot read", async () => {

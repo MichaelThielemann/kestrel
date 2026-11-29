@@ -109,7 +109,7 @@ export default defineModule({
       writes: ["result"],
       input: { type: "object", properties: { key: { type: "string" } }, additionalProperties: false },
       output: { type: "object", properties: { key: { type: "string" }, size: { type: "number" }, file: { type: "string" }, pending: { type: "boolean", enum: [true] }, appliedOnRestart: { type: "boolean", enum: [true] } }, required: ["key", "size", "file", "pending", "appliedOnRestart"] },
-      errors: { 400: "unknown version", 404: "no backup", 503: "the backup does not match its checksum, or the blobstore failed" },
+      errors: { 400: "unknown version", 404: "no backup", 409: "the backup does not match its checksum" },
     },
     listVersions: { summary: "List backup versions", reads: [], writes: ["result"], output: { type: "object", properties: { versions: { type: "array", items: { type: "string" } } }, required: ["versions"] } },
   }),
