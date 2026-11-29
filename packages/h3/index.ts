@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { appendResponseHeader, eventHandler, getRequestHeaders, getRequestURL, readRawBody, setResponseHeaders, setResponseStatus, type EventHandler, type H3Event } from "h3";
-import { bodyRefusal, clientIpResolver, errorResponse, hasDotSegment, logHttpLine, matchRoute, multipartRefusal, parseQuery, parseRequestBody, readRequestBody, requestIdOf, responseForRun, type ClientIpOptions, type ContextInput, type MultipartLimits, type HttpResponse, type Kestrel, type Logger } from "@michaelthielemann/kestrel";
+import { clientIpResolver, handleHttp, logHttpLine, readRequestBody, requestIdOf, type ClientIpOptions, type HttpHandled, type MultipartLimits, type HttpResponse, type Kestrel, type Logger } from "@michaelthielemann/kestrel";
 
 export interface KestrelHandlerOptions extends ClientIpOptions {
   mountPath?: string;
@@ -47,13 +47,6 @@ async function respond(event: H3Event, response: HttpResponse): Promise<Buffer |
   return typeof response.body === "string" ? response.body : Buffer.from(response.body);
 }
 
-interface Handled {
-  response: HttpResponse;
-  pipeline?: string;
-  reason?: string;
-  declaredBytes?: number;
-}
-
 function rawPathname(event: H3Event): string {
   return (event.node.req.originalUrl ?? event.path).replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, "").split(/[?#]/, 1)[0] || "/";
 }
@@ -64,43 +57,28 @@ export function createKestrelHandler(kestrel: KestrelRunner, options: KestrelHan
   const resolveClient = clientIpResolver(options);
   const { logger } = options;
 
-  async function handle(event: H3Event, headers: Record<string, string>, requestId: string | undefined, ip: string | undefined): Promise<Handled> {
-    if (hasDotSegment(event.node.req.originalUrl ?? event.path)) return { response: errorResponse(400, "invalid path: dot segment", requestId), reason: "invalid path: dot segment" };
-    const url = getRequestURL(event);
-    const pathname = stripMount(url.pathname, mountPath);
-
-    const match = pathname === null ? undefined : matchRoute(kestrel.triggers.http, event.method, pathname);
-    if (!match) return { response: errorResponse(404, `no route for ${event.method} ${url.pathname}`, requestId), reason: "no route" };
-    const pipeline = match.route.pipeline;
-    routed.set(event, pipeline);
-
-    const contentType = headers["content-type"] ?? "";
-    const refusal = multipartRefusal(match.route, contentType, requestId);
-    if (refusal !== undefined) return { response: refusal, pipeline, reason: "this route does not accept multipart/form-data" };
-    let parsed;
-    try {
-      const raw = WITH_BODY.has(event.method) ? await readBody(event, maxBodyBytes) : undefined;
-      parsed = await parseRequestBody(contentType, raw ?? new Uint8Array(), options.multipart);
-    } catch (err) {
-      return { ...bodyRefusal(err, event.node.req, requestId), pipeline };
-    }
-
-    const query = parseQuery(url.searchParams);
-    const input: ContextInput = {
-      trigger: { kind: "http", name: `${event.method} ${pathname ?? url.pathname}` },
-      payload: { ...query, ...parsed.payload },
-      body: parsed.payload,
-      query,
-      params: match.params,
+  function handle(event: H3Event, headers: Record<string, string>, requestId: string | undefined, ip: string | undefined): Promise<HttpHandled> {
+    const read = (maxBytes: number): Promise<Uint8Array | undefined> => (WITH_BODY.has(event.method) ? readBody(event, maxBytes) : Promise.resolve(undefined));
+    return handleHttp({
+      method: event.method,
+      target: event.node.req.originalUrl ?? event.path,
+      url: () => getRequestURL(event),
+      path: (url) => stripMount(url.pathname, mountPath),
       headers,
-      files: parsed.files,
-    };
-    if (ip !== undefined) input.ip = ip;
-
-    return { response: responseForRun(await kestrel.run(pipeline, input), options.inlineTypes, { method: event.method, ifNoneMatch: headers["if-none-match"] }), pipeline };
+      req: event.node.req,
+      routes: kestrel.triggers.http,
+      run: (pipeline, input) => kestrel.run(pipeline, input),
+      read,
+      maxBodyBytes,
+      multipart: options.multipart,
+      inlineTypes: options.inlineTypes,
+      requestId,
+      ip,
+      routed: (pipeline) => routed.set(event, pipeline),
+    });
   }
 
-  function report(event: H3Event, begin: number, requestId: string | undefined, ip: string | undefined, handled: Handled): void {
+  function report(event: H3Event, begin: number, requestId: string | undefined, ip: string | undefined, handled: HttpHandled): void {
     if (logger === undefined) return;
     const { response, pipeline, reason, declaredBytes } = handled;
     const path = reason === "invalid path: dot segment" ? rawPathname(event) : getRequestURL(event).pathname;
@@ -113,7 +91,7 @@ export function createKestrelHandler(kestrel: KestrelRunner, options: KestrelHan
     for (const [k, v] of Object.entries(getRequestHeaders(event))) if (typeof v === "string") headers[k] = v;
     const requestId = requestIdOf(headers["x-request-id"]);
     const { ip } = resolveClient(event.node.req);
-    let handled: Handled;
+    let handled: HttpHandled;
     try {
       handled = await handle(event, headers, requestId, ip);
     } catch (err) {

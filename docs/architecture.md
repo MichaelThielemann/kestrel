@@ -68,7 +68,10 @@ The HTTP server in the core is just *one* trigger. An instance can be used in tw
    HTTP round trip. `http: null` in the config turns off the built-in server; event and cron
    triggers keep running after `start()`. `kestrel.triggers.http` + `matchRoute()` map the
    configured routes onto the host's requests. An **adapter** such as `kestrel-h3` does exactly
-   that for a given framework. Example: `../examples/embedded`.
+   that for a given framework: it hands each request to `handleHttp()`, which refuses a dot
+   segment, an unknown route, a multipart body for a route without files and an unreadable body
+   the way the built-in server does, runs the pipeline and returns the response. Example:
+   `../examples/embedded`.
 
 In both cases: only pipelines with a trigger are reachable from outside.
 

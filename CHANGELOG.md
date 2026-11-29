@@ -4,6 +4,13 @@
 
 ### Added
 
+- `core`: `handleHttp(request)` answers one HTTP request the way the built-in server and the h3 adapter do: it refuses
+  a dot segment in the target (400), a path no route matches (404), a multipart body for a route without files (415)
+  and a body that cannot be read or parsed (the answer of `bodyRefusal`), runs the pipeline and returns the response
+  with the pipeline, the refusal reason and the declared body length for the `http` log line. The caller supplies the
+  request URL, the path the routes are matched against (without a mount path) and a body reader that receives the
+  size limit. Both HTTP paths use it; their answers
+  are unchanged. Exported with the types `HttpRequestInput` and `HttpHandled`.
 - `backup-blobstore`, `replication-sqlite`, `ops`: backups, their versions, replica snapshots and WAL segments, and the
   snapshot `kestrel promote` places, get a SHA-256 checksum next to them: `<key>-sha256` (and
   `<key>-sha256.<iso-time>` for a version) in backup-blobstore, `<key>.sha256` in the replica, each holding

@@ -1,9 +1,9 @@
 import { request } from "node:http";
 import { afterEach, describe, it, expect, vi } from "vitest";
-import { binaryResult } from "../context.ts";
+import { binaryResult, type ContextInput } from "../context.ts";
 import { silentLogger } from "../logger.ts";
 import type { RunResult, Runner } from "../runner.ts";
-import { BodyTooLarge, bodyRefusal, buildResponse, clientIpResolver, forwardingWarner, createHttpServer, disposition, errorResponse, hasDotSegment, listen, matchRoute, parseQuery, parseRequestBody, parseRoute, readRequestBody, responseForRun, routePattern, UnsupportedMediaType } from "./http.ts";
+import { BodyTooLarge, bodyRefusal, buildResponse, clientIpResolver, forwardingWarner, createHttpServer, disposition, errorResponse, handleHttp, hasDotSegment, listen, matchRoute, parseQuery, parseRequestBody, parseRoute, readRequestBody, responseForRun, routePattern, UnsupportedMediaType, type HttpRequestInput } from "./http.ts";
 
 describe("http routes", () => {
   const routes = [parseRoute("GET /pages/:id", "readPage"), parseRoute("POST /pages", "createPage"), parseRoute("GET /", "home")];
@@ -689,6 +689,20 @@ describe("http server", () => {
     expect((await fetch(`${base}/echo`)).status).toBe(200);
   });
 
+  it("answers 400 to a health request whose target has a dot segment", async () => {
+    const base = await serve(ok);
+    const status = await new Promise<number>((resolve, reject) => {
+      const req = request(`${base}/`, { path: "/./health" }, (res) => {
+        res.resume();
+        resolve(res.statusCode ?? 0);
+      });
+      req.on("error", reject);
+      req.end();
+    });
+    expect(status).toBe(400);
+    expect((await fetch(`${base}/health`)).status).toBe(200);
+  });
+
   it("logs a warning when a peer outside trustedProxies sends forwarding headers", async () => {
     const warnings: string[] = [];
     const logger = { ...silentLogger, warn: (message: string) => { warnings.push(message); } };
@@ -772,6 +786,69 @@ describe("http server", () => {
     const base = await serve(ok);
     const res = await fetch(`${base}/echo`, { headers: { "x-request-id": "a".repeat(300) } });
     expect(res.headers.get("x-request-id")).toBeNull();
+  });
+});
+
+describe("handleHttp", () => {
+  const routes = [parseRoute("GET /echo/:id", "echo"), parseRoute("POST /echo", "echo"), { ...parseRoute("POST /notes", "note"), files: false }];
+  let seen: ContextInput[] = [];
+  const run: Runner = async (pipeline, input) => {
+    seen.push(input);
+    return { runId: "run-1", status: 200, result: { pipeline } };
+  };
+  afterEach(() => {
+    seen = [];
+  });
+
+  function requestOf(method: string, target: string, extra: Partial<HttpRequestInput> = {}): HttpRequestInput {
+    return { method, target, url: () => new URL(target, "http://localhost"), path: (url) => url.pathname, headers: {}, req: { headers: {} }, routes, run, read: async () => undefined, maxBodyBytes: 1024, ...extra };
+  }
+
+  function errorOf(body: Uint8Array | string): unknown {
+    return JSON.parse(String(body));
+  }
+
+  it("refuses a dot segment, an unknown route and a multipart body for a route without files before the pipeline runs", async () => {
+    const dot = await handleHttp(requestOf("GET", "/x/%2e%2e/echo/1", { url: () => { throw new Error("the URL of a dot-segment target is not parsed"); } }));
+    expect([dot.response.status, dot.reason, dot.pipeline]).toEqual([400, "invalid path: dot segment", undefined]);
+    const none = await handleHttp(requestOf("GET", "/nope"));
+    expect([none.response.status, none.reason]).toEqual([404, "no route"]);
+    expect(errorOf(none.response.body)).toMatchObject({ error: "no route for GET /nope", code: "NOT_FOUND" });
+    const routed: string[] = [];
+    const multipart = await handleHttp(requestOf("POST", "/notes", { headers: { "content-type": "multipart/form-data; boundary=x" }, routed: (pipeline) => routed.push(pipeline) }));
+    expect([multipart.response.status, multipart.reason, multipart.pipeline]).toEqual([415, "this route does not accept multipart/form-data", "note"]);
+    expect(routed).toEqual(["note"]);
+    expect(seen).toEqual([]);
+  });
+
+  it("matches the path without the mount, names the mounted path in a 404 and in neither case runs with the mount in the trigger name", async () => {
+    const mounted = await handleHttp(requestOf("GET", "/api/echo/7?x=1", { path: () => "/echo/7", ip: "198.51.100.7" }));
+    expect([mounted.response.status, mounted.pipeline]).toEqual([200, "echo"]);
+    expect(seen[0]).toMatchObject({ trigger: { kind: "http", name: "GET /echo/7" }, params: { id: "7" }, query: { x: "1" }, payload: { x: "1" }, ip: "198.51.100.7" });
+    const outside = await handleHttp(requestOf("GET", "/other/echo/7", { path: () => null }));
+    expect([outside.response.status, outside.reason]).toEqual([404, "no route"]);
+    expect(errorOf(outside.response.body)).toMatchObject({ error: "no route for GET /other/echo/7" });
+    expect(seen).toHaveLength(1);
+  });
+
+  it("hands the body reader the limit and answers its refusal with the declared length", async () => {
+    const limits: number[] = [];
+    const read = async (maxBytes: number): Promise<Uint8Array> => {
+      limits.push(maxBytes);
+      return readRequestBody([new TextEncoder().encode(JSON.stringify({ a: 1 }))], maxBytes);
+    };
+    const parsed = await handleHttp(requestOf("POST", "/echo", { headers: { "content-type": "application/json" }, read }));
+    expect(parsed.response.status).toBe(200);
+    expect(seen[0]?.body).toEqual({ a: 1 });
+    const tooLarge = await handleHttp(requestOf("POST", "/echo", { headers: { "content-type": "application/json" }, req: { headers: { "content-length": "4096" } }, read: async (maxBytes) => readRequestBody([], maxBytes, "4096") }));
+    expect([tooLarge.response.status, tooLarge.reason, tooLarge.declaredBytes, tooLarge.pipeline]).toEqual([413, "body exceeds 1024 bytes", 4096, "echo"]);
+    expect(limits).toEqual([1024]);
+  });
+
+  it("answers a GET whose If-None-Match matches the ETag of the run with 304", async () => {
+    const tagged: Runner = async () => ({ runId: "run-1", status: 200, result: { ok: true }, headers: { etag: '"v1"' } });
+    const handled = await handleHttp(requestOf("GET", "/echo/1", { run: tagged, headers: { "if-none-match": '"v1"' } }));
+    expect(handled.response.status).toBe(304);
   });
 });
 

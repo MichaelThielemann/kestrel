@@ -1,6 +1,7 @@
 # @michaelthielemann/kestrel-h3
 Adapter: serves the HTTP triggers of a booted Kestrel instance as one h3 event handler – for
-Nuxt/Nitro (h3 v1) or any h3 app. Same behaviour as the built-in server: route params and
+Nuxt/Nitro (h3 v1) or any h3 app. Same behaviour as the built-in server, since both answer a request
+through the core's `handleHttp()`: route params and
 `*path`, query + JSON body → payload, multipart → `files`, binary results, `{ error, runId }`,
 `X-Kestrel-Run-Id`, body limit (413 on a `Content-Length` over `maxBodyBytes` before reading, and
 as soon as a streamed body passes it; the same `readRequestBody` as the core server), multipart

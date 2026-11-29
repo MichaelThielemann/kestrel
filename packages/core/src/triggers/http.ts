@@ -685,6 +685,71 @@ export function bodyRefusal(err: unknown, req: BodyRequest, requestId?: string):
   return { response: errorResponse(400, `invalid body: ${err instanceof Error ? err.message : String(err)}`, requestId), reason: bodyReason(err) };
 }
 
+/** One request as an HTTP path hands it to `handleHttp`. */
+export interface HttpRequestInput {
+  method: string;
+  /** The raw request target, as received; a dot segment in it is refused with 400. */
+  target: string;
+  /** Parses the request URL, called only for a target without a dot segment: its query becomes `ctx.query`, its path is named in a 404. */
+  url: () => URL;
+  /** The path matched against `routes` and named in the trigger, called after `url`: the URL path without a mount path, `null` for a request outside the mount. */
+  path: (url: URL) => string | null;
+  headers: Record<string, string>;
+  /** The request whose headers and socket explain a body that could not be read. */
+  req: BodyRequest;
+  routes: readonly Route[];
+  run: Runner;
+  /** Reads the body, refusing more than `maxBytes` with `BodyTooLarge`; resolves `undefined` for a request without a body. */
+  read: (maxBytes: number) => Promise<Uint8Array | undefined>;
+  maxBodyBytes: number;
+  multipart?: MultipartLimits | undefined;
+  inlineTypes?: readonly string[] | undefined;
+  requestId?: string | undefined;
+  ip?: string | undefined;
+  /** Called with the pipeline once a route matched, before the body is read. */
+  routed?: (pipeline: string) => void;
+}
+
+/** The answer of `handleHttp`, with what the `http` log line records about it. */
+export interface HttpHandled {
+  response: HttpResponse;
+  pipeline?: string;
+  /** Why the request was refused before its pipeline ran. */
+  reason?: string;
+  declaredBytes?: number;
+}
+
+/**
+ * Answers one HTTP request the way both HTTP paths do: a dot segment in the target is refused with 400, a path
+ * no route matches with 404, a multipart body for a route without files with 415, and a body that cannot be read
+ * or parsed with the answer of `bodyRefusal`; otherwise the pipeline runs and its result becomes the response,
+ * a 304 included. The body is read through `read`, with the limit chosen here.
+ */
+export async function handleHttp(request: HttpRequestInput): Promise<HttpHandled> {
+  const { method, headers, requestId } = request;
+  if (hasDotSegment(request.target)) return { response: errorResponse(400, "invalid path: dot segment", requestId), reason: "invalid path: dot segment" };
+  const url = request.url();
+  const path = request.path(url);
+  const match = path === null ? undefined : matchRoute(request.routes, method, path);
+  if (match === undefined || path === null) return { response: errorResponse(404, `no route for ${method} ${url.pathname}`, requestId), reason: "no route" };
+  const pipeline = match.route.pipeline;
+  request.routed?.(pipeline);
+
+  const contentType = headers["content-type"] ?? "";
+  const refusal = multipartRefusal(match.route, contentType, requestId);
+  if (refusal !== undefined) return { response: refusal, pipeline, reason: "this route does not accept multipart/form-data" };
+  let body: ParsedBody;
+  try {
+    body = await parseRequestBody(contentType, (await request.read(request.maxBodyBytes)) ?? new Uint8Array(), request.multipart);
+  } catch (err) {
+    return { ...bodyRefusal(err, request.req, requestId), pipeline };
+  }
+  const query = parseQuery(url.searchParams);
+  const input: ContextInput = { trigger: { kind: "http", name: `${method} ${path}` }, payload: { ...query, ...body.payload }, body: body.payload, query, params: match.params, headers, files: body.files };
+  if (request.ip !== undefined) input.ip = request.ip;
+  return { response: responseForRun(await request.run(pipeline, input), request.inlineTypes, { method, ifNoneMatch: headers["if-none-match"] }), pipeline };
+}
+
 function rawPath(req: IncomingMessage): string {
   return (req.url ?? "/").replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, "").split(/[?#]/, 1)[0] || "/";
 }
@@ -751,38 +816,21 @@ export function createHttpServer(routes: readonly Route[], run: Runner, logger: 
     if (!res.headersSent) write(res, answered.response);
   }
 
-  async function handle(req: IncomingMessage, res: ServerResponse, requestId: string | undefined, ip: string | undefined, routedTo: (pipeline: string) => void): Promise<Answer | undefined> {
-    if (hasDotSegment(req.url ?? "/")) return refused(400, "invalid path: dot segment", requestId, "invalid path: dot segment", { path: rawPath(req) });
-    const url = new URL(req.url ?? "/", "http://localhost");
-    if (healthPath && url.pathname === healthPath && req.method === "GET") {
+  async function handle(req: IncomingMessage, res: ServerResponse, requestId: string | undefined, ip: string | undefined, routed: (pipeline: string) => void): Promise<Answer | undefined> {
+    const target = req.url ?? "/";
+    const dotSegment = hasDotSegment(target);
+    const url = dotSegment ? undefined : new URL(target, "http://localhost");
+    if (healthPath && url?.pathname === healthPath && req.method === "GET") {
       const meta: ResponseMeta = requestId === undefined ? { runId: randomUUID() } : { runId: randomUUID(), requestId };
       const { ok, restartRequired } = options.health?.() ?? { ok: true, restartRequired: false };
       write(res, buildResponse(restartRequired ? 503 : 200, { ok, restartRequired }, meta));
       return undefined;
     }
-    const path = url.pathname;
-    const match = matchRoute(routes, req.method ?? "GET", url.pathname);
-    if (!match) return refused(404, `no route for ${req.method} ${url.pathname}`, requestId, "no route", { path });
-    const pipeline = match.route.pipeline;
-    routedTo(pipeline);
-
-    const contentType = req.headers["content-type"] ?? "";
-    const refusal = multipartRefusal(match.route, contentType, requestId);
-    if (refusal !== undefined) return { response: refusal, pipeline, path, reason: "this route does not accept multipart/form-data" };
-    let body: ParsedBody;
-    try {
-      body = await parseRequestBody(contentType, await readRequestBody(req, options.maxBodyBytes ?? 10 * 1024 * 1024, req.headers["content-length"]), options.multipart);
-    } catch (err) {
-      return { ...bodyRefusal(err, req, requestId), pipeline, path };
-    }
-    const query = parseQuery(url.searchParams);
     const headers: Record<string, string> = {};
     for (const [k, v] of Object.entries(req.headers)) if (typeof v === "string") headers[k] = v;
-    const input: ContextInput = { trigger: { kind: "http", name: `${req.method} ${url.pathname}` }, payload: { ...query, ...body.payload }, body: body.payload, query, params: match.params, headers, files: body.files };
-    if (ip !== undefined) input.ip = ip;
-
-    const ifNoneMatch = req.headers["if-none-match"];
-    return { response: responseForRun(await run(pipeline, input), options.inlineTypes, { method: req.method ?? "GET", ifNoneMatch: typeof ifNoneMatch === "string" ? ifNoneMatch : undefined }), pipeline, path };
+    const read = (maxBytes: number): Promise<Uint8Array> => readRequestBody(req, maxBytes, req.headers["content-length"]);
+    const handled = await handleHttp({ method: req.method ?? "GET", target, url: () => url ?? new URL(target, "http://localhost"), path: (parsed) => parsed.pathname, headers, req, routes, run, read, maxBodyBytes: options.maxBodyBytes ?? 10 * 1024 * 1024, multipart: options.multipart, inlineTypes: options.inlineTypes, requestId, ip, routed });
+    return { ...handled, path: url === undefined ? rawPath(req) : url.pathname };
   }
 
   function logRequest(req: IncomingMessage, begin: number, requestId: string | undefined, ip: string | undefined, answer: Answer): void {
