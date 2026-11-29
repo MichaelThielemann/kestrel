@@ -965,6 +965,24 @@ describe("user deletion wiring", () => {
     expect(pipelines.get("pruneAudit")).toEqual(["audit.prune"]);
   });
 
+  it("lists the audit trail to a caller with audit.read and refuses an editor", async () => {
+    const { kestrel, dispose } = await bootIsolated();
+    try {
+      const admin = await login(kestrel, "admin", "kestrel-demo");
+      await createEditor(kestrel, admin, "erin");
+      const editorSession = await login(kestrel, "erin", "long-enough");
+
+      const listed = await kestrel.run("listAudit", { trigger: { kind: "http", name: "test" }, headers: bearer(admin.token), payload: { event: "auth.loggedIn", identityId: admin.identity.id } });
+      expect(listed.status).toBe(200);
+      expect(listed.result).toMatchObject({ total: 1, items: [{ event: "auth.loggedIn", identityId: admin.identity.id }] });
+
+      const refused = await kestrel.run("listAudit", { trigger: { kind: "http", name: "test" }, headers: bearer(editorSession.token), payload: {} });
+      expect(refused.status).toBe(403);
+    } finally {
+      await dispose();
+    }
+  });
+
   it("moves a deleted user's revisions to the named target and keeps the page", async () => {
     const { kestrel, dispose } = await bootIsolated();
     try {

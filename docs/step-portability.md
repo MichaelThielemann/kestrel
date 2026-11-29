@@ -174,6 +174,7 @@ prefix).
 | `audit.record` | none |
 | `audit.recordActor` | none |
 | `audit.anonymize` | none |
+| `audit.list` | none |
 | `audit.prune` | none |
 | `ratelimit.check` | none |
 | `ratelimit.rememberDevice` | none |

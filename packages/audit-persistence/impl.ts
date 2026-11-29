@@ -1,4 +1,4 @@
-import type { Document, Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Document, Filter, Page, Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { RunEndEvent } from "@michaelthielemann/kestrel";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
@@ -27,6 +27,27 @@ interface EntryRow extends Document {
   params: Record<string, string>;
 }
 
+/** An entry as `list` returns it: the stored row with its id. */
+export interface StoredAuditEntry {
+  id: string;
+  eventId: string | null;
+  event: string;
+  at: number;
+  identityId: string | null;
+  ip: string | null;
+  params: Record<string, string>;
+}
+
+/** What `list` filters by: the exact event name, the acting identity and a span of `at`, both bounds included. */
+export interface AuditQuery {
+  event?: string;
+  identityId?: string;
+  from?: number;
+  to?: number;
+  limit: number;
+  offset: number;
+}
+
 export interface Audit {
   record(entry: AuditEntry): Promise<Result<void, PersistenceError>>;
   /** Writes the entry like `record` and reports whether a row was written: `created` is `false` when an entry with the same `eventId` is already stored. */
@@ -41,6 +62,18 @@ export interface Audit {
   anonymize(identityId: string, username?: string): Promise<Result<number, PersistenceError>>;
   /** Removes every entry older than `retentionDays` days and returns how many were removed. */
   prune(retentionDays: number): Promise<Result<number, PersistenceError>>;
+  /** One page of the entries `query` matches, newest first, with the number of all matches. */
+  list(query: AuditQuery): Promise<Result<Page<StoredAuditEntry>, PersistenceError>>;
+}
+
+function baseFilter(query: AuditQuery): Filter {
+  return { ...(query.event === undefined ? {} : { event: query.event }), ...(query.identityId === undefined ? {} : { identityId: query.identityId }) };
+}
+
+function oneSidedSpan(query: AuditQuery): Filter {
+  if (query.from !== undefined) return { at: { gte: query.from } };
+  if (query.to !== undefined) return { at: { lte: query.to } };
+  return {};
 }
 
 function idListOf(value: string): string[] | undefined {
@@ -111,6 +144,20 @@ export async function createAuditPersistence(db: Persistence, now: () => number 
         }
         if (page.value.items.length < CHUNK) return ok(changed);
       }
+    },
+
+    async list(query) {
+      const filter = { ...baseFilter(query), ...oneSidedSpan(query) };
+      let skipped = 0;
+      if (query.from !== undefined && query.to !== undefined) {
+        const later = await db.count(COLLECTION, { ...baseFilter(query), at: { gt: query.to } });
+        if (isErr(later)) return later;
+        skipped = later.value;
+      }
+      const page = await db.findMany<EntryRow>(COLLECTION, filter, { sort: { at: "desc" }, limit: query.limit, offset: query.offset + skipped });
+      if (isErr(page)) return page;
+      const items = page.value.items.map((row) => ({ id: row.id, eventId: row.eventId, event: row.event, at: row.at, identityId: row.identityId, ip: row.ip, params: row.params }));
+      return ok({ items, total: Math.max(0, page.value.total - skipped) });
     },
 
     async prune(retentionDays) {

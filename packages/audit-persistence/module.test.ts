@@ -368,3 +368,82 @@ describe("audit/persistence params from the envelope", () => {
     expect(JSON.stringify(entry)).not.toContain("nora");
   });
 });
+
+describe("audit/persistence list", () => {
+  const listPipeline = definePipeline({ name: "list", steps: ["audit.list"] });
+  type Listed = { items: { id: string; event: string; at: number; identityId: string | null; ip: string | null; params: Record<string, string> }[]; total: number };
+
+  async function seeded() {
+    const { instance, db } = await boot();
+    const rows = [
+      { eventId: null, event: "auth.loggedIn", at: 1_000, identityId: "u1", ip: "192.0.2.1", params: {} },
+      { eventId: null, event: "auth.failed", at: 2_000, identityId: null, ip: "192.0.2.2", params: { pipeline: "login", step: "authn.login", code: "UNAUTHENTICATED" } },
+      { eventId: null, event: "user.updated", at: 3_000, identityId: "u1", ip: "192.0.2.1", params: { id: "u2", roles: "[\"editor\"]" } },
+      { eventId: null, event: "auth.loggedIn", at: 4_000, identityId: "u2", ip: "192.0.2.3", params: {} },
+    ];
+    for (const row of rows) expectOk(await instance.record(row));
+    const list = async (query: Record<string, unknown>) => runPipeline(listPipeline, { payload: query }, { modules: [{ module, instance }] });
+    return { list, db };
+  }
+
+  it("lists every entry newest first with its total", async () => {
+    const { list } = await seeded();
+    const res = await list({});
+    expect(res.status).toBe(200);
+    const page = boundaryCast<Listed>(res.result, "json");
+    expect(page.total).toBe(4);
+    expect(page.items.map((item) => item.at)).toEqual([4_000, 3_000, 2_000, 1_000]);
+    expect(page.items[1]).toMatchObject({ event: "user.updated", identityId: "u1", ip: "192.0.2.1", params: { id: "u2", roles: "[\"editor\"]" } });
+    expect(typeof page.items[0]?.id).toBe("string");
+  });
+
+  it("filters by event, identity and time span, the bounds included", async () => {
+    const { list } = await seeded();
+    const byEvent = boundaryCast<Listed>((await list({ event: "auth.loggedIn" })).result, "json");
+    expect(byEvent.items.map((item) => item.at)).toEqual([4_000, 1_000]);
+    const byIdentity = boundaryCast<Listed>((await list({ identityId: "u1" })).result, "json");
+    expect(byIdentity.items.map((item) => item.at)).toEqual([3_000, 1_000]);
+    const bySpan = boundaryCast<Listed>((await list({ from: "2000", to: "3000" })).result, "json");
+    expect(bySpan.items.map((item) => item.at)).toEqual([3_000, 2_000]);
+    const combined = boundaryCast<Listed>((await list({ event: "auth.loggedIn", identityId: "u2", from: 1_500 })).result, "json");
+    expect(combined).toMatchObject({ total: 1, items: [{ at: 4_000 }] });
+    const pagedSpan = boundaryCast<Listed>((await list({ from: 1_000, to: 3_000, limit: 1, offset: 1 })).result, "json");
+    expect(pagedSpan).toMatchObject({ total: 3, items: [{ at: 2_000 }] });
+  });
+
+  it("pages with limit and offset and counts every match", async () => {
+    const { list } = await seeded();
+    const page = boundaryCast<Listed>((await list({ limit: "2", offset: "1" })).result, "json");
+    expect(page.total).toBe(4);
+    expect(page.items.map((item) => item.at)).toEqual([3_000, 2_000]);
+  });
+
+  it("returns 50 entries when no limit is given", async () => {
+    const { instance } = await boot();
+    for (let i = 0; i < 60; i++) expectOk(await instance.record({ eventId: null, event: "auth.loggedIn", at: i, identityId: null, params: {} }));
+    const res = await runPipeline(listPipeline, { payload: {} }, { modules: [{ module, instance }] });
+    const page = boundaryCast<Listed>(res.result, "json");
+    expect(page.items).toHaveLength(50);
+    expect(page.total).toBe(60);
+  });
+
+  it("answers 400 for a limit, offset or time bound that is no whole number in range", async () => {
+    const { list } = await seeded();
+    for (const query of [{ limit: "0" }, { limit: "201" }, { limit: "x" }, { offset: "-1" }, { offset: "1.5" }, { from: "yesterday" }, { to: "" }, { from: "3000", to: "2000" }, { event: ["a", "b"] }])
+      expect(await list(query)).toMatchObject({ status: 400, code: "VALIDATION" });
+  });
+});
+
+describe("audit/persistence retention warning", () => {
+  async function warnings(config: Record<string, unknown>) {
+    const lines: string[] = [];
+    const logger: Logger = { step() {}, info() {}, warn(message) { lines.push(message); }, error() {} };
+    await module.setup(module.configSchema.parse(config), { ...makeDeps(createFakePersistence()), logger });
+    return lines;
+  }
+
+  it("warns at boot when no retentionDays is configured, and stays quiet with one", async () => {
+    expect(await warnings({})).toEqual([expect.stringContaining("retentionDays")]);
+    expect(await warnings({ retentionDays: 90 })).toEqual([]);
+  });
+});

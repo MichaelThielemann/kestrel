@@ -102,6 +102,6 @@ the error `can` answers. With `reportVerb` set and no module providing `authz@1`
 | `references.report` | Broken references; with reportVerb only those of collections the caller may <fromType>.<reportVerb> | – | `result` | ?target: string | object[] | 400 unknown target | – | yes |
 | `references.rebuild` | Rebuild the reference index | – | `result` | – | { documents: number, entries: number, … } | – | – | no |
 
-Used by 18 of 114 pipelines in `examples/minimal`.
+Used by 18 of 115 pipelines in `examples/minimal`.
 
 <!-- kestrel-docs:end -->

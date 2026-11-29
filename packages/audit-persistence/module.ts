@@ -3,8 +3,8 @@ import { PERSISTENCE, type PersistenceError } from "@michaelthielemann/kestrel-c
 import type { Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
-import type { Logger } from "@michaelthielemann/kestrel/logger";
-import { createAuditPersistence, DEFAULT_FAILED_STEPS, entryFromEventData, securityThrottle, securityEntry, type Audit, type AuditEntry } from "./impl.ts";
+import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
+import { createAuditPersistence, DEFAULT_FAILED_STEPS, entryFromEventData, securityThrottle, securityEntry, type Audit, type AuditEntry, type AuditQuery } from "./impl.ts";
 
 export const configSchema = z
   .object({
@@ -44,6 +44,44 @@ async function recordAndLog(audit: Instance, entry: AuditEntry): Promise<Result<
   return ok();
 }
 
+const LIST_LIMIT = 50;
+const LIST_MAX = 200;
+
+function wholeNumber(value: unknown, min: number, max = Number.MAX_SAFE_INTEGER): number | null | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "number" && typeof value !== "string") return null;
+  if (typeof value === "string" && !/^-?\d+$/.test(value)) return null;
+  const number = Number(value);
+  return Number.isSafeInteger(number) && number >= min && number <= max ? number : null;
+}
+
+function text(value: unknown): string | null | undefined {
+  if (value === undefined) return undefined;
+  return typeof value === "string" && value !== "" ? value : null;
+}
+
+function listQuery(payload: Record<string, unknown>): AuditQuery | string {
+  const limit = wholeNumber(payload.limit, 1, LIST_MAX);
+  const offset = wholeNumber(payload.offset, 0);
+  const from = wholeNumber(payload.from, 0);
+  const to = wholeNumber(payload.to, 0);
+  const event = text(payload.event);
+  const identityId = text(payload.identityId);
+  if (limit === null) return `limit must be a whole number from 1 to ${LIST_MAX}`;
+  if (offset === null) return "offset must be a whole number from 0";
+  if (from === null || to === null) return "from and to must be times in milliseconds since the epoch";
+  if (from !== undefined && to !== undefined && from > to) return "from must not be after to";
+  if (event === null || identityId === null) return "event and identityId must each be one non-empty value";
+  return {
+    limit: limit ?? LIST_LIMIT,
+    offset: offset ?? 0,
+    ...(event === undefined ? {} : { event }),
+    ...(identityId === undefined ? {} : { identityId }),
+    ...(from === undefined ? {} : { from }),
+    ...(to === undefined ? {} : { to }),
+  };
+}
+
 function deletedUsernameOf(ctx: Context): string | undefined {
   if (ctx.trigger.kind !== "event") return undefined;
   const result = ctx.payload.result;
@@ -59,6 +97,7 @@ export default defineModule({
 
   async setup(config, deps): Promise<Instance> {
     const audit = await createAuditPersistence(deps.get(PERSISTENCE));
+    if (config.retentionDays === undefined) logWarn(deps.logger, "audit/persistence: no retentionDays configured, so audit entries are kept until someone deletes them; set retentionDays to the period your policy names");
     return { ...audit, securityEvents: config.securityEvents, recordAttemptedUsername: config.recordAttemptedUsername, failedSteps: config.failedSteps, logger: deps.logger, ...(config.retentionDays === undefined ? {} : { retentionDays: config.retentionDays }) };
   },
 
@@ -95,6 +134,13 @@ export default defineModule({
       if (isErr(changed)) return ctx.fail(changed.error);
       return ok({ ...ctx, result: { entries: changed.value } });
     },
+    list: async (ctx: Context) => {
+      const query = listQuery(ctx.payload);
+      if (typeof query === "string") return ctx.fail("VALIDATION", `audit.list: ${query}`);
+      const page = await audit.list(query);
+      if (isErr(page)) return ctx.fail(page.error);
+      return ok({ ...ctx, result: page.value });
+    },
     prune: async (ctx: Context) => {
       if (audit.retentionDays === undefined) return ctx.fail("VALIDATION", "audit.prune: no retentionDays configured");
       const removed = await audit.prune(audit.retentionDays);
@@ -113,6 +159,43 @@ export default defineModule({
       input: { type: "object", additionalProperties: true },
       output: { type: "object", properties: { entries: { type: "number" } }, required: ["entries"] },
       errors: { 400: "no user id, or an id that is not a UUID" },
+    },
+    list: {
+      summary: "List audit entries newest first, filtered by the exact `event`, the acting `identityId` and the span `from`–`to` of `at` in milliseconds, both bounds included",
+      reads: ["payload"],
+      writes: ["result"],
+      query: {
+        event: { type: "string", minLength: 1 },
+        identityId: { type: "string", minLength: 1 },
+        from: { type: "integer", minimum: 0 },
+        to: { type: "integer", minimum: 0 },
+        limit: { type: "integer", minimum: 1, maximum: LIST_MAX },
+        offset: { type: "integer", minimum: 0 },
+      },
+      output: {
+        type: "object",
+        properties: {
+          items: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                id: { type: "string" },
+                eventId: { type: ["string", "null"] },
+                event: { type: "string" },
+                at: { type: "number" },
+                identityId: { type: ["string", "null"] },
+                ip: { type: ["string", "null"] },
+                params: { type: "object", additionalProperties: { type: "string" } },
+              },
+              required: ["id", "eventId", "event", "at", "identityId", "ip", "params"],
+            },
+          },
+          total: { type: "number" },
+        },
+        required: ["items", "total"],
+      },
+      errors: { 400: `a limit outside 1–${LIST_MAX}, a negative or fractional offset, from or to that is no time in milliseconds, from after to` },
     },
     prune: {
       summary: "Remove every audit entry older than the configured `retentionDays`",

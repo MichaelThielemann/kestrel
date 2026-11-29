@@ -88,6 +88,7 @@ export default defineConfig({
     { http: "DELETE /users/:id", pipeline: "deleteUser" },
     { http: "POST /admin/users/:id/revisions/reassign", pipeline: "retryReassignRevisionAuthor" },
     { http: "POST /admin/users/:id/audit/anonymize", pipeline: "retryAnonymizeAuditUser" },
+    { http: "GET /admin/audit", pipeline: "listAudit" },
     { http: "POST /users/:id/deactivate", pipeline: "deactivateUser" },
     { http: "POST /users/:id/activate", pipeline: "activateUser" },
     { http: "GET /admin/publish-status/pages/:id", pipeline: "pagePublishStatus" },

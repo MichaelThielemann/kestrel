@@ -3735,6 +3735,7 @@
         "audit.record",
         "audit.recordActor",
         "audit.anonymize",
+        "audit.list",
         "audit.prune"
       ],
       "eventHook": false,
@@ -13693,6 +13694,112 @@
       }
     },
     {
+      "name": "audit.list",
+      "module": "audit/persistence",
+      "factory": false,
+      "description": {
+        "summary": "List audit entries newest first, filtered by the exact `event`, the acting `identityId` and the span `from`–`to` of `at` in milliseconds, both bounds included",
+        "reads": [
+          "payload"
+        ],
+        "writes": [
+          "result"
+        ],
+        "query": {
+          "event": {
+            "type": "string",
+            "minLength": 1
+          },
+          "identityId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "from": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "to": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "eventId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "event": {
+                    "type": "string"
+                  },
+                  "at": {
+                    "type": "number"
+                  },
+                  "identityId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "ip": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "params": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "id",
+                  "eventId",
+                  "event",
+                  "at",
+                  "identityId",
+                  "ip",
+                  "params"
+                ]
+              }
+            },
+            "total": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "items",
+            "total"
+          ]
+        },
+        "errors": {
+          "400": "a limit outside 1–200, a negative or fractional offset, from or to that is no time in milliseconds, from after to"
+        }
+      }
+    },
+    {
       "name": "audit.prune",
       "module": "audit/persistence",
       "factory": false,
@@ -21494,6 +21601,166 @@
               "required": [
                 "_paths"
               ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "listAudit",
+      "steps": [
+        {
+          "spec": "authn.requireUser",
+          "name": "authn.requireUser",
+          "module": "authn/multi",
+          "description": {
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "reads": [],
+            "writes": [
+              "token",
+              "identity"
+            ],
+            "security": "required",
+            "errors": {
+              "401": "not authenticated",
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+            }
+          }
+        },
+        {
+          "spec": "authz.requireRole",
+          "name": "authz.requireRole",
+          "module": "authz/roles",
+          "description": {
+            "summary": "Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names",
+            "reads": [
+              "identity?"
+            ],
+            "writes": [],
+            "errors": {
+              "401": "not authenticated",
+              "403": "this account has no role"
+            }
+          }
+        },
+        {
+          "spec": "authz.require:audit.read",
+          "name": "authz.require",
+          "module": "authz/roles",
+          "description": {
+            "summary": "Requires permission audit.read",
+            "reads": [],
+            "writes": [],
+            "security": "required",
+            "errors": {
+              "401": "not authenticated",
+              "403": "missing permission audit.read"
+            }
+          }
+        },
+        {
+          "spec": "audit.list",
+          "name": "audit.list",
+          "module": "audit/persistence",
+          "description": {
+            "summary": "List audit entries newest first, filtered by the exact `event`, the acting `identityId` and the span `from`–`to` of `at` in milliseconds, both bounds included",
+            "reads": [
+              "payload"
+            ],
+            "writes": [
+              "result"
+            ],
+            "query": {
+              "event": {
+                "type": "string",
+                "minLength": 1
+              },
+              "identityId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "from": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "to": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 200
+              },
+              "offset": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "output": {
+              "type": "object",
+              "properties": {
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "eventId": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "event": {
+                        "type": "string"
+                      },
+                      "at": {
+                        "type": "number"
+                      },
+                      "identityId": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "ip": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "eventId",
+                      "event",
+                      "at",
+                      "identityId",
+                      "ip",
+                      "params"
+                    ]
+                  }
+                },
+                "total": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "items",
+                "total"
+              ]
+            },
+            "errors": {
+              "400": "a limit outside 1–200, a negative or fractional offset, from or to that is no time in milliseconds, from after to"
             }
           }
         }
@@ -35719,6 +35986,11 @@
         "method": "POST",
         "path": "/admin/users/:id/audit/anonymize",
         "pipeline": "retryAnonymizeAuditUser"
+      },
+      {
+        "method": "GET",
+        "path": "/admin/audit",
+        "pipeline": "listAudit"
       },
       {
         "method": "POST",

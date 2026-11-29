@@ -4,8 +4,8 @@ Writes one entry per event (`eventId`, `event`, `at`, `identityId`, `ip`, `param
 or user it is about) lands in `params.id` when the route had none. An event about several objects
 carries their `ids`; they land in `params.ids` as a JSON array (`["m1","m2"]`). Of an event emitted
 `?with=result` only `result.roles` is kept, sorted, as a JSON array in `params.roles`, so
-`events.emit:user.updated?with=result` records the roles an account has after the change. Provides no contract, only the steps `audit.record`, `audit.anonymize` and
-`audit.prune`, meant for pipelines started by an event or a cron trigger. Results and payloads of
+`events.emit:user.updated?with=result` records the roles an account has after the change. Provides no contract, only the steps `audit.record`, `audit.recordActor`, `audit.anonymize` and
+`audit.prune`, meant for pipelines started by an event or a cron trigger, and `audit.list` to read the entries back. Results and payloads of
 the originating pipeline are never stored, apart from those roles. Requires `persistence@1`.
 
 **Personal data.** An entry names a user by id: `identityId` (who acted) and any param that
@@ -53,9 +53,17 @@ writes none. The line never carries the attempted username of a sign-in entry, a
 in the log once written: neither `audit.anonymize` nor `retentionDays` reaches it; how long the lines stay is
 up to whoever collects the process output. A log drain is as trustworthy as the platform that runs it.
 
+**Reading the trail.** `audit.list` answers one page of entries, newest first, as
+`{ items: [{ id, eventId, event, at, identityId, ip, params }], total }`. It reads the query `event` (one exact
+name), `identityId`, `from` and `to` (milliseconds since the epoch, both bounds included), `limit` (1–200, default
+50) and `offset`; any other value of these answers 400. The step checks no permission and returns personal data,
+the attempted usernames included: run it behind `authn.requireUser` and a permission of its own, such as
+`authz.require:audit.read`.
+
 **Retention.** `retentionDays` (no default) is how long an entry is kept. `audit.prune` deletes
 everything older than that and reports `{ removed }`; without the config key it fails 400, because
-a prune with no rule would silently keep everything. Wire it to a cron trigger.
+a prune with no rule would silently keep everything. Wire it to a cron trigger. Without `retentionDays` the module
+logs a warning at every start, because entries are then kept until someone deletes them; it deletes nothing.
 
 An event redelivered with the same `eventId` is skipped: `record` looks the id up before inserting.
 `persistence@1` has no unique constraint, so the check is a read followed by a write — two
@@ -79,6 +87,7 @@ unavailable; it never fails otherwise.
 | `audit.record` | Persist an audit log entry for an emitted event | `payload` | – | object | – | – | – | no |
 | `audit.recordActor` | Persist an audit log entry for an emitted event with its caller and address but without its params and id, so it names no one the event was about | `payload` | – | object | – | – | – | no |
 | `audit.anonymize` | Strip the user in `params.id` or the event payload's `id` from every audit entry: their identity id, every param holding it and their id in `params.ids` go, and in a run started by an event also the login name in `payload.result.username` from sign-in entries; the event, its time and the other params stay | `params.id`, `payload` | `result` | object | { entries: number, … } | 400 no user id, or an id that is not a UUID | – | no |
+| `audit.list` | List audit entries newest first, filtered by the exact `event`, the acting `identityId` and the span `from`–`to` of `at` in milliseconds, both bounds included | `payload` | `result` | ?event: string, identityId: string, from: integer, to: integer, limit: integer, offset: integer | { items: object[], total: number, … } | 400 a limit outside 1–200, a negative or fractional offset, from or to that is no time in milliseconds, from after to | – | no |
 | `audit.prune` | Remove every audit entry older than the configured `retentionDays` | – | `result` | – | { removed: number, … } | 400 no `retentionDays` configured | – | no |
 
 Pipelines in `examples/minimal` using these steps:
@@ -86,6 +95,7 @@ Pipelines in `examples/minimal` using these steps:
 - **anonymizeAuditUser** (event user.deleted): **`audit.anonymize`**
 - **auditAuth** (event auth.loggedIn, event auth.loggedOut): **`audit.record`**
 - **auditUsers** (event user.auditAnonymizeRetried, event user.revisionsReassignRetried): **`audit.recordActor`**
+- **listAudit** (GET /admin/audit): `authn.requireUser` → `authz.requireRole` → `authz.require:audit.read` → **`audit.list`**
 - **pruneAudit** (cron 45 3 * * *): **`audit.prune`**
 - **retryAnonymizeAuditUser** (POST /admin/users/:id/audit/anonymize): `authn.requireUser` → `authz.requireRole` → `authz.require:users.manage` → `authn.requireRecentAuth:300` → `authn.requireAbsentUser` → **`audit.anonymize`** → `events.emit:user.auditAnonymizeRetried` → `events.relay`
 
