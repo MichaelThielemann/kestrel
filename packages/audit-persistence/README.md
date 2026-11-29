@@ -4,7 +4,7 @@ Writes one entry per event (`eventId`, `event`, `at`, `identityId`, `ip`, `param
 or user it is about) lands in `params.id` when the route had none. An event about several objects
 carries their `ids`; they land in `params.ids` as a JSON array (`["m1","m2"]`). Of an event emitted
 `?with=result` only `result.roles` is kept, sorted, as a JSON array in `params.roles`, so
-`events.emit:user.updated?with=result` records the roles an account has after the change. Provides no contract, only the steps `audit.record`, `audit.recordActor`, `audit.anonymize` and
+`events.emit:user.updated?with=result` records the roles an account has after the change. Provides no contract, only the steps `audit.record`, `audit.recordAs`, `audit.recordActor`, `audit.anonymize` and
 `audit.prune`, meant for pipelines started by an event or a cron trigger, and `audit.list` to read the entries back. Results and payloads of
 the originating pipeline are never stored, apart from those roles. Requires `persistence@1`.
 
@@ -44,14 +44,18 @@ up; other spellings, names the user had before a rename and names of nobody stay
 removes them.
 
 **Log line.** Every entry the module writes, from a step or as a security entry, is also written to the
-log as an `info` line with the message `audit` and the fields `category` (`security` for an event named
-`auth.*`, `access.*` or `user.*`, `change` for every other), `event`, `at`
+log as an `info` line with the message `audit` and the fields `category`, `event`, `at`
 (milliseconds since the epoch), `eventId` (when the event had one), `identityId`, `ip` and `params` (left out when
 empty). A redelivered event that `record` skips writes no second line, and an entry that could not be stored
 writes none. The line never carries the attempted username of a sign-in entry, and the line of
 `audit.recordActor` carries no `params`, as its entry has none. Identity id, address and the ids in `params` stay
 in the log once written: neither `audit.anonymize` nor `retentionDays` reaches it; how long the lines stay is
 up to whoever collects the process output. A log drain is as trustworthy as the platform that runs it.
+
+The `category` of a security entry is `security`. For an entry from `audit.record` or `audit.recordActor` it is
+`security` when the event is named `auth.*`, `access.*` or `user.*` and `change` for every other event;
+`audit.recordAs:<category>` records like `audit.record` with the category it names, `security` or `change`, and
+refuses any other at boot.
 
 **Reading the trail.** `audit.list` answers one page of entries, newest first, as
 `{ items: [{ id, eventId, event, at, identityId, ip, params }], total }`. It reads the query `event` (one exact
@@ -85,7 +89,8 @@ unavailable; it never fails otherwise.
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|
-| `audit.record` | Persist an audit log entry for an emitted event | `payload` | – | object | – | – | – | no |
+| `audit.record` | Persist an audit log entry for an emitted event; its log line's category is security for an event named auth.*, access.* or user.*, change for every other | `payload` | – | object | – | – | – | no |
+| `audit.recordAs:<arg>` | Persist an audit log entry for an emitted event, as audit.record does, with the log line's category <arg> (security or change) | `payload` | – | object | – | – | – | no |
 | `audit.recordActor` | Persist an audit log entry for an emitted event with its caller and address but without its params and id, so it names no one the event was about | `payload` | – | object | – | – | – | no |
 | `audit.anonymize` | Strip the user in `params.id` or the event payload's `id` from every audit entry: their identity id, every param holding it and their id in `params.ids` go, and in a run started by an event also the login name in `payload.result.username` from sign-in entries; the event, its time and the other params stay | `params.id`, `payload` | `result` | object | { entries: number, … } | 400 no user id, or an id that is not a UUID | – | no |
 | `audit.list` | List audit entries newest first, filtered by the exact `event`, the acting `identityId` and the span `from`–`to` of `at` in milliseconds, both bounds included | `payload` | `result` | ?event: string, identityId: string, from: integer, to: integer, limit: integer, offset: integer | { items: object[], total: number, … } | 400 a limit outside 1–200, a negative or fractional offset, from or to that is no time in milliseconds, from after to | – | no |

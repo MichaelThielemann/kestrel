@@ -3733,6 +3733,7 @@
       },
       "steps": [
         "audit.record",
+        "audit.recordAs",
         "audit.recordActor",
         "audit.anonymize",
         "audit.list",
@@ -13633,7 +13634,23 @@
       "module": "audit/persistence",
       "factory": false,
       "description": {
-        "summary": "Persist an audit log entry for an emitted event",
+        "summary": "Persist an audit log entry for an emitted event; its log line's category is security for an event named auth.*, access.* or user.*, change for every other",
+        "reads": [
+          "payload"
+        ],
+        "writes": [],
+        "input": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    },
+    {
+      "name": "audit.recordAs",
+      "module": "audit/persistence",
+      "factory": true,
+      "description": {
+        "summary": "Persist an audit log entry for an emitted event, as audit.record does, with the log line's category <arg> (security or change)",
         "reads": [
           "payload"
         ],
@@ -15009,7 +15026,7 @@
           "name": "audit.record",
           "module": "audit/persistence",
           "description": {
-            "summary": "Persist an audit log entry for an emitted event",
+            "summary": "Persist an audit log entry for an emitted event; its log line's category is security for an event named auth.*, access.* or user.*, change for every other",
             "reads": [
               "payload"
             ],

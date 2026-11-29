@@ -12,7 +12,8 @@
   `retentionDays` is not configured, since entries are then kept until someone deletes them. Nothing is deleted.
 
 - `audit-persistence`: every entry the module writes is also an `info` log line `audit` with a `category` field
-  (`security` for an event named `auth.*`, `access.*` or `user.*`, `change` for every other), the event, its time, `eventId`, `identityId`, `ip` and the params, without the attempted username of a sign-in and
+  (`security` for a security entry and for an event named `auth.*`, `access.*` or `user.*`, `change` for every other,
+  or the one the new step `audit.recordAs:<security|change>` names), the event, its time, `eventId`, `identityId`, `ip` and the params, without the attempted username of a sign-in and
   without params for `audit.recordActor`. A redelivered event writes no second line. `Audit.recordOnce(entry)` writes
   an entry like `record` and answers `{ created }`, `false` when the `eventId` was already stored; `record` is
   unchanged.

@@ -6,6 +6,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Contract } from "@michaelthielemann/kestrel/defineContract";
 import type { AttachContext, Deps, Introspection, ModuleWarningInput } from "@michaelthielemann/kestrel/defineModule";
 import type { RunEndEvent, RunObserver } from "@michaelthielemann/kestrel";
+import { isStepFactory } from "@michaelthielemann/kestrel/context";
 import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
 import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
@@ -356,6 +357,24 @@ describe("audit/persistence log lines", () => {
       ["migrations.applied", "change"],
       ["authority.changed", "change"],
     ]);
+  });
+
+  it("takes the category recordAs names, whatever the event is called", async () => {
+    const { instance, db, logger } = await bootLogged();
+    const asChange = definePipeline({ name: "asChange", steps: ["audit.recordAs:change"] });
+    const asSecurity = definePipeline({ name: "asSecurity", steps: ["audit.recordAs:security"] });
+    await runPipeline(asChange, { body: { eventId: "r1", event: "user.purged", at: 1, identity: null, params: {}, id: "u1" } }, { modules: [{ module, instance }] });
+    await runPipeline(asSecurity, { body: { eventId: "r2", event: "page.deleted", at: 2, identity: null, params: {} } }, { modules: [{ module, instance }] });
+    expect(auditLines(logger).map((line) => [line.event, line.category])).toEqual([["user.purged", "change"], ["page.deleted", "security"]]);
+    expect(expectOk(await db.findOne<{ id: string; params: Record<string, string> }>(COLLECTION, { eventId: "r1" }))?.params).toEqual({ id: "u1" });
+  });
+
+  it("refuses a category recordAs does not know at boot", () => {
+    const steps = module.steps?.(boundaryCast<Audit & { logger: Logger }>({ logger: silentLogger }, "host"));
+    const factory = steps?.recordAs;
+    expect(isStepFactory(factory)).toBe(true);
+    if (!isStepFactory(factory)) return;
+    expect(() => factory("audit")).toThrow(/security.*change/);
   });
 
   it("writes no line when the entry was not stored", async () => {

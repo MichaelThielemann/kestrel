@@ -172,6 +172,7 @@ prefix).
 | `redirects.listAuto` | none |
 | `redirects.removeAuto` | none |
 | `audit.record` | none |
+| `audit.recordAs` | none |
 | `audit.recordActor` | none |
 | `audit.anonymize` | none |
 | `audit.list` | none |

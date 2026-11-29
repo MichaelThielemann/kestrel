@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { PERSISTENCE, type PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence";
-import type { Context } from "@michaelthielemann/kestrel/context";
+import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
@@ -26,14 +26,21 @@ function userIdOf(ctx: Context): string | null {
 
 const SECURITY_PREFIXES = ["auth.", "access.", "user."];
 
-function categoryOf(event: string): "security" | "change" {
+const CATEGORIES = ["security", "change"] as const;
+type Category = (typeof CATEGORIES)[number];
+
+function categoryOf(event: string): Category {
   return SECURITY_PREFIXES.some((prefix) => event.startsWith(prefix)) ? "security" : "change";
 }
 
-function logEntry(logger: Logger, entry: AuditEntry): void {
+function isCategory(value: string): value is Category {
+  return CATEGORIES.some((category) => category === value);
+}
+
+function logEntry(logger: Logger, entry: AuditEntry, category: Category): void {
   const params = Object.fromEntries(Object.entries(entry.params).filter(([key]) => key !== "username"));
   logger.info("audit", {
-    category: categoryOf(entry.event),
+    category,
     event: entry.event,
     at: entry.at,
     ...(entry.eventId === null ? {} : { eventId: entry.eventId }),
@@ -43,10 +50,10 @@ function logEntry(logger: Logger, entry: AuditEntry): void {
   });
 }
 
-async function recordAndLog(audit: Instance, entry: AuditEntry): Promise<Result<void, PersistenceError>> {
+async function recordAndLog(audit: Instance, entry: AuditEntry, category: Category = categoryOf(entry.event)): Promise<Result<void, PersistenceError>> {
   const recorded = await audit.recordOnce(entry);
   if (isErr(recorded)) return recorded;
-  if (recorded.value.created) logEntry(audit.logger, entry);
+  if (recorded.value.created) logEntry(audit.logger, entry, category);
   return ok();
 }
 
@@ -118,7 +125,7 @@ export default defineModule({
       runEnd(event) {
         const entry = securityEntry(event, audit.failedSteps, { recordAttemptedUsername: audit.recordAttemptedUsername });
         if (entry === null || !keep(entry)) return;
-        void recordAndLog(audit, entry).then((recorded) => {
+        void recordAndLog(audit, entry, "security").then((recorded) => {
           if (isErr(recorded)) audit.logger.error("audit/persistence: a security entry was not recorded", { event: entry.event, code: recorded.error.code });
         });
       },
@@ -131,6 +138,14 @@ export default defineModule({
       if (isErr(recorded)) return ctx.fail(recorded.error);
       return ok(ctx);
     },
+    recordAs: stepFactory((category: string) => {
+      if (!isCategory(category)) throw new Error(`audit.recordAs: the category must be ${CATEGORIES.join(" or ")}, not "${category}"`);
+      return async (ctx: Context) => {
+        const recorded = await recordAndLog(audit, entryFromEventData(ctx.payload), category);
+        if (isErr(recorded)) return ctx.fail(recorded.error);
+        return ok(ctx);
+      };
+    }),
     recordActor: async (ctx: Context) => {
       const recorded = await recordAndLog(audit, { ...entryFromEventData(ctx.payload), params: {} });
       if (isErr(recorded)) return ctx.fail(recorded.error);
@@ -160,7 +175,8 @@ export default defineModule({
   }),
 
   describe: () => ({
-    record: { summary: "Persist an audit log entry for an emitted event", reads: ["payload"], writes: [], input: { type: "object", additionalProperties: true } },
+    record: { summary: "Persist an audit log entry for an emitted event; its log line's category is security for an event named auth.*, access.* or user.*, change for every other", reads: ["payload"], writes: [], input: { type: "object", additionalProperties: true } },
+    recordAs: (category: string) => ({ summary: `Persist an audit log entry for an emitted event, as audit.record does, with the log line's category ${category} (security or change)`, reads: ["payload"], writes: [], input: { type: "object", additionalProperties: true } }),
     recordActor: { summary: "Persist an audit log entry for an emitted event with its caller and address but without its params and id, so it names no one the event was about", reads: ["payload"], writes: [], input: { type: "object", additionalProperties: true } },
     anonymize: {
       summary: "Strip the user in `params.id` or the event payload's `id` from every audit entry: their identity id, every param holding it and their id in `params.ids` go, and in a run started by an event also the login name in `payload.result.username` from sign-in entries; the event, its time and the other params stay",
