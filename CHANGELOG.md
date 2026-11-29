@@ -435,6 +435,9 @@
 
 ### Fixed
 
+- `core`: a `:param` segment whose decoded value contains `/` (sent as `%2F`) no longer matches, on the core
+  server, in the h3 adapter and in `matchRoute`; the request answers 404, also on a consumer's own routes. This is
+  the rule the docs already gave for every segment; before, only the `*rest` part refused it.
 - `examples/minimal` (the reference instance `docs/api.md` describes) matches the wiring its editors use. `readPage` and
   `listPages` run `site.attachPaths:pages?reachable`, so anonymous callers receive `_paths`. `createUser`,
   `updateUser`, `deleteUser`, `setPassword`, `deactivateUser`, `activateUser`, `retryAnonymizeAuditUser` and

@@ -148,7 +148,8 @@ Three forms, all equal-standing inputs to the same runner:
 - **http** — `<METHOD> <path>` with `GET|POST|PUT|PATCH|DELETE`. `:name` captures one segment,
   `*name` as the last segment captures the rest of the path; exact routes beat wildcards. Per
   segment the order is literal, then `:param`, then the end of the route, then `*rest`, so a literal
-  route wins whenever it was registered. Route parameters arrive as `ctx.params`.
+  route wins whenever it was registered. A `:param` is exactly one segment: a percent-encoded `/` in
+  it does not match. Route parameters arrive as `ctx.params`.
 - **event** — needs a module providing the event trigger hook (`events-direct` or
   `events-queue`; the bus module `events-inmemory` provides `events@1` but no hook); without one,
   configured event triggers abort the boot. An event that nothing emits is a boot warning, not an

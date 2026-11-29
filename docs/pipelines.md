@@ -255,8 +255,9 @@ export default defineConfig({
 
 Routes: `:name` captures one segment, `*name` as the last segment captures the rest of the
 path (possibly empty); exact routes win over wildcards, and per segment the order is literal,
-`:param`, end of route, `*rest`. A percent-encoded `/` inside a segment never matches, because it
-would make the rest of the path indistinguishable from a deeper one. `use` is a package name or a
+`:param`, end of route, `*rest`. A percent-encoded `/` inside a segment never matches, neither in a
+`:param` nor in the `*rest` part, because it would make the rest of the path indistinguishable from a
+deeper one. `use` is a package name or a
 relative path; the default export must be a `defineModule()`. Only installed or listed
 modules are active — Kestrel brings nothing along implicitly.
 
@@ -590,7 +591,9 @@ for every route parameter that all of the pipeline's HTTP routes bind. Under an 
 `params.<p>` read counts as satisfied, since the envelope can carry arbitrary params. In a pure
 cron pipeline, or when no HTTP route binds a given parameter, that read is never satisfied —
 except in a pipeline with no trigger at all (reachable only via a direct `run()` call, as in a
-test), where the caller supplies the params itself.
+test), where the caller supplies the params itself. Only HTTP params go through the router: an event
+envelope or a direct `run()` call can set any `params`, so a step cannot rely on a param being one
+path segment.
 
 The check proves only that an earlier step writes an overlapping path (the path itself, a parent of
 it or a path below it); it does not look at the shape of the value. A `result` write satisfies a

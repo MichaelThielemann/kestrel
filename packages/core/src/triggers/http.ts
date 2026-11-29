@@ -91,7 +91,7 @@ export function matchRoute(routes: readonly Route[], method: string, pathname: s
       }
       const raw = parts[i];
       const part = raw === undefined ? undefined : decodeSegment(raw);
-      if (part === undefined) ok = false;
+      if (part === undefined || (seg.startsWith(":") && part.includes("/"))) ok = false;
       else if (seg.startsWith(":")) params[seg.slice(1)] = part;
       else if (seg !== part) ok = false;
       if (!ok) break;

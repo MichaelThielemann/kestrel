@@ -58,6 +58,13 @@ describe("http routes", () => {
     expect(matchRoute(wild, "GET", "/site/a/b")?.params).toEqual({ path: "a/b" });
   });
 
+  it("a param whose decoded value holds a separator does not match", () => {
+    const media = [parseRoute("GET /media/:id/file", "readFile")];
+    expect(matchRoute(media, "GET", "/media/a%2Fb/file")).toBeUndefined();
+    expect(matchRoute(media, "GET", "/media/a%2fb/file")).toBeUndefined();
+    expect(matchRoute(media, "GET", "/media/abc/file")?.params).toEqual({ id: "abc" });
+  });
+
   it("recognizes literal and encoded dot segments, not dots inside a segment or in the query", () => {
     for (const path of ["/a/../b", "/a/%2e%2e/b", "/a/.%2E/b", "/./a", "/a/.", "/a\\..\\b", "/a/%2E"]) expect(hasDotSegment(path), path).toBe(true);
     for (const path of ["/a/b", "/.well-known/x", "/a/...", "/a/b.c", "/a?x=/../b", "/a#/../b", "/"]) expect(hasDotSegment(path), path).toBe(false);
