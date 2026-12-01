@@ -386,6 +386,8 @@
   with `authn_users` but without `authn_sessions` (or the other way round), or a login table without a column the
   comparison reads, makes `lossReport` throw instead of ending the restore: `restore` warns, reports `loss: null`
   and asks `access-changes` in every environment; a rollback goes on as when it cannot read the database.
+  A scripted restore of a non-production environment with `--yes` therefore needs the answer `access-changes` in its
+  `--answers` file when users differ: a backup older than the login module, or only one login table on one side.
 - `replication-sqlite`: when the rebuild of a missing file under `restoreOnStart` restores a generation whose snapshot
   is stamped more than five minutes after the machine's time, the start reports a boot warning with
   `check: "generation-ahead"` that names the generation and says to check the clock. The snapshot's time is compared,
