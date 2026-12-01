@@ -87,6 +87,7 @@ describe("command lines", () => {
         ["restore", "--to", "local", "copy", "--at", "2026-11-27T14:59:00Z", "--latest"],
         ["restore", "--to", "local", "copy", "--generation", "20261127T000000Z", "--latest"],
         ["restore", "--to", "local", "copy", "--at", "2026-11-27T14:59:00Z", "--with-media"],
+        ["restore", "--to", "local", "copy", "--latest", "--scrub-accounts", "--keep-sessions"],
         ["restore", "--at", "2026-11-27T14:59:00"],
         ["restore", "--at", "yesterday"],
         ["restore", "--at"],

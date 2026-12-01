@@ -78,7 +78,7 @@ export const USAGE = `usage:
   backup prune [--dry-run]
   restore --backup <id> [--no-safety-backup]
   restore (--at <time> | --generation <name>) [--no-safety-backup]
-  restore --to local <dir> (--backup <id> [--with-media] | --latest | --at <time> | --generation <name>) [--keep-sessions]
+  restore --to local <dir> (--backup <id> [--with-media] | --latest | --at <time> | --generation <name>) [--keep-sessions | --scrub-accounts]
   <time>: ISO 8601 with its offset, such as 2026-11-27T14:59:00Z, or epoch milliseconds
 common options: --env <name>, --json, --yes, --answers <file>, --keep (keep the local working directory),
   --break-lock (release the lock of a run that ended without releasing it)
@@ -113,7 +113,7 @@ export function parseArgs(argv: readonly string[], valueFlags: ReadonlySet<strin
 
 const parse = (argv: readonly string[]): Parsed => parseArgs(argv, VALUE_FLAGS);
 
-const KNOWN_FLAGS = new Set([...VALUE_FLAGS, "--freeze", "--dry-run", "--no-safety-backup", "--latest", "--with-media", "--keep-sessions", "--json", "--yes", "--keep", "--break-lock"]);
+const KNOWN_FLAGS = new Set([...VALUE_FLAGS, "--freeze", "--dry-run", "--no-safety-backup", "--latest", "--with-media", "--keep-sessions", "--scrub-accounts", "--json", "--yes", "--keep", "--break-lock"]);
 
 type Command =
   | { name: "status" }
@@ -123,7 +123,7 @@ type Command =
   | { name: "backup-prune"; dryRun: boolean }
   | { name: "restore"; backupId: string; noSafetyBackup: boolean }
   | { name: "restore-at"; point: PointTarget; noSafetyBackup: boolean }
-  | { name: "restore-local"; dir: string; backupId: string | null; point: PointTarget | null; withMedia: boolean; keepSessions: boolean };
+  | { name: "restore-local"; dir: string; backupId: string | null; point: PointTarget | null; withMedia: boolean; keepSessions: boolean; scrubAccounts: boolean };
 
 const COMMON_FLAGS = ["--env", "--json", "--yes", "--answers", "--keep", "--break-lock"];
 
@@ -135,7 +135,7 @@ const COMMANDS: Record<Command["name"], { label: string; flags: string[] }> = {
   "backup-prune": { label: "backup prune", flags: ["--dry-run"] },
   restore: { label: "restore --backup", flags: ["--backup", "--no-safety-backup"] },
   "restore-at": { label: "restore --at/--generation", flags: ["--at", "--generation", "--backup", "--no-safety-backup"] },
-  "restore-local": { label: "restore --to local", flags: ["--to", "--backup", "--latest", "--at", "--generation", "--with-media", "--keep-sessions"] },
+  "restore-local": { label: "restore --to local", flags: ["--to", "--backup", "--latest", "--at", "--generation", "--with-media", "--keep-sessions", "--scrub-accounts"] },
 };
 
 const usage = (message: string, element?: string): OpsError => new OpsError(message, 2, element);
@@ -210,7 +210,10 @@ function readCommand(parsed: Parsed): Command {
       if ([backup !== null, latest, point !== null].filter(Boolean).length !== 1) throw usage("restore --to local needs one of --backup <id>, --latest, --at <time> and --generation <name>", "--backup");
       const withMedia = parsed.flags.has("--with-media");
       if (backup === null && withMedia) throw usage("--with-media needs --backup <id>", "--with-media");
-      return { name, dir: sub, backupId: backup === null ? null : backupIdArgument(backup, "--backup"), point, withMedia, keepSessions: parsed.flags.has("--keep-sessions") };
+      const keepSessions = parsed.flags.has("--keep-sessions");
+      const scrubAccounts = parsed.flags.has("--scrub-accounts");
+      if (keepSessions && scrubAccounts) throw usage("--scrub-accounts removes the accounts, so --keep-sessions would leave sessions of accounts the copy no longer has", "--scrub-accounts");
+      return { name, dir: sub, backupId: backup === null ? null : backupIdArgument(backup, "--backup"), point, withMedia, keepSessions, scrubAccounts };
     }
     default:
       return { name };
@@ -489,8 +492,9 @@ export async function runOps(argv: readonly string[], options: RunOptions = {}):
         return 0;
       }
       case "restore-local": {
-        const result = await restoreToLocal(ctx, { dir: cmd.dir, backupId: cmd.backupId, withMedia: cmd.withMedia, keepSessions: cmd.keepSessions, ...(cmd.point === null ? {} : { point: cmd.point }) });
+        const result = await restoreToLocal(ctx, { dir: cmd.dir, backupId: cmd.backupId, withMedia: cmd.withMedia, keepSessions: cmd.keepSessions, scrubAccounts: cmd.scrubAccounts, ...(cmd.point === null ? {} : { point: cmd.point }) });
         out.info(`wrote ${result.file} (${result.sessionsDeleted} session(s) removed, ${result.originals} original(s))`);
+        if (result.scrubbed !== null) out.info(`removed ${result.scrubbed.authn_users} account(s), ${result.scrubbed.mfa_factors} second factor(s) and ${result.scrubbed.audit_entries} audit entr${result.scrubbed.audit_entries === 1 ? "y" : "ies"} from the copy`);
         await finish(true, {});
         emit("restore-local", { ok: true, ...result });
         return 0;

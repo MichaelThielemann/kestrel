@@ -1,7 +1,10 @@
-import { existsSync, mkdirSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vitest";
+import { createAuthnMulti, hashPassword } from "@michaelthielemann/kestrel-authn-multi/impl";
+import { createPersistenceSqlite } from "@michaelthielemann/kestrel-persistence-sqlite/impl";
+import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { createHarness, LOCATION, PREFIXES } from "./harness.fixture.ts";
 import { MemoryBucket, memoryStore } from "./memoryStore.ts";
 import { listGenerations } from "./replica.ts";
@@ -151,6 +154,101 @@ describe("restore --to local --with-media into a directory that does not exist y
       expect(failed.code).toBe(1);
       expect(failed.stderr).toContain("is missing");
       expect(readdirSync(out, { recursive: true }).map(String).sort()).toEqual(["blobs", join("blobs", "kept")]);
+    } finally {
+      await h.dispose();
+    }
+  });
+});
+
+describe("restore --to local --scrub-accounts", () => {
+  const HASH = "scrypt$0a1b2c3d4e5f60718293a4b5c6d7e8f9$deadbeefcafebabe0123456789abcdef0123456789abcdef0123456789abcdef";
+  const ADDRESS = "203.0.113.77";
+  const SECRET = "factor-secret-marker-5521";
+
+  async function seeded(name: string) {
+    const h = createHarness({ store: memoryStore(new MemoryBucket(name)) });
+    await h.app.start();
+    await h.app.seed();
+    h.app.run(`UPDATE authn_users SET "passwordHash" = ? WHERE "id" = 'u1'`, HASH);
+    h.app.run(`UPDATE mfa_factors SET "secret" = ?`, SECRET);
+    h.app.run(`UPDATE audit_entries SET "ip" = ?`, ADDRESS);
+    await h.app.sync();
+    const backup = await h.run(["backup", "create", "--json"]);
+    expect(backup.code).toBe(0);
+    return { h, id: String(backup.json.id) };
+  }
+
+  const count = (file: string, table: string): number => {
+    const db = new DatabaseSync(file, { readOnly: true });
+    try {
+      return Number(db.prepare(`SELECT count(*) AS n FROM "${table}"`).get()?.n);
+    } finally {
+      db.close();
+    }
+  };
+
+  it("keeps accounts, factors and audit entries without the flag", async () => {
+    const { h, id } = await seeded("scrub-off");
+    try {
+      const out = join(h.root, "plain");
+      const copied = await h.run(["restore", "--to", "local", out, "--backup", id, "--json"]);
+      expect(copied.code).toBe(0);
+      expect(copied.json.scrubbed).toBeNull();
+      const file = join(out, "kestrel.db");
+      expect([count(file, "authn_users"), count(file, "mfa_factors"), count(file, "audit_entries"), count(file, "pages")]).toEqual([2, 1, 1, 3]);
+      const bytes = readFileSync(file).toString("latin1");
+      for (const marker of [HASH, ADDRESS, SECRET]) expect(bytes).toContain(marker);
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it("empties the three tables, leaves the others and leaves no trace of their content in the file", async () => {
+    const { h, id } = await seeded("scrub-on");
+    try {
+      const out = join(h.root, "scrubbed");
+      const copied = await h.run(["restore", "--to", "local", out, "--backup", id, "--scrub-accounts", "--json"]);
+      expect(copied.code).toBe(0);
+      expect(copied.json.scrubbed).toEqual({ authn_users: 2, mfa_factors: 1, audit_entries: 1 });
+      const file = join(out, "kestrel.db");
+      expect([count(file, "authn_users"), count(file, "mfa_factors"), count(file, "audit_entries"), count(file, "authn_sessions")]).toEqual([0, 0, 0, 0]);
+      expect([count(file, "pages"), count(file, "media_items")]).toEqual([3, 3]);
+      const bytes = readFileSync(file).toString("latin1");
+      for (const marker of [HASH, ADDRESS, SECRET, "editor"]) expect(bytes).not.toContain(marker);
+      expect((await h.app.status()).state).toBe("started");
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it("leaves a database the real login module starts on: the bootstrap user signs in, an earlier user does not", async () => {
+    const { h, id } = await seeded("scrub-login");
+    try {
+      const out = join(h.root, "login");
+      const copied = await h.run(["restore", "--to", "local", out, "--backup", id, "--scrub-accounts"]);
+      expect(copied.code).toBe(0);
+      expect(copied.stdout).toContain("removed 2 account(s), 1 second factor(s) and 1 audit entry from the copy");
+      const db = createPersistenceSqlite({ file: join(out, "kestrel.db") });
+      try {
+        const authn = await createAuthnMulti({ identifier: "username", minPasswordLength: 8, sessionTtlSeconds: 3600, adminPermission: "users.manage", bootstrap: { username: "local-admin", passwordHash: hashPassword("local password"), roles: ["admin"] } }, db);
+        expect(expectOk(await authn.login({ username: "local-admin", password: "local password" }))).not.toBeNull();
+        expect(expectOk(await authn.login({ username: "editor", password: "local password" }))).toBeNull();
+      } finally {
+        db.close();
+      }
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it("refuses --keep-sessions with exit 2 before it touches the store", async () => {
+    const { h, id } = await seeded("scrub-keep");
+    try {
+      const out = join(h.root, "both");
+      const refused = await h.run(["restore", "--to", "local", out, "--backup", id, "--scrub-accounts", "--keep-sessions"]);
+      expect(refused.code).toBe(2);
+      expect(refused.stderr).toContain("--scrub-accounts");
+      expect(existsSync(out)).toBe(false);
     } finally {
       await h.dispose();
     }

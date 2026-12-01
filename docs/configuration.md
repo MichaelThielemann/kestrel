@@ -237,7 +237,7 @@ kestrel upgrade  migrate --db <copy> --blobs-dir <dir> [--root <dir>] [--plan] [
 kestrel status   [--env <name>] [--json]
 kestrel backup   create [--freeze] [--kind manual|scheduled|cutover] | list | verify <id> | prune [--dry-run]
 kestrel restore  --backup <id> [--no-safety-backup]
-kestrel restore  --to local <dir> (--backup <id> [--with-media] | --latest) [--keep-sessions]
+kestrel restore  --to local <dir> (--backup <id> [--with-media] | --latest) [--keep-sessions | --scrub-accounts]
 kestrel update   prepare [--full-media]
 kestrel update   accept | rollback | status | resume | abort [--run <id>]
 kestrel update   cleanup [--run <id>] [--dry-run]

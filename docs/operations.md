@@ -117,7 +117,9 @@ The format is that of this major, as the modules write it; it is not a separate 
 
 The copy holds personal data, among them `authn_users` (password hashes), `audit_entries` (client addresses) and
 `mfa_factors` (sealed second-factor secrets). [Personal data](api.md#personal-data) lists where each kind is stored and how it
-disappears; treat the copy like the database.
+disappears; treat the copy like the database, or add `--scrub-accounts`, which empties `authn_users`, `mfa_factors` and
+`audit_entries` before the file is written (nobody can sign in to such a copy except through the `bootstrap` user of a
+local `authn-multi` configuration).
 
 ## Moving an environment
 

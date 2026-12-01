@@ -76,6 +76,27 @@ export function deleteSessions(file: string): number {
   });
 }
 
+/** Rows `scrubAccounts` removed, by table. */
+export interface ScrubbedRows {
+  authn_users: number;
+  mfa_factors: number;
+  audit_entries: number;
+}
+
+/** Empties the user accounts, their second factors and the audit entries, which hold password hashes, factor secrets and client addresses; a missing table counts 0. */
+export function scrubAccounts(file: string): ScrubbedRows {
+  return withDb(file, false, (db) => {
+    const present = tables(db);
+    const empty = (table: string): number => {
+      if (!present.includes(table)) return 0;
+      const n = count(db, `SELECT count(*) AS n FROM ${quote(table)}`);
+      db.exec(`DELETE FROM ${quote(table)}`);
+      return n;
+    };
+    return { authn_users: empty(USERS_TABLE), mfa_factors: empty(FACTORS_TABLE), audit_entries: empty(AUDIT_TABLE) };
+  });
+}
+
 /** Where the rows of the media collection keep an original's blob key and checksum. */
 export interface MediaRows {
   collection: string;

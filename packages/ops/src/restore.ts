@@ -13,7 +13,7 @@ import { buildDatabase, checkPromotable, completeGeneration, listGenerations, ma
 import { updateSettings } from "./environments.ts";
 import { appClock, type ServerClock } from "./serverTime.ts";
 import { describeLoss } from "./lossText.ts";
-import { deleteSessions, hasAccessChanges, integrityCheck, lossReport, sha256, vacuumInto, type LossReport } from "./sqlite.ts";
+import { deleteSessions, hasAccessChanges, integrityCheck, lossReport, scrubAccounts, sha256, vacuumInto, type LossReport, type ScrubbedRows } from "./sqlite.ts";
 import { listMap, stableList, transfer, type ObjectInfo, type ObjectStore } from "./store.ts";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { latestDeployRun, readUpdateRun } from "./update/journal.ts";
@@ -531,6 +531,8 @@ export interface LocalRestoreOptions {
   backupId: string | null;
   withMedia: boolean;
   keepSessions: boolean;
+  /** Empties the accounts, second factors and audit entries before the copy is written; needs the sessions removed too. */
+  scrubAccounts?: boolean;
   /** With `backupId` null: the state of the replica at a time, or a whole generation, in place of the newest generation. */
   point?: PointTarget;
 }
@@ -563,7 +565,7 @@ function ignoresCase(dir: string): boolean {
 }
 
 /** Writes a backup's database (or the newest replica generation, an unfinished placement on top named and skipped, or the replica's state at {@link LocalRestoreOptions.point}) to `<dir>/kestrel.db`, sessions removed unless kept, optionally with the originals under `<dir>/blobs/` after the `confirm` answer; refused before anything is written when originals whose keys differ only in case meet a directory that does not tell them apart; no directory is created before the answer, and a run that fails removes the files and directories it created. */
-export async function restoreToLocal(ctx: OpsContext, options: LocalRestoreOptions): Promise<{ file: string; sessionsDeleted: number; originals: number }> {
+export async function restoreToLocal(ctx: OpsContext, options: LocalRestoreOptions): Promise<{ file: string; sessionsDeleted: number; scrubbed: ScrubbedRows | null; originals: number }> {
   const dir = resolve(options.dir);
   const file = join(dir, "kestrel.db");
   if (options.withMedia && options.backupId === null) throw new OpsError("--with-media needs --backup <id>", 2, "--with-media");
@@ -590,6 +592,7 @@ export async function restoreToLocal(ctx: OpsContext, options: LocalRestoreOptio
     if (options.withMedia && blobs.length !== manifest.blobs.count) throw new OpsError(`blobs.jsonl of backup ${manifest.id} ${entryCountMismatch(blobs.length, manifest.blobs.count)}, so the originals it lists are incomplete; the backup fails verification`, 1, "blobs.jsonl");
   }
   const sessionsDeleted = options.keepSessions ? 0 : deleteSessions(source);
+  const scrubbed = options.scrubAccounts === true ? scrubAccounts(source) : null;
   if (options.withMedia) {
     const twins = caseTwins(blobs);
     const first = twins[0];
@@ -624,5 +627,5 @@ export async function restoreToLocal(ctx: OpsContext, options: LocalRestoreOptio
     for (const created of createdDirs.reverse()) rmSync(created, { recursive: true, force: true });
     throw cause;
   }
-  return { file, sessionsDeleted, originals: written.length - 1 };
+  return { file, sessionsDeleted, scrubbed, originals: written.length - 1 };
 }

@@ -4,6 +4,11 @@
 
 ### Added
 
+- `ops`: `restore --to local <dir> --scrub-accounts` empties `authn_users`, `mfa_factors` and `audit_entries` before
+  the copy is written, so its file holds no password hash, second-factor secret or client address, not even in free
+  pages. It cannot be combined with `--keep-sessions` (exit 2). The `restore-local` result has the new field
+  `scrubbed` (`{ authn_users, mfa_factors, audit_entries }`, `null` without the flag). Without the flag the copy is
+  as before; the kestrel-ops README lists what a copy holds.
 - `cli`: `kestrel check` warns with `mixed-versions` (in `--json` under `host`, severity `warning`, `module` the
   package name, both versions in `reason`) about a backend module whose installed version differs from the core's,
   such as after updating only the core. With a host package, the copy installed below it counts, since the host loads
