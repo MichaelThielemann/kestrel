@@ -12,6 +12,7 @@ import { buildable, cutWarnings, replicaPoint, type PointTarget } from "./point.
 import { buildDatabase, checkPromotable, completeGeneration, listGenerations, majorOf, markerKey, namesAfterListed, promote, promotionName, readAcknowledgement, sealOf, SEALING_MAJOR, stableGenerations, type Acknowledgement, type Generation, type Promoted, type SealReport } from "./replica.ts";
 import { updateSettings } from "./environments.ts";
 import { appClock, type ServerClock } from "./serverTime.ts";
+import { describeLoss } from "./lossText.ts";
 import { deleteSessions, hasAccessChanges, integrityCheck, lossReport, sha256, vacuumInto, type LossReport } from "./sqlite.ts";
 import { listMap, stableList, transfer, type ObjectInfo, type ObjectStore } from "./store.ts";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -123,25 +124,6 @@ export async function restoreDelivery(ctx: OpsContext, site: readonly SiteEntry[
     await ctx.app.delete(key);
   }
   return { written, removed };
-}
-
-function describeLoss(ctx: OpsContext, loss: LossReport, point: string): string[] {
-  const lines = [fixedText`changes since ${literal(new Date(loss.since).toISOString())} that the restore discards or reverts:`];
-  for (const [table, d] of Object.entries(loss.tables)) lines.push(fixedText`  ${table}: ${d.added} newer row(s) dropped, ${d.changed} changed row(s) reverted, ${d.removed} deleted row(s) back`);
-  if (loss.auditEntriesAfter > 0) lines.push(fixedText`  audit entries after ${literal(point)}: ${loss.auditEntriesAfter}`);
-  const a = loss.access;
-  const access: Array<[string, string[]]> = [
-    [`users created after ${point}, removed`, a.created],
-    [`users deleted after ${point}, back`, a.deleted],
-    [`users deactivated after ${point}, active again`, a.deactivated],
-    ["users whose roles changed, old roles back", a.rolesChanged],
-    [`second factors reset after ${point}, old factor back`, a.mfaReset],
-  ];
-  lines.push(fixedText`access changes:`);
-  if (!hasAccessChanges(loss)) lines.push(fixedText`  none`);
-  for (const [label, users] of access) if (users.length > 0) lines.push(fixedText`  ${literal(label)}: ${users.join(", ")}`);
-  for (const line of lines) ctx.out.info(line);
-  return lines;
 }
 
 const kestrelMajor = (versions: Readonly<Record<string, string>> | null | undefined): number | null => majorOf(versions?.["@michaelthielemann/kestrel"] ?? versions?.[REPLICATION_PACKAGE] ?? null);
@@ -336,7 +318,8 @@ async function restoreStopped(ctx: OpsContext, manifest: Manifest, stop: { stopp
  * Reports what replacing the current database with `restoredDb` discards or reverts, since `since`, with `point`
  * naming the restored state in the report. Asks for `access-changes` when `needsConsent` holds for the report and the
  * environment is `production` or access changes; over an unreadable current database it says so, asks for
- * `unreadable-current` and, in `production`, for `access-changes`, and resolves to null.
+ * `unreadable-current` and, in `production`, for `access-changes`, and resolves to null; when the comparison itself
+ * fails, it warns, asks for `access-changes` in every environment and resolves to null.
  */
 export async function reportLoss(ctx: OpsContext, current: Current, restoredDb: string, since: number, point: string, needsConsent: (loss: LossReport) => boolean): Promise<LossReport | null> {
   if (current.kind === "unreadable") {
@@ -347,7 +330,17 @@ export async function reportLoss(ctx: OpsContext, current: Current, restoredDb: 
     if (ctx.env.production) await confirm(ctx.answers, "access-changes", fixedLines([...lines, fixedText`access changes cannot be listed; every login session ends; everyone signs in again`]));
     return null;
   }
-  const loss = lossReport(current.file, restoredDb, since);
+  let loss: LossReport;
+  try {
+    loss = lossReport(current.file, restoredDb, since);
+  } catch (cause) {
+    const reason = cause instanceof Error ? cause.message : String(cause);
+    const lines = [fixedText`the loss report cannot be built: ${reason}`, fixedText`access changes cannot be listed; every login session ends; everyone signs in again`];
+    for (const line of lines) ctx.out.warn(line);
+    await ctx.journal.record("loss-report", "failed", { error: reason });
+    await confirm(ctx.answers, "access-changes", fixedLines(lines));
+    return null;
+  }
   const lines = describeLoss(ctx, loss, point);
   await ctx.journal.record("loss-report", "done", { tables: loss.tables, auditEntriesAfter: loss.auditEntriesAfter, access: loss.access });
   if (needsConsent(loss) && (ctx.env.production || hasAccessChanges(loss))) await confirm(ctx.answers, "access-changes", fixedLines([...lines, fixedText`every login session ends; everyone signs in again`]));

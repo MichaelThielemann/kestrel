@@ -370,6 +370,27 @@ describe("update rollback", () => {
     await expectCutoverState(s, run.cutoverBackup ?? "");
   });
 
+  it("asks for the environment's name and names the missing table when the new release lost its sessions table, and rolls back once it is answered", async () => {
+    const s = await scenario();
+    const deployed = await deployUntil(s, "verify");
+    await writeAfterUpdate(s);
+    const app = s.h.target.app;
+    if (app === null) throw new Error("the new release does not run");
+    app.run(`DROP TABLE authn_sessions`);
+    await app.sync();
+
+    const first = await continueRun(s, deployed.runId, "update rollback", { yes: false });
+    const refused = await rollbackCommand(first.ctx, first.run);
+    expect(refused.exitCode).toBe(UPDATE_EXIT.refused);
+    expect(refused.message).toContain("rollback-accepted");
+    expect(s.h.output.warn.join("\n")).toContain("no authn_sessions table");
+    expect(s.h.output.info.join("\n")).toContain("what the rollback discards cannot be listed");
+    expect((await s.h.target.status()).state).toBe("started");
+
+    const { ctx, run } = await continueRun(s, deployed.runId, "update rollback", { answers: { "rollback-accepted": "prod" }, yes: false });
+    expect(await rollbackCommand(ctx, run)).toMatchObject({ exitCode: UPDATE_EXIT.done, state: "rolled-back" });
+  });
+
   it("after accept refuses with exit 1 without the environment's name as the answer, also with --yes, and with it reports the loss and takes a safety backup", async () => {
     const s = await scenario();
     const deployed = await deployUntil(s, "verify");

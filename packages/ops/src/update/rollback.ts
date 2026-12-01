@@ -460,7 +460,7 @@ function lossLines(loss: LossReport | null, since: number): string[] {
   for (const [table, d] of Object.entries(loss.tables)) lines.push(fixedText`  ${table}: ${d.added} newer row(s) dropped, ${d.changed} changed row(s) reverted, ${d.removed} deleted row(s) back`);
   if (loss.auditEntriesAfter > 0) lines.push(fixedText`  audit entries after the cutover: ${loss.auditEntriesAfter}`);
   const a = loss.access;
-  lines.push(fixedText`access changes: ${hasAccessChanges(loss) ? literal("") : literal("none")}`);
+  lines.push(a.checked ? fixedText`access changes: ${hasAccessChanges(loss) ? literal("") : literal("none")}` : fixedText`access changes not checked: no authn_users table`);
   for (const [label, users] of [["created", a.created], ["deleted", a.deleted], ["deactivated", a.deactivated], ["roles changed", a.rolesChanged], ["second factor reset", a.mfaReset]] as const) if (users.length > 0) lines.push(fixedText`  ${literal(label)}: ${users.join(", ")}`);
   return lines;
 }

@@ -282,6 +282,13 @@ backup exists. A running scheduled backup or update, whose lock beats, is no pro
    restore drops, reverts and brings back, the audit entries the backup does not hold, and the access changes: users
    created, deleted or deactivated, changed roles and reset second factors. A restore that would bring back
    revoked access, or any restore of a `production` environment, needs the answer `access-changes`.
+   A users or factors table that only one side holds counts as empty on the other, so every user of the backup is
+   listed as brought back when the stopped replica has none. When neither side has the users table (a site
+   without login), the report says `access changes not checked: no authn_users table` instead of `none`, and its
+   `loss.access.checked` is `false`; no question follows from that. When the stopped replica has `authn_users`
+   without `authn_sessions` or the other way round, or a login table lacks a column the comparison reads, the report
+   cannot be built: the restore warns, writes `loss: null`, and asks `access-changes` in every environment before it
+   goes on, as for an unreadable replica. An update rollback then lists nothing and asks for the environment's name.
    When the stopped replica has no generation or its newest one cannot be rebuilt (a listing that does not settle,
    or a segment that stays missing, also against its seal), there is nothing to compare:
    the restore says so and goes on only after the answer `unreadable-current`. A store operation that fails
@@ -435,7 +442,7 @@ migrations through `update.localBoot` with an environment of exactly its configu
 |---|---|---|
 | `confirm` | before a restore stops the app, before `--with-media` downloads | answers yes |
 | `unsealed-stop` | a stopped replica without a seal | never |
-| `access-changes` | a restore of a production environment that changes something, or one that brings back revoked access | never |
+| `access-changes` | a restore of a production environment that changes something, one that brings back revoked access, or one whose access changes cannot be listed | never |
 | `unreadable-current` | a restore over a replica without a generation or with one that cannot be rebuilt | never |
 | `prune-delete` | before prune deletes | answers yes |
 | `break-lock` | `--break-lock` finds a lock another run holds | never |

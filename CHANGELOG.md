@@ -377,6 +377,15 @@
 
 ### Changed
 
+- `ops`: the report of what a restore or a rollback discards no longer reads `access changes: none` when it
+  could not compare any access. `AccessChanges` (and `loss.access` in `kestrel-ops/restore@1`) has the new field
+  `checked`, `false` when neither the current database nor the backup has `authn_users`, and the report then says
+  `access changes not checked: no authn_users table`. A users or factors table that only one side has now counts as
+  empty on the other, so a backup without `authn_users` lists every current user as created, and a current database
+  without it lists every user of the backup as brought back; before, such a report was empty. A current database
+  with `authn_users` but without `authn_sessions` (or the other way round), or a login table without a column the
+  comparison reads, makes `lossReport` throw instead of ending the restore: `restore` warns, reports `loss: null`
+  and asks `access-changes` in every environment; a rollback goes on as when it cannot read the database.
 - `replication-sqlite`: when the rebuild of a missing file under `restoreOnStart` restores a generation whose snapshot
   is stamped more than five minutes after the machine's time, the start reports a boot warning with
   `check: "generation-ahead"` that names the generation and says to check the clock. The snapshot's time is compared,

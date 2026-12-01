@@ -147,6 +147,81 @@ describe("backup and restore against an in-memory store", () => {
     }
   });
 
+  it("warns, asks access-changes in every environment and still restores when the current database has the users table without the sessions table", async () => {
+    const h = createHarness({ store: memoryStore(new MemoryBucket("half-pair")), production: false });
+    try {
+      await h.app.start();
+      await h.app.seed();
+      const backup = await h.run(["backup", "create", "--freeze", "--json"]);
+      h.app.run(`DROP TABLE authn_sessions`);
+      await h.app.sync();
+
+      const refused = await h.run(["restore", "--backup", String(backup.json.id), "--yes"]);
+      expect(refused.code).toBe(1);
+      expect(refused.stderr).toContain("access-changes");
+      expect(refused.stderr).toContain("no authn_sessions table");
+      expect(refused.stderr).toContain("access changes cannot be listed");
+      expect((await h.app.status()).state).toBe("started");
+      h.app.run(`DROP TABLE authn_sessions`);
+      await h.app.sync();
+
+      const accepted = await h.run(["restore", "--backup", String(backup.json.id), "--yes", "--answers", h.answers({ "access-changes": "accept" }), "--json"]);
+      expect(accepted.code).toBe(0);
+      expect(accepted.json).toMatchObject({ loss: null });
+      expect(h.app.rows("authn_sessions")).toEqual([]);
+      expect(h.app.rows("authn_users")).toHaveLength(2);
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it("warns, asks access-changes in every environment and still restores when authn_users lacks a column the comparison reads", async () => {
+    const h = createHarness({ store: memoryStore(new MemoryBucket("renamed-column")), production: false });
+    try {
+      await h.app.start();
+      await h.app.seed();
+      const backup = await h.run(["backup", "create", "--freeze", "--json"]);
+      h.app.run(`ALTER TABLE authn_users RENAME COLUMN "roles" TO "role_list"`);
+      await h.app.sync();
+
+      const refused = await h.run(["restore", "--backup", String(backup.json.id), "--yes"]);
+      expect(refused.code).toBe(1);
+      expect(refused.stderr).toContain("access-changes");
+      expect(refused.stderr).toContain("the loss report cannot be built");
+      expect((await h.app.status()).state).toBe("started");
+
+      const accepted = await h.run(["restore", "--backup", String(backup.json.id), "--yes", "--answers", h.answers({ "access-changes": "accept" }), "--json"]);
+      expect(accepted.code).toBe(0);
+      expect(accepted.json).toMatchObject({ loss: null });
+      expect(h.app.rows("authn_users")).toHaveLength(2);
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it("says access changes were not checked, and asks nothing, for a site without login tables", async () => {
+    const h = createHarness({ store: memoryStore(new MemoryBucket("no-login")), production: false });
+    try {
+      await h.app.start();
+      await h.app.seed();
+      for (const table of ["mfa_factors", "authn_sessions", "authn_users"]) h.app.run(`DROP TABLE ${table}`);
+      await h.app.sync();
+      const backup = await h.run(["backup", "create", "--json"]);
+
+      const restored = await h.run(["restore", "--backup", String(backup.json.id), "--yes", "--json"]);
+      expect(restored.stderr).toBe("");
+      expect(restored.code).toBe(0);
+      expect(restored.json).toMatchObject({ loss: { access: { checked: false, created: [], deleted: [], deactivated: [], rolesChanged: [], mfaReset: [] } } });
+      for (const table of ["mfa_factors", "authn_sessions", "authn_users"]) h.app.run(`DROP TABLE ${table}`);
+      await h.app.sync();
+      const text = await h.run(["restore", "--backup", String(backup.json.id), "--yes"]);
+      expect(text.stdout).toContain("access changes not checked: no authn_users table");
+      expect(text.stdout).not.toContain("access changes:");
+    } finally {
+      await h.dispose();
+    }
+  });
+
   it("reports a failed check after the app started again as a warning, not as a stopped app, and releases the pre-restore backup", async () => {
     const inner = memoryStore(new MemoryBucket("after-start"));
     let failFrom = Number.POSITIVE_INFINITY;

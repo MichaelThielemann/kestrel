@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, rmSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import { OpsError } from "./errors.ts";
 
 /** The persistence collection that holds login sessions; a restore empties it. */
 export const SESSIONS_TABLE = "authn_sessions";
@@ -117,6 +118,8 @@ export interface TableDiff {
 
 /** Access that a restore would change back, by username. */
 export interface AccessChanges {
+  /** False when neither database has the users table, so no access change could be compared (a site without login). */
+  checked: boolean;
   /** Users created after the backup; a restore removes them. */
   created: string[];
   /** Users deleted after the backup; a restore brings them back. */
@@ -171,11 +174,11 @@ interface UserRow {
 }
 
 function accessChanges(db: DatabaseSync, current: string[], backup: string[]): AccessChanges {
-  const out: AccessChanges = { created: [], deleted: [], deactivated: [], rolesChanged: [], mfaReset: [] };
-  if (!current.includes(USERS_TABLE) || !backup.includes(USERS_TABLE)) return out;
-  const read = (schema: string): Map<string, UserRow> => new Map(boundaryCast<UserRow[]>(db.prepare(`SELECT "id", "username", "active", "roles" FROM ${schema}.${quote(USERS_TABLE)}`).all(), "host").map((u) => [u.id, u]));
-  const now = read("main");
-  const then = read("backup");
+  const out: AccessChanges = { checked: current.includes(USERS_TABLE) || backup.includes(USERS_TABLE), created: [], deleted: [], deactivated: [], rolesChanged: [], mfaReset: [] };
+  if (!out.checked) return out;
+  const read = (schema: string, present: string[]): Map<string, UserRow> => (present.includes(USERS_TABLE) ? new Map(boundaryCast<UserRow[]>(db.prepare(`SELECT "id", "username", "active", "roles" FROM ${schema}.${quote(USERS_TABLE)}`).all(), "host").map((u) => [u.id, u])) : new Map<string, UserRow>());
+  const now = read("main", current);
+  const then = read("backup", backup);
   for (const [id, user] of now) {
     const old = then.get(id);
     if (!old) out.created.push(user.username);
@@ -185,10 +188,10 @@ function accessChanges(db: DatabaseSync, current: string[], backup: string[]): A
     }
   }
   for (const [id, user] of then) if (!now.has(id)) out.deleted.push(user.username);
-  if (current.includes(FACTORS_TABLE) && backup.includes(FACTORS_TABLE)) {
-    const factors = (schema: string): Map<string, string> => new Map(boundaryCast<Array<{ userId: string; secret: string }>>(db.prepare(`SELECT "userId", "secret" FROM ${schema}.${quote(FACTORS_TABLE)}`).all(), "host").map((f) => [f.userId, f.secret]));
-    const nowFactors = factors("main");
-    for (const [userId, secret] of factors("backup")) {
+  if (backup.includes(FACTORS_TABLE)) {
+    const factors = (schema: string, present: string[]): Map<string, string> => (present.includes(FACTORS_TABLE) ? new Map(boundaryCast<Array<{ userId: string; secret: string }>>(db.prepare(`SELECT "userId", "secret" FROM ${schema}.${quote(FACTORS_TABLE)}`).all(), "host").map((f) => [f.userId, f.secret])) : new Map<string, string>());
+    const nowFactors = factors("main", current);
+    for (const [userId, secret] of factors("backup", backup)) {
       if (nowFactors.get(userId) === secret) continue;
       const user = then.get(userId) ?? now.get(userId);
       out.mfaReset.push(user?.username ?? userId);
@@ -198,10 +201,19 @@ function accessChanges(db: DatabaseSync, current: string[], backup: string[]): A
   return out;
 }
 
+function requireAuthPair(current: string[]): void {
+  const users = current.includes(USERS_TABLE);
+  if (users === current.includes(SESSIONS_TABLE)) return;
+  const missing = users ? SESSIONS_TABLE : USERS_TABLE;
+  throw new OpsError(`the current database has no ${missing} table although the login module creates it together with ${users ? USERS_TABLE : SESSIONS_TABLE}`);
+}
+
 /**
  * Compares the current database with a backup's and reports what a restore of the backup would discard or bring
  * back. Audit entries after the backup are the ones the backup does not hold by id, or, without an id column, the
- * ones later than `since`.
+ * ones later than `since`. A users or factors table that only one side has counts as empty on the other. Throws an
+ * `OpsError` naming the missing table when the current database has only one of the users and sessions tables, and
+ * the SQLite error when a table lacks a column the comparison reads.
  */
 export function lossReport(currentFile: string, backupFile: string, since: number): LossReport {
   return withDb(currentFile, true, (db) => {
@@ -209,6 +221,7 @@ export function lossReport(currentFile: string, backupFile: string, since: numbe
     try {
       const current = tables(db, "main");
       const backup = tables(db, "backup");
+      requireAuthPair(current);
       const report: LossReport = { since, tables: {}, auditEntriesAfter: 0, access: accessChanges(db, current, backup), identical: true };
       for (const table of [...new Set([...current, ...backup])].sort()) {
         let diff: TableDiff;
