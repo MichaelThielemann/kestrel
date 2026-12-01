@@ -98,7 +98,9 @@ kestrel restore --to local ./export --backup <id> --with-media --env prod
 `./export/kestrel.db` is the database, `./export/blobs/<key>` holds every original under the key its media row
 names, and the login sessions are removed from the copy unless `--keep-sessions` is given. `--with-media` belongs to
 `--backup`; `--latest`, `--at` and `--generation` copy the database only. The public output (the delivery prefix) is
-not part of the copy: it is rendered from the database, and `POST /admin/publish-all/pages` writes it again.
+not part of the copy: it comes from the database and the originals. `POST /admin/publish-all/pages` writes the
+pages again, and the sync steps of the media and image modules (`media.syncPublic`, `images.syncPublic`) write the
+public media and image variant copies.
 
 The format is that of this major, as the modules write it; it is not a separate promise:
 
@@ -113,8 +115,8 @@ The format is that of this major, as the modules write it; it is not a separate 
   never changes it ([media-default](../packages/media-default/README.md)). `POST /admin/media/export` writes every
   medium under a readable layout as well.
 
-The copy holds personal data: `authn_users` (password hashes), `audit_entries` (client addresses) and `mfa_factors`
-(sealed second-factor secrets). [Personal data](api.md#personal-data) lists where each kind is stored and how it
+The copy holds personal data, among them `authn_users` (password hashes), `audit_entries` (client addresses) and
+`mfa_factors` (sealed second-factor secrets). [Personal data](api.md#personal-data) lists where each kind is stored and how it
 disappears; treat the copy like the database.
 
 ## Moving an environment
