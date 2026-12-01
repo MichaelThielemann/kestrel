@@ -4,6 +4,14 @@
 
 ### Added
 
+- `media-default`: `GET /media` and `GET /media/trash` take the optional `texts=true` (`ListOptions.texts` and
+  `TrashListOptions.texts`). With a `q` it also matches the alt text, title and description in every stored language;
+  `q` alone still matches the filename only. A search with `texts` leaves `searchedFields` on the context.
+- `contracts`: the context member `searchedFields`, declared in `@michaelthielemann/kestrel-contracts/searchedFields`,
+  names the fields beyond the name that a listing searched.
+- `authz-roles`: `authz.fields:<resource>?shape=list` answers 400 `VALIDATION` to a caller whose field grant does not
+  name every field in `searchedFields` whole. Run `media-default` and `authz-roles` of this release together: a
+  pipeline with a field cut and an older `authz-roles` does not refuse a `texts` search over fields the caller may not read.
 - `ops`: `restore --to local <dir> --scrub-accounts` empties `authn_users`, `mfa_factors` and `audit_entries` before
   the copy is written, so its file holds no account, password hash, second-factor secret or audit entry, not even in
   free pages. What stays are the payloads of `events_queue` (with `events-queue`: client address, username and roles

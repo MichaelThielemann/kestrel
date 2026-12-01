@@ -708,3 +708,17 @@ describe("media/default trash across a restart", () => {
     expect(expectOk(await restarted.restore([item.id])).ids).toEqual([item.id]);
   });
 });
+
+describe("media/default trash text search", () => {
+  it("matches alt, title and description of a trashed item only with texts", async () => {
+    const { media } = await setup();
+    const plain = await put(media, "plain.png");
+    const described = await put(media, "scan-001.png");
+    expectOk(await media.update(described.id, { alt: "Rathaus am Markt" }, "de"));
+    expectOk(await media.trash([plain.id, described.id]));
+
+    expect(expectOk(await media.listTrash({ q: "rathaus" })).total).toBe(0);
+    expect(expectOk(await media.listTrash({ q: "rathaus", texts: true })).items.map((i) => i.id)).toEqual([described.id]);
+    expect(expectOk(await media.listTrash({ q: "plain", texts: true })).items.map((i) => i.id)).toEqual([plain.id]);
+  });
+});

@@ -121,6 +121,10 @@
       "hash": "1f99d56125fb53ed82e2aab95dd8113a2c9e2e0281b1eea17fddc353d804e99d",
       "addedIn": "6.0.1"
     },
+    "searchedFields.ts": {
+      "hash": "e7fb7d49003e16af0b3ea5205bed530c7f3617e032e4edf1891281dced89fc39",
+      "addedIn": "Unreleased"
+    },
     "site.contract.test.ts": {
       "hash": "76a7a344d786519cc06ec5a3616a8de7929f79b23b1a44d2872090455f3e83d4",
       "addedIn": "6.0.1"

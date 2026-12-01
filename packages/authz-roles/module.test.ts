@@ -371,6 +371,10 @@ function recordsModule() {
     steps: () => ({
       get: async (ctx: Context) => ok({ ...ctx, result: RECORD }),
       list: async (ctx: Context) => ok({ ...ctx, result: { items: [RECORD, RECORD], total: 2, cursor: "next" } }),
+      searchList: async (ctx: Context) => {
+        const searched = typeof ctx.payload.search === "string" ? ctx.payload.search.split(",") : [];
+        return ok({ ...ctx, ...(searched.length > 0 ? { searchedFields: searched } : {}), result: { items: [RECORD, RECORD], total: 2, cursor: "next" } });
+      },
       stop: async (ctx: Context) => ctx.done(ctx.result),
       bundle: async (ctx: Context) => ok({ ...ctx, result: { id: "b1", secret: "s3cret", items: [{ label: "a", note: "x" }, { label: "b", note: "y" }], total: 2 } }),
       signIn: async (ctx: Context) => {
@@ -381,6 +385,7 @@ function recordsModule() {
     describe: () => ({
       get: { summary: "one record", reads: [], writes: ["result"], output: ITEM_SCHEMA },
       list: { summary: "records", reads: [], writes: ["result"], output: { type: "object", properties: { items: { type: "array", items: ITEM_SCHEMA }, total: { type: "number" }, cursor: { type: "string" } }, required: ["items", "total"] } },
+      searchList: { summary: "records, reporting the fields payload.search names as searched", reads: [], writes: ["result", "searchedFields?"], output: { type: "object", properties: { items: { type: "array", items: ITEM_SCHEMA }, total: { type: "number" }, cursor: { type: "string" } }, required: ["items", "total"] } },
       signIn: { summary: "signs in the x-role header's roles", reads: [], writes: ["identity?"] },
       stop: { summary: "ends the run with the answer so far, declaring no early answer", reads: ["result"], writes: [] },
       bundle: {
@@ -451,6 +456,53 @@ describe("authz/roles: authz.fields cuts the answer to the caller's field grant"
     expect(Object.keys(lastStep("listRecords")?.description.errors ?? {})).toEqual(["400", "403"]);
     expect(Object.keys(lastStep("getRecord")?.description.errors ?? {})).toEqual(["403"]);
     await kestrel.stop();
+  });
+
+  describe("searching a list", () => {
+    const searchGrants = { ...grants, anonymousFields: { records: ["id", "note", "nested.open"] } };
+    const searchPipelines = [definePipeline({ name: "searchRecords", steps: ["records.signIn", "authz.require:records.read", "records.searchList", "authz.fields:records?shape=list"] })];
+    const searched = (search: string | undefined, role?: string) => ({ ...as(role), payload: search === undefined ? {} : { search } });
+
+    it("answers 400 to a restricted caller whose search covers a field its grant does not name", async () => {
+      const kestrel = await bootRecords(searchGrants, searchPipelines);
+      const res = await kestrel.run("searchRecords", searched("note,secret"));
+      expect(res).toMatchObject({ status: 400, code: "VALIDATION" });
+      expect(JSON.stringify(res)).not.toContain("s3cret");
+      await kestrel.stop();
+    });
+
+    it("answers 400 where the grant names a field only in part", async () => {
+      const kestrel = await bootRecords(searchGrants, searchPipelines);
+      expect(await kestrel.run("searchRecords", searched("nested"))).toMatchObject({ status: 400, code: "VALIDATION" });
+      await kestrel.stop();
+    });
+
+    it("answers a restricted caller whose search covers only fields its grant names whole", async () => {
+      const kestrel = await bootRecords(searchGrants, searchPipelines);
+      expect(await kestrel.run("searchRecords", searched("note,id"))).toMatchObject({ status: 200 });
+      expect(await kestrel.run("searchRecords", searched(undefined))).toMatchObject({ status: 200 });
+      expect(await kestrel.run("searchRecords", searched("secret", "archivist"))).toMatchObject({ status: 200 });
+      expect(await kestrel.run("searchRecords", searched("secret", "reviewer"))).toMatchObject({ status: 400 });
+      await kestrel.stop();
+    });
+
+    it("lets a role without a field grant search any field", async () => {
+      const kestrel = await bootRecords(searchGrants, searchPipelines);
+      expect(await kestrel.run("searchRecords", searched("secret,note,nested", "editor"))).toMatchObject({ status: 200 });
+      await kestrel.stop();
+    });
+
+    it("does not look at searched fields when the answer is one item, and reads them only on the list shape", async () => {
+      const kestrel = await bootRecords(searchGrants, searchPipelines);
+      const lastStep = (name: string) => kestrel.describe().pipelines.find((p) => p.name === name)?.steps.at(-1);
+      expect(lastStep("searchRecords")?.description.reads).toContain("searchedFields?");
+      expect(lastStep("searchRecords")?.description.errors?.[400]).toMatch(/search/);
+      await kestrel.stop();
+      const getKestrel = await bootRecords(searchGrants);
+      const getStep = getKestrel.describe().pipelines.find((p) => p.name === "getRecord")?.steps.at(-1);
+      expect(getStep?.description.reads).not.toContain("searchedFields?");
+      await getKestrel.stop();
+    });
   });
 
   it("answers a signed-in caller without a configured role like an anonymous one, and 403 where anonymous callers have no grant", async () => {

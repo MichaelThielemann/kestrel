@@ -1186,3 +1186,40 @@ describe("media/default", () => {
     });
   });
 });
+
+describe("media/default text search", () => {
+  async function seeded() {
+    const blobs = fakeBlobstore();
+    let t = 0;
+    const media = await createMediaDefault({ ...BASE_CONFIG, allowedTypes: ["*"], deniedTypes: [], maxBytes: 100, locales: ["de", "en"], defaultLocale: "de" }, blobs, createFakePersistence(), noLogger, () => ++t);
+    const town = expectOk(await media.upload({ ...png, filename: "IMG_4711.png" }, "2026/press")).item;
+    expectOk(await media.update(town.id, { alt: "Rathaus am Markt" }, "de"));
+    expectOk(await media.update(town.id, { title: "Town hall" }, "en"));
+    const other = expectOk(await media.upload({ ...png, filename: "plain.png" }, "archive")).item;
+    expectOk(await media.update(other.id, { description: "Rathaus im Winter" }, "de"));
+    return { media, town, other };
+  }
+
+  it("matches alt, title and description in every stored language only with texts", async () => {
+    const { media, town, other } = await seeded();
+    expect(expectOk(await media.list({ q: "rathaus" })).total).toBe(0);
+    expect(expectOk(await media.list({ q: "rathaus", texts: true })).items.map((i) => i.id).sort()).toEqual([town.id, other.id].sort());
+    expect(expectOk(await media.list({ q: "TOWN HALL", texts: true })).items.map((i) => i.id)).toEqual([town.id]);
+    expect(expectOk(await media.list({ q: "img_4711", texts: true })).items.map((i) => i.id)).toEqual([town.id]);
+    expect(expectOk(await media.list({ texts: true })).total).toBe(2);
+  });
+
+  it("matches the texts in a folder subtree as well", async () => {
+    const { media, town } = await seeded();
+    expect(expectOk(await media.list({ folder: "2026", recursive: true, q: "rathaus" })).total).toBe(0);
+    expect(expectOk(await media.list({ folder: "2026", recursive: true, q: "rathaus", texts: true })).items.map((i) => i.id)).toEqual([town.id]);
+  });
+
+  it("combines with the media kind, sorting and paging", async () => {
+    const { media } = await seeded();
+    expect(expectOk(await media.list({ q: "rathaus", texts: true, mediaKind: "video" })).total).toBe(0);
+    const page = expectOk(await media.list({ q: "rathaus", texts: true, mediaKind: "image", limit: 1, offset: 1 }));
+    expect(page.total).toBe(2);
+    expect(page.items).toHaveLength(1);
+  });
+});

@@ -5496,12 +5496,13 @@
       "module": "media/default",
       "factory": false,
       "description": {
-        "summary": "List media, newest first; anonymous callers may only fetch by ids",
+        "summary": "List media, newest first; anonymous callers may only fetch by ids; with texts, q also matches the alt text, title and description",
         "reads": [
           "identity?"
         ],
         "writes": [
-          "result"
+          "result",
+          "searchedFields?"
         ],
         "query": {
           "folder": {
@@ -5512,6 +5513,9 @@
           },
           "q": {
             "type": "string"
+          },
+          "texts": {
+            "type": "boolean"
           },
           "sort": {
             "type": "string"
@@ -6302,14 +6306,18 @@
       "module": "media/default",
       "factory": false,
       "description": {
-        "summary": "The trashed items, most recently trashed first, with trashedAt and expiresAt and no public path",
+        "summary": "The trashed items, most recently trashed first, with trashedAt and expiresAt and no public path; with texts, q also matches the alt text, title and description",
         "reads": [],
         "writes": [
-          "result"
+          "result",
+          "searchedFields?"
         ],
         "query": {
           "q": {
             "type": "string"
+          },
+          "texts": {
+            "type": "boolean"
           },
           "limit": {
             "type": "integer",
@@ -22046,12 +22054,13 @@
           "name": "media.list",
           "module": "media/default",
           "description": {
-            "summary": "List media, newest first; anonymous callers may only fetch by ids",
+            "summary": "List media, newest first; anonymous callers may only fetch by ids; with texts, q also matches the alt text, title and description",
             "reads": [
               "identity?"
             ],
             "writes": [
-              "result"
+              "result",
+              "searchedFields?"
             ],
             "query": {
               "folder": {
@@ -22062,6 +22071,9 @@
               },
               "q": {
                 "type": "string"
+              },
+              "texts": {
+                "type": "boolean"
               },
               "sort": {
                 "type": "string"
@@ -22555,11 +22567,12 @@
           "name": "authz.fields",
           "module": "authz/roles",
           "description": {
-            "summary": "Keep only the media fields the caller may see: anonymousFields.media without an identity or a configured role; otherwise everything when one of its roles has no field grant for media, else the union of its roles' grants and the anonymous one; a caller kept to a grant may sort only by a field it names whole or by id, createdAt and updatedAt",
+            "summary": "Keep only the media fields the caller may see: anonymousFields.media without an identity or a configured role; otherwise everything when one of its roles has no field grant for media, else the union of its roles' grants and the anonymous one; a caller kept to a grant may sort only by a field it names whole or by id, createdAt and updatedAt, and may search only the fields it names whole when the listing before this step reports the fields it searched",
             "reads": [
               "identity?",
               "result?",
-              "payload.sort?"
+              "payload.sort?",
+              "searchedFields?"
             ],
             "writes": [
               "result?"
@@ -22571,7 +22584,7 @@
               }
             },
             "errors": {
-              "400": "a sort by a field the caller's grant does not name whole",
+              "400": "a sort by a field, or a search over a field, the caller's grant does not name whole",
               "403": "no field grant on media for a caller without an identity or a configured role"
             },
             "narrows": {
@@ -22750,14 +22763,18 @@
           "name": "media.listTrash",
           "module": "media/default",
           "description": {
-            "summary": "The trashed items, most recently trashed first, with trashedAt and expiresAt and no public path",
+            "summary": "The trashed items, most recently trashed first, with trashedAt and expiresAt and no public path; with texts, q also matches the alt text, title and description",
             "reads": [],
             "writes": [
-              "result"
+              "result",
+              "searchedFields?"
             ],
             "query": {
               "q": {
                 "type": "string"
+              },
+              "texts": {
+                "type": "boolean"
               },
               "limit": {
                 "type": "integer",
@@ -23259,11 +23276,12 @@
           "name": "authz.fields",
           "module": "authz/roles",
           "description": {
-            "summary": "Keep only the pages fields the caller may see: anonymousFields.pages without an identity or a configured role; otherwise everything when one of its roles has no field grant for pages, else the union of its roles' grants and the anonymous one; a caller kept to a grant may sort only by a field it names whole or by id, createdAt and updatedAt",
+            "summary": "Keep only the pages fields the caller may see: anonymousFields.pages without an identity or a configured role; otherwise everything when one of its roles has no field grant for pages, else the union of its roles' grants and the anonymous one; a caller kept to a grant may sort only by a field it names whole or by id, createdAt and updatedAt, and may search only the fields it names whole when the listing before this step reports the fields it searched",
             "reads": [
               "identity?",
               "result?",
-              "payload.sort?"
+              "payload.sort?",
+              "searchedFields?"
             ],
             "writes": [
               "result?"
@@ -23275,7 +23293,7 @@
               }
             },
             "errors": {
-              "400": "a sort by a field the caller's grant does not name whole",
+              "400": "a sort by a field, or a search over a field, the caller's grant does not name whole",
               "403": "no field grant on pages for a caller without an identity or a configured role"
             },
             "narrows": {

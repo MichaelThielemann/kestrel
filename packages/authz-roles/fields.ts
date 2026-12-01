@@ -112,6 +112,15 @@ export function unsortableField(sort: unknown, tree: FieldTree): string | undefi
   return undefined;
 }
 
+/**
+ * The first of `searched` the grant `tree` does not name whole, or `undefined`. A search over a field matches
+ * on its content, so the answer's items and count would show what a grant that names the field only in part,
+ * or not at all, withholds; a caller may search only fields it may read whole.
+ */
+export function unsearchableField(searched: readonly string[] | undefined, tree: FieldTree): string | undefined {
+  return searched?.find((field) => tree.get(field) !== true);
+}
+
 function branchesOf(schema: JsonSchema): JsonSchema[] {
   const union = Array.isArray(schema.anyOf) ? schema.anyOf : Array.isArray(schema.oneOf) ? schema.oneOf : undefined;
   if (union === undefined) return [schema];

@@ -12,6 +12,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { noteRead } from "@michaelthielemann/kestrel/reads";
 import { imageSize } from "./imageSize.ts";
+import { searchMatches } from "./searchTexts.ts";
 import { stripImageMetadata, type StripResult } from "./stripMetadata.ts";
 import { transliterate } from "./transliterate.ts";
 
@@ -176,6 +177,8 @@ export interface TrashListOptions {
   limit?: number;
   offset?: number;
   q?: string;
+  /** With `q`: also match the alt text, title and description in every stored language. */
+  texts?: boolean;
   locale?: string;
 }
 
@@ -189,6 +192,8 @@ export interface ListOptions extends FindOptions {
   folder?: string;
   recursive?: boolean;
   q?: string;
+  /** With `q`: also match the alt text, title and description in every stored language, so the search no longer narrows to the name in the store. */
+  texts?: boolean;
   sortBy?: SortField;
   direction?: "asc" | "desc";
   /** Keeps only items of this canonical kind: `image` and `video` match their content type's top-level type, `other` matches neither. */
@@ -475,10 +480,6 @@ function exportTargetPath(base: string, folder: string, filename: string, used: 
 }
 
 const MAX_NAME_BYTES = 200;
-
-function nameMatches(filename: unknown, query: string): boolean {
-  return String(filename).toLowerCase().includes(query.toLowerCase());
-}
 
 function capName(name: string): string {
   if (Buffer.byteLength(name) <= MAX_NAME_BYTES) return name;
@@ -1071,7 +1072,7 @@ export async function createMediaDefault(config: Config, blobs: Blobstore, db: P
     },
     async list(options = {}) {
       noteRead({ kind: "type", type: MEDIA_READ_TYPE });
-      const { folder, recursive, q, sortBy, direction, locale, mediaKind, ...find } = options;
+      const { folder, recursive, q, texts, sortBy, direction, locale, mediaKind, ...find } = options;
       const key = localeKey(locale);
       if (isErr(key)) return key;
       const query = q?.trim() || undefined;
@@ -1082,7 +1083,7 @@ export async function createMediaDefault(config: Config, blobs: Blobstore, db: P
         if (prefix.value !== "") {
           const found = await recursiveFolderItems(prefix.value);
           if (isErr(found)) return found;
-          const matched = found.value.filter((i) => (query === undefined || nameMatches(i.filename, query)) && matchesKind(i.contentType));
+          const matched = found.value.filter((i) => (query === undefined || searchMatches(i, query, texts === true)) && matchesKind(i.contentType));
           const sorted = sortItems(matched, sortBy, direction);
           const offset = find.offset ?? 0;
           const sliced = find.limit === undefined ? sorted.slice(offset) : sorted.slice(offset, offset + find.limit);
@@ -1098,10 +1099,10 @@ export async function createMediaDefault(config: Config, blobs: Blobstore, db: P
       if (mediaKind === "image" || mediaKind === "video") filter.contentType = { like: `${mediaKind}/%` };
       const sort: Record<string, "asc" | "desc"> = { [sortBy ?? "createdAt"]: direction ?? (sortBy === undefined ? "desc" : "asc") };
       if (query !== undefined || mediaKind === "other") {
-        if (query !== undefined) filter.filename = { like: `%${query}%` };
+        if (query !== undefined && texts !== true) filter.filename = { like: `%${query}%` };
         const scanned = await scanAll(filter, sort);
         if (isErr(scanned)) return scanned;
-        const candidates = scanned.value.filter((i) => (query === undefined || nameMatches(i.filename, query)) && matchesKind(i.contentType));
+        const candidates = scanned.value.filter((i) => (query === undefined || searchMatches(i, query, texts === true)) && matchesKind(i.contentType));
         const offset = find.offset ?? 0;
         const sliced = find.limit === undefined ? candidates.slice(offset) : candidates.slice(offset, offset + find.limit);
         return ok({ items: sliced.map((i) => resolveWith(i, key.value)), total: candidates.length });
@@ -1483,11 +1484,11 @@ export async function createMediaDefault(config: Config, blobs: Blobstore, db: P
       if (isErr(key)) return key;
       const filter: Record<string, unknown> = { status: TRASHED };
       const query = options.q?.trim() || undefined;
-      if (query !== undefined) filter.filename = { like: `%${query}%` };
+      if (query !== undefined && options.texts !== true) filter.filename = { like: `%${query}%` };
       const sort: Record<string, "asc" | "desc"> = { trashedAt: "desc", id: "asc" };
       const scanned = await scanAll(filter, sort);
       if (isErr(scanned)) return scanned;
-      const matched = scanned.value.filter((row) => query === undefined || nameMatches(row.filename, query));
+      const matched = scanned.value.filter((row) => query === undefined || searchMatches(row, query, options.texts === true));
       const offset = options.offset ?? 0;
       const sliced = options.limit === undefined ? matched.slice(offset) : matched.slice(offset, offset + options.limit);
       const items = sliced.map((row): TrashedItem => {

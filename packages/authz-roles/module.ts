@@ -1,10 +1,11 @@
 import { z } from "zod";
 import "@michaelthielemann/kestrel-contracts/authn";
+import "@michaelthielemann/kestrel-contracts/searchedFields";
 import { AUTHZ } from "@michaelthielemann/kestrel-contracts/authz";
 import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
-import { cutAnswer, FIELD_PATH, parseFieldsArgument, RESOURCE, unsortableField } from "./fields.ts";
+import { cutAnswer, FIELD_PATH, parseFieldsArgument, RESOURCE, unsearchableField, unsortableField } from "./fields.ts";
 import { createAuthzRoles, DEFAULT_ROLELESS_PIPELINES, type AuthzRoles } from "./impl.ts";
 
 const READ_PERMISSION = /^[a-z0-9_-]+(\.[a-z0-9_-]+)*\.read$/;
@@ -98,6 +99,8 @@ export default defineModule({
         if (shape === "list") {
           const field = unsortableField(ctx.payload.sort, tree);
           if (field !== undefined) return ctx.fail("VALIDATION", `authz.fields:${resource}: cannot sort by "${field}"`);
+          const searched = unsearchableField(ctx.searchedFields, tree);
+          if (searched !== undefined) return ctx.fail("VALIDATION", `authz.fields:${resource}: cannot search "${searched}"`);
         }
         if (ctx.result === undefined) return ok(ctx);
         return ok({ ...ctx, result: cutAnswer(ctx.result, shape, tree) });
@@ -150,11 +153,11 @@ export default defineModule({
       const narrows = { shape: target.shape, answers: authz.answersOf(target.resource) };
       if (target.shape !== "list") return { summary, reads: ["identity?", "result?"], writes: ["result?"], errors, narrows };
       return {
-        summary: `${summary}; a caller kept to a grant may sort only by a field it names whole or by id, createdAt and updatedAt`,
-        reads: ["identity?", "result?", "payload.sort?"],
+        summary: `${summary}; a caller kept to a grant may sort only by a field it names whole or by id, createdAt and updatedAt, and may search only the fields it names whole when the listing before this step reports the fields it searched`,
+        reads: ["identity?", "result?", "payload.sort?", "searchedFields?"],
         writes: ["result?"],
         query: { sort: { type: "string", description: "field name, prefix - for descending" } },
-        errors: { ...errors, 400: "a sort by a field the caller's grant does not name whole" },
+        errors: { ...errors, 400: "a sort by a field, or a search over a field, the caller's grant does not name whole" },
         narrows,
       };
     },

@@ -635,3 +635,42 @@ describe("media/default list: page size", () => {
     expect(() => configSchema.parse(config({ maxLimit: 5, defaultLimit: 6 }))).toThrow(/defaultLimit/);
   });
 });
+
+describe("media/default list steps report searched texts", () => {
+  it("name the searched fields on the context only for a search with texts", async () => {
+    const { steps } = await make();
+    const identity = { id: "u", claims: {} };
+    const searched = async (payload: Record<string, unknown>) => expectOk(await steps.list(fakeCtx([], payload, {}, identity))).searchedFields;
+    expect(await searched({ q: "haus", texts: "true" })).toEqual(["alt", "title", "description"]);
+    expect(await searched({ q: "haus", texts: true })).toEqual(["alt", "title", "description"]);
+    expect(await searched({ q: "haus" })).toBeUndefined();
+    expect(await searched({ texts: "true" })).toBeUndefined();
+    expect(await searched({ q: "  ", texts: "true" })).toBeUndefined();
+    expect(await searched({ q: "haus", texts: "false" })).toBeUndefined();
+  });
+
+  it("find the texts only with texts, in the list and in the trash", async () => {
+    const { steps, media } = await make();
+    const item = expectOk(await media.upload({ filename: "scan.png", contentType: "image/png", data: new Uint8Array([1]) })).item;
+    expectOk(await media.update(item.id, { alt: "Rathaus" }));
+    const identity = { id: "u", claims: {} };
+    const total = async (step: "list" | "listTrash", payload: Record<string, unknown>) => boundaryCast<{ total: number }>(expectOk(await steps[step](fakeCtx([], payload, {}, identity))).result, "host").total;
+    expect(await total("list", { q: "rathaus" })).toBe(0);
+    expect(await total("list", { q: "rathaus", texts: "true" })).toBe(1);
+    expectOk(await media.trash([item.id]));
+    expect(await total("listTrash", { q: "rathaus" })).toBe(0);
+    const trash = expectOk(await steps.listTrash(fakeCtx([], { q: "rathaus", texts: "true" })));
+    expect(boundaryCast<{ total: number }>(trash.result, "host").total).toBe(1);
+    expect(trash.searchedFields).toEqual(["alt", "title", "description"]);
+  });
+
+  it("declare the texts query and the searchedFields write", async () => {
+    const { media } = await make();
+    const described = module.describe!(media);
+    for (const step of ["list", "listTrash"] as const) {
+      const d = described[step];
+      expect(d?.writes).toContain("searchedFields?");
+      expect(d?.query).toHaveProperty("texts", { type: "boolean" });
+    }
+  });
+});

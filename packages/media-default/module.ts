@@ -3,12 +3,14 @@ import type { Identity } from "@michaelthielemann/kestrel-contracts/authn";
 import { AUTHZ, type AuthzError } from "@michaelthielemann/kestrel-contracts/authz";
 import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { MEDIA } from "@michaelthielemann/kestrel-contracts/media";
+import "@michaelthielemann/kestrel-contracts/searchedFields";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
 import { binaryResult, first, stepFactory, type Context, type StepResult } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { logWarn } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { guardStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
+import { SEARCHED_TEXT_FIELDS } from "./searchTexts.ts";
 import { storage } from "./storage.ts";
 import { createMediaDefault, MEDIA_KINDS, publishedFileOf, SORTABLE, type ListOptions, type Media, type MediaItem, type MediaKind, type SortField, type TrashListOptions } from "./impl.ts";
 
@@ -69,6 +71,7 @@ function listOptions(payload: Record<string, unknown>, fallback: number): ListOp
   if (payload.recursive === true || recursive === "true") options.recursive = true;
   const q = first(payload.q);
   if (q !== undefined) options.q = q;
+  if (isTrue(payload.texts)) options.texts = true;
   const sort = first(payload.sort);
   if (sort !== undefined && sort !== "") {
     const desc = sort.startsWith("-");
@@ -125,9 +128,18 @@ function trashListOptions(payload: Record<string, unknown>, fallback: number): T
   if (Number.isInteger(offset) && offset >= 0) options.offset = offset;
   const q = first(payload.q);
   if (q !== undefined) options.q = q;
+  if (isTrue(payload.texts)) options.texts = true;
   const locale = first(payload.locale);
   if (locale !== undefined) options.locale = locale;
   return options;
+}
+
+function isTrue(value: unknown): boolean {
+  return value === true || first(value) === "true";
+}
+
+function searched(options: { q?: string; texts?: boolean }): { searchedFields: string[] } | undefined {
+  return options.texts === true && options.q?.trim() ? { searchedFields: [...SEARCHED_TEXT_FIELDS] } : undefined;
 }
 
 type Instance = Media & { listAccess?: (identity: Identity) => Promise<Result<boolean, AuthzError>> };
@@ -306,9 +318,10 @@ export default defineModule({
         if (isErr(items)) return ctx.fail(items.error);
         return ok({ ...ctx, result: { items: items.value.map((i) => media.toPublicItem(i)), total: items.value.length } });
       }
-      const page = await media.list(listOptions(ctx.payload, media.listLimits().fallback));
+      const options = listOptions(ctx.payload, media.listLimits().fallback);
+      const page = await media.list(options);
       if (isErr(page)) return ctx.fail(page.error);
-      return ok({ ...ctx, result: { items: page.value.items.map((i) => media.toPublicItem(i)), total: page.value.total } });
+      return ok({ ...ctx, ...searched(options), result: { items: page.value.items.map((i) => media.toPublicItem(i)), total: page.value.total } });
     },
     listFolders: async (ctx: Context): Promise<StepResult> => {
       const refused = await listRefusal(media, ctx);
@@ -395,10 +408,11 @@ export default defineModule({
       return ok({ ...ctx, result: restored.value });
     },
     listTrash: async (ctx: Context): Promise<StepResult> => {
-      const page = await media.listTrash(trashListOptions(ctx.payload, media.listLimits().fallback));
+      const options = trashListOptions(ctx.payload, media.listLimits().fallback);
+      const page = await media.listTrash(options);
       if (isErr(page)) return ctx.fail(page.error);
       const items = page.value.items.map((item) => ({ ...media.toPublicItem(item), path: null, trashedAt: item.trashedAt, expiresAt: item.expiresAt }));
-      return ok({ ...ctx, result: { items, total: page.value.total } });
+      return ok({ ...ctx, ...searched(options), result: { items, total: page.value.total } });
     },
     selectTrash: async (ctx: Context): Promise<StepResult> => {
       const ids = requestedIds(ctx);
@@ -466,7 +480,7 @@ export default defineModule({
       errors: { 400: "no file or invalid folder/provenance (per-file for a multi-file request)", 409: "the folder already has a file with that name, `details.field: \"location\"` (per-file for a multi-file request); the same bytes again are idempotent, not a conflict", 413: "file exceeds maxBytes (per-file for a multi-file request)", 415: "type not allowed, or an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is \"reject\" (per-file for a multi-file request)" },
     },
     get: { summary: "Media metadata", reads: ["params.id"], writes: ["result"], query: { locale: { type: "string" } }, output: MEDIA_ITEM_SCHEMA, errors: { 400: "unknown locale", 404: "not found" } },
-    list: { summary: "List media, newest first; anonymous callers may only fetch by ids", reads: ["identity?"], writes: ["result"], query: { folder: { type: "string" }, recursive: { type: "boolean" }, q: { type: "string" }, sort: { type: "string" }, type: { type: "string", enum: [...MEDIA_KINDS] }, limit: { type: "integer", minimum: 1, maximum: media.listLimits().max }, offset: { type: "integer", minimum: 0 }, ids: { type: "string" }, locale: { type: "string" } }, output: { type: "object", properties: { items: { type: "array", items: MEDIA_ITEM_SCHEMA }, total: { type: "number" } }, required: ["items", "total"] }, errors: { 400: "invalid folder, unknown locale, invalid type, or limit above maxLimit", 401: "no identity and no ids (unless anonymousList is \"all\")", 403: "no ids and, with an authz module, no listPermission" } },
+    list: { summary: "List media, newest first; anonymous callers may only fetch by ids; with texts, q also matches the alt text, title and description", reads: ["identity?"], writes: ["result", "searchedFields?"], query: { folder: { type: "string" }, recursive: { type: "boolean" }, q: { type: "string" }, texts: { type: "boolean" }, sort: { type: "string" }, type: { type: "string", enum: [...MEDIA_KINDS] }, limit: { type: "integer", minimum: 1, maximum: media.listLimits().max }, offset: { type: "integer", minimum: 0 }, ids: { type: "string" }, locale: { type: "string" } }, output: { type: "object", properties: { items: { type: "array", items: MEDIA_ITEM_SCHEMA }, total: { type: "number" } }, required: ["items", "total"] }, errors: { 400: "invalid folder, unknown locale, invalid type, or limit above maxLimit", 401: "no identity and no ids (unless anonymousList is \"all\")", 403: "no ids and, with an authz module, no listPermission" } },
     download: { summary: "The file itself", reads: ["params.id"], writes: ["result"], binary: true, errors: { 404: "not found" } },
     serve: media.publicCopyEnabled()
       ? {
@@ -510,7 +524,7 @@ export default defineModule({
     trash: { summary: "Move the items in body.ids to the trash: the library no longer shows them, their names are free and their public copies are removed, while media@1 still reads them as ready until media.purge; per-id answer: result.ids holds every id that is trashed afterwards, an already trashed one also in result.unchanged (its public copy is removed again), an unknown one is skipped; a store failure for one id does not stop the others: an id that is trashed but whose public copy stayed is in result.copyFailed, and a repeated request removes the copy, an id that could not be moved stays as it was and is in result.failed, and only when no id was trashed and one failed does the step answer with the error", reads: [], writes: ["result"], input: IDS_INPUT, output: MOVE_RESULT_SCHEMA, errors: { 400: `no ids or more than ${MAX_REQUEST_IDS}` } },
     trashFolder: { summary: "Move every ready item in a folder's subtree to the trash, delete its failed and abandoned uploads, and drop the folder rows of that subtree; an upload still under way keeps its folder listed; media.restore recreates the folders of the items it restores; result.ids also holds the items of the subtree already in the trash, named in result.unchanged, so a repeated request reaches them again after the folder is gone; an item that could not be moved stays in the library, keeps the folder listed and is in result.failed, an item whose public copy stayed is in result.copyFailed, as for media.trash", reads: ["params.path"], writes: ["result"], output: { type: "object", properties: { path: { type: "string" }, ids: { type: "array", items: { type: "string" } }, unchanged: { type: "array", items: { type: "string" } }, trashVersions: VERSIONS_SCHEMA, copyFailed: COPY_FAILED_SCHEMA, failed: FAILED_SCHEMA }, required: ["path", "ids", "unchanged", "trashVersions"] }, errors: { 400: "missing or invalid path", 404: "neither a folder nor a trashed item at this path" } },
     restore: { summary: "Bring the trashed items in body.ids back with the same id, key, path, folder and texts; a display name taken meanwhile becomes <stem>-<n>.<ext> (listed in renamed); per-id answer: result.ids holds every id that is ready afterwards, an already ready one also in result.unchanged (its public copy is ensured), an unknown one is skipped; a store failure for one id does not stop the others: an id that is back but whose public copy was not written is in result.copyFailed, and a repeated request writes the copy, an id that could not be brought back stays in the trash and is in result.failed, and only when no id came back and one failed does the step answer with the error", reads: [], writes: ["result"], input: IDS_INPUT, output: RESTORE_RESULT_SCHEMA, errors: { 400: `no ids or more than ${MAX_REQUEST_IDS}` } },
-    listTrash: { summary: "The trashed items, most recently trashed first, with trashedAt and expiresAt and no public path", reads: [], writes: ["result"], query: { q: { type: "string" }, limit: { type: "integer", minimum: 1, maximum: media.listLimits().max }, offset: { type: "integer", minimum: 0 }, locale: { type: "string" } }, output: { type: "object", properties: { items: { type: "array", items: TRASH_ITEM_SCHEMA }, total: { type: "number" } }, required: ["items", "total"] }, errors: { 400: "unknown locale or limit above maxLimit" } },
+    listTrash: { summary: "The trashed items, most recently trashed first, with trashedAt and expiresAt and no public path; with texts, q also matches the alt text, title and description", reads: [], writes: ["result", "searchedFields?"], query: { q: { type: "string" }, texts: { type: "boolean" }, limit: { type: "integer", minimum: 1, maximum: media.listLimits().max }, offset: { type: "integer", minimum: 0 }, locale: { type: "string" } }, output: { type: "object", properties: { items: { type: "array", items: TRASH_ITEM_SCHEMA }, total: { type: "number" } }, required: ["items", "total"] }, errors: { 400: "unknown locale or limit above maxLimit" } },
     selectTrash: { summary: "Select the trashed items among body.ids, and those whose purge stopped halfway, into result.ids for media.purge, reporting the others in result.skipped", reads: [], writes: ["result"], input: IDS_INPUT, output: TRASH_RESULT_SCHEMA, errors: { 400: `no ids or more than ${MAX_REQUEST_IDS}` } },
     selectAllTrash: { summary: "Select every trashed item into result.ids for media.purge", reads: [], writes: ["result"], output: TRASH_RESULT_SCHEMA },
     selectExpiredTrash: { summary: "Select the trashed items whose trashRetentionDays have run out into result.ids for media.purge", reads: [], writes: ["result"], output: TRASH_RESULT_SCHEMA },
