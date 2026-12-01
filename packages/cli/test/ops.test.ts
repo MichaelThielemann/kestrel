@@ -77,6 +77,12 @@ describe("kestrel status, backup, restore and update", () => {
     }
   });
 
+  it("help restore shows --with-media only together with --backup", async () => {
+    const help = await runCli(["help", "restore"]);
+    expect(help.stdout).toContain("(--backup <id> [--with-media] | --latest)");
+    expect(help.stdout).not.toContain("--latest) [--with-media]");
+  });
+
   it("without kestrel-ops in the project prints how to install it and exits 2, for every operations command", async () => {
     const dir = project("no-ops", false);
     for (const command of OPS_COMMANDS) {

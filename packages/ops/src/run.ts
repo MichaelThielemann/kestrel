@@ -78,7 +78,7 @@ export const USAGE = `usage:
   backup prune [--dry-run]
   restore --backup <id> [--no-safety-backup]
   restore (--at <time> | --generation <name>) [--no-safety-backup]
-  restore --to local <dir> (--backup <id> | --latest | --at <time> | --generation <name>) [--with-media] [--keep-sessions]
+  restore --to local <dir> (--backup <id> [--with-media] | --latest | --at <time> | --generation <name>) [--keep-sessions]
   <time>: ISO 8601 with its offset, such as 2026-11-27T14:59:00Z, or epoch milliseconds
 common options: --env <name>, --json, --yes, --answers <file>, --keep (keep the local working directory),
   --break-lock (release the lock of a run that ended without releasing it)

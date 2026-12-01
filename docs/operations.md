@@ -85,6 +85,65 @@ report a newest verified backup that is older, which a backup job that no longer
 README of kestrel-ops lists what else makes `status` end with exit 1. For the daily cases, see the
 [runbook](runbook.md).
 
+## Taking the data out
+
+A backup is plain objects (`db.sqlite`, the lists `blobs.jsonl`, `site.jsonl` and `derived.jsonl`, and the originals
+under `objects/`), and a local copy turns one into files any SQLite tool reads:
+
+```
+kestrel backup create --env prod
+kestrel restore --to local ./export --backup <id> --with-media --env prod
+```
+
+`./export/kestrel.db` is the database, `./export/blobs/<key>` holds every original under the key its media row
+names, and the login sessions are removed from the copy unless `--keep-sessions` is given. `--with-media` belongs to
+`--backup`; `--latest`, `--at` and `--generation` copy the database only. The public output (the delivery prefix) is
+not part of the copy: it is rendered from the database, and `POST /admin/publish-all/pages` writes it again.
+
+The format is that of this major, as the modules write it; it is not a separate promise:
+
+- Each collection is one table with `id TEXT PRIMARY KEY`; booleans are `0`/`1` and `json` fields are text
+  ([persistence-sqlite](../packages/persistence-sqlite/README.md)).
+- A localized field has one column per locale, such as `title__de`
+  ([content-default](../packages/content-default/README.md)).
+- Timestamps are milliseconds since the epoch ([API](api.md)).
+- An internal link inside a field is `kestrel:<type>:<id>`, which a site resolves to a public path
+  ([site-default](../packages/site-default/README.md)).
+- A media row names its original by `key`, `<prefix><id>/<name>`, and keeps it for good; renaming or moving an item
+  never changes it ([media-default](../packages/media-default/README.md)). `POST /admin/media/export` writes every
+  medium under a readable layout as well.
+
+The copy holds personal data: `authn_users` (password hashes), `audit_entries` (client addresses) and `mfa_factors`
+(sealed second-factor secrets). [Personal data](api.md#personal-data) lists where each kind is stored and how it
+disappears; treat the copy like the database.
+
+## Moving an environment
+
+Prefer building the content in the target environment from the start: nothing has to be moved, and a go-live
+only switches the domain. A backup belongs to one environment, since its id carries the environment's name, and
+`restore`, also with `--to local`, ends with exit 2 for a backup of another one; there is no restore from one
+environment into another.
+
+To move an environment to another bucket or space, keeping its name:
+
+1. `kestrel update status --env <name>` shows no open run. Then `kestrel backup create --env <name>`, and stop the
+   app.
+2. Copy every prefix of the environment with the same names and keys to the new store: `app.replicaPrefix` (the
+   generations with their `origin.json`), `app.mediaPrefix`, `app.deliveryPrefix`, every one of
+   `app.derivedPrefixes`, and the backup location `backups.prefix` (in `backups.storage` when it has a store of its
+   own), which holds the backups and the journal of the update runs. Without it the existing backups are out of
+   reach after the move. Keep the same `storage.prefix`; the media rows store the full key, so a different
+   `mediaPrefix` would need the rows rewritten.
+3. Point the app's own storage settings (blobstore and replication endpoint, bucket and credentials) and the
+   environment's `storage`, `backups.storage` and, for a move to another space, `target` in
+   `kestrel.environments.json` at the new store. Keep the environment's name.
+4. Carry the secrets of the modules over unchanged: `secretKey` and `previousSecretKeys` of
+   [mfa-totp](../packages/mfa-totp/README.md) and `deviceCookies.secretKey` of
+   [ratelimit-memory](../packages/ratelimit-memory/README.md). With other keys every second factor needs a reset
+   and every device cookie expires.
+5. Start the app, run `kestrel status --env <name>`, then `POST /admin/publish-all/pages` to render the output
+   again.
+
 ## Permissions of the tool's credentials
 
 The tool reaches the app's bucket with `storage.credentials`, and a backup location in a store of its own with

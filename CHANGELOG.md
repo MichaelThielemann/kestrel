@@ -495,6 +495,10 @@
 
 ### Fixed
 
+- `cli`, `ops`: the usage text and the docs of `restore --to local` wrote `--with-media` as an option of every source;
+  it belongs to `--backup <id>`, and `--latest`, `--at` and `--generation` refuse it with exit 2. The syntax line now
+  reads `(--backup <id> [--with-media] | --latest) [--keep-sessions]` (with `--at` and `--generation` in the ops usage).
+- docs: `operations.md` has the sections "Taking the data out" and "Moving an environment".
 - `core`: a config field marked `.describe("secret")` stays secret when a wrapper around it (`.optional()`,
   `.default()`, `.nullable()`) carries a description of its own: it is redacted in the manifest, gets `writeOnly` in
   the JSON Schema and no `default`, as it does without the second description. Two `.describe()` calls on the same node still

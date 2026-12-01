@@ -32,7 +32,7 @@ kestrel upgrade  migrate --db <copy> --blobs-dir <dir> [--root <dir>] [--plan] [
 kestrel status   [--env <name>] [--json]
 kestrel backup   create [--freeze] [--kind manual|scheduled|cutover] | list | verify <id> | prune [--dry-run]
 kestrel restore  --backup <id> [--no-safety-backup]
-kestrel restore  --to local <dir> (--backup <id> | --latest) [--with-media] [--keep-sessions]
+kestrel restore  --to local <dir> (--backup <id> [--with-media] | --latest) [--keep-sessions]
 kestrel update   prepare [--full-media] | accept | rollback | status | resume | abort | cleanup [--dry-run]
                  [--run <id>]
 kestrel help [<command>] | kestrel --help | kestrel --version
