@@ -871,7 +871,9 @@ against the rule reference.
 - `upgrade`: `deps/kestrel-range` reads short versions in `npm:` aliases, `file:` tarballs and repository references
   (`npm:@michaelthielemann/kestrel@^5`, `file:../kestrel-5`) and reports those that pin another major, and treats a
   range with only an upper bound below 6.0.0 (`<6`, `<6.0.0`) as not 6.x instead of reading its number as the major.
-
+- `upgrade`: an answer to the `modules/emits` question that names only some of the events a module raises no longer
+  ends in a misleading `could not edit defineModule` finding. The finding names the events still undeclared, and the
+  offer to switch to `events-queue` stays withheld until every event is declared or the question is answered `none`.
 
 ## 6.0.1 – 2026-11-18
 

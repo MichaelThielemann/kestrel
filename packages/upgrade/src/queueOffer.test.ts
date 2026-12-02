@@ -113,6 +113,19 @@ describe("offer/event-queue", () => {
     expect(answered[0]?.message ?? "").not.toContain("modules/emits");
   });
 
+  it("stays blocked while a partial modules/emits answer leaves an event undeclared", async () => {
+    const p = await directProject();
+    const file = join(dir, "migrations.ts");
+    await writeFile(file, 'export default defineModule({ name: "migrations/default", emits: ["migrations.applied"], async setup(config, deps) { await deps.get(EVENTS).emit("migrations.applied", {}); await deps.get(EVENTS).emit("migrations.failed", {}); return {}; } });\n');
+    const withModule: LoadedProject = {
+      ...p,
+      input: { ...p.input, modules: [...p.input.modules, { name: "migrations/default", provides: [], requires: [], emits: ["migrations.applied"], configSchema: z.object({}), async setup() { return {}; } }] },
+      moduleFiles: new Map([["migrations/default", file]]),
+    };
+    const partial = await queueOfferRule.check(contextFor(withModule, new Map([["emits:migrations/default", "migrations.applied"]])));
+    expect(partial[0]?.message).toContain("an open modules/emits finding exists");
+  });
+
   it("reports the unmet conditions when nothing emits an event", async () => {
     const p = await directProject();
     p.input.config.triggers = p.input.config.triggers.filter((t) => !("event" in t));

@@ -663,6 +663,8 @@ can now reject the event payload.
 A local module raises an event from `setup()` (found heuristically via `.emit(` calls) without
 declaring it in `emits`. The default answer lists the names found. The answer `none`, for an event
 that only a pipeline step raises, closes the question without changing `emits`.
+An answer that names only some of the events leaves the others reported by name until they are declared
+or the module's `emits` is completed by hand; `kestrel upgrade` offers no switch to `events-queue` meanwhile.
 
 #### modules-delivery-media
 `delivery-static`'s `media` option (URL rewriting, copying media into the output prefix, reading

@@ -708,6 +708,29 @@ describe("modules/emits", () => {
     expect(findings[0]?.fix.kind).toBe("ask");
   });
 
+  const twoEvents = 'export default defineModule({ name: "migrations/default", async setup(config, deps) { await deps.get(EVENTS).emit("migrations.applied", {}); await deps.get(EVENTS).emit("migrations.failed", {}); return {}; } });\n';
+
+  it("names the events a partial answer leaves undeclared", async () => {
+    const file = join(dir, "migrations.ts");
+    await writeFile(file, twoEvents);
+    const p = await project({ modules: [fakeModule("migrations/default")], moduleFiles: { "migrations/default": file } });
+    const findings = await emitsRule.check(contextFor(p, { answers: new Map([["emits:migrations/default", "migrations.applied"]]) }));
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.fix.kind).toBe("auto");
+    expect(findings[0]?.suggestion).toContain("migrations.failed is still undeclared");
+  });
+
+  it("reports the remaining event by name once a partial answer is applied", async () => {
+    const file = join(dir, "migrations.ts");
+    await writeFile(file, twoEvents.replace('name: "migrations/default",', 'name: "migrations/default", emits: ["migrations.applied"],'));
+    const p = await project({ modules: [fakeModule("migrations/default", ["migrations.applied"])], moduleFiles: { "migrations/default": file } });
+    const findings = await emitsRule.check(contextFor(p, { answers: new Map([["emits:migrations/default", "migrations.applied"]]) }));
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.fix.kind).toBe("manual");
+    expect(findings[0]?.suggestion).toContain("migrations.failed is still undeclared");
+    expect(findings[0]?.suggestion).not.toContain("could not edit");
+  });
+
   it("does not fire once the event is already declared", async () => {
     const file = join(dir, "migrations.ts");
     await writeFile(file, 'export default defineModule({ async setup(config, deps) { await deps.get(EVENTS).emit("migrations.applied", {}); return {}; } });\n');

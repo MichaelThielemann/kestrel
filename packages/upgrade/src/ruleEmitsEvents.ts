@@ -41,7 +41,14 @@ export const emitsRule: Rule = {
         const edit = addModuleEmits(file, source, events);
         if (edit) edits.push(edit);
         const list = `[${events.map((e) => `"${e}"`).join(", ")}]`;
-        const suggestion = edits.length > 0 ? `emits: ${list} added` : `could not edit ${moduleName}'s defineModule({...}) call; add emits: ${list} to defineModule by hand`;
+        const unnamed = missing.filter((e) => !events.includes(e));
+        const unnamedList = `[${unnamed.map((e) => `"${e}"`).join(", ")}]`;
+        let suggestion: string;
+        if (unnamed.length > 0) {
+          suggestion = edits.length > 0 ? `emits: ${list} added; ${unnamed.join(", ")} is still undeclared, add it to emits by hand or answer none` : `${unnamed.join(", ")} is still undeclared in ${moduleName}'s emits; add emits: ${unnamedList} to defineModule by hand`;
+        } else {
+          suggestion = edits.length > 0 ? `emits: ${list} added` : `could not edit ${moduleName}'s defineModule({...}) call; add emits: ${list} to defineModule by hand`;
+        }
         findings.push(finding(id, "modules/emits", `module "${moduleName}" raises ${missing.join(", ")} without declaring it in emits`, suggestion, where, edits, upgradingDocs("modules-emits"), "warning"));
         continue;
       }
