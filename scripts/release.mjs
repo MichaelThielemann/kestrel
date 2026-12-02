@@ -15,12 +15,23 @@ function fail(message) {
   process.exit(1);
 }
 
+const DIST_TAG_NAME = /^[a-z][a-z0-9.-]*$/;
+const RANGE_LIKE_NAME = /^[vx](?:[0-9.x]|$)/;
+
+function distTagName(value) {
+  if (value === undefined || !DIST_TAG_NAME.test(value) || RANGE_LIKE_NAME.test(value)) {
+    fail(`"${value ?? ""}" is not usable as a dist-tag: it must start with a lowercase letter, contain only lowercase letters, digits, "." and "-", and must not read as a version or a version range`);
+  }
+  return value;
+}
+
 function args(argv) {
   const out = { command: argv[0], dryRun: false };
   for (let i = 1; i < argv.length; i++) {
     if (argv[i] === "--tag") out.tag = argv[++i];
     else if (argv[i] === "--dir") out.dir = argv[++i];
     else if (argv[i] === "--root") out.root = argv[++i];
+    else if (argv[i] === "--dist-tag") out.distTag = distTagName(argv[++i]);
     else if (argv[i] === "--dry-run") out.dryRun = true;
     else fail(`unknown argument ${argv[i]}`);
   }
@@ -87,6 +98,45 @@ function plan(options) {
   for (const entry of entries) process.stdout.write(`packed  ${entry.name}@${entry.version}\n`);
 }
 
+function versionTriple(version) {
+  const match = /^(\d+)\.(\d+)\.(\d+)/.exec(version);
+  return match === null ? null : [Number(match[1]), Number(match[2]), Number(match[3])];
+}
+
+function compareTriples(a, b) {
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
+  return 0;
+}
+
+async function publishedLatest(name) {
+  const response = await fetch(`${REGISTRY}/${name.replace("/", "%2f")}`, {
+    headers: { accept: "application/vnd.npm.install-v1+json" },
+    signal: globalThis.AbortSignal.timeout(30000),
+  });
+  if (response.status === 404) return null;
+  if (!response.ok) fail(`the registry answered ${response.status} for ${name}`);
+  const body = await response.json();
+  return typeof body?.["dist-tags"]?.latest === "string" ? body["dist-tags"].latest : null;
+}
+
+async function distTagFor(version, release, override) {
+  if (override !== undefined) return override;
+  if (version.includes("-")) return "next";
+  const own = versionTriple(version);
+  let reference = null;
+  for (const entry of release.packages) {
+    if (entry.version !== version) continue;
+    const latest = await publishedLatest(entry.name);
+    if (latest === null) continue;
+    const triple = versionTriple(latest);
+    if (triple === null) fail(`the registry lists "${latest}" as the latest version of ${entry.name}, which is not a version`);
+    if (reference === null || compareTriples(triple, reference.triple) > 0) reference = { name: entry.name, latest, triple };
+  }
+  if (reference === null || compareTriples(own, reference.triple) >= 0) return "latest";
+  if (own[0] < reference.triple[0]) return `release-${own[0]}.x`;
+  return fail(`${version} is below ${reference.latest}, the published latest of ${reference.name}, in the same major; pass --dist-tag <name> to publish it under another dist-tag`);
+}
+
 async function publish(options) {
   const dir = resolve(options.dir ?? "release-artifacts");
   const version = versionOf(options.tag);
@@ -110,18 +160,19 @@ async function publish(options) {
   }
   const conflicts = decisions.filter((decision) => decision.action === "conflict").map((decision) => `${decision.entry.name}@${decision.entry.version}`);
   if (conflicts.length > 0) fail(`already on the registry with different content: ${conflicts.join(", ")}; nothing of this release is published`);
+  const distTag = decisions.some((decision) => decision.action === "publish") ? await distTagFor(version, release, options.distTag) : "latest";
   for (const { entry, action } of decisions) {
     if (action === "done") {
       process.stdout.write(`done    ${entry.name}@${entry.version} (this artifact is already on the registry)\n`);
       continue;
     }
-    process.stdout.write(`publish ${entry.name}@${entry.version}\n`);
+    process.stdout.write(`publish ${entry.name}@${entry.version} (dist-tag ${distTag})\n`);
     if (options.dryRun) continue;
-    execFileSync("pnpm", ["publish", join(dir, entry.file), "--access", "public", "--provenance", "--no-git-checks"], { cwd: dir, stdio: "inherit" });
+    execFileSync("pnpm", ["publish", join(dir, entry.file), "--access", "public", "--provenance", "--no-git-checks", "--tag", distTag], { cwd: dir, stdio: "inherit" });
   }
 }
 
 const options = args(process.argv.slice(2));
 if (options.command === "plan") plan(options);
 else if (options.command === "publish") await publish(options);
-else fail("usage: release.mjs plan --tag v<version> [--dir <dir>] | publish --tag v<version> [--dir <dir>] [--dry-run]");
+else fail("usage: release.mjs plan --tag v<version> [--dir <dir>] | publish --tag v<version> [--dir <dir>] [--dist-tag <name>] [--dry-run]");

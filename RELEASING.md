@@ -47,10 +47,12 @@ All packages share one version and are published together from the workspace.
    - `publish` needs `build` and runs in the GitHub environment `release`, the only place with
      `id-token: write`. It installs nothing: it downloads the artifact, checks every tarball against
      its checksums and the tag, and `node scripts/release.mjs publish` runs `pnpm publish <tarball>
-     --provenance` for each one. The registry is asked about every package first: a version that
+     --provenance --tag <dist-tag>` for each one. The registry is asked about every package first: a version that
      is already on the registry with different content stops the job before anything is published;
      one whose registry integrity equals the artifact's is left alone, so re-running a failed
-     `publish` job finishes the release.
+     `publish` job finishes the release. The dist-tag is `latest`, or `next` for a version with a prerelease part. A
+     version below the published `latest` never moves `latest`: one of an older major goes under `release-<major>.x`, and
+     one of the same major as `latest` stops the job before anything is published.
 
    Trusted publishing (OIDC, no token): every package needs a trusted publisher on npmjs.com for this
    repository, the workflow file `release.yml` and the environment `release`. The environment has
@@ -72,7 +74,7 @@ All packages share one version and are published together from the workspace.
    itself: what `build` packs is what gets published, so the approval of the `release` environment is
    the point to look at the run before anything reaches npm.
    A local dry run of the whole set is `node scripts/release.mjs plan --tag v<version> --dir /tmp/release`
-   followed by `node scripts/release.mjs publish --tag v<version> --dir /tmp/release --dry-run`.
+   followed by `node scripts/release.mjs publish --tag v<version> --dir /tmp/release --dry-run`; the dry run names the dist-tag of every package.
 
 `workspace:*` ranges are rewritten to the real version by pnpm on pack; `publishConfig` switches
 `exports` and `bin` from the TypeScript sources to `dist/`. pnpm itself is pinned, with its hash, by
