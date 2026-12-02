@@ -18,7 +18,9 @@ for the suites. `testing/fakeAuthn` is a minimal `authn@1` for the shared step-c
 (`login`, `identifyUser`, `requireUser`, `loadIdentity`, `logout`) against. `testing/fakeMedia` is an
 in-memory `media@1` for tests of a consumer: `add`, `addPending` and `markReady` (a file not ready
 yet), `remove` (ends a file's readiness), `loseBytes`, the recorded `calls`, and a `beforeCall` hook
-that can change the store between a consumer's calls.
+that can change the store between a consumer's calls. `testing/fakeBlobstore` is an in-memory
+`blobstore@1`: `createFakeBlobstore()` stores a copy of the bytes, sizes them in bytes, lists the keys with a
+prefix sorted by key and answers `NOT_FOUND` when `move` has no source, and it passes `blobstoreContractTests`.
 `helpers/persistence.owned` is not a contract: `ownedPersistence(db, owner, collections)` is a
 `persistence@1` view that reaches only the named collections and throws a wiring error naming
 `owner` for any other, before the store is asked — for a module whose storage must stay its own.
@@ -199,6 +201,6 @@ first `id` and an early end when the visitor answers `"stop"`; a page's error an
 `UPDATE_COMMAND`).
 
 `errors` re-exports `@michaelthielemann/kestrel/errors` and `@michaelthielemann/kestrel/result` and
-stays at its top-level path. `testing/*` (`fakePersistence`, `fakeAuthn`, `fakeMedia`, `result`) are
+stays at its top-level path. `testing/*` (`fakePersistence`, `fakeAuthn`, `fakeMedia`, `fakeBlobstore`, `result`) are
 test doubles and assertion helpers for the contract suites — neither frozen nor a `helpers/*` runtime
 helper.

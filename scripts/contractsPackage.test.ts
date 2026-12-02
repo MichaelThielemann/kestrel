@@ -73,7 +73,7 @@ describe("the contracts package", () => {
   });
 
   it.each(maps)("%s still exports the contracts, helpers and fakes", (_, map) => {
-    for (const request of ["./persistence", "./errors", "./testing/fakePersistence", "./testing/result"]) {
+    for (const request of ["./persistence", "./errors", "./testing/fakePersistence", "./testing/fakeBlobstore", "./testing/result"]) {
       expect(resolveExport(map, request), request).toBeTruthy();
     }
   });

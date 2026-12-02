@@ -9,6 +9,9 @@ against the rule reference.
 
 ### Added
 
+- `contracts`: `@michaelthielemann/kestrel-contracts/testing/fakeBlobstore` is an in-memory `blobstore@1` for tests:
+  `createFakeBlobstore()` stores a copy of the bytes, reports sizes in bytes, lists by prefix sorted by key and answers
+  `NOT_FOUND` when `move` has no source. It passes `blobstoreContractTests`.
 - `replication-sqlite`: `sealed.json` and `applied.json` name the version of `@michaelthielemann/kestrel` the app runs
   as the optional `kestrelVersion`, taken from `manifest.core.version` when the app attaches the module; a file written
   before that names none. `createReplicationSqlite` takes it as the option `kestrelVersion`, a function asked at each
