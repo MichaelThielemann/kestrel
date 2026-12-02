@@ -24,6 +24,12 @@ against the rule reference.
   neither no longer comes up for such an app on the Cloud Foundry target. Any other backup of a stopped replica whose
   versions tell no Kestrel major records that major as well. `SealReport.seal` carries the field; a seal without it
   is read as before.
+- `site-default`: a field error of a path that cannot be claimed (`site.indexPath`, `site.indexMounts`) carries, next
+  to `field` and `message`, the code `reason` (`taken`, `reserved` or `locale`), the `path` and `locale` it concerns,
+  and `segment` (the locale code that starts the path) or `reservedPath` (the reserved path it lies under). The path
+  preview answers `reasonDetail: { code, segment?, reservedPath? } | null` next to the unchanged `reason` text, with
+  `code` one of `taken`, `reserved`, `locale` and `parentWithoutSlug`. A rebuild conflict of a reserved or
+  locale-code path carries `segment` or `reservedPath` as well. Messages and the `reason` text are unchanged.
 - `contracts`: `@michaelthielemann/kestrel-contracts/helpers/password` holds the scrypt password functions both authn
   modules use: `hashPassword`, `hashPasswordAsync`, `verifyPassword`, `verifyPasswordAsync`, `checkPasswordHash`
   (reads a stored hash without throwing and names why it checks no password), `verifyParsedPassword`, `deriveKey`,

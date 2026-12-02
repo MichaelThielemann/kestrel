@@ -10564,6 +10564,15 @@
                       "reserved",
                       "locale"
                     ]
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "segment": {
+                    "type": "string"
+                  },
+                  "reservedPath": {
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -10745,6 +10754,36 @@
               "type": [
                 "string",
                 "null"
+              ]
+            },
+            "reasonDetail": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "taken",
+                        "reserved",
+                        "locale",
+                        "parentWithoutSlug"
+                      ]
+                    },
+                    "segment": {
+                      "type": "string"
+                    },
+                    "reservedPath": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
               ]
             },
             "conflict": {
@@ -25462,6 +25501,36 @@
                     "null"
                   ]
                 },
+                "reasonDetail": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "taken",
+                            "reserved",
+                            "locale",
+                            "parentWithoutSlug"
+                          ]
+                        },
+                        "segment": {
+                          "type": "string"
+                        },
+                        "reservedPath": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "conflict": {
                   "anyOf": [
                     {
@@ -27457,6 +27526,15 @@
                           "reserved",
                           "locale"
                         ]
+                      },
+                      "message": {
+                        "type": "string"
+                      },
+                      "segment": {
+                        "type": "string"
+                      },
+                      "reservedPath": {
+                        "type": "string"
                       }
                     },
                     "required": [
@@ -27570,6 +27648,15 @@
                           "reserved",
                           "locale"
                         ]
+                      },
+                      "message": {
+                        "type": "string"
+                      },
+                      "segment": {
+                        "type": "string"
+                      },
+                      "reservedPath": {
+                        "type": "string"
                       }
                     },
                     "required": [

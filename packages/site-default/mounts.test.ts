@@ -103,7 +103,7 @@ describe("site/default mounted collections", () => {
     expectOk(await s.mount(blog));
     await s.create("posts", { slug: "hallo" });
     const error = expectErr(await s.mount(null), "CONFLICT");
-    expect(error.details?.fields).toContainEqual({ field: "mounts", message: "/hallo (de) is taken" });
+    expect(error.details?.fields).toContainEqual({ field: "mounts", message: "/hallo (de) is taken", reason: "taken", path: "/hallo", locale: "de" });
     expect(error.details?.conflicts).toEqual(expect.arrayContaining([expect.objectContaining({ id: page })]));
     expect(expectOk(await s.content.get("settings"))?.mounts).toEqual({ posts: blog });
   });

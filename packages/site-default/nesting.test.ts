@@ -263,6 +263,14 @@ describe("site/default nested pages: path segments come only from slugs of the s
   });
 });
 
+describe("site/default nested pages: the preview below a page without a slug in the locale", () => {
+  it("gives the code parentWithoutSlug next to the text", async () => {
+    const s = await site();
+    const parent = await s.page({ slug: "eltern" });
+    expect(expectOk(await s.paths.preview("pages", { locale: "en", slug: "kind", parent }))).toMatchObject({ path: "", reachable: false, reason: "a page above has no slug in this locale", reasonDetail: { code: "parentWithoutSlug" } });
+  });
+});
+
 describe("site/default nested pages: tree", () => {
   it("lists every page with its parent, label and valid paths", async () => {
     const s = await site();

@@ -58,7 +58,7 @@ describe("site/default routed paths: uniqueness", () => {
     const error = expectErr(await content.create("posts", { permalink: "news", title: "Hallo", status: "draft" }), "CONFLICT");
     expect(error.message).toBe("/news (de) is taken");
     expect(error.details?.conflicts).toEqual([{ path: "/news", locale: "de", type: "pages", id: page.id, label: "News", moving: { type: "posts", id: expect.any(String) as unknown } }]);
-    expect(error.details?.fields).toEqual([{ field: "permalink", message: "/news (de) is taken" }]);
+    expect(error.details?.fields).toEqual([{ field: "permalink", message: "/news (de) is taken", reason: "taken", path: "/news", locale: "de" }]);
     expect(expectOk(await content.list("posts", {})).total).toBe(0);
   });
 
@@ -79,10 +79,10 @@ describe("site/default routed paths: uniqueness", () => {
   it("rejects reserved paths and a top-level locale code as slug field errors, and allows them below a locale prefix", async () => {
     const { content, site } = await routedSite({ model: MODEL, reservedPaths: ["/admin", "/media"] });
     const admin = expectErr(await content.create("pages", { slug: "admin", title: "Admin", status: "published" }), "VALIDATION");
-    expect(admin.details).toEqual({ fields: [{ field: "slug", message: "the path /admin lies under the reserved path /admin" }] });
+    expect(admin.details).toEqual({ fields: [{ field: "slug", message: "the path /admin lies under the reserved path /admin", reason: "reserved", path: "/admin", locale: "de", reservedPath: "/admin" }] });
     expectErr(await content.create("pages", { slug: "media", title: "Media", status: "published" }), "VALIDATION");
     const locale = expectErr(await content.create("pages", { slug: "en", title: "En", status: "published" }), "VALIDATION");
-    expect(locale.details).toEqual({ fields: [{ field: "slug", message: '"en" is a locale code and cannot start a path' }] });
+    expect(locale.details).toEqual({ fields: [{ field: "slug", message: '"en" is a locale code and cannot start a path', reason: "locale", path: "/en", locale: "de", segment: "en" }] });
     const page = expectOk(await content.create("pages", { slug: "verwaltung", title: "Verwaltung", status: "published" }));
     expectOk(await content.update("pages", page.id, { slug: "admin", title: "Admin", status: "published" }, { locale: "en" }));
     expect(expectOk(await site.resolve("pages", "en/admin", { rules: published }))).toMatchObject({ id: page.id });
@@ -374,6 +374,15 @@ describe("site/default routed paths: preview", () => {
     const invalid = expectOk(await paths.preview("pages", { slug: "de" }));
     expect(invalid.reachable).toBe(false);
     expect(invalid.reason).toMatch(/locale/);
+  });
+
+  it("gives the code of the reason with the values its text names", async () => {
+    const { content, paths } = await routedSite({ model: MODEL, reservedPaths: ["/admin"] });
+    const occupant = expectOk(await content.create("pages", { slug: "x", title: "Occupant", status: "published" }));
+    expect(expectOk(await paths.preview("pages", { slug: "x" }))).toMatchObject({ reason: "taken", reasonDetail: { code: "taken" }, conflict: { id: occupant.id } });
+    expect(expectOk(await paths.preview("pages", { slug: "de" }))).toMatchObject({ reason: '"de" is a locale code and cannot start a path', reasonDetail: { code: "locale", segment: "de" } });
+    expect(expectOk(await paths.preview("pages", { slug: "admin" }))).toMatchObject({ reason: "the path /admin lies under the reserved path /admin", reasonDetail: { code: "reserved", reservedPath: "/admin" } });
+    expect(expectOk(await paths.preview("pages", { slug: "frei" }))).toMatchObject({ reason: null, reasonDetail: null });
   });
 });
 

@@ -32,6 +32,8 @@ import {
   type DocRow,
   type Formatter,
   type MetaRow,
+  type PathFieldError,
+  type PathReasonDetail,
   type RebuildConflict,
   type RunRow,
 } from "./table.ts";
@@ -69,6 +71,8 @@ export interface PathPreview {
   reachable: boolean;
   /** Why the path itself cannot be served (invalid, taken, or a page above without a slug), `null` when it can; never names the document's own status. */
   reason: string | null;
+  /** Why the path cannot be served, as a code with the values its text names; `null` when it can. */
+  reasonDetail?: PathReasonDetail | null;
   conflict: Omit<PathConflict, "moving"> | null;
   shadows: Array<{ type: string; id: string; label: string; path: string }>;
   exposesParentSlug: { type: string; id: string; label: string } | null;
@@ -457,19 +461,21 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
   async function settleMoving(current: DocRow[], bases: Base[], mounts: Mounts, moving: Set<string>, field: (key: string) => string, cascade: { field: string; publishing: boolean }, runId: string, saved?: { key: string; locale: string; field: string }): Promise<Move[]> {
     const { rows, conflicts } = derive(format, bases, current, mounts);
     const pathConflicts: PathConflict[] = [];
-    const fieldErrors: Array<{ field: string; message: string }> = [];
+    const fieldErrors: PathFieldError[] = [];
     for (const conflict of conflicts) {
       for (const loser of conflict.losers) {
         const key = docKey(loser.type, loser.id);
         if (!moving.has(key)) continue;
         const where = `${conflict.path} (${conflict.locale === "" ? "no locale" : conflict.locale})`;
+        const at = { path: conflict.path, locale: conflict.locale };
         if (conflict.winner === null) {
-          fieldErrors.push({ field: field(key), message: conflict.message ?? `${where} cannot be used` });
+          const params = conflict.reason === "locale" && conflict.segment !== undefined ? { segment: conflict.segment } : conflict.reason === "reserved" && conflict.reservedPath !== undefined ? { reservedPath: conflict.reservedPath } : {};
+          fieldErrors.push({ field: field(key), message: conflict.message ?? `${where} cannot be used`, reason: conflict.reason, ...at, ...params });
           continue;
         }
         const label = await labelOf(conflict.winner.type, conflict.winner.id, conflict.locale);
         pathConflicts.push({ path: conflict.path, locale: conflict.locale, type: conflict.winner.type, id: conflict.winner.id, label, moving: { type: loser.type, id: loser.id } });
-        fieldErrors.push({ field: field(key), message: `${where} is taken` });
+        fieldErrors.push({ field: field(key), message: `${where} is taken`, reason: "taken", ...at });
       }
     }
     const unique = [...new Map(fieldErrors.map((e) => [`${e.field}\u0000${e.message}`, e])).values()];
@@ -772,7 +778,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
         const source = sourceKey === undefined ? undefined : table.row(sourceKey.slice(0, sourceKey.indexOf("/")), sourceKey.slice(sourceKey.indexOf("/") + 1), locale);
         const prefix = sourceKey === undefined ? undefined : (source?.tail ?? null);
         const tail = prefix === undefined ? tailOf(input.slug, route) : prefix === null ? null : prefix === "" ? input.slug : `${prefix}/${input.slug}`;
-        if (tail === null) return { path: "", reachable: false, reason: "a page above has no slug in this locale", conflict: null, shadows: [], exposesParentSlug: null };
+        if (tail === null) return { path: "", reachable: false, reason: "a page above has no slug in this locale", reasonDetail: { code: "parentWithoutSlug" }, conflict: null, shadows: [], exposesParentSlug: null };
         const path = pathOfTail(format, tail, locale);
         const bad = violation(format, tail, locale);
         const claim = table.claim(locale, tail);
@@ -793,7 +799,8 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
           at = next === undefined ? undefined : table.row(next.slice(0, next.indexOf("/")), next.slice(next.indexOf("/") + 1), locale);
         }
         const reason = bad ? bad.message : conflict ? "taken" : null;
-        return { path, reachable: reason === null && (known?.live ?? false), reason, conflict, shadows, exposesParentSlug };
+        const reasonDetail: PathReasonDetail | null = bad?.reason === "locale" ? { code: "locale", segment: bad.segment } : bad?.reason === "reserved" ? { code: "reserved", reservedPath: bad.reservedPath } : conflict ? { code: "taken" } : null;
+        return { path, reachable: reason === null && (known?.live ?? false), reason, reasonDetail, conflict, shadows, exposesParentSlug };
       }),
 
     indexMounts: (runId) => guarded(() => indexMounts(runId)),

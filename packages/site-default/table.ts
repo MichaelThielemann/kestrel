@@ -60,6 +60,24 @@ export interface Base {
   updatedAt: number;
 }
 
+/** The code behind a path preview's `reason`: the locale code that starts the path (`segment`) or the reserved path it lies under (`reservedPath`). */
+export interface PathReasonDetail {
+  code: "taken" | "reserved" | "locale" | "parentWithoutSlug";
+  segment?: string;
+  reservedPath?: string;
+}
+
+/** A field error of a path that cannot be claimed: the `reason` code, the path and locale it concerns, and the locale code or reserved path the message names. */
+export interface PathFieldError {
+  field: string;
+  message: string;
+  reason: "taken" | "reserved" | "locale";
+  path: string;
+  locale: string;
+  segment?: string;
+  reservedPath?: string;
+}
+
 /** A tail two or more documents want, or one no document may take, as a rebuild reports it. */
 export interface RebuildConflict {
   path: string;
@@ -68,6 +86,10 @@ export interface RebuildConflict {
   losers: Array<{ type: string; id: string }>;
   reason: "taken" | "reserved" | "locale";
   message?: string;
+  /** The locale code that starts the path, for reason `locale`. */
+  segment?: string;
+  /** The reserved path the path lies under, for reason `reserved`. */
+  reservedPath?: string;
 }
 
 export const DOC_SCHEMA = { type: "string", docId: "string", locale: "string", parent: "string", own: "string", tail: "string", strong: "boolean", live: "boolean", valid: "boolean", createdAt: "number", updatedAt: "number" } as const;
@@ -111,12 +133,12 @@ export function reachablePath(f: Formatter, row: DocRow | undefined | null): str
 }
 
 /** Why a tail may not be claimed in a locale, or `null`. */
-export function violation(f: Formatter, tail: string, locale: string): { reason: "reserved" | "locale"; message: string } | null {
+export function violation(f: Formatter, tail: string, locale: string): { reason: "reserved"; message: string; reservedPath: string } | { reason: "locale"; message: string; segment: string } | null {
   const path = pathOfTail(f, tail, locale);
   const reserved = reservedMatch(path, f.config.reservedPaths);
-  if (reserved !== undefined) return { reason: "reserved", message: `the path ${path} lies under the reserved path ${reserved}` };
+  if (reserved !== undefined) return { reason: "reserved", message: `the path ${path} lies under the reserved path ${reserved}`, reservedPath: reserved };
   const first = tail.split("/")[0] ?? "";
-  if (first !== "" && f.locales.includes(first)) return { reason: "locale", message: `"${first}" is a locale code and cannot start a path` };
+  if (first !== "" && f.locales.includes(first)) return { reason: "locale", message: `"${first}" is a locale code and cannot start a path`, segment: first };
   return null;
 }
 
@@ -181,7 +203,7 @@ export function derive(f: Formatter, bases: readonly Base[], current: readonly D
     if (tail === null) continue;
     const bad = violation(f, tail, row.locale);
     if (bad) {
-      conflicts.push({ path: pathOfTail(f, tail, row.locale), locale: row.locale, winner: null, losers: [{ type: row.type, id: row.docId }], reason: bad.reason, message: bad.message });
+      conflicts.push({ path: pathOfTail(f, tail, row.locale), locale: row.locale, winner: null, losers: [{ type: row.type, id: row.docId }], ...bad });
       row.tail = null;
       row.strong = false;
       continue;

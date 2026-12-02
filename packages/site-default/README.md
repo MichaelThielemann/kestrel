@@ -119,7 +119,10 @@ claim is not serving, and `resolveLinks` marks such a target as broken. A call n
 `site.indexPath:<t>` is the last step of the group. It recomputes the saved document and every document
 whose path depends on it, rejects a taken or reserved path (`CONFLICT` with `details.conflicts` naming
 path, locale, occupant type, id and title, or `VALIDATION` with `details.fields`; the message and the field errors
-never print a document title, so a caller that may not read the occupant can pass them on), writes the changed rows and records
+never print a document title, so a caller that may not read the occupant can pass them on). Each field error of a
+path that cannot be claimed carries, next to `field` and `message`, the code `reason` (`taken`, `reserved` or
+`locale`), the `path` and `locale` it concerns, and the value its message names: `segment`, the locale code that
+starts the path, for `locale`, and `reservedPath`, the reserved path it lies under, for `reserved`. It writes the changed rows and records
 the run's moves. It also rejects, with `VALIDATION` on the slug field, a save that leaves the written
 locale (`params.locale`, else `payload.locale`, else the default locale) passing `liveWhen` with a
 translation there but no slug of its own: a translation cannot be published without its own slug. A
@@ -166,7 +169,9 @@ paths and per-locale `live` state. `site.attachPaths:<t>?reachable` adds `_paths
 `{ id?, locale?, slug }`, the path a save would give, whether it would be reachable and the occupant of a
 taken path; `shadows` stays empty, since no page serves a path it does not hold with its own slug. `reason`
 names only a problem of the path itself (invalid, taken, or a page above without a slug in the locale) and is
-`null` for a free, valid path. `reachable` is `true` only when, in addition, the stored document passes its
+`null` for a free, valid path. `reasonDetail` gives the same problem as a code, `{ code, segment?, reservedPath? }`
+with `code` one of `taken`, `reserved`, `locale` and `parentWithoutSlug` and the values its text names, or `null`
+next to a `null` reason; neither names the document that holds the path. `reachable` is `true` only when, in addition, the stored document passes its
 route's `liveWhen` in the locale, so it is `false` for a document not saved yet and does not follow a status
 the caller has not saved; a form that knows its own status decides from `reason`.
 
@@ -228,7 +233,7 @@ persistence settings:
 | `site.indexMounts` | Validate the stored mount assignment and move every document of each collection whose mount page changed; last step of the settings write's atomic group | – | – | – | – | 400 an invalid assignment, or a change moving more than maxCascade paths; 409 a moved document's path is taken; 503 the store is unavailable | – | yes |
 | `site.readTree:<arg>` | Every <arg> with its parent, label, valid paths and live state per locale | – | `result` | – | object[] | 503 the store is unavailable | – | no |
 | `site.route:<arg>` | End the run with { route: { type } } when params.path is reachable and belongs to a routed collection other than <arg>; pass through otherwise | `params.path` | `result?` | – | – (ends: { route: object }) | – | – | no |
-| `site.previewPath:<arg>` | The public path a <arg> would get for payload { id?, locale?, slug, parent? }, whether it is reachable and what keeps the path from being served; writes nothing | – | `result` | { id?: string, locale?: string, slug: string, parent?: string \| null, … } | { path: string, reachable: boolean, reason: string \| null, conflict: object \| null, shadows: object[], exposesParentSlug: object \| null, … } | 400 slug is missing; 503 the store is unavailable | – | no |
+| `site.previewPath:<arg>` | The public path a <arg> would get for payload { id?, locale?, slug, parent? }, whether it is reachable and what keeps the path from being served; writes nothing | – | `result` | { id?: string, locale?: string, slug: string, parent?: string \| null, … } | { path: string, reachable: boolean, reason: string \| null, reasonDetail?: object \| null, conflict: object \| null, shadows: object[], exposesParentSlug: object \| null, … } | 400 slug is missing; 503 the store is unavailable | – | no |
 | `site.attachPaths:<arg>` | Add _paths (locale → path) to the <arg> result, every valid path including drafts | `result` | `result` | – | { _paths: object, … } | – | – | no |
 
 Used by 15 of 115 pipelines in `examples/minimal`.

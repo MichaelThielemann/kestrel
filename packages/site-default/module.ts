@@ -128,7 +128,7 @@ function describeSite(site: SiteDefault) {
         type: "object",
         properties: {
           indexed: { type: "integer" },
-          conflicts: { type: "array", items: { type: "object", properties: { path: { type: "string" }, locale: { type: "string" }, winner: { type: ["object", "null"] }, losers: { type: "array", items: { type: "object" } }, reason: { type: "string", enum: ["taken", "reserved", "locale"] } }, required: ["path", "locale", "winner", "losers", "reason"] } },
+          conflicts: { type: "array", items: { type: "object", properties: { path: { type: "string" }, locale: { type: "string" }, winner: { type: ["object", "null"] }, losers: { type: "array", items: { type: "object" } }, reason: { type: "string", enum: ["taken", "reserved", "locale"] }, message: { type: "string" }, segment: { type: "string" }, reservedPath: { type: "string" } }, required: ["path", "locale", "winner", "losers", "reason"] } },
         },
         required: ["indexed", "conflicts"],
       },
@@ -166,6 +166,7 @@ function describeSite(site: SiteDefault) {
           path: { type: "string" },
           reachable: { type: "boolean" },
           reason: { type: ["string", "null"] },
+          reasonDetail: { anyOf: [{ type: "object", properties: { code: { type: "string", enum: ["taken", "reserved", "locale", "parentWithoutSlug"] }, segment: { type: "string" }, reservedPath: { type: "string" } }, required: ["code"] }, { type: "null" }] },
           conflict: { anyOf: [CONFLICT_SCHEMA, { type: "null" }] },
           shadows: { type: "array", items: { type: "object", properties: { type: { type: "string" }, id: { type: "string" }, label: { type: "string" }, path: { type: "string" } }, required: ["type", "id", "label", "path"] } },
           exposesParentSlug: { anyOf: [{ type: "object", properties: { type: { type: "string" }, id: { type: "string" }, label: { type: "string" } }, required: ["type", "id", "label"] }, { type: "null" }] },
