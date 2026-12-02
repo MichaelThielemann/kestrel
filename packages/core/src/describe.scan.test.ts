@@ -1,12 +1,16 @@
 import { readdirSync, readFileSync, existsSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import ts from "typescript";
 import { describe, it, expect } from "vitest";
+import { CONTEXT_KEYS, writeRoot } from "./writes.ts";
 
 const PACKAGES = resolve(import.meta.dirname, "../..");
 
 interface StepFacts {
   readsPayload: boolean;
+  contextReads: Set<string>;
+  contextPassedTo: Set<string>;
+  declaredReads: Set<string>;
   declared: boolean;
   literalInputWithoutAdditionalProperties: boolean;
 }
@@ -107,6 +111,105 @@ function payloadHelpers(source: ts.SourceFile): Set<string> {
   return names;
 }
 
+const CONTEXT_METHODS: ReadonlySet<string> = new Set(["fail", "done"]);
+
+function topLevelNodes(source: ts.SourceFile): Map<string, ts.Node> {
+  const nodes = new Map<string, ts.Node>();
+  for (const statement of source.statements) {
+    if (ts.isFunctionDeclaration(statement) && statement.name) nodes.set(statement.name.text, statement);
+    if (ts.isVariableStatement(statement)) {
+      for (const declaration of statement.declarationList.declarations) {
+        if (ts.isIdentifier(declaration.name) && declaration.initializer) nodes.set(declaration.name.text, declaration.initializer);
+      }
+    }
+  }
+  return nodes;
+}
+
+const CONTRACT_HELPERS = "@michaelthielemann/kestrel-contracts/helpers/";
+
+function importedNodes(source: ts.SourceFile, file: string): Map<string, ts.Node> {
+  const nodes = new Map<string, ts.Node>();
+  for (const statement of source.statements) {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
+    const specifier = statement.moduleSpecifier.text;
+    const path = specifier.startsWith(CONTRACT_HELPERS)
+      ? join(PACKAGES, "contracts/src/helpers", `${specifier.slice(CONTRACT_HELPERS.length)}.ts`)
+      : specifier.startsWith(".")
+        ? resolve(dirname(file), specifier)
+        : undefined;
+    const bindings = statement.importClause?.namedBindings;
+    if (path === undefined || !existsSync(path) || bindings === undefined || !ts.isNamedImports(bindings)) continue;
+    const target = topLevelNodes(ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true));
+    for (const element of bindings.elements) {
+      const node = target.get((element.propertyName ?? element.name).text);
+      if (node !== undefined) nodes.set(element.name.text, node);
+    }
+  }
+  return nodes;
+}
+
+function isContext(node: ts.Node): boolean {
+  return ts.isIdentifier(node) && node.text === "ctx";
+}
+
+const CONTEXT_PASSTHROUGH: ReadonlySet<string> = new Set(["ok"]);
+
+function contextReads(handler: ts.Node, helpers: Map<string, ts.Node>): { keys: Set<string>; passedTo: Set<string> } {
+  const keys = new Set<string>();
+  const passedTo = new Set<string>();
+  const visited = new Set<ts.Node>();
+  const visit = (node: ts.Node): void => {
+    if (ts.isPropertyAccessExpression(node) && isContext(node.expression)) keys.add(node.name.text);
+    if (ts.isElementAccessExpression(node) && isContext(node.expression) && ts.isStringLiteralLike(node.argumentExpression)) keys.add(node.argumentExpression.text);
+    if (ts.isVariableDeclaration(node) && ts.isObjectBindingPattern(node.name) && node.initializer !== undefined && isContext(node.initializer)) {
+      for (const element of node.name.elements) {
+        const name = element.propertyName ?? element.name;
+        if (!element.dotDotDotToken && (ts.isIdentifier(name) || ts.isStringLiteral(name))) keys.add(name.text);
+      }
+    }
+    if (ts.isCallExpression(node)) visitCall(node);
+    ts.forEachChild(node, visit);
+  };
+  const visitCall = (call: ts.CallExpression): void => {
+    const callee = call.expression;
+    const helper = ts.isIdentifier(callee) ? helpers.get(callee.text) : undefined;
+    if (helper !== undefined) {
+      if (!visited.has(helper)) {
+        visited.add(helper);
+        visit(helper);
+      }
+      return;
+    }
+    if (!call.arguments.some(isContext)) return;
+    const key = call.arguments[1];
+    if (callee.getText() === "Reflect.get" && isContext(call.arguments[0]!) && key !== undefined && ts.isStringLiteralLike(key)) {
+      keys.add(key.text);
+      return;
+    }
+    if (!(ts.isIdentifier(callee) && CONTEXT_PASSTHROUGH.has(callee.text))) passedTo.add(callee.getText());
+  };
+  visit(handler);
+  return { keys, passedTo };
+}
+
+function declaredReads(entry: ts.Node | undefined): Set<string> {
+  const roots = new Set<string>();
+  const visit = (node: ts.Node): void => {
+    if (ts.isStringLiteralLike(node)) roots.add(writeRoot(node.text));
+    if (ts.isTemplateExpression(node) && node.head.text !== "") roots.add(writeRoot(node.head.text));
+    ts.forEachChild(node, visit);
+  };
+  const reads = objectProperties(entry).get("reads");
+  if (reads !== undefined) visit(reads);
+  return roots;
+}
+
+function undeclaredReads(facts: StepFacts): string[] {
+  const exempt = new Set<string>([...CONTEXT_KEYS, ...CONTEXT_METHODS]);
+  return [...facts.contextReads].filter((key) => !exempt.has(key) && !facts.declaredReads.has(key)).sort();
+}
+
 function readsPayload(handler: ts.Node, source: ts.SourceFile, helpers: Set<string>): boolean {
   const text = handler.getText(source);
   return text.includes("ctx.payload") || calls(text, helpers);
@@ -127,10 +230,15 @@ function scanSource(file: string, text: string): Scan {
   const steps = objectProperties(props.get("steps"));
   const descriptions = objectProperties(props.get("describe"));
   const helpers = payloadHelpers(source);
+  const nodes = new Map([...importedNodes(source, file), ...topLevelNodes(source)]);
   for (const [name, handler] of steps) {
     const entry = descriptions.get(name);
+    const reads = contextReads(handler, nodes);
     facts.set(name, {
       readsPayload: readsPayload(handler, source, helpers),
+      contextReads: reads.keys,
+      contextPassedTo: reads.passedTo,
+      declaredReads: declaredReads(entry),
       declared: hasKey(entry, "input") || hasKey(entry, "query"),
       literalInputWithoutAdditionalProperties: literalInputLacksAdditionalProperties(entry),
     });
@@ -162,6 +270,82 @@ describe("every step that reads the payload declares its schema", () => {
   });
 });
 
+const FOLDS_INTO_RESULT = "merges its output into the result object an earlier step may have left and starts from an empty object when there is none; declaring result? would make a pipeline whose first result writer comes after this step fail the boot check optional-read-order";
+const OPTIONAL_IDENTITY = "reads the identity when there is one and carries on without it; declaring identity? would make a pipeline whose identity writer comes after this step fail the boot check optional-read-order";
+const GUARD_SKIPPED_WITHOUT_IDENTITY = "compares the target account with the caller's identity to refuse acting on one's own account; without an identity the guard is skipped silently; declaring identity? would make a pipeline whose identity writer comes after this step fail the boot check optional-read-order";
+const ENVELOPE_RESULT = "takes the document id, the ids and, when the spec asks for it, the whole answer from the result an earlier step left for the event envelope, and leaves them out when there is none; declaring result? would make a pipeline whose first result writer comes after this step fail the boot check optional-read-order";
+const OPTIONAL_TOKEN = "hands the session token to the password change when the caller has one; declaring token? would make a pipeline whose token writer comes after this step fail the boot check optional-read-order";
+const APPENDS_COOKIES = "appends to the cookies an earlier step may have set; declaring responseCookies? would make a pipeline whose first cookie writer comes after this step fail the boot check optional-read-order";
+
+function exceptions(reason: string, key: string, steps: readonly string[]): [string, string][] {
+  return steps.map((step) => [`${step}:${key}`, reason]);
+}
+
+const UNDECLARED_READ_EXCEPTIONS = new Map<string, string>([
+  ...exceptions(GUARD_SKIPPED_WITHOUT_IDENTITY, "identity", ["authn-multi/deactivateUser", "authn-multi/endSessions"]),
+  ...exceptions(OPTIONAL_IDENTITY, "identity", ["authz-roles/require", "events-direct/emit", "events-queue/emit", "mfa-totp/startSetup", "revisions-default/record"]),
+  ...exceptions(ENVELOPE_RESULT, "result", ["events-direct/emit", "events-queue/emit"]),
+  ...exceptions(OPTIONAL_TOKEN, "token", ["authn-multi/changePassword"]),
+  ...exceptions(APPENDS_COOKIES, "responseCookies", ["ratelimit-memory/rememberDevice"]),
+  ...exceptions(FOLDS_INTO_RESULT, "result", [
+    "authz-roles/describePipelineAccess",
+    "authz-roles/listRoles",
+    "backup-blobstore/checkRestored",
+    "delivery-static/exportIndexes",
+    "delivery-static/exportLlmsFull",
+    "delivery-static/markAll",
+    "delivery-static/markDependents",
+    "delivery-static/markMoved",
+    "delivery-static/republishOutput",
+    "delivery-static/retryStale",
+    "events-direct/relay",
+    "events-queue/relay",
+    "images-default/export",
+    "images-default/syncPublic",
+    "media-default/syncPublic",
+    "mfa-totp/check",
+    "redirects-default/export",
+    "redirects-default/recordMoves",
+    "replication-sqlite/checkRestored",
+    "revisions-default/reportRestore",
+    "site-default/planRebuild",
+  ]),
+]);
+
+function unresolvedContextCalls(dir: string, result: Scan): string[] {
+  return [...result.facts].flatMap(([step, facts]) => [...facts.contextPassedTo].map((callee) => `${dir}/${step}:${callee}`));
+}
+
+function undeclaredReadKeys(dir: string, result: Scan): string[] {
+  return [...result.facts].flatMap(([step, facts]) => undeclaredReads(facts).map((key) => `${dir}/${step}:${key}`));
+}
+
+describe("every context key a step reads is declared in describe().reads or excepted with a reason", () => {
+  for (const { dir, scan: result } of scans) {
+    if (result.scanned && !result.hasSteps) continue;
+    it(`${dir}`, () => {
+      const unexplained = undeclaredReadKeys(dir, result).filter((key) => !UNDECLARED_READ_EXCEPTIONS.has(key));
+      expect(unexplained, `${dir}/module.ts: steps reading ctx keys outside the always-present ones without declaring them in reads; declare the key or add an exception with its reason`).toEqual([]);
+    });
+  }
+
+  for (const { dir, scan: result } of scans) {
+    if (result.scanned && !result.hasSteps) continue;
+    it(`${dir} passes ctx only to a helper the scan can follow`, () => {
+      expect(unresolvedContextCalls(dir, result), `${dir}/module.ts: ctx goes to a callee the scan cannot read, so its reads stay unchecked`).toEqual([]);
+    });
+  }
+
+  it("keeps an exception only for a read that is still undeclared", () => {
+    const found = new Set(scans.flatMap(({ dir, scan: result }) => undeclaredReadKeys(dir, result)));
+    expect([...UNDECLARED_READ_EXCEPTIONS.keys()].filter((key) => !found.has(key))).toEqual([]);
+  });
+
+  it("gives every exception a reason", () => {
+    expect([...UNDECLARED_READ_EXCEPTIONS].filter(([, reason]) => reason.trim() === "").map(([key]) => key)).toEqual([]);
+  });
+});
+
 describe("scan", () => {
   const module = (body: string) => `${body}
 export default defineModule({
@@ -178,6 +362,88 @@ export default defineModule({
     expect(twoHops.facts.get("create")?.readsPayload).toBe(true);
     const none = scanSource("none.ts", module('function title(ctx: Context) {\n  return ctx.params.title;\n}'));
     expect(none.facts.get("create")?.readsPayload).toBe(false);
+  });
+
+  it("reports a context key a step reads without declaring it", () => {
+    const text = (reads: string, handler: string) => `export default defineModule({
+  name: "a/b",
+  steps: () => ({ create: ${handler} }),
+  describe: () => ({ create: { summary: "create", reads: ${reads}, writes: [] } }),
+});
+`;
+    const undeclared = scanSource("undeclared.ts", text("[]", "async (ctx: Context) => ok({ ...ctx, result: ctx.identity })"));
+    expect(undeclaredReads(undeclared.facts.get("create")!)).toEqual(["identity"]);
+    const optional = scanSource("optional.ts", text('["identity?"]', "async (ctx: Context) => ok({ ...ctx, result: ctx.identity })"));
+    expect(undeclaredReads(optional.facts.get("create")!)).toEqual([]);
+    const dotted = scanSource("dotted.ts", text('["result.id"]', "async (ctx: Context) => ok({ ...ctx, result: ctx.result })"));
+    expect(undeclaredReads(dotted.facts.get("create")!)).toEqual([]);
+    const templated = scanSource("templated.ts", text("[`result.${path}`]", "async (ctx: Context) => ok({ ...ctx, result: ctx.result })"));
+    expect(undeclaredReads(templated.facts.get("create")!)).toEqual([]);
+  });
+
+  it("ignores the always-present keys and the context methods", () => {
+    const text = `export default defineModule({
+  name: "a/b",
+  steps: () => ({ create: async (ctx: Context) => (ctx.payload.id ? ctx.fail("VALIDATION", ctx.runId) : ctx.done(ctx.params.id)) }),
+  describe: () => ({ create: { summary: "create", reads: [], writes: [] } }),
+});
+`;
+    expect(undeclaredReads(scanSource("always.ts", text).facts.get("create")!)).toEqual([]);
+  });
+
+  it("follows a helper chain, a destructuring and an element access to an undeclared key", () => {
+    const text = (handler: string, helpers: string) => `${helpers}
+export default defineModule({
+  name: "a/b",
+  steps: () => ({ create: ${handler} }),
+  describe: () => ({ create: { summary: "create", reads: [], writes: [] } }),
+});
+`;
+    const chain = scanSource("chain.ts", text("async (ctx: Context) => ok({ ...ctx, result: outer(ctx) })", "function inner(ctx: Context) {\n  return ctx.token;\n}\nfunction outer(ctx: Context) {\n  return inner(ctx);\n}"));
+    expect(undeclaredReads(chain.facts.get("create")!)).toEqual(["token"]);
+    const destructured = scanSource("destructured.ts", text("async (ctx: Context) => {\n  const { identity, token: raw } = ctx;\n  return ok({ ...ctx, result: [identity, raw] });\n}", ""));
+    expect(undeclaredReads(destructured.facts.get("create")!)).toEqual(["identity", "token"]);
+    const element = scanSource("element.ts", text('async (ctx: Context) => ok({ ...ctx, result: ctx["identity"] })', ""));
+    expect(undeclaredReads(element.facts.get("create")!)).toEqual(["identity"]);
+  });
+
+  it("reports a context that goes to a callee it cannot follow, except ok", () => {
+    const text = (handler: string) => `export default defineModule({
+  name: "a/b",
+  steps: () => ({ create: ${handler} }),
+  describe: () => ({ create: { summary: "create", reads: [], writes: [] } }),
+});
+`;
+    const opaque = scanSource("opaque.ts", text("async (ctx: Context) => ok({ ...ctx, result: external(ctx) })"));
+    expect([...opaque.facts.get("create")!.contextPassedTo]).toEqual(["external"]);
+    const method = scanSource("method.ts", text("async (ctx: Context) => ok({ ...ctx, result: helpers.read(ctx) })"));
+    expect([...method.facts.get("create")!.contextPassedTo]).toEqual(["helpers.read"]);
+    const passthrough = scanSource("passthrough.ts", text("async (ctx: Context) => ok(ctx)"));
+    expect([...passthrough.facts.get("create")!.contextPassedTo]).toEqual([]);
+  });
+
+  it("counts Reflect.get with a literal key as a read of that key", () => {
+    const text = (argument: string) => `export default defineModule({
+  name: "a/b",
+  steps: () => ({ create: async (ctx: Context) => ok({ ...ctx, result: Reflect.get(ctx, ${argument}) }) }),
+  describe: () => ({ create: { summary: "create", reads: [], writes: [] } }),
+});
+`;
+    const literal = scanSource("literal.ts", text('"identity"'));
+    expect(undeclaredReads(literal.facts.get("create")!)).toEqual(["identity"]);
+    expect([...literal.facts.get("create")!.contextPassedTo]).toEqual([]);
+    const computed = scanSource("computed.ts", text("key"));
+    expect([...computed.facts.get("create")!.contextPassedTo]).toEqual(["Reflect.get"]);
+  });
+
+  it("counts a key declared in any branch of a conditional reads list as declared", () => {
+    const text = `export default defineModule({
+  name: "a/b",
+  steps: () => ({ create: async (ctx: Context) => ok({ ...ctx, result: ctx.identity }) }),
+  describe: (limit) => ({ create: { summary: "create", reads: limit.on ? ["identity?"] : [], writes: [] } }),
+});
+`;
+    expect(undeclaredReads(scanSource("conditional.ts", text).facts.get("create")!)).toEqual([]);
   });
 
   it("reports a module.ts it cannot resolve as unscanned", () => {
