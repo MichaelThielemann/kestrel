@@ -411,6 +411,8 @@ function insertRelativeToAnchor(file: string, source: string, array: AstNode, an
     const { end } = span(anchor);
     const nlIndex = source.indexOf("\n", end);
     if (nlIndex === -1) return { file, start: end, end, text: `, ${literal}` };
+    const next = elements(array).find((e) => span(e).start >= end);
+    if (next !== undefined && span(next).start < nlIndex) return { file, start: end, end, text: `, ${literal}` };
     const lineEnd = source[nlIndex - 1] === "\r" ? nlIndex - 1 : nlIndex;
     const insertAt = nlIndex + 1;
     const restOfLine = source.slice(end, lineEnd);

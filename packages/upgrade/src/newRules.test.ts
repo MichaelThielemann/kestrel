@@ -927,6 +927,17 @@ describe("pipelines/require-role", () => {
     expect(findings[0]?.docs).toBe(upgradingDocs("pipelines-require-role"));
   });
 
+  it("reports an authz.requireRole that follows a step outside authn, authz and ratelimit as manual, without an edit", async () => {
+    const file = join(dir, "pipelines.ts");
+    await writeFile(file, 'definePipeline({ name: "listUsers", steps: ["authn.requireUser", "content.get:pages", "authz.requireRole"] });\n');
+    const late = await project({ configModules: [AUTHZ], pipelines: [{ name: "listUsers", steps: ["authn.requireUser", "content.get:pages", "authz.requireRole"] }], pipelineFiles: { listUsers: file } });
+    const findings = await requireRoleRule.check(contextFor(late));
+    expect(findings.map((f) => [f.where.pipeline, f.fix.kind])).toEqual([["listUsers", "manual"]]);
+    expect(findings[0]?.message).toContain("only after a step outside authn, authz and ratelimit");
+    const gated = await project({ configModules: [AUTHZ], pipelines: [{ name: "listUsers", steps: ["authn.requireUser", "ratelimit.check:b", "authz.requireRole", "authz.require:users.manage", "authn.listUsers"] }] });
+    expect(await requireRoleRule.check(contextFor(gated))).toEqual([]);
+  });
+
   it("finds nothing once the step is there, without authz-roles, or for a pipeline the config names in rolelessPipelines", async () => {
     const done = await project({ configModules: [AUTHZ], pipelines: [{ name: "listUsers", steps: ["authn.requireUser", "authz.requireRole", "authn.listUsers"] }] });
     expect(await requireRoleRule.check(contextFor(done))).toEqual([]);

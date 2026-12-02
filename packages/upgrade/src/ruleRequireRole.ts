@@ -6,6 +6,17 @@ import { fileForPipeline, finding, moduleEntry, upgradingDocs } from "./ruleHelp
 
 const RULE_ID = "pipelines/require-role";
 const DEFAULT_ROLELESS = ["me", "logout"];
+const GATE_PREFIXES = ["authn.", "authz.", "ratelimit."];
+
+type Gate = "missing" | "late" | "placed";
+
+function gateAfterSignIn(steps: readonly string[], signIn: number): Gate {
+  const after = steps.slice(signIn + 1);
+  const gate = after.indexOf("authz.requireRole");
+  if (gate === -1) return "missing";
+  const firstWork = after.findIndex((step) => !GATE_PREFIXES.some((prefix) => step.startsWith(prefix)));
+  return firstWork === -1 || gate < firstWork ? "placed" : "late";
+}
 
 function rolelessPipelines(config: unknown): readonly string[] {
   if (typeof config !== "object" || config === null || !("rolelessPipelines" in config)) return DEFAULT_ROLELESS;
@@ -13,7 +24,7 @@ function rolelessPipelines(config: unknown): readonly string[] {
   return Array.isArray(named) && named.every((n): n is string => typeof n === "string") ? named : DEFAULT_ROLELESS;
 }
 
-/** With authz-roles, every pipeline that runs `authn.requireUser` must run `authz.requireRole` after it, except the ones `rolelessPipelines` names. */
+/** With authz-roles, every pipeline that runs `authn.requireUser` must run `authz.requireRole` after it and before its first step outside `authn.*`, `authz.*` and `ratelimit.*`, except the ones `rolelessPipelines` names. */
 export const requireRoleRule: Rule = {
   id: RULE_ID,
   check(ctx) {
@@ -25,11 +36,13 @@ export const requireRoleRule: Rule = {
       if (open.has(def.name)) continue;
       const steps = pipelineSteps(def.steps);
       const signIn = steps.indexOf("authn.requireUser");
-      if (signIn === -1 || steps.slice(signIn + 1).includes("authz.requireRole")) continue;
+      if (signIn === -1) continue;
+      const gate = gateAfterSignIn(steps, signIn);
+      if (gate === "placed") continue;
       const file = fileForPipeline(ctx, def.name);
       const edits: Edit[] = [];
       const source = file === undefined ? undefined : ctx.readFile(file);
-      if (file !== undefined && source !== undefined) {
+      if (gate === "missing" && file !== undefined && source !== undefined) {
         const edit = insertPipelineStep(file, source, { pipelineName: def.name, anchorStep: "authn.requireUser", position: "after", newStep: "authz.requireRole", ...(ctx.locateSteps === undefined ? {} : { locateSteps: ctx.locateSteps }) });
         if (edit) edits.push(edit);
       }
@@ -37,8 +50,12 @@ export const requireRoleRule: Rule = {
         finding(
           `${RULE_ID}:${def.name}`,
           RULE_ID,
-          `pipeline "${def.name}" runs authn.requireUser without authz.requireRole after it; authz-roles refuses to boot such a pipeline, since it would serve an account without a configured role`,
-          "insert authz.requireRole after authn.requireUser, followed by an authz.require:<permission> step for what the pipeline does, or name the pipeline in authz-roles' rolelessPipelines when any signed-in account may run it",
+          gate === "missing"
+            ? `pipeline "${def.name}" runs authn.requireUser without authz.requireRole after it; authz-roles refuses to boot such a pipeline, since it would serve an account without a configured role`
+            : `pipeline "${def.name}" runs authz.requireRole only after a step outside authn, authz and ratelimit; authz-roles refuses to boot such a pipeline, since that step would serve an account without a configured role`,
+          gate === "missing"
+            ? "insert authz.requireRole after authn.requireUser, followed by an authz.require:<permission> step for what the pipeline does, or name the pipeline in authz-roles' rolelessPipelines when any signed-in account may run it"
+            : "move authz.requireRole up to directly after authn.requireUser, before the first step that is not an authn, authz or ratelimit step, or name the pipeline in authz-roles' rolelessPipelines when any signed-in account may run it",
           file === undefined ? { pipeline: def.name } : { pipeline: def.name, file },
           edits,
           upgradingDocs("pipelines-require-role"),

@@ -514,6 +514,11 @@
 
 ### Fixed
 
+- `upgrade`: an automatic insert after an anchor step puts the new step directly behind the anchor when further steps
+  share its line, instead of behind the last of them. `pipelines/require-role` no longer treats an `authz.requireRole`
+  that follows a step outside `authn.*`, `authz.*` and `ratelimit.*` as done: it reports it as manual, matching the
+  boot check of authz-roles.
+
 - `upgrade`: `check`, `fix`, `data` and `migrate` print a warning on stderr for a flag they do not act on: an unknown
   name (`--pln`), the `--name=value` form (`--answers=a.json`, `--fail-on=warning`), a value flag without a value, a
   switch given a value (`--plan false`) and an invalid `--fail-on` value. Exit code and effect of the call are

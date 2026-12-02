@@ -483,6 +483,32 @@ describe("insertPipelineStep", () => {
     expect(text.indexOf("authz.require")).toBeLessThan(text.indexOf("authn.verifyUser:reassignTo"));
   });
 
+  it("inserts directly after the anchor when more steps share its line", () => {
+    const source = `definePipeline({
+  name: "reassign",
+  steps: [
+    "authn.requireUser", "authz.require:users.manage", "revisions.reassignAuthor",
+  ],
+});
+`;
+    const edit = insertPipelineStep("p.ts", source, { pipelineName: "reassign", anchorStep: "authn.requireUser", position: "after", newStep: "authz.requireRole" });
+    const { text } = applyEdits(source, [edit!]);
+    expect(text).toContain('"authn.requireUser", "authz.requireRole", "authz.require:users.manage", "revisions.reassignAuthor",');
+  });
+
+  it("inserts a new line after an anchor that is alone on its line", () => {
+    const source = `definePipeline({
+  name: "reassign",
+  steps: [
+    "authn.requireUser",
+    "revisions.reassignAuthor",
+  ],
+});
+`;
+    const edit = insertPipelineStep("p.ts", source, { pipelineName: "reassign", anchorStep: "authn.requireUser", position: "after", newStep: "authz.requireRole" });
+    expect(applyEdits(source, [edit!]).text).toContain('    "authn.requireUser",\n    "authz.requireRole",\n    "revisions.reassignAuthor",');
+  });
+
   it("uses a plugin-supplied locateSteps for a layout the built-in search does not recognize", () => {
     const source = `defineFlow({ id: "custom", options: { steps: ["authn.requireUser", "revisions.reassignAuthor"] } });\n`;
     expect(insertPipelineStep("p.ts", source, { pipelineName: "custom", anchorStep: "revisions.reassignAuthor", position: "before", newStep: "authn.verifyUser:reassignTo" })).toBeUndefined();

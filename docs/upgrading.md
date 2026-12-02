@@ -433,7 +433,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`modules/event-bus`](#modules-event-bus) | load | auto | `events-queue` with no `events-inmemory` next to it |
 | [`steps/removed`](#steps-removed) | source | auto | a string-literal reference to a removed step |
 | [`pipelines/verified-user`](#pipelines-verified-user) | load | auto / ask / manual | `revisions.reassignAuthor` with no verify step ahead of it |
-| [`pipelines/require-role`](#pipelines-require-role) | load | auto | `authn.requireUser` with no `authz.requireRole` after it, with authz-roles |
+| [`pipelines/require-role`](#pipelines-require-role) | load | auto | `authn.requireUser` with no `authz.requireRole` after it and before the first step outside `authn.*`, `authz.*` and `ratelimit.*`, with authz-roles |
 | [`pipelines/public-write`](#pipelines-public-write) | boot | manual (warning) | a pipeline on a trigger other than GET, HEAD and OPTIONS that a caller without an identity reaches, not in authz-roles' `publicWrites`; a listed one without a registered `ratelimit.check` first; a signed-in pipeline without an `authz.require` step, not in `permissionlessPipelines` |
 | [`authz/media-list`](#authz-media-list) | load | auto | a role in authz-roles' config that grants `media.read` but not the media listing permission, with media-default |
 | [`steps/undeclared-output`](#steps-undeclared-output) | boot | ask | a step writes `result` without declaring its shape |
@@ -536,8 +536,9 @@ not, and stays manual without `authn-multi` configured.
 
 #### pipelines-require-role
 An account without a configured role may only sign out and read its own identity. With authz-roles,
-every pipeline that runs `authn.requireUser` must run `authz.requireRole` after it, or boot fails
-naming the pipeline; the fix inserts the step. `authz.requireRole` only refuses an account without a
+every pipeline that runs `authn.requireUser` must run `authz.requireRole` after it and before the
+first step outside `authn.*`, `authz.*` and `ratelimit.*`, or boot fails naming the pipeline; the fix
+inserts a missing step, while a step that comes too late is reported for you to move. `authz.requireRole` only refuses an account without a
 role: the pipeline still needs an `authz.require:<permission>` step for what it does, which the fix
 leaves to you. A pipeline any signed-in account may run goes into authz-roles' `rolelessPipelines`
 instead (default `["me", "logout"]`).

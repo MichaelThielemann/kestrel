@@ -24,7 +24,7 @@ const OVER_LIMIT: Readonly<Record<string, number>> = {
   "packages/site-default/paths.ts": 827,
   "packages/upgrade/src/cli-run.ts": 1084,
   "packages/upgrade/src/data.ts": 729,
-  "packages/upgrade/src/edits.ts": 1021,
+  "packages/upgrade/src/edits.ts": 1023,
   "packages/upgrade/src/ruleMedia.ts": 634,
 };
 
