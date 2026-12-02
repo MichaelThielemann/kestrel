@@ -78,7 +78,10 @@ next to the file: `{ "restoredAtBootStartedAt": <epoch ms>, "reported"?: true, "
 "origin" } }`, with `reported` when the restored file can be older than what was derived from the database before it
 and `placed` for a reported restore from a generation that no `applied.json` acknowledges yet. `markRestoredThisBoot`
 writes it atomically and durably; `readRestoreSidecar`, `restoredThisBoot` and `reportedRestoreAt` read it; `fileBirthMs`
-and `freshnessOf` tell whether a file was created during the current boot.
+and `freshnessOf` tell whether a file was created during the current boot: `fileBirthMs` takes an optional reader of
+`FileTimes` (birth and change time in nanoseconds) and answers `0` where the file system reports no birth time,
+`freshnessOf` answers a `Freshness` (`"fresh"`, `"old"` or `"unknown"`). `RestoreSidecarContent` is the shape of the
+sidecar and `PlacedSidecar` the shape of its `placed` field.
 `links` declares the frozen `content@1` underpinning shared by the modules that read internal
 references: `INTERNAL_REF`, `InternalRef` and `LinkTarget`. `helpers/links`'s `collectInternalRefs`
 walks a value for every `INTERNAL_REF` match, the runtime counterpart of that same declaration.

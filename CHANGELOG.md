@@ -412,7 +412,8 @@ against the rule reference.
 
 - `contracts`: `@michaelthielemann/kestrel-contracts/helpers/process-lock` (`lockDatabaseFile`, `withLockHealth`,
   `ProcessLock`) and `helpers/restore-sidecar` (`restoreSidecar`, `markRestoredThisBoot`, `readRestoreSidecar`,
-  `restoredThisBoot`, `reportedRestoreAt`, `fileBirthMs`, `freshnessOf`, `RestoreSidecarContent`) hold what
+  `restoredThisBoot`, `reportedRestoreAt`, `fileBirthMs`, `freshnessOf` and the types `Freshness`, `FileTimes`,
+  `PlacedSidecar` and `RestoreSidecarContent`) hold what
   `persistence-sqlite`, `replication-sqlite` and `backup-blobstore` shared as three and two copies. Locks and the
   `<file>.restored-at` sidecar keep their behaviour and their on-disk form, and the modules still agree through the
   process-wide map under `Symbol.for("kestrel.instanceLocks.claims")`, so a project that loads an older release of
