@@ -514,6 +514,8 @@
 
 ### Fixed
 
+- `upgrade`: the last line of the `check` and `fix` text output counts the fix kinds over all findings and states them
+  after a `fixes:` label, instead of in a bracket behind the error count that read as a breakdown of the errors.
 - `upgrade`: when `fix --write` stops with exit 2 after resolving questions (an `--answers` value outside a question's
   choices, or a file that is now affected has uncommitted changes), it still names every file it already wrote with
   `wrote <file>`, prints the `pnpm install` reminder when `package.json` changed, and saves `--save-answers` together

@@ -106,6 +106,6 @@ export function renderHuman(report: UpgradeReport): string {
     lines.push("");
   }
   const summary = report.summary;
-  lines.push(`${summary.error} errors (${summary.auto} auto, ${summary.ask} ask, ${summary.manual} manual) · ${summary.warning} warnings · ${summary.info} info`);
+  lines.push(`${summary.error} errors · ${summary.warning} warnings · ${summary.info} info · fixes: ${summary.auto} auto, ${summary.ask} ask, ${summary.manual} manual`);
   return lines.join("\n");
 }
