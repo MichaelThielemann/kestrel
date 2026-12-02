@@ -98,17 +98,29 @@ function plan(options) {
   for (const entry of entries) process.stdout.write(`packed  ${entry.name}@${entry.version}\n`);
 }
 
-function versionTriple(version) {
-  const match = /^(\d+)\.(\d+)\.(\d+)/.exec(version);
-  return match === null ? null : [Number(match[1]), Number(match[2]), Number(match[3])];
+function parseVersion(version) {
+  const match = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(version);
+  if (match === null) return null;
+  return { core: [Number(match[1]), Number(match[2]), Number(match[3])], pre: match[4] === undefined ? null : match[4].split(".") };
 }
 
-function compareTriples(a, b) {
-  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
-  return 0;
+function compareVersions(a, b) {
+  for (let i = 0; i < 3; i++) if (a.core[i] !== b.core[i]) return a.core[i] < b.core[i] ? -1 : 1;
+  if (a.pre === null || b.pre === null) return a.pre === b.pre ? 0 : a.pre === null ? 1 : -1;
+  for (let i = 0; i < Math.min(a.pre.length, b.pre.length); i++) {
+    const x = a.pre[i];
+    const y = b.pre[i];
+    if (x === y) continue;
+    const xNumeric = /^\d+$/.test(x);
+    const yNumeric = /^\d+$/.test(y);
+    if (xNumeric && yNumeric) return Number(x) < Number(y) ? -1 : 1;
+    if (xNumeric !== yNumeric) return xNumeric ? -1 : 1;
+    return x < y ? -1 : 1;
+  }
+  return Math.sign(a.pre.length - b.pre.length);
 }
 
-async function publishedLatest(name) {
+async function publishedTags(name) {
   const response = await fetch(`${REGISTRY}/${name.replace("/", "%2f")}`, {
     headers: { accept: "application/vnd.npm.install-v1+json" },
     signal: globalThis.AbortSignal.timeout(30000),
@@ -116,25 +128,44 @@ async function publishedLatest(name) {
   if (response.status === 404) return null;
   if (!response.ok) fail(`the registry answered ${response.status} for ${name}`);
   const body = await response.json();
-  return typeof body?.["dist-tags"]?.latest === "string" ? body["dist-tags"].latest : null;
+  return typeof body?.["dist-tags"] === "object" && body["dist-tags"] !== null ? body["dist-tags"] : {};
 }
 
-async function distTagFor(version, release, override) {
-  if (override !== undefined) return override;
+async function chooseDistTag(version, release, tagsOf) {
   if (version.includes("-")) return "next";
-  const own = versionTriple(version);
+  const own = parseVersion(version);
   let reference = null;
   for (const entry of release.packages) {
     if (entry.version !== version) continue;
-    const latest = await publishedLatest(entry.name);
-    if (latest === null) continue;
-    const triple = versionTriple(latest);
-    if (triple === null) fail(`the registry lists "${latest}" as the latest version of ${entry.name}, which is not a version`);
-    if (reference === null || compareTriples(triple, reference.triple) > 0) reference = { name: entry.name, latest, triple };
+    const latest = (await tagsOf(entry.name))?.latest;
+    if (typeof latest !== "string") continue;
+    const parsed = parseVersion(latest);
+    if (parsed === null) fail(`the registry lists "${latest}" as the latest version of ${entry.name}, which is not a version`);
+    if (reference === null || compareVersions(parsed, reference.parsed) > 0) reference = { name: entry.name, latest, parsed };
   }
-  if (reference === null || compareTriples(own, reference.triple) >= 0) return "latest";
-  if (own[0] < reference.triple[0]) return `release-${own[0]}.x`;
+  if (reference === null || compareVersions(own, reference.parsed) >= 0) return "latest";
+  if (own.core[0] < reference.parsed.core[0]) return `release-${own.core[0]}.x`;
   return fail(`${version} is below ${reference.latest}, the published latest of ${reference.name}, in the same major; pass --dist-tag <name> to publish it under another dist-tag`);
+}
+
+async function distTagFor(version, release, override, pending) {
+  const tags = new Map();
+  const tagsOf = async (name) => {
+    if (!tags.has(name)) tags.set(name, await publishedTags(name));
+    return tags.get(name);
+  };
+  const tag = override ?? await chooseDistTag(version, release, tagsOf);
+  if (tag === "latest") return tag;
+  for (const entry of pending) {
+    const current = (await tagsOf(entry.name))?.[tag];
+    if (typeof current !== "string") continue;
+    const parsed = parseVersion(current);
+    if (parsed === null) fail(`the registry lists "${current}" under the dist-tag ${tag} of ${entry.name}, which is not a version`);
+    if (compareVersions(parseVersion(entry.version), parsed) < 0) {
+      fail(`${entry.name}@${entry.version} is below ${current}, which the dist-tag ${tag} points to; pass --dist-tag <name> to publish it under another dist-tag`);
+    }
+  }
+  return tag;
 }
 
 async function publish(options) {
@@ -160,7 +191,8 @@ async function publish(options) {
   }
   const conflicts = decisions.filter((decision) => decision.action === "conflict").map((decision) => `${decision.entry.name}@${decision.entry.version}`);
   if (conflicts.length > 0) fail(`already on the registry with different content: ${conflicts.join(", ")}; nothing of this release is published`);
-  const distTag = decisions.some((decision) => decision.action === "publish") ? await distTagFor(version, release, options.distTag) : "latest";
+  const pending = decisions.filter((decision) => decision.action === "publish").map((decision) => decision.entry);
+  const distTag = pending.length > 0 ? await distTagFor(version, release, options.distTag, pending) : "latest";
   for (const { entry, action } of decisions) {
     if (action === "done") {
       process.stdout.write(`done    ${entry.name}@${entry.version} (this artifact is already on the registry)\n`);

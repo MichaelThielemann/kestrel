@@ -52,7 +52,8 @@ All packages share one version and are published together from the workspace.
      one whose registry integrity equals the artifact's is left alone, so re-running a failed
      `publish` job finishes the release. The dist-tag is `latest`, or `next` for a version with a prerelease part. A
      version below the published `latest` never moves `latest`: one of an older major goes under `release-<major>.x`, and
-     one of the same major as `latest` stops the job before anything is published.
+     one of the same major as `latest` stops the job before anything is published. The job also stops when the version would move `next` or `release-<major>.x` backwards. npm may set `latest` on a package's very
+     first publish whatever `--tag` says; the first release of a new package is the one to watch for that.
 
    Trusted publishing (OIDC, no token): every package needs a trusted publisher on npmjs.com for this
    repository, the workflow file `release.yml` and the environment `release`. The environment has

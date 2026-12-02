@@ -28,14 +28,14 @@ let root: string;
 let out: string;
 let server: Server | undefined;
 let published: Map<string, string>;
-let latest: Map<string, string>;
+let distTags: Map<string, Record<string, string>>;
 let failing: Set<string>;
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "kestrel-release-root-"));
   out = join(root, "artifacts");
   published = new Map();
-  latest = new Map();
+  distTags = new Map();
   failing = new Set();
   for (const [dir, name] of [["alpha", "@example/alpha"], ["beta", "@example/beta"]] as const) {
     mkdirSync(join(root, "packages", dir), { recursive: true });
@@ -59,9 +59,9 @@ async function registry(): Promise<string> {
       response.writeHead(500).end("{}");
       return;
     }
-    const tagged = latest.get(path);
+    const tagged = distTags.get(path);
     if (tagged !== undefined) {
-      response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ "dist-tags": { latest: tagged } }));
+      response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ "dist-tags": tagged }));
       return;
     }
     const integrity = published.get(path);
@@ -152,28 +152,28 @@ describe("release publish dist-tag", () => {
   }
 
   it("publishes a stable version under latest when nothing is published yet or the published latest is older", async () => {
-    latest.set("@example/alpha", "1.2.2");
+    distTags.set("@example/alpha", { latest: "1.2.2" });
     const result = await publishDryRun("1.2.3");
     expect(result.code).toBe(0);
     expect(result.stdout).toBe("publish @example/alpha@1.2.3 (dist-tag latest)\npublish @example/beta@1.2.3 (dist-tag latest)\n");
   }, 60000);
 
   it("publishes a version with a prerelease part under next without asking the registry for latest", async () => {
-    latest.set("@example/alpha", "9.0.0");
+    distTags.set("@example/alpha", { latest: "9.0.0" });
     const result = await publishDryRun("1.2.4-rc.1");
     expect(result.code).toBe(0);
     expect(result.stdout).toBe("publish @example/alpha@1.2.4-rc.1 (dist-tag next)\npublish @example/beta@1.2.4-rc.1 (dist-tag next)\n");
   }, 60000);
 
   it("publishes a version of an older major under release-<major>.x", async () => {
-    latest.set("@example/beta", "2.0.1");
+    distTags.set("@example/beta", { latest: "2.0.1" });
     const result = await publishDryRun("1.2.3");
     expect(result.code).toBe(0);
     expect(result.stdout).toBe("publish @example/alpha@1.2.3 (dist-tag release-1.x)\npublish @example/beta@1.2.3 (dist-tag release-1.x)\n");
   }, 60000);
 
   it("refuses a version below the published latest of the same major before anything is published", async () => {
-    latest.set("@example/alpha", "1.3.0");
+    distTags.set("@example/alpha", { latest: "1.3.0" });
     const result = await publishDryRun("1.2.3");
     expect(result.code).toBe(1);
     expect(result.stderr).toContain("1.2.3 is below 1.3.0, the published latest of @example/alpha, in the same major");
@@ -181,7 +181,7 @@ describe("release publish dist-tag", () => {
   }, 60000);
 
   it("compares the numbers, not the strings", async () => {
-    latest.set("@example/alpha", "1.10.0");
+    distTags.set("@example/alpha", { latest: "1.10.0" });
     const result = await publishDryRun("1.9.0");
     expect(result.code).toBe(1);
     expect(result.stderr).toContain("1.9.0 is below 1.10.0");
@@ -196,7 +196,7 @@ describe("release publish dist-tag", () => {
   }, 60000);
 
   it("lets --dist-tag override the decision, also below the published latest", async () => {
-    latest.set("@example/alpha", "1.3.0");
+    distTags.set("@example/alpha", { latest: "1.3.0" });
     const result = await publishDryRun("1.2.3", ["--dist-tag", "release-1.x"]);
     expect(result.code).toBe(0);
     expect(result.stdout).toBe("publish @example/alpha@1.2.3 (dist-tag release-1.x)\npublish @example/beta@1.2.3 (dist-tag release-1.x)\n");
@@ -206,10 +206,59 @@ describe("release publish dist-tag", () => {
     setVersion("1.2.3");
     await run(["plan", "--tag", "v1.2.3", "--root", root, "--dir", out]);
     for (const entry of planned().packages) published.set(`${entry.name}/1.2.3`, entry.integrity);
-    latest.set("@example/alpha", "1.3.0");
+    distTags.set("@example/alpha", { latest: "1.3.0" });
     const result = await run(["publish", "--tag", "v1.2.3", "--dir", out, "--dry-run"], { KESTREL_RELEASE_REGISTRY: await registry() });
     expect(result.code).toBe(0);
     expect(result.stdout).not.toContain("publish ");
+  }, 60000);
+
+  it("still chooses latest when a rerun finds part of this release published and latest already moved to it", async () => {
+    setVersion("1.2.3");
+    await run(["plan", "--tag", "v1.2.3", "--root", root, "--dir", out]);
+    const alpha = planned().packages.find((entry) => entry.name === "@example/alpha");
+    published.set("@example/alpha/1.2.3", alpha?.integrity ?? "");
+    distTags.set("@example/alpha", { latest: "1.2.3" });
+    const result = await run(["publish", "--tag", "v1.2.3", "--dir", out, "--dry-run"], { KESTREL_RELEASE_REGISTRY: await registry() });
+    expect(result.code).toBe(0);
+    expect(result.stdout).toBe("done    @example/alpha@1.2.3 (this artifact is already on the registry)\npublish @example/beta@1.2.3 (dist-tag latest)\n");
+  }, 60000);
+
+  it("ranks a stable version above a prerelease of the same number when comparing with the published latest", async () => {
+    distTags.set("@example/alpha", { latest: "1.2.3-rc.1" });
+    const result = await publishDryRun("1.2.3");
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain("publish @example/alpha@1.2.3 (dist-tag latest)");
+  }, 60000);
+
+  it("refuses a version below a published latest that is a prerelease of a higher number", async () => {
+    distTags.set("@example/alpha", { latest: "1.3.0-rc.1" });
+    const result = await publishDryRun("1.2.3");
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("1.2.3 is below 1.3.0-rc.1, the published latest of @example/alpha");
+  }, 60000);
+
+  it.each([
+    ["1.2.4-rc.1", "next", "1.2.4-rc.2"],
+    ["1.2.4-rc.9", "next", "1.2.4-rc.10"],
+    ["1.2.4-rc.1", "next", "1.2.4"],
+    ["1.2.3", "release-1.x", "1.4.0"],
+  ])("refuses %s under %s while that dist-tag points to the higher %s", async (version, tag, current) => {
+    distTags.set("@example/beta", tag === "next" ? { next: current } : { latest: "2.0.0", [tag]: current });
+    const result = await publishDryRun(version);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain(`@example/beta@${version} is below ${current}, which the dist-tag ${tag} points to`);
+    expect(result.stdout).toBe("");
+  }, 60000);
+
+  it("applies the same refusal to an overriding --dist-tag and accepts a dist-tag that points lower", async () => {
+    distTags.set("@example/alpha", { "release-1.x": "1.5.0" });
+    const refused = await publishDryRun("1.2.3", ["--dist-tag", "release-1.x"]);
+    expect(refused.code).toBe(1);
+    expect(refused.stderr).toContain("@example/alpha@1.2.3 is below 1.5.0, which the dist-tag release-1.x points to");
+    distTags.set("@example/alpha", { next: "1.2.4-rc.1" });
+    const accepted = await publishDryRun("1.2.4-rc.2");
+    expect(accepted.code).toBe(0);
+    expect(accepted.stdout).toContain("publish @example/alpha@1.2.4-rc.2 (dist-tag next)");
   }, 60000);
 
   it.each(["", "6.0.2", "6.x", "6", "v6.1", "^6", "x", "X", "Release-6", "release 6"])("rejects %j as a dist-tag", async (name) => {
