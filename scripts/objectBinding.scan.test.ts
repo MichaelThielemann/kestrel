@@ -151,6 +151,52 @@ describe("scanObjectBindingCandidates: shapes it must reject", () => {
     expect(() => writeAndScan(join(scratchRoot, "nonliteral-module"), source)).toThrow(/step "act".*reads.*not a literal array/s);
   });
 
+  function actModule(name: string, steps: string, describe: string): string {
+    return moduleSource(`{
+      name: "${name}",
+      provides: [],
+      requires: [],
+      configSchema: {},
+      async setup() { return {}; },
+      steps: () => (${steps}),
+      describe: () => (${describe}),
+    }`);
+  }
+
+  const actEntry = (reads: string) => `{ summary: "s", reads: ${reads}, writes: [] }`;
+
+  it("throws naming the file and context for a computed key in steps", () => {
+    const source = actModule("widget/computedstep", "{ [stepName]: async (ctx) => ctx }", `{ act: ${actEntry('["params.id", "payload"]')} }`);
+    expect(() => writeAndScan(join(scratchRoot, "computed-step-module"), source)).toThrow(/"steps".*member the scan cannot read \(computed key, numeric key or accessor\)/s);
+  });
+
+  it("throws naming the file and step for a getter in a describe() entry", () => {
+    const source = actModule("widget/getter", "{ act: async (ctx) => ctx }", `{ act: { summary: "s", get reads() { return ["params.id", "payload"]; }, writes: [] } }`);
+    expect(() => writeAndScan(join(scratchRoot, "getter-module"), source)).toThrow(/step "act".*member the scan cannot read/s);
+  });
+
+  it("throws for a setter and for a numeric key in a describe() entry", () => {
+    const setter = actModule("widget/setter", "{ act: async (ctx) => ctx }", `{ act: { summary: "s", reads: [], set writes(value) {} } }`);
+    expect(() => writeAndScan(join(scratchRoot, "setter-module"), setter)).toThrow(/step "act".*member the scan cannot read/s);
+    const numeric = actModule("widget/numeric", "{ act: async (ctx) => ctx }", `{ act: { summary: "s", reads: [], writes: [], 400: "x" } }`);
+    expect(() => writeAndScan(join(scratchRoot, "numeric-module"), numeric)).toThrow(/step "act".*member the scan cannot read/s);
+  });
+
+  it.each([
+    ["a template without a literal root", "`${base}.id`"],
+    ["a template whose literal head names no root segment", "`par${x}`"],
+  ])("throws naming the file and step for %s in reads", (_label, element) => {
+    const source = actModule("widget/template", "{ act: async (ctx) => ctx }", `{ act: ${actEntry(`["params.id", ${element}]`)} }`);
+    expect(() => writeAndScan(join(scratchRoot, "template-module"), source)).toThrow(/step "act".*"reads" contains a non-literal element/s);
+  });
+
+  it("reads a template with a literal root segment and still finds the candidate", () => {
+    const source = actModule("widget/payloadroot", "{ act: async (ctx) => ctx }", `{ act: ${actEntry('["params.id", `payload.${path}`]')} }`);
+    const scan = writeAndScan(join(scratchRoot, "payload-root-module"), source);
+    expect(scan.candidates.map((c) => c.step)).toEqual(["act"]);
+    expect(scan.candidates[0]?.reads).toEqual(["params.id", "payload."]);
+  });
+
   it("throws naming the file for a describe() defined elsewhere (an import the scan cannot follow)", () => {
     const source = `import { defineModule } from "@michaelthielemann/kestrel/defineModule";\nimport { describeWidget } from "./describe.ts";\nexport default defineModule({\n  name: "widget/elsewhere",\n  provides: [],\n  requires: [],\n  configSchema: {},\n  async setup() { return {}; },\n  steps: () => ({ act: async (ctx) => ctx }),\n  describe: describeWidget,\n});\n`;
     expect(() => writeAndScan(join(scratchRoot, "elsewhere-module"), source)).toThrow(/"describe".*could not be read/);

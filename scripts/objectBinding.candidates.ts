@@ -54,10 +54,11 @@ function objectProperties(literal: ts.ObjectLiteralExpression, context: string):
   const out = new Map<string, ts.Node>();
   for (const member of literal.properties) {
     if (ts.isSpreadAssignment(member)) throw new Error(`${context}: uses a spread; the scan needs literal properties`);
-    if (ts.isPropertyAssignment(member) || ts.isMethodDeclaration(member) || ts.isShorthandPropertyAssignment(member)) {
-      const name = member.name;
-      if (ts.isIdentifier(name) || ts.isStringLiteral(name)) out.set(name.text, ts.isPropertyAssignment(member) ? member.initializer : member);
+    const readable = ts.isPropertyAssignment(member) || ts.isMethodDeclaration(member) || ts.isShorthandPropertyAssignment(member);
+    if (!readable || !(ts.isIdentifier(member.name) || ts.isStringLiteral(member.name))) {
+      throw new Error(`${context}: has a member the scan cannot read (computed key, numeric key or accessor)`);
     }
+    out.set(member.name.text, ts.isPropertyAssignment(member) ? member.initializer : member);
   }
   return out;
 }
@@ -90,8 +91,8 @@ function literalArrayOf(node: ts.ArrayLiteralExpression, context: string): strin
   return node.elements.map((element) => {
     if (ts.isStringLiteral(element)) return element.text;
     const head = templateHead(element);
-    if (head !== undefined) return head;
-    throw new Error(`${context}: "reads" contains a non-literal element`);
+    if (head !== undefined && (ts.isNoSubstitutionTemplateLiteral(element) || head.includes("."))) return head;
+    throw new Error(`${context}: "reads" contains a non-literal element (a template needs a literal root such as "payload.")`);
   });
 }
 
