@@ -9,26 +9,26 @@ export interface ApplyResult {
 /**
  * Splices non-overlapping edits into `source`, in one pass, from the end of the file backwards.
  * Two independent rules can both target the same construct — one replacing a value inside it, the
- * other replacing or deleting the whole thing — so an edit that fully contains an already-accepted
- * one takes its place instead of being dropped by it; any other overlap is a real conflict and the
- * later-processed (lower-start) edit is dropped.
+ * other replacing or deleting the whole thing — so an edit that fully contains every
+ * already-accepted edit it overlaps takes their place instead of being dropped by them. An edit
+ * that only partly overlaps an accepted one is a real conflict; any other overlap drops the
+ * later-processed edit.
  */
 export function applyEdits(source: string, edits: readonly Edit[]): ApplyResult {
   const sorted = [...edits].sort((a, b) => b.start - a.start || b.end - a.end);
   const accepted: Edit[] = [];
   const conflicted: Edit[] = [];
   for (const edit of sorted) {
-    const prev = accepted.at(-1);
-    if (prev === undefined || edit.end <= prev.start) {
-      accepted.push(edit);
+    let firstOverlap = accepted.length;
+    while (firstOverlap > 0 && accepted[firstOverlap - 1]!.start < edit.end) firstOverlap -= 1;
+    const overlapping = accepted.slice(firstOverlap);
+    if (overlapping.some((other) => other.end > edit.end)) {
+      conflicted.push(edit);
       continue;
     }
-    if (edit.start <= prev.start && edit.end >= prev.end) {
-      conflicted.push(accepted.pop()!);
-      accepted.push(edit);
-      continue;
-    }
-    conflicted.push(edit);
+    accepted.length = firstOverlap;
+    conflicted.push(...overlapping);
+    accepted.push(edit);
   }
   let text = source;
   for (const edit of accepted) text = text.slice(0, edit.start) + edit.text + text.slice(edit.end);

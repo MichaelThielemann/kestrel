@@ -1721,8 +1721,8 @@ an API member raises it.
 writes edits with, so it never needs a second copy of this engine's own edit machinery:
 
 - `applyEdits(source, edits)` — the edit primitive: splices non-overlapping edits into `source` in one
-  pass; an edit that fully contains an already-accepted one takes its place, any other overlap drops
-  the later-processed edit.
+  pass; an edit that fully contains every already-accepted edit it overlaps takes their place, any other
+  overlap drops the later-processed edit.
 - `verifiesAfterEdit(file, text)` — the verify primitive: whether `text` (a file's content after
   applying edits) is still syntactically sound — valid JSON for a `.json` file, otherwise a TS/JS
   source with no array hole an edit can leave behind. An edit that fails this never gets written.

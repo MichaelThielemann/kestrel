@@ -514,6 +514,9 @@
 
 ### Fixed
 
+- `upgrade`: `applyEdits` replaces every accepted edit that a larger edit fully contains, not just the last one, so
+  nested edits no longer leave a stale inner edit behind that shifts the outer one. An edit that only partly overlaps
+  an accepted edit is reported as a conflict.
 - `cli`, `ops`: the usage text and the docs of `restore --to local` wrote `--with-media` as an option of every source;
   it belongs to `--backup <id>`, and `--latest`, `--at` and `--generation` refuse it with exit 2. The syntax line now
   reads `(--backup <id> [--with-media] | --latest) [--keep-sessions]` (with `--at` and `--generation` in the ops usage).
