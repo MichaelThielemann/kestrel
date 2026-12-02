@@ -517,6 +517,8 @@
 
 ### Fixed
 
+- `upgrade`: `kestrel upgrade fix` rewrites a `package.json` script automatically when its name contains a colon,
+  such as `build:openapi`; before, such a script was left for manual editing.
 - `upgrade`: `LoadedProject.moduleFiles` is keyed by the loaded module's `name`, not by its `use` string. A plugin
   that builds its own project image has to key it the same way for `modules/emits`, `pipelines/query-body-member`
   and the boot-wrap rules to find a module's file.

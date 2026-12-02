@@ -91,7 +91,8 @@ function scriptValues(source: string): ScriptValue[] {
   const entry = /"((?:[^"\\]|\\.)*)"\s*:\s*"((?:[^"\\]|\\.)*)"\s*(,|\})/g;
   entry.lastIndex = key.index + key[0].length;
   for (let match = entry.exec(source); match !== null; match = entry.exec(source)) {
-    const valueStart = match.index + match[0].indexOf(":") + match[0].slice(match[0].indexOf(":")).indexOf('"') + 1;
+    const sep = match[0].indexOf(":", match[1]!.length + 2);
+    const valueStart = match.index + sep + match[0].slice(sep).indexOf('"') + 1;
     out.push({ name: match[1]!, start: valueStart, end: valueStart + match[2]!.length, raw: match[2]! });
     if (match[3] === "}") break;
   }

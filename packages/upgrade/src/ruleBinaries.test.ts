@@ -120,6 +120,14 @@ describe("scripts/kestrel-binaries", () => {
     expect(findings.find((f) => f.where.file?.endsWith("Dockerfile"))?.suggestion).toContain("kestrel openapi");
   });
 
+  it("rewrites a script whose name contains a colon, replacing only the value", async () => {
+    await writePackage({ scripts: { "build:api": "kestrel-openapi --out x.json", "dev:x": "npx kestrel check" }, dependencies: { "@michaelthielemann/kestrel": "^6.0.0", [CLI]: "^6.0.0" } });
+    const findings = (await check()).filter((f) => f.rule === "scripts/kestrel-binaries");
+    expect(findings.filter((f) => f.fix.kind === "auto")).toHaveLength(2);
+    const pkg = await fixWrite();
+    expect(pkg.scripts).toEqual({ "build:api": "kestrel openapi --out x.json", "dev:x": "kestrel check" });
+  });
+
   it("finds nothing to do on a 6.x project that already uses the kestrel command", async () => {
     await writePackage({ scripts: { start: "kestrel", openapi: "kestrel openapi --out openapi.json", check: "kestrel check" }, dependencies: { "@michaelthielemann/kestrel": "^6.0.0", [CLI]: "^6.0.0" } });
     await writeFile(join(dir, "Dockerfile"), 'CMD ["node_modules/.bin/kestrel"]\n');
