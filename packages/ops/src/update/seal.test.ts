@@ -7,8 +7,8 @@ afterEach(async () => {
   for (const h of harnesses.splice(0)) await h.dispose();
 });
 
-async function seeded(runtime: string, sealDelayMs: number): Promise<UpdateHarness> {
-  const h = createUpdateHarness({ from: { runtime }, update: { sealTimeoutSeconds: 5 } });
+async function seeded(runtime: string, sealDelayMs: number, kestrelVersion?: string | null): Promise<UpdateHarness> {
+  const h = createUpdateHarness({ from: { runtime, ...(kestrelVersion === undefined ? {} : { kestrelVersion }) }, update: { sealTimeoutSeconds: 5 } });
   harnesses.push(h);
   await h.target.start();
   await h.target.app?.seed();
@@ -24,6 +24,34 @@ describe("waiting for the seal after a stop", () => {
     const seal = await waitForSeal(await h.context(), stoppedAt);
     expect(seal.state).toBe("sealed");
     expect(seal.seal?.segments).toBeGreaterThanOrEqual(0);
+  });
+
+  it("names the Kestrel version of the seal as the runtime when neither the run nor the target names one", async () => {
+    const h = await seeded("6.0.0", 300, "6.2.0");
+    h.target.reported = {};
+    const { stoppedAt } = await h.target.stop();
+    const seal = await waitForSeal(await h.context(), stoppedAt);
+    expect(seal.state).toBe("sealed");
+    expect(seal.seal?.kestrelVersion).toBe("6.2.0");
+    expect(seal.runtime).toBe("6.2.0");
+  });
+
+  it("keeps the runtime version the run names over the Kestrel version of the seal", async () => {
+    const h = await seeded("6.0.0", 0, "6.2.0");
+    const { stoppedAt } = await h.target.stop();
+    const seal = await waitForSeal(await h.context(), stoppedAt, { "@michaelthielemann/kestrel-replication-sqlite": "6.0.1" });
+    expect(seal.seal?.kestrelVersion).toBe("6.2.0");
+    expect(seal.runtime).toBe("6.0.1");
+  });
+
+  it("reports an unknown runtime for a seal that names no Kestrel version when neither the run nor the target names one", async () => {
+    const h = await seeded("6.0.0", 0, null);
+    h.target.reported = {};
+    const { stoppedAt } = await h.target.stop();
+    const seal = await waitForSeal(await h.context(), stoppedAt);
+    expect(seal.state).toBe("sealed");
+    expect(seal.seal).not.toHaveProperty("kestrelVersion");
+    expect(seal.runtime).toBeNull();
   });
 
   it("reports a stop without teardown as unsealed once the timeout has passed", async () => {

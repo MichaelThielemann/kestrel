@@ -557,9 +557,9 @@ describe("the versions the cutover backup records", { timeout: 30_000 }, () => {
 
   const later: ModuleStorage = { module: "media/default", version: "6.1.0", convertsFrom: "5.0.0", migrations: [{ id: "media-default:later-layout", introducedIn: "6.1.0", kind: "auto", blobWrites: false, summary: "rewrites rows", detect: async () => ok({ pending: 2, sample: [] }), plan: async () => ok({ counts: {}, notes: [] }), apply: async () => ok({ counts: {}, notes: [] }) }] };
 
-  async function runningSixWithUnknownVersions(stored: string | null): Promise<Scenario> {
+  async function runningSixWithUnknownVersions(stored: string | null, kestrelVersion: string | null = null): Promise<Scenario> {
     storages.list = [later];
-    const s = await scenario({ from: { runtime: "6.0.0" }, update: { sealTimeoutSeconds: 10 } }, false);
+    const s = await scenario({ from: { runtime: "6.0.0", kestrelVersion }, update: { sealTimeoutSeconds: 10 } }, false);
     if (stored !== null) {
       s.h.target.app?.run(`CREATE TABLE kestrel_storage_versions ("id" TEXT PRIMARY KEY, "module" TEXT, "version" TEXT, "migrations" TEXT, "updatedAt" REAL)`);
       s.h.target.app?.run(`INSERT INTO kestrel_storage_versions VALUES ('v1', 'media/default', ?, '[]', 1)`, stored);
@@ -601,6 +601,35 @@ describe("the versions the cutover backup records", { timeout: 30_000 }, () => {
     expect(seal.ms).toBeGreaterThanOrEqual(1_000);
     expect(s.h.output.warn.join("\n")).not.toContain("seal unsupported");
     expect((await cutoverManifest(s)).major).toBeUndefined();
+    expect(s.h.output.warn.join("\n")).toContain("the cutover backup records neither");
+  });
+
+  it("records the major of the Kestrel version the seal names when the running versions are unknown and the pending storage migrations tell no major", async () => {
+    const s = await runningSixWithUnknownVersions(null, "6.2.0");
+    const outcome = await deploy(s.ctx);
+    expect(outcome.exitCode, outcome.message).toBe(0);
+    expect((await sealRecords(s)).state).toBe("sealed");
+    const manifest = await cutoverManifest(s);
+    expect(manifest.versions).toEqual({});
+    expect(manifest.major).toBe(6);
+    expect(s.h.output.warn.join("\n")).not.toContain("the cutover backup records neither");
+  });
+
+  it("prefers the major of the Kestrel version the seal names over the one the pending storage migrations tell", async () => {
+    const s = await runningSixWithUnknownVersions("6.0.0", "7.0.0");
+    const outcome = await deploy(s.ctx);
+    expect(outcome.exitCode, outcome.message).toBe(0);
+    expect((await cutoverManifest(s)).major).toBe(7);
+  });
+
+  it("records the running versions and no major from the seal when the run knows them", async () => {
+    const s = await runningSixWithUnknownVersions(null, "6.2.0");
+    s.h.target.describe = async () => ({ kind: "fake-update", packages: { "@michaelthielemann/kestrel": "6.0.0", "@michaelthielemann/kestrel-replication-sqlite": "6.0.0" } });
+    const outcome = await deploy(s.ctx);
+    expect(outcome.exitCode, outcome.message).toBe(0);
+    const manifest = await cutoverManifest(s);
+    expect(manifest.versions).toMatchObject({ "@michaelthielemann/kestrel": "6.0.0" });
+    expect(manifest.major).toBeUndefined();
   });
 });
 

@@ -647,7 +647,7 @@ describe("replication/sqlite generation order, seal and other writers", () => {
 describe("replication/sqlite acknowledgement of a placed restore", () => {
   const placedRestore = { applied: { generation: "20260101T000000Z", nonce: "nonce-1", restoredAt: 7 }, origin: JSON.stringify({ kind: "restore", source: "backup-1", requestedAt: "2026-01-01T00:00:00Z", nonce: "nonce-1" }) };
 
-  function start(blobs: ReturnType<typeof fakeBlobs>, clock: Clock, extra: { onAcknowledged?: () => void; logger?: Logger } = {}): ReturnType<typeof setup> & { replication: Replication } {
+  function start(blobs: ReturnType<typeof fakeBlobs>, clock: Clock, extra: { onAcknowledged?: () => void; logger?: Logger; kestrelVersion?: () => string | undefined } = {}): ReturnType<typeof setup> & { replication: Replication } {
     const base = setup({}, { blobs, clock });
     base.repl.close();
     open.splice(open.indexOf(base.repl), 1);
@@ -656,6 +656,7 @@ describe("replication/sqlite acknowledgement of a placed restore", () => {
     return { ...base, replication };
   }
 
+  const jsonAt = (blobs: ReturnType<typeof fakeBlobs>, key: string): unknown => JSON.parse(new TextDecoder().decode(blobs.blobs.get(key)?.data));
   const keysOf = (blobs: ReturnType<typeof fakeBlobs>, name: string): string[] => [...blobs.blobs.keys()].filter((key) => key.endsWith(`/${name}`)).sort();
 
   it("copies origin.json into every generation it starts before the acknowledgement, writes applied.json into those and the placed generation, and copies nothing after it", async () => {
@@ -683,6 +684,34 @@ describe("replication/sqlite acknowledgement of a placed restore", () => {
     expectOk(await replication.sync());
     expect(blobs.blobs.has(`replica/gen/${third}/origin.json`)).toBe(false);
     expect(acknowledged).toBe(1);
+  });
+
+  it("names the version the kestrelVersion option answers at the time it writes sealed.json and applied.json", async () => {
+    const blobs = fakeBlobs();
+    const clock = manualClock();
+    const app: { version?: string } = {};
+    const { replication, insert } = start(blobs, clock, { kestrelVersion: () => app.version });
+    insert(1);
+    expectOk(await replication.sync());
+    app.version = "6.4.2";
+    replication.restoreHandled();
+    const sealed = expectOk(await replication.seal());
+    if (sealed === null) throw new Error("expected a seal");
+    expect(sealed.kestrelVersion).toBe("6.4.2");
+    expect(jsonAt(blobs, `replica/gen/${sealed.generation}/sealed.json`)).toMatchObject({ segments: sealed.segments, kestrelVersion: "6.4.2" });
+    expect(jsonAt(blobs, "replica/gen/20260101T000000Z/applied.json")).toEqual({ ...placedRestore.applied, kestrelVersion: "6.4.2" });
+  });
+
+  it("leaves kestrelVersion out of sealed.json and applied.json while the option answers no version", async () => {
+    const blobs = fakeBlobs();
+    const clock = manualClock();
+    const { replication, insert } = start(blobs, clock, { kestrelVersion: () => undefined });
+    insert(1);
+    replication.restoreHandled();
+    const sealed = expectOk(await replication.seal());
+    if (sealed === null) throw new Error("expected a seal");
+    expect(jsonAt(blobs, `replica/gen/${sealed.generation}/sealed.json`)).not.toHaveProperty("kestrelVersion");
+    expect(jsonAt(blobs, "replica/gen/20260101T000000Z/applied.json")).toEqual(placedRestore.applied);
   });
 
   it("acknowledges at the seal when the report was handled before it, and not when it was not", async () => {

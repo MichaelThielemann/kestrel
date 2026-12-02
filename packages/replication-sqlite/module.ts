@@ -30,7 +30,7 @@ export const configSchema = z
 
 const POINT = { type: "object", properties: { generation: { type: "string" }, at: { type: "number" }, kind: { type: "string", enum: ["snapshot", "wal"] }, key: { type: "string" } }, required: ["generation", "at", "kind", "key"] };
 
-type ReplicationInstance = Replication & { logger: Logger; lock: ProcessLock; reportedRestoreAt: () => number | null; reportRuns: Set<string> | null; bootWarnings: ModuleWarningInput[] };
+type ReplicationInstance = Replication & { logger: Logger; lock: ProcessLock; reportedRestoreAt: () => number | null; reportRuns: Set<string> | null; bootWarnings: ModuleWarningInput[]; useKestrelVersion: (version: string) => void };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -201,7 +201,8 @@ async function start(config: Config, deps: Deps, lock: ProcessLock): Promise<Rep
     else if (!restoredFromMarker) await checkSkippedRestore(config, blobs, deps.logger, bootStartedAt);
   }
   const placed = restore === undefined ? unacknowledgedRestore(config.file) : (restore.placed ?? null);
-  const options: ReplicationOptions = { logger: deps.logger };
+  let kestrelVersion: string | undefined;
+  const options: ReplicationOptions = { logger: deps.logger, kestrelVersion: () => kestrelVersion };
   if (restore !== undefined) options.listedBefore = restore.listedBefore;
   if (restore?.empty === true) options.startNote = emptyStartNote(config.prefix);
   if (placed !== null) {
@@ -212,7 +213,10 @@ async function start(config: Config, deps: Deps, lock: ProcessLock): Promise<Rep
   }
   const replication = createReplicationSqlite(config, blobs, Date.now, options);
   await replication.settled();
-  return { ...replication, logger: deps.logger, lock, reportedRestoreAt: () => reportedRestoreAt(config.file), reportRuns: placed === null ? null : new Set<string>(), bootWarnings: restore?.warnings ?? [] };
+  const useKestrelVersion = (version: string): void => {
+    kestrelVersion = version;
+  };
+  return { ...replication, logger: deps.logger, lock, reportedRestoreAt: () => reportedRestoreAt(config.file), reportRuns: placed === null ? null : new Set<string>(), bootWarnings: restore?.warnings ?? [], useKestrelVersion };
 }
 
 export default defineModule({
@@ -233,13 +237,15 @@ export default defineModule({
   },
 
   attach(replication, kestrel) {
+    const manifest = kestrel.describe();
+    replication.useKestrelVersion(manifest.core.version);
     for (const warning of replication.bootWarnings) {
       if (kestrel.warn) kestrel.warn(warning);
       else logWarn(replication.logger, warning.message, { check: warning.check });
     }
     const runs = replication.reportRuns;
     if (runs === null) return;
-    const reporting = reportingSteps(kestrel.describe());
+    const reporting = reportingSteps(manifest);
     if (reporting.size === 0) {
       replication.restoreHandled();
       return;

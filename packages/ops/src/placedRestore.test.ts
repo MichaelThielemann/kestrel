@@ -34,7 +34,7 @@ describe("restore onto a runtime that understands origin.json", () => {
       expect(boot?.databaseRestoredAt).toEqual(expect.any(Number));
       expect(boot?.checkBuild.restored).toBe(true);
       expect(boot?.checkBuild.marked).toBe(3);
-      expect(readJson<Applied>(bucket, markerKey(PREFIXES.replica, promoted, "applied"))).toEqual({ generation: promoted, nonce: origin?.nonce, restoredAt: boot?.databaseRestoredAt });
+      expect(readJson<Applied>(bucket, markerKey(PREFIXES.replica, promoted, "applied"))).toEqual({ generation: promoted, nonce: origin?.nonce, restoredAt: boot?.databaseRestoredAt, kestrelVersion: "6.0.0" });
       expect(h.app.rows("pages")).toContainEqual({ id: "home", title: "Home", body: "Welcome" });
 
       await h.app.stop();

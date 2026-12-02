@@ -42,6 +42,7 @@ export class StandInApp {
   constructor(
     readonly store: ObjectStore,
     readonly prefixes: StandInPrefixes,
+    readonly kestrelVersion: string = "6.0.0",
   ) {}
 
   get running(): boolean {
@@ -63,7 +64,7 @@ export class StandInApp {
       const origin = await readOrigin(blobs, this.prefixes.replica, restored.value.generation);
       if (!isErr(origin)) placedRestore = { applied: { generation: restored.value.generation, nonce: origin.value.nonce, restoredAt: Date.now() }, origin: origin.value.content };
     }
-    const replication = createReplicationSqlite({ file: this.file, prefix: this.prefixes.replica, checkpointBytes: 4 * 1024 * 1024, checkpointSeconds: 300, snapshotSeconds: 86400, retentionSeconds: 172800, restoreOnStart: true }, blobs, Date.now, { checkIntervalMs: 60_000, ...(placedRestore ? { placedRestore } : {}) });
+    const replication = createReplicationSqlite({ file: this.file, prefix: this.prefixes.replica, checkpointBytes: 4 * 1024 * 1024, checkpointSeconds: 300, snapshotSeconds: 86400, retentionSeconds: 172800, restoreOnStart: true }, blobs, Date.now, { checkIntervalMs: 60_000, kestrelVersion: () => this.kestrelVersion, ...(placedRestore ? { placedRestore } : {}) });
     this.replication = replication;
     this.db = new DatabaseSync(this.file);
     this.db.exec("PRAGMA journal_mode = WAL");

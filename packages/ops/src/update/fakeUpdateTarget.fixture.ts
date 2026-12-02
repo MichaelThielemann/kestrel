@@ -14,6 +14,8 @@ export interface FakeRelease {
   runtime: string;
   /** Versions of the packages the release brings, as a target reports them. */
   versions: Record<string, string>;
+  /** The Kestrel version its seals and acknowledgements name; default the version of `@michaelthielemann/kestrel` in `versions`. null seals without it. */
+  kestrelVersion?: string | null;
   /** What its readiness check answers: 200, 503, 403, or no connection. */
   ready: "ready" | "ready-unparsed" | "not-ready" | "booting" | "forbidden" | "unreachable";
   /** No instance comes up; the platform records a crash. */
@@ -169,7 +171,7 @@ export class FakeUpdateTarget implements UpdateTarget {
       this.crashes.push({ at: Date.now(), type: "audit.app.process.crash", reason: "APP/PROC/WEB: Exited with status 1" });
       return;
     }
-    const app = new FakeApp({ store: this.options.store, dir: this.options.dir, prefixes: this.options.prefixes, runtime: release.runtime });
+    const app = new FakeApp({ store: this.options.store, dir: this.options.dir, prefixes: this.options.prefixes, runtime: release.runtime, kestrelVersion: release.kestrelVersion === undefined ? (release.versions["@michaelthielemann/kestrel"] ?? release.runtime) : release.kestrelVersion });
     await app.start();
     this.app = app;
     if (release.renders) {

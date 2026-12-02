@@ -55,6 +55,11 @@ export interface ReplicationOptions {
   onAcknowledged?: () => void;
   /** A note the health carries until the instance is closed, such as that the start found nothing to restore. */
   startNote?: string;
+  /**
+   * The version of `@michaelthielemann/kestrel` the app runs, asked for each time `sealed.json` or `applied.json` is
+   * written and recorded there as `kestrelVersion`. Default, or while it answers `undefined`: neither file names it.
+   */
+  kestrelVersion?: () => string | undefined;
 }
 
 /** A reported restore from a generation placed with `origin.json`, waiting for its `applied.json`. */
@@ -106,6 +111,8 @@ export interface Seal {
   segments: number;
   /** When the seal was written, in epoch milliseconds. */
   at: number;
+  /** The version of `@michaelthielemann/kestrel` the sealing app ran; absent when the instance was given none, see {@link ReplicationOptions.kestrelVersion}. */
+  kestrelVersion?: string;
 }
 
 /** The content of `origin.json`, written by whoever places a generation into the replica on purpose, such as a restore or an upgrade done while the process is stopped. Only `nonce` is read here. */
@@ -128,6 +135,8 @@ export interface Applied {
   nonce: string | null;
   /** The start of the boot that reported the restore, the value `replication.checkRestored` answers. */
   restoredAt: number;
+  /** The version of `@michaelthielemann/kestrel` the acknowledging app ran; absent when the instance was given none, see {@link ReplicationOptions.kestrelVersion}. */
+  kestrelVersion?: string;
 }
 
 export interface Replication {
@@ -745,6 +754,10 @@ export function createReplicationSqlite(config: Config, blobs: Blobstore, now: (
   let orphan: { snapshot: string; origin: string | null } | null = null;
   const onStop = new Set<() => void>();
   const logger = options.logger ?? silentLogger;
+  const versionField = (): { kestrelVersion?: string } => {
+    const version = options.kestrelVersion?.();
+    return version === undefined ? {} : { kestrelVersion: version };
+  };
   const startedAt = now();
   const own = new Set<string>();
   let newestListed = 0;
@@ -1123,7 +1136,7 @@ export function createReplicationSqlite(config: Config, blobs: Blobstore, now: (
   const acknowledge = async (): Promise<void> => {
     const placed = placedRestore;
     if (placed === null) return;
-    const content = new TextEncoder().encode(JSON.stringify(placed.applied));
+    const content = new TextEncoder().encode(JSON.stringify({ ...placed.applied, ...versionField() }));
     while (unacknowledged.length > 0) {
       const next = unacknowledged[0] ?? "";
       const put = await blobs.put(markerKey(config.prefix, next, "applied"), content, { contentType: "application/json" });
@@ -1288,7 +1301,7 @@ export function createReplicationSqlite(config: Config, blobs: Blobstore, now: (
         if (isErr(shipped)) return shipped;
         const current = generation;
         if (current === null) throw new Error("replication/sqlite: seal ended without a generation");
-        const seal: Seal = { lineage, lastFrame: cursor?.frame ?? 0, segments: seq, at: now() };
+        const seal: Seal = { lineage, lastFrame: cursor?.frame ?? 0, segments: seq, at: now(), ...versionField() };
         const put = await blobs.put(markerKey(config.prefix, current, "sealed"), new TextEncoder().encode(JSON.stringify(seal)), { contentType: "application/json" });
         if (isErr(put)) return put;
         sealedAs = { generation: current, ...seal };

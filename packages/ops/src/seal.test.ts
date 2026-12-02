@@ -29,6 +29,33 @@ describe("seal of a stopped replica", () => {
     expect(await states("5.8.1")).toEqual(["sealed", "unsupported"]);
     expect(await states("6.0.0")).toEqual(["sealed", "unsealed"]);
   });
+
+  it("reads the Kestrel version a seal names and reports it as the runtime only when the caller knows none", async () => {
+    const store = memoryStore(new MemoryBucket("seal-version"));
+    await store.put("database/gen/20261114T120000Z/snapshot.db", new Uint8Array([1]));
+    await store.put("database/gen/20261114T120000Z/sealed.json", jsonBytes({ lineage: 1, lastFrame: 4, segments: 0, at: 1, kestrelVersion: "6.3.1" }));
+    const [generation] = await listGenerations(store, "database/");
+    if (!generation) throw new Error("a generation expected");
+    const unknown = await sealOf(store, "database/", generation, null);
+    expect(unknown).toMatchObject({ state: "sealed", runtime: "6.3.1", seal: { lineage: 1, lastFrame: 4, segments: 0, at: 1, kestrelVersion: "6.3.1" } });
+    expect((await sealOf(store, "database/", generation, "6.0.0")).runtime).toBe("6.0.0");
+  });
+
+  it("reads a seal without a Kestrel version as before, and leaves out keys it does not know and a version that is no string", async () => {
+    const store = memoryStore(new MemoryBucket("seal-old-format"));
+    await store.put("database/gen/20261114T120000Z/snapshot.db", new Uint8Array([1]));
+    await store.put("database/gen/20261114T120000Z/sealed.json", jsonBytes({ lineage: 1, lastFrame: 4, segments: 0, at: 1 }));
+    await store.put("database/gen/20261114T130000Z/snapshot.db", new Uint8Array([1]));
+    await store.put("database/gen/20261114T130000Z/sealed.json", jsonBytes({ lineage: 1, lastFrame: 4, segments: 0, at: 1, kestrelVersion: 6, writer: "other" }));
+    const generations = await listGenerations(store, "database/");
+    for (const generation of generations) {
+      const report = await sealOf(store, "database/", generation, null);
+      expect(report.state).toBe("sealed");
+      expect(report.runtime).toBeNull();
+      expect(report.seal).toEqual({ lineage: 1, lastFrame: 4, segments: 0, at: 1 });
+    }
+    expect(generations).toHaveLength(2);
+  });
 });
 
 describe("seal with a segment count", () => {

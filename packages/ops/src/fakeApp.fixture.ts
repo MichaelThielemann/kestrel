@@ -21,7 +21,7 @@ import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import type { Step } from "@michaelthielemann/kestrel/context";
 import { isErr, ok as okStep } from "@michaelthielemann/kestrel/result";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
-import { blobstoreOf, listGenerations } from "./replica.ts";
+import { blobstoreOf, listGenerations, markerKey } from "./replica.ts";
 import type { ObjectStore } from "./store.ts";
 import type { Target, TargetFacts, TargetStatus } from "./target.ts";
 
@@ -40,6 +40,8 @@ export interface FakeAppOptions {
   prefixes: FakePrefixes;
   /** The replication runtime version the app reports; from the sealing major on it seals at teardown and acknowledges promoted generations. */
   runtime: string;
+  /** The version of `@michaelthielemann/kestrel` the app runs, which its seals and acknowledgements name; default `runtime`. null seals without it, as a runtime that does not know the field. */
+  kestrelVersion?: string | null;
 }
 
 const TABLES = [
@@ -169,7 +171,7 @@ export class FakeApp implements Target {
 
   private introspection(): Introspection {
     const steps = BOOT_STEPS.map((name) => ({ spec: name, name, module: name.startsWith("replication.") ? "replication/sqlite" : "delivery/static", description: { summary: name, reads: [], writes: name === "replication.checkRestored" ? ["result._databaseRestoredAt"] : [] } }));
-    const manifest = boundaryCast<Manifest>({ pipelines: [{ name: "boot", steps }] }, "host");
+    const manifest = boundaryCast<Manifest>({ core: { version: this.options.kestrelVersion ?? this.options.runtime }, pipelines: [{ name: "boot", steps }] }, "host");
     return {
       describe: () => manifest,
       observe: (observer) => {
@@ -237,6 +239,10 @@ export class FakeApp implements Target {
       if (this.sealing) {
         const sealed = await this.replication.seal();
         if (isErr(sealed)) throw new Error(sealed.error.message);
+        if (this.options.kestrelVersion === null && sealed.value !== null) {
+          const seal = Object.fromEntries(Object.entries(sealed.value).filter(([name]) => name !== "generation" && name !== "kestrelVersion"));
+          await this.options.store.put(markerKey(this.options.prefixes.replica, sealed.value.generation, "sealed"), encode(JSON.stringify(seal)), { contentType: "application/json" });
+        }
       }
     }
     this.close();

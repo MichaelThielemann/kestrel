@@ -9,6 +9,15 @@ against the rule reference.
 
 ### Added
 
+- `replication-sqlite`: `sealed.json` and `applied.json` name the version of `@michaelthielemann/kestrel` the app runs
+  as the optional `kestrelVersion`, taken from `manifest.core.version` when the app attaches the module; a file written
+  before that names none. `createReplicationSqlite` takes it as the option `kestrelVersion`, a function asked at each
+  write, and `Seal` and `Applied` carry the optional field. Readers that do not know it read both files as before.
+- `ops`: a seal that names `kestrelVersion` gives the cutover backup of a deploy whose running versions are unknown
+  its `major`, ahead of the major the pending storage migrations tell, so the warning that the cutover backup records
+  neither no longer comes up for such an app on the Cloud Foundry target. Any other backup of a stopped replica whose
+  versions name no Kestrel version records that major as well, and the seal report names that version as the runtime
+  when nothing else does. A seal without the field is read as before.
 - `contracts`: `@michaelthielemann/kestrel-contracts/helpers/password` holds the scrypt password functions both authn
   modules use: `hashPassword`, `hashPasswordAsync`, `verifyPassword`, `verifyPasswordAsync`, `checkPasswordHash`
   (reads a stored hash without throwing and names why it checks no password), `verifyParsedPassword`, `deriveKey`,

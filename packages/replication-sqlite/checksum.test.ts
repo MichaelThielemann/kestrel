@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { BLOBSTORE, type Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
+import type { Manifest } from "@michaelthielemann/kestrel";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Contract } from "@michaelthielemann/kestrel/defineContract";
 import type { Deps, Introspection, ModuleWarningInput } from "@michaelthielemann/kestrel/defineModule";
@@ -225,9 +226,7 @@ function deps(blobs: Blobstore, logger: Logger = silentLogger): Deps {
 }
 
 const introspection: Introspection = {
-  describe: () => {
-    throw new Error("not needed");
-  },
+  describe: () => boundaryCast<Manifest>({ core: { version: "6.4.2" }, pipelines: [] }, "host"),
   observe: () => () => {},
   health: () => {
     throw new Error("not needed");

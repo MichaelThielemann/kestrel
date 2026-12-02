@@ -36,6 +36,8 @@ export interface StandInRelease {
   version: string;
   /** The replication runtime: from 6 on it seals at teardown and acknowledges a promoted generation. */
   runtime: string;
+  /** The Kestrel version its seals and acknowledgements name; default `version`. null seals without it. */
+  kestrelVersion?: string | null;
   /** What the readiness URL answers while it runs: 200, 503, 503 with a body that says it boots, or 403. */
   ready: "ready" | "not-ready" | "booting" | "forbidden";
   /** No instance comes up and the platform records a crash. */
@@ -299,7 +301,7 @@ export class CloudFoundryRun {
       this.instance = own;
       return;
     }
-    const app = new FakeApp({ store: this.store, dir: join(this.root, "disk"), prefixes: RUN_PREFIXES, runtime: release.runtime });
+    const app = new FakeApp({ store: this.store, dir: join(this.root, "disk"), prefixes: RUN_PREFIXES, runtime: release.runtime, kestrelVersion: release.kestrelVersion === undefined ? release.version : release.kestrelVersion });
     await app.start();
     this.app = app;
     if (release.renders) {

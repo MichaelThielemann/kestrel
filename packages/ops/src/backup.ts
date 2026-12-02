@@ -11,7 +11,7 @@ import { replicaAge, type ReplicaAge } from "./freshness.ts";
 import { BACKUP_KINDS, backupId, fromJsonl, jsonBytes, keys, parseBackupId, parseJson, parseJsonOrNull, stamp, toJsonl, type BackupKind, type BlobEntry, type DerivedEntry, type Manifest, type SiteEntry } from "./layout.ts";
 import { placedUnstarted, refuseUnfinishedPlacement } from "./placements.ts";
 import { confirm } from "./questions.ts";
-import { buildDatabase, completeGeneration, SEALING_MAJOR, sealOf, stableGenerations, type SealReport } from "./replica.ts";
+import { buildDatabase, completeGeneration, majorOf, SEALING_MAJOR, sealOf, stableGenerations, type SealReport } from "./replica.ts";
 import { UPDATE_PIN_PREFIX } from "./update/layout.ts";
 import { obsoleteSavedCode } from "./update/savedCode.ts";
 import { integrityCheck, referencedBlobs, sha256, sha256File, tableCounts, vacuumInto } from "./sqlite.ts";
@@ -32,7 +32,10 @@ export interface BackupOptions {
   pinFor?: string;
   /** Versions the manifest records in place of the project's and the target's, such as the running versions an update knows. */
   versions?: Record<string, string>;
-  /** The Kestrel major that wrote the backed-up data, recorded when the versions do not name it. */
+  /**
+   * The Kestrel major that wrote the backed-up data, recorded as given. Left out, and the versions name no Kestrel
+   * version, the manifest records the major of the Kestrel version the seal of a stopped replica names, if any.
+   */
   major?: number;
 }
 
@@ -161,6 +164,8 @@ export async function createBackup(ctx: OpsContext, options: BackupOptions): Pro
   return result;
 }
 
+const namesKestrel = (versions: Readonly<Record<string, string>>): boolean => versions["@michaelthielemann/kestrel"] !== undefined || versions[REPLICATION_PACKAGE] !== undefined;
+
 async function writeBackup(ctx: OpsContext, options: BackupOptions, mode: Exclude<BackupMode, { kind: "freeze" }>): Promise<BackupResult> {
   const id = backupId(ctx.envName, ctx.clock(), options.kind);
   const { app } = ctx.env;
@@ -230,6 +235,8 @@ async function writeBackup(ctx: OpsContext, options: BackupOptions, mode: Exclud
   await putNew(ctx.backups, ctx.location + keys.site(id), toJsonl(site), "application/x-ndjson");
   await putNew(ctx.backups, ctx.location + keys.derived(id), toJsonl(derived), "application/x-ndjson");
   await recordRecent(ctx, id);
+  const versions = options.versions ?? { ...ctx.project.versions, ...facts.packages };
+  const major = options.major ?? (namesKestrel(versions) ? null : majorOf(seal?.seal?.kestrelVersion ?? null));
   const manifest: Manifest = {
     schema: "kestrel-ops/backup@1",
     id,
@@ -239,8 +246,8 @@ async function writeBackup(ctx: OpsContext, options: BackupOptions, mode: Exclud
     frozen: mode.kind !== "live",
     tool: ctx.tool,
     source: seal === null ? { generation: null, lastFrameAt: null, seal: "unreadable", sealAt: null } : { generation: seal.generation, lastFrameAt: seal.lastFrameAt, seal: seal.state, sealAt: seal.seal?.at ?? null },
-    versions: options.versions ?? { ...ctx.project.versions, ...facts.packages },
-    ...(options.major === undefined ? {} : { major: options.major }),
+    versions,
+    ...(major === null ? {} : { major }),
     node: process.version,
     lockfileSha256: ctx.project.lockfileSha256,
     db,

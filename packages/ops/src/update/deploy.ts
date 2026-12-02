@@ -8,7 +8,7 @@ import { hex, keys, unstamp } from "../layout.ts";
 import { recordPlacement } from "../placements.ts";
 import { fixedText, literal, type Redactor } from "../redact.ts";
 import { confirm } from "../questions.ts";
-import { MAX_SKEW_MS, promote, stableGenerations } from "../replica.ts";
+import { majorOf, MAX_SKEW_MS, promote, stableGenerations } from "../replica.ts";
 import { appClock, checkClockForPromotion, isClockRefusal, type ServerClock } from "../serverTime.ts";
 import { sha256, sha256File } from "../sqlite.ts";
 import { releaseUpdatePin } from "./cleanup.ts";
@@ -120,7 +120,8 @@ function stopQuestion(ctx: UpdateContext, plan: UpdatePlan): string {
  * versions name a replication runtime before the sealing major, or, when they are unknown, the stored data the
  * pending storage migrations convert was written by such a major ({@link sourceMajor}); the running versions are those
  * of `runningVersions`, or when it knows none, the `versions.from` of the receipt the gate matched),
- * `cutover-backup` (verified; it records the running versions, or without them that major; pinned for this run until `update cleanup` when {@link pinsCutover} says so), `migrate` (on a copy of the cutover
+ * `cutover-backup` (verified; it records the running versions, or without them the major of the Kestrel version the
+ * seal names, else that major; pinned for this run until `update cleanup` when {@link pinsCutover} says so), `migrate` (on a copy of the cutover
  * database), and `promote`, `swap` and `start` as one step without a question between them. `verify` decides: passed
  * runs `retire` and ends with exit 0; failed runs the automatic rollback and ends with exit 3 once it verified the
  * cutover state; unverifiable halts with exit 1 and leaves the new release running.
@@ -210,8 +211,9 @@ async function afterStop(ctx: UpdateContext, flow: Flow, entry: Entry): Promise<
       step = "cutover-backup";
       await record(ctx, "cutover-backup", "started");
       const running = { ...ctx, project: { versions: flow.from ?? {}, lockfileSha256: null } };
-      if (flow.from === null && major === null) ctx.out.warn("the running versions are unknown and the pending storage migrations do not tell the major of the release that wrote the stored data; the cutover backup records neither, so prune cannot keep it as the newest backup of its major");
-      const backup = await createBackup(running, { kind: "cutover", mode: { kind: "stopped", seal, stoppedAt: flow.stoppedAt }, versions: flow.from ?? {}, ...(major === null ? {} : { major }), ...(flow.pin ? { pinFor: UPDATE_PIN_PREFIX + ctx.run.id } : {}) });
+      const cutoverMajor = flow.from !== null ? null : (majorOf(seal.seal?.kestrelVersion ?? null) ?? major);
+      if (flow.from === null && cutoverMajor === null) ctx.out.warn("the running versions are unknown, and neither the seal nor the pending storage migrations tell the major of the release that wrote the stored data; the cutover backup records neither, so prune cannot keep it as the newest backup of its major");
+      const backup = await createBackup(running, { kind: "cutover", mode: { kind: "stopped", seal, stoppedAt: flow.stoppedAt }, versions: flow.from ?? {}, ...(cutoverMajor === null ? {} : { major: cutoverMajor }), ...(flow.pin ? { pinFor: UPDATE_PIN_PREFIX + ctx.run.id } : {}) });
       flow.cutoverBackup = backup.id;
       await record(ctx, "cutover-backup", "done", { backupId: backup.id, pinned: flow.pin });
       ctx.out.info(fixedText`cutover backup ${literal(backup.id)} written and verified${flow.pin ? literal(", pinned until update cleanup") : literal("")}`);

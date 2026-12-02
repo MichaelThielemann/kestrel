@@ -290,9 +290,12 @@ const sixGeneration = (stamp: string, order: number): string => `${stamp}-${orde
 
 const stepModules: Record<string, string> = { replication: "replication/sqlite", backup: "backup/blobstore" };
 
+const CORE_VERSION = "6.4.2";
+
 function introspection(pipelines: readonly (readonly string[])[]): Introspection & { stepStart(runId: string, pipeline: string, step: string): void; runEnd(runId: string, outcome: RunEndEvent["outcome"]): void } {
   const observers = new Set<RunObserver>();
-  const manifest: Pick<Manifest, "pipelines"> = {
+  const manifest: Pick<Manifest, "core" | "pipelines"> = {
+    core: { version: CORE_VERSION },
     pipelines: pipelines.map((steps, i) => ({
       name: `pipeline-${i}`,
       steps: steps.map((name) => ({ spec: name, name, module: stepModules[name.slice(0, name.indexOf("."))] ?? "test", description: { summary: name, reads: [], writes: name.endsWith(".checkRestored") ? ["result._databaseRestoredAt"] : [] } })),
@@ -390,6 +393,21 @@ describe("replication/sqlite teardown seal", () => {
     }
   });
 
+  it("names the core version of the app it is attached to in sealed.json, and none when teardown comes before attach", async () => {
+    for (const attached of [true, false]) {
+      const { instance, blobs } = await boot();
+      if (attached) module.attach!(instance, introspection([]));
+      const synced = await instance.sync();
+      if (!synced.ok) throw new Error("expected a sync");
+      const generation = synced.value.generation;
+      await module.teardown!(instance);
+      open.splice(open.indexOf(instance), 1);
+      const seal = readJson(blobs, `replica/gen/${generation}/sealed.json`);
+      if (attached) expect(seal).toMatchObject({ kestrelVersion: CORE_VERSION });
+      else expect(seal).not.toHaveProperty("kestrelVersion");
+    }
+  });
+
   it("leaves no sealed.json behind when the process ends without teardown", async () => {
     const { instance, blobs } = await boot();
     expect((await instance.sync()).ok).toBe(true);
@@ -418,7 +436,7 @@ describe("replication/sqlite restore from a placed generation", () => {
     kestrel.runEnd(run.runId, "ok");
     const synced = await instance.sync();
     if (!synced.ok) throw new Error("expected a sync");
-    const applied = { generation: "20260102T000000Z", nonce: "nonce-1", restoredAt: bootStartedAt };
+    const applied = { generation: "20260102T000000Z", nonce: "nonce-1", restoredAt: bootStartedAt, kestrelVersion: CORE_VERSION };
     expect(readJson(blobs, "replica/gen/20260102T000000Z/applied.json")).toEqual(applied);
     expect(readJson(blobs, `replica/gen/${synced.value.generation}/origin.json`)).toMatchObject({ nonce: "nonce-1" });
     expect(readJson(blobs, `replica/gen/${synced.value.generation}/applied.json`)).toEqual(applied);
@@ -518,7 +536,7 @@ describe("replication/sqlite restore from a placed generation", () => {
     kestrel.stepStart("boot-run", "pipeline-0", "backup.checkRestored");
     kestrel.runEnd("boot-run", "ok");
     expect((await instance.sync()).ok).toBe(true);
-    expect(readJson(blobs, "replica/gen/20260102T000000Z/applied.json")).toEqual({ generation: "20260102T000000Z", nonce: "nonce-1", restoredAt: bootStartedAt });
+    expect(readJson(blobs, "replica/gen/20260102T000000Z/applied.json")).toEqual({ generation: "20260102T000000Z", nonce: "nonce-1", restoredAt: bootStartedAt, kestrelVersion: CORE_VERSION });
   });
 
   it("acknowledges the restore at the first sync when no pipeline reads the report", async () => {
@@ -529,7 +547,7 @@ describe("replication/sqlite restore from a placed generation", () => {
     open.push(instance);
     module.attach!(instance, introspection([["replication.sync"]]));
     expect((await instance.sync()).ok).toBe(true);
-    expect(readJson(blobs, "replica/gen/20260102T000000Z/applied.json")).toEqual({ generation: "20260102T000000Z", nonce: "nonce-1", restoredAt: bootStartedAt });
+    expect(readJson(blobs, "replica/gen/20260102T000000Z/applied.json")).toEqual({ generation: "20260102T000000Z", nonce: "nonce-1", restoredAt: bootStartedAt, kestrelVersion: CORE_VERSION });
   });
 
   it("acknowledges the restore in a later start on the same file when the start that restored it stopped first", async () => {
@@ -544,7 +562,7 @@ describe("replication/sqlite restore from a placed generation", () => {
     expect(await databaseRestoredAt(second.instance)).toBe(first.bootStartedAt);
     module.attach!(second.instance, introspection([]));
     expect((await second.instance.sync()).ok).toBe(true);
-    expect(readJson(blobs, "replica/gen/20260102T000000Z/applied.json")).toEqual({ generation: "20260102T000000Z", nonce: "nonce-1", restoredAt: first.bootStartedAt });
+    expect(readJson(blobs, "replica/gen/20260102T000000Z/applied.json")).toEqual({ generation: "20260102T000000Z", nonce: "nonce-1", restoredAt: first.bootStartedAt, kestrelVersion: CORE_VERSION });
     expect(JSON.parse(readFileSync(`${file}.restored-at`, "utf8"))).toEqual({ restoredAtBootStartedAt: first.bootStartedAt, reported: true });
   });
 
@@ -604,7 +622,7 @@ describe("replication/sqlite restore from a placed generation", () => {
     open.push(instance);
     module.attach!(instance, introspection([]));
     expect((await instance.sync()).ok).toBe(true);
-    expect(readJson(blobs, "replica/gen/20260102T000000Z/applied.json")).toEqual({ generation: "20260102T000000Z", nonce: "nonce-1", restoredAt: bootStartedAt });
+    expect(readJson(blobs, "replica/gen/20260102T000000Z/applied.json")).toEqual({ generation: "20260102T000000Z", nonce: "nonce-1", restoredAt: bootStartedAt, kestrelVersion: CORE_VERSION });
     expect(reads.keys.filter((key) => key.endsWith("/applied.json"))).toEqual([]);
   });
 
@@ -720,7 +738,7 @@ describe("replication/sqlite restore from a placed generation", () => {
     open.push(instance);
     module.attach!(instance, introspection([]));
     expect((await instance.sync()).ok).toBe(true);
-    expect(readJson(blobs, "replica/gen/20260102T000000Z/applied.json")).toEqual({ generation: "20260102T000000Z", nonce: null, restoredAt: bootStartedAt });
+    expect(readJson(blobs, "replica/gen/20260102T000000Z/applied.json")).toEqual({ generation: "20260102T000000Z", nonce: null, restoredAt: bootStartedAt, kestrelVersion: CORE_VERSION });
   });
 });
 
