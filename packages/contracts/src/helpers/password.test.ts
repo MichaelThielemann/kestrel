@@ -36,12 +36,20 @@ describe("password hashes", () => {
   });
 
   it("checks no password against a three-part hash with an empty, non-hex, odd-length or too short part, and does not throw", async () => {
-    for (const stored of ["scrypt$abcd$zz", "scrypt$zz$" + "ab".repeat(64), "scrypt$abc$" + "ab".repeat(64), "scrypt$abcd$" + "ab".repeat(15), "scrypt$abcd$" + "ab".repeat(64) + "a", "scrypt$abcd$" + "ab".repeat(64) + "$extra"]) {
+    for (const stored of ["scrypt$abcd$zz", "scrypt$zz$" + "ab".repeat(64), "scrypt$abc$" + "ab".repeat(64), "scrypt$abcd$" + "ab".repeat(15), "scrypt$abcd$" + "ab".repeat(64) + "a", "scrypt$abcd$zz$extra"]) {
       expect(checkPasswordHash(stored), stored).toMatchObject({ ok: false, kind: "unusable" });
       expect(verifyPassword("", stored), stored).toBe(false);
       expect(await verifyPasswordAsync("anything", stored), stored).toBe(false);
     }
     expect(threePartReaderOfEarlierReleases("scrypt$abcd$zz").expected.length).toBe(0);
+  });
+
+  it("reads a three-part hash with further parts from its first three, as earlier releases did", async () => {
+    const stored = `${STORED_THREE_PART}$ignored$parts`;
+    expect(threePartReaderOfEarlierReleases(stored).expected.length).toBe(64);
+    expect(checkPasswordHash(stored)).toMatchObject({ ok: true, hash: { format: "scrypt" } });
+    expect(await verifyPasswordAsync(PASSWORD, stored)).toBe(true);
+    expect(verifyPassword("another password", stored)).toBe(false);
   });
 
   it("calls a hash without the scrypt prefix or with an empty part malformed", async () => {

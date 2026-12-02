@@ -563,7 +563,11 @@ against the rule reference.
   `confirmPassword` with `false`, warning once per user and process; a `bootstrap.passwordHash` like that no longer
   creates the bootstrap user, which is created at the next start after the hash is fixed. `verifyPassword` and
   `verifyPasswordAsync` answer `false` for any hash they cannot read instead of throwing. A hash that is not a scrypt
-  hash at all still stops the start.
+  hash at all still stops the start. To let such an account sign in again, set a new password: another account with
+  `adminPermission` does that with `authn.setPassword`. When the account is the only admin,
+  write a new hash into its row of `authn_users` as the "Locked out" section of the `mfa-totp` README describes (with
+  `persistence-sqlite`, by a second process while the server runs); for `authn-single`, put a new `hashPassword()`
+  value into `passwordHash` and restart.
 
 - `upgrade`: `kestrel upgrade migrate` stops with exit code 2 before converting anything when the module that registers
   `sanitize.svg` lists `svg` in `describe()` but does not return it from `steps()`, instead of keeping every 5.x SVG as

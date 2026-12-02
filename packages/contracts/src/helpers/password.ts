@@ -37,8 +37,9 @@ export interface ParsedPasswordHash {
 
 /**
  * The outcome of reading a stored hash. `malformed`: not a hash of a known format at all, or a `scrypt2` hash
- * outside the accepted bounds. `unusable`: a three-part `scrypt$` hash whose salt or hash is empty, not hex of
- * even length, or under 16 bytes, which checks no password. `reason` never repeats the hash.
+ * outside the accepted bounds. `unusable`: a three-part `scrypt$` hash whose salt or hash is not hex of even
+ * length, or under 16 bytes, which checks no password. A `scrypt$` hash with more than three parts is read from
+ * its first three. `reason` never repeats the hash.
  */
 export type PasswordHashCheck = { ok: true; hash: ParsedPasswordHash } | { ok: false; kind: "malformed" | "unusable"; reason: string };
 
@@ -79,7 +80,6 @@ export function checkPasswordHash(stored: string): PasswordHashCheck {
   }
   const [algorithm, saltHex = "", hashHex = ""] = parts;
   if (algorithm !== "scrypt" || saltHex === "" || hashHex === "") return { ok: false, kind: "malformed", reason: "not a scrypt hash" };
-  if (parts.length !== 3) return { ok: false, kind: "unusable", reason: "a scrypt hash has three parts" };
   const parsed = content(saltHex, hashHex);
   if (typeof parsed === "string") return { ok: false, kind: "unusable", reason: parsed };
   return { ok: true, hash: { format: "scrypt", params: { ...SCRYPT_PARAMS }, ...parsed } };

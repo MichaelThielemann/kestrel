@@ -7,6 +7,7 @@ import type { Authz } from "@michaelthielemann/kestrel-contracts/authz";
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { ok, type Result } from "@michaelthielemann/kestrel/result";
+import { err, failure } from "@michaelthielemann/kestrel-contracts/errors";
 import { createAuthnMulti, hashPassword, tokenFromHeaders, SESSIONS, USERS } from "./impl.ts";
 import module from "./module.ts";
 
@@ -628,6 +629,16 @@ describe("authn/multi password hashes", () => {
     expectOk(await a.setPassword(old.id, "changed meanwhile"));
     await login;
     expect(expectOk(await a.login({ username: "old", password: "changed meanwhile" }))).not.toBeNull();
+  });
+
+  it("with scrypt2, still signs in when the rehash cannot be stored, and warns without the hash", async () => {
+    const db = createFakePersistence();
+    const logger = recordingLogger();
+    const a = await createAuthnMulti(strong, { ...db, updateMany: async () => err(failure("TRANSIENT", "store unavailable")) }, Date.now, undefined, logger);
+    const old = expectOk(await db.createOne(USERS, { username: "old", passwordHash: STORED_THREE_PART, roles: [], active: true, createdAt: 0 }));
+    expect(expectOk(await a.login({ username: "old", password: "correct horse battery" }))?.identity.id).toBe(old.id);
+    expect(await storedHashOf(db, "old")).toBe(STORED_THREE_PART);
+    expect(logger.warnings.map((w) => w.message)).toEqual([`authn/multi: could not store the rehashed password of user ${old.id} (TRANSIENT); the next successful login tries again`]);
   });
 
   it("with scrypt switched back on, still signs in accounts that got a scrypt2 hash", async () => {

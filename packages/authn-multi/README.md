@@ -53,7 +53,9 @@ at most 128 MiB; anything outside checks no password.
 A stored hash whose salt or key is not hex of even length, or whose key is under 16 bytes, checks no
 password: the login is answered like one for an unknown name, `changePassword` answers `VALIDATION` and
 `confirmPassword` fails, and the first such check per user and process logs a warning with the user's
-id (never the hash). A `bootstrap.passwordHash` like that logs a warning at start and the bootstrap user
+id (never the hash). Another account with `adminPermission` gives it a new password with
+`authn.setPassword`; for the only admin, write a new hash into its `authn_users` row as "Locked out" in the
+`mfa-totp` README describes. A `bootstrap.passwordHash` like that logs a warning at start and the bootstrap user
 is not created; with a fixed hash it is created at the next start, as long as there is no user yet. A
 `bootstrap.passwordHash` that is not a `scrypt$` or `scrypt2$` hash at all, or a `scrypt2` hash outside
 the bounds above, stops the start.

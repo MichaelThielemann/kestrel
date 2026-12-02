@@ -181,7 +181,9 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
     return { matches: true, rehash: weakerThan(strong, SCRYPT2_PARAMS) ? await hashPasswordAsync(password, { format }) : undefined };
   };
   const storeRehash = async (user: User, rehash: string | undefined): Promise<void> => {
-    if (rehash !== undefined) await db.updateMany<User>(USERS, { id: user.id, passwordHash: user.passwordHash }, { passwordHash: rehash });
+    if (rehash === undefined) return;
+    const stored = await db.updateMany<User>(USERS, { id: user.id, passwordHash: user.passwordHash }, { passwordHash: rehash });
+    if (isErr(stored) && logger) logWarn(logger, `authn/multi: could not store the rehashed password of user ${user.id} (${stored.error.code}); the next successful login tries again`);
   };
 
   const isAdmin = async (user: User): Promise<Result<boolean, AuthnMultiError>> => {
