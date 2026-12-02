@@ -140,7 +140,9 @@ lives in the `deps`/config closed over by `setup(config, deps)`. The `defineCont
 their contract test suites in `packages/contracts/src/*.ts` are frozen once published; the runtime
 helpers alongside them under `packages/contracts/src/helpers/*.ts` may gain exports additively within
 a major (see the contracts package's own README). English in code, docs and `CHANGELOG.md`; comments
-only where a hidden constraint is not obvious from the code.
+only as TSDoc on an exported API (including its members) or as a reference to a bug in a dependency, with a link, that
+explains a workaround, always describing the current state; tool directives such as `eslint-disable`,
+`@ts-expect-error` and license headers are not comments in this sense.
 
 A source file under `packages/` has at most 600 lines (`scripts/fileSize.test.ts`, part of `pnpm test`; tests, READMEs
 and JSON do not count). The files that are longer today are listed there, each with its exact line count, so any
