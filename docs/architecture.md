@@ -237,8 +237,8 @@ stays `published` — the editor then sees `error` with a cause, instead of a si
 delivery state. Kestrel ships no state machine for the editorial status (transitions,
 conditions, a permission of its own such as `pages.publish`): the status is a plain schema field,
 every value is reachable from every other value, and the right to write a document is the right to
-set its status. With `delivery-static` wired, saving a document whose status is the published value
-publishes it.
+set its status. When the write events trigger `delivery-static`'s publish pipeline, saving a document whose status
+is the published value publishes it.
 
 ## What is deliberately not done
 

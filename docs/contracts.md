@@ -23,7 +23,7 @@ may define its own contracts with the same `defineContract`; the core treats the
 - Contracts don't change once frozen. A capability that needs a different shape becomes a new
   major (`persistence@2`) next to the old one. There is one exception: `persistence@1`'s `findMany`
   gained the `withTotal` overloads under the same name in 6.0.0. It sets no precedent; every further
-  change to a frozen contract is a new major of that contract.
+  change to a frozen contract is a new contract (`name@N+1`) next to the old one.
 - A frozen contract freezes its methods, their meaning and the types its own file defines. A core
   type it returns by reference, such as `Manifest` from `insights@1`'s `manifest()`, belongs to the
   core and grows additively with the core's major; an implementation that passes the core's value
