@@ -25,7 +25,6 @@ const OVER_LIMIT: Readonly<Record<string, number>> = {
   "packages/upgrade/src/cli-run.ts": 1084,
   "packages/upgrade/src/data.ts": 729,
   "packages/upgrade/src/edits.ts": 1023,
-  "packages/upgrade/src/ruleMedia.ts": 634,
 };
 
 function sourceFiles(dir: string): string[] {

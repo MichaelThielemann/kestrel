@@ -1,4 +1,4 @@
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { pipelineSteps } from "@michaelthielemann/kestrel/definePipeline";
 import type { InternalRuleContext } from "./cli-run.ts";
 import { createPipelineFile, insertTriggers, removeModuleConfigProperty, replaceModuleConfigProperty, replaceModuleConfigValue, setModuleConfigProperties, swapPipelineSteps } from "./edits.ts";
@@ -6,6 +6,7 @@ import { isRecord } from "./guards.ts";
 import type { MediaWiring, Rule, RuleContext } from "./plugin.ts";
 import type { Edit, Finding } from "./report.ts";
 import { combineEditParts, finding, fileForPipeline, hasModule, infoFinding, localModuleFiles, moduleEntry, pipelinesTriggeredBy, upgradingDocs } from "./ruleHelpers.ts";
+import { deliveryStaticHasOldMedia, mediaRepairRule, pipelinesDirOf, publicCopyConfigured, runsStep } from "./ruleMediaCopy.ts";
 
 function normalizePublicPath(path: string): string {
   return path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;
@@ -222,20 +223,6 @@ export const removedExportRule: Rule = {
 
 const MEDIA_SERVE_RULE_ID = "pipelines/media-serve";
 
-function publicCopyConfigured(ctx: RuleContext, token: string): boolean {
-  const entry = moduleEntry(ctx, token);
-  return entry !== undefined && isRecord(entry.config) && isRecord(entry.config.publicCopy);
-}
-
-function deliveryStaticHasOldMedia(ctx: RuleContext): boolean {
-  const entry = moduleEntry(ctx, "delivery-static");
-  return entry !== undefined && isRecord(entry.config) && isRecord(entry.config.media);
-}
-
-function runsStep(ctx: RuleContext, step: string): boolean {
-  return ctx.project.input.pipelines.some((def) => pipelineSteps(def.steps).some((s) => s.split(":")[0] === step));
-}
-
 function pipelinesRunning(ctx: RuleContext, step: string): string[] {
   return ctx.project.input.pipelines.filter((def) => pipelineSteps(def.steps).some((s) => s.split(":")[0] === step)).map((def) => def.name);
 }
@@ -252,11 +239,6 @@ function expectedPublicPath(ctx: RuleContext): string {
   const delivery = moduleEntry(ctx, "delivery-static");
   if (delivery !== undefined && isRecord(delivery.config) && isRecord(delivery.config.media)) return normalizePublicPath(stringConfig(delivery.config.media, "publicPath") ?? "/media");
   return "/media";
-}
-
-function pipelinesDirOf(ctx: RuleContext): string | undefined {
-  const first = ctx.project.pipelineFiles[0]?.file;
-  return first === undefined ? undefined : dirname(first);
 }
 
 /** `pipelines/media-serve`: `publicCopy` set on media-default or images-default (or about to be, once `modules/delivery-media` migrates the old option) needs a pipeline running `media.serve`/`images.serve`, and anonymous callers must be able to reach it. */
@@ -316,40 +298,6 @@ export const mediaServeRule: Rule = {
       );
     }
     return findings;
-  },
-};
-
-const MEDIA_REPAIR_RULE_ID = "pipelines/media-repair";
-
-/** `pipelines/media-repair`: `publicCopy` needs a pipeline running `media.syncPublic`/`images.syncPublic`, or the public copy tree never repairs itself once it drifts from what is stored. */
-export const mediaRepairRule: Rule = {
-  id: MEDIA_REPAIR_RULE_ID,
-  check(ctx) {
-    const migrating = deliveryStaticHasOldMedia(ctx);
-    const mediaPublicCopy = publicCopyConfigured(ctx, "media-default") || migrating;
-    const imagesPublicCopy = hasModule(ctx, "images-default") && (publicCopyConfigured(ctx, "images-default") || migrating);
-    if (!mediaPublicCopy && !imagesPublicCopy) return [];
-    if (runsStep(ctx, "media.syncPublic") || runsStep(ctx, "images.syncPublic")) return [];
-
-    const syncSteps = [mediaPublicCopy && "media.syncPublic", imagesPublicCopy && "images.syncPublic"].filter((step) => step !== false);
-    const message = `publicCopy is set, but no pipeline runs ${syncSteps.join(" or ")}; the public copy tree drifts from what is stored without a repair pass`;
-    const suggestion = `add a repairPublicMedia pipeline (steps: authn.requireUser, authz.require:media.manage, ${syncSteps.join(", ")}) behind an admin HTTP trigger, and a syncPublicMedia pipeline (steps: ${syncSteps.join(", ")}) on a nightly cron trigger`;
-    const docs = upgradingDocs("pipelines-media-repair");
-    const dir = pipelinesDirOf(ctx);
-    const configSource = ctx.readFile(ctx.project.configFile);
-    if (dir === undefined || configSource === undefined) {
-      return [finding(MEDIA_REPAIR_RULE_ID, MEDIA_REPAIR_RULE_ID, message, `${suggestion} by hand`, {}, undefined, docs, "info")];
-    }
-    const triggerEdit = insertTriggers(ctx.project.configFile, configSource, [
-      '{ http: "POST /admin/media/repair-public", pipeline: "repairPublicMedia" }',
-      '{ cron: "45 3 * * *", pipeline: "syncPublicMedia" }',
-    ]);
-    const { edits, missing } = combineEditParts({
-      "repairPublicMedia pipeline file": [createPipelineFile(join(dir, "repairPublicMedia.ts"), { name: "repairPublicMedia", steps: ["authn.requireUser", "authz.require:media.manage", ...syncSteps] })],
-      "syncPublicMedia pipeline file": [createPipelineFile(join(dir, "syncPublicMedia.ts"), { name: "syncPublicMedia", steps: syncSteps })],
-      "the HTTP and cron triggers": triggerEdit === undefined ? undefined : [triggerEdit],
-    });
-    return [finding(MEDIA_REPAIR_RULE_ID, MEDIA_REPAIR_RULE_ID, message, missing.length > 0 ? `${suggestion} by hand; could not locate: ${missing.join(", ")}` : suggestion, {}, edits, docs, "info")];
   },
 };
 

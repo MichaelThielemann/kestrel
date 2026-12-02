@@ -739,7 +739,12 @@ pipelines directory: creates `repairPublicMedia.ts` (steps `authn.requireUser`,
 `authz.require:media.manage`, then `media.syncPublic` and `images.syncPublic`) behind an admin HTTP
 trigger, and `syncPublicMedia.ts` (the same two sync steps) on a nightly cron trigger, in one edit;
 falls back to manual otherwise. `media.syncPublic` is included only when `media-default` has
-`publicCopy`, `images.syncPublic` only when `images-default` has it.
+`publicCopy`, `images.syncPublic` only when `images-default` has it. Each step counts on its own:
+when one of them already runs in a pipeline and the other does not, the finding names the missing
+step only, and the auto fix creates `repairPublicImages.ts` and `syncPublicImages.ts` for
+`images.syncPublic` (the `Media` pipelines for `media.syncPublic`). It stays manual when a pipeline
+of that name or the trigger path `POST /admin/images/repair-public` / `POST /admin/media/repair-public`
+is already taken, whether or not the other step runs.
 
 #### pipelines-images-resume-cron
 `images-default` configured with no pipeline running `images.resume` on a cron trigger: a failed

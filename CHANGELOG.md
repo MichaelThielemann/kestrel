@@ -599,6 +599,12 @@ against the rule reference.
 
 ### Fixed
 
+- `upgrade`: the rule `pipelines/media-repair` checks each module with `publicCopy` for its own sync step. When
+  `media.syncPublic` runs and `images.syncPublic` does not (or the other way round), it reports the missing step and
+  proposes `repairPublicImages` and `syncPublicImages` (or the `Media` pipelines) for that step alone; it stays manual
+  when a pipeline of that name or the trigger path is already in use. That check also applies when both steps are
+  missing, where the rule used to propose pipeline files and triggers regardless of existing ones. It used to stay
+  silent as soon as either step ran.
 - `docs/pipelines.md` no longer says steps can live in config or JSON: a pipeline is a `.ts` file under `pipelines/` or a
   `PipelineDefinition` an embedded host passes to `boot()`.
 - `authn-multi`, `authn-single`: a three-part password hash whose salt or key is not hex of even length, or whose

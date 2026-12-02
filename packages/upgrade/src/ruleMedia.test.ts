@@ -20,11 +20,11 @@ import {
   imagesVariantsChangedRule,
   mediaDeleteOrderRule,
   mediaPublicPathRule,
-  mediaRepairRule,
   mediaServeRule,
   referencesMediaTargetRule,
   removedExportRule,
 } from "./ruleMedia.ts";
+import { mediaRepairRule } from "./ruleMediaCopy.ts";
 
 interface ModuleSpec {
   use: string;
@@ -453,7 +453,7 @@ describe("pipelines/media-repair", () => {
     expect(await mediaRepairRule.check(contextFor(p))).toEqual([]);
   });
 
-  it("does not fire once a pipeline runs media.syncPublic or images.syncPublic", async () => {
+  it("does not fire once a pipeline runs the sync step of every module with publicCopy", async () => {
     const p = await project([{ use: MEDIA_DEFAULT, config: { publicCopy: { prefix: "site/" } } }], { pipelines: [{ name: "syncPublicMedia", steps: ["media.syncPublic", "images.syncPublic"] }] });
     expect(await mediaRepairRule.check(contextFor(p))).toEqual([]);
   });
@@ -509,6 +509,79 @@ describe("pipelines/media-repair", () => {
     expect(only.sync).toContain('"images.syncPublic"');
     expect(only.sync).not.toContain("media.syncPublic");
     expect(only.repair).not.toContain("media.syncPublic");
+  });
+});
+
+describe("pipelines/media-repair with one sync step already running", () => {
+  const copy = { publicCopy: { prefix: "site/" } };
+  const both = [{ use: MEDIA_DEFAULT, config: copy }, { use: IMAGES_DEFAULT, config: copy }];
+  const editsOf = (finding: Awaited<ReturnType<typeof mediaRepairRule.check>>[number] | undefined) => (finding?.fix.kind === "auto" ? finding.fix.edits : []);
+
+  it("proposes only images.syncPublic when media.syncPublic runs", async () => {
+    const p = await project(both, { pipelines: [{ name: "syncMedia", steps: ["media.syncPublic"] }], withPipelinesDir: true });
+    const findings = await mediaRepairRule.check(contextFor(p));
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.message).toContain("images.syncPublic");
+    expect(findings[0]?.message).not.toContain("media.syncPublic");
+    const byFile = new Map(editsOf(findings[0]).map((e) => [e.file, e.text]));
+    expect(byFile.get(join(dir, "pipelines", "syncPublicImages.ts"))).toContain('"images.syncPublic"');
+    expect(byFile.get(join(dir, "pipelines", "syncPublicImages.ts"))).not.toContain("media.syncPublic");
+    expect(byFile.get(join(dir, "pipelines", "repairPublicImages.ts"))).toContain("authz.require:media.manage");
+    expect(byFile.has(join(dir, "pipelines", "syncPublicMedia.ts"))).toBe(false);
+  });
+
+  it("proposes only media.syncPublic when images.syncPublic runs", async () => {
+    const p = await project(both, { pipelines: [{ name: "syncImages", steps: ["images.syncPublic"] }], withPipelinesDir: true });
+    const [finding] = await mediaRepairRule.check(contextFor(p));
+    expect(finding?.message).toContain("media.syncPublic");
+    expect(finding?.message).not.toContain("images.syncPublic");
+    const byFile = new Map(editsOf(finding).map((e) => [e.file, e.text]));
+    expect(byFile.get(join(dir, "pipelines", "syncPublicMedia.ts"))).not.toContain("images.syncPublic");
+    expect(byFile.get(join(dir, "pipelines", "syncPublicMedia.ts"))).toContain('"media.syncPublic"');
+  });
+
+  it("stays manual when the proposed pipeline name is already taken", async () => {
+    const p = await project(both, { pipelines: [{ name: "syncPublicMedia", steps: ["media.syncPublic"] }, { name: "syncPublicImages", steps: ["noop"] }], withPipelinesDir: true });
+    const [finding] = await mediaRepairRule.check(contextFor(p));
+    expect(finding?.message).toContain("images.syncPublic");
+    expect(finding?.fix.kind).toBe("manual");
+  });
+
+  it("stays manual when the admin trigger path is already in use", async () => {
+    const p = await project(both, {
+      pipelines: [{ name: "syncMedia", steps: ["media.syncPublic"] }],
+      triggers: [{ http: "POST /admin/images/repair-public", pipeline: "other" }],
+      withPipelinesDir: true,
+    });
+    const [finding] = await mediaRepairRule.check(contextFor(p));
+    expect(finding?.fix.kind).toBe("manual");
+  });
+
+  it("stays manual when the admin trigger path is in use with a trailing slash", async () => {
+    const p = await project(both, {
+      pipelines: [{ name: "syncMedia", steps: ["media.syncPublic"] }],
+      triggers: [{ http: "POST /admin/images/repair-public/", pipeline: "other" }],
+      withPipelinesDir: true,
+    });
+    const [finding] = await mediaRepairRule.check(contextFor(p));
+    expect(finding?.fix.kind).toBe("manual");
+  });
+
+  it("stays manual when both steps are missing and a pipeline of the proposed name exists", async () => {
+    const p = await project(both, { pipelines: [{ name: "syncPublicMedia", steps: ["noop"] }], withPipelinesDir: true });
+    const [finding] = await mediaRepairRule.check(contextFor(p));
+    expect(finding?.message).toContain("media.syncPublic or images.syncPublic");
+    expect(finding?.fix.kind).toBe("manual");
+  });
+
+  it("does not fire once both steps run, in separate pipelines", async () => {
+    const p = await project(both, { pipelines: [{ name: "a", steps: ["media.syncPublic"] }, { name: "b", steps: ["images.syncPublic"] }] });
+    expect(await mediaRepairRule.check(contextFor(p))).toEqual([]);
+  });
+
+  it("does not ask for a step of a module without publicCopy", async () => {
+    const p = await project([{ use: MEDIA_DEFAULT, config: copy }, { use: IMAGES_DEFAULT, config: {} }], { pipelines: [{ name: "syncMedia", steps: ["media.syncPublic"] }] });
+    expect(await mediaRepairRule.check(contextFor(p))).toEqual([]);
   });
 });
 
