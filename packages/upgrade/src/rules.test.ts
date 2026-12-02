@@ -218,6 +218,38 @@ describe("deps/kestrel-range", () => {
     expect(byModule[0]?.suggestion).toBe("point @michaelthielemann/kestrel at a 6.x release");
   });
 
+  it("reads short versions inside an alias, tarball or repository reference", async () => {
+    const project = await projectWithConfig("export default defineConfig({ modules: [], triggers: [] });\n", []);
+    await writeFile(
+      join(dir, "package.json"),
+      JSON.stringify({
+        name: "app",
+        dependencies: {
+          "@michaelthielemann/kestrel": "npm:@michaelthielemann/kestrel@^5",
+          "@michaelthielemann/kestrel-events-inmemory": "file:../kestrel-5",
+          "@michaelthielemann/kestrel-media-default": "example/media-default#v5.x",
+          "@michaelthielemann/kestrel-authn-single": "github:example/authn-single#semver:^5",
+          "@michaelthielemann/kestrel-site-default": "npm:@michaelthielemann/kestrel-site-default@^6",
+          "@michaelthielemann/kestrel-delivery-static": "file:../kestrel-6",
+          "@michaelthielemann/kestrel-events-queue": "file:../kestrel_v7.tgz",
+          "@michaelthielemann/kestrel-images-default": "npm:@michaelthielemann/kestrel-images-default@latest",
+          "@michaelthielemann/kestrel-cli": "^6.0.0",
+        },
+      }),
+    );
+    const findings = await kestrelRangeRule.check(contextFor(project));
+    expect(findings.map((f) => f.where.module)).toEqual(["@michaelthielemann/kestrel", "@michaelthielemann/kestrel-events-inmemory", "@michaelthielemann/kestrel-media-default", "@michaelthielemann/kestrel-authn-single"]);
+    expect(findings.every((f) => f.fix.kind === "manual")).toBe(true);
+  });
+
+  it("treats a range with an upper bound below 6.0.0 as not 6.x", async () => {
+    const project = await projectWithConfig("export default defineConfig({ modules: [], triggers: [] });\n", []);
+    await writeFile(join(dir, "package.json"), JSON.stringify({ name: "app", dependencies: { "@michaelthielemann/kestrel": "<6", "@michaelthielemann/kestrel-events-inmemory": "<6.0.0", "@michaelthielemann/kestrel-media-default": ">=6.0.0 <7", "@michaelthielemann/kestrel-authn-single": "< 6", "@michaelthielemann/kestrel-cli": "^6.0.0" } }));
+    const findings = await kestrelRangeRule.check(contextFor(project));
+    expect(findings.map((f) => f.where.module)).toEqual(["@michaelthielemann/kestrel", "@michaelthielemann/kestrel-events-inmemory", "@michaelthielemann/kestrel-authn-single"]);
+    expect(findings.every((f) => f.fix.kind === "auto")).toBe(true);
+  });
+
   it("needs every alternative of a || range to be 6.x", async () => {
     const project = await projectWithConfig("export default defineConfig({ modules: [], triggers: [] });\n", []);
     await writeFile(join(dir, "package.json"), JSON.stringify({ name: "app", dependencies: { "@michaelthielemann/kestrel": "^6.0.0 || ^5", "@michaelthielemann/kestrel-events-inmemory": "^6.0.0 || ^6.1.0", "@michaelthielemann/kestrel-cli": "^6.0.0" } }));

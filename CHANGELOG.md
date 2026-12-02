@@ -868,6 +868,9 @@ against the rule reference.
 - `upgrade`: `kestrel upgrade fix --write` with `--answers` keeps the entries of the answers file that the run never
   asked when it finishes and saves them with `--save-answers`, whether that names the same file or another one, as it
   already did when the run stops with exit code 2.
+- `upgrade`: `deps/kestrel-range` reads short versions in `npm:` aliases, `file:` tarballs and repository references
+  (`npm:@michaelthielemann/kestrel@^5`, `file:../kestrel-5`) and reports those that pin another major, and treats a
+  range with only an upper bound below 6.0.0 (`<6`, `<6.0.0`) as not 6.x instead of reading its number as the major.
 
 
 ## 6.0.1 – 2026-11-18

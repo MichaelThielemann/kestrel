@@ -1227,7 +1227,9 @@ not reported, like in `deps/zod-range`. `^6`, `~6` and `6.x` count as 6.x. A `||
 only when every alternative does; `^6.0.0 || ^5` is set to `^6.0.0`. An `npm:` alias, a `file:`
 tarball or an `owner/repo#ref` reference that names a version other than 6.x is reported without an
 edit, since the rule cannot tell which release to point it at; one that names a 6.x version, or none,
-is left alone.
+is left alone. A short version counts there too: `npm:@michaelthielemann/kestrel@^5`, `file:../kestrel-5`
+and `owner/repo#v5.x` are reported. A range with no lower bound, such as `<6` or `<6.0.0`, admits older
+releases and is set to `^6.0.0`; `>=6.0.0 <7` is 6.x.
 
 #### deps-zod-range
 kestrel 6.0.0 depends on `zod` `^4.6.6` and reads a module's `configSchema` through zod 4's own

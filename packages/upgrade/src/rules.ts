@@ -134,15 +134,38 @@ function majorOf(range: string): number | undefined {
   return match ? Number(match[1]) : undefined;
 }
 
+function simpleRangeVerdict(range: string): RangeVerdict {
+  const joined = range.replace(/(<=?|>=?|=)\s+(?=\d)/g, "$1");
+  const lower = joined.split(/\s+/).filter((token) => token !== "" && !token.startsWith("<"));
+  const first = lower[0];
+  return first !== undefined && majorOf(first) === ENGINE_MAJOR ? "current" : "outdated";
+}
+
+function embeddedVerdict(range: string): RangeVerdict {
+  const full = /(\d+)\.\d+\.\d+/.exec(range);
+  if (full !== null) return Number(full[1]) === ENGINE_MAJOR ? "current" : "pinned-old";
+  let candidate: string;
+  if (range.startsWith("npm:")) {
+    const at = range.lastIndexOf("@");
+    if (at <= "npm:".length) return "unreadable";
+    candidate = range.slice(at + 1);
+  } else {
+    const tail = range.slice(Math.max(range.lastIndexOf("/"), range.lastIndexOf("#")) + 1);
+    const semver = /#semver:(.+)$/.exec(range);
+    const short = semver === null ? /(?:^|[-@])v?(\d+)(?:\.(?:\d+|[xX*]))*(?![\w])/.exec(tail) : null;
+    if (semver !== null) candidate = semver[1] ?? "";
+    else if (short === null) return "unreadable";
+    else candidate = short[1] ?? "";
+  }
+  if (!/\d/.test(candidate)) return "unreadable";
+  return simpleRangeVerdict(candidate) === "current" ? "current" : "pinned-old";
+}
+
 function alternativeVerdict(alternative: string): RangeVerdict {
   const range = alternative.trim();
   if (/^(?:link|workspace|catalog):/.test(range) || !/\d/.test(range)) return "unreadable";
-  if (range.includes(":") || /^[\w.-]+\/[\w.-]+(?:#.*)?$/.test(range)) {
-    const embedded = /(\d+)\.\d+\.\d+/.exec(range);
-    if (embedded === null) return "unreadable";
-    return Number(embedded[1]) === ENGINE_MAJOR ? "current" : "pinned-old";
-  }
-  return majorOf(range) === ENGINE_MAJOR ? "current" : "outdated";
+  if (range.includes(":") || /^[\w.-]+\/[\w.-]+(?:#.*)?$/.test(range)) return embeddedVerdict(range);
+  return simpleRangeVerdict(range);
 }
 
 function rangeVerdict(range: string): RangeVerdict {
