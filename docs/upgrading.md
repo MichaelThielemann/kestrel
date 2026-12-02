@@ -1734,8 +1734,9 @@ writes edits with, so it never needs a second copy of this engine's own edit mac
   pass; an edit that fully contains every already-accepted edit it overlaps takes their place, any other
   overlap drops the later-processed edit.
 - `verifiesAfterEdit(file, text)` — the verify primitive: whether `text` (a file's content after
-  applying edits) is still syntactically sound — valid JSON for a `.json` file, otherwise a TS/JS
-  source with no array hole an edit can leave behind. An edit that fails this never gets written.
+  applying edits) is still syntactically sound — valid JSON for a `.json` file, a `.yaml` or `.yml`
+  file with no line indented by a tab (YAML is not parsed further), otherwise a TS/JS source with no
+  array hole an edit can leave behind. An edit that fails this never gets written.
 - `combineEditParts(parts)` — the all-or-nothing combine primitive: `Record<label, Edit[] | undefined>`
   becomes one accepted set, or none at all (`missing` naming every part that could not be located) —
   a multi-part edit (a module-list entry plus a `package.json` range, say) is never applied halfway.

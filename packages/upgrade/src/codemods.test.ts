@@ -34,6 +34,14 @@ describe("the edit, verify and all-or-nothing combine primitives", () => {
     expect(verifiesAfterEdit("package.json", "{ not json")).toBe(false);
   });
 
+  it("passes YAML without parsing it as a TS source, unless a line is indented with a tab", () => {
+    const yaml = "packages:\n  - app\n\nauditConfig:\n  ignoreGhsas:\n    - GHSA-aaaa-bbbb-cccc\n\noverrides:\n  'left@1': ^2.0.0\n";
+    expect(verifiesAfterEdit("pnpm-workspace.yaml", yaml)).toBe(true);
+    expect(verifiesAfterEdit("ci/pipeline.yml", yaml)).toBe(true);
+    expect(verifiesAfterEdit("pnpm-workspace.yaml", "overrides:\n\t'left@1': ^2.0.0\n")).toBe(false);
+    expect(verifiesAfterEdit("config.ts", yaml)).toBe(false);
+  });
+
   it("combines multi-part edits into one all-or-nothing set, naming what is missing", () => {
     const partA: Edit[] = [{ file: "a.ts", start: 0, end: 0, text: "x" }];
     const ok = combineEditParts({ "part a": partA, "part b": [] });

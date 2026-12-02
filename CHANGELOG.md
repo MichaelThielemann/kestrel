@@ -391,6 +391,9 @@
 
 ### Changed
 
+- `upgrade`: `verifiesAfterEdit()` accepts an edit to a `.yaml` or `.yml` file as long as no line is indented with a tab,
+  instead of parsing the file as a TS source and rejecting it. A plugin rule's automatic edit to a YAML file is written
+  by `fix` rather than falling back to manual.
 - `insights`: `stats().recentFailures` keeps two rings, one for server-side failures (status 500 and above, and every
   run that is not HTTP-triggered) and one for the remaining failed runs, so 401s and validation errors no longer push a
   500 out of the list. The `recentFailures` config sets the size of each ring; the merged list, newest first, holds up

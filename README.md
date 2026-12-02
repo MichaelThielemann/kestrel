@@ -15,7 +15,8 @@ wrote — stop the boot instead of failing on a request.
 > **Status:** Kestrel is under rapid development. Breaking changes arrive as new major versions, and
 > majors follow each other quickly; every one of them is listed in [`CHANGELOG.md`](CHANGELOG.md). Only the
 > latest major receives fixes. For a project that has to run unchanged for years this is a limited fit —
-> pin exact versions and plan time for upgrades.
+> commit the lockfile, install with `--frozen-lockfile` (a `^` range never crosses a major) and plan time
+> for upgrades.
 
 New here? [`docs/getting-started.md`](docs/getting-started.md) goes from an empty folder to a
 running instance with a login, a content type and a step of your own.
