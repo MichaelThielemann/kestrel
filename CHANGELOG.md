@@ -514,6 +514,10 @@
 
 ### Fixed
 
+- `upgrade`: `check`, `fix`, `data` and `migrate` print a warning on stderr for a flag they do not act on: an unknown
+  name (`--pln`), the `--name=value` form (`--answers=a.json`, `--fail-on=warning`), a value flag without a value, a
+  switch given a value (`--plan false`) and an invalid `--fail-on` value. Exit code and effect of the call are
+  unchanged.
 - `upgrade`: the last line of the `check` and `fix` text output counts the fix kinds over all findings and states them
   after a `fixes:` label, instead of in a bracket behind the error count that read as a breakdown of the errors.
 - `upgrade`: when `fix --write` stops with exit 2 after resolving questions (an `--answers` value outside a question's

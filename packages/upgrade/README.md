@@ -56,7 +56,10 @@ missing without an `--answers` value for `media-default:id-key-layout:missing-or
 `--blobs-dir` under which no original is found at all, whatever the answers say, unless
 `--originals-gone` confirms that it is the root of a store whose originals are all lost); for `migrate`,
 `1` means a migration is still pending or the stored data is older or newer than this release reads.
-An `--answers` id no pass asked is ignored with a warning. `fix --write` applies edits that only
+An `--answers` id no pass asked is ignored with a warning. A flag the command does not take,
+a `--name=value` form (write `--name value`), a value flag without a value, a value after a switch
+and an invalid `--fail-on` each print a warning on stderr; the run goes on as it did before (a switch given a value is still
+on). `fix --write` applies edits that only
 appear after earlier ones in the same run, for at most five passes.
 
 **Config.** No `kestrel.config.ts` of its own; every option is a CLI flag or a call to the library

@@ -6,6 +6,7 @@ import { checkBoot, type BootCheck, type BootProblem } from "@michaelthielemann/
 import { applyEdits } from "./apply.ts";
 import { askFindings, invalidClosedAnswers, parseAnswersFile, resolveAnswer, staleAnswerIds, ttyPrompt, unknownAnswerIds, type PromptFn } from "./answers.ts";
 import { boolFlag, parseArgs, stringFlag, type ParsedArgs } from "./args.ts";
+import { flagWarnings } from "./flags.ts";
 import { unifiedDiff } from "./diff.ts";
 import { runDataStep } from "./data.ts";
 import { renderMigrate, runMigrateStep } from "./migrate.ts";
@@ -1068,6 +1069,7 @@ export async function runCli(argv: readonly string[], options: InternalRunOption
   const stderr = options.stderr ?? ((line: string) => console.error(line));
   const [command, ...rest] = argv;
   const args = parseArgs(rest);
+  for (const warning of flagWarnings(command ?? "", args)) stderr(warning);
   try {
     if (command === "check") return await runCheck(args, stdout, options);
     if (command === "fix") return await runFix(args, stdout, stderr, options);

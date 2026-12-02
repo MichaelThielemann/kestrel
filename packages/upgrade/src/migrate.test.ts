@@ -769,4 +769,15 @@ describe("kestrel upgrade migrate on the 5.8.1 data", () => {
     expect(attempts).toEqual([]);
     expect(existsSync(join(copy.dir, "kestrel.db"))).toBe(true);
   });
+
+  it("warns about a misspelled flag and about a value after --plan, and still plans in the second case", async () => {
+    const copy = fixtureCopy();
+    const before = files(copy.blobs);
+    const plan = await cli(["migrate", "--root", PROJECT, "--db", copy.db, "--blobs-dir", copy.blobs, "--plan", "false"]);
+    expect(plan.errors).toContain('--plan takes no value ("false")');
+    expect(files(copy.blobs)).toEqual(before);
+    expect(tableRows(copy.db, "kestrel_storage_versions")).toEqual([]);
+    const typo = await cli(["migrate", "--root", PROJECT, "--db", copy.db, "--blobs-dir", copy.blobs, "--pln"]);
+    expect(typo.errors).toContain('--pln is not a flag of "migrate"; ignored');
+  });
 });
