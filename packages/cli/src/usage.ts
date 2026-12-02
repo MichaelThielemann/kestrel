@@ -13,6 +13,7 @@ commands:
   backup     create, list, verify or prune verified backups of an environment
   restore    restore a backup over an environment, or into a local directory
   update     prepare, accept, roll back or resume an update of an environment
+  user       set the password of an account, without signing in
   help       show this text, or a command's usage
 
 status, backup, restore and update need @michaelthielemann/kestrel-ops in the project and read
@@ -29,6 +30,7 @@ export const COMMAND_USAGE: Readonly<Record<string, string>> = {
   status: "usage: kestrel status [--env <name>] [--json]\n\nNeeds @michaelthielemann/kestrel-ops in the project.\nexit codes: 0 no problem, 1 a problem found, 2 usage or configuration error",
   backup: "usage: kestrel backup create [--freeze] [--kind manual|scheduled|cutover]\n       kestrel backup list\n       kestrel backup verify <id>\n       kestrel backup prune [--dry-run]\n\nNeeds @michaelthielemann/kestrel-ops in the project.\n\ncommon options: --env <name>, --json, --yes, --answers <file>, --keep, --break-lock\nexit codes: 0 done, 1 a check failed or a step was refused, 2 usage or configuration error",
   restore: "usage: kestrel restore --backup <id> [--no-safety-backup]\n       kestrel restore --to local <dir> (--backup <id> [--with-media] | --latest) [--keep-sessions | --scrub-accounts]\n\nNeeds @michaelthielemann/kestrel-ops in the project.\n\ncommon options: --env <name>, --json, --yes, --answers <file>, --keep, --break-lock\nexit codes: 0 done, 1 a check failed or a step was refused, 2 usage or configuration error",
+  user: "usage: kestrel user set-password <name> [--root <dir>]\n\nSets a new password for the account <name> of the project's user module (authn-multi), ends its sessions and\nchanges nothing else. The password is read without echo, twice, from a terminal, or as the first line of\nstandard input; it is never an argument, and is never printed or logged. It must meet the module's\nminPasswordLength and is stored in its hashFormat. The server must be stopped: the project's persistence is opened as the server opens it,\nand its instance lock refuses the command while a server holds the file. No trigger or other module starts,\nand no audit entry is written.\nexit codes: 0 done, 1 refused or failed, 2 usage or configuration error",
   update: "usage: kestrel update prepare [--full-media]\n       kestrel update accept [--run <id>]\n       kestrel update rollback [--run <id>]\n       kestrel update status [--run <id>]\n       kestrel update resume [--run <id>]\n       kestrel update abort [--run <id>]\n       kestrel update cleanup [--run <id>] [--dry-run]\n\nNeeds a @michaelthielemann/kestrel-ops in the project that brings the update assistant.\n\ncommon options: --env <name>, --json, --yes, --answers <file>, --keep, --break-lock\nexit codes: 0 done, 1 a check failed, a step was refused or the run halted, 2 usage or configuration error, 3 a hard failure after the stop was rolled back automatically",
 };
 

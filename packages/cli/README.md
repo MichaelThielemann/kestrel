@@ -35,6 +35,7 @@ kestrel restore  --backup <id> [--no-safety-backup]
 kestrel restore  --to local <dir> (--backup <id> [--with-media] | --latest) [--keep-sessions | --scrub-accounts]
 kestrel update   prepare [--full-media] | accept | rollback | status | resume | abort | cleanup [--dry-run]
                  [--run <id>]
+kestrel user     set-password <name> [--root <dir>]
 kestrel help [<command>] | kestrel --help | kestrel --version
 ```
 
@@ -70,6 +71,22 @@ kestrel help [<command>] | kestrel --help | kestrel --version
 - `upgrade` runs the upgrade assistant of `@michaelthielemann/kestrel-upgrade` with the rest of
   the arguments unchanged; see the repository's `docs/upgrading.md`. `upgrade migrate` converts the
   storage shape of a copy of the database and the blob store offline.
+- `user set-password <name>` sets a new password for an account of the project's user module
+  (`authn-multi`) and ends that account's sessions, for an administrator who has lost the password and
+  cannot sign in to change it. Run it from the project root, or pass `--root`, on the host that holds the
+  database file. The password is read without echo and asked twice on a terminal, or taken as the first
+  line of standard input (`read -rs PW && printf '%s\n' "$PW" | kestrel user set-password admin; unset PW`);
+  it is never an argument and is never printed or logged. It must meet the module's `minPasswordLength` and is
+  hashed in its `hashFormat`. The command boots only the module that provides `authn@1` and what it requires,
+  without triggers, replication or HTTP. The server must be stopped and the database file reachable from where
+  the command runs: `persistence-sqlite` holds an instance lock on the file, and the command is refused with exit
+  `1` while a running server holds it. The lock is never bypassed, so the command does not work inside a
+  container that runs the server. With `replication-sqlite`, the command does not ship the changed file: a
+  change made without the server shipping it afterwards is lost on the next restore from the replica, so use it
+  only where the server process starts next and ships the file. No audit entry is written for the change. The
+  account is found by its name or email as stored, ignoring case when that is unambiguous. Exit `0` done, `1`
+  refused or failed, `2` usage or configuration error. A second factor stays as it is; see the `mfa-totp`
+  README for resetting it.
 - `status`, `backup`, `restore` and `update` work on the environments `kestrel.environments.json`
   describes, through `@michaelthielemann/kestrel-ops`: the state of the app, its replica and its
   backups; verified backups of the database, the originals and the public output; a restore of one

@@ -86,6 +86,11 @@ Node.js that runs the server (22.18 or later, `node:sqlite` needs no flag) and t
 This procedure has run against a local instance. It has not run on Cloud Foundry yet, where the process
 would start in the container through `cf ssh <app>`.
 
+When only the password is lost and the server can be stopped, `kestrel user set-password <name>` from the project
+root sets it without any script (see the CLI README). It is refused while a running server holds the database file,
+and it records no audit entry. The steps below are for a lost second factor, or when the CLI is not installed on the
+host.
+
 1. Make the new password hash outside the host, so the password never reaches the shell of the server and
    stays out of the shell history of both machines. The password must still meet `minPasswordLength` of
    `authn-multi` (default 12): the script does not check it, so a shorter password would be accepted here

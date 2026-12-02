@@ -65,7 +65,7 @@ describe("kestrel status, backup, restore and update", () => {
   it("--help lists the four operations commands next to the existing ones and no pipeline-only command", async () => {
     const help = await runCli(["--help"]);
     expect(help.code).toBe(0);
-    expect(commandsOf(help.stdout)).toEqual(["start", "check", "explain", "manifest", "openapi", "upgrade", "status", "backup", "restore", "update", "help"]);
+    expect(commandsOf(help.stdout)).toEqual(["start", "check", "explain", "manifest", "openapi", "upgrade", "status", "backup", "restore", "update", "user", "help"]);
     expect(help.stdout).not.toMatch(/\bbundle\b|\bdeploy\b|--ci\b/);
   });
 

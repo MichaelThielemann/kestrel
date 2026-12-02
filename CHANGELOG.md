@@ -9,6 +9,12 @@ against the rule reference.
 
 ### Added
 
+- `cli`: `kestrel user set-password <name>` sets the password of an `authn-multi` account without signing in and ends
+  the account's sessions, for an administrator who has lost the password. The password is read without echo from a
+  terminal (twice) or from standard input, checked against `minPasswordLength`, hashed in the module's `hashFormat`,
+  and never printed or logged. Only the module that provides `authn@1` and what it requires boot, without triggers.
+  It needs the server stopped: the database file's instance lock refuses it while a server holds the file. It writes
+  no audit entry.
 - `contracts`: `@michaelthielemann/kestrel-contracts/helpers/guards` holds `isRecord` (a plain object, never an array)
   and `deepEqual`, and `helpers/content-schema` gains `contentFieldDefinition`, which turns a content field given as
   `"text"` into `{ type: "text" }`. The modules that kept their own copies import them.
