@@ -21,7 +21,7 @@ const UNSCOPED_NAME = String.raw`(?:kestrel|kestrel-cli|kestrel-openapi|kestrel-
 const UNSCOPED_FETCH = new RegExp(String.raw`(?:^|[^\w@./-])${ENV_PREFIX}${FETCHING_RUNNER}${UNSCOPED_NAME}`);
 const UNSCOPED_PACKAGE = new RegExp(String.raw`(?:^|[^\w@./-])${RUNNER_COMMAND}\s+(?:\S+\s+)*?(?:-p\s+|--package[=\s]\s*)${UNSCOPED_NAME}`);
 const UNSCOPED_KESTREL = new RegExp(String.raw`(^|[;&|]|\n)(\s*${ENV_PREFIX})${FETCHING_RUNNER}kestrel(?:-cli)?(?:@[^\s"'\`;&|]*)?${NAME_END}`, "g");
-const SAFE_COMMANDS = "run the locally installed command (pnpm exec kestrel …, npm exec --no -- kestrel …, yarn kestrel …) or the scoped package (npx -y @michaelthielemann/kestrel-cli@6 …); the unscoped name belongs to an unrelated registry package";
+const SAFE_COMMANDS = "run the locally installed command (pnpm exec kestrel …, npm exec --no -- kestrel …, yarn kestrel …) or the scoped package (npx -y @michaelthielemann/kestrel-cli@6 …); a runner that fetches the unscoped name starts whatever the registry holds under it when the CLI is not installed locally";
 const FILE_TOKEN = /(^|[\s"'`;&|(=]|node_modules\/\.bin\/)(kestrel-openapi|kestrel-upgrade)(?![\w@./-])/;
 const BIN_FILE = /kestrel-(?:openapi|upgrade)\/(?:dist\/|src\/)?cli\.(?:js|ts)\b/;
 
@@ -48,7 +48,7 @@ export function rewriteCommand(command: string): string {
     });
 }
 
-/** Whether `command` runs `kestrel`, `kestrel-cli` or a removed binary through a runner that fetches an unscoped package of that name from the registry when it is not installed locally; those names belong to unrelated packages. */
+/** Whether `command` runs `kestrel`, `kestrel-cli` or a removed binary through a runner that fetches an unscoped package of that name from the registry when it is not installed locally; the runner starts whatever the registry holds under that name when the CLI is not installed locally. */
 export function runsUnscopedNpx(command: string): boolean {
   return UNSCOPED_FETCH.test(command) || UNSCOPED_PACKAGE.test(command);
 }
@@ -134,12 +134,12 @@ function packageScriptFindings(ctx: SourceRuleContext): Finding[] {
       findings.push(finding(`${RULE}:unrewritten:${value.name}`, RULE, `script "${value.name}" still runs kestrel-openapi or kestrel-upgrade, which 6.0.0 removed, in a form this rule cannot rewrite: ${rewritten}`, "run the kestrel command instead: kestrel openapi … or kestrel upgrade …", { file }, undefined, DOCS, "warning"));
     }
     if (rewritten === value.raw) {
-      if (runsUnscopedNpx(value.raw)) findings.push(finding(`${RULE}:script:${value.name}`, RULE, `script "${value.name}" runs an unscoped package name through a runner that can fetch it, in a form this rule cannot rewrite; the name belongs to an unrelated registry package: ${value.raw}`, SAFE_COMMANDS, { file }, undefined, DOCS));
+      if (runsUnscopedNpx(value.raw)) findings.push(finding(`${RULE}:script:${value.name}`, RULE, `script "${value.name}" runs an unscoped package name through a runner that can fetch it, in a form this rule cannot rewrite; it starts whatever the registry holds under that name when the CLI is not installed locally: ${value.raw}`, SAFE_COMMANDS, { file }, undefined, DOCS));
       continue;
     }
     const edit: Edit = { file, start: value.start, end: value.end, text: rewritten };
     if (runsUnscopedNpx(value.raw)) {
-      findings.push(finding(`${RULE}:script:${value.name}`, RULE, `script "${value.name}" runs an unscoped package name through a runner that can fetch it; the name belongs to an unrelated registry package, which would run with access to the project: ${value.raw}`, `run "${rewritten}" instead`, { file }, [edit], DOCS));
+      findings.push(finding(`${RULE}:script:${value.name}`, RULE, `script "${value.name}" runs an unscoped package name through a runner that can fetch it; it starts whatever the registry holds under that name when the CLI is not installed locally, with access to the project: ${value.raw}`, `run "${rewritten}" instead`, { file }, [edit], DOCS));
     } else {
       findings.push(finding(`${RULE}:script:${value.name}`, RULE, `script "${value.name}" runs a binary that 6.0.0 removed: ${value.raw}`, `run "${rewritten}" instead`, { file }, [edit], DOCS));
     }

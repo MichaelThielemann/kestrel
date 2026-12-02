@@ -232,7 +232,8 @@ describe("scripts/kestrel-binaries and the unscoped kestrel name", () => {
       ["d", "error", "auto"],
       ["e", "error", "auto"],
     ]);
-    expect(findings[0]?.message).toContain("unrelated registry package");
+    expect(findings[0]?.message).toContain("whatever the registry holds under that name when the CLI is not installed locally");
+    expect(findings[0]?.message).not.toContain("unrelated registry package");
     expect((await fixWrite()).scripts).toEqual({
       a: "kestrel check",
       b: "kestrel check",

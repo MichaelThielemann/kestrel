@@ -396,6 +396,10 @@ against the rule reference.
 
 ### Changed
 
+- `scripts/kestrel-binaries`: the messages about a fetching runner (`npx`, `npm exec`, `pnpm dlx`, `yarn dlx`, `bunx`)
+  and an unscoped name say what the runner does, which is to start whatever the registry holds under that name
+  when the CLI is not installed locally, and no longer claim who owns the name. Rule logic and severities are unchanged.
+
 - `upgrade`: `verifiesAfterEdit()` accepts an edit to a `.yaml` or `.yml` file as long as no line is indented with a tab,
   instead of parsing the file as a TS source and rejecting it. A plugin rule's automatic edit to a YAML file is written
   by `fix` rather than falling back to manual.
