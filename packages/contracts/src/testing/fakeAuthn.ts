@@ -2,8 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Context, Step } from "@michaelthielemann/kestrel/context";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Authn, AuthnError, Identity, Session } from "../authn.ts";
-import { clearedSessionCookie, crossOriginRefusal, requestToken, sessionCookie, sessionCookieName } from "../helpers/session.ts";
-
+import { sessionCookie, sessionSteps } from "../helpers/session.ts";
 
 function str(value: unknown): string {
   return typeof value === "string" ? value : "";
@@ -53,36 +52,6 @@ export function fakeAuthnSteps(authn: Authn): Record<string, Step> {
       const responseHeaders = { "set-cookie": sessionCookie(session.value.token, cookie) };
       return ok({ ...ctx, token: session.value.token, identity: session.value.identity, responseHeaders, result: session.value });
     },
-    "authn.identifyUser": async (ctx: Context) => {
-      const found = requestToken(ctx.headers, sessionCookieName(cookie.secure));
-      if (!found) return ok(ctx);
-      const refused = found.source === "cookie" ? crossOriginRefusal(ctx.trigger, ctx.headers) : undefined;
-      if (refused !== undefined) return ctx.fail("FORBIDDEN", refused);
-      const token = found.token;
-      const identity = await authn.resolve(token);
-      if (isErr(identity)) return ctx.fail(identity.error);
-      return ok(identity.value ? { ...ctx, token, identity: identity.value } : ctx);
-    },
-    "authn.requireUser": async (ctx: Context) => {
-      const found = requestToken(ctx.headers, sessionCookieName(cookie.secure));
-      if (!found) return ctx.fail("UNAUTHENTICATED", "not authenticated");
-      const refused = found.source === "cookie" ? crossOriginRefusal(ctx.trigger, ctx.headers) : undefined;
-      if (refused !== undefined) return ctx.fail("FORBIDDEN", refused);
-      const token = found.token;
-      const identity = await authn.resolve(token);
-      if (isErr(identity)) return ctx.fail(identity.error);
-      if (!identity.value) return ctx.fail("UNAUTHENTICATED", "not authenticated");
-      return ok({ ...ctx, token, identity: identity.value });
-    },
-    "authn.loadIdentity": async (ctx: Context) => {
-      if (!ctx.identity) return ctx.fail("UNAUTHENTICATED", "not authenticated");
-      return ok({ ...ctx, result: ctx.identity });
-    },
-    "authn.logout": async (ctx: Context) => {
-      if (!ctx.token) return ctx.fail("UNAUTHENTICATED", "not authenticated");
-      const result = await authn.logout(ctx.token);
-      if (isErr(result)) return ctx.fail(result.error);
-      return ok({ ...ctx, responseHeaders: { "set-cookie": clearedSessionCookie(cookie) }, result: { ok: true } });
-    },
+    ...Object.fromEntries(Object.entries(sessionSteps(authn, () => cookie)).map(([name, step]) => [`authn.${name}`, step])),
   };
 }

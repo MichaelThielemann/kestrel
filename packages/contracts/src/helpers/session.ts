@@ -1,4 +1,7 @@
-import type { Trigger } from "@michaelthielemann/kestrel/context";
+import type { Context, Step, Trigger } from "@michaelthielemann/kestrel/context";
+import type { StepDescription } from "@michaelthielemann/kestrel/defineModule";
+import { isErr, ok } from "@michaelthielemann/kestrel/result";
+import type { Authn } from "../authn.ts";
 
 /** The name of the session cookie when it is not marked `Secure` (plain-HTTP development only). */
 export const SESSION_COOKIE = "kestrel_token";
@@ -85,3 +88,67 @@ export function crossOriginRefusal(trigger: Trigger, headers: Record<string, str
   const candidates = [headers.host, headers["x-forwarded-host"]?.split(",")[0]].filter((h): h is string => h !== undefined && h !== "").map((h) => h.trim().toLowerCase());
   return host !== undefined && candidates.includes(host) ? undefined : `a ${method} authenticated by the session cookie must come from the same origin (origin: ${origin})`;
 }
+
+/** The four session steps every authn module registers the same way: `identifyUser`, `requireUser`, `loadIdentity` and `logout`. */
+export interface SessionSteps {
+  identifyUser: Step;
+  requireUser: Step;
+  loadIdentity: Step;
+  logout: Step;
+}
+
+/**
+ * The session steps of an authn module, built on its `Authn` and a function answering the options its session
+ * cookie is written with, called only while a step runs, so the steps can be listed before the module is set up:
+ * `identifyUser` and `requireUser` read the token from a bearer header or the session cookie and refuse a
+ * cross-origin state-changing request authenticated by the cookie, `loadIdentity` answers the identity, and
+ * `logout` ends the session and removes the cookie. The module keeps its own `login`.
+ */
+export function sessionSteps(authn: Pick<Authn, "resolve" | "logout">, cookie: () => SessionCookieOptions): SessionSteps {
+  const tokenOf = (ctx: Context): { token: string; refused?: string } | undefined => {
+    const found = requestToken(ctx.headers, sessionCookieName(cookie().secure));
+    if (!found) return undefined;
+    const refused = found.source === "cookie" ? crossOriginRefusal(ctx.trigger, ctx.headers) : undefined;
+    return refused === undefined ? { token: found.token } : { token: found.token, refused };
+  };
+  return {
+    identifyUser: async (ctx: Context) => {
+      const found = tokenOf(ctx);
+      if (!found) return ok(ctx);
+      if (found.refused !== undefined) return ctx.fail("FORBIDDEN", found.refused);
+      const identity = await authn.resolve(found.token);
+      if (isErr(identity)) return ctx.fail(identity.error);
+      return ok(identity.value ? { ...ctx, token: found.token, identity: identity.value } : ctx);
+    },
+    requireUser: async (ctx: Context) => {
+      const found = tokenOf(ctx);
+      if (!found) return ctx.fail("UNAUTHENTICATED", "not authenticated");
+      if (found.refused !== undefined) return ctx.fail("FORBIDDEN", found.refused);
+      const identity = await authn.resolve(found.token);
+      if (isErr(identity)) return ctx.fail(identity.error);
+      if (!identity.value) return ctx.fail("UNAUTHENTICATED", "not authenticated");
+      return ok({ ...ctx, token: found.token, identity: identity.value });
+    },
+    loadIdentity: async (ctx: Context) => {
+      if (!ctx.identity) return ctx.fail("UNAUTHENTICATED", "not authenticated");
+      return ok({ ...ctx, result: ctx.identity });
+    },
+    logout: async (ctx: Context) => {
+      if (!ctx.token) return ctx.fail("UNAUTHENTICATED", "not authenticated");
+      const result = await authn.logout(ctx.token);
+      if (isErr(result)) return ctx.fail(result.error);
+      return ok({ ...ctx, responseHeaders: { "set-cookie": clearedSessionCookie(cookie()) }, result: { ok: true } });
+    },
+  };
+}
+
+const IDENTITY_SCHEMA = { type: "object", properties: { id: { type: "string" }, claims: { type: "object", additionalProperties: true } }, required: ["id", "claims"] };
+const CROSS_ORIGIN = "a state-changing request authenticated by the session cookie is not from the same origin";
+
+/** The `describe` entries of the steps `sessionSteps` builds. */
+export const sessionStepDescriptions: Readonly<Record<keyof SessionSteps, StepDescription>> = {
+  identifyUser: { summary: "Identify the caller if a valid token is present; a state-changing request authenticated by the session cookie must come from the same origin", reads: [], writes: ["token?", "identity?"], security: "optional", errors: { 403: CROSS_ORIGIN } },
+  requireUser: { summary: "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin", reads: [], writes: ["token", "identity"], security: "required", errors: { 401: "not authenticated", 403: CROSS_ORIGIN } },
+  loadIdentity: { summary: "Current identity", reads: ["identity"], writes: ["result"], output: IDENTITY_SCHEMA, errors: { 401: "not authenticated" } },
+  logout: { summary: "End the current session and remove the session cookie", reads: ["token"], writes: ["responseHeaders", "result"], output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] }, errors: { 401: "not authenticated" } },
+};

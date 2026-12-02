@@ -1122,6 +1122,15 @@
               "default": "users.manage",
               "description": "The permission that makes a user an admin; the last active holder of it cannot be deactivated, deleted or stripped of it"
             },
+            "hashFormat": {
+              "type": "string",
+              "enum": [
+                "scrypt",
+                "scrypt2"
+              ],
+              "default": "scrypt",
+              "description": "The format new password hashes are written in. \"scrypt2\" (N=16384, r=8, p=5) also rehashes an older hash at the next successful login or password confirmation; releases before it cannot read such hashes. Keep it on once set: after switching back, accounts with a scrypt2 hash answer more slowly than unknown names"
+            },
             "bootstrap": {
               "type": "object",
               "properties": {
@@ -1131,7 +1140,7 @@
                 },
                 "passwordHash": {
                   "type": "string",
-                  "pattern": "^scrypt\\$",
+                  "pattern": "^scrypt2?\\$",
                   "writeOnly": true
                 },
                 "roles": {
@@ -1206,6 +1215,17 @@
             "value": "users.manage",
             "redacted": false,
             "default": "users.manage"
+          },
+          {
+            "path": "hashFormat",
+            "type": "enum",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": "scrypt",
+            "redacted": false,
+            "default": "scrypt"
           },
           {
             "path": "bootstrap",

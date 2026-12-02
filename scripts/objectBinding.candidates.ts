@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import ts from "typescript";
 import { stripOptional } from "../packages/core/src/writes.ts";
 
@@ -50,10 +50,49 @@ function objectLiteralOf(node: ts.Node | undefined, source: ts.SourceFile): ts.O
   return expr && ts.isObjectLiteralExpression(expr) ? expr : undefined;
 }
 
+const CONTRACTS_PACKAGE = "@michaelthielemann/kestrel-contracts/";
+const CONTRACTS_SOURCE = resolve(import.meta.dirname, "..", "packages", "contracts", "src");
+const helperSources = new Map<string, ts.SourceFile>();
+
+function helperSource(specifier: string): ts.SourceFile | undefined {
+  if (!specifier.startsWith(`${CONTRACTS_PACKAGE}helpers/`)) return undefined;
+  const file = join(CONTRACTS_SOURCE, `${specifier.slice(CONTRACTS_PACKAGE.length)}.ts`);
+  if (!existsSync(file)) return undefined;
+  const cached = helperSources.get(file);
+  if (cached) return cached;
+  const parsed = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
+  helperSources.set(file, parsed);
+  return parsed;
+}
+
+function importedHelper(name: string, source: ts.SourceFile): ts.SourceFile | undefined {
+  for (const statement of source.statements) {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
+    const bindings = statement.importClause?.namedBindings;
+    if (!bindings || !ts.isNamedImports(bindings)) continue;
+    const element = bindings.elements.find((e) => e.name.text === name);
+    if (element) return element.propertyName === undefined ? helperSource(statement.moduleSpecifier.text) : undefined;
+  }
+  return undefined;
+}
+
+function spreadFromHelper(spread: ts.SpreadAssignment): ts.ObjectLiteralExpression | undefined {
+  const expr = spread.expression;
+  const callee = ts.isCallExpression(expr) ? expr.expression : expr;
+  if (!ts.isIdentifier(callee)) return undefined;
+  const helper = importedHelper(callee.text, spread.getSourceFile());
+  return helper ? objectLiteralOf(topLevel(helper, callee.text), helper) : undefined;
+}
+
 function objectProperties(literal: ts.ObjectLiteralExpression, context: string): Map<string, ts.Node> {
   const out = new Map<string, ts.Node>();
   for (const member of literal.properties) {
-    if (ts.isSpreadAssignment(member)) throw new Error(`${context}: uses a spread; the scan needs literal properties`);
+    if (ts.isSpreadAssignment(member)) {
+      const shared = spreadFromHelper(member);
+      if (!shared) throw new Error(`${context}: uses a spread; the scan needs literal properties`);
+      for (const [key, value] of objectProperties(shared, context)) out.set(key, value);
+      continue;
+    }
     const readable = ts.isPropertyAssignment(member) || ts.isMethodDeclaration(member) || ts.isShorthandPropertyAssignment(member);
     if (!readable || !(ts.isIdentifier(member.name) || ts.isStringLiteral(member.name))) {
       throw new Error(`${context}: has a member the scan cannot read (computed key, numeric key or accessor)`);
@@ -167,7 +206,9 @@ function scanModule(file: string): { moduleName: string; stepCount: number; cand
  * Scans every `module.ts` under `packagesRoot` for a step that reads `params.*` plus another
  * request-controlled value (another `params.*`, a `payload` read, a `query` schema) or declares
  * an input schema — a candidate for a foreign-id (object binding) check. Covers this
- * repository's own modules only, not a consumer's modules. Throws, naming the file and step,
+ * repository's own modules only, not a consumer's modules. A spread of a named import from a
+ * `kestrel-contracts/helpers/*` module, or of a call to one, is read from that helper's source,
+ * where the import must name an object literal or a function returning one. Throws, naming the file and step,
  * for any shape it cannot read with certainty rather than silently treating it as no candidate.
  */
 export function scanObjectBindingCandidates(packagesRoot: string): ObjectBindingScan {

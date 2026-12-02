@@ -87,6 +87,19 @@ describe("authn/multi password checks", () => {
     expect(variant).toEqual(unknown);
   });
 
+  it("with scrypt2, does the same key work for an account with an older hash, a rehashed one, an inactive or broken one and an unknown name", async () => {
+    const db = createFakePersistence();
+    const authn = await createAuthnMulti({ ...config, hashFormat: "scrypt2" }, db);
+    const rows: Record<string, string> = { older: hashPassword("long-enough"), inactive: hashPassword("long-enough"), broken: "scrypt$abcd$zz" };
+    for (const [username, passwordHash] of Object.entries(rows)) expectOk(await db.createOne(USERS, { username, passwordHash, roles: [], active: username !== "inactive", createdAt: 0 }));
+    expectOk(await authn.createUser({ username: "rehashed", password: "long-enough" }));
+    const unknown = await keyWorkOf(() => authn.login({ username: "nobody", password: "wrong-password" }));
+    expect(unknown.derivations).toHaveLength(2);
+    expect(unknown.derivations.map((d) => d.options)).toEqual([expect.objectContaining({ N: 16384, r: 8, p: 1 }), expect.objectContaining({ N: 16384, r: 8, p: 5 })]);
+    expect(unknown.comparisons).toEqual([[64, 64], [64, 64]]);
+    for (const username of ["older", "rehashed", "inactive", "broken"]) expect(await keyWorkOf(() => authn.login({ username, password: "wrong-password" })), username).toEqual(unknown);
+  });
+
   it("keeps the event loop free while a password is checked", async () => {
     const authn = await setup();
     const delays: number[] = [];

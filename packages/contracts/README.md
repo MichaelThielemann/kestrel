@@ -61,7 +61,13 @@ refuse. The guard plans no migration, so a refusal costs only `detect`.
 `sessionCookie`/`clearedSessionCookie` build the `set-cookie` values (`HttpOnly`, `SameSite=Strict`,
 `Path=/`, `Max-Age`, `Secure` unless turned off), and `crossOriginRefusal` answers why a
 state-changing HTTP request authenticated by the cookie may not act — it must show
-`Sec-Fetch-Site: same-origin` or an `Origin` matching its `Host`.
+`Sec-Fetch-Site: same-origin` or an `Origin` matching its `Host`. `sessionSteps` builds the four
+session steps every authn module registers the same way (`identifyUser`, `requireUser`, `loadIdentity`,
+`logout`) on an `Authn`, and `sessionStepDescriptions` holds their `describe` entries.
+`helpers/password` holds the scrypt password hashes the authn modules share: `hashPassword` and
+`hashPasswordAsync` write the three-part `scrypt$<salt>$<hash>` or, with `{ format: "scrypt2" }`,
+`scrypt2$<N>$<r>$<p>$<salt>$<hash>`; `checkPasswordHash` reads either without throwing and says why a hash
+checks no password; `verifyPassword` and `verifyPasswordAsync` answer `false` for such a hash.
 `links` declares the frozen `content@1` underpinning shared by the modules that read internal
 references: `INTERNAL_REF`, `InternalRef` and `LinkTarget`. `helpers/links`'s `collectInternalRefs`
 walks a value for every `INTERNAL_REF` match, the runtime counterpart of that same declaration.
@@ -157,7 +163,10 @@ frozen shapes in `events.steps`), `helpers/persistence.owned` (`ownedPersistence
 `helpers/html-allowlist` (`HTML_ALLOWED_TAGS`, `HTML_ALLOWED_ATTRIBUTES`, `HTML_ALLOWED_SCHEMES`, `HTML_IMG_SCHEMES`,
 `HTML_ID_PATTERN`, `isAllowedHtmlUrl`, `normalizeHtmlAttributes`),
 `helpers/session` (`SESSION_COOKIE`, `SECURE_SESSION_COOKIE`, `sessionCookieName`, `requestToken`, `sessionCookie`,
-`clearedSessionCookie`, `crossOriginRefusal`),
+`clearedSessionCookie`, `crossOriginRefusal`, `sessionSteps`, `sessionStepDescriptions`),
+`helpers/password` (`hashPassword`, `hashPasswordAsync`, `checkPasswordHash`, `malformedHashError`, `deriveKey`,
+`verifyParsedPassword`, `verifyPassword`, `verifyPasswordAsync`, `weakerThan`, `SCRYPT_PARAMS`, `SCRYPT2_PARAMS`,
+`MAX_SCRYPT_MEMORY`),
 `helpers/content-schema` (`documentSchema`, `fieldSchema`), `helpers/step-argument` (`parseStepArgument` — splits a
 factory step's argument `target?key=value` into `target`, the converted `fixed` values the content and site steps
 filter on, and the `raw` strings; a key given twice keeps its last entry), `helpers/json-schema` (`resolveSchema`,

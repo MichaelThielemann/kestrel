@@ -542,3 +542,99 @@ describe("authn/multi module steps", () => {
     }
   });
 });
+
+describe("authn/multi password hashes", () => {
+  const BROKEN = "scrypt$abcd$zz";
+  const STORED_THREE_PART = "scrypt$00112233445566778899aabbccddeeff$8cc0de9218d3d6723ae203a934c046cf2bb9aa70723c2cf4b1cf06ca35c89adb2684deb3f9719277742dab52a6a46adf5831f07ae075229fca420a7bb68a8692";
+  const strong = { ...config, hashFormat: "scrypt2" as const };
+
+  async function storedHashOf(db: ReturnType<typeof createFakePersistence>, username: string): Promise<string> {
+    const row = expectOk(await db.findOne<{ id: string; passwordHash: string }>(USERS, { username }));
+    return row?.passwordHash ?? "";
+  }
+
+  it("does not create the bootstrap user from a hash that checks no password, warns without the hash, and creates it once the hash is fixed", async () => {
+    const db = createFakePersistence();
+    const logger = recordingLogger();
+    await createAuthnMulti({ ...config, bootstrap: { username: "admin", passwordHash: BROKEN, roles: ["admin"] } }, db, Date.now, undefined, logger);
+    expect(expectOk(await db.count(USERS, {}))).toBe(0);
+    expect(logger.warnings).toHaveLength(1);
+    expect(logger.warnings[0]?.message).toContain("bootstrap.passwordHash checks no password");
+    expect(logger.warnings[0]?.message).not.toContain(BROKEN);
+    const fixed = await createAuthnMulti({ ...config, bootstrap: { username: "admin", passwordHash: hashPassword("bootstrap-pw"), roles: ["admin"] } }, db);
+    expect(expectOk(await fixed.login({ username: "admin", password: "bootstrap-pw" }))).not.toBeNull();
+  });
+
+  it("still refuses a bootstrap hash that is no scrypt hash at all, or a scrypt2 hash outside the bounds", async () => {
+    for (const passwordHash of ["plain", "scrypt$abcd", "scrypt2$65536$64$1$abcd$" + "ab".repeat(64)]) {
+      await expect(createAuthnMulti({ ...config, bootstrap: { username: "admin", passwordHash, roles: [] } }, createFakePersistence()), passwordHash).rejects.toThrow(/passwordHash must look like/);
+    }
+  });
+
+  it("signs nobody in against a stored hash that checks no password, answers VALIDATION to changePassword and false to confirmPassword, and warns once per user", async () => {
+    const db = createFakePersistence();
+    const logger = recordingLogger();
+    const a = await createAuthnMulti(config, db, Date.now, undefined, logger);
+    const bob = expectOk(await a.createUser({ username: "bob", password: "long-enough" }));
+    const session = expectOk(await a.login({ username: "bob", password: "long-enough" }));
+    expectOk(await db.updateOne(USERS, bob.id, { passwordHash: BROKEN }));
+    for (const password of ["", "long-enough", "anything at all"]) expect(expectOk(await a.login({ username: "bob", password }))).toBeNull();
+    expectErr(await a.changePassword(bob.id, "anything at all", "a new password"), "VALIDATION");
+    expect(expectOk(await a.confirmPassword(session?.token ?? "", "anything at all"))).toBe(false);
+    expect(logger.warnings.map((w) => w.message)).toEqual([expect.stringContaining(`user ${bob.id} checks no password`) as unknown]);
+    expect(logger.warnings[0]?.message).not.toContain(BROKEN);
+    expectOk(await a.setPassword(bob.id, "a new password"));
+    expect(expectOk(await a.login({ username: "bob", password: "a new password" }))).not.toBeNull();
+  });
+
+  it("keeps writing three-part hashes and never rehashes without the opt-in", async () => {
+    const db = createFakePersistence();
+    const a = await createAuthnMulti(config, db);
+    expectOk(await a.createUser({ username: "bob", password: "long-enough" }));
+    expectOk(await db.createOne(USERS, { username: "old", passwordHash: STORED_THREE_PART, roles: [], active: true, createdAt: 0 }));
+    expect(await storedHashOf(db, "bob")).toMatch(/^scrypt\$[0-9a-f]{32}\$[0-9a-f]{128}$/);
+    expect(expectOk(await a.login({ username: "old", password: "correct horse battery" }))).not.toBeNull();
+    expect(await storedHashOf(db, "old")).toBe(STORED_THREE_PART);
+  });
+
+  it("with scrypt2, writes new hashes in it and rehashes an older one at the next successful login and password confirmation only", async () => {
+    const db = createFakePersistence();
+    const a = await createAuthnMulti(strong, db);
+    const bob = expectOk(await a.createUser({ username: "bob", password: "long-enough" }));
+    expect(await storedHashOf(db, "bob")).toMatch(/^scrypt2\$16384\$8\$5\$[0-9a-f]{32}\$[0-9a-f]{128}$/);
+    expectOk(await a.setPassword(bob.id, "another password"));
+    expect(await storedHashOf(db, "bob")).toMatch(/^scrypt2\$/);
+
+    const old = expectOk(await db.createOne(USERS, { username: "old", passwordHash: STORED_THREE_PART, roles: [], active: true, createdAt: 0 }));
+    expect(expectOk(await a.login({ username: "old", password: "wrong password" }))).toBeNull();
+    expect(await storedHashOf(db, "old")).toBe(STORED_THREE_PART);
+    const session = expectOk(await a.login({ username: "old", password: "correct horse battery" }));
+    expect(session?.identity.id).toBe(old.id);
+    const rehashed = await storedHashOf(db, "old");
+    expect(rehashed).toMatch(/^scrypt2\$16384\$8\$5\$/);
+    expect(expectOk(await a.login({ username: "old", password: "correct horse battery" }))).not.toBeNull();
+    expect(await storedHashOf(db, "old")).toBe(rehashed);
+
+    expectOk(await db.updateOne(USERS, old.id, { passwordHash: STORED_THREE_PART }));
+    expect(expectOk(await a.confirmPassword(session?.token ?? "", "correct horse battery"))).toBe(true);
+    expect(await storedHashOf(db, "old")).toMatch(/^scrypt2\$/);
+  });
+
+  it("with scrypt2, does not let a rehash overwrite a password that changed while the login was checked", async () => {
+    const db = createFakePersistence();
+    const a = await createAuthnMulti(strong, db);
+    const old = expectOk(await db.createOne(USERS, { username: "old", passwordHash: STORED_THREE_PART, roles: [], active: true, createdAt: 0 }));
+    const login = a.login({ username: "old", password: "correct horse battery" });
+    expectOk(await a.setPassword(old.id, "changed meanwhile"));
+    await login;
+    expect(expectOk(await a.login({ username: "old", password: "changed meanwhile" }))).not.toBeNull();
+  });
+
+  it("with scrypt switched back on, still signs in accounts that got a scrypt2 hash", async () => {
+    const db = createFakePersistence();
+    expectOk(await (await createAuthnMulti(strong, db)).createUser({ username: "bob", password: "long-enough" }));
+    const back = await createAuthnMulti(config, db);
+    expect(expectOk(await back.login({ username: "bob", password: "long-enough" }))).not.toBeNull();
+    expect(await storedHashOf(db, "bob")).toMatch(/^scrypt2\$/);
+  });
+});

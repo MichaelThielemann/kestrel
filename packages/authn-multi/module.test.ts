@@ -14,7 +14,7 @@ import { definePipeline, type PipelineDefinition } from "@michaelthielemann/kest
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import { ok } from "@michaelthielemann/kestrel/result";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
-import type { AuthnMulti } from "./impl.ts";
+import { hashPassword, type AuthnMulti } from "./impl.ts";
 import module, { configSchema } from "./module.ts";
 
 const OBJECT_BINDING_PROOF_FILE = join(process.cwd(), "node_modules", ".cache", "kestrel-object-binding-proofs.ndjson");
@@ -66,6 +66,18 @@ describe("authn/multi setup", () => {
     await first.createUser({ username: "admin", password: "long-enough", roles: ["admin"] });
     await module.setup(config, deps);
     expect(warnings).toHaveLength(1);
+  });
+
+  it("writes three-part hashes unless hashFormat asks for scrypt2, and accepts a scrypt2 bootstrap hash", async () => {
+    expect(configSchema.parse({}).hashFormat).toBe("scrypt");
+    expect(configSchema.safeParse({ hashFormat: "bcrypt" }).success).toBe(false);
+    const db = createFakePersistence();
+    const bootstrap = { username: "admin", passwordHash: hashPassword("bootstrap-pw", { format: "scrypt2" }) };
+    const instance = boundaryCast<AuthnMulti>(await module.setup(configSchema.parse({ hashFormat: "scrypt2", bootstrap }), makeDeps(db)), "host");
+    expect(await instance.login({ username: "admin", password: "bootstrap-pw" })).toMatchObject({ ok: true, value: { identity: { claims: { username: "admin" } } } });
+    expect((await instance.createUser({ username: "bob", password: "long-enough-pw" })).ok).toBe(true);
+    const bob = await db.findOne<{ id: string; passwordHash: string }>("authn_users", { username: "bob" });
+    expect(bob.ok && bob.value?.passwordHash.startsWith("scrypt2$16384$8$5$")).toBe(true);
   });
 });
 

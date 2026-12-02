@@ -1,10 +1,13 @@
-import { createHash, randomBytes, scrypt, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import type { Authn, AuthnError, Identity } from "@michaelthielemann/kestrel-contracts/authn";
 import type { Authz } from "@michaelthielemann/kestrel-contracts/authz";
 import { customFailure, err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
+import { checkPasswordHash, hashPassword, hashPasswordAsync, malformedHashError, SCRYPT2_PARAMS, verifyParsedPassword, weakerThan, type ParsedPasswordHash, type PasswordHashFormat } from "@michaelthielemann/kestrel-contracts/helpers/password";
 import { requestToken, type SessionCookieOptions } from "@michaelthielemann/kestrel-contracts/helpers/session";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
+
+export { hashPassword, verifyPassword, verifyPasswordAsync } from "@michaelthielemann/kestrel-contracts/helpers/password";
 
 export const USERS = "authn_users";
 export const SESSIONS = "authn_sessions";
@@ -16,6 +19,7 @@ export interface Config {
   secureCookie?: boolean | undefined;
   adminPermission: string;
   bootstrap?: { username: string; passwordHash: string; roles: string[] } | undefined;
+  hashFormat?: PasswordHashFormat | undefined;
 }
 
 export interface User extends Document {
@@ -44,40 +48,13 @@ export type AuthnMultiError = KestrelError<"VALIDATION" | "CONFLICT" | "NOT_FOUN
 
 export const LAST_ADMIN_STATUS = 409;
 
-const KEY_LENGTH = 64;
-
-export function hashPassword(password: string): string {
-  const salt = randomBytes(16);
-  return `scrypt$${salt.toString("hex")}$${scryptSync(password, salt, KEY_LENGTH).toString("hex")}`;
+function parsedDummy(stored: string): ParsedPasswordHash {
+  const checked = checkPasswordHash(stored);
+  if (!checked.ok) throw new Error("authn/multi: could not make a throwaway hash");
+  return checked.hash;
 }
 
-function parseHash(stored: string): { salt: Buffer; expected: Buffer } {
-  const [algorithm, saltHex, hashHex] = stored.split("$");
-  if (algorithm !== "scrypt" || !saltHex || !hashHex) throw new Error('authn/multi: passwordHash must look like "scrypt$<salt>$<hash>" (use hashPassword())');
-  return { salt: Buffer.from(saltHex, "hex"), expected: Buffer.from(hashHex, "hex") };
-}
-
-function derive(password: string, salt: Buffer, length: number): Promise<Buffer> {
-  return new Promise((resolve, reject) => scrypt(password, salt, length, (error, key) => (error ? reject(error) : resolve(key))));
-}
-
-export function verifyPassword(password: string, stored: string): boolean {
-  const { salt, expected } = parseHash(stored);
-  return timingSafeEqual(scryptSync(password, salt, expected.length), expected);
-}
-
-/** `verifyPassword` without blocking the event loop: the key is derived on the libuv thread pool. */
-export async function verifyPasswordAsync(password: string, stored: string): Promise<boolean> {
-  const { salt, expected } = parseHash(stored);
-  return timingSafeEqual(await derive(password, salt, expected.length), expected);
-}
-
-async function hashPasswordAsync(password: string): Promise<string> {
-  const salt = randomBytes(16);
-  return `scrypt$${salt.toString("hex")}$${(await derive(password, salt, KEY_LENGTH)).toString("hex")}`;
-}
-
-const DUMMY_HASH = hashPassword(randomBytes(16).toString("hex"));
+const DUMMY_HASH = parsedDummy(hashPassword(randomBytes(16).toString("hex")));
 
 const TOKEN_DIGEST = /^[A-Za-z0-9_-]{43}$/;
 
@@ -180,6 +157,33 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
     return ok(found.value);
   };
 
+  const format = config.hashFormat ?? "scrypt";
+  const strongDummy = format === "scrypt2" ? parsedDummy(await hashPasswordAsync(randomBytes(16).toString("hex"), { format })) : undefined;
+  const warned = new Set<string>();
+  const storedHash = (user: User): ParsedPasswordHash | undefined => {
+    const checked = checkPasswordHash(user.passwordHash);
+    if (checked.ok) return checked.hash;
+    if (logger && !warned.has(user.id)) {
+      warned.add(user.id);
+      logWarn(logger, `authn/multi: the password hash stored for user ${user.id} checks no password (${checked.reason}); set a new password for this user`);
+    }
+    return undefined;
+  };
+  const checkSignIn = async (password: string, user: User | null): Promise<{ matches: boolean; rehash?: string | undefined }> => {
+    const hash = user ? storedHash(user) : undefined;
+    if (strongDummy === undefined) return { matches: (await verifyParsedPassword(password, hash ?? DUMMY_HASH)) && hash !== undefined };
+    const legacy = hash?.format === "scrypt" ? hash : undefined;
+    const strong = hash?.format === "scrypt2" ? hash : undefined;
+    const legacyMatches = await verifyParsedPassword(password, legacy ?? DUMMY_HASH);
+    if (legacy !== undefined && legacyMatches) return { matches: true, rehash: await hashPasswordAsync(password, { format }) };
+    const strongMatches = await verifyParsedPassword(password, strong ?? strongDummy);
+    if (strong === undefined || !strongMatches) return { matches: false };
+    return { matches: true, rehash: weakerThan(strong, SCRYPT2_PARAMS) ? await hashPasswordAsync(password, { format }) : undefined };
+  };
+  const storeRehash = async (user: User, rehash: string | undefined): Promise<void> => {
+    if (rehash !== undefined) await db.updateMany<User>(USERS, { id: user.id, passwordHash: user.passwordHash }, { passwordHash: rehash });
+  };
+
   const isAdmin = async (user: User): Promise<Result<boolean, AuthnMultiError>> => {
     if (!authz || !user.active) return ok(false);
     const allowed = await authz.can(identity(user), config.adminPermission);
@@ -215,7 +219,7 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
     const existing = await db.findOne<User>(USERS, { username });
     if (isErr(existing)) return existing;
     if (existing.value) return err(failure("CONFLICT", `authn/multi: user "${username}" already exists`));
-    const created = await db.createOne<User>(USERS, { username, passwordHash: await hashPasswordAsync(password), roles, active: true, createdAt: now() });
+    const created = await db.createOne<User>(USERS, { username, passwordHash: await hashPasswordAsync(password, { format }), roles, active: true, createdAt: now() });
     if (isErr(created)) return created.error.code === "CONFLICT" && created.error.details?.field === "username" ? err(failure("CONFLICT", `authn/multi: user "${username}" already exists`)) : created;
     return ok(publicUser(created.value));
   };
@@ -223,8 +227,10 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
   if (config.bootstrap) {
     const userCount = await db.count(USERS, {});
     if (isErr(userCount)) throw new Error(`authn/multi: setup failed: ${userCount.error.message}`);
-    if (userCount.value === 0) {
-      parseHash(config.bootstrap.passwordHash);
+    const checked = userCount.value === 0 ? checkPasswordHash(config.bootstrap.passwordHash) : undefined;
+    if (checked && !checked.ok && checked.kind === "malformed") throw malformedHashError("authn/multi", checked.reason);
+    if (checked && !checked.ok && logger) logWarn(logger, `authn/multi: bootstrap.passwordHash checks no password (${checked.reason}); the bootstrap user is created at the first start after it is set again`);
+    if (checked?.ok) {
       const created = await db.createOne<User>(USERS, { username: canonicalName(config.bootstrap.username), passwordHash: config.bootstrap.passwordHash, roles: config.bootstrap.roles, active: true, createdAt: now() });
       if (isErr(created)) throw new Error(`authn/multi: setup failed: ${created.error.message}`);
     }
@@ -254,10 +260,11 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
       if (typeof username !== "string" || typeof password !== "string") return ok(null);
       const candidates = await db.findMany<User>(USERS, {}, { withTotal: false });
       if (isErr(candidates)) return err(transientOnly(candidates.error));
-      const user = pickUser(candidates.value.items, username);
-      const usable = user !== null && user.active;
-      const matches = await verifyPasswordAsync(password, usable ? user.passwordHash : DUMMY_HASH);
-      if (!usable || !matches) return ok(null);
+      const found = pickUser(candidates.value.items, username);
+      const user = found !== null && found.active ? found : null;
+      const checked = await checkSignIn(password, user);
+      if (user === null || !checked.matches) return ok(null);
+      await storeRehash(user, checked.rehash);
       const token = randomBytes(32).toString("base64url");
       const created = await db.createOne<SessionRow>(SESSIONS, { id: sessionId(token), userId: user.id, expiresAt: now() + config.sessionTtlSeconds * 1000, authTime: now() });
       if (isErr(created)) return err(transientOnly(created.error));
@@ -339,7 +346,7 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
       if (isErr(user)) return user;
       const passwordCheck = checkPassword(config, password);
       if (isErr(passwordCheck)) return passwordCheck;
-      const updated = await db.updateOne<User>(USERS, id, { passwordHash: await hashPasswordAsync(password) });
+      const updated = await db.updateOne<User>(USERS, id, { passwordHash: await hashPasswordAsync(password, { format }) });
       if (isErr(updated)) return updated;
       const cleared = await db.deleteMany(SESSIONS, { userId: id });
       if (isErr(cleared)) return cleared;
@@ -348,10 +355,11 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
     async changePassword(id, current, next, keepToken) {
       const user = await userById(id);
       if (isErr(user)) return user;
-      if (!(await verifyPasswordAsync(current, user.value.passwordHash))) return err(failure("VALIDATION", "authn/multi: current password is wrong"));
+      const hash = storedHash(user.value);
+      if (hash === undefined || !(await verifyParsedPassword(current, hash))) return err(failure("VALIDATION", "authn/multi: current password is wrong"));
       const passwordCheck = checkPassword(config, next);
       if (isErr(passwordCheck)) return passwordCheck;
-      const updated = await db.updateOne<User>(USERS, id, { passwordHash: await hashPasswordAsync(next) });
+      const updated = await db.updateOne<User>(USERS, id, { passwordHash: await hashPasswordAsync(next, { format }) });
       if (isErr(updated)) return updated;
       const cleared = await db.deleteMany(SESSIONS, keepToken === undefined ? { userId: id } : { userId: id, id: { ne: sessionId(keepToken) } });
       if (isErr(cleared)) return cleared;
@@ -399,9 +407,10 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
       if (!session.value || session.value.expiresAt <= now()) return ok(false);
       const user = await db.findOne<User>(USERS, { id: session.value.userId });
       if (isErr(user)) return user;
-      const usable = user.value !== null && user.value.active;
-      const matches = await verifyPasswordAsync(password, usable && user.value ? user.value.passwordHash : DUMMY_HASH);
-      if (!usable || !matches) return ok(false);
+      const usable = user.value !== null && user.value.active ? user.value : null;
+      const checked = await checkSignIn(password, usable);
+      if (usable === null || !checked.matches) return ok(false);
+      await storeRehash(usable, checked.rehash);
       const updated = await db.updateOne<SessionRow>(SESSIONS, id, { authTime: now() });
       if (isErr(updated)) return updated;
       return ok(true);

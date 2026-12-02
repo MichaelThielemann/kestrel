@@ -138,6 +138,18 @@ describe("scanObjectBindingCandidates: shapes it must reject", () => {
     expect(() => writeAndScan(join(scratchRoot, "spread-module"), source)).toThrow(/step "act".*spread/s);
   });
 
+  it("reads the steps and describe() entries a module spreads from a contracts helper", () => {
+    const source = `import { defineModule } from "@michaelthielemann/kestrel/defineModule";\nimport { sessionStepDescriptions, sessionSteps } from "@michaelthielemann/kestrel-contracts/helpers/session";\nexport default defineModule({\n  name: "widget/shared",\n  provides: [],\n  requires: [],\n  configSchema: {},\n  async setup() { return {}; },\n  steps: (instance) => ({ act: async (ctx) => ctx, ...sessionSteps(instance, () => instance.cookie) }),\n  describe: () => ({ act: { summary: "s", reads: ["params.id", "payload.x"], writes: [] }, ...sessionStepDescriptions }),\n});\n`;
+    const result = writeAndScan(join(scratchRoot, "shared-module"), source);
+    expect(result.stepCount).toBe(5);
+    expect(result.candidates.map((c) => c.step)).toEqual(["act"]);
+  });
+
+  it("throws for a spread of an import that is not a contracts helper", () => {
+    const source = `import { defineModule } from "@michaelthielemann/kestrel/defineModule";\nimport { sharedSteps } from "./shared.ts";\nexport default defineModule({\n  name: "widget/local",\n  provides: [],\n  requires: [],\n  configSchema: {},\n  async setup() { return {}; },\n  steps: () => ({ act: async (ctx) => ctx, ...sharedSteps() }),\n  describe: () => ({ act: { summary: "s", reads: [], writes: [] } }),\n});\n`;
+    expect(() => writeAndScan(join(scratchRoot, "local-spread-module"), source)).toThrow(/"steps".*spread/s);
+  });
+
   it("throws naming the file and step for a non-literal reads value", () => {
     const source = moduleSource(`{
       name: "widget/nonliteral",

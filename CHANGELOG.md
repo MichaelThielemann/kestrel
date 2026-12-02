@@ -9,6 +9,22 @@ against the rule reference.
 
 ### Added
 
+- `contracts`: `@michaelthielemann/kestrel-contracts/helpers/password` holds the scrypt password functions both authn
+  modules use: `hashPassword`, `hashPasswordAsync`, `verifyPassword`, `verifyPasswordAsync`, `checkPasswordHash`
+  (reads a stored hash without throwing and names why it checks no password), `verifyParsedPassword`, `deriveKey`,
+  `malformedHashError`, `weakerThan` and the parameter constants. `hashPassword`, `verifyPassword` and
+  `verifyPasswordAsync` stay exported from `authn-multi/impl` and `authn-single/impl`.
+- `contracts`: `helpers/session` exports `sessionSteps`, which builds `identifyUser`, `requireUser`, `loadIdentity` and
+  `logout` on an `Authn`, and `sessionStepDescriptions`; `authn-single`, `authn-multi` and `fakeAuthnSteps` take their
+  session steps from it. The steps and their descriptions are unchanged.
+- `authn-multi`: `hashFormat: "scrypt2"` (default `"scrypt"`) writes new password hashes as
+  `scrypt2$<N>$<r>$<p>$<salt>$<hash>` with N=16384, r=8, p=5 and rehashes an older hash at the next successful login
+  or password confirmation. Every login then derives two keys, whichever account it names, so it costs about five
+  times as much. Releases before this one refuse `scrypt2` hashes: after a rollback those accounts cannot sign in
+  until their password is set again. Without the setting nothing changes: hashes stay three-part and nothing is
+  rehashed. `hashPassword(password, { format: "scrypt2" })` writes the new format; `authn-single` and both
+  `passwordHash` config checks accept it.
+
 - `media-default`: `GET /media` and `GET /media/trash` take the optional `texts=true` (`ListOptions.texts` and
   `TrashListOptions.texts`). With a `q` it also matches the alt text, title and description in every stored language;
   `q` alone still matches the filename only. A search with `texts` leaves `searchedFields` on the context.
@@ -539,6 +555,15 @@ against the rule reference.
   and keep their types.
 
 ### Fixed
+
+- `authn-multi`, `authn-single`: a three-part password hash whose salt or key is not hex of even length, or whose
+  key is under 16 bytes, no longer accepts a password; `scrypt$abcd$zz` accepted every one. Such a hash now checks no
+  password and logs a warning that never repeats it. `authn-single` starts with it and signs nobody in.
+  `authn-multi` answers a login like one for an unknown name, `changePassword` with `VALIDATION` and
+  `confirmPassword` with `false`, warning once per user and process; a `bootstrap.passwordHash` like that no longer
+  creates the bootstrap user, which is created at the next start after the hash is fixed. `verifyPassword` and
+  `verifyPasswordAsync` answer `false` for any hash they cannot read instead of throwing. A hash that is not a scrypt
+  hash at all still stops the start.
 
 - `upgrade`: `kestrel upgrade migrate` stops with exit code 2 before converting anything when the module that registers
   `sanitize.svg` lists `svg` in `describe()` but does not return it from `steps()`, instead of keeping every 5.x SVG as

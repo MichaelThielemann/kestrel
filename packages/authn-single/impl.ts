@@ -1,7 +1,11 @@
-import { randomBytes, scrypt, scryptSync, timingSafeEqual } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import type { Authn, AuthnError, Identity, Session } from "@michaelthielemann/kestrel-contracts/authn";
+import { checkPasswordHash, hashPassword, malformedHashError, verifyParsedPassword, type ParsedPasswordHash } from "@michaelthielemann/kestrel-contracts/helpers/password";
 import { requestToken, SECURE_SESSION_COOKIE, type SessionCookieOptions } from "@michaelthielemann/kestrel-contracts/helpers/session";
+import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { ok, type Result } from "@michaelthielemann/kestrel/result";
+
+export { hashPassword, verifyPassword, verifyPasswordAsync } from "@michaelthielemann/kestrel-contracts/helpers/password";
 
 export interface Config {
   username: string;
@@ -15,29 +19,14 @@ export interface AuthnSingle extends Authn {
   readonly sessionCookie: SessionCookieOptions;
 }
 
-const KEY_LENGTH = 64;
-
-export function hashPassword(password: string): string {
-  const salt = randomBytes(16);
-  return `scrypt$${salt.toString("hex")}$${scryptSync(password, salt, KEY_LENGTH).toString("hex")}`;
-}
-
-function parseHash(stored: string): { salt: Buffer; expected: Buffer } {
-  const [algorithm, saltHex, hashHex] = stored.split("$");
-  if (algorithm !== "scrypt" || !saltHex || !hashHex) throw new Error(`authn/single: passwordHash must look like "scrypt$<salt>$<hash>" (use hashPassword())`);
-  return { salt: Buffer.from(saltHex, "hex"), expected: Buffer.from(hashHex, "hex") };
-}
-
-export function verifyPassword(password: string, stored: string): boolean {
-  const { salt, expected } = parseHash(stored);
-  return timingSafeEqual(scryptSync(password, salt, expected.length), expected);
-}
-
-/** `verifyPassword` without blocking the event loop: the key is derived on the libuv thread pool. */
-export async function verifyPasswordAsync(password: string, stored: string): Promise<boolean> {
-  const { salt, expected } = parseHash(stored);
-  const actual = await new Promise<Buffer>((resolve, reject) => scrypt(password, salt, expected.length, (error, key) => (error ? reject(error) : resolve(key))));
-  return timingSafeEqual(actual, expected);
+function configuredHash(config: Config, logger: Logger | undefined): { hash: ParsedPasswordHash; usable: boolean } {
+  const checked = checkPasswordHash(config.passwordHash);
+  if (checked.ok) return { hash: checked.hash, usable: true };
+  if (checked.kind === "malformed") throw malformedHashError("authn/single", checked.reason);
+  if (logger) logWarn(logger, `authn/single: passwordHash checks no password (${checked.reason}); set it again with hashPassword()`);
+  const dummy = checkPasswordHash(hashPassword(randomBytes(16).toString("hex")));
+  if (!dummy.ok) throw new Error("authn/single: could not make a throwaway hash");
+  return { hash: dummy.hash, usable: false };
 }
 
 export const TOKEN_COOKIE = SECURE_SESSION_COOKIE;
@@ -46,8 +35,8 @@ export function tokenFromHeaders(headers: Record<string, string>): string | unde
   return requestToken(headers)?.token;
 }
 
-export function createAuthnSingle(config: Config, now: () => number = Date.now): AuthnSingle {
-  parseHash(config.passwordHash);
+export function createAuthnSingle(config: Config, now: () => number = Date.now, logger?: Logger): AuthnSingle {
+  const { hash, usable } = configuredHash(config, logger);
   const sessions = new Map<string, number>();
   const identity = (): Identity => ({ id: config.username, claims: { roles: [...config.roles] } });
 
@@ -55,8 +44,8 @@ export function createAuthnSingle(config: Config, now: () => number = Date.now):
     sessionCookie: { maxAgeSeconds: config.sessionTtlSeconds, secure: config.secureCookie ?? true },
     async login(credentials): Promise<Result<Session | null, AuthnError>> {
       const { username, password } = credentials;
-      const matches = await verifyPasswordAsync(typeof password === "string" ? password : "", config.passwordHash);
-      if (username !== config.username || typeof password !== "string" || !matches) return ok(null);
+      const matches = await verifyParsedPassword(typeof password === "string" ? password : "", hash);
+      if (!usable || username !== config.username || typeof password !== "string" || !matches) return ok(null);
       const token = randomBytes(32).toString("base64url");
       sessions.set(token, now() + config.sessionTtlSeconds * 1000);
       return ok({ token, identity: identity() });

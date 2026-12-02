@@ -37,6 +37,27 @@ as for a real user with a wrong password. The pool has four threads unless `UV_T
 otherwise, and image processing shares it; raise it on a busy instance. `verifyPassword` stays the
 synchronous form for scripts.
 
+**Password hashes.** `hashPassword` (also exported from `@michaelthielemann/kestrel-contracts/helpers/password`)
+writes `scrypt$<salt>$<hash>` in hex: a 16-byte salt and a 64-byte key derived with N=16384, r=8, p=1.
+`hashFormat: "scrypt2"` writes `scrypt2$<N>$<r>$<p>$<salt>$<hash>` with N=16384, r=8, p=5 instead, for
+new users and password changes, and rehashes an older hash at the next successful login or password
+confirmation. Releases before the one that reads `scrypt2` refuse such a hash, so after rolling back to
+one those accounts cannot sign in until their password is set again; they are locked, never open. With
+`scrypt2` every login derives two keys, one with each set of parameters, whichever account it names and
+whether it exists, so a login costs about five times as much as with `scrypt` (around 200 ms on one
+thread). Leave it on once set: after switching back to `scrypt`, an account with a `scrypt2` hash
+answers more slowly than an unknown name. A stored `scrypt2` hash is read with the N, r and p it names
+when they lie within N a power of two from 2^14 to 2^17, r at least 8, p from 1 to 16 and `128 * N * r`
+at most 128 MiB; anything outside checks no password.
+
+A stored hash whose salt or key is not hex of even length, or whose key is under 16 bytes, checks no
+password: the login is answered like one for an unknown name, `changePassword` answers `VALIDATION` and
+`confirmPassword` fails, and the first such check per user and process logs a warning with the user's
+id (never the hash). A `bootstrap.passwordHash` like that logs a warning at start and the bootstrap user
+is not created; with a fixed hash it is created at the next start, as long as there is no user yet. A
+`bootstrap.passwordHash` that is not a `scrypt$` or `scrypt2$` hash at all, or a `scrypt2` hash outside
+the bounds above, stops the start.
+
 **Login names.** `createUser`, `updateUser` and `bootstrap` store the name trimmed and in Unicode NFC,
 so `Anna` typed with a trailing space or pasted in decomposed form is stored as `Anna`; renaming a user to
 a name that differs only in that way from its stored name changes nothing, and creating or renaming to
@@ -122,6 +143,7 @@ concerns), an e-mail field.
 | `sessionTtlSeconds` | integer | no | `86400` |
 | `secureCookie` | boolean | no | `true` |
 | `adminPermission` | string | no | `"users.manage"` |
+| `hashFormat` | enum | no | `"scrypt"` |
 | `bootstrap` | object | no | – |
 | `bootstrap.username` | string | no | – |
 | `bootstrap.passwordHash` | string | no | *(secret)* |

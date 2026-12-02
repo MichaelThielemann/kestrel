@@ -29,6 +29,12 @@ the same origin (`Sec-Fetch-Site: same-origin`, or an `Origin` matching `Host`);
 | `authn.loadIdentity` | `identity` | `result` | `UNAUTHENTICATED` |
 | `authn.logout` | `token` | `responseHeaders`, `result` | `UNAUTHENTICATED` |
 
+`passwordHash` is `scrypt$<salt>$<hash>` as `hashPassword` writes it, or `scrypt2$<N>$<r>$<p>$<salt>$<hash>`
+(`hashPassword(password, { format: "scrypt2" })`, N=16384, r=8, p=5), which releases before the one that reads
+it refuse. A three-part hash whose salt or key is not hex of even length, or whose key is under 16 bytes,
+checks no password: the module starts, logs a warning without the hash, and signs nobody in. A hash that
+is neither, or a `scrypt2` hash outside the bounds `authn-multi` describes, stops the start.
+
 Generate a hash: `node -e "import('@michaelthielemann/kestrel-authn-single/impl').then(m => console.log(m.hashPassword(process.argv[1])))" -- <password>`
 Not included: multiple users, persistence of sessions across restarts, password change. On its own it is
 a password-only sign-in, meant for a local or development setup; an admin interface that must meet a

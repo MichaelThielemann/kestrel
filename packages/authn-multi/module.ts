@@ -3,7 +3,7 @@ import { AUTHN } from "@michaelthielemann/kestrel-contracts/authn";
 import { AUTHZ } from "@michaelthielemann/kestrel-contracts/authz";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
 import "@michaelthielemann/kestrel-contracts/verifiedUser";
-import { clearedSessionCookie, crossOriginRefusal, requestToken, sessionCookie, sessionCookieName } from "@michaelthielemann/kestrel-contracts/helpers/session";
+import { sessionCookie, sessionStepDescriptions, sessionSteps } from "@michaelthielemann/kestrel-contracts/helpers/session";
 import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule, type JsonSchema } from "@michaelthielemann/kestrel/defineModule";
 import { customFailure } from "@michaelthielemann/kestrel/errors";
@@ -33,7 +33,11 @@ export const configSchema = z
     sessionTtlSeconds: z.number().int().positive().default(86400),
     secureCookie: z.boolean().default(true).describe("Mark the session cookie Secure; turn off only to sign in over plain HTTP during development"),
     adminPermission: z.string().min(1).default("users.manage").describe("The permission that makes a user an admin; the last active holder of it cannot be deactivated, deleted or stripped of it"),
-    bootstrap: z.object({ username: z.string().min(1), passwordHash: z.string().startsWith("scrypt$").describe("secret"), roles: z.array(z.string()).default([]) }).strict().optional(),
+    hashFormat: z
+      .enum(["scrypt", "scrypt2"])
+      .default("scrypt")
+      .describe('The format new password hashes are written in. "scrypt2" (N=16384, r=8, p=5) also rehashes an older hash at the next successful login or password confirmation; releases before it cannot read such hashes. Keep it on once set: after switching back, accounts with a scrypt2 hash answer more slowly than unknown names'),
+    bootstrap: z.object({ username: z.string().min(1), passwordHash: z.string().regex(/^scrypt2?\$/).describe("secret"), roles: z.array(z.string()).default([]) }).strict().optional(),
   })
   .strict();
 
@@ -72,37 +76,7 @@ export default defineModule({
       const responseHeaders = { "set-cookie": sessionCookie(session.value.token, authn.sessionCookie) };
       return ok({ ...ctx, token: session.value.token, identity: session.value.identity, responseHeaders, result: session.value });
     },
-    identifyUser: async (ctx: Context) => {
-      const found = requestToken(ctx.headers, sessionCookieName(authn.sessionCookie.secure));
-      if (!found) return ok(ctx);
-      const refused = found.source === "cookie" ? crossOriginRefusal(ctx.trigger, ctx.headers) : undefined;
-      if (refused !== undefined) return ctx.fail("FORBIDDEN", refused);
-      const token = found.token;
-      const identity = await authn.resolve(token);
-      if (isErr(identity)) return ctx.fail(identity.error);
-      return ok(identity.value ? { ...ctx, token, identity: identity.value } : ctx);
-    },
-    requireUser: async (ctx: Context) => {
-      const found = requestToken(ctx.headers, sessionCookieName(authn.sessionCookie.secure));
-      if (!found) return ctx.fail("UNAUTHENTICATED", "not authenticated");
-      const refused = found.source === "cookie" ? crossOriginRefusal(ctx.trigger, ctx.headers) : undefined;
-      if (refused !== undefined) return ctx.fail("FORBIDDEN", refused);
-      const token = found.token;
-      const identity = await authn.resolve(token);
-      if (isErr(identity)) return ctx.fail(identity.error);
-      if (!identity.value) return ctx.fail("UNAUTHENTICATED", "not authenticated");
-      return ok({ ...ctx, token, identity: identity.value });
-    },
-    loadIdentity: async (ctx: Context) => {
-      if (!ctx.identity) return ctx.fail("UNAUTHENTICATED", "not authenticated");
-      return ok({ ...ctx, result: ctx.identity });
-    },
-    logout: async (ctx: Context) => {
-      if (!ctx.token) return ctx.fail("UNAUTHENTICATED", "not authenticated");
-      const result = await authn.logout(ctx.token);
-      if (isErr(result)) return ctx.fail(result.error);
-      return ok({ ...ctx, responseHeaders: { "set-cookie": clearedSessionCookie(authn.sessionCookie) }, result: { ok: true } });
-    },
+    ...sessionSteps(authn, () => authn.sessionCookie),
 
     verifyUser: stepFactory((path: string) => async (ctx: Context) => {
       const raw = payloadPath(ctx, path);
@@ -254,16 +228,7 @@ export default defineModule({
       output: { type: "object", properties: { token: { type: "string" }, identity: { type: "object", properties: { id: { type: "string" }, claims: { type: "object", additionalProperties: true } }, required: ["id", "claims"] } }, required: ["token", "identity"] },
       errors: { 401: "invalid credentials" },
     },
-    identifyUser: { summary: "Identify the caller if a valid token is present; a state-changing request authenticated by the session cookie must come from the same origin", reads: [], writes: ["token?", "identity?"], security: "optional", errors: { 403: "a state-changing request authenticated by the session cookie is not from the same origin" } },
-    requireUser: { summary: "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin", reads: [], writes: ["token", "identity"], security: "required", errors: { 401: "not authenticated", 403: "a state-changing request authenticated by the session cookie is not from the same origin" } },
-    loadIdentity: {
-      summary: "Current identity",
-      reads: ["identity"],
-      writes: ["result"],
-      output: { type: "object", properties: { id: { type: "string" }, claims: { type: "object", additionalProperties: true } }, required: ["id", "claims"] },
-      errors: { 401: "not authenticated" },
-    },
-    logout: { summary: "End the current session and remove the session cookie", reads: ["token"], writes: ["responseHeaders", "result"], output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] }, errors: { 401: "not authenticated" } },
+    ...sessionStepDescriptions,
     verifyUser: (path: string) => ({
       summary: `Verify the user reference at payload.${path}: it must be a user id, { id }, or null. Writes its canonical { id, name } to verifiedUser, or null when there was none to verify. authn.verifyUser:reassignTo reads payload.reassignTo; authn.verifyUser:result.reassignTo reads payload.result.reassignTo, the shape an event hands over`,
       reads: [`payload.${path}`],
