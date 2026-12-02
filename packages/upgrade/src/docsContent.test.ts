@@ -25,18 +25,19 @@ describe("the cutover docs state the real drain condition", () => {
     expect(section).toMatch(/pending.*running.*(0|zero)|running.*pending.*(0|zero)/s);
   });
 
-  it("does not claim the pipeline-less data findings alone mean the queue is drained", () => {
+  it("says in step 5 that the pipeline-less data counts stop seeing rows once they are fanned out", () => {
     const section = cutoverSection(readFileSync(DOCS_FILE, "utf8"));
-    const stepFive = section.slice(section.indexOf("5."));
-    expect(stepFive).not.toMatch(/queue-unfanned.*queue-dead-unassigned.*report nothing/s);
+    const stepFive = section.slice(section.search(/^5\. /m));
+    expect(stepFive).toMatch(/`events\.readQueueStatus`.*both `pending` and\s+`running` to reach 0/s);
+    expect(stepFive).toMatch(/`data`'s\s+pipeline-less counts no longer see those rows/);
   });
 });
 
 describe("the underscore-field docs describe the counted, data-verified behaviour", () => {
-  it("describes counting stored values per locale column through persistence@1, not a check by hand", () => {
+  it("describes counting stored values per locale column through persistence@1", () => {
     const section = underscoreFieldSection(readFileSync(DOCS_FILE, "utf8"));
     expect(section).toMatch(/persistence@1/);
-    expect(section).not.toMatch(/by hand/);
+    expect(section).toMatch(/count per locale column for a localized field/);
   });
 
   it("lists the model rule as ask / auto in the rule reference table", () => {
@@ -66,7 +67,7 @@ describe("the media conversion docs name what happens to a 5.x SVG", () => {
 describe("the upgrade README names every query the tool sends to SQLite itself", () => {
   it("lists the table and column lookups next to PRAGMA quick_check", () => {
     const readme = readFileSync(join(HERE, "..", "README.md"), "utf8");
-    expect(readme).not.toContain("the only SQL");
+    expect(readme).toContain("PRAGMA quick_check");
     expect(readme).toContain("sqlite_master");
     expect(readme).toContain("PRAGMA table_info");
   });
