@@ -933,6 +933,7 @@ describe("pipelines/require-role", () => {
     const late = await project({ configModules: [AUTHZ], pipelines: [{ name: "listUsers", steps: ["authn.requireUser", "content.get:pages", "authz.requireRole"] }], pipelineFiles: { listUsers: file } });
     const findings = await requireRoleRule.check(contextFor(late));
     expect(findings.map((f) => [f.where.pipeline, f.fix.kind])).toEqual([["listUsers", "manual"]]);
+    expect(findings[0]?.fix).toEqual({ kind: "manual" });
     expect(findings[0]?.message).toContain("only after a step outside authn, authz and ratelimit");
     const gated = await project({ configModules: [AUTHZ], pipelines: [{ name: "listUsers", steps: ["authn.requireUser", "ratelimit.check:b", "authz.requireRole", "authz.require:users.manage", "authn.listUsers"] }] });
     expect(await requireRoleRule.check(contextFor(gated))).toEqual([]);
