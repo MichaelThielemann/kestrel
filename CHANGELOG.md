@@ -514,6 +514,9 @@
 
 ### Fixed
 
+- `upgrade`: the `responses/breaking-step-shapes` note for `media.removeFolder` names the right order, `images.removeMany`
+  after it, matching `pipelines/media-delete-order`.
+
 - `upgrade`: `modules/emits` accepts the answer `none` and closes the question; the offer to switch to
   `events-queue` is no longer blocked by it afterwards.
 

@@ -93,7 +93,7 @@ const STEP_SHAPE_CHANGES: Record<string, string> = {
   "media.update": "its output gains path and drops key/checksum/status",
   "media.listFolders": "an anonymous caller now answers 401 (unless anonymousList is \"all\")",
   "media.remove": "a failed blob delete now fails the step with the blob store's error, instead of being logged and ignored",
-  "media.removeFolder": "a failed blob delete now fails the step; its result gains ids; run images.removeMany before it, not after",
+  "media.removeFolder": "a failed blob delete now fails the step; its result gains ids; run images.removeMany after it, not before",
   "media.renameFolder": "renames metadata only; no blob moves and no path changes",
   "images.attach": "gains available (false while a size still lacks a variant path, and such a size lists no path); no row is ever in state planned in an output; an attached variant carries its planned width/height and path in every state, where width/height follow the crop of a cover size and variants[].path ends in ?v=<token> once a later render replaced bytes the path already had or images.syncPublic rewrote its public copy at another byte size or rendered it again, and gets a new token with every such render (a re-crop, a crop set back, a reset to the centre), so a check that compares it with file names strips the query; each variant gains crop ({ left, top, width, height } or null, the crop its bytes show); each item gains focus and framing",
   "images.serve": "answers the size's current file and every file a format change or a prune retired, never 404 for either; a size that never rendered, or whose render failed for good, answers with the original's bytes and type instead of 404; any other file is 404",

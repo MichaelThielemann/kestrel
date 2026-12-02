@@ -919,6 +919,13 @@ describe("info rules", () => {
     expect(byStep.get("media.reconcile")).toContain("<prefix><id>/<name>");
   });
 
+  it("responses/breaking-step-shapes puts images.removeMany after media.removeFolder", async () => {
+    const p = await project({ pipelines: [{ name: "deleteMediaFolder", steps: ["media.removeFolder", "images.removeMany"] }] });
+    const message = (await breakingStepShapesRule.check(contextFor(p))).find((f) => f.where.step === "media.removeFolder")?.message;
+    expect(message).toContain("run images.removeMany after it, not before");
+    expect(message).not.toContain("before it, not after");
+  });
+
   it("responses/breaking-step-shapes names the versioned variant path, the variant crop, focus and framing of images.attach", async () => {
     const p = await project({ pipelines: [{ name: "getMedia", steps: ["media.get", "images.attach"] }] });
     const message = (await breakingStepShapesRule.check(contextFor(p))).find((f) => f.where.step === "images.attach")?.message;
