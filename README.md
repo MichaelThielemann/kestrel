@@ -76,12 +76,15 @@ Nuxt/Nitro instead, set `http: null`, import modules and pipelines statically an
 [`examples/h3`](examples/h3).
 
 Releases are tagged, approved and published by a single maintainer account, from the repository's release
-workflow with npm provenance. A project that wants to check a release before it installs it keeps its lockfile
-in version control, installs with `--frozen-lockfile`, and compares the commit the provenance names (shown on
-the package's npm page, verified by `npm audit signatures` for packages npm installed) with the release's tag
-here; a project that does not check releases itself takes the packages through a registry proxy of its own. When
-no release comes, fork the repository at the last trusted tag, build the packages with `pnpm pack`, and point the
-project at the tarballs through its package manager's `overrides`.
+workflow with npm provenance. The provenance proves that this workflow built a package from the commit it names
+(`npm audit signatures` verifies the attestation for packages npm installed); it does not say whether that commit
+can be trusted. A project that wants to check a release keeps its lockfile in version control, installs with
+`--frozen-lockfile`, reviews what changed since the last release it trusts before it updates the lockfile, and
+lets a release age for a few days before taking it; a project that does not check releases itself takes the
+packages through a registry proxy of its own. When no release comes, fork the repository at the last trusted
+tag, run `pnpm install --frozen-lockfile` and `pnpm build`, then `pnpm pack` in each package the project needs
+(or `node scripts/release.mjs plan --tag v<version> --dir <out>` for all of them), and point the project at the
+tarballs through its package manager's `overrides`.
 
 ## Develop this repository
 
