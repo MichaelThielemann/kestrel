@@ -75,8 +75,9 @@ export default definePipeline({
 });
 ```
 
-Steps are strings so they can live in config/JSON, and Kestrel resolves them against the
-step registry at boot. An unknown step aborts boot. A step may appear more than once:
+Steps are strings that Kestrel resolves against the step registry at boot. A pipeline lives in a
+`.ts` file under `pipelines/`, or an embedded host passes `PipelineDefinition` objects to `boot()`.
+An unknown step aborts boot. A step may appear more than once:
 `validate.check` comes before `validate.sanitize` (sanitizing needs a schema-conformant
 structure) and once more after it, so the stored body is guaranteed schema-conformant.
 
@@ -98,7 +99,7 @@ steps: [
 Rules:
 
 - A group must not be empty and must not nest another group; `definePipeline` rejects both at
-  the point the pipeline arrives (JSON or code).
+  the point the pipeline arrives (in a pipeline file or a definition passed to `boot()`).
 - A pipeline may have several groups; each is a separate transaction, run in list order.
 - Every step inside a group must declare `atomicSafe: true` in its `describe()` (default
   `false`). It means: the step writes only through the scoped `persistence@1` and has no effect

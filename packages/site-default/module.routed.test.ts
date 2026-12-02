@@ -23,6 +23,7 @@ import type { Contract } from "@michaelthielemann/kestrel/defineContract";
 import type { Deps } from "@michaelthielemann/kestrel/defineModule";
 import siteModule, { configSchema } from "./module.ts";
 import { routesConfig, routesHash, type Move } from "./routes.ts";
+import { WRITE } from "./wiring.ts";
 
 const MODEL: ContentModel = {
   locales: ["de", "en"],
@@ -136,6 +137,18 @@ describe("site/default routed: boot", () => {
     await expect(bootRouted({ pipelines: [definePipeline({ name: "updatePage", steps: ["content.update:pages"] })] })).rejects.toThrow(/content.update:pages must run in an atomic group/);
     await expect(bootRouted({ pipelines: [definePipeline({ name: "updatePage", steps: [{ atomic: ["content.update:pages", "site.indexPath:pages", "content.validate:pages"] }, "site.announcePaths"] })] })).rejects.toThrow(/must end with site.indexPath:pages/);
     await expect(bootRouted({ pipelines: [definePipeline({ name: "updatePage", steps: [{ atomic: ["content.update:pages", "site.indexPath:pages"] }] })] })).rejects.toThrow(/site.announcePaths must follow/);
+  });
+
+  it("assigns every step of content-default to the write check, the separately checked set, or a read", async () => {
+    const { kestrel } = await bootRouted();
+    const names = kestrel.describe().steps.filter((step) => step.module === "content/default").map((step) => step.name).sort();
+    await kestrel.stop();
+    const writes = ["content.create", "content.update", "content.remove", "content.removeTranslation"];
+    const separate = ["content.set"];
+    const reads = ["content.validate", "content.get", "content.list", "content.describeModel"];
+    expect(names).toEqual([...writes, ...separate, ...reads].sort());
+    for (const name of writes) expect(WRITE.test(`${name}:pages`), name).toBe(true);
+    for (const name of [...separate, ...reads]) expect(WRITE.test(`${name}:pages`), name).toBe(false);
   });
 
   it("fails when a read names a home or slug field the route does not have", async () => {

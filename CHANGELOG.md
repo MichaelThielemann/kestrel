@@ -575,6 +575,8 @@ against the rule reference.
 
 ### Fixed
 
+- `docs/pipelines.md` no longer says steps can live in config or JSON: a pipeline is a `.ts` file under `pipelines/` or a
+  `PipelineDefinition` an embedded host passes to `boot()`.
 - `authn-multi`, `authn-single`: a three-part password hash whose salt or key is not hex of even length, or whose
   key is under 16 bytes, no longer accepts a password; `scrypt$abcd$zz` accepted every one. Such a hash now checks no
   password and logs a warning that never repeats it. `authn-single` starts with it and signs nobody in.
