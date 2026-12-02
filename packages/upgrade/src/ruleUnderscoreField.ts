@@ -66,6 +66,7 @@ export const underscoreFieldRule: Rule = {
     const findings: Finding[] = [];
     for (const typeName of typeNames(model.config)) {
       const declaredFields = fieldNames(model.config, typeName);
+      const claimedNames = new Set(declaredFields);
       for (const field of declaredFields) {
         if (!field.startsWith("_")) {
           const orphanField = `_${field}`;
@@ -91,8 +92,12 @@ export const underscoreFieldRule: Rule = {
         const verifiedEmpty = counts !== undefined && Object.values(counts).every((n) => n === 0);
         const hasStoredData = counts !== undefined && Object.values(counts).some((n) => n !== null && n > 0);
         const defaultName = field.replace(/^_+/, "");
-        const answer = ctx.answers.get(questionId(typeName, field));
-        const target = answer === "remove" ? undefined : (answer ?? (verifiedEmpty ? defaultName : undefined));
+        const rawAnswer = ctx.answers.get(questionId(typeName, field))?.trim();
+        const answer = rawAnswer === "" ? undefined : rawAnswer;
+        const candidate = answer === "remove" ? undefined : (answer ?? (verifiedEmpty ? defaultName : undefined));
+        const collision = candidate !== undefined && claimedNames.has(candidate) ? candidate : undefined;
+        const target = collision === undefined ? candidate : undefined;
+        if (target !== undefined && (verifiedEmpty || answer !== undefined)) claimedNames.add(target);
 
         if (verifiedEmpty && target !== undefined) {
           const source = ctx.readFile(model.file);
@@ -104,7 +109,7 @@ export const underscoreFieldRule: Rule = {
           findings.push(finding(id, RULE_ID, `"${field}" on content type "${typeName}" starts with "_"; a data report counted zero stored values (${describeCounts(counts)})`, `rename to "${target}"`, where, edits, upgradingDocs("model-underscore-field")));
           continue;
         }
-        if (answer !== undefined && answer !== "remove") {
+        if (answer !== undefined && answer !== "remove" && collision === undefined) {
           const source = ctx.readFile(model.file);
           const edits: Edit[] = [];
           if (source !== undefined) {
@@ -131,21 +136,25 @@ export const underscoreFieldRule: Rule = {
           kind: "ask",
           question: questionId(typeName, field),
           prompt: counts === undefined ? `rename "${field}" on "${typeName}" to (no data report supplied; run \`kestrel upgrade data\` first, or see docs/upgrading.md#model-underscore-field)` : `rename "${field}" on "${typeName}" to`,
-          choices: [defaultName, "remove"],
+          choices: claimedNames.has(defaultName) ? [] : [defaultName],
         };
+        const removeHint = "to drop an unused field, delete it from the model in the config yourself";
         findings.push({
           id,
           rule: RULE_ID,
           severity: "error",
           tier: "source",
           where,
-          message: hasStoredData
-            ? `"${field}" on content type "${typeName}" starts with "_", which fails boot on 6.0.0; a data report counted stored values (${describeCounts(counts)})`
-            : `"${field}" on content type "${typeName}" starts with "_", which fails boot on 6.0.0`,
-          suggestion:
+          message: `${
+            hasStoredData
+              ? `"${field}" on content type "${typeName}" starts with "_", which fails boot on 6.0.0; a data report counted stored values (${describeCounts(counts)})`
+              : `"${field}" on content type "${typeName}" starts with "_", which fails boot on 6.0.0`
+          }${collision === undefined ? "" : `; "${collision}" is already declared on "${typeName}", so renaming to it would duplicate the key`}`,
+          suggestion: `${
             counts === undefined
               ? "run `kestrel upgrade data --db <file> --out <report>.json` against a copy of the store, then check again with --data-report <report>.json — see docs/upgrading.md#model-underscore-field"
-              : "a stored value exists in at least one locale; add a migration on the running 5.8.x instance (defineMigration) copying it to the new key before upgrading",
+              : "a stored value exists in at least one locale; add a migration on the running 5.8.x instance (defineMigration) copying it to the new key before upgrading"
+          }${verifiedEmpty ? `; ${removeHint}` : ""}`,
           fix,
           docs: upgradingDocs("model-underscore-field"),
         });

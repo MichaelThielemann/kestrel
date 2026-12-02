@@ -604,6 +604,11 @@ that file back with `check --data-report <report>.json` / `fix --data-report <re
 - A stored value, or a `null`, in at least one locale — the rule still asks, with no default,
   reporting what it saw so you can judge which locales need a migration.
 - No data report at all — the rule asks, with no default, and points at `kestrel upgrade data`.
+- The new name is already declared on the same type (`_foo` next to `foo`) — the rule never renames
+  onto it, whether the name is its own default or your answer: it asks again and names the clash,
+  offering no default. Two keys with one name in the model would let the later definition silently
+  replace the other. A field nothing uses is dropped by deleting it from the model in the config
+  yourself; there is no answer that removes it.
 - An explicit rename answer given without a data report proving the field empty is still applied,
   naming the old column and how to check it. Nothing remembers this across runs by itself: on a
   later `check`/`fix` run given `--data-report <report>.json`, the rule probes the *new* field name's

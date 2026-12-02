@@ -514,6 +514,10 @@
 
 ### Fixed
 
+- `upgrade`: `model/underscore-field` no longer offers the answer `remove`, which never changed anything; the suggestion
+  says to delete an unused field from the model. It no longer renames a field onto a name the same type already
+  declares, whether that name is its own default or your answer: it asks again and names the clash.
+
 - `upgrade`: the `responses/breaking-step-shapes` note for `media.removeFolder` names the right order, `images.removeMany`
   after it, matching `pipelines/media-delete-order`.
 

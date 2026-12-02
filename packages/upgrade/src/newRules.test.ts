@@ -518,6 +518,62 @@ describe("model/underscore-field", () => {
     expect(text).toContain("fields: { renamedHint:");
   });
 
+  const CLASH = { use: "@michaelthielemann/kestrel-content-default", config: { types: { page: { kind: "multi", fields: { hint: { type: "string" }, _hint: { type: "string" } } } } } };
+
+  it("asks instead of renaming onto an already declared name, naming the clash and offering no default", async () => {
+    const p = await project({ configModules: [CLASH] });
+    const findings = await underscoreFieldRule.check(contextFor(p, { dataReport: { underscoreFields: { "page._hint": { unlocalized: 0 } } } }));
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.fix.kind).toBe("ask");
+    expect(findings[0]?.fix.kind === "ask" ? findings[0].fix.choices : undefined).toEqual([]);
+    expect(findings[0]?.message).toContain('"hint" is already declared');
+  });
+
+  it("asks again when the answer names an already declared field", async () => {
+    const p = await project({ configModules: [CLASH] });
+    const findings = await underscoreFieldRule.check(contextFor(p, { answers: new Map([["underscore-field:page._hint", "hint"]]) }));
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.fix.kind).toBe("ask");
+    expect(findings[0]?.message).toContain('"hint" is already declared');
+  });
+
+  it("never gives two fields the same new name, including the default of a double underscore", async () => {
+    const p = await project({ configModules: [{ use: "@michaelthielemann/kestrel-content-default", config: { types: { page: { kind: "multi", fields: { _hint: { type: "string" }, __hint: { type: "string" } } } } } }] });
+    const zero = { unlocalized: 0 };
+    const findings = await underscoreFieldRule.check(contextFor(p, { dataReport: { underscoreFields: { "page._hint": zero, "page.__hint": zero } } }));
+    const asks = findings.filter((f) => f.fix.kind === "ask");
+    expect(findings).toHaveLength(2);
+    expect(asks).toHaveLength(1);
+    expect(findings.find((f) => f.fix.kind !== "ask")?.suggestion).toBe('rename to "hint"');
+    expect(asks[0]?.message).toContain('"hint" is already declared');
+  });
+
+  it("treats an empty or blank answer as no answer", async () => {
+    const p = await project({ configModules: [{ use: "@michaelthielemann/kestrel-content-default", config: { types: { page: { kind: "multi", fields: { _hint: { type: "string" } } } } } }] });
+    for (const blank of ["", "   "]) {
+      const findings = await underscoreFieldRule.check(contextFor(p, { answers: new Map([["underscore-field:page._hint", blank]]) }));
+      expect(findings).toHaveLength(1);
+      expect(findings[0]?.fix.kind).toBe("ask");
+    }
+  });
+
+  it("suggests deleting the field only when the data report shows no stored values", async () => {
+    const p = await project({ configModules: [{ use: "@michaelthielemann/kestrel-content-default", config: { types: { page: { kind: "multi", fields: { _hint: { type: "string" } } } } } }] });
+    const withData = await underscoreFieldRule.check(contextFor(p, { dataReport: { underscoreFields: { "page._hint": { unlocalized: 4 } } } }));
+    expect(withData[0]?.suggestion).not.toContain("delete it from the model");
+    const empty = await underscoreFieldRule.check(contextFor(p, { answers: new Map([["underscore-field:page._hint", "remove"]]), dataReport: { underscoreFields: { "page._hint": { unlocalized: 0 } } } }));
+    expect(empty[0]?.suggestion).toContain("delete it from the model");
+  });
+
+  it("does not offer remove, and an answer remove leaves the question open without an edit", async () => {
+    const p = await project({ configModules: [{ use: "@michaelthielemann/kestrel-content-default", config: { types: { page: { kind: "multi", fields: { _hint: { type: "string" } } } } } }] });
+    const asked = await underscoreFieldRule.check(contextFor(p));
+    expect(asked[0]?.fix.kind === "ask" ? asked[0].fix.choices : undefined).toEqual(["hint"]);
+    const removed = await underscoreFieldRule.check(contextFor(p, { answers: new Map([["underscore-field:page._hint", "remove"]]) }));
+    expect(removed).toHaveLength(1);
+    expect(removed[0]?.fix.kind).toBe("ask");
+  });
+
   it("keeps warning about an orphaned old column after the rename has already been written to the config", async () => {
     const p = await project({ configModules: [{ use: "@michaelthielemann/kestrel-content-default", config: { types: { page: { kind: "multi", fields: { hint: { type: "string" } } } } } }] });
     const findings = await underscoreFieldRule.check(contextFor(p, { dataReport: { underscoreFields: { "page._hint": { unlocalized: 2 } } } }));
