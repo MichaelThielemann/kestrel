@@ -39,7 +39,7 @@ export interface LoadedProject {
   kind: string;
   /** The project's own `kestrel.config.ts` (or equivalent), inside the `scratch` directory `load()` was given. */
   configFile: string;
-  /** Every loaded module's file, keyed by its `use` string. */
+  /** Every loaded module's file, keyed by the loaded module's `name` (`ModuleDefinition.name`), not by its `use` string. */
   moduleFiles: ReadonlyMap<string, string>;
   /** Every file the project's pipelines live in. */
   pipelineFiles: readonly PipelineFile[];
