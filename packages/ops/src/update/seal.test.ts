@@ -26,14 +26,14 @@ describe("waiting for the seal after a stop", () => {
     expect(seal.seal?.segments).toBeGreaterThanOrEqual(0);
   });
 
-  it("names the Kestrel version of the seal as the runtime when neither the run nor the target names one", async () => {
+  it("reads the Kestrel version of the seal when neither the run nor the target names a runtime", async () => {
     const h = await seeded("6.0.0", 300, "6.2.0");
     h.target.reported = {};
     const { stoppedAt } = await h.target.stop();
     const seal = await waitForSeal(await h.context(), stoppedAt);
     expect(seal.state).toBe("sealed");
     expect(seal.seal?.kestrelVersion).toBe("6.2.0");
-    expect(seal.runtime).toBe("6.2.0");
+    expect(seal.runtime).toBeNull();
   });
 
   it("keeps the runtime version the run names over the Kestrel version of the seal", async () => {

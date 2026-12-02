@@ -220,10 +220,9 @@ A frozen backup records how the replica proves the stop was complete. A runtime 
 writes `gen/<generation>/sealed.json` at teardown: the backup reads `sealed`, whatever version the target
 reports, once a listing shows every WAL segment the seal counts, and builds the database from that listing; a
 listing that keeps lacking one stops the backup with exit 1. A seal can also name the version of
-`@michaelthielemann/kestrel` the app ran (`kestrelVersion`, see the replica layout of kestrel-replication-sqlite).
-When the versions a backup records name no Kestrel version, its manifest takes `major` from that field, and when
-nothing else names the running version, the seal's version stands for the runtime. A seal without the field, as
-older releases write it, is read as before. Without it the backup reads `unsealed` (the process stopped without teardown, so frames written after
+`@michaelthielemann/kestrel` the app ran (`kestrelVersion`, see the replica layout of kestrel-replication-sqlite);
+when the versions a backup records tell no Kestrel major, its manifest takes `major` from that field. A seal
+without the field, as older releases write it, still reads `sealed`. Without a seal the backup reads `unsealed` (the process stopped without teardown, so frames written after
 its last sync may be missing), `unsupported` for a runtime before 6, or `unknown` when nothing tells the runtime
 version. The cutover backup of a deploy whose running versions are unknown reads `unsupported` as well when the
 stored data the pending storage migrations convert was written by a release before 6, which then stands for the

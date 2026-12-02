@@ -481,8 +481,8 @@ recorded is refused, an unfinished cutover backup is taken again and the unfinis
 prune removes it, a run that stopped before its cutover backup takes the major the gate recorded for the stored
 data the pending storage migrations convert, so its seal and cutover backup are those of the uninterrupted deploy
 (a run whose gate entry records no major waits for the seal without one, and its cutover backup records the major
-of the Kestrel version the seal names, or, when the seal names none, neither, with a warning), an unfinished migration starts again from the cutover backup, a promotion whose generation is no
-longer the newest is refused, after `promote` it swaps and starts, after `start` it verifies. A rollback that
+of the Kestrel version the seal names, or, when the seal names none, neither, with a warning), an unfinished
+migration starts again from the cutover backup, a promotion whose generation is no longer the newest is refused, after `promote` it swaps and starts, after `start` it verifies. A rollback that
 ended before it started the previous release runs again from its first step. A rollback that already started the
 previous release on the promoted cutover state is not promoted again while the app runs that release: `update
 resume` waits for its readiness and verifies it again, and when that still fails it refuses with exit 1 and leaves

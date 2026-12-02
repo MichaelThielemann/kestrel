@@ -30,14 +30,14 @@ describe("seal of a stopped replica", () => {
     expect(await states("6.0.0")).toEqual(["sealed", "unsealed"]);
   });
 
-  it("reads the Kestrel version a seal names and reports it as the runtime only when the caller knows none", async () => {
+  it("reads the Kestrel version a seal names and keeps the runtime version the caller gives", async () => {
     const store = memoryStore(new MemoryBucket("seal-version"));
     await store.put("database/gen/20261114T120000Z/snapshot.db", new Uint8Array([1]));
     await store.put("database/gen/20261114T120000Z/sealed.json", jsonBytes({ lineage: 1, lastFrame: 4, segments: 0, at: 1, kestrelVersion: "6.3.1" }));
     const [generation] = await listGenerations(store, "database/");
     if (!generation) throw new Error("a generation expected");
     const unknown = await sealOf(store, "database/", generation, null);
-    expect(unknown).toMatchObject({ state: "sealed", runtime: "6.3.1", seal: { lineage: 1, lastFrame: 4, segments: 0, at: 1, kestrelVersion: "6.3.1" } });
+    expect(unknown).toMatchObject({ state: "sealed", runtime: null, seal: { lineage: 1, lastFrame: 4, segments: 0, at: 1, kestrelVersion: "6.3.1" } });
     expect((await sealOf(store, "database/", generation, "6.0.0")).runtime).toBe("6.0.0");
   });
 

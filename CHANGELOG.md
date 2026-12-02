@@ -16,8 +16,8 @@ against the rule reference.
 - `ops`: a seal that names `kestrelVersion` gives the cutover backup of a deploy whose running versions are unknown
   its `major`, ahead of the major the pending storage migrations tell, so the warning that the cutover backup records
   neither no longer comes up for such an app on the Cloud Foundry target. Any other backup of a stopped replica whose
-  versions name no Kestrel version records that major as well, and the seal report names that version as the runtime
-  when nothing else does. A seal without the field is read as before.
+  versions tell no Kestrel major records that major as well. `SealReport.seal` carries the field; a seal without it
+  is read as before.
 - `contracts`: `@michaelthielemann/kestrel-contracts/helpers/password` holds the scrypt password functions both authn
   modules use: `hashPassword`, `hashPasswordAsync`, `verifyPassword`, `verifyPasswordAsync`, `checkPasswordHash`
   (reads a stored hash without throwing and names why it checks no password), `verifyParsedPassword`, `deriveKey`,

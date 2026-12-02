@@ -33,8 +33,8 @@ export interface BackupOptions {
   /** Versions the manifest records in place of the project's and the target's, such as the running versions an update knows. */
   versions?: Record<string, string>;
   /**
-   * The Kestrel major that wrote the backed-up data, recorded as given. Left out, and the versions name no Kestrel
-   * version, the manifest records the major of the Kestrel version the seal of a stopped replica names, if any.
+   * The Kestrel major that wrote the backed-up data, recorded as given. Left out, and the versions tell no Kestrel
+   * major, the manifest records the major of the Kestrel version the seal of a stopped replica names, if any.
    */
   major?: number;
 }
@@ -164,7 +164,7 @@ export async function createBackup(ctx: OpsContext, options: BackupOptions): Pro
   return result;
 }
 
-const namesKestrel = (versions: Readonly<Record<string, string>>): boolean => versions["@michaelthielemann/kestrel"] !== undefined || versions[REPLICATION_PACKAGE] !== undefined;
+const kestrelMajorOf = (versions: Readonly<Record<string, string>>): number | null => majorOf(versions["@michaelthielemann/kestrel"] ?? versions[REPLICATION_PACKAGE] ?? null);
 
 async function writeBackup(ctx: OpsContext, options: BackupOptions, mode: Exclude<BackupMode, { kind: "freeze" }>): Promise<BackupResult> {
   const id = backupId(ctx.envName, ctx.clock(), options.kind);
@@ -236,7 +236,7 @@ async function writeBackup(ctx: OpsContext, options: BackupOptions, mode: Exclud
   await putNew(ctx.backups, ctx.location + keys.derived(id), toJsonl(derived), "application/x-ndjson");
   await recordRecent(ctx, id);
   const versions = options.versions ?? { ...ctx.project.versions, ...facts.packages };
-  const major = options.major ?? (namesKestrel(versions) ? null : majorOf(seal?.seal?.kestrelVersion ?? null));
+  const major = options.major ?? (kestrelMajorOf(versions) === null ? majorOf(seal?.seal?.kestrelVersion ?? null) : null);
   const manifest: Manifest = {
     schema: "kestrel-ops/backup@1",
     id,

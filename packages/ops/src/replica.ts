@@ -151,7 +151,6 @@ export interface SealReport {
   lastFrameAt: number;
   /** The content of `sealed.json` as far as it is known: its counts, its time and, when it names one, the Kestrel version of the app that wrote it. */
   seal: Seal | null;
-  /** The replication runtime version the caller knew; for a seal, else the Kestrel version it names; null when neither tells one. */
   runtime: string | null;
   /** The generation as listed; for a seal, a listing that shows every segment it counts. */
   listed: Generation;
@@ -280,8 +279,7 @@ async function isPlacedOnly(store: ObjectStore, prefix: string, generation: Gene
 /**
  * Classifies the newest generation of a stopped replica. A valid `sealed.json`, read from the store whether or not
  * the listing shows it, makes it sealed whatever the runtime version; the replica is then listed again until it
- * shows every segment the seal counts, and refused when it does not within `poll.attempts` listings. The report of a
- * seal names, when `runtime` is null, the Kestrel version the seal records, if any. Without a seal
+ * shows every segment the seal counts, and refused when it does not within `poll.attempts` listings. Without a seal
  * it is placed when it has a plain time name, carries `origin.json` but neither a WAL segment nor `applied.json`, and
  * `placedUnstarted` confirms that a restore placed it and started no app afterwards, so its snapshot is the whole
  * database; without `placedUnstarted` no generation is placed. Otherwise the generation is unsealed (a sealing
@@ -298,7 +296,7 @@ export async function sealOf(store: ObjectStore, prefix: string, generation: Gen
     return { generation: generation.name, lastFrameAt: listed.lastFrameAt, runtime, state: major === null ? "unknown" : major < SEALING_MAJOR ? "unsupported" : "unsealed", seal: null, listed };
   }
   const listed = await listUntilComplete(store, prefix, generation, () => seal.segments, (missing, listings) => `generation ${generation.name} is sealed with ${seal.segments} segment(s), the listing shows ${seal.segments - missing.length} after ${listings} listings`, poll);
-  return { generation: generation.name, lastFrameAt: listed.lastFrameAt, runtime: runtime ?? seal.kestrelVersion ?? null, state: "sealed", seal, listed };
+  return { generation: generation.name, lastFrameAt: listed.lastFrameAt, runtime, state: "sealed", seal, listed };
 }
 
 /** What {@link promote} needs. */
