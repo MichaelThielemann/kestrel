@@ -35,7 +35,7 @@ beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "kestrel-release-root-"));
   out = join(root, "artifacts");
   published = new Map();
-  distTags = new Map();
+  distTags = new Map([["@example/alpha", {}], ["@example/beta", {}]]);
   failing = new Set();
   for (const [dir, name] of [["alpha", "@example/alpha"], ["beta", "@example/beta"]] as const) {
     mkdirSync(join(root, "packages", dir), { recursive: true });
@@ -141,6 +141,38 @@ describe("release publish", () => {
     const tampered = await run(["publish", "--tag", "v1.2.3", "--dir", out, "--dry-run"], { KESTREL_RELEASE_REGISTRY: url });
     expect(tampered.code).toBe(1);
     expect(tampered.stderr).toContain("example-beta-1.2.3.tgz does not match its recorded checksum");
+  }, 60000);
+});
+
+describe("release publish registry existence", () => {
+  it("refuses, naming the packages, when a package of the release does not exist on the registry, before anything is published and also in a dry run", async () => {
+    await run(["plan", "--tag", "v1.2.3", "--root", root, "--dir", out]);
+    distTags.delete("@example/beta");
+    const result = await run(["publish", "--tag", "v1.2.3", "--dir", out, "--dry-run"], { KESTREL_RELEASE_REGISTRY: await registry() });
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("not on the registry yet: @example/beta;");
+    expect(result.stderr).toContain("RELEASING.md");
+    expect(result.stderr).toContain("nothing of this release is published");
+    expect(result.stderr).not.toContain("@example/alpha");
+    expect(result.stdout).toBe("");
+  }, 60000);
+
+  it("names every missing package at once", async () => {
+    await run(["plan", "--tag", "v1.2.3", "--root", root, "--dir", out]);
+    distTags.clear();
+    const result = await run(["publish", "--tag", "v1.2.3", "--dir", out, "--dry-run"], { KESTREL_RELEASE_REGISTRY: await registry() });
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("not on the registry yet: @example/alpha, @example/beta;");
+  }, 60000);
+
+  it("does not count a done package without a registry entry as missing", async () => {
+    await run(["plan", "--tag", "v1.2.3", "--root", root, "--dir", out]);
+    const alpha = planned().packages.find((entry) => entry.name === "@example/alpha");
+    published.set("@example/alpha/1.2.3", alpha?.integrity ?? "");
+    distTags.delete("@example/alpha");
+    const result = await run(["publish", "--tag", "v1.2.3", "--dir", out, "--dry-run"], { KESTREL_RELEASE_REGISTRY: await registry() });
+    expect(result.code).toBe(0);
+    expect(result.stdout).toBe("done    @example/alpha@1.2.3 (this artifact is already on the registry)\npublish @example/beta@1.2.3 (dist-tag latest)\n");
   }, 60000);
 });
 

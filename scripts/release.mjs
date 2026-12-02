@@ -148,12 +148,15 @@ async function chooseDistTag(version, release, tagsOf) {
   return fail(`${version} is below ${reference.latest}, the published latest of ${reference.name}, in the same major; pass --dist-tag <name> to publish it under another dist-tag`);
 }
 
-async function distTagFor(version, release, override, pending) {
+function cachedTags() {
   const tags = new Map();
-  const tagsOf = async (name) => {
+  return async (name) => {
     if (!tags.has(name)) tags.set(name, await publishedTags(name));
     return tags.get(name);
   };
+}
+
+async function distTagFor(version, release, override, pending, tagsOf) {
   const tag = override ?? await chooseDistTag(version, release, tagsOf);
   if (tag === "latest") return tag;
   for (const entry of pending) {
@@ -192,7 +195,13 @@ async function publish(options) {
   const conflicts = decisions.filter((decision) => decision.action === "conflict").map((decision) => `${decision.entry.name}@${decision.entry.version}`);
   if (conflicts.length > 0) fail(`already on the registry with different content: ${conflicts.join(", ")}; nothing of this release is published`);
   const pending = decisions.filter((decision) => decision.action === "publish").map((decision) => decision.entry);
-  const distTag = pending.length > 0 ? await distTagFor(version, release, options.distTag, pending) : "latest";
+  const tagsOf = cachedTags();
+  const unknown = [];
+  for (const entry of pending) if ((await tagsOf(entry.name)) === null) unknown.push(entry.name);
+  if (unknown.length > 0) {
+    fail(`not on the registry yet: ${unknown.join(", ")}; a package that does not exist there cannot have a trusted publisher, so publish a placeholder of each and trust the workflow first (see RELEASING.md); nothing of this release is published`);
+  }
+  const distTag = pending.length > 0 ? await distTagFor(version, release, options.distTag, pending, tagsOf) : "latest";
   for (const { entry, action } of decisions) {
     if (action === "done") {
       process.stdout.write(`done    ${entry.name}@${entry.version} (this artifact is already on the registry)\n`);
