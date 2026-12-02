@@ -200,9 +200,11 @@ function svgNotes(modules: readonly ModuleRun[], project: ProjectConfig): string
   const { sanitizer } = project;
   if (counts === undefined) return [];
   if (sanitizer?.from !== undefined && (counts.svgSanitized ?? 0) > 0) return [`media/default cleans each 5.x SVG with the sanitize.svg step of ${sanitizer.from} and keeps it an image`];
-  if (sanitizer?.from === undefined && (counts.svgDemoted ?? 0) > 0 && project.problem === undefined && !project.missing && sanitizer?.unloaded === undefined) {
-    return ["no module of the project registers sanitize.svg, so every 5.x SVG is kept as a .bin download"];
+  const demotedWithoutSanitizer = sanitizer?.from === undefined && (counts.svgDemoted ?? 0) > 0 && project.problem === undefined && !project.missing && sanitizer?.unloaded === undefined;
+  if (demotedWithoutSanitizer && sanitizer?.factory !== undefined) {
+    return [`${sanitizer.factory} registers sanitize.svg as a step that takes an argument, but media/default cleans only with a plain sanitize.svg step, so every 5.x SVG is kept as a .bin download; make svg a plain step`];
   }
+  if (demotedWithoutSanitizer) return ["no module of the project registers sanitize.svg, so every 5.x SVG is kept as a .bin download"];
   return [];
 }
 

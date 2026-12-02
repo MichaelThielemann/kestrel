@@ -23,13 +23,16 @@ export interface ConfiguredModule {
 
 /**
  * What {@link projectSvgSanitizer} found: the sanitizer and the module entry it comes from. `broken`
- * says why the entry that registers `sanitize.svg` could not be set up offline and what to change; `unloaded` names the
- * entries that did not load, or whose steps could not be learned offline, while no sanitizer was found among the others.
+ * says why the entry that registers `sanitize.svg` could not be set up offline or does not return it from `steps()`, and
+ * what to change; `factory` names the entry that registers `svg` as a step taking an argument, which media/default does
+ * not count as a cleaner, while no plain `sanitize.svg` step was found among the others; `unloaded` names the entries
+ * that did not load, or whose steps could not be learned offline, while no sanitizer was found among the others.
  */
 export interface ProjectSvgSanitizer {
   sanitize?: SvgSanitizer;
   from?: string;
   broken?: string;
+  factory?: string;
   unloaded?: string;
 }
 
@@ -99,11 +102,14 @@ async function setUpOffline(root: string, entry: ConfiguredModule, definition: M
  * module registers the step is used; its `setup()` gets no contract, so a module that needs one
  * is `broken`, as is one whose config schema or config start-up would refuse. A `sanitize` module
  * whose `describe()` lists no `svg` step is neither parsed nor set up. One whose steps are known only
- * after its `setup()` and that cannot be set up offline is listed under `unloaded`. Without such an entry there is no sanitizer.
+ * after its `setup()` and that cannot be set up offline is listed under `unloaded`. A module whose `describe()` lists
+ * `svg` but whose `steps()` does not return it is `broken`; one whose `svg` step takes an argument is remembered as
+ * `factory` and the search goes on. Without such an entry there is no sanitizer.
  * The sanitizer refuses a file the step answers with a root element outside the SVG namespace.
  */
 export async function projectSvgSanitizer(root: string, modules: readonly ConfiguredModule[]): Promise<ProjectSvgSanitizer> {
   const problems: string[] = [];
+  let factory: string | undefined;
   for (const entry of modules) {
     let definition: ModuleDefinition;
     try {
@@ -122,7 +128,12 @@ export async function projectSvgSanitizer(root: string, modules: readonly Config
       continue;
     }
     const { step } = setUp;
-    if (step === undefined || isStepFactory(step)) continue;
+    if (step === undefined && registers === true) return { from: entry.use, broken: "its describe() lists svg but steps() does not return it; kestrel would refuse to start with it either" };
+    if (step === undefined) continue;
+    if (isStepFactory(step)) {
+      if (registers === true) factory ??= entry.use;
+      continue;
+    }
     const run = step;
     const sanitize: SvgSanitizer = async (file) => {
       try {
@@ -139,5 +150,5 @@ export async function projectSvgSanitizer(root: string, modules: readonly Config
     };
     return { sanitize, from: entry.use };
   }
-  return problems.length === 0 ? {} : { unloaded: problems.join("; ") };
+  return { ...(factory === undefined ? {} : { factory }), ...(problems.length === 0 ? {} : { unloaded: problems.join("; ") }) };
 }

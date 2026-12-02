@@ -749,6 +749,55 @@ describe("kestrel upgrade migrate on the 5.8.1 data", () => {
     expect(tableRows(copy.db, "kestrel_storage_versions")).toEqual([]);
   });
 
+  it("stops before converting anything when describe() of the module that registers sanitize.svg lists svg but steps() does not return it", async () => {
+    const copy = fixtureCopy();
+    const project = projectOf(copy, [{ use: "./svg-cleaner.ts", config: {} }]);
+    writeFileSync(
+      join(project, "svg-cleaner.ts"),
+      [
+        'import { z } from "zod";',
+        'import { defineModule } from "@michaelthielemann/kestrel/defineModule";',
+        "export default defineModule({",
+        '  name: "sanitize/renamed", provides: [], requires: [], configSchema: z.object({}).strict(),',
+        "  async setup() { return {}; },",
+        "  steps: () => ({ svgFile: async (ctx) => ({ ok: true, value: ctx }) }),",
+        '  describe: () => ({ svg: { summary: "cleans SVG files", reads: ["files"], writes: ["files"] } }),',
+        "});",
+        "",
+      ].join("\n"),
+    );
+    const before = files(copy.blobs);
+    const run = await cli(["migrate", "--root", project, "--db", copy.db, "--blobs-dir", copy.blobs, "--answers", keepFile(copy)]);
+    expect(run.code).toBe(2);
+    expect(run.errors).toContain("registers sanitize.svg, but its describe() lists svg");
+    expect(run.errors).toContain("nothing was converted");
+    expect(files(copy.blobs)).toEqual(before);
+  });
+
+  it("keeps every 5.x SVG as a download and names the step that takes an argument", async () => {
+    const copy = fixtureCopy();
+    const project = projectOf(copy, [{ use: "./svg-cleaner.ts", config: {} }]);
+    writeFileSync(
+      join(project, "svg-cleaner.ts"),
+      [
+        'import { z } from "zod";',
+        'import { defineModule } from "@michaelthielemann/kestrel/defineModule";',
+        'import { stepFactory } from "@michaelthielemann/kestrel/context";',
+        "export default defineModule({",
+        '  name: "sanitize/arg", provides: [], requires: [], configSchema: z.object({}).strict(),',
+        "  async setup() { return {}; },",
+        "  steps: () => ({ svg: stepFactory((level) => async (ctx) => ({ ok: true, value: ctx })) }),",
+        '  describe: () => ({ svg: { summary: "cleans SVG files", reads: ["files"], writes: ["files"] } }),',
+        "});",
+        "",
+      ].join("\n"),
+    );
+    const run = await cli(["migrate", "--root", project, "--db", copy.db, "--blobs-dir", copy.blobs, "--answers", keepFile(copy)]);
+    expect(run.code).toBe(0);
+    expect(run.out).toContain("takes an argument");
+    expect(run.out).not.toContain("no module of the project registers sanitize.svg");
+  });
+
   it("opens no network connection", async () => {
     const attempts: string[] = [];
     const deny = (what: string) => (): never => {

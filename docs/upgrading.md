@@ -247,8 +247,10 @@ no longer shows it. That happens when `sanitize.svg` refuses the file (markup wi
 a file above its `maxBytes`), when the cleaned file's root element is not in the SVG namespace (an
 SVG that declares the namespace through an entity of its DOCTYPE, which the cleaning removes, as
 some older drawing programs export it), when its original is missing, and for every 5.x SVG when no
-module of the project registers `sanitize.svg`, which the report says in a note. An SVG whose
-original is missing stays an image only when an earlier, interrupted run already wrote its cleaned
+module of the project registers `sanitize.svg` as a plain step, which the report says in a note. A
+module that registers `svg` as a step taking an argument (usable only as `sanitize.svg:<arg>`) does
+not count: media/default cleans only with a plain `sanitize.svg` step, and the note names that
+module. An SVG whose original is missing stays an image only when an earlier, interrupted run already wrote its cleaned
 copy: the one `.svg` file in the item's `<id>/` folder that no other item uses as its key and that
 `sanitize.svg` leaves unchanged.
 
@@ -260,8 +262,8 @@ copy: the one `.svg` file in the item's `<id>/` folder that no other item uses a
   publish them again, then delete the old item.
 - When the module that registers `sanitize.svg` cannot be set up on its own, without the contracts of
   other modules, its config does not parse, or start-up refuses its config schema (a 5.x
-  `sanitize-svg` next to 6.0.0 media packages), `migrate` stops with exit code `2` before it converts
-  anything.
+  `sanitize-svg` next to 6.0.0 media packages), or its `describe()` lists `svg` while its `steps()` does
+  not return it, `migrate` stops with exit code `2` before it converts anything.
 - When the config does not load, or a module entry does not load and no other one registers
   `sanitize.svg`, `migrate` does not know whether the project would clean its SVGs. If the store
   holds a 5.x SVG, it stops with exit code `2` before it converts anything, and `migrate --plan` says

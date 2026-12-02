@@ -517,6 +517,10 @@
 
 ### Fixed
 
+- `upgrade`: `kestrel upgrade migrate` stops with exit code 2 before converting anything when the module that registers
+  `sanitize.svg` lists `svg` in `describe()` but does not return it from `steps()`, instead of keeping every 5.x SVG as
+  a `.bin` download. When `svg` is a step that takes an argument, `migrate` still keeps them as downloads, as media/default
+  does at runtime, and its note names that module instead of saying no module registers `sanitize.svg`.
 - `upgrade`: `deps/kestrel-range` leaves `link:`, `workspace:`, `catalog:` and other protocol ranges and `latest`
   alone instead of replacing them with `^6.0.0`, and reads `^6` and `6.x` as 6.x. It reports
   `@michaelthielemann/kestrel-cli` listed in both dependency blocks as listed twice instead of as a wrong range, and

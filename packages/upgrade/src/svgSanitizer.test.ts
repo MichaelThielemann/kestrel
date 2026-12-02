@@ -2,7 +2,7 @@ import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
-import type { Context } from "@michaelthielemann/kestrel/context";
+import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import type { ModuleDefinition } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { projectSvgSanitizer } from "./svgSanitizer.ts";
@@ -39,6 +39,21 @@ function sanitizeModule(configSchema: unknown, answer: (data: Uint8Array) => Uin
       configSchema,
       setup: () => Promise.resolve({}),
       steps: () => ({ svg: (ctx: Context) => Promise.resolve(ok({ ...ctx, files: ctx.files.map((f) => ({ ...f, data: answer(f.data) })) })) }),
+      describe: () => ({ svg: { summary: "cleans SVG files", reads: ["files"], writes: ["files"] } }),
+    },
+    "host",
+  );
+}
+
+function sanitizeModuleWithSteps(steps: () => Record<string, unknown>): ModuleDefinition {
+  return boundaryCast<ModuleDefinition>(
+    {
+      name: "sanitize/test",
+      provides: [],
+      requires: [],
+      configSchema: z.object({}).strict(),
+      setup: () => Promise.resolve({}),
+      steps,
       describe: () => ({ svg: { summary: "cleans SVG files", reads: ["files"], writes: ["files"] } }),
     },
     "host",
@@ -103,5 +118,20 @@ describe("the project's sanitize.svg in kestrel upgrade migrate", () => {
     expect(alone.broken).toBeUndefined();
     expect(alone.sanitize).toBeUndefined();
     expect(alone.unloaded).toContain("./sanitize-html.ts could not be set up offline");
+  });
+
+  it("is broken when describe() lists svg but steps() does not return it", async () => {
+    const found = await projectSvgSanitizer(tmpdir(), [{ use: "./svg-cleaner.ts", config: {}, definition: () => Promise.resolve(sanitizeModuleWithSteps(() => ({ svgFile: () => Promise.resolve(ok({})) }))) }]);
+    expect(found.broken).toContain("its describe() lists svg but steps() does not return it");
+    expect(found.sanitize).toBeUndefined();
+    expect(found.from).toBe("./svg-cleaner.ts");
+  });
+
+  it("remembers an svg step that takes an argument as factory without refusing", async () => {
+    const factory = stepFactory((arg: string) => (ctx: Context) => Promise.resolve(ok({ ...ctx, result: arg })));
+    const found = await projectSvgSanitizer(tmpdir(), [{ use: "./svg-cleaner.ts", config: {}, definition: () => Promise.resolve(sanitizeModuleWithSteps(() => ({ svg: factory }))) }]);
+    expect(found.factory).toBe("./svg-cleaner.ts");
+    expect(found.broken).toBeUndefined();
+    expect(found.sanitize).toBeUndefined();
   });
 });
