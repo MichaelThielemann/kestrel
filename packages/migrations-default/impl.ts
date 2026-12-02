@@ -8,6 +8,7 @@ import type { Validate } from "@michaelthielemann/kestrel-contracts/validate";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import type { Err } from "@michaelthielemann/kestrel/result";
+import { deepEqual } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
 export const LEDGER = "content_migrations";
 
@@ -53,25 +54,6 @@ function fromContent(error: ContentError): MigrationsError {
 function fromPersistence(error: PersistenceError): MigrationsError {
   if (error.code === "NOT_FOUND") throw new Error(`migrations: unexpected persistence@1 error ${error.code}: ${error.message}`);
   return boundaryCast<MigrationsError>(error, "host");
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
-function deepEqual(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (Array.isArray(a) || Array.isArray(b)) {
-    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
-    return a.every((v, i) => deepEqual(v, b[i]));
-  }
-  if (isRecord(a) && isRecord(b)) {
-    const ak = Object.keys(a);
-    const bk = Object.keys(b);
-    if (ak.length !== bk.length) return false;
-    return ak.every((k) => Object.hasOwn(b, k) && deepEqual(a[k], b[k]));
-  }
-  return false;
 }
 
 const META_KEYS = new Set(["id", "createdAt", "updatedAt", "_translations", "_locales", "_locale", "_links"]);

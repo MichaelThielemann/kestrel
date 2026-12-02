@@ -10,6 +10,7 @@ import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { createMfaTotp, type MfaTotp } from "./impl.ts";
+import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
 export const configSchema = z
   .object({
@@ -49,10 +50,6 @@ function usernameOf(ctx: Context): string {
   if (typeof claimed === "string") return claimed;
   const given = ctx.payload.username ?? ctx.payload.email;
   return typeof given === "string" ? given : "";
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 const CREDENTIALS_INPUT = { type: "object", properties: { username: { type: "string", maxLength: 320 }, email: { type: "string", maxLength: 320 }, password: { type: "string" }, enrollmentCode: { type: "string", maxLength: 64 } }, required: ["password"], additionalProperties: false } as const;

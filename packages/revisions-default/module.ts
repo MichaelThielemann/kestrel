@@ -9,6 +9,7 @@ import { defineModule, type JsonSchema } from "@michaelthielemann/kestrel/define
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { createRevisionsDefault, documentOf, restoreReportOf, snapshotFields, statusOf, withoutDropped, type RevisionsConfig, type RevisionsDefault } from "./impl.ts";
+import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
 /** The locale recorded when the consumer's content model declares no locales at all. */
 export const NO_LOCALE = "*";
@@ -76,10 +77,6 @@ function countOf(ctx: Context, key: string): number | undefined {
 function labelOf(ctx: Context): string | null {
   const raw = ctx.payload.label;
   return typeof raw === "string" && raw.trim() !== "" ? raw.trim() : null;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function formerAuthorOf(ctx: Context): string | null {

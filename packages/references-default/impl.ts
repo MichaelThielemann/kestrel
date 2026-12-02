@@ -7,6 +7,8 @@ import { eachPage } from "@michaelthielemann/kestrel-contracts/helpers/paging";
 import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
 import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
 import { collectSchemaRefs, walkedProjection } from "./schema-refs.ts";
+import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 
 export { REF_KEYWORD } from "./schema-refs.ts";
 
@@ -77,15 +79,7 @@ export interface References {
 
 const PAGE = 100;
 
-function definition(field: FieldType | FieldDefinition): FieldDefinition {
-  return typeof field === "string" ? { type: field } : field;
-}
-
 type SchemaReader = () => Promise<Record<string, unknown>>;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 /** Reads a JSON Schema file, throwing with the field and path when it is missing or not a JSON object. */
 export async function readSchemaFile(key: string, path: string): Promise<SchemaSource> {
@@ -128,7 +122,7 @@ export function extractionHash(config: Config, model: ContentModel): string {
     .sort()
     .flatMap((type) =>
       Object.entries(model.types[type]?.fields ?? {})
-        .map(([field, raw]) => ({ type, field, def: definition(raw) }))
+        .map(([field, raw]) => ({ type, field, def: contentFieldDefinition(raw) }))
         .filter(({ def }) => def.type === "ref" || def.type === "json")
         .map(({ type: owner, field, def }) => ({ type: owner, field, kind: def.type, to: def.to ?? null, localized: def.localized === true })),
     );
@@ -142,7 +136,7 @@ export function createReferencesDefault(config: Config, content: Content, db: Pe
   const locales = model.locales ?? [];
   const fieldsOfType = (type: string, kind: FieldType): Array<[string, FieldDefinition]> =>
     Object.entries(model.types[type]?.fields ?? {})
-      .map(([f, raw]) => [f, definition(raw)] as [string, FieldDefinition])
+      .map(([f, raw]) => [f, contentFieldDefinition(raw)] as [string, FieldDefinition])
       .filter(([, def]) => def.type === kind);
   const refFields = (type: string): Array<[string, FieldDefinition]> => fieldsOfType(type, "ref");
   const jsonFields = (type: string): Array<[string, FieldDefinition]> => fieldsOfType(type, "json");
@@ -156,7 +150,7 @@ export function createReferencesDefault(config: Config, content: Content, db: Pe
   for (const [key, source] of Object.entries(config.schemas ?? {})) {
     const at = key.indexOf(".");
     const raw = at < 0 ? undefined : model.types[key.slice(0, at)]?.fields[key.slice(at + 1)];
-    if (raw === undefined || definition(raw).type !== "json") throw new Error(`references/default: schema "${key}" must name a json field of the content model`);
+    if (raw === undefined || contentFieldDefinition(raw).type !== "json") throw new Error(`references/default: schema "${key}" must name a json field of the content model`);
     schemas.set(key, schemaReader(key, source, config.watch === true));
   }
   for (const [name, target] of Object.entries(config.targets)) {
@@ -387,7 +381,7 @@ export async function referrersLive(content: Content, target: string, id: string
   const out: Referrer[] = [];
   for (const type of Object.keys(model.types)) {
     for (const [field, raw] of Object.entries(model.types[type]?.fields ?? {})) {
-      const def = definition(raw);
+      const def = contentFieldDefinition(raw);
       if (def.type !== "ref" || def.to !== target) continue;
       const fieldLocales = def.localized ? (model.locales ?? []) : [undefined];
       for (const locale of fieldLocales) {

@@ -13,6 +13,7 @@ import { guardStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape
 import { SEARCHED_TEXT_FIELDS } from "./searchTexts.ts";
 import { storage } from "./storage.ts";
 import { createMediaDefault, MEDIA_KINDS, publishedFileOf, SORTABLE, type ListOptions, type Media, type MediaItem, type MediaKind, type SortField, type TrashListOptions } from "./impl.ts";
+import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
 const LARGE_FILE_THRESHOLD = 32 * 1024 * 1024;
 
@@ -88,10 +89,6 @@ function listOptions(payload: Record<string, unknown>, fallback: number): ListOp
   const type = first(payload.type);
   if (type !== undefined && isMediaKind(type)) options.mediaKind = type;
   return options;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 const MAX_REQUEST_IDS = 200;

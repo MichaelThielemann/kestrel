@@ -8,6 +8,7 @@ import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { COLLECTIONS, createRedirects, requestPath, type Move, type Redirects } from "./impl.ts";
 import { DEFAULT_RESERVED_PATHS, MAX_MATCH_PATHS, REDIRECT_RULE_REASONS, RedirectRuleError } from "./rules.ts";
+import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
 export const configSchema = z
   .object({
@@ -28,10 +29,6 @@ const SKIPPED_RULE_SCHEMA = { type: "object", properties: { row: { type: "intege
 const MATCH_SCHEMA = { type: "object", properties: { row: { type: "integer" }, from: { type: "string" }, to: { type: "string" }, status: { type: "integer", enum: [301, 302, 307, 308] } }, required: ["row", "from", "to", "status"] };
 const MOVE_SCHEMA = { type: "object", properties: { type: { type: "string" }, id: { type: "string" }, locale: { type: "string" }, from: { type: ["string", "null"] }, to: { type: ["string", "null"] }, seq: { type: "number" } }, required: ["type", "id", "locale", "from", "to", "seq"] };
 const AUTO_REDIRECT_SCHEMA = { type: "object", properties: { from: { type: "string" }, to: { type: "string" }, type: { type: "string" }, docId: { type: "string" }, locale: { type: "string" }, seq: { type: "number" } }, required: ["from", "to", "type", "docId", "locale", "seq"] };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function isMove(value: unknown): value is Move {
   if (!isRecord(value)) return false;

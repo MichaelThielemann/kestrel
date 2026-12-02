@@ -10,6 +10,7 @@ import { first, stepFactory, type Context } from "@michaelthielemann/kestrel/con
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { createReferencesDefault, readSchemaFile, type IndexEntry, type References, type Referrer, type SchemaSource } from "./impl.ts";
+import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
 export const configSchema = z
   .object({
@@ -37,10 +38,6 @@ async function visibleRows(refs: Instance, identity: Identity | undefined, rows:
     if (decision.value) allowed.add(type);
   }
   return ok(rows.filter((row) => allowed.has(row.fromType)));
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 export default defineModule({

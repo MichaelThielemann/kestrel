@@ -13,8 +13,13 @@ export const FIELD_SCHEMA: Record<FieldType, JsonSchema> = {
   ref: { type: "string", description: "id of the referenced document" },
 };
 
+/** Normalises a content field given as `"text"` or as `{ type, … }` to its object form. */
+export function contentFieldDefinition(raw: FieldType | FieldDefinition): FieldDefinition {
+  return typeof raw === "string" ? { type: raw } : raw;
+}
+
 export function fieldSchema(raw: FieldType | FieldDefinition, nullable: boolean): JsonSchema {
-  const def = typeof raw === "string" ? { type: raw } : raw;
+  const def = contentFieldDefinition(raw);
   const base: JsonSchema = { ...FIELD_SCHEMA[def.type] };
   if (def.type === "enum") base.enum = def.options ?? [];
   if (def.type === "ref") base.description = `id of a ${def.to ?? "document"}`;

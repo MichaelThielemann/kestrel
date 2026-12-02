@@ -5,6 +5,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { noteRead } from "@michaelthielemann/kestrel/reads";
 import type { Err } from "@michaelthielemann/kestrel/result";
 import type { Document, FieldType as StorageType, Filter, FindOptions, Persistence, PersistenceError, Schema } from "@michaelthielemann/kestrel-contracts/persistence";
+import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 
 /** The members every document carries and the system sets: `id`, `createdAt`, `updatedAt`. A filter or sort may name them on any type. */
 export const SYSTEM_FIELDS: ReadonlySet<string> = new Set(["id", "createdAt", "updatedAt"]);
@@ -12,10 +13,6 @@ const RESERVED = SYSTEM_FIELDS;
 const LOCALE_CODE = /^[A-Za-z0-9_-]+$/;
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const STORAGE: Record<FieldType, StorageType> = { text: "string", richtext: "string", slug: "string", enum: "string", ref: "string", number: "number", date: "number", boolean: "boolean", json: "json" };
-
-function definition(field: FieldType | FieldDefinition): FieldDefinition {
-  return typeof field === "string" ? { type: field } : field;
-}
 
 function check(def: FieldDefinition, value: unknown): { ok: true; value: unknown } | { ok: false; message: string } {
   switch (def.type) {
@@ -43,7 +40,7 @@ function check(def: FieldDefinition, value: unknown): { ok: true; value: unknown
 }
 
 function hasLocalizedField(model: ContentModel): boolean {
-  return Object.values(model.types).some((type) => Object.values(type.fields).some((raw) => definition(raw).localized === true));
+  return Object.values(model.types).some((type) => Object.values(type.fields).some((raw) => contentFieldDefinition(raw).localized === true));
 }
 
 function assertLocaleColumns(model: ContentModel): void {
@@ -64,7 +61,7 @@ export function validateModel(model: ContentModel): void {
     if (!type.completeWhen) continue;
     const raw = type.fields[type.completeWhen.field];
     if (!raw) throw new Error(`content/default: completeWhen of "${name}" names unknown field "${type.completeWhen.field}"`);
-    if (!definition(raw).localized) throw new Error(`content/default: completeWhen of "${name}" needs a localized field`);
+    if (!contentFieldDefinition(raw).localized) throw new Error(`content/default: completeWhen of "${name}" needs a localized field`);
   }
   if (model.locales !== undefined) {
     if (locales.length === 0) throw new Error("content/default: locales must not be empty");
@@ -73,7 +70,7 @@ export function validateModel(model: ContentModel): void {
   for (const [name, type] of Object.entries(model.types)) {
     if (!/^[a-z][a-z0-9_]*$/.test(name)) throw new Error(`content/default: invalid type name "${name}"`);
     for (const [field, raw] of Object.entries(type.fields)) {
-      const def = definition(raw);
+      const def = contentFieldDefinition(raw);
       if (RESERVED.has(field) || field.startsWith("_") || field.includes("__")) throw new Error(`content/default: field name "${field}" of "${name}" is reserved – names starting with "_" belong to the system`);
       if (!(def.type in STORAGE)) throw new Error(`content/default: unknown field type "${String(def.type)}" in "${name}.${field}"`);
       if (def.type === "enum" && (def.options === undefined || def.options.length === 0)) throw new Error(`content/default: enum "${name}.${field}" needs options`);
@@ -135,7 +132,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
   for (const [name, type] of Object.entries(model.types)) {
     const schema: Schema = { createdAt: "number", updatedAt: "number" };
     for (const [field, raw] of Object.entries(type.fields)) {
-      const def = definition(raw);
+      const def = contentFieldDefinition(raw);
       const stored = def.unique ? { type: STORAGE[def.type], unique: true } : STORAGE[def.type];
       if (def.localized) for (const locale of locales) schema[column(field, def, locale)] = stored;
       else schema[field] = stored;
@@ -154,7 +151,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
       else if (!Object.hasOwn(type.fields, field)) errors.push({ field, message: "unknown field" });
     }
     for (const [field, raw] of Object.entries(type.fields)) {
-      const def = definition(raw);
+      const def = contentFieldDefinition(raw);
       const value = data[field];
       if (value === undefined || value === null) {
         if (def.required && (mode === "create" || (rejectNullRequired && value === null && !def.localized))) errors.push({ field, message: "required" });
@@ -171,7 +168,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
   const toRow = (typeName: string, fields: Record<string, unknown>, locale: string | undefined): Record<string, unknown> => {
     const type = typeOf(typeName);
     const row: Record<string, unknown> = {};
-    for (const [field, value] of Object.entries(fields)) row[column(field, definition(boundaryCast<FieldType | FieldDefinition>(type.fields[field], "host")), locale)] = value;
+    for (const [field, value] of Object.entries(fields)) row[column(field, contentFieldDefinition(boundaryCast<FieldType | FieldDefinition>(type.fields[field], "host")), locale)] = value;
     return row;
   };
 
@@ -180,7 +177,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     const doc: Record<string, unknown> = { id: row.id, createdAt: row.createdAt, updatedAt: row.updatedAt };
     const origins: Record<string, string> = {};
     for (const [field, raw] of Object.entries(type.fields)) {
-      const def = definition(raw);
+      const def = contentFieldDefinition(raw);
       if (!def.localized) {
         doc[field] = row[field] ?? null;
         continue;
@@ -197,7 +194,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     }
     if (fallback) doc._locales = origins;
     if (locales.length > 0) {
-      const localized = Object.entries(type.fields).map(([f, raw]) => [f, definition(raw)] as [string, FieldDefinition]).filter(([, def]) => def.localized);
+      const localized = Object.entries(type.fields).map(([f, raw]) => [f, contentFieldDefinition(raw)] as [string, FieldDefinition]).filter(([, def]) => def.localized);
       const decisive = localized.some(([, def]) => def.required) ? localized.filter(([, def]) => def.required) : localized;
       const translations: Record<string, boolean> = {};
       for (const l of locales) translations[l] = decisive.length > 0 && decisive.every(([f, def]) => row[column(f, def, l)] !== null && row[column(f, def, l)] !== undefined);
@@ -216,7 +213,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
       }
       const raw = Object.hasOwn(type.fields, field) ? type.fields[field] : undefined;
       if (!raw) throw new Error(`content/default: unknown field "${field}" in filter for "${typeName}"`);
-      out[column(field, definition(raw), locale)] = value;
+      out[column(field, contentFieldDefinition(raw), locale)] = value;
     }
     return out;
   };
@@ -225,10 +222,10 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     const type = typeOf(typeName);
     const rule = type.completeWhen;
     if (!rule || locale === undefined) return ok();
-    const stateField = definition(boundaryCast<FieldType | FieldDefinition>(type.fields[rule.field], "host"));
+    const stateField = contentFieldDefinition(boundaryCast<FieldType | FieldDefinition>(type.fields[rule.field], "host"));
     if (merged[column(rule.field, stateField, locale)] !== rule.equals) return ok();
     const missing = Object.entries(type.fields)
-      .map(([f, raw]) => [f, definition(raw)] as [string, FieldDefinition])
+      .map(([f, raw]) => [f, contentFieldDefinition(raw)] as [string, FieldDefinition])
       .filter(([f, def]) => def.localized && def.required && f !== rule.field && (merged[column(f, def, locale)] === null || merged[column(f, def, locale)] === undefined))
       .map(([f]) => f);
     if (missing.length > 0) return fieldFailure(typeName, [{ field: rule.field, message: `cannot be "${rule.equals}" for ${locale}: ${missing.join(", ")} missing` }]);
@@ -246,7 +243,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
   const assertUnique = async (typeName: string, fields: Record<string, unknown>, locale: string | undefined, exceptId?: string): Promise<Result<void, ContentError>> => {
     const type = typeOf(typeName);
     for (const [field, raw] of Object.entries(type.fields)) {
-      const def = definition(raw);
+      const def = contentFieldDefinition(raw);
       if (!def.unique || fields[field] === undefined || fields[field] === null) continue;
       const existing = await db.findOne<Document>(typeName, { [column(field, def, locale)]: fields[field] });
       if (isErr(existing)) return existing;
@@ -294,7 +291,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     }
     if (expected !== undefined && existing.value.updatedAt !== expected) return stale(typeName, existing.value.id, existing.value.updatedAt);
     const cleared: Record<string, unknown> = {};
-    for (const [field, raw] of Object.entries(type.fields)) cleared[column(field, definition(raw), locale.value)] = null;
+    for (const [field, raw] of Object.entries(type.fields)) cleared[column(field, contentFieldDefinition(raw), locale.value)] = null;
     const row = await write(typeName, existing.value, { ...cleared, ...toRow(typeName, fields, locale.value), updatedAt: touched(existing.value) }, expected);
     if (isErr(row)) return row.error.code === "NOT_FOUND" && expected !== undefined ? stale(typeName, existing.value.id, null) : row;
     return ok(fromRow(typeName, row.value, locale.value));
@@ -332,7 +329,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     if (Object.values(translations).filter(Boolean).length === 1) return err(failure("CONFLICT", `${typeName}/${id}: ${locale} is the last translation – remove the document`));
     const cleared: Record<string, unknown> = {};
     for (const [field, raw] of Object.entries(type.fields)) {
-      const def = definition(raw);
+      const def = contentFieldDefinition(raw);
       if (def.localized) cleared[column(field, def, locale)] = null;
     }
     const row = await write(typeName, existing.value, { ...cleared, updatedAt: touched(existing.value) }, expected);

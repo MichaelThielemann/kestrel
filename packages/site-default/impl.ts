@@ -13,6 +13,7 @@ export { createSitePaths, type SitePaths, type SitePathsDeps } from "./paths.ts"
 export { routesConfig, type Mounts, type Move, type Route, type RoutesConfig } from "./routes.ts";
 import { splitTail, tailOf, withRouteConditions, type Route } from "./routes.ts";
 import { pathOfTail, prefixSource } from "./table.ts";
+import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
 interface Rules {
   home: string | null;
@@ -58,10 +59,6 @@ export function splitPath(path: string, locales: string[], prefixPrimary: boolea
   }
   if (second !== undefined || (prefixPrimary && locales.length > 0)) return null;
   return { slug: first ?? "" };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function rewrite(value: unknown, paths: Map<string, string | null>): unknown {

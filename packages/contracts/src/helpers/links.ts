@@ -1,8 +1,5 @@
 import { INTERNAL_REF, type InternalRef } from "../links.ts";
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+import { isRecord } from "./guards.ts";
 
 function collect(value: unknown, out: Set<string>): void {
   if (typeof value === "string") {

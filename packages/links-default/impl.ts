@@ -4,6 +4,7 @@ import type { Document, Filter, Persistence } from "@michaelthielemann/kestrel-c
 import { isIP } from "node:net";
 import { isPrivateAddress, isPrivateHost, normalizeHostname } from "./address.ts";
 import { httpFetcher, systemResolver, type Fetcher, type Resolver } from "./outbound.ts";
+import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 
 export { isPrivateAddress, isPrivateHost } from "./address.ts";
 export { httpFetcher, systemResolver, type Fetcher, type Resolver } from "./outbound.ts";
@@ -58,10 +59,6 @@ const PAGE = 100;
 const MAX_REDIRECTS = 5;
 const URL_PATTERN = /https?:\/\/[^\s"'<>()\]]+/g;
 const TEXT_TYPES = new Set<FieldType>(["text", "richtext", "json"]);
-
-function definition(field: FieldType | FieldDefinition): FieldDefinition {
-  return typeof field === "string" ? { type: field } : field;
-}
 
 /** Collects the distinct `http(s)` URLs of at most `MAX_URL_LENGTH` characters in a string or nested JSON value, stopping once `out` holds `limit` of them. */
 export function findUrls(value: unknown, out = new Set<string>(), limit = Number.POSITIVE_INFINITY): Set<string> {
@@ -122,7 +119,7 @@ export async function createLinksDefault(
 
   const textFields = (type: string): Array<[string, FieldDefinition]> =>
     Object.entries(model.types[type]?.fields ?? {})
-      .map(([f, raw]) => [f, definition(raw)] as [string, FieldDefinition])
+      .map(([f, raw]) => [f, contentFieldDefinition(raw)] as [string, FieldDefinition])
       .filter(([, def]) => TEXT_TYPES.has(def.type));
   const knownType = (type: string): void => {
     if (!(type in model.types)) throw new Error(`links/default: unknown type "${type}"`);

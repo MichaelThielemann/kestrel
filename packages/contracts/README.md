@@ -183,7 +183,9 @@ frozen shapes in `events.steps`), `helpers/persistence.owned` (`ownedPersistence
 `helpers/password` (`hashPassword`, `hashPasswordAsync`, `checkPasswordHash`, `malformedHashError`, `deriveKey`,
 `verifyParsedPassword`, `verifyPassword`, `verifyPasswordAsync`, `weakerThan`, `SCRYPT_PARAMS`, `SCRYPT2_PARAMS`,
 `MAX_SCRYPT_MEMORY`),
-`helpers/content-schema` (`documentSchema`, `fieldSchema`), `helpers/step-argument` (`parseStepArgument` — splits a
+`helpers/content-schema` (`documentSchema`, `fieldSchema`, `contentFieldDefinition` — a content field given as `"text"` or as
+`{ type, … }` in its object form), `helpers/guards` (`isRecord` — a plain object, never an array or `null` — and
+`deepEqual`, structural equality of JSON-like values), `helpers/step-argument` (`parseStepArgument` — splits a
 factory step's argument `target?key=value` into `target`, the converted `fixed` values the content and site steps
 filter on, and the `raw` strings; a key given twice keeps its last entry), `helpers/json-schema` (`resolveSchema`,
 `isSchemaNode`, `jsonTypeOf`, `declaresType`, `typeTag` — JSON Schema resolution shared by the walkers of

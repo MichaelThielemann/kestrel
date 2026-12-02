@@ -2,6 +2,7 @@ import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
 import { err, failure, ok, type Result } from "../errors.ts";
 import type { NewRevision, PruneReport, PruneScope, Revision, RevisionListOptions, RevisionPage, Revisions, RevisionsError, RevisionSummary } from "../revisions.ts";
+import { deepEqual } from "../helpers/guards.ts";
 
 export interface FakeRevisionsOptions {
   /** How many newest revisions per (collection, document, locale) `prune` keeps. */
@@ -12,25 +13,6 @@ export interface FakeRevisionsOptions {
 type Stored = Revision;
 
 const groupKey = (collection: string, documentId: string, locale: string): string => JSON.stringify([collection, documentId, locale]);
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function deepEqual(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (Array.isArray(a) || Array.isArray(b)) {
-    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
-    return a.every((v, i) => deepEqual(v, b[i]));
-  }
-  if (isRecord(a) && isRecord(b)) {
-    const ak = Object.keys(a);
-    const bk = Object.keys(b);
-    if (ak.length !== bk.length) return false;
-    return ak.every((k) => Object.hasOwn(b, k) && deepEqual(a[k], b[k]));
-  }
-  return false;
-}
 
 function summaryOf(entry: Stored): RevisionSummary {
   const { snapshot: _snapshot, ...summary } = entry;

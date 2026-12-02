@@ -15,6 +15,7 @@ import { createSitePaths, type RebuildPlan, type SitePaths } from "./paths.ts";
 import { PATHS_MOVED, routesConfig, splitTail, type RoutesConfig } from "./routes.ts";
 import { COLLECTIONS, reachablePath } from "./table.ts";
 import { checkPathWiring, checkRoutedModel } from "./wiring.ts";
+import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
 const routeSchema = z
   .object({
@@ -51,10 +52,6 @@ function siteRules(fixed: Record<string, unknown>): SiteRules {
   if (typeof fixed.home === "string") rules.home = fixed.home;
   if (typeof fixed.slugField === "string") rules.slugField = fixed.slugField;
   return rules;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function routedPaths(site: SiteDefault, step: string, type?: string): SitePaths {

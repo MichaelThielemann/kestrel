@@ -20,6 +20,7 @@ import { LLMS_KEY, validateLlmsConfig } from "./llms.ts";
 import { normalizeSiteUrl } from "./site-url.ts";
 import { createBackgroundLoop, type BackgroundLoop, type PassOutcome } from "./loop.ts";
 import type { configSchema } from "./module.ts";
+import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
 export const STATUS = "delivery_publish_status";
 export const DEPENDENCIES = "delivery_dependencies";
@@ -304,10 +305,6 @@ function errorText(error: unknown): string {
 
 function bytes(data: Uint8Array | string): Uint8Array {
   return typeof data === "string" ? new TextEncoder().encode(data) : data;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function readsOf(plan: SetPlan): readonly ObservedRead[] {

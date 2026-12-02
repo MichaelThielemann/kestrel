@@ -2,7 +2,7 @@ import { z } from "zod";
 import { CONTENT, type ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import { narrowListTranslations, publishedLocale } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
-import { documentSchema, fieldSchema } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
+import { contentFieldDefinition, documentSchema, fieldSchema } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import type { JsonSchema } from "@michaelthielemann/kestrel/defineModule";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -177,7 +177,7 @@ function describeContent(content: ContentInstance) {
     const properties: Record<string, JsonSchema> = {};
     const required: string[] = [];
     for (const [name, raw] of Object.entries(fields)) {
-      const def = typeof raw === "string" ? { type: raw } : raw;
+      const def = contentFieldDefinition(raw);
       const nullable = mode === "update" ? !(content.rejectNullRequired && def.required && !def.localized) : !def.required;
       properties[name] = fieldSchema(raw, nullable);
       if (mode === "create" && def.required) required.push(name);

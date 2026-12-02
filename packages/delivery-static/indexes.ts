@@ -8,6 +8,7 @@ import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { copyKeyOf, gzipBytes, isCompressible } from "./compress.ts";
 import { pageUrl } from "./site-url.ts";
 import { BODY_HEADING_OFFSET, bodyOf, buildLlmsTxt, extractMain, htmlToMarkdown, LLMS_CONTENT_TYPE, LLMS_FULL_KEY, LLMS_KEY, llmsFullPieces, type LlmsConfig, type LlmsFullPage, type LlmsFullSection, type LlmsSection } from "./llms.ts";
+import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
 export { normalizeSiteUrl, pageUrl } from "./site-url.ts";
 
@@ -220,10 +221,6 @@ async function joined(parts: readonly Uint8Array[]): Promise<Uint8Array> {
 
 function text(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() !== "" ? value : undefined;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps): IndexFiles {

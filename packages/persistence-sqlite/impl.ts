@@ -13,6 +13,7 @@ import type { Document, FieldDefinition, FieldType, Filter, FindManyOptions, New
 
 import { warnSchemaDrift, type TableColumn } from "./schemaDrift.ts";
 import { storageFaultOf, type StorageFault } from "./storageFault.ts";
+import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
 export interface Config {
   file: string;
@@ -55,10 +56,6 @@ const COLUMN_TYPE: Record<FieldType, string> = { string: "TEXT", number: "REAL",
 function quote(identifier: string, what: string): string {
   if (!IDENTIFIER.test(identifier)) throw new Error(`persistence/sqlite: invalid ${what} "${identifier}"`);
   return `"${identifier}"`;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 export function persistenceFailure(cause: unknown): PersistenceError | null {

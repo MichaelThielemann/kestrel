@@ -4,6 +4,7 @@ import type { Document, Persistence, PersistenceError } from "@michaelthielemann
 import type { NewRevision, PruneReport, PruneScope, RestoreReport, Revision, RevisionAuthor, RevisionListOptions, RevisionPage, Revisions, RevisionsError, RevisionSummary } from "@michaelthielemann/kestrel-contracts/revisions";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
+import { deepEqual } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
 export const ENTRIES = "revisions_entries";
 export const HEADS = "revisions_heads";
@@ -69,25 +70,6 @@ function storageError(error: PersistenceError): RevisionsError {
 
 function headKey(collection: string, documentId: string, locale: string): string {
   return `${collection}\u0000${documentId}\u0000${locale}`;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function deepEqual(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (Array.isArray(a) || Array.isArray(b)) {
-    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
-    return a.every((v, i) => deepEqual(v, b[i]));
-  }
-  if (isRecord(a) && isRecord(b)) {
-    const ak = Object.keys(a);
-    const bk = Object.keys(b);
-    if (ak.length !== bk.length) return false;
-    return ak.every((k) => Object.hasOwn(b, k) && deepEqual(a[k], b[k]));
-  }
-  return false;
 }
 
 function summaryOf(row: EntryRow): RevisionSummary {

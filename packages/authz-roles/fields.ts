@@ -1,5 +1,6 @@
 import { isBinaryResult } from "@michaelthielemann/kestrel/context";
 import type { JsonSchema, NarrowsDeclaration } from "@michaelthielemann/kestrel/defineModule";
+import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
 /** Where the items of an answer are; see {@link NarrowsDeclaration.shape}. */
 export type AnswerShape = NarrowsDeclaration["shape"];
@@ -14,10 +15,6 @@ export const FIELD_PATH = /^[A-Za-z_][A-Za-z0-9_-]*(\[\])?(\.[A-Za-z_][A-Za-z0-9
 export type FieldTree = ReadonlyMap<string, FieldTree | true>;
 
 type MutableTree = Map<string, MutableTree | true>;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function isShape(value: string | null): value is AnswerShape {
   return ANSWER_SHAPES.some((shape) => shape === value);

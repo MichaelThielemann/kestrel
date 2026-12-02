@@ -3,6 +3,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Context } from "@michaelthielemann/kestrel/context";
 import type { EventEnvelope, EventIdentity, RelayEntry, RelayReport } from "../events.steps.ts";
 import type { EventData } from "../events.ts";
+import { isRecord } from "./guards.ts";
 
 /** Splits an `events.emit` step argument into the event name and whether `?with=result` (or any alias of it) enables carrying the result. */
 export function parseEmitSpec(spec: string): { name: string; withResult: boolean } {
@@ -53,10 +54,6 @@ export function relaySummary(pipelines: readonly RelayEntry[]): RelayReport["sta
   if (pipelines.some((p) => p.status === "error")) return "error";
   if (pipelines.some((p) => p.status === "pending" || p.status === "queued")) return "pending";
   return "done";
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /**

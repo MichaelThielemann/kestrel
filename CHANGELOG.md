@@ -9,6 +9,9 @@ against the rule reference.
 
 ### Added
 
+- `contracts`: `@michaelthielemann/kestrel-contracts/helpers/guards` holds `isRecord` (a plain object, never an array)
+  and `deepEqual`, and `helpers/content-schema` gains `contentFieldDefinition`, which turns a content field given as
+  `"text"` into `{ type: "text" }`. The modules that kept their own copies import them.
 - `contracts`: `@michaelthielemann/kestrel-contracts/testing/fakeBlobstore` is an in-memory `blobstore@1` for tests:
   `createFakeBlobstore()` stores a copy of the bytes, reports sizes in bytes, lists by prefix sorted by key and answers
   `NOT_FOUND` when `move` has no source. It passes `blobstoreContractTests`.

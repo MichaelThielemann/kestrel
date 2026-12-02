@@ -1,5 +1,6 @@
 import type { ObservedRead } from "@michaelthielemann/kestrel/reads";
 import type { DependencyKind } from "./keys.ts";
+import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
 /** One dependency of a rendered output, before it is stored as a row. */
 export interface DependencySpec {
@@ -12,10 +13,6 @@ export interface DependencySpec {
   rules: Record<string, unknown> | null;
   /** The path answered for a `path` read; `null` also when the link was broken. */
   path: string | null;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function sorted(value: unknown): unknown {

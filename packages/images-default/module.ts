@@ -16,6 +16,7 @@ import { guardStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape
 import { storage } from "./storage.ts";
 import { COLLECTIONS, DEFAULT_MAX_ATTEMPTS, DEFAULT_RENDER_TIMEOUT_MS, createImages, type Images, type Variant, type VariantCounts } from "./impl.ts";
 import { sizeSchema } from "./sizes.ts";
+import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
 export const configSchema = z
   .object({
@@ -55,10 +56,6 @@ function resultIds(ctx: Context, step: string): string[] {
   const ids = boundaryCast<{ ids?: unknown } | undefined>(ctx.result, "host")?.ids;
   if (!Array.isArray(ids)) throw new Error(`images: ${step}: no ids in result`);
   return ids.filter((id): id is string => typeof id === "string");
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function resultVersions(ctx: Context): Record<string, number> | undefined {

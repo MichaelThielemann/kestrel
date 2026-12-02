@@ -7,6 +7,7 @@ import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { cutAnswer, FIELD_PATH, parseFieldsArgument, RESOURCE, unsearchableField, unsortableField } from "./fields.ts";
 import { createAuthzRoles, DEFAULT_ROLELESS_PIPELINES, type AuthzRoles } from "./impl.ts";
+import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
 const READ_PERMISSION = /^[a-z0-9_-]+(\.[a-z0-9_-]+)*\.read$/;
 
@@ -37,10 +38,6 @@ function fieldsTarget(arg: string) {
   const target = parseFieldsArgument(arg);
   if (target === undefined) throw new Error(`authz/roles: authz.fields:${arg} – write authz.fields:<resource>?shape=<item|list|array|file>, e.g. authz.fields:media?shape=list`);
   return target;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function payloadPath(ctx: Context, path: string): unknown {

@@ -1,4 +1,5 @@
 import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content";
+import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import type { Introspection } from "@michaelthielemann/kestrel/defineModule";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isScalar, isStatable, stated, type RoutesConfig } from "./routes.ts";
@@ -22,12 +23,12 @@ export function checkRoutedModel(config: RoutesConfig, model: ContentModel, logg
     }
     if (definition.kind !== "multi") problems.push(`routes.${type}: "${type}" is a single type; only multi types have paths`);
     const raw = definition.fields[route.slugField];
-    const field = typeof raw === "string" ? { type: raw } : raw;
+    const field = raw === undefined ? undefined : contentFieldDefinition(raw);
     if (field?.type !== "slug") problems.push(`routes.${type}.slugField: "${type}.${route.slugField}" must be a slug field`);
     for (const name of Object.keys(route.liveWhen)) if (!(name in definition.fields)) problems.push(`routes.${type}.liveWhen: "${type}" has no field "${name}"`);
     if (route.parentField !== null) {
       const rawParent = definition.fields[route.parentField];
-      const parent = typeof rawParent === "string" ? { type: rawParent } : rawParent;
+      const parent = rawParent === undefined ? undefined : contentFieldDefinition(rawParent);
       if (type !== config.mountTarget) problems.push(`routes.${type}.parentField: only the mount target type (${config.mountTarget}) may have parents`);
       if (parent?.type !== "ref" || parent.to !== type || parent.localized === true) problems.push(`routes.${type}.parentField: "${type}.${route.parentField}" must be a non-localized ref to ${type}`);
     }

@@ -9,10 +9,7 @@ import { defineModule, type JsonSchema } from "@michaelthielemann/kestrel/define
 import { customFailure } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { createAuthnMulti, type AuthnMulti } from "./impl.ts";
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
 function payloadPath(ctx: Context, path: string): unknown {
   return path.split(".").reduce<unknown>((value, segment) => (isRecord(value) ? value[segment] : undefined), ctx.payload);

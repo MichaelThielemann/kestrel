@@ -11,6 +11,7 @@ import { defineModule, type Introspection } from "@michaelthielemann/kestrel/def
 import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { createDeliveryStatic, INDEX_FILE_NAMES, INDEXES_STALE, isIndexFileName, LLMS_STALE, normalizeSiteUrl, OUTPUT_STALE, type Delivery, type MovedPath } from "./impl.ts";
+import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
 const dependenciesSchema = z
   .object({
@@ -79,10 +80,6 @@ export const configSchema = z
       ctx.addIssue({ code: "custom", path: ["dependencies", "renderTimeoutSeconds"], message: `dependencies.renderTimeoutSeconds (${renderTimeoutSeconds}) times the ${formats} format(s) must be below dependencies.claimTtlSeconds (${claimTtlSeconds})` });
     }
   });
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function documentId(ctx: Context): string | null {
   const result = boundaryCast<{ id?: unknown } | undefined>(ctx.result, "host");
