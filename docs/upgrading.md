@@ -732,9 +732,10 @@ a pipeline declaring its serve step's output public then fails boot too; this on
 `publicCopy` set needs a pipeline running `media.syncPublic` / `images.syncPublic`, or the public
 copy tree drifts from what is stored without ever repairing itself. Auto when the project has a
 pipelines directory: creates `repairPublicMedia.ts` (steps `authn.requireUser`,
-`authz.require:media.manage`, `media.syncPublic`, `images.syncPublic`) behind an admin HTTP trigger,
-and `syncPublicMedia.ts` (steps `media.syncPublic`, `images.syncPublic`) on a nightly cron trigger,
-in one edit; falls back to manual otherwise.
+`authz.require:media.manage`, then `media.syncPublic` and `images.syncPublic`) behind an admin HTTP
+trigger, and `syncPublicMedia.ts` (the same two sync steps) on a nightly cron trigger, in one edit;
+falls back to manual otherwise. `media.syncPublic` is included only when `media-default` has
+`publicCopy`, `images.syncPublic` only when `images-default` has it.
 
 #### pipelines-images-resume-cron
 `images-default` configured with no pipeline running `images.resume` on a cron trigger: a failed

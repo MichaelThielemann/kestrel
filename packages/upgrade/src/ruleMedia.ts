@@ -331,9 +331,9 @@ export const mediaRepairRule: Rule = {
     if (!mediaPublicCopy && !imagesPublicCopy) return [];
     if (runsStep(ctx, "media.syncPublic") || runsStep(ctx, "images.syncPublic")) return [];
 
-    const message = "publicCopy is set, but no pipeline runs media.syncPublic or images.syncPublic; the public copy tree drifts from what is stored without a repair pass";
-    const suggestion =
-      "add a repairPublicMedia pipeline (steps: authn.requireUser, authz.require:media.manage, media.syncPublic, images.syncPublic) behind an admin HTTP trigger, and a syncPublicMedia pipeline (steps: media.syncPublic, images.syncPublic) on a nightly cron trigger";
+    const syncSteps = [mediaPublicCopy && "media.syncPublic", imagesPublicCopy && "images.syncPublic"].filter((step) => step !== false);
+    const message = `publicCopy is set, but no pipeline runs ${syncSteps.join(" or ")}; the public copy tree drifts from what is stored without a repair pass`;
+    const suggestion = `add a repairPublicMedia pipeline (steps: authn.requireUser, authz.require:media.manage, ${syncSteps.join(", ")}) behind an admin HTTP trigger, and a syncPublicMedia pipeline (steps: ${syncSteps.join(", ")}) on a nightly cron trigger`;
     const docs = upgradingDocs("pipelines-media-repair");
     const dir = pipelinesDirOf(ctx);
     const configSource = ctx.readFile(ctx.project.configFile);
@@ -345,8 +345,8 @@ export const mediaRepairRule: Rule = {
       '{ cron: "45 3 * * *", pipeline: "syncPublicMedia" }',
     ]);
     const { edits, missing } = combineEditParts({
-      "repairPublicMedia pipeline file": [createPipelineFile(join(dir, "repairPublicMedia.ts"), { name: "repairPublicMedia", steps: ["authn.requireUser", "authz.require:media.manage", "media.syncPublic", "images.syncPublic"] })],
-      "syncPublicMedia pipeline file": [createPipelineFile(join(dir, "syncPublicMedia.ts"), { name: "syncPublicMedia", steps: ["media.syncPublic", "images.syncPublic"] })],
+      "repairPublicMedia pipeline file": [createPipelineFile(join(dir, "repairPublicMedia.ts"), { name: "repairPublicMedia", steps: ["authn.requireUser", "authz.require:media.manage", ...syncSteps] })],
+      "syncPublicMedia pipeline file": [createPipelineFile(join(dir, "syncPublicMedia.ts"), { name: "syncPublicMedia", steps: syncSteps })],
       "the HTTP and cron triggers": triggerEdit === undefined ? undefined : [triggerEdit],
     });
     return [finding(MEDIA_REPAIR_RULE_ID, MEDIA_REPAIR_RULE_ID, message, missing.length > 0 ? `${suggestion} by hand; could not locate: ${missing.join(", ")}` : suggestion, {}, edits, docs, "info")];

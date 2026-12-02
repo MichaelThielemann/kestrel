@@ -517,6 +517,9 @@
 
 ### Fixed
 
+- `upgrade`: `pipelines/media-repair` adds `images.syncPublic` to the pipelines it creates only when `images-default` has
+  `publicCopy`, and `media.syncPublic` only when `media-default` has it; before, a project without it got pipelines
+  that failed to boot.
 - `upgrade`: `kestrel upgrade fix` rewrites a `package.json` script automatically when its name contains a colon,
   such as `build:openapi`; before, such a script was left for manual editing.
 - `upgrade`: `LoadedProject.moduleFiles` is keyed by the loaded module's `name`, not by its `use` string. A plugin

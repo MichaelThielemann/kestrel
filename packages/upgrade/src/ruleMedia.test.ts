@@ -466,7 +466,7 @@ describe("pipelines/media-repair", () => {
     expect(findings[0]?.severity).toBe("info");
   });
 
-  it("auto-fixes by creating both pipeline files and both triggers, when the project has a pipelines directory", async () => {
+  it("auto-fixes by creating both pipeline files and both triggers, when only media-default has publicCopy", async () => {
     const p = await project([{ use: MEDIA_DEFAULT, config: { publicCopy: { prefix: "site/" } } }], { triggers: [{ http: "GET /me", pipeline: "me" }], withPipelinesDir: true });
     const findings = await mediaRepairRule.check(contextFor(p));
     expect(findings).toHaveLength(1);
@@ -474,11 +474,41 @@ describe("pipelines/media-repair", () => {
     const edits = findings[0]!.fix.kind === "auto" ? findings[0]!.fix.edits : [];
     const byFile = new Map(edits.map((e) => [e.file, e]));
     expect(byFile.get(join(dir, "pipelines", "repairPublicMedia.ts"))?.text).toContain("authz.require:media.manage");
-    expect(byFile.get(join(dir, "pipelines", "syncPublicMedia.ts"))?.text).toContain('"images.syncPublic"');
+    expect(byFile.get(join(dir, "pipelines", "syncPublicMedia.ts"))?.text).not.toContain("images.syncPublic");
+    expect(byFile.get(join(dir, "pipelines", "repairPublicMedia.ts"))?.text).not.toContain("images.syncPublic");
+    expect(findings[0]?.message).not.toContain("images.syncPublic");
+    expect(findings[0]?.suggestion).not.toContain("images.syncPublic");
     const configEdit = edits.find((e) => e.file === p.configFile)!;
     const { text } = applyEdits(readFileOrUndefined(p.configFile)!, [configEdit]);
     expect(text).toContain('{ http: "POST /admin/media/repair-public", pipeline: "repairPublicMedia" }');
     expect(text).toContain('{ cron: "45 3 * * *", pipeline: "syncPublicMedia" }');
+  });
+  const syncStepsOf = async (modules: { use: string; config: Record<string, unknown> }[]): Promise<{ repair: string | undefined; sync: string | undefined; message: string | undefined }> => {
+    const p = await project(modules, { withPipelinesDir: true });
+    const [finding] = await mediaRepairRule.check(contextFor(p));
+    const edits = finding?.fix.kind === "auto" ? finding.fix.edits : [];
+    const byFile = new Map(edits.map((e) => [e.file, e.text]));
+    return { repair: byFile.get(join(dir, "pipelines", "repairPublicMedia.ts")), sync: byFile.get(join(dir, "pipelines", "syncPublicMedia.ts")), message: finding?.message };
+  };
+
+  it("adds images.syncPublic only when images-default has publicCopy", async () => {
+    const copy = { publicCopy: { prefix: "site/" } };
+    const without = await syncStepsOf([{ use: MEDIA_DEFAULT, config: copy }, { use: IMAGES_DEFAULT, config: {} }]);
+    expect(without.sync).toContain('"media.syncPublic"');
+    expect(without.sync).not.toContain("images.syncPublic");
+    expect(without.repair).not.toContain("images.syncPublic");
+    expect(without.message).not.toContain("images.syncPublic");
+    const withCopy = await syncStepsOf([{ use: MEDIA_DEFAULT, config: copy }, { use: IMAGES_DEFAULT, config: copy }]);
+    expect(withCopy.sync).toContain('"images.syncPublic"');
+    expect(withCopy.repair).toContain('"images.syncPublic"');
+    expect(withCopy.message).toContain("images.syncPublic");
+  });
+
+  it("leaves out media.syncPublic when only images-default has publicCopy", async () => {
+    const only = await syncStepsOf([{ use: MEDIA_DEFAULT, config: {} }, { use: IMAGES_DEFAULT, config: { publicCopy: { prefix: "site/" } } }]);
+    expect(only.sync).toContain('"images.syncPublic"');
+    expect(only.sync).not.toContain("media.syncPublic");
+    expect(only.repair).not.toContain("media.syncPublic");
   });
 });
 
