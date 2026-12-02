@@ -2,7 +2,7 @@ import * as crypto from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
-import { createAuthnMulti } from "./impl.ts";
+import { createAuthnMulti, hashPassword, USERS } from "./impl.ts";
 
 vi.mock("node:crypto", async (importOriginal) => {
   const actual = await importOriginal<typeof crypto>();
@@ -71,6 +71,20 @@ describe("authn/multi password checks", () => {
     expect(known.derivations).toHaveLength(1);
     expect(known.comparisons).toEqual([[64, 64]]);
     expect(unknown).toEqual(known);
+  });
+
+  it("does the same key work for a name two accounts share up to letter case as for an unknown or a known name", async () => {
+    const db = createFakePersistence();
+    const authn = await createAuthnMulti(config, db);
+    expectOk(await authn.createUser({ username: "bob", password: "long-enough" }));
+    for (const username of ["dana", "Dana"]) expectOk(await db.createOne(USERS, { username, passwordHash: hashPassword("long-enough"), roles: [], active: true, createdAt: 0 }));
+    const ambiguous = await keyWorkOf(() => authn.login({ username: "DANA", password: "wrong-password" }));
+    const unknown = await keyWorkOf(() => authn.login({ username: "nobody", password: "wrong-password" }));
+    const variant = await keyWorkOf(() => authn.login({ username: "Bob", password: "wrong-password" }));
+    expect(ambiguous.derivations).toHaveLength(1);
+    expect(ambiguous.comparisons).toEqual([[64, 64]]);
+    expect(ambiguous).toEqual(unknown);
+    expect(variant).toEqual(unknown);
   });
 
   it("keeps the event loop free while a password is checked", async () => {

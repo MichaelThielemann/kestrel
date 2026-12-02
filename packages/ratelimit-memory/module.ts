@@ -136,7 +136,8 @@ export default defineModule({
       if (limit.deviceBucketOf(bucket) === undefined || devices === undefined) throw new Error(`ratelimit.rememberDevice:${bucket}: the bucket has no knownDevices`);
       return async (ctx: Context) => {
         const named = namedAccount(config, ctx);
-        if (named === undefined || named !== signedInAccount(ctx)) return ok(ctx);
+        const signedIn = signedInAccount(ctx);
+        if (named === undefined || signedIn === undefined || usernameKey(named) !== usernameKey(signedIn)) return ok(ctx);
         return ok({ ...ctx, responseCookies: [...(ctx.responseCookies ?? []), devices.issue(named, devices.verify(ctx.headers, named))] });
       };
     }),
@@ -157,7 +158,7 @@ export default defineModule({
       };
     },
     rememberDevice: (bucket: string) => ({
-      summary: `After a successful sign-in: hand the device a signed device cookie bound to the exact name of the signed-in account, when the body field bucket ${bucket} reads names it, so the device's next sign-ins to that account count against its own budget`,
+      summary: `After a successful sign-in: hand the device a signed device cookie bound to the account name as entered, when the body field bucket ${bucket} reads names the signed-in account (compared like the bucket's key, ignoring case, width and surrounding spaces), so the device's next sign-ins to that account count against its own budget`,
       reads: ["identity", "payload.username?", "payload.email?"],
       writes: ["responseCookies?"],
       input: { type: "object", properties: { username: { type: "string", maxLength: MAX_ACCOUNT_NAME }, email: { type: "string", maxLength: MAX_ACCOUNT_NAME } }, additionalProperties: true },

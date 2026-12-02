@@ -136,6 +136,25 @@ function checkRoles(roles: readonly string[]): Result<void, KestrelError<"VALIDA
   return roles.every((role) => role.trim() !== "") ? ok() : err(failure("VALIDATION", "authn/multi: a role must not be empty"));
 }
 
+function canonicalName(name: string): string {
+  return name.normalize("NFC").trim();
+}
+
+function foldName(name: string): string {
+  return canonicalName(name).toLowerCase();
+}
+
+function pickUser(users: readonly User[], entered: string): User | null {
+  const exact = users.find((user) => user.username === entered);
+  if (exact) return exact;
+  const canonical = canonicalName(entered);
+  const sameCanonical = users.find((user) => user.username === canonical);
+  if (sameCanonical) return sameCanonical;
+  const folded = foldName(entered);
+  const variants = users.filter((user) => foldName(user.username) === folded);
+  return variants.length === 1 ? (variants[0] ?? null) : null;
+}
+
 function sameRoles(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((role, i) => role === b[i]);
 }
@@ -186,8 +205,9 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
     return err(customFailure("LAST_ADMIN", LAST_ADMIN_STATUS, `authn/multi: "${user.username}" is the last active user with "${config.adminPermission}"`));
   };
 
-  const createUser: AuthnMulti["createUser"] = async ({ username, password, roles = [] }) => {
-    if (username.trim() === "") return err(failure("VALIDATION", "authn/multi: username must not be empty"));
+  const createUser: AuthnMulti["createUser"] = async ({ username: entered, password, roles = [] }) => {
+    const username = canonicalName(entered);
+    if (username === "") return err(failure("VALIDATION", "authn/multi: username must not be empty"));
     const rolesCheck = checkRoles(roles);
     if (isErr(rolesCheck)) return rolesCheck;
     const passwordCheck = checkPassword(config, password);
@@ -205,7 +225,7 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
     if (isErr(userCount)) throw new Error(`authn/multi: setup failed: ${userCount.error.message}`);
     if (userCount.value === 0) {
       parseHash(config.bootstrap.passwordHash);
-      const created = await db.createOne<User>(USERS, { username: config.bootstrap.username, passwordHash: config.bootstrap.passwordHash, roles: config.bootstrap.roles, active: true, createdAt: now() });
+      const created = await db.createOne<User>(USERS, { username: canonicalName(config.bootstrap.username), passwordHash: config.bootstrap.passwordHash, roles: config.bootstrap.roles, active: true, createdAt: now() });
       if (isErr(created)) throw new Error(`authn/multi: setup failed: ${created.error.message}`);
     }
   }
@@ -232,9 +252,9 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
       const username = credentials[config.identifier];
       const password = credentials.password;
       if (typeof username !== "string" || typeof password !== "string") return ok(null);
-      const userResult = await db.findOne<User>(USERS, { username });
-      if (isErr(userResult)) return err(transientOnly(userResult.error));
-      const user = userResult.value;
+      const candidates = await db.findMany<User>(USERS, {}, { withTotal: false });
+      if (isErr(candidates)) return err(transientOnly(candidates.error));
+      const user = pickUser(candidates.value.items, username);
       const usable = user !== null && user.active;
       const matches = await verifyPasswordAsync(password, usable ? user.passwordHash : DUMMY_HASH);
       if (!usable || !matches) return ok(null);
@@ -280,10 +300,10 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
       const found = await userById(id);
       if (isErr(found)) return found;
       const user = found.value;
-      const username = patch.username !== undefined && patch.username !== user.username ? patch.username : undefined;
+      const username = patch.username !== undefined && canonicalName(patch.username) !== canonicalName(user.username) ? canonicalName(patch.username) : undefined;
       const roles = patch.roles !== undefined && !sameRoles(patch.roles, user.roles) ? patch.roles : undefined;
       if (username !== undefined) {
-        if (username.trim() === "") return err(failure("VALIDATION", "authn/multi: username must not be empty"));
+        if (username === "") return err(failure("VALIDATION", "authn/multi: username must not be empty"));
         const taken = await db.findOne<User>(USERS, { username });
         if (isErr(taken)) return taken;
         if (taken.value) return err(failure("CONFLICT", `authn/multi: user "${username}" already exists`));

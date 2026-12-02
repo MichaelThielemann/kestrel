@@ -139,7 +139,7 @@ describe("sign-in from a known device", () => {
     const site = await bootSite(1000, "none");
     const { kestrel, post, code, wrong, device } = site;
     await listDevice(site);
-    const cookies = await lookalikeCookies(post, ["Owner", "OWNER", "ｏｗｎｅｒ", " owner "], 5);
+    const cookies = await lookalikeCookies(post, ["Owner", "OWNER", "ｏｗｎｅｒ", "oWnEr"], 5);
     const wave = await Promise.all(cookies.map((cookie) => post("login", { username: "owner", password: PASSWORD, code: wrong() }, cookie)));
     expect(wave.filter((result) => result.status === 401)).toHaveLength(10);
     expect(wave.filter((result) => result.status === 429 && result.code === "RATE_LIMITED")).toHaveLength(10);

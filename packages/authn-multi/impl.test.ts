@@ -160,6 +160,86 @@ describe("authn/multi", () => {
   });
 });
 
+describe("authn/multi login names", () => {
+  const nfd = "Ame\u0301lie@example.org";
+  const nfc = "Am\u00e9lie@example.org";
+
+  async function withRows(rows: { username: string; password: string }[]) {
+    const db = createFakePersistence();
+    const a = await createAuthnMulti({ ...config, identifier: "email" }, db);
+    const ids: Record<string, string> = {};
+    for (const row of rows) {
+      const created = expectOk(await db.createOne(USERS, { username: row.username, passwordHash: hashPassword(row.password), roles: [], active: true, createdAt: 0 }));
+      ids[row.username] = created.id;
+    }
+    const who = async (email: string, password: string) => expectOk(await a.login({ email, password }))?.identity.id ?? null;
+    return { a, db, ids, who };
+  }
+
+  it("signs in with another letter case, another Unicode form or surrounding spaces", async () => {
+    const a = await createAuthnMulti({ ...config, identifier: "email" }, createFakePersistence());
+    const anna = expectOk(await a.createUser({ username: "Anna.Schmidt@example.org", password: "long-enough" }));
+    const amelie = expectOk(await a.createUser({ username: nfc, password: "long-enough" }));
+    for (const email of ["anna.schmidt@example.org", "ANNA.SCHMIDT@EXAMPLE.ORG", " Anna.Schmidt@example.org "]) {
+      expect(expectOk(await a.login({ email, password: "long-enough" }))?.identity.id, email).toBe(anna.id);
+      expect(expectOk(await a.login({ email, password: "wrong-password" })), email).toBeNull();
+    }
+    expect(expectOk(await a.login({ email: nfd, password: "long-enough" }))?.identity.id).toBe(amelie.id);
+    expect(expectOk(await a.login({ email: "anna.schmidt@example.com", password: "long-enough" }))).toBeNull();
+  });
+
+  it("stores names trimmed and in NFC when creating, renaming and bootstrapping", async () => {
+    const db = createFakePersistence();
+    const bootstrap = { username: ` ${nfd} `, passwordHash: hashPassword("bootstrap-pw"), roles: ["admin"] };
+    const a = await createAuthnMulti({ ...config, bootstrap }, db);
+    const bob = expectOk(await a.createUser({ username: "  Bob ", password: "long-enough" }));
+    expect(bob.username).toBe("Bob");
+    expectErr(await a.createUser({ username: "Bob ", password: "long-enough" }), "CONFLICT");
+    expect(expectOk(await a.updateUser(bob.id, { username: ` ${nfd}x ` })).username).toBe(`${nfc}x`);
+    expect(expectOk(await a.listUsers()).map((u) => u.username)).toEqual([nfc, `${nfc}x`]);
+  });
+
+  it("treats a rename that differs only by surrounding spaces or Unicode form as no change", async () => {
+    const a = await createAuthnMulti(config, createFakePersistence());
+    const user = expectOk(await a.createUser({ username: nfc, password: "long-enough" }));
+    expectOk(await a.createUser({ username: "bob", password: "long-enough" }));
+    const before = expectOk(await a.getUser(user.id));
+    expect(expectOk(await a.updateUser(user.id, { username: ` ${nfd} ` }))).toEqual(before);
+    expectErr(await a.updateUser(user.id, { username: " bob " }), "CONFLICT");
+  });
+
+  it("keeps every stored name usable when two accounts differ only by letter case, and refuses a third spelling", async () => {
+    const { ids, who } = await withRows([
+      { username: "max@example.org", password: "lower-password" },
+      { username: "Max@example.org", password: "upper-password" },
+    ]);
+    expect(await who("max@example.org", "lower-password")).toBe(ids["max@example.org"]);
+    expect(await who("Max@example.org", "upper-password")).toBe(ids["Max@example.org"]);
+    expect(await who("MAX@example.org", "lower-password")).toBeNull();
+    expect(await who("MAX@example.org", "upper-password")).toBeNull();
+  });
+
+  it("prefers the exact stored name over its trimmed form when an account with surrounding spaces exists", async () => {
+    const { ids, who } = await withRows([
+      { username: " lea@example.org", password: "spaced-password" },
+      { username: "lea@example.org", password: "plain-password" },
+    ]);
+    expect(await who(" lea@example.org", "spaced-password")).toBe(ids[" lea@example.org"]);
+    expect(await who("lea@example.org", "plain-password")).toBe(ids["lea@example.org"]);
+    expect(await who("lea@example.org ", "plain-password")).toBe(ids["lea@example.org"]);
+    expect(await who("Lea@example.org", "plain-password")).toBeNull();
+  });
+
+  it("signs in to an account stored in another Unicode form or with surrounding spaces", async () => {
+    const { ids, who } = await withRows([
+      { username: nfd, password: "long-enough" },
+      { username: " tom@example.org ", password: "long-enough" },
+    ]);
+    expect(await who(nfc, "long-enough")).toBe(ids[nfd]);
+    expect(await who("Tom@example.org", "long-enough")).toBe(ids[" tom@example.org "]);
+  });
+});
+
 describe("authn/multi user administration", () => {
   it("renames a user and keeps their sessions, but refuses a name another user holds", async () => {
     const a = await createAuthnMulti(config, createFakePersistence());

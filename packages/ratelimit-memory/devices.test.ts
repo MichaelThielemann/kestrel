@@ -91,17 +91,18 @@ const signIn = defineModule({
     return {};
   },
   steps: () => {
-    const signInBy = (field: "username" | "email") => async (ctx: Context) => {
+    const signInBy = (field: "username" | "email", stored: (name: string) => string = (name) => name) => async (ctx: Context) => {
       await new Promise((resolve) => setTimeout(resolve, 10));
       const name = ctx.payload[field];
       if (typeof name !== "string" || ctx.payload.password !== PASSWORD) return ctx.fail("UNAUTHENTICATED", "invalid credentials");
-      return ok({ ...ctx, identity: { id: `user-${name}`, claims: { username: name } }, result: { ok: true } });
+      return ok({ ...ctx, identity: { id: `user-${stored(name)}`, claims: { username: stored(name) } }, result: { ok: true } });
     };
-    return { login: signInBy("username"), loginByEmail: signInBy("email") };
+    return { login: signInBy("username"), loginByEmail: signInBy("email"), loginAnySpelling: signInBy("username", (name) => name.trim().toLowerCase()) };
   },
   describe: () => ({
     login: { summary: "Signs in to the account named exactly by payload.username, with one fixed password", reads: [], writes: ["identity", "result"], output: { type: "object" } },
     loginByEmail: { summary: "Signs in to the account named exactly by payload.email, with one fixed password", reads: [], writes: ["identity", "result"], output: { type: "object" } },
+    loginAnySpelling: { summary: "Signs in to the lower-case account named by payload.username in any letter case or with surrounding spaces, with one fixed password", reads: [], writes: ["identity", "result"], output: { type: "object" } },
   }),
 });
 
@@ -150,6 +151,16 @@ describe("known devices at sign-in", () => {
     expect((await attempt("owner", PASSWORD)).status).toBe(429);
     expect((await attempt("owner", PASSWORD, device)).status).toBe(200);
     expect((await attempt("owner", PASSWORD)).status).toBe(429);
+    await kestrel.stop();
+  });
+
+  it("hand out a device cookie when the account signed in under another spelling of its name, bound to the name as entered", async () => {
+    const { kestrel, attempt } = await bootLogin({ account: ACCOUNT }, "signin.loginAnySpelling");
+    const device = await deviceOf(attempt, " Owner");
+    for (let i = 0; i < 3; i++) expect((await attempt("owner", "guess")).status).toBe(401);
+    expect((await attempt("owner", PASSWORD)).status).toBe(429);
+    expect((await attempt(" Owner", PASSWORD, device)).status).toBe(200);
+    expect((await attempt("owner", PASSWORD, device)).status).toBe(429);
     await kestrel.stop();
   });
 

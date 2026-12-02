@@ -37,6 +37,15 @@ as for a real user with a wrong password. The pool has four threads unless `UV_T
 otherwise, and image processing shares it; raise it on a busy instance. `verifyPassword` stays the
 synchronous form for scripts.
 
+**Login names.** `createUser`, `updateUser` and `bootstrap` store the name trimmed and in Unicode NFC,
+so `Anna` typed with a trailing space or pasted in decomposed form is stored as `Anna`; renaming a user to
+a name that differs only in that way changes nothing. Names are unique as stored: `max` and `Max` can
+still be two accounts. `login` looks at every account and takes the one named exactly as entered, else
+the one named as the entry trimmed and in NFC, else the only one whose name matches it ignoring letter
+case as well, so `anna@example.org` signs in to `Anna@example.org`. When two or more accounts match only
+that way, nobody is signed in, after the same key derivation as for an unknown name. Names stored before
+this normalization keep signing in under their exact spelling.
+
 **Failed logins.** `authn.login` answers 401 with `details.username`, the name that was tried, so
 an observer such as `audit-persistence` can record it; the password is never repeated anywhere. A
 `username` or `email` longer than 320 characters is refused with 400 before it is looked up.

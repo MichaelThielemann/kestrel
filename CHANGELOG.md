@@ -396,6 +396,17 @@ against the rule reference.
 
 ### Changed
 
+- `authn-multi`: a login name no longer has to match the stored name exactly. `login` takes the account whose name
+  is exactly what was entered, else the one whose name is the entry trimmed and in Unicode NFC, else the only account
+  whose name matches it ignoring letter case, Unicode form and surrounding spaces; when two or more accounts match that
+  way, nobody is signed in, at the same cost as an unknown name. Every name that signed in before still signs in to the
+  same account. `createUser`, `updateUser` and `bootstrap` store names trimmed and in NFC; a rename that differs only
+  in surrounding spaces or Unicode form changes nothing. Names stored before are kept as they are.
+- `ratelimit-memory`: `ratelimit.rememberDevice` hands out the device cookie when the entered name and the signed-in
+  account's name match the way a `username` bucket keys them (letter case, width and surrounding spaces do not matter),
+  so a sign-in under another spelling of the account's name gets one too. The cookie stays bound to the name as
+  entered, so cookies issued before stay valid.
+
 - `scripts/kestrel-binaries`: the messages about a fetching runner (`npx`, `npm exec`, `pnpm dlx`, `yarn dlx`, `bunx`)
   and an unscoped name say what the runner does, which is to start whatever the registry holds under that name
   when the CLI is not installed locally, and no longer claim who owns the name. Rule logic and severities are unchanged.

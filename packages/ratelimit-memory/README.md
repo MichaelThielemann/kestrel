@@ -45,10 +45,11 @@ block.
 **Known devices.** A `username` bucket blocks the account for everyone once its budget is used up,
 so a third party can keep its owner from signing in. `knownDevices` gives every device the account
 signed in from before a budget of its own. `ratelimit.rememberDevice:<bucket>`, placed after the
-login and any second-factor step, hands the device a signed cookie bound to the exact name of the
-account that signed in: the identity's `claims.username`, or its `id` without one, and only when it is
-the very value the bucket's `field` holds in the body, so a login that reads another field gets no
-cookie. A request that carries a valid cookie for the exact name it gives is counted in that device's
+login and any second-factor step, hands the device a signed cookie bound to the account name as it
+was entered in the bucket's `field`, and only when that name is the account that signed in: the
+identity's `claims.username`, or its `id` without one, compared the way the bucket keys names (case,
+width and surrounding spaces do not matter), so a login that reads another field gets no cookie. A
+request that carries a valid cookie for the exact name it gives is counted in that device's
 budget instead of the account's, so it is neither stopped by nor adds to the account's block. Without
 the cookie, with one for another account (including one whose name differs only in case, width or
 spaces, which shares the account's budget), or once the device has used up its own budget, a request
@@ -112,7 +113,7 @@ Not included: shared limits across processes (needs a store-backed module).
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|
 | `ratelimit.check:<arg>` | Rate limit bucket <arg>, counted by client address | `ip?`, `payload.username?`, `payload.email?`, `headers.cookie?` | – | { username?: string, email?: string, … } | – | 400 an account name longer than 320 characters; 429 too many requests | – | no |
-| `ratelimit.rememberDevice:<arg>` | After a successful sign-in: hand the device a signed device cookie bound to the exact name of the signed-in account, when the body field bucket <arg> reads names it, so the device's next sign-ins to that account count against its own budget | `identity`, `payload.username?`, `payload.email?` | `responseCookies?` | { username?: string, email?: string, … } | – | – | – | no |
+| `ratelimit.rememberDevice:<arg>` | After a successful sign-in: hand the device a signed device cookie bound to the account name as entered, when the body field bucket <arg> reads names the signed-in account (compared like the bucket's key, ignoring case, width and surrounding spaces), so the device's next sign-ins to that account count against its own budget | `identity`, `payload.username?`, `payload.email?` | `responseCookies?` | { username?: string, email?: string, … } | – | – | – | no |
 | `ratelimit.sweep` | Drop expired rate-limit windows | – | `result` | – | { removed: number, … } | – | – | no |
 
 Pipelines in `examples/minimal` using these steps:
