@@ -636,6 +636,22 @@ describe("modules/emits", () => {
     expect(findings[0]?.severity).toBe("warning");
   });
 
+  it("closes the question for the answer none without a finding", async () => {
+    const file = join(dir, "migrations.ts");
+    await writeFile(file, 'export default defineModule({ name: "migrations/default", async setup(config, deps) { await deps.get(EVENTS).emit("migrations.applied", {}); return {}; } });\n');
+    const p = await project({ modules: [fakeModule("migrations/default")], moduleFiles: { "migrations/default": file } });
+    expect(await emitsRule.check(contextFor(p, { answers: new Map([["emits:migrations/default", "none"]]) }))).toEqual([]);
+  });
+
+  it.each([",", " , ", ""])("keeps asking for the answer %j, which names no event", async (answer) => {
+    const file = join(dir, "migrations.ts");
+    await writeFile(file, 'export default defineModule({ name: "migrations/default", async setup(config, deps) { await deps.get(EVENTS).emit("migrations.applied", {}); return {}; } });\n');
+    const p = await project({ modules: [fakeModule("migrations/default")], moduleFiles: { "migrations/default": file } });
+    const findings = await emitsRule.check(contextFor(p, { answers: new Map([["emits:migrations/default", answer]]) }));
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.fix.kind).toBe("ask");
+  });
+
   it("does not fire once the event is already declared", async () => {
     const file = join(dir, "migrations.ts");
     await writeFile(file, 'export default defineModule({ async setup(config, deps) { await deps.get(EVENTS).emit("migrations.applied", {}); return {}; } });\n');

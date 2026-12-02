@@ -449,7 +449,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`data/queue-unfanned`](#cutover), [`data/queue-dead-unassigned`](#cutover) | data | none (warning / info) | stored queue rows the `data` command finds |
 | [`data/underscore-field-stored`](#model-underscore-field) | data | none (warning) | the `data` command counted a stored value under a `_`-prefixed content field |
 | [`steps/closed-event-input`](#steps-closed-event-input) | source | manual | an event-triggered pipeline's step closes its input schema |
-| [`modules/emits`](#modules-emits) | source | ask | a local module's heuristic `.emit(` calls, undeclared in `emits` |
+| [`modules/emits`](#modules-emits) | source | ask / auto / manual (warning) | a local module's heuristic `.emit(` calls, undeclared in `emits` |
 | [`modules/delivery-media`](#modules-delivery-media) | source | auto | `delivery-static`'s removed `media` option |
 | [`modules/media-public-path`](#modules-media-public-path) | source | auto (warning) | `images-default`'s `publicPath` not matching `media-default`'s |
 | [`modules/images-media-option`](#modules-images-media-option) | source | auto (error / warning) | `images-default`'s removed `media` option |
@@ -654,7 +654,8 @@ can now reject the event payload.
 
 #### modules-emits
 A local module raises an event from `setup()` (found heuristically via `.emit(` calls) without
-declaring it in `emits`. The default answer lists the names found.
+declaring it in `emits`. The default answer lists the names found. The answer `none`, for an event
+that only a pipeline step raises, closes the question without changing `emits`.
 
 #### modules-delivery-media
 `delivery-static`'s `media` option (URL rewriting, copying media into the output prefix, reading

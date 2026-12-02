@@ -34,16 +34,12 @@ export const emitsRule: Rule = {
       const id = `modules/emits:${moduleName}`;
       const where = { module: moduleName, file };
       const answer = ctx.answers.get(questionId(moduleName));
-      if (answer !== undefined && answer !== "none") {
-        const events = answer
-          .split(",")
-          .map((s) => s.trim())
-          .filter((s) => s !== "");
+      if (answer === "none") continue;
+      const events = answer === undefined ? [] : answer.split(",").map((s) => s.trim()).filter((s) => s !== "");
+      if (events.length > 0) {
         const edits: Edit[] = [];
-        if (events.length > 0) {
-          const edit = addModuleEmits(file, source, events);
-          if (edit) edits.push(edit);
-        }
+        const edit = addModuleEmits(file, source, events);
+        if (edit) edits.push(edit);
         const list = `[${events.map((e) => `"${e}"`).join(", ")}]`;
         const suggestion = edits.length > 0 ? `emits: ${list} added` : `could not edit ${moduleName}'s defineModule({...}) call; add emits: ${list} to defineModule by hand`;
         findings.push(finding(id, "modules/emits", `module "${moduleName}" raises ${missing.join(", ")} without declaring it in emits`, suggestion, where, edits, upgradingDocs("modules-emits"), "warning"));

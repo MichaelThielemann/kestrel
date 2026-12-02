@@ -98,6 +98,21 @@ describe("offer/event-queue", () => {
     expect(findings[0]?.message).toContain(":memory:");
   });
 
+  it("blocks on an open modules/emits question until it is answered none", async () => {
+    const p = await directProject();
+    const file = join(dir, "migrations.ts");
+    await writeFile(file, 'export default defineModule({ name: "migrations/default", async setup(config, deps) { await deps.get(EVENTS).emit("migrations.applied", {}); return {}; } });\n');
+    const withModule: LoadedProject = {
+      ...p,
+      input: { ...p.input, modules: [...p.input.modules, { name: "migrations/default", provides: [], requires: [], configSchema: z.object({}), async setup() { return {}; } }] },
+      moduleFiles: new Map([["migrations/default", file]]),
+    };
+    const open = await queueOfferRule.check(contextFor(withModule));
+    expect(open[0]?.message).toContain("an open modules/emits finding exists");
+    const answered = await queueOfferRule.check(contextFor(withModule, new Map([["emits:migrations/default", "none"]])));
+    expect(answered[0]?.message ?? "").not.toContain("modules/emits");
+  });
+
   it("reports the unmet conditions when nothing emits an event", async () => {
     const p = await directProject();
     p.input.config.triggers = p.input.config.triggers.filter((t) => !("event" in t));

@@ -514,6 +514,9 @@
 
 ### Fixed
 
+- `upgrade`: `modules/emits` accepts the answer `none` and closes the question; the offer to switch to
+  `events-queue` is no longer blocked by it afterwards.
+
 - `upgrade`: `kestrel upgrade` no longer reports "added" for an answered `steps/undeclared-output`,
   `steps/undeclared-required` or `modules/emits` finding whose place in the source it could not edit; the suggestion
   then says what to add by hand. An answered `modules/emits` finding stays a warning instead of becoming an error.
