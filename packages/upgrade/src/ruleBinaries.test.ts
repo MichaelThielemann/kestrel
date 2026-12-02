@@ -64,6 +64,33 @@ describe("deps/kestrel-range adds the kestrel CLI package", () => {
     expect(pkg.devDependencies).toEqual({ typescript: "^5.0.0" });
   });
 
+  it("reports it as listed in both blocks and only removes the extra entry", async () => {
+    await writePackage({ dependencies: { "@michaelthielemann/kestrel": "^6.0.0", [CLI]: "^6.0.0" }, devDependencies: { typescript: "^5.0.0", [CLI]: "^6.0.0" } });
+    const findings = (await check()).filter((f) => f.rule === "deps/kestrel-range");
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.message).toContain("is listed in both");
+    expect(findings[0]?.fix.kind === "auto" ? findings[0].fix.edits : []).toHaveLength(1);
+    const pkg = await fixWrite();
+    expect(pkg.dependencies).toEqual({ "@michaelthielemann/kestrel": "^6.0.0", [CLI]: "^6.0.0" });
+    expect(pkg.devDependencies).toEqual({ typescript: "^5.0.0" });
+  });
+
+  it("keeps a protocol range in the right block and carries one into it from the wrong block", async () => {
+    await writePackage({ dependencies: { "@michaelthielemann/kestrel": "^6.0.0", [CLI]: "workspace:*" } });
+    expect((await check()).filter((f) => f.rule === "deps/kestrel-range")).toEqual([]);
+    await writePackage({ dependencies: { "@michaelthielemann/kestrel": "^6.0.0" }, devDependencies: { [CLI]: "link:../cli" } });
+    const pkg = await fixWrite();
+    expect(pkg.dependencies).toEqual({ "@michaelthielemann/kestrel": "^6.0.0", [CLI]: "link:../cli" });
+    expect(pkg.devDependencies).toEqual({});
+  });
+
+  it("reports it as manual when an alias or tarball pins another major", async () => {
+    await writePackage({ dependencies: { "@michaelthielemann/kestrel": "^6.0.0", [CLI]: "file:../vendor/kestrel-cli-5.8.1.tgz" } });
+    const findings = (await check()).filter((f) => f.rule === "deps/kestrel-range");
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.fix.kind).toBe("manual");
+  });
+
   it("leaves a project with no kestrel dependency and no host plugin alone", async () => {
     await writePackage({ dependencies: { lodash: "^4.0.0" } });
     expect((await check()).filter((f) => f.rule === "deps/kestrel-range")).toEqual([]);

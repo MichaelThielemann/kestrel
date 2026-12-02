@@ -517,6 +517,12 @@
 
 ### Fixed
 
+- `upgrade`: `deps/kestrel-range` leaves `link:`, `workspace:`, `catalog:` and other protocol ranges and `latest`
+  alone instead of replacing them with `^6.0.0`, and reads `^6` and `6.x` as 6.x. It reports
+  `@michaelthielemann/kestrel-cli` listed in both dependency blocks as listed twice instead of as a wrong range, and
+  keeps a protocol range when it moves the package into the right block. A `||` range must be 6.x in every
+  alternative, and an `npm:` alias, `file:` tarball or repository reference that pins another major is reported
+  without an edit.
 - `upgrade`: `pipelines/media-repair` adds `images.syncPublic` to the pipelines it creates only when `images-default` has
   `publicCopy`, and `media.syncPublic` only when `media-default` has it; before, a project without it got pipelines
   that failed to boot.

@@ -1217,7 +1217,15 @@ The same rule adds `@michaelthielemann/kestrel-cli`, the package the `kestrel` c
 from 6.0.0, at the same range. A backend project gets it in `dependencies`, since its `kestrel`
 command starts the production server and a production install omits `devDependencies`; a project
 a host package's plugin loads gets it in `devDependencies`. An entry in the other block is moved in
-the same edit.
+the same edit, keeping its range when that is a protocol range or already 6.x; when both blocks list
+it and the right block holds a usable range, only the extra entry is removed.
+
+A range with no version to read (`latest`, `link:`, `workspace:*`, `catalog:`) is left untouched and
+not reported, like in `deps/zod-range`. `^6`, `~6` and `6.x` count as 6.x. A `||` range counts as 6.x
+only when every alternative does; `^6.0.0 || ^5` is set to `^6.0.0`. An `npm:` alias, a `file:`
+tarball or an `owner/repo#ref` reference that names a version other than 6.x is reported without an
+edit, since the rule cannot tell which release to point it at; one that names a 6.x version, or none,
+is left alone.
 
 #### deps-zod-range
 kestrel 6.0.0 depends on `zod` `^4.6.6` and reads a module's `configSchema` through zod 4's own
