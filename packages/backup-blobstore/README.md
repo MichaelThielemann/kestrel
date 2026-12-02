@@ -1,7 +1,10 @@
 # backup/blobstore
 Copies one local file (typically a SQLite snapshot) to `blobstore@1` and restores it to `file`.
 `source` (default: `file`) is what gets uploaded – point it at the snapshot written by
-`persistence.snapshot:<source>` so the backup is transactionally consistent. With
+`persistence.snapshot:<source>` so the backup is transactionally consistent. Without `source`, the
+file itself is uploaded byte for byte; next to a running `persistence-sqlite` database, which runs
+in WAL mode, the transactions still in `<file>-wal` are not part of that copy, so the backup can
+lose them or be unusable, and setup logs a warning. With
 `restoreOnStart` (default) the file is restored during setup when it is missing – for hosts with
 ephemeral disks such as Cloud Foundry. This module declares `before: [persistence@1]`, so it is set
 up before `persistence-sqlite` by declaration, regardless of where either module sits in

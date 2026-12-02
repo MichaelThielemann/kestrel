@@ -547,6 +547,11 @@ against the rule reference.
   that stalled, or a hard end) keeps its attempt, so a write that stalls past `staleAfterMs` costs one attempt. An
   orderly shutdown waits for the render in flight and costs nothing extra.
 
+- `backup-blobstore`: without `source` the module logs one warning at setup. The file is then uploaded as it is; next
+  to a running `persistence-sqlite` database the transactions still in `<file>-wal` are not part of that copy, so the
+  backup can lose them or be unusable. Set `source` to a snapshot written by `persistence.snapshot:<path>` before
+  `backup.run`. `backup.run` behaves as before; the README says so in its introduction.
+
 ### Deprecated
 
 - `OpsFacts` (the answer of a plugin's `ops` hook) and `HostFacts` (the facts `bundle.json` stores): `readyPath`,

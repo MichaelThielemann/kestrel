@@ -200,7 +200,7 @@ describe("backup/blobstore checksums", () => {
       root: dir,
       eventTriggers: [],
     };
-    const instance = await module.setup(configSchema.parse({ file: join(dir, "kestrel.db"), key: KEY }), deps);
+    const instance = await module.setup(configSchema.parse({ file: join(dir, "kestrel.db"), key: KEY, source: join(dir, "snapshot.db") }), deps);
     try {
       expect(warnings).toEqual([expect.stringContaining("restored a backup that has no checksum")]);
     } finally {

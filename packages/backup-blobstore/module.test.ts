@@ -124,6 +124,31 @@ function writeResult(result: unknown): Step {
   return async (ctx) => ok({ ...ctx, result });
 }
 
+describe("backup/blobstore source warning", () => {
+  async function setupWith(extra: Record<string, unknown>): Promise<string[]> {
+    const dir = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "kestrel-backup-warn-"));
+    dirs.push(dir);
+    const file = join(dir, "kestrel.db");
+    await writeFile(file, "hello");
+    const warnings: string[] = [];
+    const deps = { ...moduleDeps(fakeBlobstore(), dir), logger: { ...silentLogger, warn: (message: string) => void warnings.push(message) } };
+    const config = configSchema.parse({ file, key: "backups/db", restoreOnStart: false, ...extra });
+    const instance = boundaryCast<Backup & { lock: { release(): void } }>(await module.setup(config, deps), "host");
+    instance.lock.release();
+    return warnings;
+  }
+
+  it("warns once at setup when no source is set, naming the snapshot step", async () => {
+    const warnings = await setupWith({});
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("persistence.snapshot");
+  });
+
+  it("stays quiet when a source is set", async () => {
+    expect(await setupWith({ source: "snapshot.db" })).toEqual([]);
+  });
+});
+
 describe("backup/blobstore checkRestored", () => {
   async function restoredAt(instance: Backup): Promise<unknown> {
     const run = await runPipeline(definePipeline({ name: "checkRestored", steps: ["backup.checkRestored"] }), {}, { modules: [{ module, instance }] });

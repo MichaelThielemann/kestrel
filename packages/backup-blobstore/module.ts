@@ -24,12 +24,15 @@ type BackupInstance = Backup & { lock: ProcessLock; reportedRestoreAt: () => num
 
 const UNVERIFIED = "backup/blobstore: restored a backup that has no checksum, as an older release wrote it, without checking it; a backup written by this release carries one";
 
+const NO_SOURCE = "backup/blobstore: no `source` is set, so the file itself is uploaded; next to a running WAL database its -wal file is not part of the upload and the backup can lose transactions or be unusable. Set `source` to a snapshot written by `persistence.snapshot:<path>` before `backup.run`";
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 async function start(cfg: Config, deps: Deps): Promise<Backup & { reportedRestoreAt: () => number | null }> {
   const blobs = deps.get(BLOBSTORE);
+  if (cfg.source === undefined) logWarn(deps.logger, NO_SOURCE, { file: cfg.file });
   const bootStartedAt = deps.bootStartedAt ?? Date.now();
   const record = (): void => markRestoredThisBoot(cfg.file, bootStartedAt, true);
   const applied = await applyPendingRestore(cfg.file, record);
