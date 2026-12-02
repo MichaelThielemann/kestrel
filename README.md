@@ -133,6 +133,7 @@ line naming no migration.
    events delivery), or to encapsulate a heavy dependency (an S3 SDK, an image library) — not for
    domain logic that fits one implementation and one dependency footprint. That logic is an additional
    step set in an existing module instead; see [`docs/submodule-template.md`](docs/submodule-template.md).
+   `pnpm test` fails for a directory under `packages/` that is not listed in `scripts/admittedPackages.ts`.
 
 The reasoning behind each, and the one documented exception to rule 3, is in
 [`docs/architecture.md`](docs/architecture.md). Submodules keep no module-level state; everything

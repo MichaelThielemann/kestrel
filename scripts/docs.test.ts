@@ -6,6 +6,7 @@ import { z } from "zod";
 import { boot, defineModule, loadConfig, loadModules, loadPipelines, silentLogger, type BootWarning, type StepDescription, type StepManifest } from "../packages/core/src/index.ts";
 import { generateOpenApi } from "../packages/openapi/index.ts";
 import { STEP_SETS } from "../packages/contracts/src/helpers/steps.ts";
+import { ADMITTED_PACKAGES } from "./admittedPackages.ts";
 import { brief, collectingLogger, errors, formatBootWarning, groupedArrowChain, inputCell, orderPackages, portabilityOf, rootTable, splice, stepTable, unexpectedBootWarnings, unexpectedLogEntries, ROOT_ORDER, type LogEntry, type PackageInfo } from "./docs-render.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -208,9 +209,9 @@ describe("root package table", () => {
     expect(rows).toEqual(["| `@michaelthielemann/kestrel` | Core |", "| `@michaelthielemann/kestrel-widget-default` | Steps widget.get/list |"]);
   });
 
-  it("has 36 rows in the fixed-then-alphabetical order, against the real packages directory", () => {
+  it("has one row per admitted package in the fixed-then-alphabetical order, against the real packages directory", () => {
     const ordered = orderPackages(realPackages());
-    expect(ordered).toHaveLength(36);
+    expect(ordered).toHaveLength(ADMITTED_PACKAGES.length);
     expect(ordered.slice(0, ROOT_ORDER.length).map((p) => p.name)).toEqual(ROOT_ORDER);
     const rest = ordered.slice(ROOT_ORDER.length).map((p) => p.name);
     expect(rest).toEqual([...rest].sort((a, b) => a.localeCompare(b)));

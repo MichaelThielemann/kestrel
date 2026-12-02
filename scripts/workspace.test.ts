@@ -3,6 +3,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join, resolve } from "node:path";
 import { describe, it, expect } from "vitest";
 import type { ModuleDefinition } from "../packages/core/src/defineModule.ts";
+import { ADMITTED_PACKAGES } from "./admittedPackages.ts";
 import { changelogProblems, readSurface, type Surface } from "./contractSurface.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -71,6 +72,19 @@ function manifests(): { dir: string; pkg: BinManifest }[] {
     .filter((name) => existsSync(join(root, "packages", name, "package.json")))
     .map((name) => ({ dir: name, pkg: JSON.parse(readFileSync(join(root, "packages", name, "package.json"), "utf-8")) as BinManifest }));
 }
+
+describe("package admission", () => {
+  it("lists every directory under packages/ that holds a package.json and no other, sorted", () => {
+    const present = manifests().map(({ dir }) => dir).sort();
+    const added = present.filter((dir) => !ADMITTED_PACKAGES.includes(dir));
+    const gone = ADMITTED_PACKAGES.filter((dir) => !present.includes(dir));
+    expect(
+      { added, gone },
+      "A new package needs a realistic second implementation of the same contract or a heavy dependency to encapsulate (README, Conventions, rule 6); otherwise add a step set to an existing module. When it is admitted, add its directory to scripts/admittedPackages.ts, reference it in tsconfig.build.json, run pnpm docs:generate, and follow RELEASING.md for the 0.0.0 placeholder and the trusted publisher.",
+    ).toEqual({ added: [], gone: [] });
+    expect([...ADMITTED_PACKAGES]).toEqual([...ADMITTED_PACKAGES].sort());
+  });
+});
 
 describe("bins", () => {
   it("only the CLI package ships bins: kestrel-cli first, then kestrel, as two distinct files in bin and publishConfig.bin", () => {
