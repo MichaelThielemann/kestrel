@@ -2,7 +2,7 @@ import { readdirSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { SourceRule, SourceRuleContext } from "./plugin.ts";
 import type { Edit, Finding } from "./report.ts";
-import { finding, packageJsonPath, upgradingDocs } from "./ruleHelpers.ts";
+import { finding, packageJsonPath, scriptValues, upgradingDocs } from "./ruleHelpers.ts";
 
 const RULE = "scripts/kestrel-binaries";
 const DOCS = upgradingDocs("scripts-kestrel-binaries");
@@ -75,28 +75,6 @@ export function refusedOpenapiFlags(command: string): string[] {
     }
   }
   return refused;
-}
-
-interface ScriptValue {
-  name: string;
-  start: number;
-  end: number;
-  raw: string;
-}
-
-function scriptValues(source: string): ScriptValue[] {
-  const key = /"scripts"\s*:\s*\{/.exec(source);
-  if (key === null) return [];
-  const out: ScriptValue[] = [];
-  const entry = /"((?:[^"\\]|\\.)*)"\s*:\s*"((?:[^"\\]|\\.)*)"\s*(,|\})/g;
-  entry.lastIndex = key.index + key[0].length;
-  for (let match = entry.exec(source); match !== null; match = entry.exec(source)) {
-    const sep = match[0].indexOf(":", match[1]!.length + 2);
-    const valueStart = match.index + sep + match[0].slice(sep).indexOf('"') + 1;
-    out.push({ name: match[1]!, start: valueStart, end: valueStart + match[2]!.length, raw: match[2]! });
-    if (match[3] === "}") break;
-  }
-  return out;
 }
 
 const MARKDOWN = /\.md$/;

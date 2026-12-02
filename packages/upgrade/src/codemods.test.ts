@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
-import { applyEdits, combineEditParts, replaceModuleListEntry, verifiesAfterEdit, type Edit } from "./codemods.ts";
+import { applyEdits, combineEditParts, replaceModuleListEntry, scriptValues, verifiesAfterEdit, type Edit } from "./codemods.ts";
 
 const PACKAGE_JSON = resolve(dirname(fileURLToPath(import.meta.url)), "..", "package.json");
 
@@ -51,6 +51,19 @@ describe("the edit, verify and all-or-nothing combine primitives", () => {
     const missingPart = combineEditParts({ "part a": partA, "part b": undefined });
     expect(missingPart.edits).toEqual([]);
     expect(missingPart.missing).toEqual(["part b"]);
+  });
+});
+
+describe("the package.json script scanner", () => {
+  it("reads script names with a colon and the position of each command", () => {
+    const source = '{\n  "name": "app",\n  "scripts": {\n    "build:api": "kestrel openapi --out a.json",\n    "upgrade:check": "kestrel upgrade check"\n  }\n}\n';
+    const values = scriptValues(source);
+    expect(values.map((v) => v.name)).toEqual(["build:api", "upgrade:check"]);
+    expect(values.map((v) => source.slice(v.start, v.end))).toEqual(["kestrel openapi --out a.json", "kestrel upgrade check"]);
+  });
+
+  it("is empty without a scripts block", () => {
+    expect(scriptValues('{ "name": "app" }')).toEqual([]);
   });
 });
 

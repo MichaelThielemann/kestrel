@@ -433,6 +433,9 @@ against the rule reference.
   `<file>.restored-at` sidecar keep their behaviour and their on-disk form, and the modules still agree through the
   process-wide map under `Symbol.for("kestrel.instanceLocks.claims")`, so a project that loads an older release of
   one of the packages beside this one keeps working.
+- `upgrade`: `@michaelthielemann/kestrel-upgrade/codemods` exports `scriptValues` and `ScriptValue`, which read the
+  `scripts` block of a `package.json` with the position of each command, so a plugin's rule edits scripts without its
+  own scanner. `scripts/kestrel-binaries` uses the same function.
 
 ### Changed
 

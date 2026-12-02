@@ -166,3 +166,29 @@ export function shortStepKey(stepName: string): string {
   const dot = stepName.indexOf(".");
   return dot === -1 ? stepName : stepName.slice(dot + 1);
 }
+
+/** One entry of the `scripts` block of a `package.json`: its `name`, the `raw` command exactly as written in the file (JSON escapes intact), and the character offsets `start` and `end` of that command inside the source, between its quotes. */
+export interface ScriptValue {
+  name: string;
+  start: number;
+  end: number;
+  raw: string;
+}
+
+/** The entries of the `scripts` block of `package.json` source text, in file order, with the position of each command so an edit can replace it in place; script names with a colon (`build:api`) are read like any other. Empty when the file has no readable `scripts` block. */
+export function scriptValues(source: string): ScriptValue[] {
+  const key = /"scripts"\s*:\s*\{/.exec(source);
+  if (key === null) return [];
+  const out: ScriptValue[] = [];
+  const entry = /"((?:[^"\\]|\\.)*)"\s*:\s*"((?:[^"\\]|\\.)*)"\s*(,|\})/g;
+  entry.lastIndex = key.index + key[0].length;
+  for (let match = entry.exec(source); match !== null; match = entry.exec(source)) {
+    const name = match[1] ?? "";
+    const raw = match[2] ?? "";
+    const colon = match[0].indexOf(":", name.length + 2);
+    const start = match.index + colon + match[0].slice(colon).indexOf('"') + 1;
+    out.push({ name, start, end: start + raw.length, raw });
+    if (match[3] === "}") break;
+  }
+  return out;
+}

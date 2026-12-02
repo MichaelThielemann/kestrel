@@ -1755,6 +1755,9 @@ writes edits with, so it never needs a second copy of this engine's own edit mac
 - `combineEditParts(parts)` — the all-or-nothing combine primitive: `Record<label, Edit[] | undefined>`
   becomes one accepted set, or none at all (`missing` naming every part that could not be located) —
   a multi-part edit (a module-list entry plus a `package.json` range, say) is never applied halfway.
+- `scriptValues(source)` — reads the `scripts` block of `package.json` text: each entry's `name` (a colon,
+  as in `build:api`, is part of it), its `raw` command and the `start`/`end` offsets of the command
+  inside `source`, so a rule can rewrite a script in place with an `Edit`.
 - `replaceModuleListEntry(file, source, { use, newUse, config? })` — replaces a `kestrel.config.ts`-shaped
   module-list entry named `use` with a new `{ use: newUse, config }` literal; `undefined` when the array
   or the entry cannot be found. The primitive `switchEdits`'s own built-in fallback is written with, for
