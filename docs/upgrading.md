@@ -55,7 +55,10 @@ first edit is in, say), `--write` checks again and applies it in the same run, f
 a finding already handled in an earlier pass is not applied again, and an answer given in one pass
 holds for the later ones. With `--json`, `--write` prints the report of every pass on stdout,
 including a finding that only the last pass's edits brought up. The tool never runs `pnpm install`
-itself.
+itself. A run that stops with exit 2 after resolving questions, because an answer is not one of its
+choices or a file it would now change has uncommitted changes, still lists every file it already wrote
+(and the `pnpm install` reminder) and saves `--save-answers`, keeping the entries of the `--answers`
+file it was given; the report of `--json` is left out.
 
 ## 3. Full check
 

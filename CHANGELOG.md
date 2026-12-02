@@ -514,6 +514,10 @@
 
 ### Fixed
 
+- `upgrade`: when `fix --write` stops with exit 2 after resolving questions (an `--answers` value outside a question's
+  choices, or a file that is now affected has uncommitted changes), it still names every file it already wrote with
+  `wrote <file>`, prints the `pnpm install` reminder when `package.json` changed, and saves `--save-answers` together
+  with the entries of the `--answers` file, so `--answers a.json --save-answers a.json` loses none.
 - `upgrade`: the write question of `fix --write` takes `y`, `n` and `d` in any letter case and asks again on any other
   answer, where every answer but exactly `n` used to write the file. A custom `prompt` that answers the write question
   with something else, such as `yes`, is now asked again.

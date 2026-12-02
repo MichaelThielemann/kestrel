@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -61,6 +62,16 @@ function plugin(extra: SourceRule[] = []): UpgradePlugin {
   return { kind: "chain-host", detect: () => true, load: () => Promise.resolve(project()), rules: [appendRule("chain/one", undefined, "one"), appendRule("chain/two", "one", "two"), appendRule("chain/three", "two", "three"), ...extra] };
 }
 
+const lateAsk: SourceRule = {
+  id: "chain/late-ask",
+  needs: "source",
+  check(ctx) {
+    const text = ctx.readFile(join(ctx.root, "steps.txt")) ?? "";
+    if (!text.includes("one") || ctx.answers.has("late-choice")) return [];
+    return [{ id: "chain/late-ask", rule: "chain/late-ask", severity: "warning", tier: "source", where: {}, message: "pick one", suggestion: "answer", fix: { kind: "ask", question: "late-choice", prompt: "pick one", choices: ["a", "b"], closedChoices: true, defaultValue: "a" }, docs: "n/a" }];
+  },
+};
+
 describe("kestrel-upgrade fix --write", () => {
   it("applies edits that only appear after earlier edits in the same invocation, up to a fixpoint", async () => {
     const lines: string[] = [];
@@ -68,6 +79,27 @@ describe("kestrel-upgrade fix --write", () => {
     expect(await readFile(join(dir, "steps.txt"), "utf8")).toBe("start\none\ntwo\nthree\n");
     expect(lines.filter((l) => l.startsWith("wrote "))).toEqual(["wrote steps.txt"]);
     expect(code).toBe(1);
+  });
+
+  it("names the files already written and saves the answers when a later pass aborts on an invalid answer", async () => {
+    const answersFile = join(dir, "answers.json");
+    const savedFile = join(dir, "saved.json");
+    await writeFile(answersFile, JSON.stringify({ "late-choice": "zzz" }));
+    const lines: string[] = [];
+    const code = await runCli(["fix", "--root", dir, "--write", "--yes", "--allow-dirty", "--answers", answersFile, "--save-answers", savedFile], { stdout: (l) => lines.push(l), stderr: (l) => lines.push(l), isInteractive: false, plugins: [plugin([lateAsk])] });
+    expect(code).toBe(2);
+    expect(await readFile(join(dir, "steps.txt"), "utf8")).toContain("one");
+    expect(lines).toContain("wrote steps.txt");
+    expect(existsSync(savedFile)).toBe(true);
+  });
+
+  it("keeps the entries of the answers file when it is also the save target of an aborted run", async () => {
+    const file = join(dir, "answers.json");
+    await writeFile(file, JSON.stringify({ "late-choice": "zzz", "other-question": "kept" }));
+    const code = await runCli(["fix", "--root", dir, "--write", "--yes", "--allow-dirty", "--answers", file, "--save-answers", file], { stdout: () => undefined, stderr: () => undefined, isInteractive: false, plugins: [plugin([lateAsk])] });
+    expect(code).toBe(2);
+    const saved: unknown = JSON.parse(await readFile(file, "utf8"));
+    expect(saved).toMatchObject({ "other-question": "kept" });
   });
 
   it("warns about an answer whose question was not asked, instead of refusing to run", async () => {

@@ -858,6 +858,22 @@ async function runFix(args: ParsedArgs, stdout: (line: string) => void, stderr: 
   const rejectedAll = new Set<string>();
   let staleIds: string[] | undefined;
   let changed: Array<[string, { source: string; current: string }]> = [];
+  const reportWritten = (): void => {
+    for (const file of applied) humanLine(`wrote ${file}`);
+    if (applied.includes(relative(root, packageJsonPath({ root })))) {
+      humanLine("run `pnpm install` to pick up any dependency range changes, then run `check` again");
+    }
+  };
+  const saveAnswers = (keepFromFile: boolean): void => {
+    if (!write || saveAnswersFile === undefined) return;
+    const saved = keepFromFile ? new Map([...(fromFile ?? []), ...answers]) : answers;
+    writeFileSync(resolve(saveAnswersFile), JSON.stringify(Object.fromEntries(saved), null, 2));
+  };
+  const abort = (): number => {
+    reportWritten();
+    saveAnswers(true);
+    return 2;
+  };
   for (let round = 0; round < (write ? MAX_FIX_PASSES : 1); round++) {
     pass = await resolveQuestions(root, entry, runSetupUses, dataReport, fromFile, yes, interactive, prompt, options.forceInstalledMajor, options.plugins, hosts, range, answers);
     for (const [id, value] of pass.answers) answers.set(id, value);
@@ -865,7 +881,7 @@ async function runFix(args: ParsedArgs, stdout: (line: string) => void, stderr: 
     staleIds = staleIds === undefined ? pass.staleIds : staleIds.filter((id) => pass!.staleIds.includes(id));
     if (pass.invalidAnswers.length > 0) {
       for (const { id, value } of pass.invalidAnswers) stderr(`--answers: "${id}" is "${value}", which is not one of its choices`);
-      return 2;
+      return abort();
     }
     const fresh = pass.report.findings.filter((f) => !seen.has(f.id));
     if (round > 0 && !fresh.some((f) => f.fix.kind === "auto" || f.fix.kind === "ask")) {
@@ -884,11 +900,11 @@ async function runFix(args: ParsedArgs, stdout: (line: string) => void, stderr: 
         const dirty = await isDirty(file, root);
         if (dirty === undefined) {
           stderr(`could not check "${relative(root, file)}" for uncommitted changes; pass --allow-dirty once you have confirmed it by hand`);
-          return 2;
+          return abort();
         }
         if (dirty) {
           stderr(`"${relative(root, file)}" has uncommitted changes; pass --allow-dirty or commit first`);
-          return 2;
+          return abort();
         }
       }
     }
@@ -918,20 +934,18 @@ async function runFix(args: ParsedArgs, stdout: (line: string) => void, stderr: 
   const adjustedReport: UpgradeReport = { ...report, findings: adjustedFindings, summary: summarize(adjustedFindings) };
 
   if (write) {
-    for (const file of applied) humanLine(`wrote ${file}`);
-    if (applied.length > 0) {
-      if (applied.includes(relative(root, packageJsonPath({ root })))) {
-        humanLine("run `pnpm install` to pick up any dependency range changes, then run `check` again");
+    reportWritten();
+    if (applied.length === 0) {
+      if (changed.length > 0) {
+        humanLine("wrote nothing: every write was declined");
+      } else if (rejectedIds.size > 0) {
+        humanLine("wrote nothing: every proposed edit failed to verify");
+        for (const f of adjustedFindings) {
+          if (rejectedIds.has(f.id)) humanLine(`  ${f.id}: ${f.suggestion}`);
+        }
+      } else {
+        humanLine("wrote nothing: no finding had an edit to apply");
       }
-    } else if (changed.length > 0) {
-      humanLine("wrote nothing: every write was declined");
-    } else if (rejectedIds.size > 0) {
-      humanLine("wrote nothing: every proposed edit failed to verify");
-      for (const f of adjustedFindings) {
-        if (rejectedIds.has(f.id)) humanLine(`  ${f.id}: ${f.suggestion}`);
-      }
-    } else {
-      humanLine("wrote nothing: no finding had an edit to apply");
     }
     const writtenFiles = writtenByUs;
     for (const f of adjustedFindings) {
@@ -983,7 +997,7 @@ async function runFix(args: ParsedArgs, stdout: (line: string) => void, stderr: 
     }
   }
   if (write && boolFlag(args, "json")) printReport(adjustedReport, args, stdout);
-  if (write && saveAnswersFile !== undefined) writeFileSync(resolve(saveAnswersFile), JSON.stringify(Object.fromEntries(answers), null, 2));
+  saveAnswers(false);
   return exitCodeFor(adjustedReport.findings, failOn);
 }
 
