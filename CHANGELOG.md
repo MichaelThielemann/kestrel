@@ -1,5 +1,10 @@
 # Changelog
 
+Every entry under `### Breaking` of the 6.0.0 section and later ends with `Upgrade rule:` and the ids of the rules
+in the [rule reference](docs/upgrading.md#rule-reference) of `kestrel upgrade` that recognise the change, or with
+`Upgrade rule: none, by hand` when no rule does and the entry itself describes what to change. The ids are checked
+against the rule reference.
+
 ## Unreleased
 
 ### Added
@@ -840,6 +845,8 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
   and that names that module is reported with its own code, module and reason instead of `setup-failed`, also
   when another copy of the core created it; `isKestrelBootError` from `@michaelthielemann/kestrel` makes the same
   check.
+
+  Upgrade rule: `runtime/single-process`
 - `site-default`: **a resolve step must carry the route's `liveWhen` filter, and `site.resolveLinks` a filter.** A
   pipeline whose `site.resolve:<type>` on a routed type lacks a field of the route's `liveWhen`, or names a value
   the route excludes, fails boot with `site/default: pipeline "<name>": <step> must carry status=published, …`,
@@ -852,6 +859,8 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
   while its own route publishes it; a type without a field of the filter is not restricted by it. A resolve step behind `authn.requireUser` is a signed-in
   preview and stays unfiltered; `authn.identifyUser` does not make a step one. Routed types without a
   `liveWhen` and resolve steps on types that are not routed are not checked.
+
+  Upgrade rule: `boot/<code>`
 - **zod 4.** Every package that lists `zod` requires `^4.6.6` (was `^3.23.8`), which fixes a published
   advisory in array parsing that no zod 3 release fixes. A module's `configSchema` is read through
   zod 4's own definitions for its JSON Schema, variables, defaults and secrets, so a project's own
@@ -879,6 +888,8 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
   (`configSchema.servers[].endpoint`) and the zod version it reports, before its config is parsed.
   `zodSchemaProblem(schema)` from the package root returns that reason, or `undefined` for a schema
   boot reads.
+
+  Upgrade rule: `deps/zod-range`, `zod/record-key`, `zod/object-default`, `zod/describe-order`, `types/breaking-signatures`
 - An `invalid config: …` or `invalid kestrel.config: …` boot error carries zod 4's messages: a missing
   key reads `Invalid input: expected string, received undefined` (was `Required`), an unknown key
   `Unrecognized key: "name"` (was `Unrecognized key(s) in object: 'name'`). A secret path reports
@@ -891,6 +902,8 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
   calls a key unrecognized that another option declares, does not fit, and the option declaring
   most of the value's keys wins. A value that fits no option, or two equally (a trigger with both
   `event` and `cron`), reports `Invalid input` at the union's path.
+
+  Upgrade rule: none, by hand
 - `images-default`: the `VALIDATION` error of `images.register` for an invalid size carries zod 4's
   message after `images: <path>: `: a width below 16 reads `Too small: expected number to be >=16`
   (was `Number must be greater than or equal to 16`), a missing name `Invalid input: expected
@@ -898,6 +911,8 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
   match pattern /^[a-z][a-z0-9-]*$/` (was `Invalid`) and an unknown `fit` or `format` `Invalid
   option: expected one of "inside"|"cover"` (was `Invalid enum value. Expected 'inside' | 'cover',
   received 'fill'`).
+
+  Upgrade rule: `responses/thrown-error-text`
 - `delivery-static`: **`delivery.exportLlms` is gone.** A pipeline that still names it fails at boot
   as an unknown step. Index files are never written inside a request any more: put
   `delivery.requestIndexes` where `delivery.exportLlms` was, and with `dependencies.render: "events"`
@@ -907,11 +922,15 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
   step, to `delivery.exportLlmsFull` in a pipeline on `delivery.llmsStale` and to
   `delivery.requestIndexes` everywhere else, and `delivery/index-triggers` adds the `refreshIndexes`
   and `refreshLlms` jobs that `"events"` needs.
+
+  Upgrade rule: `delivery/export-llms`, `delivery/index-triggers`
 - `delivery-static`: **`llms.siteUrl` moved to a top-level `siteUrl`**, which llms.txt, sitemap.xml and
   robots.txt share. `llms.siteUrl` fails at boot; `kestrel upgrade`'s `delivery/site-url` moves it.
   `siteUrl` must be an absolute `http` or `https` URL without credentials, query or fragment; it is
   normalized (host lower-cased, default port dropped, trailing slashes stripped) and keeps a base path.
   The fix also moves a value read from an environment variable that is unset where the check runs.
+
+  Upgrade rule: `delivery/site-url`
 - `delivery-static`: **writes and owns `<prefix>robots.txt` and, with a `siteUrl`,
   `<prefix>sitemap.xml`** (`sitemap` defaults to `true`), overwriting a file of either name found
   there, and removing a `<prefix>sitemap.xml` while no page is listed (every page `noindex`, or
@@ -923,6 +942,8 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
   still holds what an earlier export wrote is removed. `<prefix>llms.txt` is written on every export, whether or not a
   pipeline asked for llms files before, and overwrites a file of the site's own; without
   `llms.full`, only an llms-full.txt that still holds what an export of this version wrote is removed.
+
+  Upgrade rule: `delivery/robots-policy`
 - `delivery-static`: **deletes orphaned page files once after the upgrade.** On a database that held
   status rows when 6.0 first started, `delivery.resumeStale` (so only with the `*/5` recovery cron)
   removes every `index.<ext>` file under `prefix`, with the extension of a configured format, at a
@@ -933,6 +954,8 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
   `/`. Paths at and below a directory under `prefix` that holds a robots.txt, sitemap.xml or llms.txt
   are taken for another site and left alone; any other site below `prefix` and hand-placed index
   files that no page owns need their path in `reservedPaths`.
+
+  Upgrade rule: none, by hand
 - **A slug belongs to its locale; a translation without a slug of its own is never served.** `site@1`
   finds a locale only by its own slug there: `site.resolve`, `pathOf`, `resolveLinks`, `_paths`,
   `site.attachPaths`, the moves `site.pathsMoved` reports (and so the automatic redirects built from
@@ -951,6 +974,8 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
   locale. `kestrel upgrade data` reports stored translations that are published without a slug of
   their own, and published documents below a page without a slug in their locale
   (`data/translation-slug`, an error).
+
+  Upgrade rule: `data/translation-slug`
 - One command, `kestrel`, from the new package `@michaelthielemann/kestrel-cli`, replaces the three
   binaries. `@michaelthielemann/kestrel` no longer ships the `kestrel` binary: add
   `@michaelthielemann/kestrel-cli` at the same version, in `dependencies` for a backend project,
@@ -958,6 +983,8 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
   current directory, with the same log lines and exit codes; any argument after `start` is an error.
   `kestrel upgrade`'s `deps/kestrel-range` adds the dependency (to `devDependencies` when a host
   package's plugin loads the project) and moves it out of the wrong block.
+
+  Upgrade rule: `deps/kestrel-range`
 - `kestrel-openapi` is gone; run `kestrel openapi` with the same options, plus `--root`,
   `--run-setup` and `--no-plugins`. It refuses an unknown option (exit 2), and it boots the project
   in a sandboxed scratch copy: storage modules write into the copy, and a module the sandbox does not
@@ -965,11 +992,15 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
   opens the project's own database or files. `@michaelthielemann/kestrel-openapi` is a library only.
   `kestrel upgrade`'s new `scripts/kestrel-binaries` rewrites the command in `package.json` scripts
   and warns about it in other project files, including a flag the command now refuses.
+
+  Upgrade rule: `scripts/kestrel-binaries`
 - `kestrel-upgrade` is gone; run `kestrel upgrade check|fix|data` with unchanged options, and from a
   5.x project `npx -y @michaelthielemann/kestrel-cli@6 upgrade …` (or `pnpm dlx`). The package
   ships the program under a second name, `kestrel-cli`, which is what both run.
   `@michaelthielemann/kestrel-upgrade` is a library only; `scripts/kestrel-binaries` rewrites the old
   command, including the `pnpm dlx`/`npx` form.
+
+  Upgrade rule: `scripts/kestrel-binaries`
 - `scripts/kestrel-binaries` reports every command that runs the unscoped name `kestrel`,
   `kestrel-cli`, `kestrel-openapi` or `kestrel-upgrade` through a runner that installs a missing
   package on the fly (`npx`/`pnpx` and `npm exec`/`npm x` without `--no`, `pnpm dlx`, `yarn dlx`, `bunx`,
@@ -978,6 +1009,8 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
   registry packages. In a script it drops the runner (`npx kestrel check` becomes `kestrel check`);
   elsewhere it names `pnpm exec kestrel …`, `npm exec --no -- kestrel …` or
   `npx -y @michaelthielemann/kestrel-cli@6 …`.
+
+  Upgrade rule: `scripts/kestrel-binaries`
 - A host package registers its upgrade plugin through a `kestrel` field in its own `package.json`
   (`plugin`, `pluginApi`, `engine`) instead of shipping its own binary; the load-failure hint that
   pointed at such a binary is removed. A direct dependency that depends on
@@ -994,6 +1027,8 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
   ids of the release's content migrations the operations tooling needs; the upgrade commands do not
   call it. A plugin that declares `pluginApi` `5`
   keeps running.
+
+  Upgrade rule: `deps/host-outdated`, `deps/host-refused`
 
 - The pipeline grammar gains an atomic group: `steps` accepts `{ atomic: [...] }` next to a plain
   step name, and the runner wraps such a group in one all-or-nothing scope it obtains from a
@@ -1047,6 +1082,8 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
     must add them. The core's `testing/runPipeline.ts` test helper gains a typed `atomicScope`
     option with no default.
   - `insights.readManifest`'s output schema follows the two new manifest fields.
+
+  Upgrade rule: `types/breaking-signatures`
 - Event delivery is a separate module from the `events@1` bus. `events-inmemory` now provides
   `events@1` and nothing else — no `events.emit` step, no event trigger hook. Configure exactly one
   delivery module next to it: `events-direct` (new, inline — subscribes event-trigger pipelines to
@@ -1055,14 +1092,20 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
   (`event triggers need a module that provides an event trigger hook`) or uses `events.emit`
   (`unknown step "events.emit"`); two delivery modules fail to boot with `step "events.emit" is
   already registered by <module>`.
+
+  Upgrade rule: `modules/event-delivery`
 - `events-direct`'s `events.emit` no longer swallows a subscribed handler's rejection: it answers
   500 `INTERNAL` with the aggregated failure as `cause` instead of logging and ignoring it. This
   only affects a programmatic `events.on` handler that throws; a pipeline handler never throws.
+
+  Upgrade rule: `runtime/bus-handler-throws`
 - `events-queue` no longer provides `events@1` and now requires it (`persistence@1` + `events@1`);
   it keeps its own `events.emit` (writes one row per subscribed pipeline, never touches the bus),
   the worker and the admin steps. It subscribes on the bus, at `setup()`, to every event name a
   configured pipeline trigger names, so an event raised through `events@1` by a module (for example
   `migrations.applied`) is still queued and a failed insert still rejects that `emit`.
+
+  Upgrade rule: `modules/event-bus`, `runtime/bus-subscriber-queue`
 - `events-queue`'s dead-letter and retry are per pipeline: one row per `(event, pipeline)`, so a
   failing pipeline's retries no longer re-run the other pipelines subscribed to the same event.
   `events.listDead` items gain a required `pipeline` field (`""` for a row stored before this
@@ -1070,16 +1113,22 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
   ordering is guaranteed between the pipelines subscribed to one event.** Rows stored before this
   change (or written while the delivery table did not exist yet) carry no pipeline; the worker fans
   them out to every currently subscribed pipeline at the start of its first tick after upgrading.
+
+  Upgrade rule: `data/queue-unfanned`, `data/queue-dead-unassigned`, `responses/breaking-step-shapes`
 - Every event a pipeline receives now carries `eventId` (a fresh UUID unless the emitter supplied
   one), `event` and `at` — additive to the payload, not a contract change — including events raised
   through `events@1` by a module. `eventId` is the documented dedup key for at-least-once delivery.
   A consumer step that validates the event payload against a schema with
   `additionalProperties: false` must allow these three fields, or validation now rejects an event
   it accepted before.
+
+  Upgrade rule: `steps/closed-event-input`
 - `core`: `Deps` (the argument to a module's `setup()`) gains a required `eventTriggers` property,
   the configured event triggers in configuration order. `Kestrel["contracts"]` is now typed
   `ContractLookup & { names(): string[] }` instead of `Deps & { names(): string[] }`; a reader of
   `kestrel.contracts` is unaffected, a consumer constructing a `Deps` by hand must add the field.
+
+  Upgrade rule: `types/breaking-signatures`
 - `core`: `sortModules` adds a soft ordering edge from a module declaring `emits` to the module
   providing the event trigger hook, unless that module already depends on it, so an event a module
   raises during its own `setup()` can already be delivered once the instance starts. This changes
@@ -1088,13 +1137,19 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
   its own `setup()` and does not declare that event in `emits` may be set up before the delivery
   module exists, and with `events-queue` that event is then lost — there is nobody subscribed yet to
   catch it.
+
+  Upgrade rule: none, by hand
 - Rolling back to the previous major with `events-queue` configured requires a drained queue first
   (`pending` and `running` at zero, visible through `events.readQueueStatus`): a fanned-out row is
   one row per pipeline where the previous major expects one row per event, and its worker would
   otherwise run every registered handler for each row it claims.
+
+  Upgrade rule: none, by hand
 - `core`: `Introspection` (the read-only view a module's `attach(instance, kestrel)` receives)
   gains a required `health()` method next to `describe()` and `observe()`. A hand-built
   `Introspection` value, such as a test double, must add it.
+
+  Upgrade rule: `types/breaking-signatures`
 - `sortModules` applies `defineModule`'s `before: readonly Contract<unknown>[]` as a real ordering
   edge: a module declaring `before: [C]` is now set up before the provider of `C`, regardless of
   where either module sits in `kestrel.config.modules`. A module whose target's provider depends on
@@ -1103,10 +1158,14 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
   the thing I need" cannot be satisfied. The `BootWarning` member `module-order` is removed: a
   hand-written `modules` list that this reordering silently fixed no longer produces a warning,
   since there is no longer anything to warn about.
+
+  Upgrade rule: `boot/dependency-cycle`
 - `content-default`: a content field name may no longer start with `_`, on every path and under no
   feature condition. Boot fails naming the type and the field. That namespace is reserved for
   members the system adds to a document (`_locale`, `_links`, `_translations`, and any future one), and
   closes a collision that nothing previously guarded.
+
+  Upgrade rule: `model/underscore-field`, `data/underscore-field-stored`
 - `delivery-static`: `delivery.publish` merges its result into `_delivery` instead of replacing it
   with `{ document, delivery }`, a member of the reserved underscore namespace (the index exports add
   `_indexes` and `_llmsFull` the same way). `delivery.publish` and `delivery.unpublish`
@@ -1114,6 +1173,8 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
   envelope's `payload.id`, so both can run as the first step of a pipeline an event triggers.
   `delivery.publish` answers `VALIDATION` (400) when no id is available; it used to throw, which
   surfaced as `INTERNAL` (500).
+
+  Upgrade rule: `responses/delivery-members`
 - Both event delivery modules gain the step `events.relay`, and `EVENT_DELIVERY_STEPS` lists it
   next to `events.emit`. Placed after a pipeline's last `events.emit:`, it reports how that run's
   own events were delivered and adds `_events: { status, pipelines: [{ event, pipeline, status,
@@ -1146,6 +1207,8 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
     pipeline the booted manifest does not know, or one no event trigger runs, fails boot at
     `attach()`, naming the module, the pipeline(s) and which of the two it is. `events-direct` has
     no equivalent key: its delivery is inline by nature.
+
+  Upgrade rule: none, by hand
 - `core`: `boot()` fails outright, with a `KestrelBootError` naming the pipeline and the step, for
   shapes it previously let through: a step that writes `result` without declaring `output`,
   `extendsOutput`, `extendsItems` or `binary: true`; an object schema inside one of those that
@@ -1161,6 +1224,8 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
   schema, or, for `extendsItems` only, no list-shaped branch in the union, or list items that are
   not an object schema (a plain type or a union) at the root or in a union branch. Every one of
   these previously coerced silently instead of failing boot.
+
+  Upgrade rule: `steps/undeclared-output`, `steps/undeclared-required`, `steps/output-fold`
 - `core`: `StepDescription` gains `terminalOutput`, the complete shape of `result` when a step ends
   the run with `ctx.done()` — never folded with any other step's `output`, `extendsOutput` or
   `extendsItems`, and never applied to a run that continues past the step. With `validateOutput`
@@ -1172,38 +1237,56 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
   shape, and declare `writes: ["result?"]` with no `output` for a step that only ever writes
   `result` through `ctx.done()`. Boot fails for `terminalOutput` on a step with no write to
   `result`, and for `terminalOutput` together with a `binary` step in the same pipeline.
+
+  Upgrade rule: `steps/terminal-output`, `steps/ctx-done-terminal-output`
 - `redirects-default`: `redirects.lookup`, which declared no `output` at all, now describes its hit
   as `terminalOutput`: `{ redirect: { to, status } }`, with `status` narrowed to
   `301 | 302 | 307 | 308` and the schema closed (`additionalProperties: false`). The 200 of a route
   running it already published the page; it now also documents this redirect shape, combined as
   `anyOf`, and generated types become a union.
+
+  Upgrade rule: `responses/breaking-step-shapes`
 - `media-default`: `media.upload`'s 200, `oneOf[item, list]`, is now `anyOf` as well: the continuing
   branch (after `events.relay`) carries the item or list result plus `_events`, and the idempotent
   `ctx.done()` paths — which never reach `events.relay` — carry the item or list result alone.
   `_events` is therefore not on every member of the union; a client narrows with `'_events' in res`,
   the only way TypeScript narrows a union like this, not `res._events`. Responses themselves are
   unchanged.
+
+  Upgrade rule: `responses/breaking-step-shapes`
 - `media-default`: the step `media.folderItems`, deprecated since 5.4.0 in favour of
   `media.listFolderItems`, is removed; call `media.listFolderItems` instead.
+
+  Upgrade rule: `steps/removed`
 - `revisions-default`: `revisions.reassignAuthor` no longer reads `reassignTo` from the payload or
   the event hand-over itself. It declares `reads: ["verifiedUser"]` and requires a preceding step —
   `authn.verifyUser:reassignTo` or `authn.verifyUser:result.reassignTo` — to verify the target and
   write it there; a pipeline that omits such a step fails to boot naming both steps, instead of
   reassigning to an unverified target at runtime. `examples/minimal`'s `reassignRevisionAuthor` and
   `retryReassignRevisionAuthor` pipelines already run the verify step first.
+
+  Upgrade rule: `pipelines/verified-user`
 - `Manifest` gains a required `warnings: BootWarning[]`, the same entries as `kestrel.warnings`, so
   `describe()` and `insights.readManifest` carry the boot warnings. Code that builds a `Manifest` by
   hand adds `warnings: []`.
+
+  Upgrade rule: `types/breaking-signatures`
 - `new KestrelBootError(module, reason, code)` now requires a third argument, `code: BootErrorCode`;
   code that constructs a `KestrelBootError` directly (rather than catching one `boot()` throws) adds it.
+
+  Upgrade rule: none, by hand
 - `core`: the `./dataflow` export path is gone. `checkDataflowCollecting` was only ever meant for
   `boot()`'s own use; `checkDataflow`, the throwing check pipelines already relied on, remains
   available from the package's main export.
+
+  Upgrade rule: none, by hand
 - `core`: `Kestrel.steps` is now typed as the new exported `Steps` interface (`has`, `names`,
   `owner`, `list`, `resolve`) instead of the internal `StepRegistry` class. `register()` and
   `failedToRegister()` are boot-time-only operations with no reader outside `boot()` and are no
   longer part of the public type; code that only read a booted instance's steps is unaffected.
   `RegisteredStep`, already `list()`'s return type, is now exported alongside `Steps`.
+
+  Upgrade rule: none, by hand
 - `site-default`'s `site.resolve` and `resolveLinks`, and `delivery-static`'s `delivery.publish` and
   its llms.txt and llms-full.txt exports, no longer fill an empty localized field from the default locale unless the
   default locale's own values pass the request's filter too (e.g. `status=published`); with no such
@@ -1215,6 +1298,8 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
   slug, or an `llms.txt` title/description from a default locale that is only a draft renders with
   that field, link or entry empty after upgrading; publish the default locale, or fill the field
   directly in each locale, to keep it.
+
+  Upgrade rule: none, by hand
 - The same rule now also covers `content-default`'s `content.get`/`content.list` steps: whenever a
   step argument carries a fixed filter (e.g. `content.list:pages?status=published`, already what
   every shipped public read pipeline uses), `_translations` on the response is narrowed to the
@@ -1233,6 +1318,8 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
   step and pointing at `site.resolve` — `fallback` is status-unaware by contract, so a filtered read
   must never use it. Every `site@1` implementation must follow the fallback/`_translations` rule now;
   the shared contract suite (`@michaelthielemann/kestrel-contracts/site.contract.test`) tests it.
+
+  Upgrade rule: none, by hand
 - **Every media file has exactly one public URL, and the API returns it.** `media-default` stores an
   original under `<prefix><id>/<name>`. `media.upload`, `media.get`, `media.list` and `media.update`
   return it as `path`, `<publicPath>/<id>/<name>` (new config key `publicPath`, default `"/media"`).
@@ -1303,6 +1390,8 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
     sweep the item's files once more. A failed blob delete now fails the step with the blob store's
     error; it used to be logged. `media.removeFolder`'s result gains `ids`. Run `images.remove` /
     `images.removeMany` after them, not before.
+
+  Upgrade rule: `data/media-layout`, `modules/media-public-path`, `responses/breaking-step-shapes`
 - **Image variants have their URL before an image can be used.** New step `images.plan` decides each
   size's format, extension, width and height from the original and makes every variant path answer
   with the original's bytes and type until the rendered variant replaces them at the same path. With
@@ -1356,6 +1445,8 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
     `mediaDependents` does in `examples/minimal`.
   - When a size is added or a size's spec changes (via `images.register` or at start), `images-default`
     notices and its background sync places the new or changed variants of every existing image.
+
+  Upgrade rule: `pipelines/images-plan`
 - **Public copies.** `media-default` and `images-default` gain an optional `publicCopy: { prefix }`.
   With it, each module keeps a copy of every ready original and every variant path at
   `<prefix><publicPath without the leading "/">/<id>/<name>` and `…/<id>/variants/<size>.<ext>`. The
@@ -1371,6 +1462,8 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
   Setup fails when the copy location overlaps the module's own `prefix`; boot fails
   when `publicCopy` is set and no pipeline runs the module's serve step, or when a pipeline runs a
   `syncPublic` step without `publicCopy`.
+
+  Upgrade rule: `pipelines/media-serve`, `pipelines/media-repair`
 - `StepDescription` gains an optional `anonymous: "required"`: the step's output is also published
   without an access check, so every pipeline running it must let an anonymous caller through. With
   `publicCopy`, `media.serve` and `images.serve` declare it. `authz-roles` checks it when attached and
@@ -1378,10 +1471,14 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
   that requires a signed-in caller, or the missing `authz.require` step: such a pipeline without any
   `authz.require` fails boot as well. Another `authz@1` provider has to make the same check itself.
   `insights.readManifest`'s output schema follows the new field.
+
+  Upgrade rule: `pipelines/media-serve`
 - A binary step result may now set its own `cache-control`; without one, or with an empty one,
   responses stay `no-store`.
   `media.serve` uses it to mark an original `immutable`; `images.serve` keeps `no-store`, because a
   variant path changes content when its render replaces the original's bytes.
+
+  Upgrade rule: `responses/binary-cache-control`
 - **`delivery-static` no longer handles media.** The `media` option is removed — a config that still
   sets it fails validation — and with it the rewriting of media URLs in rendered output, the copying
   of media into the output prefix and the reads of `media_items` and `images_variants`. Rendered
@@ -1391,10 +1488,14 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
   renderer asset, whose path equals or lies under one of them is not written, and the page's status is
   `error`. Every asset is checked before the page is written, so such a publish leaves the live page
   as it was.
+
+  Upgrade rule: `modules/delivery-media`, `data/site-media-leftovers`
 - `blobstore-filesystem` replaces a file atomically (a temporary file in the same directory, then a
   rename), so a reader never sees a partly written file. Keys ending in `.kestrel-tmp` are rejected.
   The temporary name has a fixed length, so a key's last segment may still use the file system's
   whole name limit.
+
+  Upgrade rule: `data/blobstore-tmp-suffix`, `data/blobstore-scan-incomplete`
 - **`authz-roles`: what anonymous callers may do, every signed-in caller may do too.** `can`, and with
   it `authz.require` and `authz.describePipelineAccess`, grants a permission to a signed-in caller when
   its roles grant it or when `anonymous` grants it. A signed-in user whose roles lack `media.read` was
@@ -1402,6 +1503,8 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
   relied on signed-in users being refused something anonymous callers may do must remove that
   permission from `anonymous`. `authn-multi`'s last-admin guard asks the same `can`, so granting its
   `adminPermission` to `anonymous` makes every user an administrator.
+
+  Upgrade rule: `runtime/authz-anonymous-floor`
 - `images-default` requires `media@1` and reads media only through it. A config with
   `images-default` and no `media@1` provider fails boot (`missing-provider`); its `media` option
   (`media.collection`) is removed, so a config that still sets it fails boot; `createImages` takes
@@ -1423,14 +1526,20 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
     ready item whose provider lost its bytes fails a plan or render with
     `images: the stored bytes of media/<id> are missing`, naming no storage key; an item whose delete
     began while it was planned or rendered ends that work quietly instead of failing `INTERNAL`.
+
+  Upgrade rule: `modules/images-media-option`
 - `contracts`: the package exports its contracts, helpers, testing fakes and the shared contract
   suites, each suite listed by name (`@michaelthielemann/kestrel-contracts/<name>.contract.test`), and
   nothing else. Its own unit tests are neither built nor published; any other `*.test` subpath answers
   `ERR_PACKAGE_PATH_NOT_EXPORTED`.
+
+  Upgrade rule: none, by hand
 - `http.healthPath` answers from `kestrel.health()`: the body is `{ ok, restartRequired }`, and the
   status is 503 while a module reports `restartRequired: true`, 200 otherwise (also while `ok` is
   false). `uptimeSeconds` is gone from the body. A probe that expected `{ ok: true }` on every 200,
   or 200 on every request, reads the new body and status.
+
+  Upgrade rule: none, by hand
 - **Field grants in `authz-roles`.** `anonymousFields` (resource → field paths) and `fields` (role →
   resource → field paths) say which fields of an answer a caller keeps; the new step
   `authz.fields:<resource>?shape=<item|list|array|file>`, last in a pipeline, cuts the answer to them.
@@ -1446,23 +1555,35 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
   callers read; `examples/minimal` shows the lists, and `kestrel-upgrade`'s `pipelines/field-step`
   proposes them. An anonymous caller of the example receives no `createdAt` or `updatedAt`, and no
   media item's `folder`, `available`, `variantCounts` or variant `bytes` and `state`.
+
+  Upgrade rule: `pipelines/field-step`, `authz/field-grant-unknown`, `responses/anonymous-fields`
 - A step that throws answers `"<pipeline>/<step>: unexpected <ErrorName>"` as its `error`, for every
   caller, instead of its message; the message and the stack are in the log under the answer's `runId`.
   A failure a step returns with `ctx.fail` keeps its message. `testing/runPipeline` called without a
   `logger` answers `"<pipeline>/<step>: <message>"`, so a failing module test still names the cause;
   with a `logger`, the message is in its log. The log entry of a thrown step carries `message` next to
   `stack`.
+
+  Upgrade rule: `responses/thrown-error-text`
 - A step that ends the run with `ctx.done()` without declaring `terminalOutput` fails the run with
   `INTERNAL` in every mode, not only under `validateOutput`, and never answers the early result.
+
+  Upgrade rule: `steps/ctx-done-terminal-output`, `steps/terminal-output`
 - OpenAPI: the 200 of an operation ending with a narrowing step is `anyOf`
   `#/components/schemas/<operationId>` and one `#/components/schemas/<operationId>.<label>` per
   audience (`.anonymous`, `.role.<name>`); types generated from the 200 become a union — use the
   components.
+
+  Upgrade rule: none, by hand
 - The boot error for a step writing `result` without a declaration names `narrows` among the
   keywords that declare it.
+
+  Upgrade rule: none, by hand
 - `redirects-default` requires `persistence@1`; a config loading it without a persistence provider
   fails to boot, naming the contract. It stores `redirects_auto_paths` and `redirects_auto_targets`.
   `Redirects.validate` returns a `Promise<Result>`, and `createRedirects` is async and takes `db`.
+
+  Upgrade rule: `redirects/requires-persistence`
 - `redirects-default`: a rule's `from` holds at most 8 wildcards and 512 characters, and a list at most
   1000 rules; saving more fails with `VALIDATION`, and on publish a stored rule over a limit is skipped
   and logged.
@@ -1471,6 +1592,8 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
   `redirects.json` and `redirects.render` carries `from` (the canonical wildcard path) next to
   `pattern`; a field grant for `redirectRules` names `from` to pass it on. The njs example matches
   `from` with the same algorithm.
+
+  Upgrade rule: none, by hand
 - `links-default` resolves a URL's hostname before a check and requests it only when every address is
   globally reachable, connecting to the checked address; redirects are followed by hand, at most 5
   hops, each checked the same way (`private address`, `too many redirects`). Hostnames are compared
@@ -1479,11 +1602,15 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
   NAT64 and 6to4 IPv6 addresses. `Fetcher` receives `redirect: "manual"` and the checked
   `addresses` (the connection falls back from one to the next) and returns `headers` for `Location`; the default is `httpFetcher` (`node:http`/`node:https`)
   instead of the global `fetch`. `createLinksDefault` takes an optional `Resolver` after `now`.
+
+  Upgrade rule: none, by hand
 - `links-default` stores at most `maxLinksPerDocument` links per document (default 1000) and marks a
   document with more by one report row carrying `LINK_LIMIT_ERROR`; extraction stops scanning at the
   limit and leaves out URLs longer than 2048 characters (`MAX_URL_LENGTH`). `links.check` works in batches of 100 rows, yields to the event loop between them, writes
   results by row, and ends after `checkBudgetSeconds` (default 3600), leaving the rest due for the
   next run; `urls` counts the URLs handled in the run. `Config` has both new fields.
+
+  Upgrade rule: none, by hand
 - `media-default` treats an upload declared as an image type or PDF as the type its leading bytes
   identify when they differ: SVG or HTML markup sent as `image/png` meets `deniedTypes`, and PNG bytes
   sent as `image/jpeg` are stored as `image/png` with a `.png` name. `sanitize.svg` also sanitizes SVG
@@ -1492,6 +1619,8 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
   optional `RenderOptions`), and renders no further size of an item in a run after a timeout.
   `helpers/mediaType` adds `sniffMediaType`, `verifiedMediaType` and `contentMatchesMediaType`. An AVIF
   file whose major brand is `mif1` counts as AVIF.
+
+  Upgrade rule: none, by hand
 - `@michaelthielemann/kestrel-contracts`'s runtime helpers moved under
   `@michaelthielemann/kestrel-contracts/helpers/*`, no re-export left at the old path:
   `content-locale` → `helpers/content-locale`, `content-schema` → `helpers/content-schema`,
@@ -1512,26 +1641,40 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
   import of one of the seven split paths, and a file it cannot parse at all. The contracts package's
   own README states which of its exports are frozen contracts and which are helpers, additive-only
   within a major.
+
+  Upgrade rule: `imports/contract-helpers`
 - `blobstore-s3` refuses a plain `http://` `endpoint` outside loopback (`localhost`, `127.0.0.0/8`,
   `[::1]`) with a config error at boot. The new option `allowInsecureEndpoint: true` accepts it for a
   trusted network and logs a warning at every boot.
+
+  Upgrade rule: `boot/<code>`
 - `replication-sqlite` names a new generation by its time, an order key, the time its snapshot was
   taken and 20 random hex digits (`<prefix>gen/<time>-<order><taken><random>/…`); generations of the
   same second sort in the order they were taken, so a snapshot key cannot be guessed from the time it
   was taken; generations named by the time alone are still listed, restored and pruned. The READMEs of
   `media-default` and `blobstore-s3` list every key family on the blobstore and which of them may be
   public (`site/*` only), with an example bucket policy.
+
+  Upgrade rule: none, by hand
 - `replication-sqlite` refuses to rebuild a missing database at start when a generation named by its
   time alone and without `origin.json`, as 5.x releases name every generation, sorts after the newest
   generation that this version wrote or that carries `origin.json`. Restoring it would start from data
   this version never wrote; the error names the generations and how to go on. A replica written only by
   5.x releases restores its newest generation as before.
+
+  Upgrade rule: none, by hand
 - `replication-sqlite`: the `Replication` interface of `./impl` gains `seal()` and `restoreHandled()`;
   an implementation of it outside this package has to add both.
+
+  Upgrade rule: none, by hand
 - `replication-sqlite`: the `Replication` interface of `./impl` gains `settled()` and `quiesce()`; an
   implementation of it outside this package has to add both.
+
+  Upgrade rule: none, by hand
 - `examples/nginx-njs` proxies to the origin over `https://` with certificate verification and passes
   `Host`, `X-Forwarded-For` and `X-Forwarded-Proto`; `ORIGIN_UPSTREAM` defaults to `origin` (port 443).
+
+  Upgrade rule: none, by hand
 - Forwarding headers count only from a trusted proxy. The new `http.trustedProxies` (also an option
   of `createKestrelHandler`) lists the peers, as addresses or CIDR ranges, whose `trustedHeader` or
   `X-Forwarded-For` is read; it defaults to loopback, and a connection without a peer address (a Unix
@@ -1548,6 +1691,8 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
   set `http.trustedProxies` to its address or network before deploying 6.0.0. New exports:
   `clientIpResolver`, `forwardingWarner`, `LOOPBACK_PROXIES`, `ClientAddress`, `ForwardingWarnerOptions`,
   `PeerRequest`; `clientIp` accepts any request with `headers` and `socket`.
+
+  Upgrade rule: `http/trusted-proxies`
 - A `multipart/form-data` body is limited per request by the new `http.multipart`
   (`maxParts` 120, `maxFiles` 20, `maxFields` 100; the h3 adapter's `multipart` option): the core's own
   multipart parser reads it part by part, and the first part past a limit answers 413 before it is
@@ -1558,19 +1703,27 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
   pipeline has no step reading `files` answers 415 (`UNSUPPORTED`) to a multipart body without reading
   it. Boot marks each route with `files`; new exports `MultipartLimits`, `DEFAULT_MULTIPART_LIMITS`,
   `isMultipart`, `multipartRefusal`, and `parseRequestBody` takes the limits as a third argument.
+
+  Upgrade rule: none, by hand
 - A request whose path has a `.` or `..` segment, literal or percent-encoded, answers 400 on the core
   server and in the h3 adapter instead of being routed to the resolved path (new export
   `hasDotSegment`). The h3 adapter exports `routedPipeline(event)`, the pipeline a request was routed
   to, for a handler that wraps it.
+
+  Upgrade rule: none, by hand
 - `authn/multi` stores a session under the SHA-256 digest of its token instead of the token itself,
   and issues tokens of 32 random bytes (base64url). A copy of the database — a replica, a backup —
   holds no token that authenticates. Sessions stored in the earlier plain format are removed when the
   module starts, so everyone signed in logs in once more after the upgrade. `authn/single` issues
   tokens of the same shape.
+
+  Upgrade rule: none, by hand
 - A request body is parsed as JSON only when its `Content-Type` says so (`application/json` or
   `application/*+json`); a non-empty body of any other type, or without one, is answered
   `415 UNSUPPORTED` before a pipeline runs, by the built-in server and by `kestrel-h3` alike. Send
   `content-type: application/json` with every JSON body.
+
+  Upgrade rule: none, by hand
 - `authn/single` and `authn/multi` set the session cookie themselves: `authn.login` answers with
   `Set-Cookie: __Host-kestrel_token=…; Path=/; Max-Age=<sessionTtlSeconds>; HttpOnly; Secure;
   SameSite=Strict` and `authn.logout` removes it; a cookie named `kestrel_token` is no longer read, so
@@ -1580,18 +1733,26 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
   new config option `secureCookie` (default `true`) drops `Secure`, and with it the `__Host-` prefix
   (the cookie is then `kestrel_token`), for development reached over plain HTTP from another host;
   browsers accept the `Secure` cookie on `http://localhost`.
+
+  Upgrade rule: none, by hand
 - `authn.setPassword` refuses the caller's own account with 400; one's own password changes only
   through `authn.changePassword`, which needs the current one. The step now reads `identity?`.
+
+  Upgrade rule: none, by hand
 - A signed-in account without a configured role may only sign out and read its own identity. New step
   `authz.requireRole` (401 without an identity, 403 without a configured role); `authz-roles` fails boot
   for every pipeline in which a step declaring `security: "required"` (such as `authn.requireUser`) is not
   followed by it before the first step outside `authn.*`, `authz.*` and `ratelimit.*`, unless the new config option `rolelessPipelines` (default `["me", "logout"]`) names the
   pipeline. `kestrel upgrade`'s new `pipelines/require-role` inserts the step. On public pipelines such an
   account is served like an anonymous visitor.
+
+  Upgrade rule: `pipelines/require-role`
 - `media.list` without `ids` and `media.listFolders` need the new `listPermission` (default `media.list`)
   when an `authz@1` module is loaded, instead of any signed-in identity; 403 otherwise. `media.*` grants it.
   `kestrel upgrade`'s new `authz/media-list` adds it to each role in authz-roles' config that grants
   `media.read`.
+
+  Upgrade rule: `authz/media-list`
 - The media trash changes exported types of `media-default` and `images-default` (`/impl`):
   `MediaStatus` gains `"trashed"`, so an exhaustive `switch` over it needs the case; `MediaItem` gains
   `trashedAt` and `trashVersion`, and its `location` is `null` while the item is trashed, so code that
@@ -1599,6 +1760,8 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
   `trashIds`, `selectTrash` and `purge`, and `Images` gains `hide`, `show` and `hidden`, which a
   hand-built implementation or test double must add. `kestrel upgrade`'s `types/breaking-signatures`
   names them.
+
+  Upgrade rule: `types/breaking-signatures`
 - Focus and crop change exported types of `images-default` (`/impl`): `Images` gains `setFraming`
   and `framingsOf`, and `Variant` gains `crop`, `renderedCrop`, `renders`, `originalWidth` and
   `originalHeight` (`""` or `null` for the centre, `0` or `null` for no render yet or unknown
@@ -1607,10 +1770,14 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
   to `createImages` as `deps.render` must cut `planned.crop` from the original after its EXIF
   orientation before it resizes, or a framed size records a crop its bytes do not have. `kestrel
   upgrade`'s `types/breaking-signatures` names them.
+
+  Upgrade rule: `types/breaking-signatures`
 - `images-default`'s config must set `renderTimeoutMs` below `staleAfterMs` (the defaults are 30000
   and 60000); a config that does not fails boot, since a render could outlast the lease on its item.
   `kestrel upgrade`'s `modules/images-render-timeout` reports (manual) such a config, defaults
   included.
+
+  Upgrade rule: `modules/images-render-timeout`
 - `redirects-default`: a redirect source may not take a path the application serves itself. The new
   config key `reservedPaths` (default `["/admin", "/api", "/media"]`) lists the prefixes; the editor
   refuses a `from` that equals, lies below or, through a wildcard, can match one of them
@@ -1622,6 +1789,8 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
   to the mounts of your own project. `kestrel upgrade data`'s `data/redirect-reserved-paths` lists the
   stored rules and the stored automatic redirects an upgrade would leave out, wildcard sources such as
   `/**` included.
+
+  Upgrade rule: `data/redirect-reserved-paths`
 - The two admin routes that repeat a user's cleanup, `POST /admin/users/:id/revisions/reassign` and
   `POST /admin/users/:id/audit/anonymize`, answer 409 `CONFLICT` while `:id` still names a user,
   active or not, so they can no longer rewrite the revisions or erase the audit trail of an existing
@@ -1632,11 +1801,15 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
   `audit.anonymize` on a route of its own should run it first. Each successful run raises `user.revisionsReassignRetried` or
   `user.auditAnonymizeRetried`, which `examples/minimal` records through an `auditUsers` pipeline, so
   the log shows who ran the repair without naming the deleted user. Both routes now end in `events.relay`, so their responses carry `_events`.
+
+  Upgrade rule: `runtime/user-cleanup-guard`
 - `audit.anonymize` refuses an id that is not a UUID with 400 `VALIDATION` and leaves the entries
   alone, so an id that is no user id, such as a username or a step name, can never match a param value
   of another meaning. User ids of `authn-multi` are UUIDs; a project with another auth module whose
   ids have a different form has to anonymise through its own step. It still clears the identity id and
   every param that holds the user's id, whatever the param is called.
+
+  Upgrade rule: `runtime/user-cleanup-guard`
 - `persistence@1`'s `findMany` has three overloads (`withTotal: false` answers a page without `total`).
   A custom `Persistence` provider or a wrapper that assigns `findMany` as an arrow function without
   parameter types no longer compiles, since the parameters are typed from all three overloads at once
@@ -1645,6 +1818,8 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
   declares the three overloads the contract lists and implements them in one function, as
   `persistence/sqlite` does. A test double can use `vi.spyOn(persistence, "findMany")` instead. Callers
   are unaffected.
+
+  Upgrade rule: none, by hand
 - `media-default` removes metadata from JPEG, PNG, WebP and GIF files before it stores them: EXIF
   with the GPS position, XMP, IPTC, comments, text chunks, embedded thumbnails and trailing data, so a
   published original no longer reveals where and with what a photo was taken. Pixels, colour
@@ -1663,6 +1838,8 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
   sha256 of the bytes sent when they differ from the stored ones, otherwise `null`), which a
   hand-built implementation or test double must set. AVIF, HEIC, TIFF and other image types
   are stored as sent and keep their metadata.
+
+  Upgrade rule: none, by hand
 - `authz-roles`: **a caller kept to a field grant sorts a list only by a field it receives.** For a
   pipeline ending with `authz.fields:<resource>?shape=list`, a request whose `sort` names a field the
   caller's grant does not name whole (a member the grant names only in part, a hidden field, a name that is
@@ -1670,10 +1847,14 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
   list shows what the grant withholds. `id`, `createdAt` and `updatedAt` stay sortable for every caller,
   also where the answer leaves the two timestamps out, so `?sort=-updatedAt` keeps working on public lists.
   A caller whose roles have no field grant for the resource sorts by anything.
+
+  Upgrade rule: `runtime/sort-field-grant`
 - `authz-roles`: **`anonymous` takes only read permissions.** An entry that is not `<name>.read`
   (`"*"`, `"pages.*"`, `"pages.write"`, `"media.list"`) fails boot with
   `anonymous may hold only read permissions such as "pages.read"` and the path of the entry. Grant a
   wildcard or a write to a role instead.
+
+  Upgrade rule: `authz/anonymous-read-only`
 - **A query parameter that names a member of a step's body schema answers `400 VALIDATION`.** The payload
   merges the query with the body, but a step's `input` schema only checked the body, so `?roles=admin&roles=admin`
   gave `authn.updateUser` (with an empty body) or `authn.createUser` (next to the credentials) roles its schema never
@@ -1684,17 +1865,23 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
   query. A parameter the body schema does not describe is still ignored; the four content steps
   leave such a key (`?_=1`) out of the document. A custom step whose `input` and query use
   the same name declares it in `query`; `migrations.apply` reads `dry` from `ctx.body`.
+
+  Upgrade rule: `pipelines/query-body-member`
 - `sanitize-svg`: **an attribute holding a `url()` that does not point to a `#fragment` of the same file
   is removed** (`fill="url(http://…)"`, `filter`, `mask`, `clip-path`, `marker-*`, a `url()` with quotes or
   spaces, a `data:` or protocol-relative target), together with any attribute other than `font-family` whose value
   quotes a string outside a `url(#…)`, calls `image-set()`, `-webkit-image-set()`, `cross-fade()`, `element()`,
   `image()` or `src()`, or uses a CSS escape.
   `fill="url(#gradient)"` and every other attribute are unchanged. `style` and `<style>` stay removed.
+
+  Upgrade rule: none, by hand
 - `validate-jsonschema`: **the HTML sanitizer gives every link whose `target` is not `_self` (in any
   case) `rel="noopener noreferrer"` and removes `opener`** (`target="_BLANK" rel="opener"` and
   `target="win1"` were left open), keeps other `rel` tokens such as `nofollow`, and drops an `href` or `src`
   starting with `//` or a backslash pair. `data:` stays allowed only in `img[src]`; a scheme is read as a browser
   reads it, so `java<tab>script:` is refused.
+
+  Upgrade rule: none, by hand
 
 ### Added
 

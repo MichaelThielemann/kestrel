@@ -165,6 +165,15 @@ describe("release publish registry existence", () => {
     expect(result.stderr).toContain("not on the registry yet: @example/alpha, @example/beta;");
   }, 60000);
 
+  it("refuses a missing package also when --dist-tag names the dist-tag", async () => {
+    await run(["plan", "--tag", "v1.2.3", "--root", root, "--dir", out]);
+    distTags.delete("@example/beta");
+    const result = await run(["publish", "--tag", "v1.2.3", "--dir", out, "--dry-run", "--dist-tag", "release-1.x"], { KESTREL_RELEASE_REGISTRY: await registry() });
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("not on the registry yet: @example/beta;");
+    expect(result.stdout).toBe("");
+  }, 60000);
+
   it("does not count a done package without a registry entry as missing", async () => {
     await run(["plan", "--tag", "v1.2.3", "--root", root, "--dir", out]);
     const alpha = planned().packages.find((entry) => entry.name === "@example/alpha");
