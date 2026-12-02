@@ -1,13 +1,14 @@
 import { z } from "zod";
 import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
+import { lockDatabaseFile, withLockHealth, type ProcessLock } from "@michaelthielemann/kestrel-contracts/helpers/process-lock";
+import { markRestoredThisBoot, reportedRestoreAt } from "@michaelthielemann/kestrel-contracts/helpers/restore-sidecar";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
 import { first, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule, type Deps } from "@michaelthielemann/kestrel/defineModule";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { applyPendingRestore, createBackupBlobstore, exists, type Backup, type Config } from "./impl.ts";
-import { lockDatabaseFile, withLockHealth, type ProcessLock } from "./processLock.ts";
-import { checkSkippedRestore, markRestoredThisBoot, reportedRestoreAt } from "./restoreFreshness.ts";
+import { checkSkippedRestore } from "./restoreFreshness.ts";
 
 export const configSchema = z
   .object({

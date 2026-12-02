@@ -19,7 +19,8 @@ aside as instructed above. The pending restore's staged file and marker are left
 way. When either this module or `replication-sqlite` restores the file, it writes
 `<file>.restored-at` next to it: `{ "restoredAtBootStartedAt": <epoch ms this boot started> }`, plus
 `"reported": true` when the restored file can be older than what was derived from the database before
-it. The sidecar is written atomically, before the restored file is moved into place, so a boot that
+it; `@michaelthielemann/kestrel-contracts/helpers/restore-sidecar` defines the format. The sidecar is
+written atomically, before the restored file is moved into place, so a boot that
 stops in between restores the file again on the next start. The other module, if configured on the same file, recognizes a matching boot as "this
 boot already restored the file" and skips its own check — neither module has to know the other
 exists. The next restore overwrites the sidecar.

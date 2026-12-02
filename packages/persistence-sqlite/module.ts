@@ -1,11 +1,11 @@
 import { z } from "zod";
+import { lockDatabaseFile, withLockHealth, type ProcessLock } from "@michaelthielemann/kestrel-contracts/helpers/process-lock";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
 import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok, type Err } from "@michaelthielemann/kestrel/result";
 import { createPersistenceSqlite, persistenceFailure, type PersistenceSqlite } from "./impl.ts";
-import { lockDatabaseFile, withLockHealth, type ProcessLock } from "./processLock.ts";
 
 export const configSchema = z
   .object({

@@ -410,6 +410,14 @@ against the rule reference.
   `sortable`, `?sortable=x` stays a fixed filter, and the boot logs a warning for such a step. Without the argument
   every field of the type sorts as before.
 
+- `contracts`: `@michaelthielemann/kestrel-contracts/helpers/process-lock` (`lockDatabaseFile`, `withLockHealth`,
+  `ProcessLock`) and `helpers/restore-sidecar` (`restoreSidecar`, `markRestoredThisBoot`, `readRestoreSidecar`,
+  `restoredThisBoot`, `reportedRestoreAt`, `fileBirthMs`, `freshnessOf`, `RestoreSidecarContent`) hold what
+  `persistence-sqlite`, `replication-sqlite` and `backup-blobstore` shared as three and two copies. Locks and the
+  `<file>.restored-at` sidecar keep their behaviour and their on-disk form, and the modules still agree through the
+  process-wide map under `Symbol.for("kestrel.instanceLocks.claims")`, so a project that loads an older release of
+  one of the packages beside this one keeps working.
+
 ### Changed
 
 - `authn-multi`: a login name no longer has to match the stored name exactly. `login` takes the account whose name

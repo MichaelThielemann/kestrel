@@ -1,6 +1,8 @@
 import { existsSync, renameSync, rmSync } from "node:fs";
 import { z } from "zod";
 import { BLOBSTORE, type Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
+import { lockDatabaseFile, withLockHealth, type ProcessLock } from "@michaelthielemann/kestrel-contracts/helpers/process-lock";
+import { markRestoredThisBoot, reportedRestoreAt } from "@michaelthielemann/kestrel-contracts/helpers/restore-sidecar";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
 import type { Manifest } from "@michaelthielemann/kestrel";
 import { first, type Context } from "@michaelthielemann/kestrel/context";
@@ -9,8 +11,7 @@ import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { applyPendingRestore, createReplicationSqlite, listReplica, listSealedReplica, markerKey, namedByTimeAlone, readOrigin, restoreFromBlobs, unplacedNewerGenerations, type Config, type GenerationMarker, type PlacedRestore, type Replication, type ReplicaListing, type ReplicationOptions } from "./impl.ts";
-import { lockDatabaseFile, withLockHealth, type ProcessLock } from "./processLock.ts";
-import { checkSkippedRestore, markRestoredThisBoot, reportedRestoreAt, unacknowledgedRestore } from "./restoreFreshness.ts";
+import { checkSkippedRestore, unacknowledgedRestore } from "./restoreFreshness.ts";
 
 export const configSchema = z
   .object({
@@ -180,7 +181,7 @@ async function recordRebuild(config: Config, blobs: Blobstore, logger: Logger, b
     return undefined;
   }
   const placed: PlacedRestore = { applied: { generation, nonce: origin.value.nonce, restoredAt: bootStartedAt }, origin: origin.value.content };
-  markRestoredThisBoot(config.file, bootStartedAt, true, placed);
+  markRestoredThisBoot(config.file, bootStartedAt, true, { generation: placed.applied.generation, nonce: placed.applied.nonce, origin: placed.origin });
   logger.info("replication/sqlite: restored from a generation placed with origin.json and reported the restore", { file: config.file, generation, nonce: origin.value.nonce, ...measured });
   return placed;
 }

@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -15,7 +15,7 @@ import backupBlobstore, { configSchema as backupConfigSchema } from "../packages
 import type { Backup } from "../packages/backup-blobstore/impl.ts";
 import replicationSqlite, { configSchema as replicationConfigSchema } from "../packages/replication-sqlite/module.ts";
 import type { Replication } from "../packages/replication-sqlite/impl.ts";
-import { fileBirthMs, freshnessOf } from "../packages/replication-sqlite/restoreFreshness.ts";
+import { fileBirthMs, freshnessOf, reportedRestoreAt, restoreSidecar } from "../packages/contracts/src/helpers/restore-sidecar.ts";
 
 function fakeBlobs(): Blobstore & { blobs: Map<string, Uint8Array>; calls: string[] } {
   const blobs = new Map<string, Uint8Array>();
@@ -166,4 +166,76 @@ describe("replication-sqlite and backup-blobstore configured on the same file", 
 
     await expect(backupBlobstore.setup(backupConfig, deps(blobs, dir, bootStartedAt))).rejects.toThrow(/was created during this start-up while the backup holds a restore point/);
   });
+
+  it("restores a WAL database that was backed up from its snapshot, with every row, and leaves the sidecar in its established form", async () => {
+    const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-shared-"));
+    dirs.push(dir);
+    const file = join(dir, "kestrel.db");
+    const snapshot = join(dir, "snapshot.db");
+    const blobs = fakeBlobs();
+
+    const live = new DatabaseSync(file);
+    live.exec("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0; CREATE TABLE pages (id INTEGER PRIMARY KEY, title TEXT NOT NULL)");
+    const insert = live.prepare("INSERT INTO pages (title) VALUES (?)");
+    for (let i = 0; i < 200; i += 1) insert.run(`page ${i}`);
+    expect(statSync(`${file}-wal`).size).toBeGreaterThan(0);
+    live.exec(`VACUUM INTO '${snapshot}'`);
+
+    const backupConfig = backupConfigSchema.parse({ file, source: snapshot, key: "backups/db", restoreOnStart: false });
+    const backup = await backupBlobstore.setup(backupConfig, deps(blobs, dir, Date.now()));
+    const written = await boundaryCast<Backup>(backup, "host").backup();
+    expect(written.ok).toBe(true);
+    await backupBlobstore.teardown!(backup);
+    live.close();
+    for (const name of [file, `${file}-wal`, `${file}-shm`, snapshot]) rmSync(name, { force: true });
+
+    const bootStartedAt = Date.now();
+    const restored = await backupBlobstore.setup(backupConfigSchema.parse({ file, key: "backups/db" }), deps(blobs, dir, bootStartedAt));
+    try {
+      const check = new DatabaseSync(file);
+      expect(check.prepare("SELECT COUNT(*) AS n FROM pages").get()).toEqual({ n: 200 });
+      expect(check.prepare("SELECT title FROM pages WHERE id = 200").get()).toEqual({ title: "page 199" });
+      check.close();
+      expect(readFileSync(restoreSidecar(file), "utf8")).toBe(`{"restoredAtBootStartedAt":${bootStartedAt},"reported":true}`);
+      expect(reportedRestoreAt(file)).toBe(bootStartedAt);
+      blobs.blobs.set("replica/gen/20260101T000000Z/snapshot.db", emptySqliteDb());
+      const replication = await replicationSqlite.setup(replicationConfigSchema.parse({ file, prefix: "replica/" }), deps(blobs, dir, bootStartedAt));
+      await replicationSqlite.teardown!(replication);
+    } finally {
+      await backupBlobstore.teardown!(restored);
+    }
+  });
+
+  const SIDECARS: Array<[string, (boot: number) => string]> = [
+    ["plain", (boot) => `{"restoredAtBootStartedAt":${boot}}`],
+    ["reported", (boot) => `{"restoredAtBootStartedAt":${boot},"reported":true}`],
+    ["placed", (boot) => `{"restoredAtBootStartedAt":${boot},"reported":true,"placed":{"generation":"20260101T000000Z","nonce":null,"origin":"{}"}}`],
+  ];
+
+  for (const [form, content] of SIDECARS) {
+    for (const module of ["backup", "replication"] as const) {
+      it(`${module} recognizes a ${form} sidecar of this boot on a file that turned up fresh, and refuses the same file without it`, async () => {
+        const bootStartedAt = Date.now();
+        const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-shared-"));
+        dirs.push(dir);
+        const file = join(dir, "kestrel.db");
+        const db = new DatabaseSync(file);
+        db.exec("CREATE TABLE t (id INTEGER PRIMARY KEY)");
+        db.close();
+        if (freshnessOf(fileBirthMs(file), bootStartedAt) !== "fresh") return;
+        const blobs = fakeBlobs();
+        blobs.blobs.set("backups/db", emptySqliteDb());
+        blobs.blobs.set("replica/gen/20260101T000000Z/snapshot.db", emptySqliteDb());
+        const start = async (): Promise<unknown> =>
+          module === "backup"
+            ? backupBlobstore.setup(backupConfigSchema.parse({ file, key: "backups/db" }), deps(blobs, dir, bootStartedAt))
+            : replicationSqlite.setup(replicationConfigSchema.parse({ file, prefix: "replica/" }), deps(blobs, dir, bootStartedAt));
+
+        await expect(start()).rejects.toThrow(/was created during this start-up/);
+        writeFileSync(restoreSidecar(file), content(bootStartedAt));
+        const instance = boundaryCast<never>(await start(), "host");
+        await (module === "backup" ? backupBlobstore.teardown!(instance) : replicationSqlite.teardown!(instance));
+      });
+    }
+  }
 });

@@ -11,7 +11,8 @@ import { failure } from "@michaelthielemann/kestrel/errors";
 import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, ok } from "@michaelthielemann/kestrel/result";
 import type { Replication } from "./impl.ts";
-import { checkSkippedRestore, fileBirthMs, freshnessOf, markRestoredThisBoot } from "./restoreFreshness.ts";
+import { fileBirthMs, freshnessOf, markRestoredThisBoot } from "@michaelthielemann/kestrel-contracts/helpers/restore-sidecar";
+import { checkSkippedRestore } from "./restoreFreshness.ts";
 import module from "./module.ts";
 
 function fakeBlobs(): Blobstore & { blobs: Map<string, { data: Uint8Array; contentType: string }> } {

@@ -68,6 +68,17 @@ session steps every authn module registers the same way (`identifyUser`, `requir
 `hashPasswordAsync` write the three-part `scrypt$<salt>$<hash>` or, with `{ format: "scrypt2" }`,
 `scrypt2$<N>$<r>$<p>$<salt>$<hash>`; `checkPasswordHash` reads either without throwing and says why a hash
 checks no password; `verifyPassword` and `verifyPasswordAsync` answer `false` for such a hash.
+`helpers/process-lock` and `helpers/restore-sidecar` hold what the SQLite storage modules (`persistence-sqlite`,
+`replication-sqlite`, `backup-blobstore`) share on a database file. `lockDatabaseFile(file, module,
+allowConcurrentProcesses)` takes the instance lock for a module and answers a `ProcessLock`; modules that name the same
+file in one process must agree on `allowConcurrentProcesses`, which they do through one process-wide map under
+`Symbol.for("kestrel.instanceLocks.claims")` that every copy of the helper shares. `withLockHealth` adds the lock's state
+to a module's own health. `restoreSidecar(file)` names the sidecar `<file>.restored-at` that a restoring module writes
+next to the file: `{ "restoredAtBootStartedAt": <epoch ms>, "reported"?: true, "placed"?: { "generation", "nonce",
+"origin" } }`, with `reported` when the restored file can be older than what was derived from the database before it
+and `placed` for a reported restore from a generation that no `applied.json` acknowledges yet. `markRestoredThisBoot`
+writes it atomically and durably; `readRestoreSidecar`, `restoredThisBoot` and `reportedRestoreAt` read it; `fileBirthMs`
+and `freshnessOf` tell whether a file was created during the current boot.
 `links` declares the frozen `content@1` underpinning shared by the modules that read internal
 references: `INTERNAL_REF`, `InternalRef` and `LinkTarget`. `helpers/links`'s `collectInternalRefs`
 walks a value for every `INTERNAL_REF` match, the runtime counterpart of that same declaration.

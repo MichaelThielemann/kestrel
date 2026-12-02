@@ -1,96 +1,13 @@
-import { closeSync, existsSync, fsyncSync, openSync, readFileSync, renameSync, statSync, writeSync } from "node:fs";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
-import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import { fileBirthMs, freshnessOf, restoredThisBoot } from "@michaelthielemann/kestrel-contracts/helpers/restore-sidecar";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr } from "@michaelthielemann/kestrel/result";
 import type { Config } from "./impl.ts";
-
-interface FileTimes {
-  birthtimeNs: bigint;
-  ctimeNs: bigint;
-}
-
-function readFileTimes(file: string): FileTimes {
-  const stats = statSync(file, { bigint: true });
-  return { birthtimeNs: stats.birthtimeNs, ctimeNs: stats.ctimeNs };
-}
-
-interface RestoreSidecarContent {
-  restoredAtBootStartedAt: number;
-  reported?: true;
-}
-
-/**
- * Not part of the package's public API; module-internal seam for the boot-time skip check below.
- * `0` means unavailable: either the file system reports no birth time at all, or it reports one
- * equal to the change time at nanosecond precision, the signature of a file system (network, FUSE)
- * that fills the birth time in from the change time because it has none of its own.
- */
-export function fileBirthMs(file: string, readTimes: (file: string) => FileTimes = readFileTimes): number {
-  const { birthtimeNs, ctimeNs } = readTimes(file);
-  if (birthtimeNs === ctimeNs) return 0;
-  return Number(birthtimeNs / 1_000_000n);
-}
-
-export type Freshness = "fresh" | "old" | "unknown";
-
-/** Compares a birth time against the start of this boot, both epoch ms. A birth time that is missing (`<= 0`) or later than now is `"unknown"`, never mistaken for fresh. */
-export function freshnessOf(birthMs: number, bootStartedAt: number): Freshness {
-  if (birthMs <= 0 || birthMs > Date.now()) return "unknown";
-  return birthMs >= bootStartedAt ? "fresh" : "old";
-}
 
 async function hasBackup(blobs: Blobstore, key: string): Promise<boolean> {
   const list = await blobs.list(key);
   if (isErr(list)) throw new Error(list.error.message, { cause: list.error });
   return list.value.length > 0;
-}
-
-/**
- * The sidecar a restoring module leaves next to the file, naming the boot that restored it:
- * `{ "restoredAtBootStartedAt": <epoch ms>, "reported"?: true }`, with `reported` for a restore
- * whose file can be older than what was delivered from the database before it. Read by any module configured on the same file (`backup-blobstore`, `replication-sqlite`) to
- * recognize a file the other one already restored in this boot, and by `reportedRestoreAt`, without
- * either module naming the other. One fixed name, overwritten by every restore.
- */
-export function restoreSidecar(file: string): string {
-  return `${file}.restored-at`;
-}
-
-/** Writes the `restoreSidecar` atomically and durably (temporary file, fsync, rename); `reported` when `reportedRestoreAt` should answer this restore. */
-export function markRestoredThisBoot(file: string, bootStartedAt: number, reported = false): void {
-  const content: RestoreSidecarContent = reported ? { restoredAtBootStartedAt: bootStartedAt, reported } : { restoredAtBootStartedAt: bootStartedAt };
-  const sidecar = restoreSidecar(file);
-  const temporary = `${sidecar}.tmp`;
-  const fd = openSync(temporary, "w");
-  try {
-    writeSync(fd, JSON.stringify(content));
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
-  renameSync(temporary, sidecar);
-}
-
-function readSidecar(file: string): Partial<RestoreSidecarContent> {
-  const sidecar = restoreSidecar(file);
-  if (!existsSync(sidecar)) return {};
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(sidecar, "utf8"));
-    return boundaryCast<Partial<RestoreSidecarContent>>(parsed, "host");
-  } catch {
-    return {};
-  }
-}
-
-function restoredThisBoot(file: string, bootStartedAt: number): boolean {
-  return readSidecar(file).restoredAtBootStartedAt === bootStartedAt;
-}
-
-/** The start (epoch ms) of the boot that wrote the latest reported restore of `file`, as its `restoreSidecar` records it; `null` when the sidecar records none. */
-export function reportedRestoreAt(file: string): number | null {
-  const record = readSidecar(file);
-  return record.reported === true && typeof record.restoredAtBootStartedAt === "number" ? record.restoredAtBootStartedAt : null;
 }
 
 function freshRestoreError(file: string): string {

@@ -254,7 +254,8 @@ applied; `at` is compared with the segment times, which the process stamps by it
 `<file>.restore-marker`), so both modules can point at the same database without clashing. When
 either module restores the file, it writes `<file>.restored-at` next to it:
 `{ "restoredAtBootStartedAt": <epoch ms this boot started> }`, plus `"reported": true` when the
-restored file can be older than what was derived from the database before it. This module adds
+restored file can be older than what was derived from the database before it; the format is defined by
+`@michaelthielemann/kestrel-contracts/helpers/restore-sidecar`. This module adds
 `"placed": { "generation", "nonce", "origin" }` while a restore from a placed generation waits for its
 `applied.json` (see [Replica layout](#replica-layout)), so a later start on the same file writes it. The sidecar is written
 atomically, before the restored file is moved into place, so a boot that stops in between applies the
