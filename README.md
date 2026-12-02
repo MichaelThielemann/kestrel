@@ -75,6 +75,14 @@ Nuxt/Nitro instead, set `http: null`, import modules and pipelines statically an
 `kestrel.run()`; see [`examples/embedded`](examples/embedded) and
 [`examples/h3`](examples/h3).
 
+Releases are tagged, approved and published by a single maintainer account, from the repository's release
+workflow with npm provenance. A project that wants to check a release before it installs it keeps its lockfile
+in version control, installs with `--frozen-lockfile`, and compares the commit the provenance names (shown on
+the package's npm page, verified by `npm audit signatures` for packages npm installed) with the release's tag
+here; a project that does not check releases itself takes the packages through a registry proxy of its own. When
+no release comes, fork the repository at the last trusted tag, build the packages with `pnpm pack`, and point the
+project at the tarballs through its package manager's `overrides`.
+
 ## Develop this repository
 
 Requires Node 22.18 or newer (`node:sqlite`, and unflagged type stripping for loading `.ts`

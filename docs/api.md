@@ -162,6 +162,10 @@ without Nuxt: [`../examples/h3`](../examples/h3).
   account without a configured role may only read its own identity (`GET /me`) and sign out; every
   other route behind a login answers it 403, and listing the media library needs `media.list`. Roles: `admin` (everything), `editor`
   (`pages.*`, `media.*`, `images.read`, `settings.read`, `redirects.*`).
+- **Data for visitors**: a public site rendered to static files by `delivery-static` takes what visitors see
+  from that export by default. A site may also forward single read paths of this API to visitors through its
+  host; each forwarded path is then public, and the host should limit its request rate. This API has no API
+  keys for other systems.
 - **What an anonymous caller receives**: the fields `anonymousFields` grants, cut by the last step of
   every public read (`authz.fields`). A document comes without `createdAt` and `updatedAt`; a media
   item without `folder`, `createdAt`, `updatedAt`, `available`, `variantCounts` and `framing` (it
