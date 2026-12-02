@@ -44,7 +44,7 @@ Not included: rendering, redirects (see delivery-static, redirects-default).
 A route has `slugField` (default `slug`), `home` (the top-level slug served at the locale's root;
 default none, so a route without it, such as a mounted collection, has no home and a document slugged
 `home` keeps its own path; a call naming a `home` the route does not have throws), `liveWhen` (the filter a document must pass with its own values in a locale to be
-reachable there; default `{}`), `labelField` (default `title`, names documents in messages),
+reachable there; default `{}`), `labelField` (default `title`, names documents in `details.conflicts` and the preview),
 `parentField` (see below) and `requireTranslatedFields` (default `false`, see below). Routed mode needs a `persistence@1` and an `events@1` provider; setup fails
 without them. `maxDepth` (default 16) bounds a parent chain, `maxCascade` (default 1000) the rows one
 save may change. The in-memory table is updated only in the process that saved, so one process
@@ -58,9 +58,9 @@ at its own start.
 slug field, and setup fails if it does. Every segment of a path comes from a slug of the path's own
 locale: in a locale where a page has no slug of its own, neither it nor anything below it has a path
 there. Publishing a document in a locale where a page above it (its parent chain or its mount page) has
-no slug is a field error on the parent field (the slug field for a mounted document) naming that page;
-clearing a page's slug or removing its translation while documents below it are published in that
-locale is a field error naming them, and so is moving a mounted collection to a page without a slug in
+no slug is a field error on the parent field (the slug field for a mounted document) naming the type of
+that page; clearing a page's slug or removing its translation while documents below it are published in that
+locale is a field error naming their type and locale, and so is moving a mounted collection to a page without a slug in
 a locale where its documents are published. A parent that is the page itself or one of its subpages, a chain deeper
 than `maxDepth`, a missing parent and the home page as a parent or with a parent are field errors on
 the parent field; deleting a page that still has subpages is a `CONFLICT` naming them. Renaming or
@@ -118,7 +118,8 @@ claim is not serving, and `resolveLinks` marks such a target as broken. A call n
 
 `site.indexPath:<t>` is the last step of the group. It recomputes the saved document and every document
 whose path depends on it, rejects a taken or reserved path (`CONFLICT` with `details.conflicts` naming
-path, locale and occupant, or `VALIDATION` with `details.fields`), writes the changed rows and records
+path, locale, occupant type, id and title, or `VALIDATION` with `details.fields`; the message and the field errors
+never print a document title, so a caller that may not read the occupant can pass them on), writes the changed rows and records
 the run's moves. It also rejects, with `VALIDATION` on the slug field, a save that leaves the written
 locale (`params.locale`, else `payload.locale`, else the default locale) passing `liveWhen` with a
 translation there but no slug of its own: a translation cannot be published without its own slug. A

@@ -103,7 +103,7 @@ describe("site/default mounted collections", () => {
     expectOk(await s.mount(blog));
     await s.create("posts", { slug: "hallo" });
     const error = expectErr(await s.mount(null), "CONFLICT");
-    expect(error.details?.fields).toContainEqual({ field: "mounts", message: expect.stringContaining("/hallo (de) is taken by pages") as unknown });
+    expect(error.details?.fields).toContainEqual({ field: "mounts", message: "/hallo (de) is taken" });
     expect(error.details?.conflicts).toEqual(expect.arrayContaining([expect.objectContaining({ id: page })]));
     expect(expectOk(await s.content.get("settings"))?.mounts).toEqual({ posts: blog });
   });
@@ -167,13 +167,13 @@ describe("site/default mounted collections", () => {
 });
 
 describe("site/default mounted collections: segments only from slugs of the same locale", () => {
-  it("refuses to publish a document in a locale where its mount page has no slug, naming the page", async () => {
+  it("refuses to publish a document in a locale where its mount page has no slug, naming its type", async () => {
     const s = await site();
     const blog = await s.create("pages", { slug: "blog" });
     expectOk(await s.mount(blog));
     const post = await s.create("posts", { slug: "hallo" });
     const error = expectErr(await s.content.update("posts", post, { slug: "hello", title: "Hello", status: "published" }, { locale: "en" }), "VALIDATION");
-    expect(error.details?.fields).toEqual([{ field: "slug", message: expect.stringContaining('pages "blog"') as unknown }]);
+    expect(error.details?.fields).toEqual([{ field: "slug", message: expect.stringContaining("the pages document above it") as unknown }]);
     expect(s.paths.pathsOf("posts", post, "reachable")).toEqual({ de: "/blog/hallo", en: null });
   });
 
@@ -184,7 +184,7 @@ describe("site/default mounted collections: segments only from slugs of the same
     expectOk(await s.mount(news));
     await s.create("posts", { slug: "hallo" }, { slug: "hello" });
     const error = expectErr(await s.mount(archiv), "VALIDATION");
-    expect(error.details?.fields).toEqual([{ field: "mounts", message: expect.stringContaining('posts "hallo en" (en) is published below') as unknown }]);
+    expect(error.details?.fields).toEqual([{ field: "mounts", message: expect.stringContaining("posts (en) is published below") as unknown }]);
     expect(await s.resolve("posts", "en/news/hello")).not.toBeNull();
   });
 });

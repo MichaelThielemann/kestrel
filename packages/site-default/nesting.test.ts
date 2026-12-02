@@ -225,12 +225,12 @@ describe("site/default nested pages: path segments come only from slugs of the s
     expect(await s.resolve("en/parent/kind")).toBe(rival);
   });
 
-  it("refuses to publish a subpage in a locale where a page above it has no slug, naming that page on the parent field", async () => {
+  it("refuses to publish a subpage in a locale where a page above it has no slug, naming its type on the parent field", async () => {
     const s = await site();
     const p = expectOk(await s.content.create("pages", { slug: "geheim", title: "Geheimer Titel", status: "draft" })).id;
     const child = await s.page({ slug: "kind", parent: p });
     const error = expectErr(await s.content.update("pages", child, { slug: "kid", title: "Kid", status: "published" }, { locale: "en" }), "VALIDATION");
-    expect(error.details?.fields).toEqual([{ field: "parent", message: expect.stringContaining('pages "Geheimer Titel"') as unknown }]);
+    expect(error.details?.fields).toEqual([{ field: "parent", message: expect.stringContaining("the pages document above it") as unknown }]);
     expectOk(await s.content.update("pages", child, { slug: "kid", title: "Kid", status: "draft" }, { locale: "en" }));
     expect(s.paths.pathsOf("pages", child, "valid")).toEqual({ de: "/geheim/kind", en: null });
     expectOk(await s.content.update("pages", p, { slug: "secret", title: "Secret", status: "draft" }, { locale: "en" }));
@@ -239,12 +239,12 @@ describe("site/default nested pages: path segments come only from slugs of the s
     expect(await s.resolve("en/geheim/kid")).toBeNull();
   });
 
-  it("refuses to clear a page's slug or remove its translation while subpages are published below it in that locale, and names them", async () => {
+  it("refuses to clear a page's slug or remove its translation while subpages are published below it in that locale, and names their type and locale", async () => {
     const s = await site();
     const p = await s.page({ slug: "p" }, { slug: "p-en" });
     await s.page({ slug: "c", parent: p }, { slug: "c-en" });
     const cleared = expectErr(await s.content.update("pages", p, { slug: null, status: "draft" }, { locale: "en" }), "VALIDATION");
-    expect(cleared.details?.fields).toEqual([{ field: "slug", message: expect.stringContaining('pages "c en" (en) is published below') as unknown }]);
+    expect(cleared.details?.fields).toEqual([{ field: "slug", message: expect.stringContaining("pages (en) is published below") as unknown }]);
     expectErr(await s.content.removeTranslation("pages", p, "en"), "VALIDATION");
     expect(await s.resolve("en/p-en/c-en")).not.toBeNull();
   });
@@ -272,5 +272,42 @@ describe("site/default nested pages: tree", () => {
     expect(tree).toEqual(expect.arrayContaining([{ id: parent, parent: null, label: "eltern", paths: { de: "/eltern", en: null }, live: { de: true, en: false } }, { id: child, parent, label: "kind", paths: { de: "/eltern/kind", en: null }, live: { de: true, en: false } }]));
     const rows = expectOk(await s.db.findMany<DocRow>(DOCS, { docId: child }));
     expect(rows.items.every((r) => r.parent === parent)).toBe(true);
+  });
+});
+
+describe("site/default nested pages: messages carry no document title", () => {
+  const SECRET = "Vertraulicher Titel";
+  const textsOf = (error: { message: string; details?: { fields?: Array<{ message: string }> } }): string[] => [error.message, ...(error.details?.fields ?? []).map((f) => f.message)];
+
+  it("a taken path names neither the occupant's title in the message nor in the field errors, only in the conflicts", async () => {
+    const s = await site();
+    expectOk(await s.content.create("pages", { slug: "x", title: SECRET, status: "published" }));
+    const error = expectErr(await s.content.create("pages", { slug: "x", title: "Zweite", status: "draft" }), "CONFLICT");
+    expect(textsOf(error).join("\n")).not.toContain(SECRET);
+    expect(error.details?.conflicts).toEqual([expect.objectContaining({ type: "pages", label: SECRET })]);
+  });
+
+  it("publishing below a page without a slug in that locale does not print the page's title", async () => {
+    const s = await site();
+    const p = expectOk(await s.content.create("pages", { slug: "oben", title: SECRET, status: "draft" })).id;
+    const child = await s.page({ slug: "kind", parent: p });
+    const error = expectErr(await s.content.update("pages", child, { slug: "kid", title: "Kid", status: "published" }, { locale: "en" }), "VALIDATION");
+    expect(textsOf(error).join("\n")).not.toContain(SECRET);
+  });
+
+  it("clearing a slug under published subpages does not print the subpages' titles", async () => {
+    const s = await site();
+    const p = await s.page({ slug: "p" }, { slug: "p-en" });
+    await s.page({ slug: "c", title: SECRET, parent: p }, { slug: "c-en", title: SECRET });
+    const error = expectErr(await s.content.update("pages", p, { slug: null, status: "draft" }, { locale: "en" }), "VALIDATION");
+    expect(textsOf(error).join("\n")).not.toContain(SECRET);
+  });
+
+  it("the preview of a taken path gives a reason without the occupant's title, and the title in the conflict", async () => {
+    const s = await site();
+    await s.page({ slug: "x", title: SECRET });
+    const preview = expectOk(await s.paths.preview("pages", { slug: "x" }));
+    expect(preview.reason).toBe("taken");
+    expect(preview.conflict).toMatchObject({ type: "pages", label: SECRET });
   });
 });

@@ -421,6 +421,11 @@ against the rule reference.
 
 ### Changed
 
+- `site-default`: the error messages and the preview `reason` no longer print the title of another document. A taken
+  path reads `<path> (<locale>) is taken` (409 `CONFLICT`) and the preview `reason` is `taken`; the occupant's type,
+  id and title stay in `details.conflicts` and in the preview's `conflict`. Publishing below a page that has no slug in
+  the locale names `the <type> document above it`, and a slug that would strand published documents names
+  `<type> (<locale>)`, both as `VALIDATION` field errors.
 - `authn-multi`: a login name no longer has to match the stored name exactly. `login` takes the account whose name
   is exactly what was entered, else the one whose name is the entry trimmed and in Unicode NFC, else the only account
   whose name matches it ignoring letter case, Unicode form and surrounding spaces; when two or more accounts match that

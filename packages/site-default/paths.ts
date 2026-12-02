@@ -419,23 +419,18 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     return out;
   }
 
-  async function ancestorWithoutSlug(rows: ReadonlyMap<string, DocRow>, row: DocRow, mounts: Mounts): Promise<string> {
+  function ancestorWithoutSlug(rows: ReadonlyMap<string, DocRow>, row: DocRow, mounts: Mounts): string {
     for (let at: DocRow | undefined = row, guard = 0; at && guard <= config.maxDepth; guard++) {
       const source = prefixSource(format, at, mounts);
       if (source === undefined) break;
       const above = rows.get(`${source}/${row.locale}`);
-      if (!above || above.own === null) {
-        const slash = source.indexOf("/");
-        const type = source.slice(0, slash);
-        const id = source.slice(slash + 1);
-        return `${type} "${await labelOf(type, id, defaultLocale)}"`;
-      }
+      if (!above || above.own === null) return `the ${source.slice(0, source.indexOf("/"))} document above it`;
       at = above;
     }
     return "a page above it";
   }
 
-  async function refuseLostPaths(rows: readonly DocRow[], current: readonly DocRow[], mounts: Mounts, moving: ReadonlySet<string>, saved: { key: string; locale: string; field: string } | undefined, field: string): Promise<void> {
+  function refuseLostPaths(rows: readonly DocRow[], current: readonly DocRow[], mounts: Mounts, moving: ReadonlySet<string>, saved: { key: string; locale: string; field: string } | undefined, field: string): void {
     const before = new Map(current.map((r) => [r.id, r]));
     const byId = new Map(rows.map((r) => [r.id, r]));
     const lost = rows.filter((r) => {
@@ -447,9 +442,9 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     const self = saved === undefined ? undefined : lost.find((r) => docKey(r.type, r.docId) === saved.key);
     if (self && saved) {
       const where = self.locale === "" ? "" : ` in "${self.locale}"`;
-      throw fieldError(saved.field, `publishing${where} needs a slug${where} on ${await ancestorWithoutSlug(byId, self, mounts)} above it; a path takes its segments only from slugs of its own locale`);
+      throw fieldError(saved.field, `publishing${where} needs a slug${where} on ${ancestorWithoutSlug(byId, self, mounts)}; a path takes its segments only from slugs of its own locale`);
     }
-    const named = await Promise.all(lost.map(async (r) => `${r.type} "${await labelOf(r.type, r.docId, r.locale)}" (${r.locale === "" ? "no locale" : r.locale})`));
+    const named = lost.map((r) => `${r.type} (${r.locale === "" ? "no locale" : r.locale})`);
     throw fieldError(field, `${[...new Set(named)].join(", ")} ${lost.length === 1 ? "is" : "are"} published below and would lose ${lost.length === 1 ? "its" : "their"} path; give the page a slug in that locale or withdraw them first`);
   }
 
@@ -474,7 +469,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
         }
         const label = await labelOf(conflict.winner.type, conflict.winner.id, conflict.locale);
         pathConflicts.push({ path: conflict.path, locale: conflict.locale, type: conflict.winner.type, id: conflict.winner.id, label, moving: { type: loser.type, id: loser.id } });
-        fieldErrors.push({ field: field(key), message: `${where} is taken by ${conflict.winner.type} "${label}"` });
+        fieldErrors.push({ field: field(key), message: `${where} is taken` });
       }
     }
     const unique = [...new Map(fieldErrors.map((e) => [`${e.field}\u0000${e.message}`, e])).values()];
@@ -482,7 +477,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     const text = [...new Set(fieldErrors.map((e) => e.message))].join("; ");
     if (pathConflicts.length > 0) throw new Abort(failure("CONFLICT", text, { details: { fields: fieldErrors, conflicts: pathConflicts } }));
     if (fieldErrors.length > 0) throw new Abort(failure("VALIDATION", text, { details: { fields: fieldErrors } }));
-    await refuseLostPaths(rows, current, mounts, moving, saved, saved === undefined ? cascade.field : field(saved.key));
+    refuseLostPaths(rows, current, mounts, moving, saved, saved === undefined ? cascade.field : field(saved.key));
     const change = diff(current, current.flatMap((r) => claimOf(r) ?? []), rows);
     const cost = cascadeCost(change, rows, saved);
     if (cost > config.maxCascade) {
@@ -797,7 +792,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
           const next = prefixSource(format, at, table.mounts);
           at = next === undefined ? undefined : table.row(next.slice(0, next.indexOf("/")), next.slice(next.indexOf("/") + 1), locale);
         }
-        const reason = bad ? bad.message : conflict ? `taken by ${conflict.type} "${conflict.label}"` : null;
+        const reason = bad ? bad.message : conflict ? "taken" : null;
         return { path, reachable: reason === null && (known?.live ?? false), reason, conflict, shadows, exposesParentSlug };
       }),
 

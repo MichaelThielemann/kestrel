@@ -56,9 +56,9 @@ describe("site/default routed paths: uniqueness", () => {
     const { content } = await routedSite({ model: MODEL, routes: { pages: PAGES_ROUTE, posts: POSTS_ROUTE } });
     const page = expectOk(await content.create("pages", { slug: "news", title: "News", status: "published" }));
     const error = expectErr(await content.create("posts", { permalink: "news", title: "Hallo", status: "draft" }), "CONFLICT");
-    expect(error.message).toContain('/news (de) is taken by pages "News"');
+    expect(error.message).toBe("/news (de) is taken");
     expect(error.details?.conflicts).toEqual([{ path: "/news", locale: "de", type: "pages", id: page.id, label: "News", moving: { type: "posts", id: expect.any(String) as unknown } }]);
-    expect(error.details?.fields).toEqual([{ field: "permalink", message: '/news (de) is taken by pages "News"' }]);
+    expect(error.details?.fields).toEqual([{ field: "permalink", message: "/news (de) is taken" }]);
     expect(expectOk(await content.list("posts", {})).total).toBe(0);
   });
 
