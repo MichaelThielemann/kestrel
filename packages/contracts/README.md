@@ -185,7 +185,10 @@ frozen shapes in `events.steps`), `helpers/persistence.owned` (`ownedPersistence
 `MAX_SCRYPT_MEMORY`),
 `helpers/content-schema` (`documentSchema`, `fieldSchema`, `contentFieldDefinition` — a content field given as `"text"` or as
 `{ type, … }` in its object form), `helpers/guards` (`isRecord` — a plain object, never an array or `null` — and
-`deepEqual`, structural equality of JSON-like values), `helpers/step-argument` (`parseStepArgument` — splits a
+`deepEqual`, structural equality of JSON-like values only: a `Date` or `Map` compares as a plain record). `core`,
+`openapi`, `cli`, `upgrade` and `images-default/framing` keep their own `isRecord`: the first four cannot or must not
+depend on this package at runtime (`upgrade` has to run against a project still on an older `contracts`), and
+`framing` is a dependency-free browser subpath. `helpers/step-argument` (`parseStepArgument` — splits a
 factory step's argument `target?key=value` into `target`, the converted `fixed` values the content and site steps
 filter on, and the `raw` strings; a key given twice keeps its last entry), `helpers/json-schema` (`resolveSchema`,
 `isSchemaNode`, `jsonTypeOf`, `declaresType`, `typeTag` — JSON Schema resolution shared by the walkers of
