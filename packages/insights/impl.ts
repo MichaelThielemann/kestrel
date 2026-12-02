@@ -6,7 +6,7 @@ export interface InsightsOptions {
   now?: () => number;
   /** Duration samples kept per pipeline and per step for the percentiles; counts are unbounded. */
   sampleSize?: number;
-  /** Failed runs kept for `stats().recentFailures`; 0 turns the buffer off. */
+  /** Failed runs kept per ring for `stats().recentFailures`: server-side failures (status 500 and above, any non-HTTP run) and the remaining failures each get a ring of this size, so the list holds up to twice this many; 0 turns both off. */
   recentFailureSize?: number;
   processStartedAt?: number;
 }
@@ -27,8 +27,13 @@ function failureOf(e: RunEndEvent, at: number): RecentFailure {
   return failure;
 }
 
+interface Sequenced {
+  seq: number;
+  failure: RecentFailure;
+}
+
 class RecentFailures {
-  private readonly entries: RecentFailure[] = [];
+  private readonly entries: Sequenced[] = [];
   private next = 0;
   private readonly size: number;
 
@@ -36,16 +41,17 @@ class RecentFailures {
     this.size = size;
   }
 
-  record(e: RunEndEvent, at: number): void {
+  record(e: RunEndEvent, at: number, seq: number): void {
     if (this.size === 0) return;
-    if (this.entries.length < this.size) this.entries.push(failureOf(e, at));
+    const entry = { seq, failure: failureOf(e, at) };
+    if (this.entries.length < this.size) this.entries.push(entry);
     else {
-      this.entries[this.next] = failureOf(e, at);
+      this.entries[this.next] = entry;
       this.next = (this.next + 1) % this.size;
     }
   }
 
-  list(): RecentFailure[] {
+  list(): Sequenced[] {
     const oldestFirst = this.entries.length < this.size ? this.entries : [...this.entries.slice(this.next), ...this.entries.slice(0, this.next)];
     return [...oldestFirst].reverse();
   }
@@ -96,7 +102,10 @@ export function createInsights(options: InsightsOptions = {}): InsightsDefault {
   const pipelines = new Map<string, Series>();
   const steps = new Map<string, { pipeline: string; step: string; series: Series }>();
   const events = new Map<string, { count: number; lastAt: number | null }>();
-  const failures = new RecentFailures(options.recentFailureSize ?? DEFAULT_RECENT_FAILURE_SIZE);
+  const failureSize = options.recentFailureSize ?? DEFAULT_RECENT_FAILURE_SIZE;
+  const clientFailures = new RecentFailures(failureSize);
+  const serverFailures = new RecentFailures(failureSize);
+  let failureSeq = 0;
   const runs = { active: 0, total: 0, failed: 0, errors: 0 };
   let manifest: Manifest | undefined;
   let unobserve: Unobserve | undefined;
@@ -126,7 +135,10 @@ export function createInsights(options: InsightsOptions = {}): InsightsDefault {
       runs.total += 1;
       if (e.status >= 400) runs.failed += 1;
       if (e.status >= 500) runs.errors += 1;
-      if (e.outcome !== "ok") failures.record(e, endedAt);
+      if (e.outcome !== "ok") {
+        failureSeq += 1;
+        (e.status >= 500 || e.trigger.kind !== "http" ? serverFailures : clientFailures).record(e, endedAt, failureSeq);
+      }
       series(pipelines, e.pipeline).record(e.ms, e.status, endedAt);
     },
     stepEnd(e) {
@@ -168,7 +180,7 @@ export function createInsights(options: InsightsOptions = {}): InsightsDefault {
         steps: stepStats,
         events: eventStats,
         ratelimit: [],
-        recentFailures: failures.list(),
+        recentFailures: [...clientFailures.list(), ...serverFailures.list()].sort((a, b) => b.seq - a.seq).map((entry) => entry.failure),
       };
     },
   };

@@ -952,8 +952,10 @@ permission; the example's `admin` role has `*`, `editor` does not). The manifest
 actually configured with — which is why both routes stay behind `insights.read` and why a secret
 never leaves the process: a redacted variable answers `value: null, redacted: true`. The live
 numbers are per process and start at zero on every boot — behind two instances each answers for
-itself. `recentFailures` is a ring buffer of the last runs that ended with a status of 400 or
-above (newest first, 50 by default, `recentFailures` in the module's config, `0` turns it off).
+itself. `recentFailures` merges two ring buffers of the last runs that ended with a status of 400 or
+above, newest first: one for server-side failures (status 500 and above, and every run that is not
+HTTP-triggered) and one for the rest. Each ring holds 50 by default (`recentFailures` in the module's
+config, `0` turns both off), so the list has up to twice that many entries.
 `message` is the same text the failing run returned to its caller, truncated at 500 characters;
 an unexpected throw shows only `"<pipeline>/<step>: unexpected <ErrorName>"`, and a stack never
 leaves the log. `warnings` carries the non-fatal conditions boot found (`BootWarning`, e.g. an

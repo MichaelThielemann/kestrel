@@ -149,6 +149,38 @@ describe("insights aggregation", () => {
     expect(insights.stats().recentFailures.map((f) => f.code)).toEqual(["C", "B"]);
   });
 
+  it("keeps a server-side failure of a cron run when later client errors would fill a single ring", () => {
+    const insights = createInsights({ now: () => 0, processStartedAt: 0, recentFailureSize: 2 });
+    const cron = { kind: "cron" as const, name: "nightly" };
+    insights.observer.runEnd!({ runId: "c", pipeline: "n", trigger: cron, at: 0, ms: 1, status: 500, outcome: "error", code: "CRON" });
+    for (const code of ["U1", "U2", "U3"]) insights.observer.runEnd!({ runId: code, pipeline: "p", trigger: http, at: 0, ms: 1, status: 401, outcome: "fail", code });
+    expect(insights.stats().recentFailures.map((f) => f.code)).toEqual(["U3", "U2", "CRON"]);
+  });
+
+  it("orders the merged list by run end even with a constant clock", () => {
+    const insights = createInsights({ now: () => 0, processStartedAt: 0, recentFailureSize: 5 });
+    const cron = { kind: "cron" as const, name: "nightly" };
+    insights.observer.runEnd!({ runId: "a", pipeline: "p", trigger: http, at: 0, ms: 1, status: 401, outcome: "fail", code: "A" });
+    insights.observer.runEnd!({ runId: "b", pipeline: "n", trigger: cron, at: 0, ms: 1, status: 500, outcome: "error", code: "B" });
+    insights.observer.runEnd!({ runId: "c", pipeline: "p", trigger: http, at: 0, ms: 1, status: 401, outcome: "fail", code: "C" });
+    expect(insights.stats().recentFailures.map((f) => f.code)).toEqual(["C", "B", "A"]);
+  });
+
+  it("routes a non-HTTP run with a 404 into the server-side ring", () => {
+    const insights = createInsights({ now: () => 0, processStartedAt: 0, recentFailureSize: 1 });
+    const cron = { kind: "cron" as const, name: "nightly" };
+    insights.observer.runEnd!({ runId: "c", pipeline: "n", trigger: cron, at: 0, ms: 1, status: 404, outcome: "fail", code: "CRON" });
+    for (const code of ["U1", "U2"]) insights.observer.runEnd!({ runId: code, pipeline: "p", trigger: http, at: 0, ms: 1, status: 401, outcome: "fail", code });
+    expect(insights.stats().recentFailures.map((f) => f.code)).toEqual(["U2", "CRON"]);
+  });
+
+  it("keeps no failures from either ring when the buffer is turned off", () => {
+    const insights = createInsights({ now: () => 0, processStartedAt: 0, recentFailureSize: 0 });
+    insights.observer.runEnd!({ runId: "u", pipeline: "p", trigger: http, at: 0, ms: 1, status: 401, outcome: "fail" });
+    insights.observer.runEnd!({ runId: "c", pipeline: "n", trigger: { kind: "cron", name: "nightly" }, at: 0, ms: 1, status: 500, outcome: "error" });
+    expect(insights.stats().recentFailures).toEqual([]);
+  });
+
   it("keeps no failures at all when the buffer is turned off", () => {
     const insights = createInsights({ now: () => 0, processStartedAt: 0, recentFailureSize: 0 });
     insights.observer.runEnd!({ runId: "r", pipeline: "p", trigger: http, at: 0, ms: 1, status: 500, outcome: "error" });

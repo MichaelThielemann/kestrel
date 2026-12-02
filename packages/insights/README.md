@@ -6,8 +6,10 @@ pipelines with step order, triggers, and boot warnings) — static, computed onc
 passed through unchanged, so a future one needs no change here;
 `stats()` aggregates the core's run observer in this process: count, failed (every non-ok
 outcome), errors (5xx), p50/p95 ms per pipeline and per step spec, active runs, uptime,
-event-triggered runs per event name, and a ring buffer of the last failed runs
-(`recentFailures`, newest first: time, run id, pipeline, trigger, status, duration, code, step and
+event-triggered runs per event name, and two ring buffers of the last failed runs, one for
+server-side failures (status 500 and above, and every run that is not HTTP-triggered) and one for
+the remaining failures, so a flood of 401s never pushes out a 500
+(`recentFailures`, both rings merged, newest first: time, run id, pipeline, trigger, status, duration, code, step and
 the message the caller received — truncated, never a stack). The module hooks in through the
 core's `attach` lifecycle hook and detaches on `stop()`. Numbers are per process and start at
 zero on every boot.
@@ -21,8 +23,8 @@ a secret with `.describe("secret")` on the zod field (the core's `SECRET` consta
 written as JSON Schema marks it with `writeOnly: true`, `format: "password"` or `x-secret: true`.
 Because values are on show, `insights.readManifest` belongs behind a login and `insights.read` — as
 in the example pipelines below.
-Config: `{ recentFailures }` — how many failed runs to keep (default 50, `0` turns the buffer
-off). Steps: `insights.readManifest` (adds `generatedAt`),
+Config: `{ recentFailures }` — how many failed runs each of the two rings keeps (default 50, `0` turns both
+off); `recentFailures` in `stats()` therefore holds up to twice that. Steps: `insights.readManifest` (adds `generatedAt`),
 `insights.readStats`; both write `result` and read nothing — guard them with
 `authn.requireUser` and `authz.require:insights.read` in the pipeline.
 Not included: routes (the consumer's `kestrel.config.ts` wires them), persistence or time series

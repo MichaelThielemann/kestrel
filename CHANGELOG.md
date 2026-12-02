@@ -391,6 +391,11 @@
 
 ### Changed
 
+- `insights`: `stats().recentFailures` keeps two rings, one for server-side failures (status 500 and above, and every
+  run that is not HTTP-triggered) and one for the remaining failed runs, so 401s and validation errors no longer push a
+  500 out of the list. The `recentFailures` config sets the size of each ring; the merged list, newest first, holds up
+  to twice that. `insights@1` and the config key are unchanged.
+
 - `ops`: the report of what a restore or a rollback discards no longer reads `access changes: none` when it
   could not compare any access. `AccessChanges` (and `loss.access` in `kestrel-ops/restore@1`) has the new field
   `checked`, `false` when neither the current database nor the backup has `authn_users`, and the report then says
