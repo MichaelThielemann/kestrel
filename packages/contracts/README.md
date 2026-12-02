@@ -126,7 +126,9 @@ and the TypeScript version the hashes come from. `pnpm test` fails when a hash d
 version it is frozen since; a change to a comment or to whitespace does not alter a hash.
 
 A frozen contract file never changes in place, in no release: a different shape is a new contract file next to the
-old one (`persistence@2` beside `persistence@1`), and a request to change a frozen contract goes to the owner.
+old one (`persistence@2` beside `persistence@1`), and a request to change a frozen contract goes to the owner. The one
+exception is `persistence@1`'s `findMany`, which gained the `withTotal` overloads under the same name in 6.0.0; it sets
+no precedent, and every further change to a frozen contract is a new contract file.
 `pnpm contracts:freeze` therefore refuses a changed released declaration file. What it records:
 
 - A file new to the surface is recorded as `Unreleased` and may be rehashed until the release.

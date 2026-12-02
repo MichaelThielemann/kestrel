@@ -224,9 +224,9 @@ over the config, every step gets its runtime data exclusively via `ctx`.
 ## Workflow state: status in the schema, delivery state in its own table
 
 The editorial status (`published`, `draft`, or other consumer-defined values) is an `enum` field
-the consumer defines in the content schema, not a separate workflow module (see `contracts.md`).
-"Public only shows `published`" is a fixed pipeline filter
-(`content.list:pages?status=published`), not a state machine of its own.
+the consumer defines in the content schema; Kestrel ships no workflow module. "Public only shows
+`published`" is a fixed pipeline filter (`content.list:pages?status=published`), not a state
+machine of its own.
 
 Separately, `delivery-static` keeps its own table `delivery_publish_status` with one row per
 document and language (`state: live | error | draft`, see `api.md`). This is deliberately *not*
@@ -234,16 +234,19 @@ a duplication of the same state, but two different things: the status in the sch
 editorial *intent* ("this should be published"), `delivery_publish_status` is the *result* of
 the last render/write attempt into the blobstore. Rendering can fail while the editorial status
 stays `published` — the editor then sees `error` with a cause, instead of a silently stale
-delivery state. There is deliberately no separate state machine for the editorial status
-(transitions, conditions, its own `pages.publish` permission) — the status stays a plain schema
-field, every value is reachable from every other value.
+delivery state. Kestrel ships no state machine for the editorial status (transitions,
+conditions, a permission of its own such as `pages.publish`): the status is a plain schema field,
+every value is reachable from every other value, and the right to write a document is the right to
+set its status. With `delivery-static` wired, saving a document whose status is the published value
+publishes it.
 
 ## What is deliberately not done
 
 - No layered folders (`domain/`, `application/`, `infrastructure/`) inside submodules. The
   hexagonal separation happens at the contract boundary, not below it.
-- No `shared/`, `utils/`, `helpers/` folders. Whatever two submodules need is a contract, or
-  belongs in Kestrel.
+- No `shared/`, `utils/`, `helpers/` folders inside a submodule. Whatever two submodules need is a
+  contract, a runtime helper in the contracts package (`@michaelthielemann/kestrel-contracts/helpers/<name>`,
+  see `contracts.md`), or belongs in Kestrel.
 - No dependency-injection framework. `setup(config, deps)` is enough.
 
 ## Where to go next
