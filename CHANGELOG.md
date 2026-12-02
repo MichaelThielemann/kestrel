@@ -1809,7 +1809,7 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
   ids have a different form has to anonymise through its own step. It still clears the identity id and
   every param that holds the user's id, whatever the param is called.
 
-  Upgrade rule: `runtime/user-cleanup-guard`
+  Upgrade rule: none, by hand
 - `persistence@1`'s `findMany` has three overloads (`withTotal: false` answers a page without `total`).
   A custom `Persistence` provider or a wrapper that assigns `findMany` as an arrow function without
   parameter types no longer compiles, since the parameters are typed from all three overloads at once
@@ -1839,7 +1839,7 @@ Net changes since 5.8.2. 5.8.2 was not published; upgrading from 5.8.1 brings it
   hand-built implementation or test double must set. AVIF, HEIC, TIFF and other image types
   are stored as sent and keep their metadata.
 
-  Upgrade rule: none, by hand
+  Upgrade rule: `types/breaking-signatures`
 - `authz-roles`: **a caller kept to a field grant sorts a list only by a field it receives.** For a
   pipeline ending with `authz.fields:<resource>?shape=list`, a request whose `sort` names a field the
   caller's grant does not name whole (a member the grant names only in part, a hidden field, a name that is

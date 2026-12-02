@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-const MARK = /^ {2}(?:- )?Upgrade rule: (.+)$/;
+const MARK = /^ {2}Upgrade rule: (.+)$/;
 const VALUE = /^(?:none, by hand|`[^`]+`(?:, `[^`]+`)*)$/;
 
 interface BreakingEntry {
@@ -19,7 +19,7 @@ function ruleIds(upgrading: string): Set<string> {
   let inReference = false;
   for (const text of upgrading.split("\n")) {
     if (text.startsWith("## ")) inReference = text === "## Rule reference";
-    if (!inReference || !text.startsWith("| [`")) continue;
+    if (!inReference || !text.startsWith("| ") || text.startsWith("| Rule id") || text.startsWith("|---")) continue;
     const cell = text.slice(2, text.indexOf(" | "));
     for (const id of cell.matchAll(/`([^`]+)`/g)) ids.add(id[1]!);
   }
@@ -42,12 +42,12 @@ function breakingEntries(changelog: string): BreakingEntry[] {
     }
     if (/^\s*```/.test(text)) fenced = !fenced;
     if (!fenced && text.startsWith("### ")) {
-      breaking = text === "### Breaking";
+      breaking = /^### Breaking\b/.test(text);
       current = undefined;
       return;
     }
     if (section === undefined || !breaking) return;
-    if (!fenced && text.startsWith("- ")) {
+    if (!fenced && /^[-*+] /.test(text)) {
       current = { section, line: index + 1, lines: [] };
       entries.push(current);
     }
@@ -89,13 +89,14 @@ describe("breaking entries marked with their upgrade rule", () => {
       "|---|---|",
       "| [`steps/removed`](#steps-removed) | source |",
       "| [`deps/a`](#deps-a), `deps/b`, `deps/c` | source |",
+      "| `boot/unlinked` | boot |",
       "## Later",
       "| [`not/either`](#a) | x |",
     ].join("\n");
-    expect([...ruleIds(upgrading)]).toEqual(["steps/removed", "deps/a", "deps/b", "deps/c"]);
+    expect([...ruleIds(upgrading)]).toEqual(["steps/removed", "deps/a", "deps/b", "deps/c", "boot/unlinked"]);
   });
 
-  it("accepts a mark after a paragraph, after a nested list and as the last nested item", () => {
+  it("accepts a mark after a paragraph and after a nested list", () => {
     const changelog = [
       "## Unreleased",
       "### Breaking",
@@ -108,19 +109,27 @@ describe("breaking entries marked with their upgrade rule", () => {
       "",
       "  Upgrade rule: none, by hand",
       "",
-      "- Another list:",
-      "  - one",
-      "  - Upgrade rule: `steps/removed`",
       "### Added",
       "- Not a breaking entry.",
     ].join("\n");
-    expect(breakingEntries(changelog)).toHaveLength(3);
+    expect(breakingEntries(changelog)).toHaveLength(2);
     expect(problems(changelog, sampleIds)).toEqual([]);
   });
 
   it("fails an entry without a mark", () => {
     const changelog = ["## 6.1.0 – 2026-12-01", "### Breaking", "- Marked.", "", "  Upgrade rule: none, by hand", "- Not marked.", "", "  More text."].join("\n");
     expect(problems(changelog, sampleIds)).toEqual(["6.1.0 line 6: the entry does not end with \"Upgrade rule: …\""]);
+  });
+
+  it("does not take a nested list item for the mark", () => {
+    const changelog = ["## Unreleased", "### Breaking", "- Another list:", "  - one", "  - Upgrade rule: `steps/removed`"].join("\n");
+    expect(problems(changelog, sampleIds)).toHaveLength(1);
+  });
+
+  it("checks entries written with an asterisk and a heading that goes on after Breaking", () => {
+    const changelog = ["## Unreleased", "### Breaking changes", "* Starred entry.", "", "  Upgrade rule: none, by hand", "* Starred and not marked."].join("\n");
+    expect(breakingEntries(changelog)).toHaveLength(2);
+    expect(problems(changelog, sampleIds)).toHaveLength(1);
   });
 
   it("fails a mark that is not the last line of its entry", () => {
