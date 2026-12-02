@@ -401,7 +401,10 @@ against the rule reference.
   whose name matches it ignoring letter case, Unicode form and surrounding spaces; when two or more accounts match that
   way, nobody is signed in, at the same cost as an unknown name. Every name that signed in before still signs in to the
   same account. `createUser`, `updateUser` and `bootstrap` store names trimmed and in NFC; a rename that differs only
-  in surrounding spaces or Unicode form changes nothing. Names stored before are kept as they are.
+  in surrounding spaces or Unicode form changes nothing. Names stored before are kept as they are. `createUser` and
+  `updateUser` therefore answer `CONFLICT` for a name that differs from an existing account's name only in surrounding
+  spaces or Unicode form, where they created a second account or renamed before; renaming an account stored with
+  surrounding spaces to its trimmed name works unless another account holds that name.
 - `ratelimit-memory`: `ratelimit.rememberDevice` hands out the device cookie when the entered name and the signed-in
   account's name match the way a `username` bucket keys them (letter case, width and surrounding spaces do not matter),
   so a sign-in under another spelling of the account's name gets one too. The cookie stays bound to the name as

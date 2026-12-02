@@ -300,7 +300,7 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
       const found = await userById(id);
       if (isErr(found)) return found;
       const user = found.value;
-      const username = patch.username !== undefined && canonicalName(patch.username) !== canonicalName(user.username) ? canonicalName(patch.username) : undefined;
+      const username = patch.username !== undefined && canonicalName(patch.username) !== user.username ? canonicalName(patch.username) : undefined;
       const roles = patch.roles !== undefined && !sameRoles(patch.roles, user.roles) ? patch.roles : undefined;
       if (username !== undefined) {
         if (username === "") return err(failure("VALIDATION", "authn/multi: username must not be empty"));

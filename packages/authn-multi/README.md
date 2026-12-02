@@ -39,7 +39,8 @@ synchronous form for scripts.
 
 **Login names.** `createUser`, `updateUser` and `bootstrap` store the name trimmed and in Unicode NFC,
 so `Anna` typed with a trailing space or pasted in decomposed form is stored as `Anna`; renaming a user to
-a name that differs only in that way changes nothing. Names are unique as stored: `max` and `Max` can
+a name that differs only in that way from its stored name changes nothing, and creating or renaming to
+a name another account holds in that form is `CONFLICT`. Names are unique as stored: `max` and `Max` can
 still be two accounts. `login` looks at every account and takes the one named exactly as entered, else
 the one named as the entry trimmed and in NFC, else the only one whose name matches it ignoring letter
 case as well, so `anna@example.org` signs in to `Anna@example.org`. When two or more accounts match only

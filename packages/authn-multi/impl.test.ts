@@ -208,6 +208,17 @@ describe("authn/multi login names", () => {
     expectErr(await a.updateUser(user.id, { username: " bob " }), "CONFLICT");
   });
 
+  it("renames an account stored with surrounding spaces to its trimmed name, and refuses it while another account holds that name", async () => {
+    const { a, ids, who } = await withRows([
+      { username: " tom ", password: "long-enough" },
+      { username: " ida ", password: "long-enough" },
+      { username: "ida", password: "long-enough" },
+    ]);
+    expect(expectOk(await a.updateUser(ids[" tom "] ?? "", { username: " tom " })).username).toBe("tom");
+    expect(await who("tom", "long-enough")).toBe(ids[" tom "]);
+    expectErr(await a.updateUser(ids[" ida "] ?? "", { username: "ida" }), "CONFLICT");
+  });
+
   it("keeps every stored name usable when two accounts differ only by letter case, and refuses a third spelling", async () => {
     const { ids, who } = await withRows([
       { username: "max@example.org", password: "lower-password" },
