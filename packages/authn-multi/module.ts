@@ -42,7 +42,7 @@ export const configSchema = z
       .int()
       .min(120)
       .optional()
-      .describe("End a session that has seen no request for this many seconds, in addition to sessionTtlSeconds; unset, sessions end only at sessionTtlSeconds. A request with the x-kestrel-background header does not count. The last request is stored at most once a minute, so a session ends up to 60 seconds earlier than the limit after its last request"),
+      .describe("End a session after this many seconds without a request, up to 60 seconds earlier; unset, only sessionTtlSeconds ends it"),
     secureCookie: z.boolean().default(true).describe("Mark the session cookie Secure; turn off only to sign in over plain HTTP during development"),
     adminPermission: z.string().min(1).default("users.manage").describe("The permission that makes a user an admin; the last active holder of it cannot be deactivated, deleted or stripped of it"),
     hashFormat: z
@@ -303,7 +303,7 @@ export default defineModule({
     },
     ...sessionStepDescriptions,
     loadSession: {
-      summary: "The caller's session times: seconds until its fixed end, the idle limit, and seconds until the idle limit ends it (both null without idleTimeoutSeconds); reading them is no activity",
+      summary: "The caller's session times: seconds until its fixed end, the idle limit, and seconds until the idle limit ends it (both null without idleTimeoutSeconds); the step itself moves no clock",
       reads: ["token"],
       writes: ["result"],
       output: SESSION_TIMES_SCHEMA,

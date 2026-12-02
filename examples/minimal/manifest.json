@@ -1117,7 +1117,7 @@
             "idleTimeoutSeconds": {
               "type": "integer",
               "minimum": 120,
-              "description": "End a session that has seen no request for this many seconds, in addition to sessionTtlSeconds; unset, sessions end only at sessionTtlSeconds. A request with the x-kestrel-background header does not count. The last request is stored at most once a minute, so a session ends up to 60 seconds earlier than the limit after its last request"
+              "description": "End a session after this many seconds without a request, up to 60 seconds earlier; unset, only sessionTtlSeconds ends it"
             },
             "secureCookie": {
               "type": "boolean",
@@ -9761,7 +9761,7 @@
       "module": "authn/multi",
       "factory": false,
       "description": {
-        "summary": "The caller's session times: seconds until its fixed end, the idle limit, and seconds until the idle limit ends it (both null without idleTimeoutSeconds); reading them is no activity",
+        "summary": "The caller's session times: seconds until its fixed end, the idle limit, and seconds until the idle limit ends it (both null without idleTimeoutSeconds); the step itself moves no clock",
         "reads": [
           "token"
         ],

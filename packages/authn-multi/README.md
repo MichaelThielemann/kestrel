@@ -133,12 +133,15 @@ same-origin`, or an `Origin` matching `Host`); otherwise `authn.identifyUser` an
 **Idle limit.** A session lasts `sessionTtlSeconds` from its login, however much it is used; nothing
 extends it. `idleTimeoutSeconds` (a whole number, at least 120, no default) ends it earlier when it
 has seen no request for that long: `resolve` then answers `null` and deletes the row, as for a session
-past its fixed end, and `cleanupSessions` removes such rows too. Each session row keeps the time of
-its last request in `lastSeenAt`, one number overwritten in place, never a history. Login sets it;
-`resolve` writes it again at most once a minute, so a session ends between 60 seconds before the
-limit and the limit after its last request. A row without `lastSeenAt`, stored before the setting
-was turned on, starts its idle clock at its next request. Without the setting nothing is written
-and sessions end at `sessionTtlSeconds` only.
+past its fixed end, and `cleanupSessions` removes such rows too. Without the setting nothing is
+written and sessions end at `sessionTtlSeconds` only.
+
+Each session row keeps the time of its last request in `lastSeenAt`, one number overwritten in
+place, never a history. Login sets it; `resolve` writes it again at most once a minute, so a session
+ends between 60 seconds before the limit and the limit after its last request. A row without
+`lastSeenAt`, stored before the setting was first turned on, starts its idle clock at its next
+request. While the setting is off, `lastSeenAt` stays as it was; turning it on again ends at once
+every session whose stored `lastSeenAt` is older than the limit.
 
 A request that no person made, such as a page polling for a status in the background, should not
 keep a session alive. When it carries the header `x-kestrel-background` with any non-empty value,
@@ -152,8 +155,9 @@ a client on the same origin.
 `authn.loadSession`, behind `authn.requireUser`, answers `{ remainingSeconds, idleTimeoutSeconds,
 idleRemainingSeconds }` for the caller's session; without the setting the last two are `null`.
 `idleRemainingSeconds` never exceeds `remainingSeconds`. A client warns from it before the session
-ends: a route with the two steps counts as activity like any other request, and with the background
-header reads the times without moving the idle clock.
+ends: a route with the two steps counts as activity like any other request through
+`authn.requireUser`, and with the background header reads the times without moving the idle clock;
+the step itself moves no clock.
 
 Every step returns a `Result`; `authn@1`'s own `login`/`resolve`/`logout` only ever answer
 `Err(TRANSIENT)` (wrong credentials are `Ok(null)`). `createUser`, `setPassword`, `changePassword`,
@@ -251,7 +255,7 @@ concerns), an e-mail field.
 | `authn.requireUser` | Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin | – | `token`, `identity` | – | – | 401 not authenticated; 403 a state-changing request authenticated by the session cookie is not from the same origin | portable | no |
 | `authn.loadIdentity` | Current identity | `identity` | `result` | – | { id: string, claims: object, … } | 401 not authenticated | portable | no |
 | `authn.logout` | End the current session and remove the session cookie | `token` | `responseHeaders`, `result` | – | { ok: boolean, … } | 401 not authenticated | portable | no |
-| `authn.loadSession` | The caller's session times: seconds until its fixed end, the idle limit, and seconds until the idle limit ends it (both null without idleTimeoutSeconds); reading them is no activity | `token` | `result` | – | { remainingSeconds: number, idleTimeoutSeconds: number \| null, idleRemainingSeconds: number \| null, … } | 401 not authenticated | beside | no |
+| `authn.loadSession` | The caller's session times: seconds until its fixed end, the idle limit, and seconds until the idle limit ends it (both null without idleTimeoutSeconds); the step itself moves no clock | `token` | `result` | – | { remainingSeconds: number, idleTimeoutSeconds: number \| null, idleRemainingSeconds: number \| null, … } | 401 not authenticated | beside | no |
 | `authn.verifyUser:<arg>` | Verify the user reference at payload.<arg>: it must be a user id, { id }, or null. Writes its canonical { id, name } to verifiedUser, or null when there was none to verify. authn.verifyUser:reassignTo reads payload.reassignTo; authn.verifyUser:result.reassignTo reads payload.result.reassignTo, the shape an event hands over | `payload.<arg>` | `verifiedUser` | { <arg>?: string \| object \| null, … } | – | 400 the value is neither a user id, { id } nor null, or the user is not active; 404 user not found | beside | yes |
 | `authn.requireAbsentUser` | Require that params.id is the id of no user, active or not; the guard of the routes that clean up after a deleted user. An id that is not a UUID, the form of every user id, is refused | `params.id` | – | – | – | 400 params.id is not a user id; 409 the user still exists | beside | yes |
 | `authn.createUser` | Create a user | – | `result` | { username: string, password: string, roles?: string[] } | { id: string, username: string, roles: string[], active: boolean, createdAt: number, … } | 400 invalid input; 409 username already exists | beside | no |

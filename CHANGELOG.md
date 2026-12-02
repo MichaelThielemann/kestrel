@@ -200,9 +200,11 @@ against the rule reference.
 - `authn-multi`: `idleTimeoutSeconds` (no default, at least 120) ends a session that has seen no request for that
   long, on top of the fixed `sessionTtlSeconds`, which still nothing extends. The session row gains the nullable
   column `lastSeenAt`, set at login and rewritten by `resolve` at most once a minute; a row stored before starts its
-  idle clock at its next request. A request with the header `x-kestrel-background` passes `authn.identifyUser` and
-  `authn.requireUser` without moving that clock, and `resolveWithoutActivity` does the same on the instance. The new step `authn.loadSession` answers the seconds left until the session's fixed end
-  and until its idle limit. Without the setting nothing is written and sessions behave as before.
+  idle clock at its next request. Without the setting nothing is written and sessions behave as before. After a
+  rollback to 6.0.x the schema drift check warns about the column while it holds values, and the start continues.
+- `authn-multi`: a request with the header `x-kestrel-background` passes `authn.identifyUser` and
+  `authn.requireUser` without moving the idle clock, and `resolveWithoutActivity` does the same on the instance. The
+  new step `authn.loadSession` answers the seconds left until the session's fixed end and until its idle limit.
 
 - `media-default`: `GET /media` and `GET /media/trash` take the optional `texts=true` (`ListOptions.texts` and
   `TrashListOptions.texts`). With a `q` it also matches the alt text, title and description in every stored language;
