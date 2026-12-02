@@ -14,6 +14,13 @@
     {
       "collection": "mfa_recoveries",
       "note": "new, empty until a recovery applies; a release before it neither reads nor needs it"
+    },
+    {
+      "collection": "authn_sessions",
+      "fields": [
+        "lastSeenAt"
+      ],
+      "note": "nullable and written only with idleTimeoutSeconds; a row stored before reads as null and starts its idle clock at its next request; 6.0.x ignores the column"
     }
   ],
   "collections": {

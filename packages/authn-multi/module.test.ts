@@ -12,7 +12,8 @@ import { definePipeline, type PipelineDefinition } from "@michaelthielemann/kest
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import { ok } from "@michaelthielemann/kestrel/result";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
-import { hashPassword, type AuthnMulti } from "./impl.ts";
+import { createAuthnMulti, hashPassword, type AuthnMulti } from "./impl.ts";
+import { BACKGROUND_HEADER } from "@michaelthielemann/kestrel-contracts/helpers/session";
 import module, { configSchema } from "./module.ts";
 import { provesObjectBinding } from "../../scripts/objectBinding.globalSetup.ts";
 
@@ -380,5 +381,56 @@ describe("authn/multi: atomicSafe is pinned", () => {
       const resolved = typeof description === "function" ? description("x") : description;
       expect(resolved?.atomicSafe === true, `${name}.atomicSafe`).toBe(expect_);
     }
+  });
+});
+
+describe("authn/multi idle limit through the steps", () => {
+  const loadSessionPipeline = definePipeline({ name: "loadSession", steps: ["authn.requireUser", "authn.loadSession"] });
+  const identifyOnly = definePipeline({ name: "identify", steps: ["authn.identifyUser", "authn.loadIdentity"] });
+
+  async function signedIn(idleTimeoutSeconds?: number): Promise<{ instance: AuthnMulti; token: string; clock: { t: number } }> {
+    const clock = { t: 1_000_000 };
+    const config = configSchema.parse({ minPasswordLength: 8, ...(idleTimeoutSeconds === undefined ? {} : { idleTimeoutSeconds }) });
+    const instance = await createAuthnMulti(config, createFakePersistence(), () => clock.t);
+    await runPipeline(createUserPipeline, { body: { username: "bob", password: "long-enough" } }, { modules: [{ module, instance }] });
+    const loggedIn = await runPipeline(loginPipeline, { body: { username: "bob", password: "long-enough" } }, { modules: [{ module, instance }] });
+    return { instance, token: boundaryCast<{ token: string }>(loggedIn.result, "json").token, clock };
+  }
+
+  it("leaves the idle clock running for requireUser and identifyUser with the background header, and moves it on without", async () => {
+    const { instance, token, clock } = await signedIn(900);
+    const run = (pipeline: PipelineDefinition, headers: Record<string, string>) => runPipeline(pipeline, { headers: { authorization: `Bearer ${token}`, ...headers } }, { modules: [{ module, instance }] });
+    clock.t += 600_000;
+    const quiet = await run(loadSessionPipeline, { [BACKGROUND_HEADER]: "1" });
+    expect(quiet.status).toBe(200);
+    expect(quiet.result).toEqual({ remainingSeconds: 85_800, idleTimeoutSeconds: 900, idleRemainingSeconds: 300 });
+    expect((await run(identifyOnly, { [BACKGROUND_HEADER]: "1" })).status).toBe(200);
+    const active = await run(loadSessionPipeline, {});
+    expect(active.result).toEqual({ remainingSeconds: 85_800, idleTimeoutSeconds: 900, idleRemainingSeconds: 900 });
+    clock.t += 901_000;
+    expect((await run(loadSessionPipeline, { [BACKGROUND_HEADER]: "1" })).status).toBe(401);
+    expect((await run(identifyOnly, {})).status).toBe(401);
+  });
+
+  it("treats an empty background header as an ordinary request", async () => {
+    const { instance, token, clock } = await signedIn(900);
+    clock.t += 600_000;
+    const res = await runPipeline(loadSessionPipeline, { headers: { authorization: `Bearer ${token}`, [BACKGROUND_HEADER]: " " } }, { modules: [{ module, instance }] });
+    expect(res.result).toEqual({ remainingSeconds: 85_800, idleTimeoutSeconds: 900, idleRemainingSeconds: 900 });
+  });
+
+  it("answers loadSession without an idle limit when none is configured, and 401 without a session", async () => {
+    const { instance, token } = await signedIn();
+    const res = await runPipeline(loadSessionPipeline, { headers: { authorization: `Bearer ${token}` } }, { modules: [{ module, instance }] });
+    expect(res.result).toEqual({ remainingSeconds: 86_400, idleTimeoutSeconds: null, idleRemainingSeconds: null });
+    const bare = await runPipeline(definePipeline({ name: "bare", steps: ["authn.loadSession"] }), {}, { modules: [{ module, instance }] });
+    expect(bare.status).toBe(401);
+  });
+
+  it("takes idleTimeoutSeconds only as a whole number of at least 120 and adds no default", () => {
+    expect(configSchema.parse({}).idleTimeoutSeconds).toBeUndefined();
+    expect(configSchema.parse({ idleTimeoutSeconds: 900 }).idleTimeoutSeconds).toBe(900);
+    expect(() => configSchema.parse({ idleTimeoutSeconds: 119 })).toThrow();
+    expect(() => configSchema.parse({ idleTimeoutSeconds: 900.5 })).toThrow();
   });
 });

@@ -81,6 +81,7 @@ prefix).
 | `authn.requireUser` | portable |
 | `authn.loadIdentity` | portable |
 | `authn.logout` | portable |
+| `authn.loadSession` | beside |
 | `authn.verifyUser` | beside |
 | `authn.requireAbsentUser` | beside |
 | `authn.createUser` | beside |

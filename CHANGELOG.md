@@ -186,6 +186,10 @@ against the rule reference.
 - `contracts`: `helpers/session` exports `sessionSteps`, which builds `identifyUser`, `requireUser`, `loadIdentity` and
   `logout` on an `Authn`, and `sessionStepDescriptions`; `authn-single`, `authn-multi` and `fakeAuthnSteps` take their
   session steps from it. The steps and their descriptions are unchanged.
+- `contracts`: `helpers/session` exports `BACKGROUND_HEADER` (`x-kestrel-background`) and `isBackgroundRequest`. The
+  `identifyUser` and `requireUser` steps of `sessionSteps` resolve a request carrying the header through the module's
+  optional `resolveWithoutActivity` (`SessionAuthn`), so it does not count as activity for an idle limit; a module
+  without that method resolves it as before.
 - `authn-multi`: `hashFormat: "scrypt2"` (default `"scrypt"`) writes new password hashes as
   `scrypt2$<N>$<r>$<p>$<salt>$<hash>` with N=16384, r=8, p=5 and rehashes an older hash at the next successful login
   or password confirmation. Every login then derives two keys, whichever account it names, so it costs about five
@@ -193,6 +197,12 @@ against the rule reference.
   until their password is set again. Without the setting nothing changes: hashes stay three-part and nothing is
   rehashed. `hashPassword(password, { format: "scrypt2" })` writes the new format; `authn-single` and both
   `passwordHash` config checks accept it.
+- `authn-multi`: `idleTimeoutSeconds` (no default, at least 120) ends a session that has seen no request for that
+  long, on top of the fixed `sessionTtlSeconds`, which still nothing extends. The session row gains the nullable
+  column `lastSeenAt`, set at login and rewritten by `resolve` at most once a minute; a row stored before starts its
+  idle clock at its next request. A request with the header `x-kestrel-background` passes `authn.identifyUser` and
+  `authn.requireUser` without moving that clock, and `resolveWithoutActivity` does the same on the instance. The new step `authn.loadSession` answers the seconds left until the session's fixed end
+  and until its idle limit. Without the setting nothing is written and sessions behave as before.
 
 - `media-default`: `GET /media` and `GET /media/trash` take the optional `texts=true` (`ListOptions.texts` and
   `TrashListOptions.texts`). With a `q` it also matches the alt text, title and description in every stored language;

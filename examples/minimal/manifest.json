@@ -1114,6 +1114,11 @@
               "exclusiveMinimum": 0,
               "default": 86400
             },
+            "idleTimeoutSeconds": {
+              "type": "integer",
+              "minimum": 120,
+              "description": "End a session that has seen no request for this many seconds, in addition to sessionTtlSeconds; unset, sessions end only at sessionTtlSeconds. A request with the x-kestrel-background header does not count. The last request is stored at most once a minute, so a session ends up to 60 seconds earlier than the limit after its last request"
+            },
             "secureCookie": {
               "type": "boolean",
               "default": true,
@@ -1216,6 +1221,16 @@
             "value": 86400,
             "redacted": false,
             "default": 86400
+          },
+          {
+            "path": "idleTimeoutSeconds",
+            "type": "integer",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "missing",
+            "value": null,
+            "redacted": false
           },
           {
             "path": "secureCookie",
@@ -1337,6 +1352,7 @@
         "authn.requireUser",
         "authn.loadIdentity",
         "authn.logout",
+        "authn.loadSession",
         "authn.verifyUser",
         "authn.requireAbsentUser",
         "authn.createUser",
@@ -9733,6 +9749,48 @@
           },
           "required": [
             "ok"
+          ]
+        },
+        "errors": {
+          "401": "not authenticated"
+        }
+      }
+    },
+    {
+      "name": "authn.loadSession",
+      "module": "authn/multi",
+      "factory": false,
+      "description": {
+        "summary": "The caller's session times: seconds until its fixed end, the idle limit, and seconds until the idle limit ends it (both null without idleTimeoutSeconds); reading them is no activity",
+        "reads": [
+          "token"
+        ],
+        "writes": [
+          "result"
+        ],
+        "output": {
+          "type": "object",
+          "properties": {
+            "remainingSeconds": {
+              "type": "number"
+            },
+            "idleTimeoutSeconds": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "idleRemainingSeconds": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "remainingSeconds",
+            "idleTimeoutSeconds",
+            "idleRemainingSeconds"
           ]
         },
         "errors": {

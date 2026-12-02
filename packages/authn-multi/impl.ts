@@ -20,6 +20,7 @@ export interface Config {
   identifier: "username" | "email";
   minPasswordLength: number;
   sessionTtlSeconds: number;
+  idleTimeoutSeconds?: number | undefined;
   secureCookie?: boolean | undefined;
   adminPermission: string;
   bootstrap?: { username: string; passwordHash: string; roles: string[] } | undefined;
@@ -52,7 +53,18 @@ interface SessionRow extends Document {
   userId: string;
   expiresAt: number;
   authTime?: number | null;
+  lastSeenAt?: number | null;
 }
+
+/** How long a session has left: until its fixed end, and until its idle limit when one is configured. */
+export interface SessionTimes {
+  remainingSeconds: number;
+  idleTimeoutSeconds: number | null;
+  idleRemainingSeconds: number | null;
+}
+
+/** The least time between two writes of a session's `lastSeenAt`. */
+export const ACTIVITY_WRITE_INTERVAL_MS = 60_000;
 
 export type AuthnMultiError = KestrelError<"VALIDATION" | "CONFLICT" | "NOT_FOUND" | "TRANSIENT" | "LAST_ADMIN">;
 
@@ -114,6 +126,10 @@ export interface AuthnMulti extends Authn {
   importUser(user: ImportedUser): Promise<Result<PublicUser, AuthnMultiError>>;
   /** Compares `user` with the stored account of the same id, else with the one holding the same name, as stored (trimmed, NFC); writes nothing. */
   planImport(user: ImportedUser): Promise<Result<ImportCheck, AuthnMultiError>>;
+  /** `resolve` for a request that is no activity, such as a background poll: it checks the fixed end and the idle limit alike but never moves the idle clock on. */
+  resolveWithoutActivity(token: string): Promise<Result<Identity | null, AuthnError>>;
+  /** The remaining lifetime of a live session, read without counting as activity; `null` for an unknown or ended one. */
+  sessionTimes(token: string): Promise<Result<SessionTimes | null, AuthnMultiError>>;
 }
 
 function publicUser(user: User): PublicUser {
@@ -180,7 +196,7 @@ function checkImported(user: ImportedUser): Result<string, KestrelError<"VALIDAT
 export async function createAuthnMulti(config: Config, db: Persistence, now: () => number = Date.now, authz?: Authz, logger?: Logger): Promise<AuthnMulti> {
   const usersReady = await db.ensureCollection(USERS, { username: { type: "string", unique: true }, passwordHash: "string", roles: "json", active: "boolean", createdAt: "number" });
   if (isErr(usersReady)) throw new Error(`authn/multi: setup failed: ${usersReady.error.message}`);
-  const sessionsReady = await db.ensureCollection(SESSIONS, { userId: "string", expiresAt: "number", authTime: "number" });
+  const sessionsReady = await db.ensureCollection(SESSIONS, { userId: "string", expiresAt: "number", authTime: "number", lastSeenAt: "number" });
   if (isErr(sessionsReady)) throw new Error(`authn/multi: setup failed: ${sessionsReady.error.message}`);
   const recoveriesReady = await db.ensureCollection(RECOVERIES, { appliedAt: "number" });
   if (isErr(recoveriesReady)) throw new Error(`authn/multi: setup failed: ${recoveriesReady.error.message}`);
@@ -330,6 +346,39 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
     }
   }
 
+  const idleMs = config.idleTimeoutSeconds === undefined ? undefined : config.idleTimeoutSeconds * 1000;
+  const ended = (session: SessionRow, at: number): boolean => session.expiresAt <= at || (idleMs !== undefined && typeof session.lastSeenAt === "number" && session.lastSeenAt + idleMs <= at);
+  const liveSession = async (id: string): Promise<Result<SessionRow | null, AuthnError>> => {
+    const found = await db.findOne<SessionRow>(SESSIONS, { id });
+    if (isErr(found)) return err(transientOnly(found.error));
+    const session = found.value;
+    if (!session) return ok(null);
+    if (!ended(session, now())) return ok(session);
+    const deleted = await db.deleteOne(SESSIONS, id);
+    if (isErr(deleted)) return err(transientOnly(deleted.error));
+    return ok(null);
+  };
+  const resolveSession = async (token: string, activity: boolean): Promise<Result<Identity | null, AuthnError>> => {
+    const id = sessionId(token);
+    const sessionResult = await liveSession(id);
+    if (isErr(sessionResult)) return sessionResult;
+    const session = sessionResult.value;
+    if (!session) return ok(null);
+    const userResult = await db.findOne<User>(USERS, { id: session.userId });
+    if (isErr(userResult)) return err(transientOnly(userResult.error));
+    const user = userResult.value;
+    if (!user || !user.active) return ok(null);
+    if (idleMs !== undefined) {
+      const at = now();
+      const seen = typeof session.lastSeenAt === "number" ? session.lastSeenAt : undefined;
+      if (seen === undefined || (activity && at - seen >= ACTIVITY_WRITE_INTERVAL_MS)) {
+        const touched = await db.updateMany<SessionRow>(SESSIONS, { id }, { lastSeenAt: at });
+        if (isErr(touched)) return err(transientOnly(touched.error));
+      }
+    }
+    return ok(identity(user));
+  };
+
   return {
     sessionCookie: { maxAgeSeconds: config.sessionTtlSeconds, secure: config.secureCookie ?? true },
     identifier: config.identifier,
@@ -345,25 +394,26 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
       if (user === null || !checked.matches) return ok(null);
       await storeRehash(user, checked.rehash);
       const token = randomBytes(32).toString("base64url");
-      const created = await db.createOne<SessionRow>(SESSIONS, { id: sessionId(token), userId: user.id, expiresAt: now() + config.sessionTtlSeconds * 1000, authTime: now() });
+      const at = now();
+      const created = await db.createOne<SessionRow>(SESSIONS, { id: sessionId(token), userId: user.id, expiresAt: at + config.sessionTtlSeconds * 1000, authTime: at, ...(idleMs === undefined ? {} : { lastSeenAt: at }) });
       if (isErr(created)) return err(transientOnly(created.error));
       return ok({ token, identity: identity(user) });
     },
-    async resolve(token) {
-      const id = sessionId(token);
-      const sessionResult = await db.findOne<SessionRow>(SESSIONS, { id });
-      if (isErr(sessionResult)) return err(transientOnly(sessionResult.error));
-      const session = sessionResult.value;
+    resolve: (token) => resolveSession(token, true),
+    resolveWithoutActivity: (token) => resolveSession(token, false),
+    async sessionTimes(token) {
+      const found = await liveSession(sessionId(token));
+      if (isErr(found)) return found;
+      const session = found.value;
       if (!session) return ok(null);
-      if (session.expiresAt <= now()) {
-        const deleted = await db.deleteOne(SESSIONS, id);
-        if (isErr(deleted)) return err(transientOnly(deleted.error));
-        return ok(null);
-      }
-      const userResult = await db.findOne<User>(USERS, { id: session.userId });
-      if (isErr(userResult)) return err(transientOnly(userResult.error));
-      const user = userResult.value;
-      return ok(user && user.active ? identity(user) : null);
+      const at = now();
+      const seconds = (until: number): number => Math.max(0, Math.floor((until - at) / 1000));
+      const idleEnd = idleMs === undefined ? undefined : (typeof session.lastSeenAt === "number" ? session.lastSeenAt : at) + idleMs;
+      return ok({
+        remainingSeconds: seconds(session.expiresAt),
+        idleTimeoutSeconds: config.idleTimeoutSeconds ?? null,
+        idleRemainingSeconds: idleEnd === undefined ? null : seconds(Math.min(idleEnd, session.expiresAt)),
+      });
     },
     async logout(token) {
       const deleted = await db.deleteOne(SESSIONS, sessionId(token));
@@ -464,9 +514,13 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
       return ok();
     },
     async cleanupSessions() {
-      const removed = await db.deleteMany(SESSIONS, { expiresAt: { lte: now() } });
+      const at = now();
+      const removed = await db.deleteMany(SESSIONS, { expiresAt: { lte: at } });
       if (isErr(removed)) return removed;
-      return ok(removed.value);
+      if (idleMs === undefined) return ok(removed.value);
+      const idle = await db.deleteMany(SESSIONS, { lastSeenAt: { lte: at - idleMs } });
+      if (isErr(idle)) return idle;
+      return ok(removed.value + idle.value);
     },
     async endSessions(userId) {
       const cleared = await db.deleteMany(SESSIONS, { userId });
@@ -515,7 +569,7 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
       const id = sessionId(token);
       const session = await db.findOne<SessionRow>(SESSIONS, { id });
       if (isErr(session)) return session;
-      if (!session.value || session.value.expiresAt <= now()) return ok(false);
+      if (!session.value || ended(session.value, now())) return ok(false);
       const user = await db.findOne<User>(USERS, { id: session.value.userId });
       if (isErr(user)) return user;
       const usable = user.value !== null && user.value.active ? user.value : null;

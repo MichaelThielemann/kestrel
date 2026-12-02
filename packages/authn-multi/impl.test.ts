@@ -4,6 +4,7 @@ import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/test
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { createContext, type Context } from "@michaelthielemann/kestrel/context";
 import type { Authz } from "@michaelthielemann/kestrel-contracts/authz";
+import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { ok, type Result } from "@michaelthielemann/kestrel/result";
@@ -762,5 +763,126 @@ describe("authn/multi password hashes", () => {
     const back = await createAuthnMulti(config, db);
     expect(expectOk(await back.login({ username: "bob", password: "long-enough" }))).not.toBeNull();
     expect(await storedHashOf(db, "bob")).toMatch(/^scrypt2\$/);
+  });
+});
+
+describe("authn/multi idle limit", () => {
+  const idleConfig = { ...config, sessionTtlSeconds: 86400, idleTimeoutSeconds: 900 };
+
+  function countingSessionWrites(db: Persistence): { db: Persistence; writes: () => number } {
+    let writes = 0;
+    return {
+      db: {
+        ...db,
+        updateMany: (collection, filter, patch) => {
+          if (collection === SESSIONS) writes += 1;
+          return db.updateMany(collection, filter, patch);
+        },
+      },
+      writes: () => writes,
+    };
+  }
+
+  async function signedIn(options: { config?: typeof idleConfig | typeof config; db?: Persistence } = {}): Promise<{ a: Awaited<ReturnType<typeof createAuthnMulti>>; token: string; clock: { t: number }; db: Persistence; writes: () => number }> {
+    const clock = { t: 1_000_000 };
+    const counted = countingSessionWrites(options.db ?? createFakePersistence());
+    const a = await createAuthnMulti(options.config ?? idleConfig, counted.db, () => clock.t);
+    expectOk(await a.createUser({ username: "bob", password: "long-enough" }));
+    const session = expectOk(await a.login({ username: "bob", password: "long-enough" }));
+    return { a, token: session?.token ?? "", clock, db: counted.db, writes: counted.writes };
+  }
+
+  it("ends a session after the idle limit without a request and deletes it", async () => {
+    const { a, token, clock, db } = await signedIn();
+    clock.t += 901_000;
+    expect(expectOk(await a.resolve(token))).toBeNull();
+    expect(expectOk(await db.count(SESSIONS, {}))).toBe(0);
+  });
+
+  it("keeps a session with requests less than the idle limit apart until its fixed end", async () => {
+    const { a, token, clock } = await signedIn({ config: { ...idleConfig, sessionTtlSeconds: 3600 } });
+    for (let elapsed = 0; elapsed + 850_000 < 3_600_000; elapsed += 850_000) {
+      clock.t += 850_000;
+      expect(expectOk(await a.resolve(token))).not.toBeNull();
+    }
+    clock.t = 1_000_000 + 3_600_000;
+    expect(expectOk(await a.resolve(token))).toBeNull();
+  });
+
+  it("writes the last request at most once a minute", async () => {
+    const { a, token, clock, writes } = await signedIn();
+    for (let i = 0; i < 30; i += 1) {
+      clock.t += 10_000;
+      expect(expectOk(await a.resolve(token))).not.toBeNull();
+    }
+    expect(writes()).toBe(5);
+  });
+
+  it("counts from the last stored request, so a session ends at most a minute before the limit after its last request", async () => {
+    const { a, token, clock } = await signedIn();
+    clock.t += 59_000;
+    expect(expectOk(await a.resolve(token))).not.toBeNull();
+    clock.t += 842_000;
+    expect(expectOk(await a.resolve(token))).toBeNull();
+  });
+
+  it("leaves the idle clock running for a request that is no activity", async () => {
+    const { a, token, clock, writes } = await signedIn();
+    clock.t += 500_000;
+    expect(expectOk(await a.resolveWithoutActivity(token))).toMatchObject({ claims: { username: "bob" } });
+    clock.t += 401_000;
+    expect(expectOk(await a.resolveWithoutActivity(token))).toBeNull();
+    expect(writes()).toBe(0);
+  });
+
+  it("starts the idle clock of a session stored without a last request at its first request, with or without activity", async () => {
+    const db = createFakePersistence();
+    const { a, token, clock } = await signedIn({ db, config: { ...idleConfig } });
+    expectOk(await db.updateMany(SESSIONS, {}, { lastSeenAt: null }));
+    clock.t += 3_600_000;
+    expect(expectOk(await a.resolveWithoutActivity(token))).not.toBeNull();
+    clock.t += 899_000;
+    expect(expectOk(await a.resolveWithoutActivity(token))).not.toBeNull();
+    clock.t += 2_000;
+    expect(expectOk(await a.resolve(token))).toBeNull();
+  });
+
+  it("without the setting, writes nothing on resolve and keeps an unused session until its fixed end", async () => {
+    const db = createFakePersistence();
+    const { a, token, clock, writes } = await signedIn({ db, config: { ...config, sessionTtlSeconds: 86400 } });
+    const [row] = expectOk(await db.findMany<Record<string, unknown> & { id: string }>(SESSIONS, {})).items;
+    expect(row?.lastSeenAt ?? null).toBeNull();
+    clock.t += 86_000_000;
+    expect(expectOk(await a.resolve(token))).not.toBeNull();
+    expect(writes()).toBe(0);
+    expect(expectOk(await a.sessionTimes(token))).toEqual({ remainingSeconds: 400, idleTimeoutSeconds: null, idleRemainingSeconds: null });
+    clock.t += 400_000;
+    expect(expectOk(await a.resolve(token))).toBeNull();
+  });
+
+  it("answers the session times, the idle end capped by the fixed end, without counting as activity", async () => {
+    const { a, token, clock, writes } = await signedIn({ config: { ...idleConfig, sessionTtlSeconds: 1000 } });
+    clock.t += 300_500;
+    expect(expectOk(await a.sessionTimes(token))).toEqual({ remainingSeconds: 699, idleTimeoutSeconds: 900, idleRemainingSeconds: 599 });
+    clock.t += 300_000;
+    expect(expectOk(await a.sessionTimes(token))).toEqual({ remainingSeconds: 399, idleTimeoutSeconds: 900, idleRemainingSeconds: 299 });
+    expect(expectOk(await a.resolve(token))).not.toBeNull();
+    expect(expectOk(await a.sessionTimes(token))).toEqual({ remainingSeconds: 399, idleTimeoutSeconds: 900, idleRemainingSeconds: 399 });
+    expect(writes()).toBe(1);
+    clock.t += 400_000;
+    expect(expectOk(await a.sessionTimes(token))).toBeNull();
+    expect(expectOk(await a.sessionTimes("no-such-token"))).toBeNull();
+  });
+
+  it("refuses a password confirmation and cleans up once the idle limit ended a session, keeping sessions without a stored request", async () => {
+    const db = createFakePersistence();
+    const { a, token, clock } = await signedIn({ db });
+    const other = expectOk(await a.login({ username: "bob", password: "long-enough" }));
+    const [, otherRow] = expectOk(await db.findMany<Record<string, unknown> & { id: string }>(SESSIONS, {})).items;
+    expectOk(await db.updateMany(SESSIONS, { id: otherRow?.id }, { lastSeenAt: null }));
+    clock.t += 901_000;
+    expect(expectOk(await a.confirmPassword(token, "long-enough"))).toBe(false);
+    expect(expectOk(await a.cleanupSessions())).toBe(1);
+    expect(expectOk(await a.resolve(other?.token ?? ""))).not.toBeNull();
   });
 });

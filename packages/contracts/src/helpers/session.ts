@@ -1,7 +1,8 @@
 import type { Context, Step, Trigger } from "@michaelthielemann/kestrel/context";
 import type { StepDescription } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
-import type { Authn } from "../authn.ts";
+import type { Authn, AuthnError, Identity } from "../authn.ts";
+import type { Result } from "../errors.ts";
 
 /** The name of the session cookie when it is not marked `Secure` (plain-HTTP development only). */
 export const SESSION_COOKIE = "kestrel_token";
@@ -89,6 +90,25 @@ export function crossOriginRefusal(trigger: Trigger, headers: Record<string, str
   return host !== undefined && candidates.includes(host) ? undefined : `a ${method} authenticated by the session cookie must come from the same origin (origin: ${origin})`;
 }
 
+/**
+ * The request header that marks a request no person made, such as a page polling for a status in the background.
+ * `identifyUser` and `requireUser` then resolve the token through `resolveWithoutActivity` when the module has it,
+ * so a session with an idle limit is checked as always but the request does not keep it alive.
+ */
+export const BACKGROUND_HEADER = "x-kestrel-background";
+
+/** Whether the request carries `BACKGROUND_HEADER` with a value that is not empty. */
+export function isBackgroundRequest(headers: Record<string, string>): boolean {
+  const value = headers[BACKGROUND_HEADER];
+  return value !== undefined && value.trim() !== "";
+}
+
+/** What `sessionSteps` needs of an authn module: `resolve` and `logout`, and `resolveWithoutActivity` from a module that tracks activity. */
+export interface SessionAuthn extends Pick<Authn, "resolve" | "logout"> {
+  /** `resolve` for a request that is no activity: the session is checked alike, but nothing about it is extended or recorded. */
+  resolveWithoutActivity?(token: string): Promise<Result<Identity | null, AuthnError>>;
+}
+
 /** The four session steps every authn module registers the same way: `identifyUser`, `requireUser`, `loadIdentity` and `logout`. */
 export interface SessionSteps {
   identifyUser: Step;
@@ -100,23 +120,26 @@ export interface SessionSteps {
 /**
  * The session steps of an authn module, built on its `Authn` and a function answering the options its session
  * cookie is written with, called only while a step runs, so the steps can be listed before the module is set up:
- * `identifyUser` and `requireUser` read the token from a bearer header or the session cookie and refuse a
- * cross-origin state-changing request authenticated by the cookie, `loadIdentity` answers the identity, and
+ * `identifyUser` and `requireUser` read the token from a bearer header or the session cookie, refuse a
+ * cross-origin state-changing request authenticated by the cookie and resolve a request with `BACKGROUND_HEADER`
+ * through `resolveWithoutActivity` when the module has it, `loadIdentity` answers the identity, and
  * `logout` ends the session and removes the cookie. The module keeps its own `login`.
  */
-export function sessionSteps(authn: Pick<Authn, "resolve" | "logout">, cookie: () => SessionCookieOptions): SessionSteps {
+export function sessionSteps(authn: SessionAuthn, cookie: () => SessionCookieOptions): SessionSteps {
   const tokenOf = (ctx: Context): { token: string; refused?: string } | undefined => {
     const found = requestToken(ctx.headers, sessionCookieName(cookie().secure));
     if (!found) return undefined;
     const refused = found.source === "cookie" ? crossOriginRefusal(ctx.trigger, ctx.headers) : undefined;
     return refused === undefined ? { token: found.token } : { token: found.token, refused };
   };
+  const resolve = (ctx: Context, token: string): Promise<Result<Identity | null, AuthnError>> =>
+    authn.resolveWithoutActivity !== undefined && isBackgroundRequest(ctx.headers) ? authn.resolveWithoutActivity(token) : authn.resolve(token);
   return {
     identifyUser: async (ctx: Context) => {
       const found = tokenOf(ctx);
       if (!found) return ok(ctx);
       if (found.refused !== undefined) return ctx.fail("FORBIDDEN", found.refused);
-      const identity = await authn.resolve(found.token);
+      const identity = await resolve(ctx, found.token);
       if (isErr(identity)) return ctx.fail(identity.error);
       return ok(identity.value ? { ...ctx, token: found.token, identity: identity.value } : ctx);
     },
@@ -124,7 +147,7 @@ export function sessionSteps(authn: Pick<Authn, "resolve" | "logout">, cookie: (
       const found = tokenOf(ctx);
       if (!found) return ctx.fail("UNAUTHENTICATED", "not authenticated");
       if (found.refused !== undefined) return ctx.fail("FORBIDDEN", found.refused);
-      const identity = await authn.resolve(found.token);
+      const identity = await resolve(ctx, found.token);
       if (isErr(identity)) return ctx.fail(identity.error);
       if (!identity.value) return ctx.fail("UNAUTHENTICATED", "not authenticated");
       return ok({ ...ctx, token: found.token, identity: identity.value });

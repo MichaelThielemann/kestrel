@@ -6,8 +6,8 @@ signs anyone in. It does hold the password hashes: keep those copies as private 
 `bootstrap` creates the first user when the user collection is empty so a fresh install is not
 locked out. Identity claims: `{ username, roles }`.
 Config: `identifier` (`username` | `email` – the credential field), `minPasswordLength`,
-`sessionTtlSeconds`, `secureCookie`, `adminPermission`, `bootstrap { username, passwordHash, roles }`,
-`recovery { username, passwordHash }` (see "Locked out").
+`sessionTtlSeconds`, `idleTimeoutSeconds`, `secureCookie`, `adminPermission`,
+`bootstrap { username, passwordHash, roles }`, `recovery { username, passwordHash }` (see "Locked out").
 
 The username is the identity – there is no e-mail field on a user. Roles are plain strings: the
 module never learns which ones a site defines, because `authz@1` maps roles to permissions and
@@ -130,6 +130,31 @@ by the cookie rather than a bearer token must come from the same origin (`Sec-Fe
 same-origin`, or an `Origin` matching `Host`); otherwise `authn.identifyUser` and
 `authn.requireUser` answer `FORBIDDEN` (403).
 
+**Idle limit.** A session lasts `sessionTtlSeconds` from its login, however much it is used; nothing
+extends it. `idleTimeoutSeconds` (a whole number, at least 120, no default) ends it earlier when it
+has seen no request for that long: `resolve` then answers `null` and deletes the row, as for a session
+past its fixed end, and `cleanupSessions` removes such rows too. Each session row keeps the time of
+its last request in `lastSeenAt`, one number overwritten in place, never a history. Login sets it;
+`resolve` writes it again at most once a minute, so a session ends between 60 seconds before the
+limit and the limit after its last request. A row without `lastSeenAt`, stored before the setting
+was turned on, starts its idle clock at its next request. Without the setting nothing is written
+and sessions end at `sessionTtlSeconds` only.
+
+A request that no person made, such as a page polling for a status in the background, should not
+keep a session alive. When it carries the header `x-kestrel-background` with any non-empty value,
+`authn.identifyUser` and `authn.requireUser` check the session as always, fixed end and idle limit
+alike, but leave `lastSeenAt` as it is; the header can only shorten a session, never extend it.
+`@michaelthielemann/kestrel-contracts/helpers/session` exports its name as `BACKGROUND_HEADER`, and
+`resolveWithoutActivity` is the same check on the instance; `authn@1`'s `resolve` always counts. The core's CORS answer allows only `content-type`,
+`authorization` and `x-request-id`, so a cross-origin client cannot send the header; it is meant for
+a client on the same origin.
+
+`authn.loadSession`, behind `authn.requireUser`, answers `{ remainingSeconds, idleTimeoutSeconds,
+idleRemainingSeconds }` for the caller's session; without the setting the last two are `null`.
+`idleRemainingSeconds` never exceeds `remainingSeconds`. A client warns from it before the session
+ends: a route with the two steps counts as activity like any other request, and with the background
+header reads the times without moving the idle clock.
+
 Every step returns a `Result`; `authn@1`'s own `login`/`resolve`/`logout` only ever answer
 `Err(TRANSIENT)` (wrong credentials are `Ok(null)`). `createUser`, `setPassword`, `changePassword`,
 `setActive`, `updateUser`, `deleteUser`, `getUser`, `listUsers` and `cleanupSessions` beyond the
@@ -143,6 +168,7 @@ username is `CONFLICT` (409), the last admin guard is `LAST_ADMIN` (409).
 | `authn.requireUser` | – | `token`, `identity` | `UNAUTHENTICATED`, `FORBIDDEN`, `TRANSIENT` |
 | `authn.loadIdentity` | `identity` | `result` | `UNAUTHENTICATED` |
 | `authn.logout` | `token` | `responseHeaders`, `result` | `UNAUTHENTICATED`, `TRANSIENT` |
+| `authn.loadSession` | `token` | `result` | `UNAUTHENTICATED`, `TRANSIENT` |
 | `authn.createUser` | – | `result` | `VALIDATION`, `CONFLICT`, `TRANSIENT` |
 | `authn.identifyActor` | `actor` | `identity` | `UNAUTHENTICATED`, `FORBIDDEN` (not an event run), `TRANSIENT` |
 | `authn.importUser` | `params.id` | `result` | `VALIDATION`, `CONFLICT` (`details.reason` `exists` or `username`), `TRANSIENT` |
@@ -206,6 +232,7 @@ concerns), an e-mail field.
 | `identifier` | enum | no | `"username"` |
 | `minPasswordLength` | integer | no | `12` |
 | `sessionTtlSeconds` | integer | no | `86400` |
+| `idleTimeoutSeconds` | integer | no | – |
 | `secureCookie` | boolean | no | `true` |
 | `adminPermission` | string | no | `"users.manage"` |
 | `hashFormat` | enum | no | `"scrypt"` |
@@ -224,6 +251,7 @@ concerns), an e-mail field.
 | `authn.requireUser` | Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin | – | `token`, `identity` | – | – | 401 not authenticated; 403 a state-changing request authenticated by the session cookie is not from the same origin | portable | no |
 | `authn.loadIdentity` | Current identity | `identity` | `result` | – | { id: string, claims: object, … } | 401 not authenticated | portable | no |
 | `authn.logout` | End the current session and remove the session cookie | `token` | `responseHeaders`, `result` | – | { ok: boolean, … } | 401 not authenticated | portable | no |
+| `authn.loadSession` | The caller's session times: seconds until its fixed end, the idle limit, and seconds until the idle limit ends it (both null without idleTimeoutSeconds); reading them is no activity | `token` | `result` | – | { remainingSeconds: number, idleTimeoutSeconds: number \| null, idleRemainingSeconds: number \| null, … } | 401 not authenticated | beside | no |
 | `authn.verifyUser:<arg>` | Verify the user reference at payload.<arg>: it must be a user id, { id }, or null. Writes its canonical { id, name } to verifiedUser, or null when there was none to verify. authn.verifyUser:reassignTo reads payload.reassignTo; authn.verifyUser:result.reassignTo reads payload.result.reassignTo, the shape an event hands over | `payload.<arg>` | `verifiedUser` | { <arg>?: string \| object \| null, … } | – | 400 the value is neither a user id, { id } nor null, or the user is not active; 404 user not found | beside | yes |
 | `authn.requireAbsentUser` | Require that params.id is the id of no user, active or not; the guard of the routes that clean up after a deleted user. An id that is not a UUID, the form of every user id, is refused | `params.id` | – | – | – | 400 params.id is not a user id; 409 the user still exists | beside | yes |
 | `authn.createUser` | Create a user | – | `result` | { username: string, password: string, roles?: string[] } | { id: string, username: string, roles: string[], active: boolean, createdAt: number, … } | 400 invalid input; 409 username already exists | beside | no |

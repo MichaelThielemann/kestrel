@@ -14,6 +14,12 @@ import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { createAuthnMulti, type AuthnMulti, type ImportedUser } from "./impl.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
+const SESSION_TIMES_SCHEMA: JsonSchema = {
+  type: "object",
+  properties: { remainingSeconds: { type: "number" }, idleTimeoutSeconds: { type: ["number", "null"] }, idleRemainingSeconds: { type: ["number", "null"] } },
+  required: ["remainingSeconds", "idleTimeoutSeconds", "idleRemainingSeconds"],
+};
+
 function payloadPath(ctx: Context, path: string): unknown {
   return path.split(".").reduce<unknown>((value, segment) => (isRecord(value) ? value[segment] : undefined), ctx.payload);
 }
@@ -31,6 +37,12 @@ export const configSchema = z
     identifier: z.enum(["username", "email"]).default("username"),
     minPasswordLength: z.number().int().min(8).default(12),
     sessionTtlSeconds: z.number().int().positive().default(86400),
+    idleTimeoutSeconds: z
+      .number()
+      .int()
+      .min(120)
+      .optional()
+      .describe("End a session that has seen no request for this many seconds, in addition to sessionTtlSeconds; unset, sessions end only at sessionTtlSeconds. A request with the x-kestrel-background header does not count. The last request is stored at most once a minute, so a session ends up to 60 seconds earlier than the limit after its last request"),
     secureCookie: z.boolean().default(true).describe("Mark the session cookie Secure; turn off only to sign in over plain HTTP during development"),
     adminPermission: z.string().min(1).default("users.manage").describe("The permission that makes a user an admin; the last active holder of it cannot be deactivated, deleted or stripped of it"),
     hashFormat: z
@@ -116,6 +128,13 @@ export default defineModule({
       return ok({ ...ctx, token: session.value.token, identity: session.value.identity, responseHeaders, result: session.value });
     },
     ...sessionSteps(authn, () => authn.sessionCookie),
+    loadSession: async (ctx: Context) => {
+      if (!ctx.token) return ctx.fail("UNAUTHENTICATED", "not authenticated");
+      const times = await authn.sessionTimes(ctx.token);
+      if (isErr(times)) return ctx.fail(times.error);
+      if (!times.value) return ctx.fail("UNAUTHENTICATED", "not authenticated");
+      return ok({ ...ctx, result: times.value });
+    },
 
     verifyUser: stepFactory((path: string) => async (ctx: Context) => {
       const raw = payloadPath(ctx, path);
@@ -283,6 +302,13 @@ export default defineModule({
       errors: { 401: "invalid credentials" },
     },
     ...sessionStepDescriptions,
+    loadSession: {
+      summary: "The caller's session times: seconds until its fixed end, the idle limit, and seconds until the idle limit ends it (both null without idleTimeoutSeconds); reading them is no activity",
+      reads: ["token"],
+      writes: ["result"],
+      output: SESSION_TIMES_SCHEMA,
+      errors: { 401: "not authenticated" },
+    },
     verifyUser: (path: string) => ({
       summary: `Verify the user reference at payload.${path}: it must be a user id, { id }, or null. Writes its canonical { id, name } to verifiedUser, or null when there was none to verify. authn.verifyUser:reassignTo reads payload.reassignTo; authn.verifyUser:result.reassignTo reads payload.result.reassignTo, the shape an event hands over`,
       reads: [`payload.${path}`],

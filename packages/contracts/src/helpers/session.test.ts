@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createContext } from "@michaelthielemann/kestrel/context";
 import { expectErr, expectOk } from "../testing/result.ts";
 import { createAuthnFake } from "../testing/fakeAuthn.ts";
-import { clearedSessionCookie, requestToken, sessionCookie, sessionCookieName, sessionStepDescriptions, sessionSteps } from "./session.ts";
+import { BACKGROUND_HEADER, clearedSessionCookie, isBackgroundRequest, requestToken, sessionCookie, sessionCookieName, sessionStepDescriptions, sessionSteps } from "./session.ts";
 
 describe("session cookie names", () => {
   it("uses the __Host- prefix whenever the cookie is Secure, and the plain name only without Secure", () => {
@@ -64,5 +64,36 @@ describe("session steps", () => {
   it("describe exactly the steps they build", () => {
     expect(Object.keys(sessionStepDescriptions)).toEqual(Object.keys(sessionSteps(createAuthnFake(), () => cookie)));
     expect(sessionStepDescriptions.requireUser).toMatchObject({ writes: ["token", "identity"], security: "required" });
+  });
+});
+
+describe("background requests", () => {
+  const cookie = { maxAgeSeconds: 60, secure: false };
+  const ctx = (headers: Record<string, string>) => createContext({ trigger: { kind: "http", name: "GET /x" }, payload: {}, params: {}, headers });
+
+  it("counts a request as background only with a non-empty header value", () => {
+    expect(isBackgroundRequest({ [BACKGROUND_HEADER]: "1" })).toBe(true);
+    expect(isBackgroundRequest({ [BACKGROUND_HEADER]: "  " })).toBe(false);
+    expect(isBackgroundRequest({})).toBe(false);
+  });
+
+  it("resolves a background request through resolveWithoutActivity when the module has it, and through resolve otherwise", async () => {
+    const authn = createAuthnFake("alice", "long-enough");
+    const session = expectOk(await authn.login({ username: "alice", password: "long-enough" }));
+    const headers = { authorization: `Bearer ${session?.token ?? ""}` };
+    const calls: string[] = [];
+    const tracking = {
+      resolve: (token: string) => (calls.push("resolve"), authn.resolve(token)),
+      resolveWithoutActivity: (token: string) => (calls.push("quiet"), authn.resolve(token)),
+      logout: (token: string) => authn.logout(token),
+    };
+    const steps = sessionSteps(tracking, () => cookie);
+    expectOk(await steps.requireUser(ctx({ ...headers, [BACKGROUND_HEADER]: "1" })));
+    expectOk(await steps.identifyUser(ctx({ ...headers, [BACKGROUND_HEADER]: "1" })));
+    expectOk(await steps.requireUser(ctx(headers)));
+    expect(calls).toEqual(["quiet", "quiet", "resolve"]);
+    const plain = sessionSteps({ resolve: tracking.resolve, logout: tracking.logout }, () => cookie);
+    expectOk(await plain.requireUser(ctx({ ...headers, [BACKGROUND_HEADER]: "1" })));
+    expect(calls).toEqual(["quiet", "quiet", "resolve", "resolve"]);
   });
 });
