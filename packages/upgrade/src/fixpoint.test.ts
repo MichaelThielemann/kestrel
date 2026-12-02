@@ -102,6 +102,14 @@ describe("kestrel-upgrade fix --write", () => {
     expect(saved).toMatchObject({ "other-question": "kept" });
   });
 
+  it("keeps the entries of the answers file when it is also the save target of a completed run", async () => {
+    const file = join(dir, "answers.json");
+    await writeFile(file, JSON.stringify({ "other-question": "kept" }));
+    await runCli(["fix", "--root", dir, "--write", "--yes", "--allow-dirty", "--answers", file, "--save-answers", file], { stdout: () => undefined, stderr: () => undefined, isInteractive: false, plugins: [plugin()] });
+    const saved: unknown = JSON.parse(await readFile(file, "utf8"));
+    expect(saved).toMatchObject({ "other-question": "kept" });
+  });
+
   it("warns about an answer whose question was not asked, instead of refusing to run", async () => {
     const answersFile = join(dir, "answers.json");
     await writeFile(answersFile, JSON.stringify({ "some-plugin:question-of-a-later-pass": "yes" }));

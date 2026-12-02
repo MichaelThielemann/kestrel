@@ -865,6 +865,10 @@ against the rule reference.
   when it is reached at a smaller depth, so every pipeline within `--depth` appears with its steps. Where a pipeline
   is reachable over several paths, the order in `--json` and which back edges carry `cycle` follow the traversal and
   can differ from before.
+- `upgrade`: `kestrel upgrade fix --write` with `--answers` keeps the entries of the answers file that the run never
+  asked when it finishes and saves them with `--save-answers`, whether that names the same file or another one, as it
+  already did when the run stops with exit code 2.
+
 
 ## 6.0.1 – 2026-11-18
 

@@ -865,14 +865,14 @@ async function runFix(args: ParsedArgs, stdout: (line: string) => void, stderr: 
       humanLine("run `pnpm install` to pick up any dependency range changes, then run `check` again");
     }
   };
-  const saveAnswers = (keepFromFile: boolean): void => {
+  const saveAnswers = (): void => {
     if (!write || saveAnswersFile === undefined) return;
-    const saved = keepFromFile ? new Map([...(fromFile ?? []), ...answers]) : answers;
+    const saved = new Map([...(fromFile ?? []), ...answers]);
     writeFileSync(resolve(saveAnswersFile), JSON.stringify(Object.fromEntries(saved), null, 2));
   };
   const abort = (): number => {
     reportWritten();
-    saveAnswers(true);
+    saveAnswers();
     return 2;
   };
   for (let round = 0; round < (write ? MAX_FIX_PASSES : 1); round++) {
@@ -998,7 +998,7 @@ async function runFix(args: ParsedArgs, stdout: (line: string) => void, stderr: 
     }
   }
   if (write && boolFlag(args, "json")) printReport(adjustedReport, args, stdout);
-  saveAnswers(false);
+  saveAnswers();
   return exitCodeFor(adjustedReport.findings, failOn);
 }
 
