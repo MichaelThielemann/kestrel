@@ -804,13 +804,15 @@ async function resolveQuestions(root: string, entry: string | undefined, runSetu
 
 async function confirmFile(file: string, root: string, before: string, after: string, prompt: PromptFn): Promise<boolean> {
   for (;;) {
-    const answer = await prompt(`write "${relative(root, file)}"?`, ["y", "n", "d"], "y");
+    const raw = await prompt(`write "${relative(root, file)}"?`, ["y", "n", "d"], "y");
+    const answer = raw.trim().toLowerCase();
     if (answer === "d") {
       const diff = unifiedDiff(relative(root, file), before, after);
       await prompt(diff === "" ? "(no textual change)" : diff, [], "");
       continue;
     }
-    return answer !== "n";
+    if (answer === "y" || answer === "") return true;
+    if (answer === "n") return false;
   }
 }
 

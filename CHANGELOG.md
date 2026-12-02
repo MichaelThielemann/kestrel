@@ -514,6 +514,9 @@
 
 ### Fixed
 
+- `upgrade`: the write question of `fix --write` takes `y`, `n` and `d` in any letter case and asks again on any other
+  answer, where every answer but exactly `n` used to write the file. A custom `prompt` that answers the write question
+  with something else, such as `yes`, is now asked again.
 - `upgrade`: `applyEdits` replaces every accepted edit that a larger edit fully contains, not just the last one, so
   nested edits no longer leave a stale inner edit behind that shifts the outer one. An edit that only partly overlaps
   an accepted edit is reported as a conflict.

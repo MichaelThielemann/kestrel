@@ -1,5 +1,5 @@
 import { readFile, rm, writeFile } from "node:fs/promises";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
@@ -132,7 +132,8 @@ describe("a scripted TTY prompt", () => {
   it("shows a diff on demand (d) before asking again, then honours n to skip a file", async () => {
     const scratch = await createScratchCopy(FIXTURE);
     cleanupDirs.push(scratch.dir);
-    const before = readFileSync(join(scratch.dir, "kestrel.config.ts"), "utf8");
+    const target = join(scratch.dir, "pipelines", "retryReassignRevisionAuthor.ts");
+    const before = readFileSync(target, "utf8");
     const seenDiffs: string[] = [];
     let fileAsked = 0;
     await runUpgradeCli(["fix", "--root", scratch.dir, "--write"], {
@@ -151,6 +152,52 @@ describe("a scripted TTY prompt", () => {
       },
     });
     expect(seenDiffs.some((d) => d.includes("---") || d.includes("no textual change"))).toBe(true);
-    expect(existsSync(join(scratch.dir, "kestrel.config.ts")) && readFileSync(join(scratch.dir, "kestrel.config.ts"), "utf8")).toBe(before);
+    expect(readFileSync(target, "utf8")).toBe(before);
+  });
+
+  describe("the write question", () => {
+    async function runWithAnswers(answers: string[]): Promise<{ fileQuestions: number; before: string; after: string }> {
+      const scratch = await createScratchCopy(FIXTURE);
+      cleanupDirs.push(scratch.dir);
+      const path = join(scratch.dir, "pipelines", "retryReassignRevisionAuthor.ts");
+      const before = readFileSync(path, "utf8");
+      let fileQuestions = 0;
+      await runUpgradeCli(["fix", "--root", scratch.dir, "--write"], {
+        stdout: () => undefined,
+        stderr: () => undefined,
+        isInteractive: true,
+        prompt: (question, choices) => {
+          if (question.includes("authn.verifyUser reads which path")) return Promise.resolve("reassignTo");
+          if (choices.includes("d")) {
+            if (!question.includes("retryReassignRevisionAuthor")) return Promise.resolve("n");
+            fileQuestions++;
+            return Promise.resolve(answers.shift() ?? "n");
+          }
+          return Promise.resolve("");
+        },
+      });
+      return { fileQuestions, before, after: readFileSync(path, "utf8") };
+    }
+
+    it("skips the file on N", async () => {
+      const { before, after } = await runWithAnswers(["N"]);
+      expect(after).toBe(before);
+    });
+
+    it("writes the file on Y", async () => {
+      const { before, after } = await runWithAnswers(["Y"]);
+      expect(after).not.toBe(before);
+    });
+
+    it("writes the file on an empty answer", async () => {
+      const { before, after } = await runWithAnswers([""]);
+      expect(after).not.toBe(before);
+    });
+
+    it.each(["no", "x"])("asks again on %s and lets the next answer decide", async (first) => {
+      const { fileQuestions, before, after } = await runWithAnswers([first, "n"]);
+      expect(fileQuestions).toBe(2);
+      expect(after).toBe(before);
+    });
   });
 });

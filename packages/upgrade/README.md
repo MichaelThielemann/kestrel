@@ -26,8 +26,8 @@ kestrel upgrade migrate --db <sqlite file> --blobs-dir <dir> [--root <dir>] [--p
 ```
 
 `check` never writes anything. `fix` without `--write` previews every finding, showing a unified
-diff for each automatic edit; `--write` shows the same diff per file and asks `y`/`n`/`d` on a
-terminal, or needs `--yes` without one (never silent). A question a finding's fix needs is asked
+diff for each automatic edit; `--write` shows the same diff per file and asks `y`/`n`/`d` (any letter
+case; any other answer asks again) on a terminal, or needs `--yes` without one (never silent). A question a finding's fix needs is asked
 over `node:readline` in order, resolved from `--answers` first, then the prompt, then `--yes`'s
 default; a question with no safe default stays open under `--yes`. `--data-report <file>` is the
 JSON the `data` command's own `--out <file>` writes, read back through `RuleContext.project.dataReport`

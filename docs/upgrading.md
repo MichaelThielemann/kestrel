@@ -47,8 +47,8 @@ lists what else to check by hand.
 
 `fix` without `--write` only previews: it shows a unified diff of every file it would change and
 never touches the project. `--write` on a terminal shows the same diff per file and asks `y` (write
-it), `n` (skip it) or `d` (show the diff again); without a terminal it needs `--yes` or is refused
-(exit 2) rather than write silently. It refuses a file with uncommitted changes unless
+it), `n` (skip it) or `d` (show the diff again), in any letter case, and asks again on any other
+answer; without a terminal it needs `--yes` or is refused (exit 2) rather than write silently. It refuses a file with uncommitted changes unless
 `--allow-dirty` is also given, so `git diff` shows exactly the tool's edits and `git checkout`
 reverts them. When an applied edit brings up a new finding (a question that only makes sense once the
 first edit is in, say), `--write` checks again and applies it in the same run, for at most five passes;

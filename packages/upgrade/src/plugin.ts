@@ -399,7 +399,11 @@ export interface RunUpgradeCliOptions {
   stderr?: (line: string) => void;
   /** Overrides TTY detection (`process.stdin.isTTY`), for a host that knows better or a test. */
   isInteractive?: boolean;
-  /** Overrides the real `node:readline` prompt, for a host with its own UI or a test. */
+  /**
+   * Overrides the real `node:readline` prompt, for a host with its own UI or a test. The write question of
+   * `fix --write` takes `y`, `n` or `d` in any letter case (an empty answer counts as `y`) and asks again on
+   * any other answer.
+   */
   prompt?: PromptFn;
   /** Host packages already classified by the caller; the engine classifies the project's direct dependencies itself when this is absent. */
   hosts?: HostScan;
