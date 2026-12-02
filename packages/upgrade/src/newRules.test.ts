@@ -262,6 +262,17 @@ describe("steps/undeclared-output (boot wrap)", () => {
     const { text } = applyEdits(source, edits);
     expect(text).toContain("binary: true");
   });
+
+  it("tells the developer to add binary: true by hand when the describe() entry cannot be located", async () => {
+    const file = join(dir, "notes.ts");
+    await writeFile(file, 'function buildDescribe() { return { create: { summary: "x", reads: [], writes: ["result"] } }; }\nexport default defineModule({ describe: buildDescribe });\n');
+    const p = await project({ modules: [fakeModule("notes/local")], moduleFiles: { "notes/local": file } });
+    const problem: BootProblem = { code: "undeclared-output", owner: "pipelines/p", reason: 'step "notes.create" writes result without declaring output', pipeline: "p", step: "notes.create" };
+    const findings = await undeclaredOutputRule.check(contextFor(p, { check: bootCheck([problem]), answers: new Map([["binary:notes/local.create", "yes"]]) }));
+    expect(findings[0]?.fix.kind).toBe("manual");
+    expect(findings[0]?.suggestion).toContain("by hand");
+    expect(findings[0]?.suggestion).not.toContain("added");
+  });
 });
 
 describe("steps/undeclared-required (boot wrap)", () => {
@@ -291,6 +302,17 @@ describe("steps/undeclared-required (boot wrap)", () => {
     const edits = applied[0]!.fix.kind === "auto" ? applied[0]!.fix.edits : [];
     const { text } = applyEdits(source, edits);
     expect(text).toContain('required: ["id", "title"]');
+  });
+
+  it("tells the developer to add required by hand when the output schema cannot be located", async () => {
+    const file = join(dir, "notes.ts");
+    await writeFile(file, 'function buildDescribe() { return { create: { summary: "x", reads: [], writes: ["result"], output: { type: "object", properties: { id: { type: "string" } } } } }; }\nexport default defineModule({ describe: buildDescribe });\n');
+    const p = await project({ modules: [fakeModule("notes/local")], moduleFiles: { "notes/local": file } });
+    const problem: BootProblem = { code: "undeclared-required", owner: "pipelines/p", reason: "declares properties without required", pipeline: "p", step: "notes.create", path: "$.output" };
+    const findings = await undeclaredRequiredRule.check(contextFor(p, { check: bootCheck([problem]), answers: new Map([["required:notes/local.create:$.output", "id"]]) }));
+    expect(findings[0]?.fix.kind).toBe("manual");
+    expect(findings[0]?.suggestion).toContain("by hand");
+    expect(findings[0]?.suggestion).not.toContain("added");
   });
 
   it("has no default answer (a question without one)", async () => {
@@ -589,6 +611,29 @@ describe("modules/emits", () => {
     const findings = await emitsRule.check(contextFor(p));
     expect(findings).toHaveLength(1);
     expect(findings[0]?.fix.kind).toBe("ask");
+  });
+
+  it("tells the developer to add emits by hand when defineModule has no object literal, and stays a warning once answered", async () => {
+    const file = join(dir, "migrations.ts");
+    await writeFile(file, 'export default defineModule(options);\nasync function run(deps) { await deps.get(EVENTS).emit("migrations.applied", {}); }\n');
+    const p = await project({ modules: [fakeModule("migrations/default")], moduleFiles: { "migrations/default": file } });
+    const answers = new Map([["emits:migrations/default", "migrations.applied"]]);
+    const findings = await emitsRule.check(contextFor(p, { answers }));
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.fix.kind).toBe("manual");
+    expect(findings[0]?.suggestion).toContain("by hand");
+    expect(findings[0]?.suggestion).not.toContain("added");
+    expect(findings[0]?.severity).toBe("warning");
+  });
+
+  it("keeps the warning severity for an answered finding that is edited automatically", async () => {
+    const file = join(dir, "migrations.ts");
+    await writeFile(file, 'export default defineModule({ name: "migrations/default", async setup(config, deps) { await deps.get(EVENTS).emit("migrations.applied", {}); return {}; } });\n');
+    const p = await project({ modules: [fakeModule("migrations/default")], moduleFiles: { "migrations/default": file } });
+    const answers = new Map([["emits:migrations/default", "migrations.applied"]]);
+    const findings = await emitsRule.check(contextFor(p, { answers }));
+    expect(findings[0]?.fix.kind).toBe("auto");
+    expect(findings[0]?.severity).toBe("warning");
   });
 
   it("does not fire once the event is already declared", async () => {

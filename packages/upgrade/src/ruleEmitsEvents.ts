@@ -44,7 +44,9 @@ export const emitsRule: Rule = {
           const edit = addModuleEmits(file, source, events);
           if (edit) edits.push(edit);
         }
-        findings.push(finding(id, "modules/emits", `module "${moduleName}" raises ${missing.join(", ")} without declaring it in emits`, `emits: [${events.map((e) => `"${e}"`).join(", ")}] added`, where, edits, upgradingDocs("modules-emits")));
+        const list = `[${events.map((e) => `"${e}"`).join(", ")}]`;
+        const suggestion = edits.length > 0 ? `emits: ${list} added` : `could not edit ${moduleName}'s defineModule({...}) call; add emits: ${list} to defineModule by hand`;
+        findings.push(finding(id, "modules/emits", `module "${moduleName}" raises ${missing.join(", ")} without declaring it in emits`, suggestion, where, edits, upgradingDocs("modules-emits"), "warning"));
         continue;
       }
       const fix: AskFix = { kind: "ask", question: questionId(moduleName), prompt: `which events does "${moduleName}" raise from its own setup()? (comma-separated, or "none" if ${missing.join(", ")} only ever comes from a pipeline step)`, choices: [missing.join(", "), "none"], defaultValue: missing.join(", ") };

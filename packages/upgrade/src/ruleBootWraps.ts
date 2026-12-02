@@ -35,7 +35,8 @@ export const undeclaredOutputRule: Rule = {
             const edit = markStepBinary(owner.file, source, shortStepKey(e.step ?? ""));
             if (edit) edits.push(edit);
           }
-          return finding(id, "steps/undeclared-output", e.reason, `binary: true added to ${e.step}'s describe() entry`, where, edits, upgradingDocs("steps-undeclared-output"));
+          const suggestion = edits.length > 0 ? `binary: true added to ${e.step}'s describe() entry` : `could not locate ${e.step}'s describe() entry; add binary: true by hand`;
+          return finding(id, "steps/undeclared-output", e.reason, suggestion, where, edits, upgradingDocs("steps-undeclared-output"));
         }
         if (answer === "no") return finding(id, "steps/undeclared-output", e.reason, "declare output, extendsOutput or extendsItems by hand", where, undefined, upgradingDocs("steps-undeclared-output"));
         const fix: AskFix = { kind: "ask", question: `binary:${owner.name}.${shortStepKey(e.step ?? "")}`, prompt: `is "${e.step}"'s result a binary body?`, choices: ["no", "yes"], closedChoices: true, defaultValue: "no" };
@@ -68,7 +69,9 @@ export const undeclaredRequiredRule: Rule = {
               const edit = setStepRequired(owner.file, source, shortStepKey(e.step ?? ""), properties);
               if (edit) edits.push(edit);
             }
-            return finding(id, "steps/undeclared-required", e.reason, `required: [${properties.map((p) => `"${p}"`).join(", ")}] added`, where, edits, upgradingDocs("steps-undeclared-required"));
+            const list = `[${properties.map((p) => `"${p}"`).join(", ")}]`;
+            const suggestion = edits.length > 0 ? `required: ${list} added` : `could not locate ${e.step}'s output schema; add required: ${list} by hand`;
+            return finding(id, "steps/undeclared-required", e.reason, suggestion, where, edits, upgradingDocs("steps-undeclared-required"));
           }
           return finding(id, "steps/undeclared-required", e.reason, `"all" could not locate "${e.step}"'s output.properties this way (a factory step, or a shape this cannot parse); list the always-present properties by hand instead of "all"`, where, undefined, upgradingDocs("steps-undeclared-required"));
         }

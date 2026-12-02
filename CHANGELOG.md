@@ -514,6 +514,10 @@
 
 ### Fixed
 
+- `upgrade`: `kestrel upgrade` no longer reports "added" for an answered `steps/undeclared-output`,
+  `steps/undeclared-required` or `modules/emits` finding whose place in the source it could not edit; the suggestion
+  then says what to add by hand. An answered `modules/emits` finding stays a warning instead of becoming an error.
+
 - `upgrade`: an automatic insert after an anchor step puts the new step directly behind the anchor when further steps
   share its line, instead of behind the last of them. `pipelines/require-role` no longer treats an `authz.requireRole`
   that follows a step outside `authn.*`, `authz.*` and `ratelimit.*` as done: it reports it as manual, matching the
