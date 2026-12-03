@@ -598,6 +598,7 @@ function readHead(bytes: Uint8Array, length: number): WalHead | null {
 const isBusy = (e: unknown): boolean => typeof e === "object" && e !== null && "errcode" in e && typeof e.errcode === "number" && (e.errcode & 0xff) === 5;
 
 const CLOSED = failure("TRANSIENT", "replication/sqlite: the replication was closed while it read the snapshot");
+const CLOSED_DURING_SYNC = failure("TRANSIENT", "replication/sqlite: the replication was closed while a sync was running");
 const STOPPING = failure("TRANSIENT", "replication/sqlite: the process is stopping, so the snapshot was not taken; the generation before it stays current");
 
 const COPY_BACK_ROUNDS = 4;
@@ -1035,9 +1036,12 @@ export function createReplicationSqlite(config: Config, blobs: Blobstore, now: (
     };
     for (let round = 0; round < COPY_BACK_ROUNDS && !stopping && copyBackDue(); round++) {
       const copyBack = await prepareCopyBack(file);
+      if (closed) {
+        copyBack?.cancel();
+        return ok({ done: false, bytes, frames });
+      }
       if (copyBack === null) break;
       try {
-        if (closed) return ok({ done: false, bytes, frames });
         if (stopping) return ended(false);
         const tail = underWriteLock(() => {
           const read = readCommittedSync(continueFrom);
@@ -1189,6 +1193,7 @@ export function createReplicationSqlite(config: Config, blobs: Blobstore, now: (
     if (isErr(shipped)) return shipped;
     const marked = await markFirstSync(snapshotTaken, shipped.value.frames);
     if (isErr(marked)) return marked;
+    if (closed) return err(CLOSED_DURING_SYNC);
     let shippedBytes = shipped.value.bytes;
     let frames = shipped.value.frames;
     let checkpointed = false;
@@ -1207,6 +1212,7 @@ export function createReplicationSqlite(config: Config, blobs: Blobstore, now: (
     const pruned = stopping ? ok(0) : await prune();
     if (isErr(pruned)) return pruned;
     if (acknowledging) await acknowledge();
+    if (closed) return err(CLOSED_DURING_SYNC);
     lastSyncAt = t;
     if (config.databaseSizeNoteBytes !== undefined) databaseBytes = measuredBytes(file) ?? databaseBytes;
     watchSyncLag();

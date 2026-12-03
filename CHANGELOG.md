@@ -605,6 +605,8 @@ against the rule reference.
 
 ### Fixed
 
+- `replication-sqlite`: a `sync()` that was still waiting on the blobstore or on a file read when the replication
+  closed no longer rejects with `database is not open`; it ends with a `TRANSIENT` error like the other calls.
 - `upgrade`: the rule `pipelines/media-repair` checks each module with `publicCopy` for its own sync step. When
   `media.syncPublic` runs and `images.syncPublic` does not (or the other way round), it reports the missing step and
   proposes `repairPublicImages` and `syncPublicImages` (or the `Media` pipelines) for that step alone; it stays manual

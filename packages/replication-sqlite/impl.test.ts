@@ -292,6 +292,61 @@ describe("replication/sqlite", () => {
     expect((await restoredCount({})).n).toBe(5);
   });
 
+  it("a sync that is still shipping frames when the replication closes ends with a TRANSIENT error instead of rejecting", async () => {
+    const blobs = fakeBlobs();
+    const { repl, insert, app } = setup({}, { blobs });
+    insert(3);
+    expectOk(await repl.sync());
+    insert(2);
+    const put = blobs.put.bind(blobs);
+    let reached!: () => void;
+    let proceed!: () => void;
+    const atSegment = new Promise<void>((resolve) => { reached = resolve; });
+    const gate = new Promise<void>((resolve) => { proceed = resolve; });
+    blobs.put = async (key, data, options) => {
+      if (key.endsWith(".wal")) {
+        reached();
+        await gate;
+      }
+      return put(key, data, options);
+    };
+    const running = repl.sync();
+    await atSegment;
+    repl.close();
+    open.splice(0);
+    proceed();
+    const failed = expectErr(await running, "TRANSIENT");
+    expect(failed.message).toContain("closed while a sync was running");
+    app.close();
+  });
+
+  it("a sync that is listing the replica for a due snapshot when the replication closes ends with a TRANSIENT error and records no success", async () => {
+    const blobs = fakeBlobs();
+    const { repl, insert, app, clock } = setup({}, { blobs });
+    insert(3);
+    expectOk(await repl.sync());
+    const before = (await repl.status()).lastSyncAt;
+    clock.advance(25 * 3600 * 1000);
+    const list = blobs.list.bind(blobs);
+    let reached!: () => void;
+    let proceed!: () => void;
+    const atListing = new Promise<void>((resolve) => { reached = resolve; });
+    const gate = new Promise<void>((resolve) => { proceed = resolve; });
+    blobs.list = async (prefix) => {
+      reached();
+      await gate;
+      return list(prefix);
+    };
+    const running = repl.sync();
+    await atListing;
+    repl.close();
+    open.splice(0);
+    proceed();
+    expect(expectErr(await running, "TRANSIENT").message).toContain("closed while a sync was running");
+    expect((await repl.status()).lastSyncAt).toBe(before);
+    app.close();
+  });
+
   it("prepareRestore writes the marker file that applyPendingRestore swaps in", async () => {
     const { repl, insert, file, app } = setup();
     insert(4);
