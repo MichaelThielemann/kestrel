@@ -15,6 +15,8 @@ import type { RunResult } from "@michaelthielemann/kestrel/runner";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import validateModule, { configSchema as validateConfigSchema } from "@michaelthielemann/kestrel-validate-jsonschema";
 import module, { configSchema } from "./module.ts";
+import { isContentWrite } from "@michaelthielemann/kestrel-contracts/helpers/content-writes";
+import type { StepDescription } from "@michaelthielemann/kestrel/defineModule";
 
 const MODEL = {
   locales: ["de", "en"],
@@ -767,5 +769,20 @@ describe("content/default: step arguments the content model does not know", () =
     const { warnings, kestrel } = await bootWith(steps);
     expect(warnings).toEqual([]);
     await kestrel.stop();
+  });
+});
+
+describe("content/default step descriptions", () => {
+  it("marks exactly the steps that store a document as writes: result plus an input schema or a 409", async () => {
+    const { instance } = await boot();
+    const descriptions = module.describe?.(instance) ?? {};
+    const writes = Object.entries(descriptions)
+      .filter(([, entry]) => {
+        const description: StepDescription = typeof entry === "function" ? boundaryCast<(arg: string) => StepDescription>(entry, "host")("notes") : boundaryCast<StepDescription>(entry, "host");
+        return isContentWrite(description);
+      })
+      .map(([name]) => name)
+      .sort();
+    expect(writes).toEqual(["create", "removeTranslation", "set", "update"]);
   });
 });

@@ -42,7 +42,8 @@ export interface WorkflowStepAccess {
  * paths and names; query parameters and body fields stay in `query` and `input`, never in `reads`.
  *
  * - `guard`: before every content write of the collection; refuses a status change, or replaces the status in
- *   `payload` where a restore or an import (`origin=import`) keeps it.
+ *   `payload` where a restore or an import (`origin=import`) keeps it. Before a translation removal it runs as
+ *   `write=removeTranslation` and refuses to remove a locale in the live state.
  * - `apply`: runs one transition for the caller in `identity`; `result` is the updated document plus `_workflow`,
  *   the `HistoryEntry` written. A stored `updatedAt` other than `expectedUpdatedAt` is refused as stale.
  * - `status`, `history`: `result` is a `WorkflowStatus` or a `Page<HistoryEntry>`.
@@ -50,10 +51,11 @@ export interface WorkflowStepAccess {
  * - `emitDue`: cron only; raises `workflow.due` once per due schedule.
  * - `applyScheduled`: event only; runs the transition of the schedule in `payload` without a caller.
  * - `remove`: after the content step that deletes the document or a translation; drops its history and schedules.
- * - `reassignActor`: on `user.deleted`; rewrites the deleted account in history and schedules.
+ * - `reassignActor`: on `user.deleted`; rewrites the account in `params.id` or the event's `id` in history and
+ *   schedules to the `verifiedUser` a preceding step checked, or to the anonymous actor.
  */
 export const WORKFLOW_STEP_ACCESS: Readonly<Record<WorkflowStepName, WorkflowStepAccess>> = {
-  "workflow.guard": { reads: ["params.id?", "payload", "revisionParent?"], writes: ["payload?"], args: ["origin?"], query: ["locale?"], input: [] },
+  "workflow.guard": { reads: ["params.id?", "params.locale?", "payload", "revisionParent?"], writes: ["payload?"], args: ["origin?", "write?"], query: ["locale?"], input: [] },
   "workflow.apply": { reads: ["params.id", "identity"], writes: ["result"], args: ["transition"], query: ["locale?", "expectedUpdatedAt?"], input: ["comment?"] },
   "workflow.status": { reads: ["params.id", "identity"], writes: ["result"], args: [], query: ["locale?"], input: [] },
   "workflow.history": { reads: ["params.id"], writes: ["result"], args: [], query: ["locale?", "limit?", "offset?"], input: [] },
@@ -62,5 +64,5 @@ export const WORKFLOW_STEP_ACCESS: Readonly<Record<WorkflowStepName, WorkflowSte
   "workflow.emitDue": { reads: [], writes: ["result"], args: [], query: [], input: [] },
   "workflow.applyScheduled": { reads: ["payload"], writes: ["result"], args: [], query: [], input: [] },
   "workflow.remove": { reads: ["params.id", "params.locale?"], writes: [], args: [], query: ["locale?"], input: [] },
-  "workflow.reassignActor": { reads: ["payload.id", "result.reassignTo?"], writes: ["result"], args: [], query: [], input: [] },
+  "workflow.reassignActor": { reads: ["params.id", "payload", "verifiedUser"], writes: ["result"], args: [], query: [], input: [] },
 };

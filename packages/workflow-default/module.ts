@@ -1,0 +1,268 @@
+import "@michaelthielemann/kestrel-contracts/authn";
+import "@michaelthielemann/kestrel-contracts/revisions";
+import "@michaelthielemann/kestrel-contracts/verifiedUser";
+import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
+import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
+import { WORKFLOW, type WorkflowActor } from "@michaelthielemann/kestrel-contracts/workflow";
+import { first, stepFactory, type Context, type Step } from "@michaelthielemann/kestrel/context";
+import { defineModule } from "@michaelthielemann/kestrel/defineModule";
+import { isErr, ok } from "@michaelthielemann/kestrel/result";
+import { bootProblems } from "./checks.ts";
+import { configSchema, expandWorkflows } from "./definitions.ts";
+import { APPLY_INPUT, APPLY_QUERY, ENTRY, EVENT_INPUT, HISTORY_PAGE, LOCALE_QUERY, REASSIGN, SCHEDULE, SCHEDULE_INPUT, STATUS, guardArgument, historyQuery, plainArgument, transitionArgument, type GuardArgument, type TransitionArgument } from "./describe.ts";
+import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
+import { createWorkflowDefault, type Located, type WorkflowDefault } from "./impl.ts";
+
+export { configSchema } from "./definitions.ts";
+
+const MAX_LIMIT = 100;
+
+function actorOf(ctx: Context): WorkflowActor {
+  if (!ctx.identity) throw new Error("workflow/default: no identity on the context (boot's dataflow check proves a preceding step sets it)");
+  const username = ctx.identity.claims.username;
+  const name = ctx.identity.claims.name;
+  return { id: ctx.identity.id, name: typeof username === "string" ? username : typeof name === "string" ? name : null };
+}
+
+function localeOf(ctx: Context, workflow: WorkflowDefault, routed: boolean): string {
+  return (routed ? ctx.params.locale : undefined) ?? first(ctx.payload.locale) ?? workflow.defaultLocale;
+}
+
+function located(workflow: WorkflowDefault, collection: string, ctx: Context, routed = false): Located | null {
+  return workflow.locate({ collection, documentId: ctx.params.id ?? "", locale: localeOf(ctx, workflow, routed) });
+}
+
+function countOf(ctx: Context, key: string): number | undefined {
+  const raw = ctx.payload[key];
+  const value = typeof raw === "number" ? raw : Number(first(raw) ?? Number.NaN);
+  return Number.isInteger(value) && value >= 0 ? value : undefined;
+}
+
+function guardStep(workflow: WorkflowDefault, argument: GuardArgument): Step {
+  const definition = workflow.workflows[argument.collection]?.definition;
+  if (definition === undefined) throw new Error(`workflow.guard:${argument.collection}: no workflow for "${argument.collection}"`);
+  return async (ctx) => {
+    const target = located(workflow, argument.collection, ctx, true);
+    if (target === null) return ok(ctx);
+    const { field, initial, states } = definition;
+    const refuse = (reason: string, message: string, state: string | null) => ctx.fail("CONFLICT", `workflow/default: ${message}`, { reason, state });
+    const set = (value: string) => ok({ ...ctx, payload: { ...ctx.payload, [field]: value } });
+
+    if (argument.write === "removeTranslation") {
+      if (!target.workflow.localized) return ok(ctx);
+      const stored = await workflow.storedState(target);
+      if (isErr(stored)) return ctx.fail(stored.error);
+      const state = stored.value.state;
+      if (state !== null && states[state]?.live === true) return refuse("live", `the ${target.target.locale} translation is live; take it offline before removing it`, state);
+      return ok(ctx);
+    }
+
+    const given = Object.hasOwn(ctx.payload, field) ? ctx.payload[field] : undefined;
+    const imported = argument.origin === "import";
+    const startFresh = () => {
+      if (imported || given === undefined) return set(initial);
+      if (given !== initial) return refuse("transition-required", `a new ${argument.collection} starts in "${initial}"; change "${field}" with a transition`, null);
+      return ok(ctx);
+    };
+
+    if (ctx.params.id === undefined) return startFresh();
+    const stored = await workflow.storedState(target);
+    if (isErr(stored)) return ctx.fail(stored.error);
+    if (!stored.value.exists) return imported ? set(initial) : ok(ctx);
+    const state = stored.value.state;
+    if (state !== null && states[state]?.locked === true) return refuse("locked", `the document is in "${state}", which only a transition leaves`, state);
+    if (state === null) return startFresh();
+    if (given === undefined || given === state) return ok(ctx);
+    if (imported || ctx.revisionParent !== undefined) return set(state);
+    return refuse("transition-required", `"${field}" is "${state}"; change it with a transition`, state);
+  };
+}
+
+function applyStep(workflow: WorkflowDefault, argument: TransitionArgument): Step {
+  return async (ctx) => {
+    if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
+    const raw = ctx.query.expectedUpdatedAt;
+    const text = typeof raw === "number" ? String(raw) : first(raw);
+    if (text !== undefined && !/^\d+$/.test(text)) return ctx.fail("VALIDATION", "workflow/default: expectedUpdatedAt must be the updatedAt of the document as read, a non-negative integer");
+    const comment = typeof ctx.body.comment === "string" ? ctx.body.comment : null;
+    const done = await workflow.run({
+      target: { collection: argument.collection, documentId: ctx.params.id, locale: localeOf(ctx, workflow, false) },
+      transition: argument.transition,
+      actor: actorOf(ctx),
+      comment,
+      ...(text === undefined ? {} : { expectedUpdatedAt: Number(text) }),
+    });
+    if (isErr(done)) return ctx.fail(done.error);
+    return ok({ ...ctx, result: { ...done.value.document, _workflow: done.value.entry } });
+  };
+}
+
+export default defineModule({
+  name: "workflow/default",
+  provides: [WORKFLOW],
+  requires: [PERSISTENCE, CONTENT],
+  configSchema,
+
+  async setup(config, deps): Promise<WorkflowDefault> {
+    const content = deps.get(CONTENT);
+    const workflows = expandWorkflows(config, content.model());
+    return createWorkflowDefault(config, workflows, { db: deps.get(PERSISTENCE), content });
+  },
+
+  attach(workflow, kestrel) {
+    const problems = bootProblems(kestrel.describe(), workflow.workflows);
+    if (problems.length > 0) throw new Error(problems.join("\n"));
+  },
+
+  steps: (workflow) => ({
+    guard: stepFactory((arg: string) => guardStep(workflow, guardArgument(arg, workflow.workflows))),
+    apply: stepFactory((arg: string) => applyStep(workflow, transitionArgument("apply", arg, workflow.workflows))),
+
+    status: stepFactory((arg: string) => {
+      const { collection } = plainArgument("status", arg, workflow.workflows);
+      return async (ctx: Context) => {
+        if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
+        const status = await workflow.status({ collection, documentId: ctx.params.id, locale: localeOf(ctx, workflow, false) }, actorOf(ctx));
+        if (isErr(status)) return ctx.fail(status.error);
+        if (status.value === null) return ctx.fail("NOT_FOUND", `workflow/default: no ${collection} "${ctx.params.id}" in that locale`);
+        return ok({ ...ctx, result: status.value });
+      };
+    }),
+
+    history: stepFactory((arg: string) => {
+      const { collection } = plainArgument("history", arg, workflow.workflows);
+      return async (ctx: Context) => {
+        if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
+        const limit = Math.min(countOf(ctx, "limit") ?? MAX_LIMIT, MAX_LIMIT);
+        const offset = countOf(ctx, "offset");
+        const page = await workflow.history({ collection, documentId: ctx.params.id, locale: localeOf(ctx, workflow, false) }, { limit, ...(offset === undefined ? {} : { offset }) });
+        if (isErr(page)) return ctx.fail(page.error);
+        return ok({ ...ctx, result: page.value });
+      };
+    }),
+
+    schedule: stepFactory((arg: string) => {
+      const { collection, transition } = transitionArgument("schedule", arg, workflow.workflows, true);
+      return async (ctx: Context) => {
+        if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
+        const at = ctx.body.at;
+        if (typeof at !== "number") return ctx.fail("VALIDATION", "workflow/default: at must be a time in milliseconds");
+        const planned = await workflow.schedule({ collection, documentId: ctx.params.id, locale: localeOf(ctx, workflow, false) }, transition, at, actorOf(ctx));
+        if (isErr(planned)) return ctx.fail(planned.error);
+        return ok({ ...ctx, result: planned.value });
+      };
+    }),
+
+    unschedule: stepFactory((arg: string) => {
+      const { collection, transition } = transitionArgument("unschedule", arg, workflow.workflows, true);
+      return async (ctx: Context) => {
+        if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
+        const removed = await workflow.unschedule({ collection, documentId: ctx.params.id, locale: localeOf(ctx, workflow, false) }, transition);
+        if (isErr(removed)) return ctx.fail(removed.error);
+        return ok({ ...ctx, result: { removed: removed.value } });
+      };
+    }),
+
+    remove: stepFactory((arg: string) => {
+      const { collection } = plainArgument("remove", arg, workflow.workflows);
+      return async (ctx: Context) => {
+        if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
+        const target = located(workflow, collection, ctx, true);
+        const stored = target === null ? null : await workflow.storedState(target);
+        if (stored !== null && isErr(stored)) return ctx.fail(stored.error);
+        const documentStays = stored !== null && stored.value.exists;
+        if (documentStays && target !== null && !target.workflow.localized) return ok(ctx);
+        const removed = await workflow.remove(collection, ctx.params.id, documentStays && target !== null ? target.target.locale : undefined);
+        if (isErr(removed)) return ctx.fail(removed.error);
+        return ok(ctx);
+      };
+    }),
+
+    reassignActor: async (ctx: Context) => {
+      const fromId = ctx.params.id ?? (typeof ctx.payload.id === "string" ? ctx.payload.id : null);
+      if (fromId === null) return ctx.fail("VALIDATION", "workflow.reassignActor: no user id in params.id or the event payload");
+      const to = ctx.verifiedUser;
+      if (to === undefined) throw new Error("workflow.reassignActor: no verifiedUser (boot's dataflow check proves a preceding step provides it)");
+      if (to !== null && to.id === fromId) return ctx.fail("VALIDATION", "workflow.reassignActor: reassignTo must not be the former actor");
+      const changed = await workflow.reassignActor(fromId, to);
+      if (isErr(changed)) return ctx.fail(changed.error);
+      return ok({ ...ctx, result: { from: fromId, to, workflow: changed.value } });
+    },
+  }),
+
+  describe: () => ({
+    guard: (arg: string) => ({
+      summary: `Before a content write of ${parseStepArgument(arg).target}: refuse a change of the workflow state, keep the stored state on a restore or an import, and refuse to remove a live translation`,
+      reads: ["params.id?", "params.locale?", "payload", "revisionParent?"],
+      writes: ["payload?"],
+      query: LOCALE_QUERY,
+      errors: { 409: "the write would change the workflow state, the document is in a locked state, or the translation is live" },
+      atomicSafe: true,
+    }),
+    apply: (arg: string) => ({
+      summary: `Run the transition named by ?transition= on a ${parseStepArgument(arg).target} document: check staleness, state and conditions, write the state, record the history entry under _workflow`,
+      reads: ["params.id", "identity"],
+      writes: ["result"],
+      query: APPLY_QUERY,
+      input: APPLY_INPUT,
+      extendsOutput: { type: "object", properties: { _workflow: ENTRY }, required: ["_workflow"] },
+      errors: { 400: "missing id, unknown locale, a malformed expectedUpdatedAt or a missing required comment", 404: "no such document", 409: "stale, the state does not allow the transition, or a condition blocks it" },
+      atomicSafe: true,
+    }),
+    status: (arg: string) => ({
+      summary: `The workflow state of a ${parseStepArgument(arg).target} document and locale, the transitions it allows for the caller and its schedules`,
+      reads: ["params.id", "identity"],
+      writes: ["result"],
+      query: LOCALE_QUERY,
+      output: STATUS,
+      errors: { 400: "missing id", 404: "no such document or locale" },
+      atomicSafe: true,
+    }),
+    history: (arg: string) => ({
+      summary: `The transitions of a ${parseStepArgument(arg).target} document and locale, newest first`,
+      reads: ["params.id"],
+      writes: ["result"],
+      query: historyQuery(MAX_LIMIT),
+      output: HISTORY_PAGE,
+      errors: { 400: "missing id" },
+      atomicSafe: true,
+    }),
+    schedule: (arg: string) => ({
+      summary: `Plan the transition named by ?transition= on a ${parseStepArgument(arg).target} document for a later time, replacing an earlier plan of it`,
+      reads: ["params.id", "identity"],
+      writes: ["result"],
+      query: LOCALE_QUERY,
+      input: SCHEDULE_INPUT,
+      output: SCHEDULE,
+      errors: { 400: "missing id, or a time not in the future", 404: "no such document or locale", 409: "the transition does not start from the state the document will be in" },
+      atomicSafe: true,
+    }),
+    unschedule: (arg: string) => ({
+      summary: `Remove the plan of the transition named by ?transition= on a ${parseStepArgument(arg).target} document`,
+      reads: ["params.id"],
+      writes: ["result"],
+      query: LOCALE_QUERY,
+      output: { type: "object", properties: { removed: { type: "boolean" } }, required: ["removed"] },
+      errors: { 400: "missing id" },
+      atomicSafe: true,
+    }),
+    remove: (arg: string) => ({
+      summary: `After a ${parseStepArgument(arg).target} document or translation was removed: drop its history and schedules`,
+      reads: ["params.id", "params.locale?"],
+      writes: [],
+      query: LOCALE_QUERY,
+      errors: { 400: "missing id" },
+      atomicSafe: true,
+    }),
+    reassignActor: {
+      summary: "Replace the account in `params.id` or the event payload's `id` in workflow history and schedules with the `verifiedUser` a preceding step verified, or with the anonymous actor",
+      reads: ["params.id", "payload", "verifiedUser"],
+      writes: ["result"],
+      input: EVENT_INPUT,
+      output: REASSIGN,
+      errors: { 400: "no user id, or the former actor again" },
+      atomicSafe: true,
+    },
+  }),
+});
+

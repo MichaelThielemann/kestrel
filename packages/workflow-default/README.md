@@ -1,0 +1,136 @@
+# workflow/default
+
+**What.** `workflow@1` on `persistence@1` and `content@1`: a declarative state machine per collection
+over an `enum` status field of the documents, with a permission per transition, conditions, a history
+of every transition and transitions planned for a later time.
+
+**Why.** Most sites need publish and unpublish and nothing more; some need a second person to approve
+what goes live, or a translation to wait for the default language. One declarative definition per
+collection covers both, and the simple case stays one word of configuration.
+
+**The state is the field.** The state of a document (per locale, when the status field is localized)
+is its status field and nothing else. Delivery, filters and revisions keep reading the field. The
+module's two tables, `workflow_history` and `workflow_schedules`, record what happened and what is
+planned; they are never read back to decide the state. A document that reached its state before the
+module was configured, by a migration or by an import, has a correct status and an empty history.
+
+**Config.**
+
+```ts
+{
+  use: "@michaelthielemann/kestrel-workflow-default",
+  config: {
+    collections: {
+      pages: "review",
+      news: "default",
+      articles: {
+        live: "online",
+        initial: "idea",
+        states: { legal: { locked: true } },
+        transitions: {
+          write: { from: "idea", to: "draft", permission: "articles.write" },
+          check: { from: "draft", to: "legal", when: ["complete"], comment: "optional" },
+          clear: { from: "legal", to: "online", permission: "articles.legal", when: [{ notBy: ["check"] }], schedulable: true },
+          back: { from: ["legal", "online"], to: "draft", permission: "articles.legal", comment: "required" },
+        },
+      },
+    },
+  },
+}
+```
+
+A collection entry is a template name or a definition. A definition may name a `template` and override
+or add to it: `field` (default `status`), `initial` (default the template's, else the first option),
+`live` (default `published`), `states` (every enum option is a state; this only sets `locked`) and
+`transitions` (`false` removes a template transition). A transition's `permission` defaults to
+`<collection>.<transition>`, `schedulable` to `false`, `comment` to `"none"`. Further keys:
+`latenessSeconds` (86400), `claimSeconds` (600), `dueBatch` (50), `scheduleMarker` (`"schedule"`, the
+name a scheduled run is recorded under).
+
+| Template | Transitions | Permission | Conditions |
+|---|---|---|---|
+| `default` | `publish` (draft, finished → published), `unpublish` (published → draft), both schedulable; with a `finished` option also `finish` and `reopen` | `<c>.publish`; `finish`/`reopen` `<c>.write` | `publish`: `complete` |
+| `review` | `submit` (draft → review), `approve` (review → published, schedulable), `reject` (review → draft, comment required), `unpublish` (published → draft, schedulable); `review` is locked | `<c>.submit`, the rest `<c>.approve` | `submit`: `complete`; `approve`: `notBy: ["submit"]` |
+
+Setup fails, naming the collection and the cause, when the collection is not a multi type of the
+content model, the field is not an enum, a state or transition names something unknown, or a
+condition does not fit the field. `expandDefinitions(config, model)` from
+`@michaelthielemann/kestrel-workflow-default/definitions` is the same expansion as a pure function, for a
+pipeline composer that runs before boot.
+
+**Conditions.** `"complete"`: every required field has a value in the locale. `{ defaultLocaleIn: [...] }`:
+a locale other than the default one may take the transition only while the default locale is in one of
+these states; it needs a localized status field. `{ notBy: [...] }`: the caller is not the person who ran
+the latest of these transitions on the document and locale. When no such transition is on record — the
+document got its state before the module ran, or by a migration or an import — nobody can show a second
+person and the condition blocks with `unknownActor`; the transitions back stay available. A blocked
+transition answers `409` with `details: { reason: "blocked", code }`; `status` lists it with the same
+code. Codes: `incomplete`, `defaultLocale`, `sameActor`, `unknownActor`, and for schedules `state`,
+`gone`, `late`.
+
+**Live documents and a second person.** No template locks the live state. Saving a published document
+therefore puts the change online at once, without a second person, also with `review`. The strict
+variant locks the live state, so a published document can only be changed after taking it offline:
+
+```ts
+pages: { template: "review", states: { published: { locked: true } } }
+```
+
+**Permissions.** A transition is a pipeline of its own with `authz.require:<permission of the
+transition>`; the module never checks a role itself. At attach the module fails boot when a pipeline
+runs `workflow.apply`, `workflow.schedule` or `workflow.unschedule` without `authn.requireUser` and
+that `authz.require` before it.
+
+**The guard.** `workflow.guard:<collection>` runs before every content write of a workflow collection,
+in the same atomic group. A new document, or a new translation of a localized state, starts in
+`initial`; any other value is `409` (`reason: "transition-required"`). A save that changes the stored
+state is `409` with the stored state; a write while the locale is in a locked state is `409`
+(`reason: "locked"`). A restore (`revisionParent` on the context) keeps the stored state instead of
+refusing. Before a translation removal the guard runs as `workflow.guard:<collection>?write=removeTranslation`
+and refuses to remove a locale in the live state (`reason: "live"`), so taking a translation offline
+needs the unpublish permission. Import pipelines run it as `?origin=import`: a created document starts in
+`initial` whatever the file says, an updated one keeps its stored state.
+
+At attach the module fails boot for a pipeline that writes a workflow collection without the guard
+before the write (in the same atomic group, when the write is in one), or with a guard of the wrong
+kind. A write is recognised from the manifest: a step of a module providing `content@1`, whose
+argument names the collection, that writes `result` and declares an `input` schema or a `409` error
+(`isContentWrite` from `@michaelthielemann/kestrel-contracts/helpers/content-writes`). `content-default`
+follows that convention on every write step; a `content@1` provider that declares neither marker on a
+write is not caught.
+
+**Stale transitions.** `?expectedUpdatedAt=` on a transition makes `workflow.apply` compare it with the
+stored `updatedAt` inside the atomic group and answer `409` (`reason: "stale"`) when the document
+changed since the caller read it.
+
+**Without locales.** When the content model declares no locales, targets and history use the locale `*`.
+When the status field is not localized, every locale of a document shares one state; the module answers
+and records it under the default locale.
+
+**Personal data.** History and schedules hold account ids and names. `workflow.reassignActor` on
+`user.deleted` replaces them by the verified target account or the anonymous actor; comments stay.
+
+<!-- kestrel-docs:start -->
+## Generated from the manifest
+`@michaelthielemann/kestrel-workflow-default` – module `workflow/default`: provides `workflow@1`; requires `persistence@1`, `content@1`.
+
+| Config | Type | Required | Default |
+|---|---|---|---|
+| `collections` | record | yes | – |
+| `latenessSeconds` | integer | no | `86400` |
+| `claimSeconds` | integer | no | `600` |
+| `dueBatch` | integer | no | `50` |
+| `scheduleMarker` | string | no | `"schedule"` |
+
+| Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
+|---|---|---|---|---|---|---|---|---|
+| `workflow.guard:<arg>` | Before a content write of <arg>: refuse a change of the workflow state, keep the stored state on a restore or an import, and refuse to remove a live translation | `params.id?`, `params.locale?`, `payload`, `revisionParent?` | `payload?` | ?locale: string | – | 409 the write would change the workflow state, the document is in a locked state, or the translation is live | portable | yes |
+| `workflow.apply:<arg>` | Run the transition named by ?transition= on a <arg> document: check staleness, state and conditions, write the state, record the history entry under _workflow | `params.id`, `identity` | `result` | { comment?: string } ?locale: string, expectedUpdatedAt: integer | { _workflow: object, … } | 400 missing id, unknown locale, a malformed expectedUpdatedAt or a missing required comment; 404 no such document; 409 stale, the state does not allow the transition, or a condition blocks it | portable | yes |
+| `workflow.status:<arg>` | The workflow state of a <arg> document and locale, the transitions it allows for the caller and its schedules | `params.id`, `identity` | `result` | ?locale: string | { collection: string, documentId: string, locale: string, state: string \| null, options: object[], schedules: object[], … } | 400 missing id; 404 no such document or locale | portable | yes |
+| `workflow.history:<arg>` | The transitions of a <arg> document and locale, newest first | `params.id` | `result` | ?locale: string, limit: integer, offset: integer | { items: object[], total: number, … } | 400 missing id | portable | yes |
+| `workflow.schedule:<arg>` | Plan the transition named by ?transition= on a <arg> document for a later time, replacing an earlier plan of it | `params.id`, `identity` | `result` | { at: number } ?locale: string | { id: string, collection: string, documentId: string, locale: string, transition: string, at: number, by: object, createdAt: number, state: "pending" \| "missed", blocked: object \| null, … } | 400 missing id, or a time not in the future; 404 no such document or locale; 409 the transition does not start from the state the document will be in | portable | yes |
+| `workflow.unschedule:<arg>` | Remove the plan of the transition named by ?transition= on a <arg> document | `params.id` | `result` | ?locale: string | { removed: boolean, … } | 400 missing id | portable | yes |
+| `workflow.remove:<arg>` | After a <arg> document or translation was removed: drop its history and schedules | `params.id`, `params.locale?` | – | ?locale: string | – | 400 missing id | portable | yes |
+| `workflow.reassignActor` | Replace the account in `params.id` or the event payload's `id` in workflow history and schedules with the `verifiedUser` a preceding step verified, or with the anonymous actor | `params.id`, `payload`, `verifiedUser` | `result` | object | { from: string, to: object \| null, workflow: number, … } | 400 no user id, or the former actor again | portable | yes |
+
+<!-- kestrel-docs:end -->

@@ -9,6 +9,20 @@ against the rule reference.
 
 ### Added
 
+- `workflow-default`: the new package `@michaelthielemann/kestrel-workflow-default` provides `workflow@1` on
+  `persistence@1` and `content@1`: a declarative state machine per collection over an `enum` status field, from the
+  templates `default` and `review` or a definition of its own, with a permission per transition, the conditions
+  `complete`, `defaultLocaleIn` and `notBy`, a history of every transition and planned transitions. Its steps are
+  `workflow.guard`, `apply`, `status`, `history`, `schedule`, `unschedule`, `remove` and `reassignActor`. At attach it
+  fails boot for a transition without `authn.requireUser` and `authz.require` of its permission before it, and for a
+  content write of a workflow collection without `workflow.guard` before it in the same atomic group. It creates the
+  collections `workflow_history` and `workflow_schedules`.
+- `contracts`: `@michaelthielemann/kestrel-contracts/workflow` and `/workflow.steps` hold `workflow@1`, its step set and
+  `WORKFLOW_STEP_ACCESS`, the frozen reads, writes, arguments, query and input of each step;
+  `/workflow.contract.test` is its contract suite and `/testing/fakeWorkflow` an in-memory implementation.
+  `helpers/content-writes` exports `isContentWrite`, which tells a content write from a read by its step description
+  (writes `result` and declares an `input` schema or a `409` error); `content-default` meets it on `create`, `set`,
+  `update` and `removeTranslation` only.
 - `authn-multi`: the option `recovery: { username, passwordHash }` gives a locked-out account back at the next start:
   it sets the hash on the existing account of that name and ends its sessions, without creating an account or
   changing roles. The hash is checked like `bootstrap.passwordHash`. Each value applies once: a digest of name and

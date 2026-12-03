@@ -108,6 +108,9 @@
     },
     {
       "path": "./packages/validate-jsonschema"
+    },
+    {
+      "path": "./packages/workflow-default"
     }
   ]
 }

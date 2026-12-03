@@ -36,4 +36,5 @@ export const BACKEND_PACKAGE_NAMES: readonly string[] = [
   "@michaelthielemann/kestrel-target-cloudfoundry",
   "@michaelthielemann/kestrel-upgrade",
   "@michaelthielemann/kestrel-validate-jsonschema",
+  "@michaelthielemann/kestrel-workflow-default",
 ];

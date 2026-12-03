@@ -53,4 +53,17 @@ export const OBJECT_BINDING_REGISTRY: Record<string, ObjectBindingDisposition> =
     reason: "reads verifiedUser, the canonical { id, name } authn.verifyUser writes after checking the target exists and is active; the dataflow check at boot requires a preceding writer, so every example pipeline runs authn.verifyUser first.",
     upstream: "authn.verifyUser",
   },
+
+  [key("workflow/default", "guard")]: { kind: "waiver", reason: "params.id names the document the content write that follows addresses; the payload is that document's own fields and the query only its locale." },
+  [key("workflow/default", "apply")]: { kind: "waiver", reason: "beside params.id the request carries only the locale, expectedUpdatedAt and a comment; the transition comes from the step argument, not from the request." },
+  [key("workflow/default", "status")]: { kind: "waiver", reason: "the only request-controlled value beside params.id is the query locale, not an object id." },
+  [key("workflow/default", "history")]: { kind: "waiver", reason: "the only request-controlled values beside params.id are the query locale, limit and offset, not object ids." },
+  [key("workflow/default", "schedule")]: { kind: "waiver", reason: "beside params.id the request carries only the locale and a time; the transition comes from the step argument." },
+  [key("workflow/default", "unschedule")]: { kind: "waiver", reason: "the only request-controlled value beside params.id is the query locale, not an object id." },
+  [key("workflow/default", "remove")]: { kind: "waiver", reason: "the only request-controlled value beside params.id is the query locale, not an object id." },
+  [key("workflow/default", "reassignActor")]: {
+    kind: "waiver",
+    reason: "reads verifiedUser, the canonical { id, name } authn.verifyUser writes after checking the target exists and is active; the dataflow check at boot requires a preceding writer, so every example pipeline runs authn.verifyUser first.",
+    upstream: "authn.verifyUser",
+  },
 };

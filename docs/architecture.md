@@ -224,9 +224,21 @@ over the config, every step gets its runtime data exclusively via `ctx`.
 ## Workflow state: status in the schema, delivery state in its own table
 
 The editorial status (`published`, `draft`, or other consumer-defined values) is an `enum` field
-the consumer defines in the content schema; Kestrel ships no workflow module. "Public only shows
-`published`" is a fixed pipeline filter (`content.list:pages?status=published`), not a state
-machine of its own.
+the consumer defines in the content schema. "Public only shows `published`" is a fixed pipeline
+filter (`content.list:pages?status=published`), not a state machine of its own.
+
+Without a workflow module the status is a plain schema field: every value is reachable from every
+other value, and the right to write a document is the right to set its status. When the write events
+trigger `delivery-static`'s publish pipeline, saving a document whose status is the published value
+publishes it.
+
+`workflow-default` (`workflow@1`) adds a state machine over that same field for the collections it is
+configured for: states are the enum options, each transition is a pipeline of its own with
+`authz.require` of the transition's permission, and `workflow.guard` before every content write of
+the collection refuses a status change outside a transition. The field stays the only state:
+delivery, filters and revisions keep reading it, and the module's history and schedule tables record
+what happened and what is planned, never a second copy of the state. A transition writes the field
+through `content@1` and ends like a save (`<event>.updated`), so delivery reacts to it unchanged.
 
 Separately, `delivery-static` keeps its own table `delivery_publish_status` with one row per
 document and language (`state: live | error | draft`, see `api.md`). This is deliberately *not*
@@ -234,11 +246,7 @@ a duplication of the same state, but two different things: the status in the sch
 editorial *intent* ("this should be published"), `delivery_publish_status` is the *result* of
 the last render/write attempt into the blobstore. Rendering can fail while the editorial status
 stays `published` — the editor then sees `error` with a cause, instead of a silently stale
-delivery state. Kestrel ships no state machine for the editorial status (transitions,
-conditions, a permission of its own such as `pages.publish`): the status is a plain schema field,
-every value is reachable from every other value, and the right to write a document is the right to
-set its status. When the write events trigger `delivery-static`'s publish pipeline, saving a document whose status
-is the published value publishes it.
+delivery state.
 
 ## What is deliberately not done
 

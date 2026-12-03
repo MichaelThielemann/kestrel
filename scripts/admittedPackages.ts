@@ -36,4 +36,5 @@ export const ADMITTED_PACKAGES: readonly string[] = [
   "target-cloudfoundry",
   "upgrade",
   "validate-jsonschema",
+  "workflow-default",
 ];

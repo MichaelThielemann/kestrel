@@ -3177,6 +3177,247 @@
           "text_unique"
         ]
       }
+    },
+    "workflow_history": {
+      "columns": {
+        "actorId": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "actorName": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "at": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "collection": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "comment": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "documentId": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "from": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "id": {
+          "notNull": false,
+          "primaryKey": true,
+          "type": "TEXT"
+        },
+        "locale": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "scheduledById": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "scheduledByName": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "to": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "transition": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        }
+      },
+      "package": "workflow-default",
+      "schema": {
+        "actorId": {
+          "type": "string",
+          "unique": false
+        },
+        "actorName": {
+          "type": "string",
+          "unique": false
+        },
+        "at": {
+          "type": "number",
+          "unique": false
+        },
+        "collection": {
+          "type": "string",
+          "unique": false
+        },
+        "comment": {
+          "type": "string",
+          "unique": false
+        },
+        "documentId": {
+          "type": "string",
+          "unique": false
+        },
+        "from": {
+          "type": "string",
+          "unique": false
+        },
+        "locale": {
+          "type": "string",
+          "unique": false
+        },
+        "scheduledById": {
+          "type": "string",
+          "unique": false
+        },
+        "scheduledByName": {
+          "type": "string",
+          "unique": false
+        },
+        "to": {
+          "type": "string",
+          "unique": false
+        },
+        "transition": {
+          "type": "string",
+          "unique": false
+        }
+      },
+      "unique": {
+        "sqlite_autoindex_workflow_history_1": [
+          "id"
+        ]
+      }
+    },
+    "workflow_schedules": {
+      "columns": {
+        "at": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "blocked": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "byId": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "byName": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "claimedUntil": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "collection": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "createdAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "documentId": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "id": {
+          "notNull": false,
+          "primaryKey": true,
+          "type": "TEXT"
+        },
+        "locale": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "state": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "transition": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        }
+      },
+      "package": "workflow-default",
+      "schema": {
+        "at": {
+          "type": "number",
+          "unique": false
+        },
+        "blocked": {
+          "type": "json",
+          "unique": false
+        },
+        "byId": {
+          "type": "string",
+          "unique": false
+        },
+        "byName": {
+          "type": "string",
+          "unique": false
+        },
+        "claimedUntil": {
+          "type": "number",
+          "unique": false
+        },
+        "collection": {
+          "type": "string",
+          "unique": false
+        },
+        "createdAt": {
+          "type": "number",
+          "unique": false
+        },
+        "documentId": {
+          "type": "string",
+          "unique": false
+        },
+        "locale": {
+          "type": "string",
+          "unique": false
+        },
+        "state": {
+          "type": "string",
+          "unique": false
+        },
+        "transition": {
+          "type": "string",
+          "unique": false
+        }
+      },
+      "unique": {
+        "sqlite_autoindex_workflow_schedules_1": [
+          "id"
+        ]
+      }
     }
   },
   "migrated": [],
