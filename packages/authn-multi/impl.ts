@@ -11,6 +11,8 @@ export { hashPassword, verifyPassword, verifyPasswordAsync } from "@michaelthiel
 
 export const USERS = "authn_users";
 export const SESSIONS = "authn_sessions";
+/** One row per applied `recovery` value, keyed by a digest of its name and hash, so a restart with the same value changes nothing. */
+export const RECOVERIES = "authn_recoveries";
 
 export interface Config {
   identifier: "username" | "email";
@@ -19,6 +21,8 @@ export interface Config {
   secureCookie?: boolean | undefined;
   adminPermission: string;
   bootstrap?: { username: string; passwordHash: string; roles: string[] } | undefined;
+  /** Sets `passwordHash` on the existing account named `username` and ends its sessions, once per value, at the start after it is set. */
+  recovery?: { username: string; passwordHash: string } | undefined;
   hashFormat?: PasswordHashFormat | undefined;
 }
 
@@ -36,6 +40,10 @@ export interface PublicUser {
   roles: string[];
   active: boolean;
   createdAt: number;
+}
+
+interface RecoveryRow extends Document {
+  appliedAt: number;
 }
 
 interface SessionRow extends Document {
@@ -132,6 +140,10 @@ function pickUser(users: readonly User[], entered: string): User | null {
   return variants.length === 1 ? (variants[0] ?? null) : null;
 }
 
+function recoveryDigest(username: string, passwordHash: string): string {
+  return createHash("sha256").update(`authn/multi recovery\0${username}\0${passwordHash}`).digest("base64url");
+}
+
 function sameRoles(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((role, i) => role === b[i]);
 }
@@ -141,6 +153,8 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
   if (isErr(usersReady)) throw new Error(`authn/multi: setup failed: ${usersReady.error.message}`);
   const sessionsReady = await db.ensureCollection(SESSIONS, { userId: "string", expiresAt: "number", authTime: "number" });
   if (isErr(sessionsReady)) throw new Error(`authn/multi: setup failed: ${sessionsReady.error.message}`);
+  const recoveriesReady = await db.ensureCollection(RECOVERIES, { appliedAt: "number" });
+  if (isErr(recoveriesReady)) throw new Error(`authn/multi: setup failed: ${recoveriesReady.error.message}`);
   const stored = await db.findMany<SessionRow>(SESSIONS, {});
   if (isErr(stored)) throw new Error(`authn/multi: setup failed: ${stored.error.message}`);
   const plain = stored.value.items.filter((row) => !TOKEN_DIGEST.test(row.id)).map((row) => row.id);
@@ -226,6 +240,39 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
     return ok(publicUser(created.value));
   };
 
+  const recover = async (recovery: { username: string; passwordHash: string }): Promise<void> => {
+    const username = canonicalName(recovery.username);
+    if (logger) logWarn(logger, `authn/multi: recovery is set for account "${username}"; remove it from the configuration once the account has signed in`);
+    const checked = checkPasswordHash(recovery.passwordHash);
+    if (!checked.ok && checked.kind === "malformed") throw malformedHashError("authn/multi", `recovery: ${checked.reason}`);
+    if (!checked.ok) {
+      if (logger) logWarn(logger, `authn/multi: recovery.passwordHash checks no password (${checked.reason}); nothing was changed`);
+      return;
+    }
+    const id = recoveryDigest(username, recovery.passwordHash);
+    const applied = await db.findOne<RecoveryRow>(RECOVERIES, { id });
+    if (isErr(applied)) throw new Error(`authn/multi: setup failed: ${applied.error.message}`);
+    if (applied.value) {
+      if (logger) logger.info(`authn/multi: recovery for account "${username}" was applied at ${new Date(applied.value.appliedAt).toISOString()}; it applies again only with another passwordHash`);
+      return;
+    }
+    const found = await db.findOne<User>(USERS, { username });
+    if (isErr(found)) throw new Error(`authn/multi: setup failed: ${found.error.message}`);
+    const user = found.value;
+    if (!user) {
+      if (logger) logWarn(logger, `authn/multi: recovery names no account "${username}" (names match as stored, letter case included); recovery creates no account, so nothing was changed`);
+      return;
+    }
+    const updated = await db.updateOne<User>(USERS, user.id, { passwordHash: recovery.passwordHash });
+    if (isErr(updated)) throw new Error(`authn/multi: setup failed: ${updated.error.message}`);
+    const ended = await db.deleteMany(SESSIONS, { userId: user.id });
+    if (isErr(ended)) throw new Error(`authn/multi: setup failed: ${ended.error.message}`);
+    const marked = await db.createOne<RecoveryRow>(RECOVERIES, { id, appliedAt: now() });
+    if (isErr(marked) && marked.error.code !== "CONFLICT") throw new Error(`authn/multi: setup failed: ${marked.error.message}`);
+    if (logger) logWarn(logger, `authn/multi: recovery set a new password for account "${username}" and ended its sessions`, { userId: user.id });
+    if (logger && !user.active) logWarn(logger, `authn/multi: account "${username}" is deactivated; recovery does not activate it`, { userId: user.id });
+  };
+
   if (config.bootstrap) {
     const userCount = await db.count(USERS, {});
     if (isErr(userCount)) throw new Error(`authn/multi: setup failed: ${userCount.error.message}`);
@@ -237,6 +284,8 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
       if (isErr(created)) throw new Error(`authn/multi: setup failed: ${created.error.message}`);
     }
   }
+
+  if (config.recovery) await recover(config.recovery);
 
   if (authz && logger) {
     const active = await db.findMany<User>(USERS, { active: true });

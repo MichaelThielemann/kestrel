@@ -68,6 +68,27 @@ describe("authn/multi setup", () => {
     expect(warnings).toHaveLength(1);
   });
 
+  it("accepts recovery as { username, passwordHash } with a scrypt hash, keeps the hash secret, and applies it at setup", async () => {
+    const passwordHash = hashPassword("the new password");
+    expect(configSchema.safeParse({ recovery: { username: "owner", passwordHash } }).success).toBe(true);
+    expect(configSchema.safeParse({ recovery: { username: "owner", passwordHash: "plain text" } }).success).toBe(false);
+    expect(configSchema.safeParse({ recovery: { username: "", passwordHash } }).success).toBe(false);
+    expect(configSchema.safeParse({ recovery: { username: "owner", passwordHash, roles: ["admin"] } }).success).toBe(false);
+    expect(configSchema.shape.recovery.unwrap().shape.passwordHash.description).toBe("secret");
+
+    const db = createFakePersistence();
+    const first = boundaryCast<AuthnMulti>(await module.setup(configSchema.parse({ minPasswordLength: 8 }), makeDeps(db)), "host");
+    await first.createUser({ username: "owner", password: "the old password" });
+    const warnings: string[] = [];
+    const deps: Deps = { ...makeDeps(db), logger: { ...silentLogger, warn: (message) => void warnings.push(message) } };
+    const instance = boundaryCast<AuthnMulti>(await module.setup(configSchema.parse({ minPasswordLength: 8, recovery: { username: "owner", passwordHash } }), deps), "host");
+    expect(await instance.login({ username: "owner", password: "the new password" })).toMatchObject({ ok: true, value: { identity: { claims: { username: "owner" } } } });
+    expect(warnings).toEqual([
+      'authn/multi: recovery is set for account "owner"; remove it from the configuration once the account has signed in',
+      'authn/multi: recovery set a new password for account "owner" and ended its sessions',
+    ]);
+  });
+
   it("writes three-part hashes unless hashFormat asks for scrypt2, and accepts a scrypt2 bootstrap hash", async () => {
     expect(configSchema.parse({}).hashFormat).toBe("scrypt");
     expect(configSchema.safeParse({ hashFormat: "bcrypt" }).success).toBe(false);

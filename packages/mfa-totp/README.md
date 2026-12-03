@@ -69,131 +69,28 @@ The factor also keeps the ids (`knownDevice.id`) of the last 20 devices that pas
 with a device cookie. Only a device on that list counts as known; a device with a valid cookie that is
 not on it is checked like any other device and joins the list with its first correct code, so each
 device needs one sign-in with its cookie while the factor is not locked before the factor's lock stops
-applying to it. A reset (`mfa.reset`, or `delete` and `clear` of the recovery script) empties the list, so the
+applying to it. A reset (`mfa.reset`, or a `recovery`) empties the list, so the
 devices of a removed factor count as unknown for the new one. A factor stored by an earlier version has
 no list yet and treats every device with a valid cookie as known until its next reset. The cookie
 itself belongs to `ratelimit-memory`: a new password, a role change or deactivating the account leave
 it valid, and only its lifetime or a change of its key end it.
 
-**Locked out.** When the only administrator has lost the device and the recovery codes, is locked, or has
-forgotten the password, nobody can reset the account through the product: `mfa.reset` refuses the caller's own
-account. With `persistence-sqlite`, a second process can change the database file while the server keeps
-running. The server reads accounts and factors from the file on every request, so the change applies at once,
-without a restart, and the replication of the file takes the second writer in its stride. The process needs the
-Node.js that runs the server (22.18 or later, `node:sqlite` needs no flag) and the path of the database file
-(the `file` of `persistence-sqlite`).
-
-This procedure has run against a local instance. It has not run on Cloud Foundry yet, where the process
-would start in the container through `cf ssh <app>`.
-
-When only the password is lost and the server can be stopped, `kestrel user set-password <name>` from the project
-root sets it without any script (see the CLI README). It is refused while a running server holds the database file,
-and it records no audit entry. The steps below are for a lost second factor, or when the CLI is not installed on the
-host.
-
-1. Make the new password hash outside the host, so the password never reaches the shell of the server and
-   stays out of the shell history of both machines. The password must still meet `minPasswordLength` of
-   `authn-multi` (default 12): the script does not check it, so a shorter password would be accepted here
-   and then break the minimum that the product enforces everywhere else. In a Bash shell, `read` types the password without
-   echo and `printf` is built in, so it appears in no process list either:
-
-   `read -rs PW && printf '%s' "$PW" | node -e 'const c = require("node:crypto"); const s = c.randomBytes(16); console.log("scrypt$" + s.toString("hex") + "$" + c.scryptSync(require("node:fs").readFileSync(0, "utf8"), s, 64).toString("hex"))'; unset PW`
-
-   The hash is not a secret, but keep it as private as the database. Skip the step when only the factor is
-   lost.
-2. Save the script below as `recover.mjs` on the host, for example with a heredoc in the shell, and list the
-   accounts with `node recover.mjs <database file>` to find the account's id.
-3. Run it for that account. `FACTOR` is one of `delete` (removes the factor; the account sets up a new one at
-   its next sign-in), `clear` (empties the factor and its lock but keeps its row; use it instead of `delete` with
-   `requireEnrollmentCode` while another account has a confirmed factor, since a missing row would then ask for
-   an enrollment code nobody can issue) and `unlock` (lifts the lock after wrong codes, keeps the factor).
-   `delete` and `clear` also end the account's sessions, in case the lost device was stolen, and answer an
-   account without a second factor with an error and no change. `NEW_PASSWORD_HASH` sets the password and ends
-   the sessions too. Either variable alone is fine.
-
-   `FACTOR=delete NEW_PASSWORD_HASH='scrypt$…' node recover.mjs <database file> <user id>`
-
-Each change and its audit entry (`user.secondFactorReset`, `user.secondFactorUnlocked`, `user.passwordSet`,
-with `via: "database"` and the account's id in `params`, no actor) are written in one short transaction; the
-entry is skipped, with a note, when the database has no `audit_entries` collection. The script prints an
-`ExperimentalWarning` from `node:sqlite`; it is not an error.
-
-```js
-import { randomUUID } from "node:crypto";
-import { DatabaseSync } from "node:sqlite";
-
-const [file, userId] = process.argv.slice(2);
-const { FACTOR: factor, NEW_PASSWORD_HASH: hash } = process.env;
-if (!file) throw new Error("usage: [FACTOR=delete|clear|unlock] [NEW_PASSWORD_HASH=scrypt$...] node recover.mjs <database file> [<user id>]");
-if (factor !== undefined && !["delete", "clear", "unlock"].includes(factor)) throw new Error("FACTOR must be delete, clear or unlock");
-if (hash !== undefined && !/^scrypt\$[0-9a-f]+\$[0-9a-f]+$/.test(hash)) throw new Error("NEW_PASSWORD_HASH must look like scrypt$<salt>$<hash>");
-
-const db = new DatabaseSync(file);
-db.exec("PRAGMA busy_timeout = 10000");
-
-if (userId === undefined) {
-  for (const row of db.prepare('SELECT "id", "username", "active", "roles" FROM authn_users ORDER BY "username"').all()) console.log(row.id, row.username, row.active ? "active" : "inactive", row.roles);
-  process.exit(0);
-}
-if (!factor && !hash) throw new Error("nothing to do: set FACTOR and/or NEW_PASSWORD_HASH");
-if (!db.prepare('SELECT 1 FROM authn_users WHERE "id" = ?').get(userId)) throw new Error(`no account with id ${userId}`);
-
-const audited = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'audit_entries'").get() !== undefined;
-if (!audited) console.log("no audit_entries collection: the changes are not recorded");
-
-function endSessions() {
-  db.prepare('DELETE FROM authn_sessions WHERE "userId" = ?').run(userId);
-}
-
-function change(event, work) {
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    if (work() === 0) throw new Error("the account has no second factor");
-    if (audited) {
-      db.prepare('INSERT INTO audit_entries ("id", "eventId", "event", "at", "identityId", "ip", "params") VALUES (?, NULL, ?, ?, NULL, NULL, ?)').run(randomUUID(), event, Date.now(), JSON.stringify({ id: userId, via: "database" }));
-    }
-    db.exec("COMMIT");
-  } catch (error) {
-    db.exec("ROLLBACK");
-    throw error;
-  }
-  console.log(`done: ${event}`);
-}
-
-if (factor === "delete") {
-  change("user.secondFactorReset", () => {
-    const { changes } = db.prepare('DELETE FROM mfa_factors WHERE "userId" = ?').run(userId);
-    endSessions();
-    return changes;
-  });
-}
-if (factor === "clear") {
-  change("user.secondFactorReset", () => {
-    const { changes } = db.prepare(`UPDATE mfa_factors SET "secret" = '', "confirmed" = 0, "lastStep" = 0, "recovery" = '[]', "failures" = 0, "locks" = 0, "lockedUntil" = 0, "knownFailures" = 0, "knownLocks" = 0, "knownLockedUntil" = 0, "devices" = '[]', "enrollment" = NULL, "rev" = "rev" + 1 WHERE "userId" = ?`).run(userId);
-    endSessions();
-    return changes;
-  });
-}
-if (factor === "unlock") {
-  change("user.secondFactorUnlocked", () => db.prepare('UPDATE mfa_factors SET "failures" = 0, "locks" = 0, "lockedUntil" = 0, "knownFailures" = 0, "knownLocks" = 0, "knownLockedUntil" = 0, "rev" = "rev" + 1 WHERE "userId" = ?').run(userId).changes);
-}
-if (hash) {
-  change("user.passwordSet", () => {
-    const { changes } = db.prepare('UPDATE authn_users SET "passwordHash" = ? WHERE "id" = ?').run(hash, userId);
-    endSessions();
-    return changes;
-  });
-}
-```
-
-On a host with a fixed disk, stopping the server first works too, with the same statements in any SQLite
-shell: `DELETE FROM mfa_factors WHERE "userId" = '<id>';`, `UPDATE mfa_factors SET "failures" = 0,
-"locks" = 0, "lockedUntil" = 0, "knownFailures" = 0, "knownLocks" = 0, "knownLockedUntil" = 0, "rev" = "rev" + 1 WHERE "userId" =
-'<id>';`, and for the password `UPDATE
-authn_users SET "passwordHash" = '<hash>' WHERE "id" = '<id>';` followed by `DELETE FROM authn_sessions WHERE
-"userId" = '<id>';`. On Cloud Foundry, do not stop the app: the file lives on the container's disk and goes
-with it. Keep at least two administrator accounts so that none of this is needed; `authn-multi` warns at boot
-while only one is left.
+**Locked out.** When the only administrator has lost the device and the recovery codes, or the factor is locked
+and the password forgotten, nobody can reset the factor through the product: `mfa.reset` refuses the caller's own
+account. `recovery: { username, passwordHash }` takes the same value as the `recovery` of `authn-multi` and
+removes, at the next start, the second factor of the account named `username`, with its lock and its known
+devices. It leaves an empty factor row, so the account sets up a new factor at its next sign-in without an
+enrollment code, also with `requireEnrollmentCode` while another account has a confirmed factor. The account is
+found by its name as stored, through the accounts the `authn@1` module lists (`listUsers`, which `authn-multi`
+has); with an `authn@1` module that lists none, a configured `recovery` stops the start. A name no account has
+changes nothing. An account that had no factor gets the empty row too, so it sets up its first one without an
+enrollment code. The hash is checked as `authn-multi` checks it: one that is not a `scrypt$` or `scrypt2$` hash
+stops the start, one that checks no password changes nothing, so neither module acts alone. `passwordHash` only tells one recovery from the next: each value applies once, recorded as a
+digest of name and hash in `mfa_recoveries`, so a restart with the same value leaves a factor set up since alone.
+Every start logs a warning while `recovery` is set. The module ends no session itself; the `recovery` of
+`authn-multi` does. The steps, from making the hash to removing the value again, are under "Locked out" in the
+`authn-multi` README. Keep at least two administrator accounts so that none of this is needed; `authn-multi` warns
+at boot while only one is left.
 
 **Resetting.** `mfa.reset` (`params.id`) removes another user's factor and answers
 `{ ok, enrollmentCode }` — not the caller's own (400); a user who lost the device signs in with a recovery
@@ -203,15 +100,15 @@ the answer. `authn.endSessions` refuses the caller's own id with 400 as well, so
 own factor ends no session. `mfa.forget` removes the factor of a deleted user (event `user.deleted`). `mfa.listEnrolled`
 answers the ids of the users with a confirmed factor. `mfa.listFactorStates` answers the state of every
 user with a stored factor as an object by user id: `confirmed`, `pending` (a setup was started or a reset
-issued an enrollment code, and no code has confirmed the factor yet) or `none` (a row the recovery
-script's `clear` emptied); a user missing from it has `none`.
+issued an enrollment code, and no code has confirmed the factor yet) or `none` (a row a
+`recovery` emptied); a user missing from it has `none`.
 
 Config: `issuer` (the name an app shows, default `Kestrel`), `secretKey` (required, secret),
 `previousSecretKeys` (default `[]`, secret), `enforce`
 (`"all"` default, `"none"`, or `{ permissions: [...] }` for the accounts holding one of them),
 `recoveryCodes` (default 10), `maxFailures` (default 10), `lockSeconds` (default 900),
 `knownDeviceMaxFailures` (default five times `maxFailures`), `knownDeviceLockSeconds` (default 86400),
-`requireEnrollmentCode` (default `false`).
+`requireEnrollmentCode` (default `false`), `recovery { username, passwordHash }` (optional, see "Locked out").
 
 Throttle the login and the setup pipeline per address and per account (`ratelimit-memory`); a wrong code
 costs a correct password first. Not included: WebAuthn, new recovery codes on request, setting a factor up
@@ -233,6 +130,9 @@ from a running session.
 | `knownDeviceMaxFailures` | integer | no | – |
 | `knownDeviceLockSeconds` | integer | no | `86400` |
 | `requireEnrollmentCode` | boolean | no | `false` |
+| `recovery` | object | no | – |
+| `recovery.username` | string | no | – |
+| `recovery.passwordHash` | string | no | *(secret)* |
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|

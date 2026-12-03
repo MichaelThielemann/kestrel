@@ -1156,6 +1156,26 @@
                 "passwordHash"
               ],
               "additionalProperties": false
+            },
+            "recovery": {
+              "type": "object",
+              "properties": {
+                "username": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "passwordHash": {
+                  "type": "string",
+                  "pattern": "^scrypt2?\\$",
+                  "writeOnly": true
+                }
+              },
+              "required": [
+                "username",
+                "passwordHash"
+              ],
+              "additionalProperties": false,
+              "description": "Emergency access after a lockout: at the next start, sets passwordHash on the existing account named username and ends its sessions, once per value; remove it once the account has signed in"
             }
           },
           "additionalProperties": false
@@ -1275,6 +1295,36 @@
             ],
             "redacted": false,
             "default": []
+          },
+          {
+            "path": "recovery",
+            "type": "object",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "missing",
+            "value": null,
+            "redacted": false
+          },
+          {
+            "path": "recovery.username",
+            "type": "string",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "missing",
+            "value": null,
+            "redacted": false
+          },
+          {
+            "path": "recovery.passwordHash",
+            "type": "string",
+            "required": false,
+            "secret": true,
+            "set": false,
+            "status": "missing",
+            "value": null,
+            "redacted": true
           }
         ]
       },

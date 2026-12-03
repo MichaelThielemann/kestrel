@@ -8,7 +8,7 @@ import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { ok, type Result } from "@michaelthielemann/kestrel/result";
 import { err, failure } from "@michaelthielemann/kestrel-contracts/errors";
-import { createAuthnMulti, hashPassword, tokenFromHeaders, SESSIONS, USERS } from "./impl.ts";
+import { createAuthnMulti, hashPassword, tokenFromHeaders, RECOVERIES, SESSIONS, USERS } from "./impl.ts";
 import module from "./module.ts";
 
 const config = { identifier: "username" as const, minPasswordLength: 8, sessionTtlSeconds: 60, adminPermission: "users.manage" };
@@ -410,6 +410,124 @@ describe("authn/multi single admin warning", () => {
     const infos: string[] = [];
     await createAuthnMulti(config, db, Date.now, adminAuthz, { step() {}, info: (message) => void infos.push(message), error() {} });
     expect(infos).toHaveLength(1);
+  });
+});
+
+describe("authn/multi recovery at boot", () => {
+  async function seededOwner() {
+    const db = createFakePersistence();
+    const seed = await createAuthnMulti(config, db);
+    const owner = expectOk(await seed.createUser({ username: "owner", password: "the old password", roles: ["admin"] }));
+    const session = expectOk(await seed.login({ username: "owner", password: "the old password" }));
+    return { db, owner, token: session?.token ?? "" };
+  }
+
+  const messages = (logger: ReturnType<typeof recordingLogger>) => logger.warnings.map((warning) => warning.message);
+
+  it("sets the hash of the named account, ends its sessions, keeps its roles and logs the change", async () => {
+    const { db, owner, token } = await seededOwner();
+    const logger = recordingLogger();
+    const a = await createAuthnMulti({ ...config, recovery: { username: "owner", passwordHash: hashPassword("the new password") } }, db, Date.now, undefined, logger);
+    expect(expectOk(await a.resolve(token))).toBeNull();
+    expect(expectOk(await a.login({ username: "owner", password: "the old password" }))).toBeNull();
+    const session = expectOk(await a.login({ username: "owner", password: "the new password" }));
+    expect(session?.identity).toEqual({ id: owner.id, claims: { username: "owner", roles: ["admin"] } });
+    expect(expectOk(await a.listUsers())).toEqual([owner]);
+    expect(messages(logger)).toEqual([
+      'authn/multi: recovery is set for account "owner"; remove it from the configuration once the account has signed in',
+      'authn/multi: recovery set a new password for account "owner" and ended its sessions',
+    ]);
+    expect(logger.warnings[1]?.data).toEqual({ userId: owner.id });
+    expect(JSON.stringify(logger.warnings)).not.toContain("scrypt$");
+  });
+
+  it("a restart with the same value ends no session again and keeps a password set since, but still warns", async () => {
+    const { db, owner } = await seededOwner();
+    const recovery = { username: "owner", passwordHash: hashPassword("the new password") };
+    await createAuthnMulti({ ...config, recovery }, db);
+    const a = await createAuthnMulti({ ...config, recovery }, db);
+    const session = expectOk(await a.login({ username: "owner", password: "the new password" }));
+    expectOk(await a.changePassword(owner.id, "the new password", "chosen after signing in", session?.token));
+
+    const logger = recordingLogger();
+    const restarted = await createAuthnMulti({ ...config, recovery }, db, Date.now, undefined, logger);
+    expect(expectOk(await restarted.resolve(session?.token ?? ""))).not.toBeNull();
+    expect(expectOk(await restarted.login({ username: "owner", password: "chosen after signing in" }))).not.toBeNull();
+    expect(expectOk(await restarted.login({ username: "owner", password: "the new password" }))).toBeNull();
+    expect(messages(logger)).toEqual(['authn/multi: recovery is set for account "owner"; remove it from the configuration once the account has signed in']);
+    expect(logger.infos).toHaveLength(1);
+    expect(logger.infos[0]).toMatch(/^authn\/multi: recovery for account "owner" was applied at \d{4}-\d\d-\d\dT.*; it applies again only with another passwordHash$/);
+    expect(expectOk(await db.count(RECOVERIES, {}))).toBe(1);
+  });
+
+  it("applies again with another hash", async () => {
+    const { db } = await seededOwner();
+    await createAuthnMulti({ ...config, recovery: { username: "owner", passwordHash: hashPassword("the new password") } }, db);
+    const a = await createAuthnMulti({ ...config, recovery: { username: "owner", passwordHash: hashPassword("a third password") } }, db);
+    expect(expectOk(await a.login({ username: "owner", password: "a third password" }))).not.toBeNull();
+    expect(expectOk(await db.count(RECOVERIES, {}))).toBe(2);
+  });
+
+  it("keeps no hash in its own collection", async () => {
+    const { db } = await seededOwner();
+    const passwordHash = hashPassword("the new password");
+    await createAuthnMulti({ ...config, recovery: { username: "owner", passwordHash } }, db);
+    const rows = expectOk(await db.findMany(RECOVERIES, {})).items;
+    expect(rows).toHaveLength(1);
+    expect(JSON.stringify(rows)).not.toContain(passwordHash.split("$")[2] ?? "");
+    expect(Object.keys(rows[0] ?? {}).sort()).toEqual(["appliedAt", "id"]);
+  });
+
+  it("creates no account for a name nobody has, and applies once the account exists", async () => {
+    const db = createFakePersistence();
+    const logger = recordingLogger();
+    const recovery = { username: "nobody", passwordHash: hashPassword("the new password") };
+    const a = await createAuthnMulti({ ...config, recovery }, db, Date.now, undefined, logger);
+    expect(expectOk(await a.listUsers())).toEqual([]);
+    expect(messages(logger)[1]).toBe('authn/multi: recovery names no account "nobody" (names match as stored, letter case included); recovery creates no account, so nothing was changed');
+    expect(expectOk(await db.count(RECOVERIES, {}))).toBe(0);
+
+    expectOk(await a.createUser({ username: "nobody", password: "chosen by someone" }));
+    const restarted = await createAuthnMulti({ ...config, recovery }, db);
+    expect(expectOk(await restarted.login({ username: "nobody", password: "the new password" }))).not.toBeNull();
+  });
+
+  it("matches the name as stored, after trimming and NFC", async () => {
+    const { db } = await seededOwner();
+    const passwordHash = hashPassword("the new password");
+    const other = await createAuthnMulti({ ...config, recovery: { username: "Owner", passwordHash } }, db);
+    expect(expectOk(await other.login({ username: "owner", password: "the new password" }))).toBeNull();
+    const trimmed = await createAuthnMulti({ ...config, recovery: { username: " owner ", passwordHash } }, db);
+    expect(expectOk(await trimmed.login({ username: "owner", password: "the new password" }))).not.toBeNull();
+  });
+
+  it("leaves a deactivated account deactivated and says so", async () => {
+    const { db, owner } = await seededOwner();
+    const seed = await createAuthnMulti(config, db);
+    expectOk(await seed.setActive(owner.id, false));
+    const logger = recordingLogger();
+    const a = await createAuthnMulti({ ...config, recovery: { username: "owner", passwordHash: hashPassword("the new password") } }, db, Date.now, undefined, logger);
+    expect(expectOk(await a.getUser(owner.id))?.active).toBe(false);
+    expect(messages(logger)[2]).toBe('authn/multi: account "owner" is deactivated; recovery does not activate it');
+  });
+
+  it("checks the hash like bootstrap: a malformed one stops the start, one that checks no password changes nothing", async () => {
+    const { db, token } = await seededOwner();
+    await expect(createAuthnMulti({ ...config, recovery: { username: "owner", passwordHash: "plain text" } }, db)).rejects.toThrow(/^authn\/multi: passwordHash must look like .*recovery: not a scrypt hash$/);
+    const logger = recordingLogger();
+    const a = await createAuthnMulti({ ...config, recovery: { username: "owner", passwordHash: "scrypt$zz$zz" } }, db, Date.now, undefined, logger);
+    expect(messages(logger)[1]).toMatch(/^authn\/multi: recovery.passwordHash checks no password \(.*\); nothing was changed$/);
+    expect(expectOk(await a.resolve(token))).not.toBeNull();
+    expect(expectOk(await a.login({ username: "owner", password: "the old password" }))).not.toBeNull();
+    expect(expectOk(await db.count(RECOVERIES, {}))).toBe(0);
+  });
+
+  it("logs nothing about recovery without the option", async () => {
+    const { db } = await seededOwner();
+    const logger = recordingLogger();
+    await createAuthnMulti(config, db, Date.now, undefined, logger);
+    expect(logger.warnings).toEqual([]);
+    expect(logger.infos).toEqual([]);
   });
 });
 

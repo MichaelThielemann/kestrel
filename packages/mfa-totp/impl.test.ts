@@ -3,9 +3,12 @@ import type { Identity } from "@michaelthielemann/kestrel-contracts/authn";
 import type { Authz } from "@michaelthielemann/kestrel-contracts/authz";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
+import { err, failure } from "@michaelthielemann/kestrel-contracts/errors";
+import { hashPassword } from "@michaelthielemann/kestrel-contracts/helpers/password";
+import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { ok } from "@michaelthielemann/kestrel/result";
 import { createHash } from "node:crypto";
-import { base32Decode, createMfaTotp, FACTORS, totp, type CheckOrigin, type Config } from "./impl.ts";
+import { base32Decode, createMfaTotp, FACTORS, recoverFactor, RECOVERIES, totp, type CheckOrigin, type Config, type FindAccount } from "./impl.ts";
 
 const KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const ALICE: Identity = { id: "u-alice", claims: { username: "alice", roles: ["editor"] } };
@@ -441,5 +444,110 @@ describe("mfa/totp checks", () => {
     const recovery = recoveryCodes[0] ?? "";
     const twice = await Promise.all([env.mfa.check(ALICE, recovery), env.mfa.check(ALICE, recovery)]);
     expect(twice.map((r) => expectOk(r).kind).sort()).toEqual(["pass", "refuse"]);
+  });
+});
+
+describe("mfa/totp recovery at boot", () => {
+  const accounts: Record<string, string> = { alice: ALICE.id, root: ROOT.id };
+  const findAccount: FindAccount = async (username) => ok(accounts[username] ?? null);
+  const recovery = { username: "alice", passwordHash: hashPassword("a replacement password") };
+
+  function recordingLogger(): Logger & { warnings: Array<{ message: string; data?: Record<string, unknown> }>; infos: string[] } {
+    const warnings: Array<{ message: string; data?: Record<string, unknown> }> = [];
+    const infos: string[] = [];
+    return { warnings, infos, step() {}, info: (message) => void infos.push(message), warn: (message, data) => void warnings.push(data === undefined ? { message } : { message, data }), error() {} };
+  }
+
+  async function lockedOut(requireEnrollmentCode = false) {
+    const db = createFakePersistence();
+    let t = 1_800_000_000_000;
+    const mfa = await createMfaTotp({ ...config(), requireEnrollmentCode }, db, () => t);
+    const env = { db, mfa, advance: (ms: number) => { t += ms; }, now: () => t };
+    const rootSetup = expectOk(await mfa.startSetup(ROOT));
+    const factor = await enroll(env);
+    expect(expectOk(await mfa.check(ROOT, codeAt(rootSetup.secret, env.now())))).toMatchObject({ kind: "pass" });
+    env.advance(30_000);
+    for (let i = 0; i < 10; i++) expectOk(await mfa.check(ALICE, "000000"));
+    expect(expectOk(await mfa.check(ALICE, codeAt(factor.secret, env.now())))).toMatchObject({ kind: "refuse", reason: "locked" });
+    return { ...env, factor, restart: () => createMfaTotp({ ...config(), requireEnrollmentCode }, db, () => t) };
+  }
+
+  it("removes the factor and its lock, so the account sets up a new one without an enrollment code while another account has one", async () => {
+    const env = await lockedOut(true);
+    const logger = recordingLogger();
+    const mfa = await env.restart();
+    await recoverFactor(env.db, recovery, findAccount, logger, env.now);
+    expect(expectOk(await mfa.check(ALICE, codeAt(env.factor.secret, env.now())))).toEqual({ kind: "refuse", reason: "setup-required" });
+    expect(expectOk(await mfa.factorStates()).get(ALICE.id)).toBe("none");
+    expect(expectOk(await mfa.usersWithFactor())).toEqual(new Set([ROOT.id]));
+    await enroll({ ...env, mfa });
+    expect(logger.warnings).toEqual([
+      { message: 'mfa/totp: recovery is set for account "alice"; remove it from the configuration once the account has signed in' },
+      { message: 'mfa/totp: recovery removed the second factor of account "alice"; it sets up a new one at its next sign-in', data: { userId: ALICE.id } },
+    ]);
+    expect(JSON.stringify(logger.warnings)).not.toContain(recovery.passwordHash);
+  });
+
+  it("a restart with the same value keeps the factor set up since, but still warns", async () => {
+    const env = await lockedOut();
+    const mfa = await env.restart();
+    await recoverFactor(env.db, recovery, findAccount, recordingLogger(), env.now);
+    const renewed = await enroll({ ...env, mfa });
+
+    const logger = recordingLogger();
+    const restarted = await env.restart();
+    await recoverFactor(env.db, recovery, findAccount, logger, env.now);
+    expect(expectOk(await restarted.usersWithFactor())).toEqual(new Set([ALICE.id, ROOT.id]));
+    env.advance(30_000);
+    expect(expectOk(await restarted.check(ALICE, codeAt(renewed.secret, env.now())))).toEqual({ kind: "pass" });
+    expect(logger.warnings).toEqual([{ message: 'mfa/totp: recovery is set for account "alice"; remove it from the configuration once the account has signed in' }]);
+    expect(logger.infos).toHaveLength(1);
+    expect(logger.infos[0]).toMatch(/^mfa\/totp: recovery for account "alice" was applied at \d{4}-\d\d-\d\dT.*; it applies again only with another passwordHash$/);
+    expect(expectOk(await env.db.count(RECOVERIES, {}))).toBe(1);
+  });
+
+  it("applies again with another value", async () => {
+    const env = await lockedOut();
+    const mfa = await env.restart();
+    await recoverFactor(env.db, recovery, findAccount, recordingLogger(), env.now);
+    await enroll({ ...env, mfa });
+    await recoverFactor(env.db, { ...recovery, passwordHash: hashPassword("a third password") }, findAccount, recordingLogger(), env.now);
+    expect(expectOk(await mfa.usersWithFactor())).toEqual(new Set([ROOT.id]));
+  });
+
+  it("changes nothing and remembers nothing for a name no account has", async () => {
+    const env = await lockedOut();
+    const logger = recordingLogger();
+    await recoverFactor(env.db, { ...recovery, username: "Alice" }, findAccount, logger, env.now);
+    expect(logger.warnings[1]?.message).toBe('mfa/totp: recovery names no account "Alice" (names match as stored, letter case included); nothing was changed');
+    expect(expectOk(await env.mfa.usersWithFactor())).toEqual(new Set([ALICE.id, ROOT.id]));
+    expect(expectOk(await env.db.count(RECOVERIES, {}))).toBe(0);
+  });
+
+  it("looks the account up trimmed and in NFC, and leaves an empty factor for an account that had none", async () => {
+    const db = createFakePersistence();
+    const mfa = await createMfaTotp(config(), db);
+    const logger = recordingLogger();
+    const asked: string[] = [];
+    await recoverFactor(db, { ...recovery, username: " alice " }, async (username) => { asked.push(username); return ok(ALICE.id); }, logger);
+    expect(asked).toEqual(["alice"]);
+    expect(logger.warnings[1]?.message).toBe('mfa/totp: recovery found no second factor for account "alice"; it sets up a new one at its next sign-in');
+    expect(expectOk(await mfa.factorStates())).toEqual(new Map([[ALICE.id, "none"]]));
+  });
+
+  it("checks the hash like the authn module: one that is not a scrypt hash stops the start, one that checks no password changes nothing", async () => {
+    const env = await lockedOut();
+    await expect(recoverFactor(env.db, { ...recovery, passwordHash: "the new password" }, findAccount, recordingLogger(), env.now)).rejects.toThrow(/^mfa\/totp: passwordHash must look like .*recovery: not a scrypt hash$/);
+    const logger = recordingLogger();
+    await recoverFactor(env.db, { ...recovery, passwordHash: "scrypt$zz$zz" }, findAccount, logger, env.now);
+    expect(logger.warnings[1]?.message).toMatch(/^mfa\/totp: recovery.passwordHash checks no password \(.*\); nothing was changed$/);
+    expect(expectOk(await env.mfa.usersWithFactor())).toEqual(new Set([ALICE.id, ROOT.id]));
+    expect(expectOk(await env.db.count(RECOVERIES, {}))).toBe(0);
+  });
+
+  it("stops the start when the accounts cannot be read", async () => {
+    const db = createFakePersistence();
+    await createMfaTotp(config(), db);
+    await expect(recoverFactor(db, recovery, async () => err(failure("TRANSIENT", "the database is busy")), recordingLogger())).rejects.toThrow("mfa/totp: setup failed: the database is busy");
   });
 });

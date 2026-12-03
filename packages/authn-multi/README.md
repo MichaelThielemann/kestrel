@@ -6,7 +6,8 @@ signs anyone in. It does hold the password hashes: keep those copies as private 
 `bootstrap` creates the first user when the user collection is empty so a fresh install is not
 locked out. Identity claims: `{ username, roles }`.
 Config: `identifier` (`username` | `email` – the credential field), `minPasswordLength`,
-`sessionTtlSeconds`, `secureCookie`, `adminPermission`, `bootstrap { username, passwordHash, roles }`.
+`sessionTtlSeconds`, `secureCookie`, `adminPermission`, `bootstrap { username, passwordHash, roles }`,
+`recovery { username, passwordHash }` (see "Locked out").
 
 The username is the identity – there is no e-mail field on a user. Roles are plain strings: the
 module never learns which ones a site defines, because `authz@1` maps roles to permissions and
@@ -18,8 +19,7 @@ nobody is known to be an admin and the guard stays silent.
 
 **One admin account.** With `authz@1` present, boot logs one warning (level `warn`) while exactly one active
 account holds `adminPermission`: if that account loses its password or its second factor, user management,
-system settings and restore stay blocked until someone edits the database (see "Locked out" in the
-`mfa-totp` README). A fresh install has only the `bootstrap` account and so warns at every start until a second
+system settings and restore stay blocked until the account is recovered (see "Locked out"). A fresh install has only the `bootstrap` account and so warns at every start until a second
 account with the permission exists; creating it ends the warning. There is no switch to silence it. Without
 `authz@1`, or when `createAuthnMulti` gets no `logger` (its optional fifth parameter, which the module passes
 from its dependencies), nothing is checked or logged.
@@ -54,11 +54,45 @@ A stored hash whose salt or key is not hex of even length, or whose key is under
 password: the login is answered like one for an unknown name, `changePassword` answers `VALIDATION` and
 `confirmPassword` fails, and the first such check per user and process logs a warning with the user's
 id (never the hash). Another account with `adminPermission` gives it a new password with
-`authn.setPassword`; for the only admin, write a new hash into its `authn_users` row as "Locked out" in the
-`mfa-totp` README describes. A `bootstrap.passwordHash` like that logs a warning at start and the bootstrap user
+`authn.setPassword`; for the only admin, see "Locked out". A `bootstrap.passwordHash` like that logs a warning at start and the bootstrap user
 is not created; with a fixed hash it is created at the next start, as long as there is no user yet. A
 `bootstrap.passwordHash` that is not a `scrypt$` or `scrypt2$` hash at all, or a `scrypt2` hash outside
 the bounds above, stops the start.
+
+**Locked out.** When the only administrator has forgotten the password, or lost the device and the recovery
+codes of its second factor, nobody can help through the product: `authn.setPassword` and `mfa.reset` refuse the
+caller's own account. `recovery` gives the account back at the next start, without a route and without touching
+the database by hand:
+
+1. Make a new password hash outside the server, so the password never reaches the server's shell or
+   environment. It must meet `minPasswordLength` (default 12); the hash does not carry the length, so nothing checks
+   it later. In a Bash shell, `read` takes the password without echo and `printf` is built in, so it appears in no
+   process list or shell history:
+
+   `read -rs PW && printf '%s' "$PW" | node -e 'const c = require("node:crypto"); const s = c.randomBytes(16); console.log("scrypt$" + s.toString("hex") + "$" + c.scryptSync(require("node:fs").readFileSync(0, "utf8"), s, 64).toString("hex"))'; unset PW`
+
+   The hash is not the password, but keep it as private as the database.
+2. Set `recovery: { username, passwordHash }` in the config of this module and, with `mfa-totp`, the same value as
+   its `recovery`. `username` is the account's name as stored (trimmed and in NFC, letter case included).
+3. Restart the server. At start, this module sets the hash on that account and ends all its sessions; `mfa-totp`
+   removes the account's second factor and its lock, so the account sets up a new factor at its next sign-in,
+   without an enrollment code. The roles and the active flag stay as they are, and no account is created: a name
+   that no account has changes nothing and logs a warning. A deactivated account stays deactivated, with a warning.
+4. Sign in with the new password and set up the new second factor.
+5. Remove `recovery` from the config and restart.
+
+Each value applies once. The module keeps a digest of the name and hash it applied in its own collection
+`authn_recoveries` (`mfa-totp` in `mfa_recoveries`), never the hash itself, so a restart with the same value ends no
+session again and leaves a password or a second factor set since alone; only another `passwordHash` applies again.
+Every start logs a warning while `recovery` is set, and the start that applies it logs a warning that names the
+account and its id; that line is the only record of the change, there is no audit entry. The hash is checked like
+`bootstrap.passwordHash`: one that is not a `scrypt$` or `scrypt2$` hash, or a `scrypt2` hash outside the bounds
+above, stops the start; one that checks no password logs a warning and changes nothing. The CLI's
+`kestrel user set-password <name>` sets a password without changing the configuration, but only while the server is
+stopped and its database file is at hand; use `recovery` where the server cannot be stopped, for example on Cloud
+Foundry, where the file lives on the container's disk, and whenever the second factor is lost as well.
+
+Keep at least two administrator accounts so that none of this is needed (see "One admin account").
 
 **Login names.** `createUser`, `updateUser` and `bootstrap` store the name trimmed and in Unicode NFC,
 so `Anna` typed with a trailing space or pasted in decomposed form is stored as `Anna`; renaming a user to
@@ -150,6 +184,9 @@ concerns), an e-mail field.
 | `bootstrap.username` | string | no | – |
 | `bootstrap.passwordHash` | string | no | *(secret)* |
 | `bootstrap.roles` | array | no | `[]` |
+| `recovery` | object | no | – |
+| `recovery.username` | string | no | – |
+| `recovery.passwordHash` | string | no | *(secret)* |
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|

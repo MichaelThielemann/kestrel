@@ -3,7 +3,11 @@ import { AUTHN } from "@michaelthielemann/kestrel-contracts/authn";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
 import { createAuthnFake, fakeAuthnSteps, FAKE_AUTHN_WRITES } from "@michaelthielemann/kestrel-contracts/testing/fakeAuthn";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
+import { err, failure } from "@michaelthielemann/kestrel-contracts/errors";
+import { hashPassword } from "@michaelthielemann/kestrel-contracts/helpers/password";
+import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import { ok } from "@michaelthielemann/kestrel/result";
 import type { Contract } from "@michaelthielemann/kestrel/defineContract";
 import type { Deps } from "@michaelthielemann/kestrel/defineModule";
 import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
@@ -207,3 +211,49 @@ describe("mfa/totp lockout at sign-in", () => {
   });
 });
 
+
+describe("mfa/totp recovery option", () => {
+  const recovery = { username: "alice", passwordHash: hashPassword("a replacement password") };
+
+  function depsWith(authn: unknown, db = createFakePersistence(), warnings: string[] = []): Deps {
+    const providers = new Map<string, unknown>([[PERSISTENCE.name, db], [AUTHN.name, authn]]);
+    return {
+      get: <T>(contract: Contract<T>): T => boundaryCast<T>(providers.get(contract.name), "host"),
+      find: () => undefined,
+      logger: { ...silentLogger, warn: (message) => void warnings.push(message) },
+      root: process.cwd(),
+      eventTriggers: [],
+    };
+  }
+
+  it("takes { username, passwordHash }, keeps the hash secret and refuses anything else", () => {
+    expect(configSchema.safeParse({ secretKey: KEY, recovery }).success).toBe(true);
+    expect(configSchema.safeParse({ secretKey: KEY, recovery: { username: "alice" } }).success).toBe(false);
+    expect(configSchema.safeParse({ secretKey: KEY, recovery: { ...recovery, userId: "u-1" } }).success).toBe(false);
+    expect(configSchema.safeParse({ secretKey: KEY, recovery: { ...recovery, passwordHash: "the new password" } }).success).toBe(false);
+    expect(configSchema.shape.recovery.unwrap().shape.passwordHash.description).toBe("secret");
+  });
+
+  it("finds the account through the accounts the authn module lists", async () => {
+    const listed = [{ id: "u-bob", username: "bob" }, { id: "u-alice", username: "alice" }];
+    const authn = { ...createAuthnFake(), listUsers: async () => ok(listed) };
+    const db = createFakePersistence();
+    const warnings: string[] = [];
+    await module.setup(configSchema.parse({ secretKey: KEY, recovery }), depsWith(authn, db, warnings));
+    expect(warnings).toEqual([
+      'mfa/totp: recovery is set for account "alice"; remove it from the configuration once the account has signed in',
+      'mfa/totp: recovery found no second factor for account "alice"; it sets up a new one at its next sign-in',
+    ]);
+    expect(expectOk(await db.findMany<{ id: string; userId: string }>("mfa_factors", {})).items.map((row) => row.userId)).toEqual(["u-alice"]);
+  });
+
+  it("stops the start when the authn module lists no accounts, or fails to", async () => {
+    await expect(module.setup(configSchema.parse({ secretKey: KEY, recovery }), depsWith(createAuthnFake()))).rejects.toThrow("mfa/totp: recovery needs an authn@1 module that lists its accounts (listUsers), such as authn/multi");
+    const failing = { ...createAuthnFake(), listUsers: async () => err(failure("TRANSIENT", "the database is busy")) };
+    await expect(module.setup(configSchema.parse({ secretKey: KEY, recovery }), depsWith(failing))).rejects.toThrow("mfa/totp: setup failed: could not read the accounts: the database is busy");
+  });
+
+  it("needs no account list without the option", async () => {
+    await expect(module.setup(configSchema.parse({ secretKey: KEY }), depsWith(createAuthnFake()))).resolves.toBeDefined();
+  });
+});

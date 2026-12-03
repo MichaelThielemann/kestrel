@@ -1,10 +1,14 @@
-import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import type { Identity } from "@michaelthielemann/kestrel-contracts/authn";
 import type { Authz, AuthzError } from "@michaelthielemann/kestrel-contracts/authz";
 import { customFailure, err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Document, Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence";
+import { checkPasswordHash, malformedHashError } from "@michaelthielemann/kestrel-contracts/helpers/password";
+import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 
 export const FACTORS = "mfa_factors";
+/** One row per applied `recovery` value, keyed by a digest of its name and hash, so a restart with the same value removes no factor set up since. */
+export const RECOVERIES = "mfa_recoveries";
 
 /** Who must have a second factor before signing in: everyone, nobody, or the accounts holding one of the permissions. */
 export type Enforce = "all" | "none" | { permissions: string[] };
@@ -193,6 +197,8 @@ export async function createMfaTotp(config: Config, db: Persistence, now: () => 
   const enrollmentDigest = (code: string): string => createHmac("sha256", recoveryKey).update(`enrollment:${normalized(code)}`).digest("base64url");
   const ready = await db.ensureCollection(FACTORS, { userId: { type: "string", unique: true }, secret: "string", confirmed: "boolean", lastStep: "number", recovery: "json", createdAt: "number", failures: "number", locks: "number", lockedUntil: "number", knownFailures: "number", knownLocks: "number", knownLockedUntil: "number", devices: "json", rev: "number", enrollment: "string" });
   if (isErr(ready)) throw new Error(`mfa/totp: setup failed: ${ready.error.message}`);
+  const recoveriesReady = await db.ensureCollection(RECOVERIES, { appliedAt: "number" });
+  if (isErr(recoveriesReady)) throw new Error(`mfa/totp: setup failed: ${recoveriesReady.error.message}`);
 
   const factorOf = (userId: string): Promise<Result<FactorRow | null, PersistenceError>> => db.findOne<FactorRow>(FACTORS, { userId });
 
@@ -416,4 +422,62 @@ export async function createMfaTotp(config: Config, db: Persistence, now: () => 
       return ok(new Map(rows.value.items.map((row) => [row.userId, stateOf(row)])));
     },
   };
+}
+
+/** The account whose second factor a recovery removes, and the value that tells one recovery from the next: the password hash given to the authn module's own recovery. */
+export interface Recovery {
+  username: string;
+  passwordHash: string;
+}
+
+/** The id of the account stored under exactly `username`, or `null` when there is none. */
+export type FindAccount = (username: string) => Promise<Result<string | null, KestrelError<"TRANSIENT">>>;
+
+interface RecoveryRow extends Document {
+  appliedAt: number;
+}
+
+function blankFactor(userId: string, createdAt: number): Omit<FactorRow, "id"> {
+  return { userId, secret: "", confirmed: false, lastStep: 0, recovery: [], createdAt, failures: 0, locks: 0, lockedUntil: 0, knownFailures: 0, knownLocks: 0, knownLockedUntil: 0, devices: [], rev: 0, enrollment: null };
+}
+
+/**
+ * Removes the second factor of the account `recovery.username` names (trimmed, in NFC, matched as stored), with its
+ * lock and known devices, and leaves an empty factor row, so the account sets up a new factor at its next sign-in
+ * without an enrollment code. Applies once per value: a start with a value already applied changes nothing, so a
+ * factor set up since stays. The hash is checked like the authn module checks it: one that is not a scrypt hash
+ * throws, one that checks no password changes nothing. Logs a warning at every call, while the value is configured. Needs the collections
+ * `createMfaTotp` ensures; throws when the database or `findAccount` fails.
+ */
+export async function recoverFactor(db: Persistence, recovery: Recovery, findAccount: FindAccount, logger: Logger, now: () => number = Date.now): Promise<void> {
+  const username = recovery.username.normalize("NFC").trim();
+  logWarn(logger, `mfa/totp: recovery is set for account "${username}"; remove it from the configuration once the account has signed in`);
+  const checked = checkPasswordHash(recovery.passwordHash);
+  if (!checked.ok && checked.kind === "malformed") throw malformedHashError("mfa/totp", `recovery: ${checked.reason}`);
+  if (!checked.ok) {
+    logWarn(logger, `mfa/totp: recovery.passwordHash checks no password (${checked.reason}); nothing was changed`);
+    return;
+  }
+  const id = createHash("sha256").update(`mfa/totp recovery\0${username}\0${recovery.passwordHash}`).digest("base64url");
+  const applied = await db.findOne<RecoveryRow>(RECOVERIES, { id });
+  if (isErr(applied)) throw new Error(`mfa/totp: setup failed: ${applied.error.message}`);
+  if (applied.value) {
+    logger.info(`mfa/totp: recovery for account "${username}" was applied at ${new Date(applied.value.appliedAt).toISOString()}; it applies again only with another passwordHash`);
+    return;
+  }
+  const found = await findAccount(username);
+  if (isErr(found)) throw new Error(`mfa/totp: setup failed: ${found.error.message}`);
+  const userId = found.value;
+  if (userId === null) {
+    logWarn(logger, `mfa/totp: recovery names no account "${username}" (names match as stored, letter case included); nothing was changed`);
+    return;
+  }
+  const removed = await db.deleteMany(FACTORS, { userId });
+  if (isErr(removed)) throw new Error(`mfa/totp: setup failed: ${removed.error.message}`);
+  const blank = await db.createOne<FactorRow>(FACTORS, blankFactor(userId, now()));
+  if (isErr(blank)) throw new Error(`mfa/totp: setup failed: ${blank.error.message}`);
+  const marked = await db.createOne<RecoveryRow>(RECOVERIES, { id, appliedAt: now() });
+  if (isErr(marked) && marked.error.code !== "CONFLICT") throw new Error(`mfa/totp: setup failed: ${marked.error.message}`);
+  const what = removed.value > 0 ? "removed the second factor of" : "found no second factor for";
+  logWarn(logger, `mfa/totp: recovery ${what} account "${username}"; it sets up a new one at its next sign-in`, { userId });
 }

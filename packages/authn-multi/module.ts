@@ -35,6 +35,11 @@ export const configSchema = z
       .default("scrypt")
       .describe('The format new password hashes are written in. "scrypt2" (N=16384, r=8, p=5) also rehashes an older hash at the next successful login or password confirmation; releases before it cannot read such hashes. Keep it on once set: after switching back, accounts with a scrypt2 hash answer more slowly than unknown names'),
     bootstrap: z.object({ username: z.string().min(1), passwordHash: z.string().regex(/^scrypt2?\$/).describe("secret"), roles: z.array(z.string()).default([]) }).strict().optional(),
+    recovery: z
+      .object({ username: z.string().min(1), passwordHash: z.string().regex(/^scrypt2?\$/).describe("secret") })
+      .strict()
+      .optional()
+      .describe("Emergency access after a lockout: at the next start, sets passwordHash on the existing account named username and ends its sessions, once per value; remove it once the account has signed in"),
   })
   .strict();
 

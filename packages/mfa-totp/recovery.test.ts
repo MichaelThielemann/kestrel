@@ -1,14 +1,12 @@
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { boot as bootKestrel } from "@michaelthielemann/kestrel";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
-import { silentLogger } from "@michaelthielemann/kestrel/logger";
-import audit from "@michaelthielemann/kestrel-audit-persistence";
+import type { Logger } from "@michaelthielemann/kestrel/logger";
 import authnMulti from "@michaelthielemann/kestrel-authn-multi";
 import { hashPassword, verifyPassword } from "@michaelthielemann/kestrel-authn-multi/impl";
 import persistence from "@michaelthielemann/kestrel-persistence-sqlite";
@@ -21,8 +19,7 @@ const NEW_PASSWORD = "a replacement password";
 const SECOND_PASSWORD = "the second long password";
 const STEP_MS = 30_000;
 const MID_STEP = Math.floor(1_800_000_000_000 / STEP_MS) * STEP_MS + STEP_MS / 2;
-const README = readFileSync(new URL("./README.md", import.meta.url), "utf8");
-const SCRIPT = /```js\n(import \{ randomUUID \}[\s\S]*?)```/.exec(README)?.[1] ?? "";
+const AUTHN_README = readFileSync(new URL("../authn-multi/README.md", import.meta.url), "utf8");
 
 let directory = "";
 
@@ -30,7 +27,6 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(MID_STEP);
   directory = mkdtempSync(join(tmpdir(), "kestrel-recovery-"));
-  writeFileSync(join(directory, "recover.mjs"), SCRIPT);
 });
 
 afterEach(() => {
@@ -38,32 +34,42 @@ afterEach(() => {
   rmSync(directory, { recursive: true, force: true });
 });
 
-type Post = (pipeline: string, body: Record<string, unknown>, headers?: Record<string, string>) => Promise<{ status: number; code?: string; result?: unknown; details?: unknown }>;
+type Post = (pipeline: string, body: Record<string, unknown>, headers?: Record<string, string>) => Promise<{ status: number; code?: string; result?: unknown }>;
 
-async function bootInstance(requireEnrollmentCode: boolean) {
+interface Recovery {
+  username: string;
+  passwordHash: string;
+}
+
+function recordingLogger(): Logger & { warnings: string[] } {
+  const warnings: string[] = [];
+  return { warnings, step() {}, info() {}, warn: (message) => void warnings.push(message), error() {} };
+}
+
+async function bootInstance(options: { requireEnrollmentCode?: boolean; recovery?: Recovery; logger?: Logger } = {}) {
   const file = join(directory, "kestrel.db");
+  const recovery = options.recovery === undefined ? {} : { recovery: options.recovery };
   const kestrel = await bootKestrel({
     config: {
       modules: [
         { use: "@michaelthielemann/kestrel-persistence-sqlite", config: { file } },
-        { use: "@michaelthielemann/kestrel-authn-multi", config: { bootstrap: { username: "owner", passwordHash: hashPassword(OLD_PASSWORD) } } },
-        { use: "@michaelthielemann/kestrel-mfa-totp", config: { secretKey: KEY, enforce: "all", requireEnrollmentCode } },
-        { use: "@michaelthielemann/kestrel-audit-persistence", config: {} },
+        { use: "@michaelthielemann/kestrel-authn-multi", config: { bootstrap: { username: "owner", passwordHash: hashPassword(OLD_PASSWORD) }, ...recovery } },
+        { use: "@michaelthielemann/kestrel-mfa-totp", config: { secretKey: KEY, enforce: "all", requireEnrollmentCode: options.requireEnrollmentCode ?? false, ...recovery } },
       ],
       triggers: [],
       http: null,
     },
-    modules: [persistence, authnMulti, module, audit],
+    modules: [persistence, authnMulti, module],
     pipelines: [
       definePipeline({ name: "login", steps: ["authn.login", "mfa.check"] }),
       definePipeline({ name: "setup", steps: ["mfa.startSetup"] }),
       definePipeline({ name: "createUser", steps: ["authn.createUser"] }),
       definePipeline({ name: "whoami", steps: ["authn.requireUser", "authn.loadIdentity"] }),
     ],
-    logger: silentLogger,
+    logger: options.logger ?? recordingLogger(),
   });
   const post: Post = (pipeline, body, headers = {}) => kestrel.run(pipeline, { trigger: { kind: "http", name: `POST /${pipeline}` }, ip: "198.51.100.7", headers, body });
-  return { kestrel, post, file };
+  return { kestrel, post };
 }
 
 function codesOf(secret: string) {
@@ -73,13 +79,13 @@ function codesOf(secret: string) {
   return { code, wrong: () => ["000000", "111111"].find((candidate) => !valid.includes(candidate)) ?? "" };
 }
 
-async function startSetup(post: Post, username: string, password: string, enrollmentCode?: string) {
-  const started = await post("setup", { username, password, ...(enrollmentCode === undefined ? {} : { enrollmentCode }) });
+async function startSetup(post: Post, username: string, password: string) {
+  const started = await post("setup", { username, password });
   expect(started.status).toBe(200);
   return codesOf(boundaryCast<{ secret: string }>(started.result, "json").secret);
 }
 
-async function confirm(post: Post, codes: ReturnType<typeof codesOf>, username: string, password: string, offset: number): Promise<{ code: (offset: number) => string; wrong: () => string; token: string }> {
+async function confirm(post: Post, codes: ReturnType<typeof codesOf>, username: string, password: string, offset: number) {
   const confirmed = await post("login", { username, password, code: codes.code(offset) });
   expect(confirmed.status).toBe(200);
   return { ...codes, token: boundaryCast<{ token: string }>(confirmed.result, "json").token };
@@ -89,192 +95,106 @@ async function enroll(post: Post, username: string, password: string, offset: nu
   return confirm(post, await startSetup(post, username, password), username, password, offset);
 }
 
-async function enrollTwo(post: Post) {
-  expect((await post("createUser", { username: "second", password: SECOND_PASSWORD })).status).toBe(200);
-  const owner = await startSetup(post, "owner", OLD_PASSWORD);
-  const second = await startSetup(post, "second", SECOND_PASSWORD);
-  const confirmedOwner = await confirm(post, owner, "owner", OLD_PASSWORD, -1);
-  await confirm(post, second, "second", SECOND_PASSWORD, -1);
-  return confirmedOwner;
-}
+const whoami = (post: Post, token: string) => post("whoami", {}, { authorization: `Bearer ${token}` });
 
-function withEnv(env: Record<string, string>): Record<string, string> {
-  return Object.fromEntries(Object.entries(env).filter(([, value]) => value !== ""));
-}
+const RECOVERY_LINES = [
+  'authn/multi: recovery is set for account "owner"; remove it from the configuration once the account has signed in',
+  'mfa/totp: recovery is set for account "owner"; remove it from the configuration once the account has signed in',
+];
 
-function runScript(file: string, userId: string | undefined, env: Record<string, string>): Promise<{ status: number | null; stdout: string; stderr: string }> {
-  const environment: Record<string, string> = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => typeof entry[1] === "string" && entry[0] !== "FACTOR" && entry[0] !== "NEW_PASSWORD_HASH"));
-  const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", join(directory, "recover.mjs"), file, ...(userId === undefined ? [] : [userId])], { env: { ...environment, ...withEnv(env) } });
-  let stdout = "";
-  let stderr = "";
-  child.stdout.on("data", (chunk: Buffer) => void (stdout += chunk.toString()));
-  child.stderr.on("data", (chunk: Buffer) => void (stderr += chunk.toString()));
-  return new Promise((resolve, reject) => {
-    child.on("error", reject);
-    child.on("close", (status) => resolve({ status, stdout, stderr }));
-  });
-}
+describe("emergency access at boot after the only administrator is locked out", () => {
+  it("sets the password and removes the factor of the named account, ends its sessions, and lets it set up a new factor", async () => {
+    const before = await bootInstance();
+    const lost = await enroll(before.post, "owner", OLD_PASSWORD, -1);
+    expect((await whoami(before.post, lost.token)).status).toBe(200);
+    await before.kestrel.stop();
 
-function audited(file: string): Array<{ event: string; identityId: string | null; params: Record<string, string> }> {
-  const db = new DatabaseSync(file, { readOnly: true });
-  try {
-    return db.prepare('SELECT "event", "identityId", "params" FROM audit_entries WHERE "params" LIKE \'%"via":"database"%\' ORDER BY "event"').all().map((row) => ({ event: String(row.event), identityId: row.identityId === null ? null : String(row.identityId), params: boundaryCast<Record<string, string>>(JSON.parse(String(row.params)), "json") }));
-  } finally {
-    db.close();
-  }
-}
-
-async function ownerId(file: string): Promise<string> {
-  const listing = await runScript(file, undefined, {});
-  expect(listing.status).toBe(0);
-  const line = listing.stdout.split("\n").find((entry) => entry.includes(" owner "));
-  return line?.split(" ")[0] ?? "";
-}
-
-describe("recovering the only administrator against a running instance", () => {
-  it("has the script in the README", () => {
-    expect(SCRIPT).toContain("node:sqlite");
-  });
-
-  it("lists the accounts", async () => {
-    const { kestrel, file } = await bootInstance(false);
-    const listing = await runScript(file, undefined, {});
-    expect(listing.status).toBe(0);
-    expect(listing.stdout).toMatch(/^[0-9a-f-]{36} owner active \["?/);
-    await kestrel.stop();
-  });
-
-  it("resets the factor and the password, ends the old session and lets the owner set up a new factor", async () => {
-    const { kestrel, post, file } = await bootInstance(false);
-    const first = await enroll(post, "owner", OLD_PASSWORD, -1);
-    expect((await post("whoami", {}, { authorization: `Bearer ${first.token}` })).status).toBe(200);
-    const id = await ownerId(file);
-
-    const hash = hashPassword(NEW_PASSWORD);
-    const run = await runScript(file, id, { FACTOR: "delete", NEW_PASSWORD_HASH: hash });
-    expect(run.stderr).toBe("");
-    expect(run.status).toBe(0);
-
-    expect((await post("whoami", {}, { authorization: `Bearer ${first.token}` })).status).toBe(401);
-    expect((await post("login", { username: "owner", password: OLD_PASSWORD, code: first.code(0) })).status).toBe(401);
-    const noFactor = await post("login", { username: "owner", password: NEW_PASSWORD });
-    expect(noFactor.status).toBe(401);
-    expect(noFactor.code).toBe("SECOND_FACTOR_SETUP_REQUIRED");
-
-    const second = await enroll(post, "owner", NEW_PASSWORD, 0);
-    expect((await post("whoami", {}, { authorization: `Bearer ${second.token}` })).status).toBe(200);
-
-    expect(audited(file)).toEqual([
-      { event: "user.passwordSet", identityId: null, params: { id, via: "database" } },
-      { event: "user.secondFactorReset", identityId: null, params: { id, via: "database" } },
+    const logger = recordingLogger();
+    const { kestrel, post } = await bootInstance({ recovery: { username: "owner", passwordHash: hashPassword(NEW_PASSWORD) }, logger });
+    expect(logger.warnings.filter((line) => line.includes("recovery"))).toEqual([
+      RECOVERY_LINES[0],
+      'authn/multi: recovery set a new password for account "owner" and ended its sessions',
+      RECOVERY_LINES[1],
+      'mfa/totp: recovery removed the second factor of account "owner"; it sets up a new one at its next sign-in',
     ]);
+    expect((await whoami(post, lost.token)).status).toBe(401);
+    expect((await post("login", { username: "owner", password: OLD_PASSWORD, code: lost.code(0) })).status).toBe(401);
+    expect((await post("login", { username: "owner", password: NEW_PASSWORD, code: lost.code(0) })).code).toBe("SECOND_FACTOR_SETUP_REQUIRED");
+    const renewed = await enroll(post, "owner", NEW_PASSWORD, 0);
+    expect((await whoami(post, renewed.token)).status).toBe(200);
     await kestrel.stop();
   });
 
-  it("resets only the password when the factor is intact", async () => {
-    const { kestrel, post, file } = await bootInstance(false);
-    const first = await enroll(post, "owner", OLD_PASSWORD, -1);
-    const run = await runScript(file, await ownerId(file), { NEW_PASSWORD_HASH: hashPassword(NEW_PASSWORD) });
-    expect(run.status).toBe(0);
-    expect((await post("login", { username: "owner", password: OLD_PASSWORD, code: first.code(0) })).status).toBe(401);
-    expect((await post("login", { username: "owner", password: NEW_PASSWORD, code: first.code(1) })).status).toBe(200);
+  it("a restart with the same value ends no session again and keeps the factor set up since, and warns until the value is removed", async () => {
+    const recovery = { username: "owner", passwordHash: hashPassword(NEW_PASSWORD) };
+    await (await bootInstance()).kestrel.stop();
+    const recovered = await bootInstance({ recovery });
+    const renewed = await enroll(recovered.post, "owner", NEW_PASSWORD, -1);
+    await recovered.kestrel.stop();
+
+    const logger = recordingLogger();
+    const again = await bootInstance({ recovery, logger });
+    expect(logger.warnings.filter((line) => line.includes("recovery"))).toEqual(RECOVERY_LINES);
+    expect((await whoami(again.post, renewed.token)).status).toBe(200);
+    expect((await again.post("login", { username: "owner", password: NEW_PASSWORD })).code).toBe("SECOND_FACTOR_REQUIRED");
+    expect((await again.post("login", { username: "owner", password: NEW_PASSWORD, code: renewed.code(0) })).status).toBe(200);
+    await again.kestrel.stop();
+
+    const quiet = recordingLogger();
+    const removed = await bootInstance({ logger: quiet });
+    expect(quiet.warnings.filter((line) => line.includes("recovery"))).toEqual([]);
+    expect((await whoami(removed.post, renewed.token)).status).toBe(200);
+    await removed.kestrel.stop();
+  });
+
+  it("with requireEnrollmentCode, lets the account set up a new factor without a code while another account has one, and lifts the lock with the factor", async () => {
+    const before = await bootInstance({ requireEnrollmentCode: true });
+    expect((await before.post("createUser", { username: "second", password: SECOND_PASSWORD })).status).toBe(200);
+    const owner = await startSetup(before.post, "owner", OLD_PASSWORD);
+    const second = await startSetup(before.post, "second", SECOND_PASSWORD);
+    const lost = await confirm(before.post, owner, "owner", OLD_PASSWORD, -1);
+    await confirm(before.post, second, "second", SECOND_PASSWORD, -1);
+    await Promise.all(Array.from({ length: 12 }, () => before.post("login", { username: "owner", password: OLD_PASSWORD, code: lost.wrong() })));
+    expect((await before.post("login", { username: "owner", password: OLD_PASSWORD, code: lost.code(0) })).status).toBe(429);
+    await before.kestrel.stop();
+
+    const { kestrel, post } = await bootInstance({ requireEnrollmentCode: true, recovery: { username: "owner", passwordHash: hashPassword(NEW_PASSWORD) } });
+    const renewed = await enroll(post, "owner", NEW_PASSWORD, 0);
+    expect((await whoami(post, renewed.token)).status).toBe(200);
     await kestrel.stop();
   });
 
-  it("lifts the lock of a factor after wrong codes and keeps the factor", async () => {
-    const { kestrel, post, file } = await bootInstance(false);
-    const factor = await enroll(post, "owner", OLD_PASSWORD, -1);
-    const wave = await Promise.all(Array.from({ length: 12 }, () => post("login", { username: "owner", password: OLD_PASSWORD, code: factor.wrong() })));
-    expect(wave.some((result) => result.status === 429)).toBe(true);
-    expect((await post("login", { username: "owner", password: OLD_PASSWORD, code: factor.code(0) })).status).toBe(429);
+  it("finds the same account in both modules for a name given with blanks around it and in decomposed form", async () => {
+    const before = await bootInstance();
+    expect((await before.post("createUser", { username: "Zoë", password: SECOND_PASSWORD })).status).toBe(200);
+    const lost = await enroll(before.post, "Zoë", SECOND_PASSWORD, -1);
+    await before.kestrel.stop();
 
-    const run = await runScript(file, await ownerId(file), { FACTOR: "unlock" });
-    expect(run.status).toBe(0);
-    expect((await post("login", { username: "owner", password: OLD_PASSWORD, code: factor.code(0) })).status).toBe(200);
-    expect(audited(file).map((entry) => entry.event)).toEqual(["user.secondFactorUnlocked"]);
+    const logger = recordingLogger();
+    const { kestrel, post } = await bootInstance({ recovery: { username: " Zoe\u0308 ", passwordHash: hashPassword(NEW_PASSWORD) }, logger });
+    expect(logger.warnings).toContain('authn/multi: recovery set a new password for account "Zoë" and ended its sessions');
+    expect(logger.warnings).toContain('mfa/totp: recovery removed the second factor of account "Zoë"; it sets up a new one at its next sign-in');
+    expect((await whoami(post, lost.token)).status).toBe(401);
+    expect((await post("login", { username: "Zoë", password: NEW_PASSWORD })).code).toBe("SECOND_FACTOR_SETUP_REQUIRED");
     await kestrel.stop();
   });
 
-  it("lifts the lock of the known devices' path together with the factor's lock", async () => {
-    const { kestrel, post, file } = await bootInstance(false);
-    await enroll(post, "owner", OLD_PASSWORD, -1);
-    const writer = new DatabaseSync(file);
-    writer.prepare('UPDATE mfa_factors SET "knownFailures" = 7, "knownLockedUntil" = ?').run(Date.now() + 3_600_000);
-    writer.close();
+  it("changes nothing for a name no account has", async () => {
+    const before = await bootInstance();
+    const kept = await enroll(before.post, "owner", OLD_PASSWORD, -1);
+    await before.kestrel.stop();
 
-    expect((await runScript(file, await ownerId(file), { FACTOR: "unlock" })).status).toBe(0);
-    const reader = new DatabaseSync(file, { readOnly: true });
-    expect({ ...reader.prepare('SELECT "knownFailures", "knownLockedUntil" FROM mfa_factors').get() }).toEqual({ knownFailures: 0, knownLockedUntil: 0 });
-    reader.close();
+    const logger = recordingLogger();
+    const { kestrel, post } = await bootInstance({ recovery: { username: "nobody", passwordHash: hashPassword(NEW_PASSWORD) }, logger });
+    expect(logger.warnings).toContain('authn/multi: recovery names no account "nobody" (names match as stored, letter case included); recovery creates no account, so nothing was changed');
+    expect(logger.warnings).toContain('mfa/totp: recovery names no account "nobody" (names match as stored, letter case included); nothing was changed');
+    expect((await whoami(post, kept.token)).status).toBe(200);
+    expect((await post("login", { username: "nobody", password: NEW_PASSWORD })).status).toBe(401);
     await kestrel.stop();
   });
 
-  it("clears the factor row, so the account sets up a new factor without an enrollment code while another account has one", async () => {
-    const { kestrel, post, file } = await bootInstance(true);
-    await enrollTwo(post);
-
-    const run = await runScript(file, await ownerId(file), { FACTOR: "clear" });
-    expect(run.status).toBe(0);
-    const renewed = await enroll(post, "owner", OLD_PASSWORD, 0);
-    expect((await post("whoami", {}, { authorization: `Bearer ${renewed.token}` })).status).toBe(200);
-    await kestrel.stop();
-  });
-
-  it("empties the factor's known devices when it clears the factor", async () => {
-    const { kestrel, post, file } = await bootInstance(false);
-    await enroll(post, "owner", OLD_PASSWORD, -1);
-    const writer = new DatabaseSync(file);
-    writer.prepare(`UPDATE mfa_factors SET "devices" = '["device-a"]'`).run();
-    writer.close();
-
-    expect((await runScript(file, await ownerId(file), { FACTOR: "clear" })).status).toBe(0);
-    const reader = new DatabaseSync(file, { readOnly: true });
-    expect({ ...reader.prepare('SELECT "devices" FROM mfa_factors').get() }).toEqual({ devices: "[]" });
-    reader.close();
-    await kestrel.stop();
-  });
-
-  it("clears the lock together with the factor, so the new factor is not locked", async () => {
-    const { kestrel, post, file } = await bootInstance(true);
-    const owner = await enrollTwo(post);
-    await Promise.all(Array.from({ length: 12 }, () => post("login", { username: "owner", password: OLD_PASSWORD, code: owner.wrong() })));
-    expect((await post("login", { username: "owner", password: OLD_PASSWORD, code: owner.code(0) })).status).toBe(429);
-
-    expect((await runScript(file, await ownerId(file), { FACTOR: "clear" })).status).toBe(0);
-    const renewed = await enroll(post, "owner", OLD_PASSWORD, 0);
-    expect((await post("whoami", {}, { authorization: `Bearer ${renewed.token}` })).status).toBe(200);
-    await kestrel.stop();
-  });
-
-  it("ends the sessions with the factor, also without a new password", async () => {
-    const { kestrel, post, file } = await bootInstance(false);
-    const owner = await enroll(post, "owner", OLD_PASSWORD, -1);
-    expect((await post("whoami", {}, { authorization: `Bearer ${owner.token}` })).status).toBe(200);
-    expect((await runScript(file, await ownerId(file), { FACTOR: "delete" })).status).toBe(0);
-    expect((await post("whoami", {}, { authorization: `Bearer ${owner.token}` })).status).toBe(401);
-    await kestrel.stop();
-  });
-
-  it("stops without a change or an audit entry for an account that has no second factor", async () => {
-    const { kestrel, post, file } = await bootInstance(false);
-    expect((await post("createUser", { username: "second", password: SECOND_PASSWORD })).status).toBe(200);
-    const listing = await runScript(file, undefined, {});
-    const id = listing.stdout.split("\n").find((entry) => entry.includes(" second "))?.split(" ")[0] ?? "";
-    const session = await post("login", { username: "second", password: SECOND_PASSWORD });
-    expect(session.status).toBe(401);
-    for (const factor of ["delete", "clear", "unlock"]) {
-      const run = await runScript(file, id, { FACTOR: factor, NEW_PASSWORD_HASH: hashPassword(NEW_PASSWORD) });
-      expect(run.status).not.toBe(0);
-      expect(run.stderr).toContain("the account has no second factor");
-      expect(run.stdout).not.toContain("done:");
-    }
-    expect(audited(file)).toEqual([]);
-    expect((await post("login", { username: "second", password: SECOND_PASSWORD })).code).toBe("SECOND_FACTOR_SETUP_REQUIRED");
-    await kestrel.stop();
-  });
-
-  it("makes a hash from the one-liner in the README, reading the password from stdin", async () => {
-    const code = /printf '%s' "\$PW" \| node -e '([^']*)'/.exec(README)?.[1] ?? "";
+  it("makes a hash with the one-liner in the authn-multi README, reading the password from stdin", async () => {
+    const code = /printf '%s' "\$PW" \| node -e '([^']*)'/.exec(AUTHN_README)?.[1] ?? "";
     expect(code).toContain("readFileSync(0");
     const child = spawn(process.execPath, ["-e", code]);
     let stdout = "";
@@ -283,26 +203,5 @@ describe("recovering the only administrator against a running instance", () => {
     await new Promise((resolve) => child.on("close", resolve));
     expect(verifyPassword(NEW_PASSWORD, stdout.trim())).toBe(true);
     expect(verifyPassword("another password", stdout.trim())).toBe(false);
-  });
-
-  it("shows why deleting the row is not enough with requireEnrollmentCode: the account would need a code nobody can issue", async () => {
-    const { kestrel, post, file } = await bootInstance(true);
-    await enrollTwo(post);
-
-    expect((await runScript(file, await ownerId(file), { FACTOR: "delete" })).status).toBe(0);
-    const refused = await post("setup", { username: "owner", password: OLD_PASSWORD });
-    expect(refused.status).toBe(403);
-    expect(refused.code).toBe("ENROLLMENT_CODE_REQUIRED");
-    await kestrel.stop();
-  });
-
-  it("refuses bad input and an unknown account without touching the database", async () => {
-    const { kestrel, file } = await bootInstance(false);
-    expect((await runScript(file, "no-such-id", { FACTOR: "delete" })).status).not.toBe(0);
-    expect((await runScript(file, await ownerId(file), { FACTOR: "everything" })).status).not.toBe(0);
-    expect((await runScript(file, await ownerId(file), { NEW_PASSWORD_HASH: "plain-text" })).status).not.toBe(0);
-    expect((await runScript(file, await ownerId(file), {})).status).not.toBe(0);
-    expect(audited(file)).toEqual([]);
-    await kestrel.stop();
   });
 });

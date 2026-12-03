@@ -2,14 +2,14 @@ import { z } from "zod";
 import { AUTHN, type Authn } from "@michaelthielemann/kestrel-contracts/authn";
 import { AUTHZ } from "@michaelthielemann/kestrel-contracts/authz";
 import "@michaelthielemann/kestrel-contracts/knownDevice";
-import { customFailure } from "@michaelthielemann/kestrel-contracts/errors";
+import { customFailure, err, failure } from "@michaelthielemann/kestrel-contracts/errors";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
 import type { Context } from "@michaelthielemann/kestrel/context";
 import type { Manifest } from "@michaelthielemann/kestrel";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
-import { createMfaTotp, type MfaTotp } from "./impl.ts";
+import { createMfaTotp, recoverFactor, type FindAccount, type MfaTotp } from "./impl.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
 export const configSchema = z
@@ -27,6 +27,11 @@ export const configSchema = z
     knownDeviceMaxFailures: z.number().int().min(3).max(1000).optional().describe("Wrong codes in a row from known devices after which their path is locked; five times maxFailures when unset"),
     knownDeviceLockSeconds: z.number().int().positive().default(86_400).describe("How long the lock of the known devices' path lasts"),
     requireEnrollmentCode: z.boolean().default(false).describe("Whether an account that never had a factor also needs an enrollment code, issued by a reset, to set one up"),
+    recovery: z
+      .object({ username: z.string().min(1), passwordHash: z.string().regex(/^scrypt2?\$/).describe("secret") })
+      .strict()
+      .optional()
+      .describe("Emergency access after a lockout: at the next start, removes the second factor of the account named username, once per value; give it the same value as the recovery of the authn module and remove it once the account has signed in"),
   })
   .strict();
 
@@ -52,6 +57,24 @@ function usernameOf(ctx: Context): string {
   return typeof given === "string" ? given : "";
 }
 
+function listsUsers(value: unknown): value is { listUsers(): Promise<unknown> } {
+  return typeof value === "object" && value !== null && typeof Reflect.get(value, "listUsers") === "function";
+}
+
+function accountFinder(authn: Authn): FindAccount {
+  if (!listsUsers(authn)) throw new Error("mfa/totp: recovery needs an authn@1 module that lists its accounts (listUsers), such as authn/multi");
+  return async (username) => {
+    const listed = await authn.listUsers();
+    if (!isRecord(listed) || listed.ok !== true || !Array.isArray(listed.value)) {
+      const message = isRecord(listed) && isRecord(listed.error) && typeof listed.error.message === "string" ? listed.error.message : "no list of accounts";
+      return err(failure("TRANSIENT", `could not read the accounts: ${message}`));
+    }
+    const accounts: unknown[] = listed.value;
+    for (const user of accounts) if (isRecord(user) && user.username === username && typeof user.id === "string") return ok(user.id);
+    return ok(null);
+  };
+}
+
 const CREDENTIALS_INPUT = { type: "object", properties: { username: { type: "string", maxLength: 320 }, email: { type: "string", maxLength: 320 }, password: { type: "string" }, enrollmentCode: { type: "string", maxLength: 64 } }, required: ["password"], additionalProperties: false } as const;
 
 export default defineModule({
@@ -62,8 +85,11 @@ export default defineModule({
   configSchema,
 
   async setup(config, deps): Promise<Instance> {
-    const mfa = await createMfaTotp(config, deps.get(PERSISTENCE), Date.now, deps.find(AUTHZ));
-    return { ...mfa, authn: deps.get(AUTHN), logger: deps.logger };
+    const db = deps.get(PERSISTENCE);
+    const authn = deps.get(AUTHN);
+    const mfa = await createMfaTotp(config, db, Date.now, deps.find(AUTHZ));
+    if (config.recovery) await recoverFactor(db, config.recovery, accountFinder(authn), deps.logger);
+    return { ...mfa, authn, logger: deps.logger };
   },
 
   attach: (mfa, kestrel) => {

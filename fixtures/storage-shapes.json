@@ -1,11 +1,19 @@
 {
   "additive": [
     {
+      "collection": "authn_recoveries",
+      "note": "new, empty until a recovery applies; a release before it neither reads nor needs it"
+    },
+    {
       "collection": "events_queue",
       "fields": [
         "startedAt"
       ],
       "note": "nullable; rows stored before read as null and are reclaimed uncounted; 6.0.x ignores the column"
+    },
+    {
+      "collection": "mfa_recoveries",
+      "note": "new, empty until a recovery applies; a release before it neither reads nor needs it"
     }
   ],
   "collections": {

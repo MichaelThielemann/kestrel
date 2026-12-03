@@ -85,8 +85,9 @@ kestrel help [<command>] | kestrel --help | kestrel --version
   change made without the server shipping it afterwards is lost on the next restore from the replica, so use it
   only where the server process starts next and ships the file. No audit entry is written for the change. The
   account is found by its name or email as stored, ignoring case when that is unambiguous. Exit `0` done, `1`
-  refused or failed, `2` usage or configuration error. A second factor stays as it is; see the `mfa-totp`
-  README for resetting it.
+  refused or failed, `2` usage or configuration error. A second factor stays as it is. Where the server cannot
+  be stopped, for example on Cloud Foundry, or when the second factor is lost too, use the `recovery` option
+  instead; see "Locked out" in the `authn-multi` README.
 - `status`, `backup`, `restore` and `update` work on the environments `kestrel.environments.json`
   describes, through `@michaelthielemann/kestrel-ops`: the state of the app, its replica and its
   backups; verified backups of the database, the originals and the public output; a restore of one
