@@ -271,6 +271,7 @@ persistenceContractTests(async () => createPersistenceSqlite({ file: ":memory:" 
 | `revisions@1` | Append-only version history per (collection, document, locale): `record` a full snapshot, `list`/`read`, `label`, `head`, `prune`, `remove`. Branching follows from `parentId` alone; no merge | `KestrelError<"NOT_FOUND" \| "TRANSIENT">` — an unknown revision in `read` is `Ok(null)`, only `record` with an unknown parent and `label` answer `NOT_FOUND` | `default` (on persistence; content optional, only for the default locale) |
 | `insights@1` | One view of the running instance: `manifest()` (what is wired) and `stats()` (how it runs) | no `Result`: both synchronous | `default` (reads the core's manifest and run observer) |
 | `migrations@1` | Manage content migrations (`{ id, collection, up }`): `list`/`check` (pending/applied), `apply` (also `dry`) — applies every migration to every document and every stored language exactly once, logs to a ledger | `KestrelError<"CONFLICT" \| "TRANSIENT" \| "MIGRATION_FAILED">` — `MIGRATION_FAILED` (500) carries `details: { migration, document, locale?, problems? }` | `default` (on content, persistence, events; validate optional) |
+| `workflow@1` | A state machine per collection over an `enum` status field of the documents: `definitions` (expanded, one live state each, a permission per transition), `status` (the state read from the field, the transitions it allows with the reason a condition blocks one, the schedules), `history` (newest first), `schedule`/`unschedule` a transition for a later time. Running a transition, running due schedules and cleanup are the steps of `WORKFLOW_STEPS`, not methods; the permission of a transition is checked by `authz.require` in its pipeline, never by the provider | `KestrelError<"NOT_FOUND" \| "CONFLICT" \| "VALIDATION" \| "TRANSIENT">` — an unknown target in `status` is `Ok(null)`, in `history` an empty page; only `schedule` answers `NOT_FOUND` | `default` (on content and persistence; events for schedules) |
 
 `blobstore@1.move(from, to)` against a missing `from` key fails with an error message that
 contains `not found` (pinned by the contract test) — an adapter must not let a technical error
@@ -289,9 +290,13 @@ Not every file under `packages/contracts/src/` is a contract plus its test. The 
   (`events.emit`, `events.relay`, `events.readDeliveryStatus`), registered by every event delivery
   module (`events-direct`, `events-queue`), never by the bus module (`events-inmemory`), plus the
   frozen payload and status shapes those steps carry: `EventIdentity`, `EventEnvelope`,
-  `DeliveryStatus`, `RelayEntry`, `RelayReport` and their JSON schemas. Both step-set files stay at
+  `DeliveryStatus`, `RelayEntry`, `RelayReport` and their JSON schemas; `workflow.steps.ts` declares
+  `WORKFLOW_STEPS` (`workflow.guard`, `workflow.apply`, `workflow.status`, `workflow.history`,
+  `workflow.schedule`, `workflow.unschedule`, `workflow.emitDue`, `workflow.applyScheduled`,
+  `workflow.remove`, `workflow.reassignActor`), registered by every `workflow@1` provider, plus
+  `WORKFLOW_STEP_ACCESS`, the context paths each of them reads and writes. The step-set files stay at
   the package's top level: they declare frozen surface, not a helper. `helpers/steps.ts` collects
-  both step sets into `STEP_SETS`.
+  all step sets into `STEP_SETS`.
 - **Shared event runtime logic** (`helpers/events.envelope.ts`): `eventEnvelope` builds the payload
   an `events.emit` step hands to the bus; `withEventIdentity` guarantees `eventId`/`event`/`at` on
   data raised through `events@1`, run once per emit by each delivery module before any subscribed

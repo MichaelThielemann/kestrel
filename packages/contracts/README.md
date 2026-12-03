@@ -1,6 +1,6 @@
 # @michaelthielemann/kestrel-contracts
 The standard contracts: `persistence@1`, `authn@1`, `authz@1`, `blobstore@1`, `events@1`, `content@1`,
-`site@1`, `renderer@1`, `validate@1`, `revisions@1`, `migrations@1`, `insights@1`, `media@1`.
+`site@1`, `renderer@1`, `validate@1`, `revisions@1`, `migrations@1`, `insights@1`, `media@1`, `workflow@1`.
 Each contract is one file plus one `*.contract.test.ts` suite every implementation must pass,
 imported as `@michaelthielemann/kestrel-contracts/<name>.contract.test`. The package's own unit tests
 are not part of it.
@@ -21,6 +21,9 @@ yet), `remove` (ends a file's readiness), `loseBytes`, the recorded `calls`, and
 that can change the store between a consumer's calls. `testing/fakeBlobstore` is an in-memory
 `blobstore@1`: `createFakeBlobstore()` stores a copy of the bytes, sizes them in bytes, lists the keys with a
 prefix sorted by key and answers `NOT_FOUND` when `move` has no source, and it passes `blobstoreContractTests`.
+`testing/fakeWorkflow` is an in-memory `workflow@1` over a given `content@1` and set of definitions, without
+conditions: `createFakeWorkflow()` returns the contract plus the `transition` and `runDue` drivers
+`workflowContractTests` uses in place of a provider's steps, and it passes that suite.
 `helpers/persistence.owned` is not a contract: `ownedPersistence(db, owner, collections)` is a
 `persistence@1` view that reaches only the named collections and throws a wiring error naming
 `owner` for any other, before the store is asked — for a module whose storage must stay its own.
@@ -206,6 +209,6 @@ first `id` and an early end when the visitor answers `"stop"`; a page's error an
 `UPDATE_COMMAND`).
 
 `errors` re-exports `@michaelthielemann/kestrel/errors` and `@michaelthielemann/kestrel/result` and
-stays at its top-level path. `testing/*` (`fakePersistence`, `fakeAuthn`, `fakeMedia`, `fakeBlobstore`, `result`) are
+stays at its top-level path. `testing/*` (`fakePersistence`, `fakeAuthn`, `fakeMedia`, `fakeBlobstore`, `fakeWorkflow`, `result`) are
 test doubles and assertion helpers for the contract suites — neither frozen nor a `helpers/*` runtime
 helper.

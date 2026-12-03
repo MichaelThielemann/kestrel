@@ -148,6 +148,18 @@
     "verifiedUser.ts": {
       "hash": "b9d27b5d300484a7adc36cde0fa926f467f2952eeb17a10da63ea59cd0cfeb85",
       "addedIn": "6.0.1"
+    },
+    "workflow.contract.test.ts": {
+      "hash": "61372a468555f606efb9afb9edbb8dad37bbccc78c7adeba434b93072b0d7170",
+      "addedIn": "Unreleased"
+    },
+    "workflow.steps.ts": {
+      "hash": "228eaa25c6d8e5daa3fd3759ab39a798b8125bceb95283a472eee0fc1e7fe505",
+      "addedIn": "Unreleased"
+    },
+    "workflow.ts": {
+      "hash": "1bd57bee4fa4e330ed66378b85c103db134253d4e553821395069d1a19001c24",
+      "addedIn": "Unreleased"
     }
   }
 }

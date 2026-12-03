@@ -25,6 +25,7 @@
     "./revisions.contract.test": "./src/revisions.contract.test.ts",
     "./site.contract.test": "./src/site.contract.test.ts",
     "./validate.contract.test": "./src/validate.contract.test.ts",
+    "./workflow.contract.test": "./src/workflow.contract.test.ts",
     "./*": "./src/*.ts"
   },
   "publishConfig": {
@@ -93,6 +94,10 @@
       "./validate.contract.test": {
         "types": "./dist/validate.contract.test.d.ts",
         "default": "./dist/validate.contract.test.js"
+      },
+      "./workflow.contract.test": {
+        "types": "./dist/workflow.contract.test.d.ts",
+        "default": "./dist/workflow.contract.test.js"
       },
       "./*": {
         "types": "./dist/*.d.ts",

@@ -25,7 +25,8 @@
     "src/renderer.contract.test.ts",
     "src/revisions.contract.test.ts",
     "src/site.contract.test.ts",
-    "src/validate.contract.test.ts"
+    "src/validate.contract.test.ts",
+    "src/workflow.contract.test.ts"
   ],
   "include": [
     "src"
