@@ -203,7 +203,7 @@ never relies on that.
 
 | Method | Path | Body | Response |
 |---|---|---|---|
-| POST | `/login` | `{ username, password }` | `{ token, identity: { id, claims: { username, roles } } }`; 401 on wrong credentials; 429 after 5 failed attempts/minute per IP |
+| POST | `/login` | `{ username, password }` | `{ token, identity: { id, claims: { username, roles } } }`; 401 on wrong credentials; 429 after 5 requests per minute per address: every request to `/login` counts, successful ones too (the `login` bucket of `ratelimit-memory` in `examples/minimal`) |
 | POST | `/logout` | – | `{ ok: true }` |
 | GET | `/me` | – | `{ id, claims: { username, roles } }` |
 | POST | `/me/password` | `{ currentPassword, newPassword }` | `{ ok: true }`; ends every other session; 429 after 5 wrong passwords in 5 minutes, counted together with `/me/confirm-password` per account |
