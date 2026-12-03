@@ -14,9 +14,9 @@ against the rule reference.
   templates `default` and `review` or a definition of its own, with a permission per transition, the conditions
   `complete`, `defaultLocaleIn` and `notBy`, a history of every transition and planned transitions. Its steps are
   `workflow.guard`, `apply`, `status`, `history`, `schedule`, `unschedule`, `remove` and `reassignActor`. At attach it
-  fails boot for a transition without `authn.requireUser` and `authz.require` of its permission before it, and for a
-  content write of a workflow collection without `workflow.guard` before it in the same atomic group. It creates the
-  collections `workflow_history` and `workflow_schedules`.
+  fails boot for a transition without `authn.requireUser` and `authz.require` of its permission before it or outside an
+  atomic group, and for a content write of a workflow collection without `workflow.guard` before it in the same atomic
+  group. It creates the collections `workflow_history` and `workflow_schedules`.
 - `contracts`: `@michaelthielemann/kestrel-contracts/workflow` and `/workflow.steps` hold `workflow@1`, its step set and
   `WORKFLOW_STEP_ACCESS`, the frozen reads, writes, arguments, query and input of each step;
   `/workflow.contract.test` is its contract suite and `/testing/fakeWorkflow` an in-memory implementation.

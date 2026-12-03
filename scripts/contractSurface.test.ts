@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import ts from "typescript";
@@ -63,6 +63,16 @@ describe("the hash of a contract file", () => {
     const changed = hashesOf({ "store.ts": DECLARATION.replace("id: string", "id: string, force: boolean"), "store.contract.test.ts": SUITE });
     expect(changed["store.ts"]).not.toBe(base["store.ts"]);
     expect(changed["store.contract.test.ts"]).toBe(base["store.contract.test.ts"]);
+  });
+
+  it("changes with a value of the step access table of a step set", () => {
+    const read = (file: string) => readFileSync(join(CONTRACTS_DIR, "src", file), "utf8");
+    const source = read("workflow.steps.ts");
+    const files = (text: string) => ({ "workflow.steps.ts": text, "helpers/stepSet.ts": read("helpers/stepSet.ts"), "stepSet.ts": read("stepSet.ts") });
+    const recorded = hashesOf(files(source))["workflow.steps.ts"];
+    const edited = source.replace('"workflow.history": { reads: ["params.id"]', '"workflow.history": { reads: ["params.id", "identity"]');
+    expect(edited).not.toBe(source);
+    expect(hashesOf(files(edited))["workflow.steps.ts"]).not.toBe(recorded);
   });
 
   it("changes with what a shared suite asserts", () => {

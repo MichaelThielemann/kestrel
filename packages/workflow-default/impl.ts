@@ -3,7 +3,6 @@ import type { Content, ContentDocument } from "@michaelthielemann/kestrel-contra
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
 import type { HistoryEntry, TransitionBlock, TransitionOption, Workflow, WorkflowActor, WorkflowDefinition, WorkflowError, WorkflowSchedule, WorkflowStatus, WorkflowTarget } from "@michaelthielemann/kestrel-contracts/workflow";
-import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { ExpandedWorkflow, WorkflowConfig } from "./definitions.ts";
 
 export const HISTORY = "workflow_history";
@@ -407,13 +406,13 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
     async reassignActor(fromId, to): Promise<Result<number, WorkflowError>> {
       const target = to ?? ANONYMOUS;
       let changed = 0;
-      const updates: [string, Record<string, unknown>, Record<string, unknown>][] = [
-        [HISTORY, { actorId: fromId }, { actorId: target.id, actorName: target.name }],
-        [HISTORY, { scheduledById: fromId }, { scheduledById: target.id, scheduledByName: target.name }],
-        [SCHEDULES, { byId: fromId }, { byId: target.id, byName: target.name }],
+      const updates = [
+        () => db.updateMany<HistoryRow>(HISTORY, { actorId: fromId }, { actorId: target.id, actorName: target.name }),
+        () => db.updateMany<HistoryRow>(HISTORY, { scheduledById: fromId }, { scheduledById: target.id, scheduledByName: target.name }),
+        () => db.updateMany<ScheduleRow>(SCHEDULES, { byId: fromId }, { byId: target.id, byName: target.name }),
       ];
-      for (const [collection, filter, patch] of updates) {
-        const count = await db.updateMany(collection, filter, boundaryCast<Partial<Omit<Document, "id">>>(patch, "host"));
+      for (const update of updates) {
+        const count = await update();
         if (isErr(count)) return err(storageError(count.error));
         changed += count.value;
       }

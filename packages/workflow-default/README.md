@@ -79,7 +79,7 @@ pages: { template: "review", states: { published: { locked: true } } }
 **Permissions.** A transition is a pipeline of its own with `authz.require:<permission of the
 transition>`; the module never checks a role itself. At attach the module fails boot when a pipeline
 runs `workflow.apply`, `workflow.schedule` or `workflow.unschedule` without `authn.requireUser` and
-that `authz.require` before it.
+that `authz.require` before it, and when `workflow.apply` is not in an atomic group.
 
 **The guard.** `workflow.guard:<collection>` runs before every content write of a workflow collection,
 in the same atomic group. A new document, or a new translation of a localized state, starts in
@@ -89,7 +89,8 @@ state is `409` with the stored state; a write while the locale is in a locked st
 refusing. Before a translation removal the guard runs as `workflow.guard:<collection>?write=removeTranslation`
 and refuses to remove a locale in the live state (`reason: "live"`), so taking a translation offline
 needs the unpublish permission. Import pipelines run it as `?origin=import`: a created document starts in
-`initial` whatever the file says, an updated one keeps its stored state.
+`initial` whatever the file says, an updated one keeps its stored state. An import does not pass a lock: the
+update of a document in a locked state is refused with `409` (`reason: "locked"`) like any other write.
 
 At attach the module fails boot for a pipeline that writes a workflow collection without the guard
 before the write (in the same atomic group, when the write is in one), or with a guard of the wrong
@@ -99,9 +100,10 @@ argument names the collection, that writes `result` and declares an `input` sche
 follows that convention on every write step; a `content@1` provider that declares neither marker on a
 write is not caught.
 
-**Stale transitions.** `?expectedUpdatedAt=` on a transition makes `workflow.apply` compare it with the
-stored `updatedAt` inside the atomic group and answer `409` (`reason: "stale"`) when the document
-changed since the caller read it.
+**Stale transitions.** `workflow.apply` runs only inside an atomic group; at attach the module fails boot
+for a pipeline that runs it outside one. `?expectedUpdatedAt=` on a transition makes it compare the value
+with the stored `updatedAt` before it writes, in the same transaction as the write, and answer `409`
+(`reason: "stale"`) when the document changed since the caller read it.
 
 **Without locales.** When the content model declares no locales, targets and history use the locale `*`.
 When the status field is not localized, every locale of a document shares one state; the module answers

@@ -5,6 +5,7 @@ import type { ExpandedWorkflow } from "./definitions.ts";
 
 const GATED = new Set(["workflow.apply", "workflow.schedule", "workflow.unschedule"]);
 const UNTRIGGERED = new Set(["workflow.applyScheduled", "workflow.emitDue"]);
+const ATOMIC = new Set(["workflow.apply", "workflow.applyScheduled"]);
 
 function argumentOf(step: PipelineStepManifest): string {
   const colon = step.spec.indexOf(":");
@@ -13,9 +14,10 @@ function argumentOf(step: PipelineStepManifest): string {
 
 /**
  * Why a booted instance would let the workflow be bypassed: a transition or schedule step without its permission
- * check, a schedule runner reachable over HTTP, or a content write of a workflow collection without `workflow.guard`
- * before it (in the same atomic group, when the write is in one). Content writes are found from the manifest: a step of
- * a module providing `content@1` that names the collection and is a write by `isContentWrite`.
+ * check, a transition outside an atomic group, a schedule runner reachable over HTTP, or a content write of a workflow
+ * collection without `workflow.guard` before it (in the same atomic group, when the write is in one). Content writes
+ * are found from the manifest: a step of a module providing `content@1` that names the collection and is a write by
+ * `isContentWrite`.
  */
 export function bootProblems(manifest: Manifest, workflows: Readonly<Record<string, ExpandedWorkflow>>): string[] {
   const problems: string[] = [];
@@ -33,6 +35,7 @@ export function bootProblems(manifest: Manifest, workflows: Readonly<Record<stri
         if (!before.some((earlier) => earlier.name === "authn.requireUser")) problems.push(`${where} runs ${step.spec} without authn.requireUser before it`);
         if (!before.some((earlier) => earlier.spec === `authz.require:${permission}`)) problems.push(`${where} runs ${step.spec} without authz.require:${permission} before it`);
       }
+      if (ATOMIC.has(step.name) && step.atomic === undefined) problems.push(`${where} runs ${step.spec} outside an atomic group; the stale check and the state write need one transaction`);
       if (UNTRIGGERED.has(step.name) && httpPipelines.has(pipeline.name)) problems.push(`${where} runs ${step.spec} and has an HTTP trigger; it may run only from a cron or an event`);
       if (!contentModules.has(step.module) || !isContentWrite(step.description)) return;
       const collection = parseStepArgument(argumentOf(step)).target;

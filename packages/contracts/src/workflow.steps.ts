@@ -54,7 +54,7 @@ export interface WorkflowStepAccess {
  * - `reassignActor`: on `user.deleted`; rewrites the account in `params.id` or the event's `id` in history and
  *   schedules to the `verifiedUser` a preceding step checked, or to the anonymous actor.
  */
-export const WORKFLOW_STEP_ACCESS: Readonly<Record<WorkflowStepName, WorkflowStepAccess>> = {
+export const WORKFLOW_STEP_ACCESS = {
   "workflow.guard": { reads: ["params.id?", "params.locale?", "payload", "revisionParent?"], writes: ["payload?"], args: ["origin?", "write?"], query: ["locale?"], input: [] },
   "workflow.apply": { reads: ["params.id", "identity"], writes: ["result"], args: ["transition"], query: ["locale?", "expectedUpdatedAt?"], input: ["comment?"] },
   "workflow.status": { reads: ["params.id", "identity"], writes: ["result"], args: [], query: ["locale?"], input: [] },
@@ -65,4 +65,4 @@ export const WORKFLOW_STEP_ACCESS: Readonly<Record<WorkflowStepName, WorkflowSte
   "workflow.applyScheduled": { reads: ["payload"], writes: ["result"], args: [], query: [], input: [] },
   "workflow.remove": { reads: ["params.id", "params.locale?"], writes: [], args: [], query: ["locale?"], input: [] },
   "workflow.reassignActor": { reads: ["params.id", "payload", "verifiedUser"], writes: ["result"], args: [], query: [], input: [] },
-};
+} as const satisfies Readonly<Record<WorkflowStepName, WorkflowStepAccess>>;

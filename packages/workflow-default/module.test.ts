@@ -10,7 +10,7 @@ import { ok } from "@michaelthielemann/kestrel/result";
 import authzModule from "@michaelthielemann/kestrel-authz-roles";
 import contentModule from "@michaelthielemann/kestrel-content-default";
 import persistenceModule from "@michaelthielemann/kestrel-persistence-sqlite";
-import { WORKFLOW_STEP_ACCESS, type WorkflowStepName } from "@michaelthielemann/kestrel-contracts/workflow.steps";
+import { WORKFLOW_STEP_ACCESS, type WorkflowStepAccess, type WorkflowStepName } from "@michaelthielemann/kestrel-contracts/workflow.steps";
 import "@michaelthielemann/kestrel-contracts/revisions";
 import module from "./module.ts";
 
@@ -157,6 +157,15 @@ describe("workflow/default in a booted instance", () => {
     expect(doc(overwritten.result).status).toBe("published");
   });
 
+  it("refuses an imported update of a document in a locked state", async () => {
+    const kestrel = await boot(PIPELINES, { pages: { template: "default", states: { published: { locked: true } } } });
+    const page = await createDraft(kestrel);
+    expect((await kestrel.run("transitionPagePublish", { trigger, headers: as("publisher"), params: { id: page.id } })).status).toBe(200);
+    const refused = await kestrel.run("importUpdatePage", { trigger, params: { id: page.id }, body: { title: "Imported again", status: "published" } });
+    expect(refused.status).toBe(409);
+    expect(refused.details).toMatchObject({ reason: "locked" });
+  });
+
   it("reports status and history, and drops them with the document", async () => {
     const kestrel = await boot();
     const page = await createDraft(kestrel);
@@ -176,6 +185,10 @@ describe("workflow/default boot checks", () => {
 
   it("fails boot for a transition without authz.require of its permission", async () => {
     await expect(boot(without("transitionPagePublish", [...SIGNED, "authz.require:pages.write", { atomic: ["workflow.apply:pages?transition=publish"] }]))).rejects.toThrow(/without authz\.require:pages\.publish/);
+  });
+
+  it("fails boot for a transition outside an atomic group", async () => {
+    await expect(boot(without("transitionPagePublish", [...SIGNED, "authz.require:pages.publish", "workflow.apply:pages?transition=publish"]))).rejects.toThrow(/workflow\.apply:pages\?transition=publish outside an atomic group/);
   });
 
   it("fails boot for a transition without a signed-in caller", async () => {
@@ -209,7 +222,7 @@ describe("workflow/default describe()", () => {
     const steps = kestrel.describe().steps.filter((step) => step.module === "workflow/default");
     expect(steps.length).toBeGreaterThan(0);
     for (const step of steps) {
-      const declared = WORKFLOW_STEP_ACCESS[boundaryCast<WorkflowStepName>(step.name, "host")];
+      const declared: WorkflowStepAccess | undefined = WORKFLOW_STEP_ACCESS[boundaryCast<WorkflowStepName>(step.name, "host")];
       expect(declared, step.name).toBeDefined();
       const description: StepDescription = step.description;
       const bare = (keys: readonly string[]) => keys.map((key) => key.replace(/\?$/, "")).sort();
