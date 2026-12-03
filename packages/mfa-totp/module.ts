@@ -38,7 +38,7 @@ export const configSchema = z
 /** The status of every refusal that concerns the second factor rather than the password. */
 export const SECOND_FACTOR_STATUS = 401;
 
-type Instance = MfaTotp & { authn: Authn; logger: Logger };
+type Instance = MfaTotp & { authn: Authn; logger: Logger; recoveryFor: string | null };
 
 function loginsWithoutCheck(manifest: Manifest): string[] {
   return manifest.pipelines
@@ -89,10 +89,15 @@ export default defineModule({
     const authn = deps.get(AUTHN);
     const mfa = await createMfaTotp(config, db, Date.now, deps.find(AUTHZ));
     if (config.recovery) await recoverFactor(db, config.recovery, accountFinder(authn), deps.logger);
-    return { ...mfa, authn, logger: deps.logger };
+    return { ...mfa, authn, logger: deps.logger, recoveryFor: config.recovery === undefined ? null : config.recovery.username.normalize("NFC").trim() };
   },
 
   attach: (mfa, kestrel) => {
+    if (mfa.recoveryFor !== null) {
+      const warning = { check: "recovery-set", message: `mfa/totp: recovery is set for account "${mfa.recoveryFor}"; remove it from the configuration once the account has signed in, since until then anyone who knows the account's password can set up its second factor` };
+      if (kestrel.warn) kestrel.warn(warning);
+      else logWarn(mfa.logger, warning.message, { check: warning.check });
+    }
     for (const pipeline of loginsWithoutCheck(kestrel.describe())) {
       logWarn(mfa.logger, `mfa/totp: pipeline "${pipeline}" runs authn.login without mfa.check right after it – a sign-in through it opens a session with the password alone; put mfa.check directly after authn.login`, { pipeline });
     }

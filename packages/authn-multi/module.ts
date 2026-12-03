@@ -5,8 +5,9 @@ import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
 import "@michaelthielemann/kestrel-contracts/verifiedUser";
 import { sessionCookie, sessionStepDescriptions, sessionSteps } from "@michaelthielemann/kestrel-contracts/helpers/session";
 import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
-import { defineModule, type JsonSchema } from "@michaelthielemann/kestrel/defineModule";
+import { defineModule, type JsonSchema, type ModuleWarningInput } from "@michaelthielemann/kestrel/defineModule";
 import { customFailure } from "@michaelthielemann/kestrel/errors";
+import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { createAuthnMulti, type AuthnMulti } from "./impl.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
@@ -59,6 +60,16 @@ function windowSeconds(arg: string): number {
   return Number(arg);
 }
 
+type Instance = AuthnMulti & { readonly recoveryFor: string | null; readonly logger: Logger };
+
+function recoveryName(username: string): string {
+  return username.normalize("NFC").trim();
+}
+
+function recoverySetWarning(module: string, username: string): ModuleWarningInput {
+  return { check: "recovery-set", message: `${module}: recovery is set for account "${username}"; remove it from the configuration once the account has signed in, since anyone who can change the configuration can take over the account through it` };
+}
+
 export default defineModule({
   name: "authn/multi",
   provides: [AUTHN],
@@ -66,8 +77,16 @@ export default defineModule({
   optional: [AUTHZ],
   configSchema,
 
-  async setup(config, deps): Promise<AuthnMulti> {
-    return createAuthnMulti(config, deps.get(PERSISTENCE), Date.now, deps.find(AUTHZ), deps.logger);
+  async setup(config, deps): Promise<Instance> {
+    const authn = await createAuthnMulti(config, deps.get(PERSISTENCE), Date.now, deps.find(AUTHZ), deps.logger);
+    return { ...authn, recoveryFor: config.recovery === undefined ? null : recoveryName(config.recovery.username), logger: deps.logger };
+  },
+
+  attach: (authn, kestrel) => {
+    if (authn.recoveryFor === null) return;
+    const warning = recoverySetWarning("authn/multi", authn.recoveryFor);
+    if (kestrel.warn) kestrel.warn(warning);
+    else logWarn(authn.logger, warning.message, { check: warning.check });
   },
 
   steps: (authn) => ({

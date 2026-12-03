@@ -21,7 +21,7 @@ export interface Config {
   secureCookie?: boolean | undefined;
   adminPermission: string;
   bootstrap?: { username: string; passwordHash: string; roles: string[] } | undefined;
-  /** Sets `passwordHash` on the existing account named `username` and ends its sessions, once per value, at the start after it is set. */
+  /** Sets `passwordHash` on the existing account named `username` and ends its sessions, once per value, at the start after it is set. The module reports a boot warning while it is set. */
   recovery?: { username: string; passwordHash: string } | undefined;
   hashFormat?: PasswordHashFormat | undefined;
 }
@@ -242,7 +242,6 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
 
   const recover = async (recovery: { username: string; passwordHash: string }): Promise<void> => {
     const username = canonicalName(recovery.username);
-    if (logger) logWarn(logger, `authn/multi: recovery is set for account "${username}"; remove it from the configuration once the account has signed in`);
     const checked = checkPasswordHash(recovery.passwordHash);
     if (!checked.ok && checked.kind === "malformed") throw malformedHashError("authn/multi", `recovery: ${checked.reason}`);
     if (!checked.ok) {

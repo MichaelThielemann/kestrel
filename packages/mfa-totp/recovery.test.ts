@@ -97,10 +97,15 @@ async function enroll(post: Post, username: string, password: string, offset: nu
 
 const whoami = (post: Post, token: string) => post("whoami", {}, { authorization: `Bearer ${token}` });
 
-const RECOVERY_LINES = [
-  'authn/multi: recovery is set for account "owner"; remove it from the configuration once the account has signed in',
-  'mfa/totp: recovery is set for account "owner"; remove it from the configuration once the account has signed in',
+const RECOVERY_WARNINGS = [
+  { code: "module-warning", module: "authn/multi", check: "recovery-set", message: 'authn/multi: recovery is set for account "owner"; remove it from the configuration once the account has signed in, since anyone who can change the configuration can take over the account through it' },
+  { code: "module-warning", module: "mfa/totp", check: "recovery-set", message: 'mfa/totp: recovery is set for account "owner"; remove it from the configuration once the account has signed in, since until then anyone who knows the account\'s password can set up its second factor' },
 ];
+const RECOVERY_LINES = RECOVERY_WARNINGS.map((warning) => warning.message);
+
+function recoveryWarnings(warnings: readonly unknown[]): unknown[] {
+  return warnings.filter((warning) => typeof warning === "object" && warning !== null && Reflect.get(warning, "check") === "recovery-set");
+}
 
 describe("emergency access at boot after the only administrator is locked out", () => {
   it("sets the password and removes the factor of the named account, ends its sessions, and lets it set up a new factor", async () => {
@@ -112,11 +117,12 @@ describe("emergency access at boot after the only administrator is locked out", 
     const logger = recordingLogger();
     const { kestrel, post } = await bootInstance({ recovery: { username: "owner", passwordHash: hashPassword(NEW_PASSWORD) }, logger });
     expect(logger.warnings.filter((line) => line.includes("recovery"))).toEqual([
-      RECOVERY_LINES[0],
       'authn/multi: recovery set a new password for account "owner" and ended its sessions',
-      RECOVERY_LINES[1],
       'mfa/totp: recovery removed the second factor of account "owner"; it sets up a new one at its next sign-in',
+      ...RECOVERY_LINES,
     ]);
+    expect(recoveryWarnings(kestrel.warnings)).toEqual(RECOVERY_WARNINGS);
+    expect(recoveryWarnings(kestrel.describe().warnings ?? [])).toEqual(RECOVERY_WARNINGS);
     expect((await whoami(post, lost.token)).status).toBe(401);
     expect((await post("login", { username: "owner", password: OLD_PASSWORD, code: lost.code(0) })).status).toBe(401);
     expect((await post("login", { username: "owner", password: NEW_PASSWORD, code: lost.code(0) })).code).toBe("SECOND_FACTOR_SETUP_REQUIRED");
@@ -135,6 +141,7 @@ describe("emergency access at boot after the only administrator is locked out", 
     const logger = recordingLogger();
     const again = await bootInstance({ recovery, logger });
     expect(logger.warnings.filter((line) => line.includes("recovery"))).toEqual(RECOVERY_LINES);
+    expect(recoveryWarnings(again.kestrel.warnings)).toEqual(RECOVERY_WARNINGS);
     expect((await whoami(again.post, renewed.token)).status).toBe(200);
     expect((await again.post("login", { username: "owner", password: NEW_PASSWORD })).code).toBe("SECOND_FACTOR_REQUIRED");
     expect((await again.post("login", { username: "owner", password: NEW_PASSWORD, code: renewed.code(0) })).status).toBe(200);
@@ -143,6 +150,7 @@ describe("emergency access at boot after the only administrator is locked out", 
     const quiet = recordingLogger();
     const removed = await bootInstance({ logger: quiet });
     expect(quiet.warnings.filter((line) => line.includes("recovery"))).toEqual([]);
+    expect(recoveryWarnings(removed.kestrel.warnings)).toEqual([]);
     expect((await whoami(removed.post, renewed.token)).status).toBe(200);
     await removed.kestrel.stop();
   });

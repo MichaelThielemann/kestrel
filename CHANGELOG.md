@@ -12,14 +12,15 @@ against the rule reference.
 - `authn-multi`: the option `recovery: { username, passwordHash }` gives a locked-out account back at the next start:
   it sets the hash on the existing account of that name and ends its sessions, without creating an account or
   changing roles. The hash is checked like `bootstrap.passwordHash`. Each value applies once: a digest of name and
-  hash in the new collection `authn_recoveries` makes a restart with the same value change nothing. Every start logs
-  a warning while the option is set, and the start that applies it logs one naming the account. The README's new
-  section "Locked out" gives the steps.
+  hash in the new collection `authn_recoveries` makes a restart with the same value change nothing. While the option is
+  set, every start reports the boot warning `recovery-set` (in `kestrel.warnings`, `checkBoot()` and the manifest),
+  and the start that applies it logs a warning naming the account. The README's new section "Locked out" gives the
+  steps and names the risks.
 - `mfa-totp`: the option `recovery: { username, passwordHash }`, given the same value as in `authn-multi`, removes
   the second factor of that account at the next start and leaves an empty factor row, so the account sets up a new
   factor without an enrollment code. It finds the account through the `listUsers` of the `authn@1` module and
   stops the start when that module has none. Once per value, recorded in the new collection `mfa_recoveries`; the
-  same warnings as in `authn-multi`. The recovery script in the README's "Locked out" section is replaced by it.
+  same boot warning as in `authn-multi`. The recovery script in the README's "Locked out" section is replaced by it.
 - `cli`: `kestrel user set-password <name>` sets the password of an `authn-multi` account without signing in and ends
   the account's sessions, for an administrator who has lost the password. The password is read without echo from a
   terminal (twice) or from standard input, checked against `minPasswordLength`, hashed in the module's `hashFormat`,

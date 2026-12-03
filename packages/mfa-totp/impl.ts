@@ -446,12 +446,11 @@ function blankFactor(userId: string, createdAt: number): Omit<FactorRow, "id"> {
  * lock and known devices, and leaves an empty factor row, so the account sets up a new factor at its next sign-in
  * without an enrollment code. Applies once per value: a start with a value already applied changes nothing, so a
  * factor set up since stays. The hash is checked like the authn module checks it: one that is not a scrypt hash
- * throws, one that checks no password changes nothing. Logs a warning at every call, while the value is configured. Needs the collections
+ * throws, one that checks no password changes nothing. Needs the collections
  * `createMfaTotp` ensures; throws when the database or `findAccount` fails.
  */
 export async function recoverFactor(db: Persistence, recovery: Recovery, findAccount: FindAccount, logger: Logger, now: () => number = Date.now): Promise<void> {
   const username = recovery.username.normalize("NFC").trim();
-  logWarn(logger, `mfa/totp: recovery is set for account "${username}"; remove it from the configuration once the account has signed in`);
   const checked = checkPasswordHash(recovery.passwordHash);
   if (!checked.ok && checked.kind === "malformed") throw malformedHashError("mfa/totp", `recovery: ${checked.reason}`);
   if (!checked.ok) {

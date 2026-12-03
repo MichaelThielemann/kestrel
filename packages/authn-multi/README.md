@@ -84,13 +84,25 @@ the database by hand:
 Each value applies once. The module keeps a digest of the name and hash it applied in its own collection
 `authn_recoveries` (`mfa-totp` in `mfa_recoveries`), never the hash itself, so a restart with the same value ends no
 session again and leaves a password or a second factor set since alone; only another `passwordHash` applies again.
-Every start logs a warning while `recovery` is set, and the start that applies it logs a warning that names the
+While `recovery` is set, every start reports the boot warning `recovery-set` of this module (and of `mfa-totp`): it
+is logged, listed in `kestrel.warnings`, in the warnings of `checkBoot()` and of the manifest, and so shows wherever a
+host lists boot warnings and in `kestrel check`. The start that applies the value logs a warning that names the
 account and its id; that line is the only record of the change, there is no audit entry. The hash is checked like
 `bootstrap.passwordHash`: one that is not a `scrypt$` or `scrypt2$` hash, or a `scrypt2` hash outside the bounds
 above, stops the start; one that checks no password logs a warning and changes nothing. The CLI's
 `kestrel user set-password <name>` sets a password without changing the configuration, but only while the server is
 stopped and its database file is at hand; use `recovery` where the server cannot be stopped, for example on Cloud
 Foundry, where the file lives on the container's disk, and whenever the second factor is lost as well.
+
+**Risks.** `recovery` is a way into any account, so treat the configuration and the environment that feed it like
+the database:
+
+- Anyone who can change the configuration or the environment of the server can take over any account with it,
+  administrators included: setting a name and a hash of their choice and restarting is enough.
+- The `recovery` of `mfa-totp` alone removes the second factor and leaves the old password valid, so whoever knows or
+  guesses that password signs in with it alone. Always set both, with the same value.
+- Until the account has set up its new second factor, anyone who knows the new password can set one up, without an
+  enrollment code. Sign in and set it up right after the start, then remove `recovery`.
 
 Keep at least two administrator accounts so that none of this is needed (see "One admin account").
 

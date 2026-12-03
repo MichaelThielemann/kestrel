@@ -240,10 +240,7 @@ describe("mfa/totp recovery option", () => {
     const db = createFakePersistence();
     const warnings: string[] = [];
     await module.setup(configSchema.parse({ secretKey: KEY, recovery }), depsWith(authn, db, warnings));
-    expect(warnings).toEqual([
-      'mfa/totp: recovery is set for account "alice"; remove it from the configuration once the account has signed in',
-      'mfa/totp: recovery found no second factor for account "alice"; it sets up a new one at its next sign-in',
-    ]);
+    expect(warnings).toEqual(['mfa/totp: recovery found no second factor for account "alice"; it sets up a new one at its next sign-in']);
     expect(expectOk(await db.findMany<{ id: string; userId: string }>("mfa_factors", {})).items.map((row) => row.userId)).toEqual(["u-alice"]);
   });
 

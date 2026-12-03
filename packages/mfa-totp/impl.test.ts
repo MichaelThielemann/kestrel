@@ -482,13 +482,12 @@ describe("mfa/totp recovery at boot", () => {
     expect(expectOk(await mfa.usersWithFactor())).toEqual(new Set([ROOT.id]));
     await enroll({ ...env, mfa });
     expect(logger.warnings).toEqual([
-      { message: 'mfa/totp: recovery is set for account "alice"; remove it from the configuration once the account has signed in' },
       { message: 'mfa/totp: recovery removed the second factor of account "alice"; it sets up a new one at its next sign-in', data: { userId: ALICE.id } },
     ]);
     expect(JSON.stringify(logger.warnings)).not.toContain(recovery.passwordHash);
   });
 
-  it("a restart with the same value keeps the factor set up since, but still warns", async () => {
+  it("a restart with the same value keeps the factor set up since", async () => {
     const env = await lockedOut();
     const mfa = await env.restart();
     await recoverFactor(env.db, recovery, findAccount, recordingLogger(), env.now);
@@ -500,7 +499,7 @@ describe("mfa/totp recovery at boot", () => {
     expect(expectOk(await restarted.usersWithFactor())).toEqual(new Set([ALICE.id, ROOT.id]));
     env.advance(30_000);
     expect(expectOk(await restarted.check(ALICE, codeAt(renewed.secret, env.now())))).toEqual({ kind: "pass" });
-    expect(logger.warnings).toEqual([{ message: 'mfa/totp: recovery is set for account "alice"; remove it from the configuration once the account has signed in' }]);
+    expect(logger.warnings).toEqual([]);
     expect(logger.infos).toHaveLength(1);
     expect(logger.infos[0]).toMatch(/^mfa\/totp: recovery for account "alice" was applied at \d{4}-\d\d-\d\dT.*; it applies again only with another passwordHash$/);
     expect(expectOk(await env.db.count(RECOVERIES, {}))).toBe(1);
@@ -519,7 +518,7 @@ describe("mfa/totp recovery at boot", () => {
     const env = await lockedOut();
     const logger = recordingLogger();
     await recoverFactor(env.db, { ...recovery, username: "Alice" }, findAccount, logger, env.now);
-    expect(logger.warnings[1]?.message).toBe('mfa/totp: recovery names no account "Alice" (names match as stored, letter case included); nothing was changed');
+    expect(logger.warnings[0]?.message).toBe('mfa/totp: recovery names no account "Alice" (names match as stored, letter case included); nothing was changed');
     expect(expectOk(await env.mfa.usersWithFactor())).toEqual(new Set([ALICE.id, ROOT.id]));
     expect(expectOk(await env.db.count(RECOVERIES, {}))).toBe(0);
   });
@@ -531,7 +530,7 @@ describe("mfa/totp recovery at boot", () => {
     const asked: string[] = [];
     await recoverFactor(db, { ...recovery, username: " alice " }, async (username) => { asked.push(username); return ok(ALICE.id); }, logger);
     expect(asked).toEqual(["alice"]);
-    expect(logger.warnings[1]?.message).toBe('mfa/totp: recovery found no second factor for account "alice"; it sets up a new one at its next sign-in');
+    expect(logger.warnings[0]?.message).toBe('mfa/totp: recovery found no second factor for account "alice"; it sets up a new one at its next sign-in');
     expect(expectOk(await mfa.factorStates())).toEqual(new Map([[ALICE.id, "none"]]));
   });
 
@@ -540,7 +539,7 @@ describe("mfa/totp recovery at boot", () => {
     await expect(recoverFactor(env.db, { ...recovery, passwordHash: "the new password" }, findAccount, recordingLogger(), env.now)).rejects.toThrow(/^mfa\/totp: passwordHash must look like .*recovery: not a scrypt hash$/);
     const logger = recordingLogger();
     await recoverFactor(env.db, { ...recovery, passwordHash: "scrypt$zz$zz" }, findAccount, logger, env.now);
-    expect(logger.warnings[1]?.message).toMatch(/^mfa\/totp: recovery.passwordHash checks no password \(.*\); nothing was changed$/);
+    expect(logger.warnings[0]?.message).toMatch(/^mfa\/totp: recovery.passwordHash checks no password \(.*\); nothing was changed$/);
     expect(expectOk(await env.mfa.usersWithFactor())).toEqual(new Set([ALICE.id, ROOT.id]));
     expect(expectOk(await env.db.count(RECOVERIES, {}))).toBe(0);
   });

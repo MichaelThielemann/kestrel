@@ -9,7 +9,7 @@ import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/test
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Context, Step } from "@michaelthielemann/kestrel/context";
 import type { Contract } from "@michaelthielemann/kestrel/defineContract";
-import type { Deps, StepDescription } from "@michaelthielemann/kestrel/defineModule";
+import type { AttachContext, Deps, ModuleWarningInput, StepDescription } from "@michaelthielemann/kestrel/defineModule";
 import { definePipeline, type PipelineDefinition } from "@michaelthielemann/kestrel/definePipeline";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import { ok } from "@michaelthielemann/kestrel/result";
@@ -83,10 +83,21 @@ describe("authn/multi setup", () => {
     const deps: Deps = { ...makeDeps(db), logger: { ...silentLogger, warn: (message) => void warnings.push(message) } };
     const instance = boundaryCast<AuthnMulti>(await module.setup(configSchema.parse({ minPasswordLength: 8, recovery: { username: "owner", passwordHash } }), deps), "host");
     expect(await instance.login({ username: "owner", password: "the new password" })).toMatchObject({ ok: true, value: { identity: { claims: { username: "owner" } } } });
-    expect(warnings).toEqual([
-      'authn/multi: recovery is set for account "owner"; remove it from the configuration once the account has signed in',
-      'authn/multi: recovery set a new password for account "owner" and ended its sessions',
-    ]);
+    expect(warnings).toEqual(['authn/multi: recovery set a new password for account "owner" and ended its sessions']);
+
+    const reported: ModuleWarningInput[] = [];
+    module.attach?.(instance, boundaryCast<AttachContext>({ warn: (warning: ModuleWarningInput) => void reported.push(warning) }, "host"));
+    expect(reported).toEqual([{ check: "recovery-set", message: 'authn/multi: recovery is set for account "owner"; remove it from the configuration once the account has signed in, since anyone who can change the configuration can take over the account through it' }]);
+    expect(warnings).toHaveLength(1);
+    module.attach?.(instance, boundaryCast<AttachContext>({}, "host"));
+    expect(warnings[1]).toBe(reported[0]?.message);
+  });
+
+  it("reports no boot warning without recovery", async () => {
+    const instance = boundaryCast<AuthnMulti>(await module.setup(configSchema.parse({ minPasswordLength: 8 }), makeDeps(createFakePersistence())), "host");
+    const reported: ModuleWarningInput[] = [];
+    module.attach?.(instance, boundaryCast<AttachContext>({ warn: (warning: ModuleWarningInput) => void reported.push(warning) }, "host"));
+    expect(reported).toEqual([]);
   });
 
   it("writes three-part hashes unless hashFormat asks for scrypt2, and accepts a scrypt2 bootstrap hash", async () => {

@@ -87,7 +87,10 @@ changes nothing. An account that had no factor gets the empty row too, so it set
 enrollment code. The hash is checked as `authn-multi` checks it: one that is not a `scrypt$` or `scrypt2$` hash
 stops the start, one that checks no password changes nothing, so neither module acts alone. `passwordHash` only tells one recovery from the next: each value applies once, recorded as a
 digest of name and hash in `mfa_recoveries`, so a restart with the same value leaves a factor set up since alone.
-Every start logs a warning while `recovery` is set. The module ends no session itself; the `recovery` of
+While `recovery` is set, every start reports the boot warning `recovery-set`, which is also logged. Set it only
+together with the `recovery` of `authn-multi`: alone it removes the second factor and leaves the old password valid.
+Until the account has set up a new factor, anyone who knows its password can set one up without an enrollment code;
+"Locked out" in the `authn-multi` README names the risks. The module ends no session itself; the `recovery` of
 `authn-multi` does. The steps, from making the hash to removing the value again, are under "Locked out" in the
 `authn-multi` README. Keep at least two administrator accounts so that none of this is needed; `authn-multi` warns
 at boot while only one is left.

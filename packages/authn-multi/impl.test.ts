@@ -433,15 +433,12 @@ describe("authn/multi recovery at boot", () => {
     const session = expectOk(await a.login({ username: "owner", password: "the new password" }));
     expect(session?.identity).toEqual({ id: owner.id, claims: { username: "owner", roles: ["admin"] } });
     expect(expectOk(await a.listUsers())).toEqual([owner]);
-    expect(messages(logger)).toEqual([
-      'authn/multi: recovery is set for account "owner"; remove it from the configuration once the account has signed in',
-      'authn/multi: recovery set a new password for account "owner" and ended its sessions',
-    ]);
-    expect(logger.warnings[1]?.data).toEqual({ userId: owner.id });
+    expect(messages(logger)).toEqual(['authn/multi: recovery set a new password for account "owner" and ended its sessions']);
+    expect(logger.warnings[0]?.data).toEqual({ userId: owner.id });
     expect(JSON.stringify(logger.warnings)).not.toContain("scrypt$");
   });
 
-  it("a restart with the same value ends no session again and keeps a password set since, but still warns", async () => {
+  it("a restart with the same value ends no session again and keeps a password set since", async () => {
     const { db, owner } = await seededOwner();
     const recovery = { username: "owner", passwordHash: hashPassword("the new password") };
     await createAuthnMulti({ ...config, recovery }, db);
@@ -454,7 +451,7 @@ describe("authn/multi recovery at boot", () => {
     expect(expectOk(await restarted.resolve(session?.token ?? ""))).not.toBeNull();
     expect(expectOk(await restarted.login({ username: "owner", password: "chosen after signing in" }))).not.toBeNull();
     expect(expectOk(await restarted.login({ username: "owner", password: "the new password" }))).toBeNull();
-    expect(messages(logger)).toEqual(['authn/multi: recovery is set for account "owner"; remove it from the configuration once the account has signed in']);
+    expect(messages(logger)).toEqual([]);
     expect(logger.infos).toHaveLength(1);
     expect(logger.infos[0]).toMatch(/^authn\/multi: recovery for account "owner" was applied at \d{4}-\d\d-\d\dT.*; it applies again only with another passwordHash$/);
     expect(expectOk(await db.count(RECOVERIES, {}))).toBe(1);
@@ -484,7 +481,7 @@ describe("authn/multi recovery at boot", () => {
     const recovery = { username: "nobody", passwordHash: hashPassword("the new password") };
     const a = await createAuthnMulti({ ...config, recovery }, db, Date.now, undefined, logger);
     expect(expectOk(await a.listUsers())).toEqual([]);
-    expect(messages(logger)[1]).toBe('authn/multi: recovery names no account "nobody" (names match as stored, letter case included); recovery creates no account, so nothing was changed');
+    expect(messages(logger)[0]).toBe('authn/multi: recovery names no account "nobody" (names match as stored, letter case included); recovery creates no account, so nothing was changed');
     expect(expectOk(await db.count(RECOVERIES, {}))).toBe(0);
 
     expectOk(await a.createUser({ username: "nobody", password: "chosen by someone" }));
@@ -508,7 +505,7 @@ describe("authn/multi recovery at boot", () => {
     const logger = recordingLogger();
     const a = await createAuthnMulti({ ...config, recovery: { username: "owner", passwordHash: hashPassword("the new password") } }, db, Date.now, undefined, logger);
     expect(expectOk(await a.getUser(owner.id))?.active).toBe(false);
-    expect(messages(logger)[2]).toBe('authn/multi: account "owner" is deactivated; recovery does not activate it');
+    expect(messages(logger)[1]).toBe('authn/multi: account "owner" is deactivated; recovery does not activate it');
   });
 
   it("checks the hash like bootstrap: a malformed one stops the start, one that checks no password changes nothing", async () => {
@@ -516,7 +513,7 @@ describe("authn/multi recovery at boot", () => {
     await expect(createAuthnMulti({ ...config, recovery: { username: "owner", passwordHash: "plain text" } }, db)).rejects.toThrow(/^authn\/multi: passwordHash must look like .*recovery: not a scrypt hash$/);
     const logger = recordingLogger();
     const a = await createAuthnMulti({ ...config, recovery: { username: "owner", passwordHash: "scrypt$zz$zz" } }, db, Date.now, undefined, logger);
-    expect(messages(logger)[1]).toMatch(/^authn\/multi: recovery.passwordHash checks no password \(.*\); nothing was changed$/);
+    expect(messages(logger)[0]).toMatch(/^authn\/multi: recovery.passwordHash checks no password \(.*\); nothing was changed$/);
     expect(expectOk(await a.resolve(token))).not.toBeNull();
     expect(expectOk(await a.login({ username: "owner", password: "the old password" }))).not.toBeNull();
     expect(expectOk(await db.count(RECOVERIES, {}))).toBe(0);
