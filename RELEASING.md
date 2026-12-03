@@ -17,7 +17,15 @@ All packages share one version and are published together from the workspace.
    `files`, peer dependencies). The install runs without install scripts and resolves third-party
    dependencies as the registry stood three days earlier (`SMOKE_BEFORE=<ISO date>` moves that point),
    so a version published minutes ago never runs on the machine that later tags the release.
-4. Bump the version in every `packages/*/package.json` (same number everywhere) and
+4. `pnpm zap` (or `node scripts/zap-scan.mjs --out <dir>`) scans the reference instance (`examples/minimal`, booted with
+   `NODE_ENV=production`) with OWASP ZAP: its API and rendered site without a session, and the API signed in as the seeded
+   administrator, from the OpenAPI document the instance generates. The ZAP image is pinned by digest and run with
+   Podman or Docker on host networking; only `127.0.0.1` is scanned. Add `--active` for a scan that also attacks. The
+   directory gets `summary.json` with every alert, plus the full JSON and HTML report of each scan. Every alert of risk
+   Low or higher is fixed or recorded, with its reason, as an accepted risk before the release; none is silenced to get
+   a clean run. Run it again whenever anything but documentation, changelog and version numbers changed since the last
+   scan.
+5. Bump the version in every `packages/*/package.json` (same number everywhere) and
    `packages/core/src/version.ts` (the workspace test fails when they differ), add an entry to
    `CHANGELOG.md` and run `pnpm docs:generate` (the committed manifest carries the versions) and
    `pnpm storage:check --write` (the storage-shape lock carries the version; `pnpm test` fails while it names an
@@ -27,8 +35,8 @@ All packages share one version and are published together from the workspace.
    `## Unreleased` section of `CHANGELOG.md` was emptied for the release). A major release that removes a frozen
    contract file or tightens a shared suite is recorded first with `pnpm contracts:freeze` and listed under
    `### Breaking`; see the contracts package's README.
-5. Commit, tag `v<version>`, push the commit and the tag.
-6. The `release` workflow runs on the tag in three jobs:
+6. Commit, tag `v<version>`, push the commit and the tag.
+7. The `release` workflow runs on the tag in three jobs:
    - `gate` (read-only token and `actions: read`, no id token) waits with `node scripts/wait-for-ci.mjs` until every
      `ci` workflow run of the tagged commit (pushes and manual runs; pull request runs do not count) has finished
      and fails when one did not succeed, when none appears within ten minutes or when one is still running after
