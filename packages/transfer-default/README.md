@@ -64,9 +64,8 @@ stored one by its unique value keeps the stored id). Every entry runs its check 
 created the job, and writes nothing; the verdict is `new`, `unchanged`, `changed`, `conflict` or `invalid`, and
 `transfer.job` counts them per area. References to something neither the file nor the site holds, cycles of
 required references and two entries that would get the same public path are found here. Only the user who created
-the job can confirm it. `conflictMode` decides what happens to changed and conflicting entries: `skip` (the default)
-leaves them as they are, `overwrite` writes over them, `stop` refuses to start while there are any;
-`includeBroken` also imports entries with references to nothing. Entries run in waves, a wave starting when the
+the job can confirm it, and confirming is the one request that needs recent authentication. `conflictMode` decides what happens to changed and conflicting entries: `skip` (the default)
+leaves them as they are, `overwrite` writes over them, `stop` refuses to start while there are any changed, conflicting or invalid entries and, in a running import, stops at the first failed entry and settles the entries not yet run as skipped (`stopped`), which `transfer.retry` picks up along with the failed ones; `includeBroken` also imports entries with references to nothing. Entries run in waves, a wave starting when the
 previous one has settled; a cycle of optional references is cut and the references are filled in at the end by a
 relink pass. An import is not undone: cancelling stops further entries and keeps what was written. A user account is
 created deactivated and without a usable password, and the importing account itself is never changed.
@@ -84,7 +83,7 @@ entry whose write landed before its outcome was recorded counts as created, and 
 been written by this job. `transfer.retry` schedules the failed entries of a finished job again.
 
 **Running it.** The module raises one event per entry and pass through `events@1`, named
-`transfer.<pipeline>.scheduled` after the derived import, check or export pipeline that handles it; the names come
+`transfer.<pipeline>.scheduled` after the derived import, check or export pipeline that handles it, each carrying a `coalesceKey` that keeps a second row out of `events-queue` while the first is pending; the names come
 from the module's config (`emitsFromConfig`), and `deriveTransferPipelines` returns the triggers that connect them.
 Nothing is raised in a request: `transfer.advance` raises up to `raiseBatch` entries per call, from the current wave
 only, and has to run on a schedule. Give it a cron pipeline of its own that runs every minute or so, and
@@ -98,25 +97,22 @@ the derived pipelines can sit in a lane of their own so a long import does not h
 entry that failed transiently is not repeated: `transfer.advance` settles it as failed after `stuckAfterSeconds`,
 and `transfer.retry` repeats it. A failure that is not
 transient (validation, conflict, missing right) fails the entry at once with either module. `transfer.finished`
-is emitted when a job ends, with `jobId`, `userId`, `kind` and the counts.
+is emitted once when a job ends, with `jobId`, `userId`, `kind` and the counts.
 
 **Limits.** Each one is module config with a readable error when exceeded: `maxArchiveBytes` and
 `maxUncompressedBytes`, `maxEntries` (archive members, below what a ZIP without ZIP64 records can hold),
 `maxImportEntries` (entries across all areas), `maxEntryBytes`, `maxJsonBytes`, `maxParts`, `maxOpenUploads` per
-user, `uploadTtlSeconds`, `exportTtlSeconds`, `jobRetentionDays`, `maxAttempts` and `stuckAfterSeconds`. The table
+user, `uploadTtlSeconds`, `exportTtlSeconds`, `jobRetentionDays`, `maxAttempts`, `stuckAfterSeconds`, `raiseBatch` (entries raised per `transfer.advance` call) and `exportPartBytes` (the size of one download part). The table
 below lists the defaults. Every entry costs one save, so a site of a few thousand entries takes minutes, plus whatever
 the site does after a save, such as rendering.
 
 **Security.** There is no second write path: every entry is written by a pipeline derived from the project's own save
 pipeline, which at boot is compared with the booted manifest, and boot fails on a difference. Each entry therefore
 passes the project's authorization, validation, sanitizing and reference checks with the current roles of the user
-who created the job. Recent authentication (`authn.requireRecentAuth`) belongs to the requests that start and confirm
-a job, which the host wires; the derived pipelines drop it because an event run has no session. An upload belongs to the
+who created the job. Recent authentication (`authn.requireRecentAuth`) belongs to the confirming request, which the host wires; the derived pipelines drop it because an event run has no session. An upload belongs to the
 user who opened it (another user gets `404`), and only the user who created a job can confirm or retry it and only the
-user who started an export can download it (`403`); reading a job or its report is open to every caller the
-route's permission admits. A step that takes a
-given id accepts only the owning module's lower-case UUID form, so an id cannot be used as a path. Parts and staged
-files live in the blobstore under `prefix`, which must not be served publicly. The file never carries a password,
+user who started an export can download it (`403`); reading a job or its report, and cancelling a job or an export, is open to every caller the route's permission admits. Cancelling an export releases the lock that lets its creator start another. A step that takes a
+given id accepts only the owning module's lower-case UUID form, so an id cannot be used as a path. Upload parts, staged files and the parts of a finished export live in the blobstore under `prefix`, which must never be served publicly. The file never carries a password,
 hash, secret, session or token, and an import never writes one.
 
 <!-- kestrel-docs:start -->
