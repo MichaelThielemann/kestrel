@@ -6,6 +6,7 @@ import { eachPage } from "@michaelthielemann/kestrel-contracts/helpers/paging";
 import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
 import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
 import type { FoundRef } from "@michaelthielemann/kestrel-contracts/transferContext";
+import { isGeneratedId } from "@michaelthielemann/kestrel-contracts/helpers/transfer";
 import { walkedProjection } from "./schema-refs.ts";
 import { fieldWalk, type FieldRef } from "./walk.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
@@ -72,7 +73,8 @@ export interface References {
   /**
    * `data` with each reference at an indexed position replaced by the id `ids` gives for `<target>:<id>`, and the
    * references `data` holds. An id `ids` does not list is kept; each field `defer` names, which must be an
-   * optional `ref` field, is `null` in the answer.
+   * optional `ref` field, is `null` in the answer where `data` holds it. Every id in `ids` must be a lower-case UUID,
+   * else the answer is `VALIDATION`.
    */
   remap(type: string, data: Record<string, unknown>, ids: Readonly<Record<string, string>>, defer?: readonly string[]): Promise<Result<{ data: Record<string, unknown>; found: FoundRef[] }, ReferencesError>>;
   unindex(type: string, id: string): Promise<Result<number, ReferencesError>>;
@@ -283,6 +285,8 @@ export function createReferencesDefault(config: Config, content: Content, db: Pe
       const fields = [...refFields(type), ...jsonFields(type)];
       const wrongDefer = defer.filter((field) => !refFields(type).some(([name, def]) => name === field && def.required !== true));
       if (wrongDefer.length > 0) return err(failure("VALIDATION", `references/default: only an optional ref field of ${type} can be written empty, not ${wrongDefer.join(", ")}`));
+      const badIds = Object.entries(ids).filter(([, next]) => !isGeneratedId(next)).map(([key]) => key);
+      if (badIds.length > 0) return err(failure("VALIDATION", `references/default: a new id must be a lower-case UUID, which the one for ${badIds.slice(0, 5).join(", ")} is not`));
       const lookup = (target: string, id: string): string | undefined => (target in config.targets ? ids[`${target}:${id}`] : undefined);
       const rewritten: Record<string, unknown> = { ...data };
       const found: FoundRef[] = [];
@@ -293,7 +297,7 @@ export function createReferencesDefault(config: Config, content: Content, db: Pe
         for (const ref of walkRefs(def, data[field], schema)) found.push({ target: ref.target, id: ref.id, field, via, required: def.type === "ref" && def.required === true });
         rewritten[field] = fieldWalk.rewrite(def, data[field], schema, lookup);
       }
-      for (const field of defer) rewritten[field] = null;
+      for (const field of defer) if (Object.hasOwn(data, field)) rewritten[field] = null;
       return ok({ data: rewritten, found });
     },
     index,

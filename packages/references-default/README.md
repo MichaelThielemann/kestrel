@@ -81,7 +81,8 @@ the caller.
 at positions a schema marks), since both share one walk. An id the table does not list, and an id of a
 type that is not a configured target, stays as it is. `foundRefs` receives every reference of the entry
 as it was before the rewrite (target, id, field, `via`, and whether the field is a required `ref` field),
-and each field `remap.defer` names, which must be an optional `ref` field, is written as `null`. Without
+and each field `remap.defer` names, which must be an optional `ref` field, is written as `null` where the
+entry holds it. Every new id in `remap.ids` must be a lower-case UUID; the step refuses any other. Without
 `remap` the step rewrites nothing and still writes `foundRefs`.
 Not included: cascading deletes, automatic clearing of dangling references, expanding refs on read.
 
@@ -107,7 +108,7 @@ the error `can` answers. With `reportVerb` set and no module providing `authz@1`
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|
 | `references.check:<arg>` | Referenced ids of <arg> must exist | – | – | object | – | 400 a referenced document does not exist | – | yes |
-| `references.remap:<arg>` | Rewrite every reference of a <arg> entry in body and payload to the id remap.ids gives for <target>:<old id>, at the positions references.index indexes; write every reference found before the rewrite to foundRefs, and each field remap.defer names as null | `remap?`, `body`, `payload` | `body`, `payload`, `foundRefs` | object | – | 400 remap.defer names a field that is not an optional ref field | – | yes |
+| `references.remap:<arg>` | Rewrite every reference of a <arg> entry in body and payload to the id remap.ids gives for <target>:<old id>, at the positions references.index indexes; write every reference found before the rewrite to foundRefs, and each field remap.defer names that the entry holds as null | `remap?`, `body`, `payload` | `body`, `payload`, `foundRefs` | object | – | 400 remap.defer names a field that is not an optional ref field, or a new id in remap.ids is not a lower-case UUID | – | yes |
 | `references.index:<arg>` | Index the references of a <arg> document | `result.id` | – | – | – | – | – | yes |
 | `references.unindex:<arg>` | Drop indexed references of a <arg> document | `params.id` | – | – | – | 400 missing id | – | yes |
 | `references.guard:<arg>` | Refuse deletion while <arg> is referenced | `params.id` | – | – | – | 400 missing id; 409 still referenced | – | yes |

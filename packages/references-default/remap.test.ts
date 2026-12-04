@@ -108,8 +108,13 @@ function legacyEntries(type: string, id: string, doc: (locale: string | undefine
   return out;
 }
 
+const renamed = new Map<string, string>();
 function found0(rows: IndexEntry[]): Array<[string, string]> {
-  return rows.map((row) => [`${row.toTarget}:${row.toId}`, `new-${row.toId}`]);
+  return rows.map((row) => {
+    const key = `${row.toTarget}:${row.toId}`;
+    if (!renamed.has(key)) renamed.set(key, randomUUID());
+    return [key, renamed.get(key) ?? ""];
+  });
 }
 
 const CORPUS: Array<Record<string, Record<string, unknown>>> = [
@@ -161,7 +166,8 @@ describe("references/default: one walk for index and remap", () => {
         const { data, found } = expectOk(await refs.remap("pages", entry, Object.fromEntries(found0(indexed))));
         expect(found.map((ref) => [ref.field, ref.target, ref.id, ref.via])).toEqual(indexed.map((row) => [row.field, row.toTarget, row.toId, row.via]));
         const again = expectOk(await refs.remap("pages", data, {}));
-        expect(again.found.every((ref) => ref.id.startsWith("new-") || ref.id === "")).toBe(true);
+        const fresh = new Set(renamed.values());
+        expect(again.found.filter((ref) => !fresh.has(ref.id))).toEqual([]);
       }
     }
   });
@@ -222,6 +228,23 @@ describe("references.remap", () => {
     expect(out.body).toEqual({ parent: null, hero: NEW_MEDIUM });
     expect(out.payload).toEqual({ parent: null, hero: NEW_MEDIUM });
     expect(out.foundRefs?.[0]).toEqual({ target: "pages", id: PAGE, field: "parent", via: "field", required: false });
+  });
+
+  it("leaves a deferred field the entry does not hold out, so an update keeps the stored value", async () => {
+    const out = expectOk(await remapStep({ hero: MEDIUM }, { ids: IDS, defer: ["parent"] }));
+    expect(out.body).toEqual({ hero: NEW_MEDIUM });
+    expect(Object.hasOwn(out.payload, "parent")).toBe(false);
+  });
+
+  it.each([`x" onclick="alert(1)`, "../evil", NEW_PAGE.toUpperCase(), ""])("refuses a new id that is not a lower-case UUID: %j", async (bad) => {
+    const error = expectErr(await remapStep({ parent: PAGE, meta: { a: `kestrel:pages:${PAGE}` } }, { ids: { ...IDS, [`pages:${PAGE}`]: bad } }), "VALIDATION");
+    expect(error.status).toBe(400);
+    expect(error.message).toContain(`pages:${PAGE}`);
+  });
+
+  it("reads every id from the entry as given, so a chain in the table is not followed", async () => {
+    const out = expectOk(await remapStep({ meta: { html: `kestrel:pages:${PAGE} kestrel:pages:${OTHER}`, link: { type: "internal", collection: "pages", id: PAGE } } }, { ids: { [`pages:${PAGE}`]: OTHER, [`pages:${OTHER}`]: NEW_OTHER } }));
+    expect(out.body.meta).toEqual({ html: `kestrel:pages:${OTHER} kestrel:pages:${NEW_OTHER}`, link: { type: "internal", collection: "pages", id: OTHER } });
   });
 
   it("refuses to defer a required ref field or a field that is no ref field", async () => {

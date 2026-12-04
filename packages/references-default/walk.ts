@@ -12,40 +12,45 @@ export interface FieldRef {
 /** The new id of `<target>:<id>`, or `undefined` to keep it. */
 export type Lookup = (target: string, id: string) => string | undefined;
 
-function pathKey(path: ValuePath): string {
-  return JSON.stringify(path);
+interface Position extends FieldRef {
+  path: ValuePath;
+  kind: "id" | "link";
 }
 
-function linkRefs(value: unknown, out: FieldRef[]): void {
+function linkPositions(value: unknown, path: ValuePath, out: Position[]): void {
   if (typeof value === "string") {
-    for (const m of value.matchAll(INTERNAL_REF)) out.push({ target: m[1] ?? "", id: m[2] ?? "" });
+    for (const m of value.matchAll(INTERNAL_REF)) out.push({ target: m[1] ?? "", id: m[2] ?? "", path, kind: "link" });
   } else if (Array.isArray(value)) {
-    for (const v of value) linkRefs(v, out);
+    for (const [index, v] of value.entries()) linkPositions(v, [...path, index], out);
   } else if (isRecord(value)) {
-    if (value.type === "internal" && typeof value.collection === "string" && typeof value.id === "string") out.push({ target: value.collection, id: value.id });
-    for (const v of Object.values(value)) linkRefs(v, out);
+    if (value.type === "internal" && typeof value.collection === "string" && typeof value.id === "string") out.push({ target: value.collection, id: value.id, path: [...path, "id"], kind: "id" });
+    for (const [key, v] of Object.entries(value)) linkPositions(v, [...path, key], out);
   }
 }
 
-function rewriteValue(value: unknown, path: ValuePath, marked: ReadonlyMap<string, string>, lookup: Lookup): unknown {
-  if (typeof value === "string") {
-    const target = marked.get(pathKey(path));
-    const replaced = target === undefined ? undefined : lookup(target, value);
-    if (replaced !== undefined) return replaced;
-    return value.replace(INTERNAL_REF, (link, type: string, id: string) => {
-      const next = lookup(type, id);
-      return next === undefined ? link : `kestrel:${type}:${next}`;
-    });
-  }
-  if (Array.isArray(value)) return value.map((item, index) => rewriteValue(item, [...path, index], marked, lookup));
-  if (!isRecord(value)) return value;
-  const out: Record<string, unknown> = {};
-  for (const [key, child] of Object.entries(value)) out[key] = rewriteValue(child, [...path, key], marked, lookup);
-  if (value.type === "internal" && typeof value.collection === "string" && typeof value.id === "string") {
-    const next = lookup(value.collection, value.id);
-    if (next !== undefined) out.id = next;
+function positions(def: FieldDefinition, value: unknown, schema: Record<string, unknown> | undefined): Position[] {
+  const out: Position[] = [];
+  if (def.type === "ref") {
+    if (typeof value === "string" && value !== "") out.push({ target: def.to ?? "", id: value, path: [], kind: "id" });
+  } else if (def.type === "json") {
+    linkPositions(value, [], out);
+    if (schema !== undefined) for (const { target, id, path } of schemaRefPositions(schema, value)) out.push({ target, id, path, kind: "id" });
   }
   return out;
+}
+
+function at(root: unknown, path: ValuePath): unknown {
+  let node = root;
+  for (const key of path) node = isRecord(node) || Array.isArray(node) ? Reflect.get(node, key) : undefined;
+  return node;
+}
+
+function setAt(root: unknown, path: ValuePath, value: unknown): unknown {
+  if (path.length === 0) return value;
+  const parent = at(root, path.slice(0, -1));
+  const key = path[path.length - 1];
+  if ((isRecord(parent) || Array.isArray(parent)) && key !== undefined) Reflect.set(parent, key, value);
+  return root;
 }
 
 /**
@@ -56,28 +61,37 @@ function rewriteValue(value: unknown, path: ValuePath, marked: ReadonlyMap<strin
 export const fieldWalk = {
   /** The references of one field value in walk order, deduped by target and id: links and link objects first, then marked positions. */
   refs(def: FieldDefinition, value: unknown, schema: Record<string, unknown> | undefined): FieldRef[] {
-    const found: FieldRef[] = [];
-    if (def.type === "ref") {
-      if (typeof value === "string" && value !== "") found.push({ target: def.to ?? "", id: value });
-    } else if (def.type === "json") {
-      linkRefs(value, found);
-      if (schema !== undefined) for (const { target, id } of schemaRefPositions(schema, value)) found.push({ target, id });
-    }
     const seen = new Set<string>();
-    return found.filter((ref) => {
-      const key = `${ref.target}\u0000${ref.id}`;
-      if (seen.has(key)) return false;
+    const out: FieldRef[] = [];
+    for (const { target, id } of positions(def, value, schema)) {
+      const key = `${target}\u0000${id}`;
+      if (seen.has(key)) continue;
       seen.add(key);
-      return true;
-    });
+      out.push({ target, id });
+    }
+    return out;
   },
 
-  /** The field value with every reference `lookup` names a new id for rewritten; the input is never changed. */
+  /** The field value with every reference at a position of `refs` that `lookup` names a new id for rewritten, each read from the input, which is never changed. */
   rewrite(def: FieldDefinition, value: unknown, schema: Record<string, unknown> | undefined, lookup: Lookup): unknown {
-    if (def.type === "ref") return typeof value === "string" && value !== "" ? (lookup(def.to ?? "", value) ?? value) : value;
-    if (def.type !== "json") return value;
-    const marked = new Map<string, string>();
-    if (schema !== undefined) for (const { target, path } of schemaRefPositions(schema, value)) marked.set(pathKey(path), target);
-    return rewriteValue(value, [], marked, lookup);
+    const changes = new Map<string, { path: ValuePath; next: unknown }>();
+    for (const position of positions(def, value, schema)) {
+      const key = JSON.stringify(position.path);
+      if (position.kind === "id") {
+        const next = lookup(position.target, position.id);
+        if (next !== undefined && changes.get(key)?.next === undefined) changes.set(key, { path: position.path, next });
+        continue;
+      }
+      const original = at(value, position.path);
+      if (changes.has(key) || typeof original !== "string") continue;
+      const next = original.replace(INTERNAL_REF, (link, type: string, id: string) => {
+        const replaced = lookup(type, id);
+        return replaced === undefined ? link : `kestrel:${type}:${replaced}`;
+      });
+      changes.set(key, { path: position.path, next: next === original ? undefined : next });
+    }
+    let out: unknown = structuredClone(value);
+    for (const { path, next } of changes.values()) if (next !== undefined) out = setAt(out, path, next);
+    return out;
   },
 };

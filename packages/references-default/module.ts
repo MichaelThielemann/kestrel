@@ -174,11 +174,11 @@ export default defineModule({
   describe: (refs) => ({
     check: (type: string) => ({ summary: `Referenced ids of ${type} must exist`, reads: [], writes: [], input: { type: "object", additionalProperties: true }, errors: { 400: "a referenced document does not exist" }, atomicSafe: true }),
     remap: (type: string) => ({
-      summary: `Rewrite every reference of a ${type} entry in body and payload to the id remap.ids gives for <target>:<old id>, at the positions references.index indexes; write every reference found before the rewrite to foundRefs, and each field remap.defer names as null`,
+      summary: `Rewrite every reference of a ${type} entry in body and payload to the id remap.ids gives for <target>:<old id>, at the positions references.index indexes; write every reference found before the rewrite to foundRefs, and each field remap.defer names that the entry holds as null`,
       reads: ["remap?", "body", "payload"],
       writes: ["body", "payload", "foundRefs"],
       input: { type: "object", additionalProperties: true },
-      errors: { 400: "remap.defer names a field that is not an optional ref field" },
+      errors: { 400: "remap.defer names a field that is not an optional ref field, or a new id in remap.ids is not a lower-case UUID" },
       atomicSafe: true,
     }),
     index: (type: string) => ({ summary: `Index the references of a ${type} document`, reads: ["result.id"], writes: [], atomicSafe: true }),

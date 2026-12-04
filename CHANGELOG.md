@@ -32,7 +32,8 @@ against the rule reference.
   `importCheck` without storing anything. Both count as uploads for the `sanitize.svg` rule.
 - `references-default`: `references.remap:<type>` rewrites the references of an entry in `body` and `payload` to
   the ids `remap.ids` gives for `<target>:<old id>`, writes every reference it found to `foundRefs` and writes
-  each optional `ref` field `remap.defer` names as `null`. It walks the same positions as `references.index`,
+  each optional `ref` field `remap.defer` names as `null` where the entry holds it; a new id that is not a
+  lower-case UUID is refused. It walks the same positions as `references.index`,
   which now shares that walk; what the index holds is unchanged.
 - Core: a module may declare event names that depend on its config with the optional `emitsFromConfig(config)` beside
   `emits`. Boot evaluates it with the parsed config: its names silence the unemitted-event warning, are listed in the

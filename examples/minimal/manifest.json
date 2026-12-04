@@ -11816,7 +11816,7 @@
       "module": "references/default",
       "factory": true,
       "description": {
-        "summary": "Rewrite every reference of a <arg> entry in body and payload to the id remap.ids gives for <target>:<old id>, at the positions references.index indexes; write every reference found before the rewrite to foundRefs, and each field remap.defer names as null",
+        "summary": "Rewrite every reference of a <arg> entry in body and payload to the id remap.ids gives for <target>:<old id>, at the positions references.index indexes; write every reference found before the rewrite to foundRefs, and each field remap.defer names that the entry holds as null",
         "reads": [
           "remap?",
           "body",
@@ -11832,7 +11832,7 @@
           "additionalProperties": true
         },
         "errors": {
-          "400": "remap.defer names a field that is not an optional ref field"
+          "400": "remap.defer names a field that is not an optional ref field, or a new id in remap.ids is not a lower-case UUID"
         },
         "atomicSafe": true
       }
