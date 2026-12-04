@@ -5789,7 +5789,8 @@
           "400": "not exactly one file, params.id not a lower-case UUID, or an invalid folder or provenance",
           "409": "the id holds another file (`details.reason` `exists`), or the folder already has a file with that name under another id (`details.field` `location`)",
           "413": "file exceeds maxBytes",
-          "415": "type not allowed, or an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is \"reject\""
+          "415": "type not allowed, or an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is \"reject\"",
+          "503": "an upload under params.id is still under way"
         }
       }
     },
@@ -5814,15 +5815,17 @@
               "type": "string"
             },
             "provenance": {
-              "type": "string"
+              "type": "string",
+              "description": "origin (human|ai|mixed|unknown) or JSON of the provenance object; omitted means unknown"
             }
           },
           "additionalProperties": false
         },
         "errors": {
-          "400": "not exactly one file, params.id not a lower-case UUID, or an invalid folder",
+          "400": "not exactly one file, params.id not a lower-case UUID, or an invalid folder or provenance",
           "413": "file exceeds maxBytes",
-          "415": "type not allowed"
+          "415": "type not allowed",
+          "503": "an upload under params.id is still under way"
         }
       }
     },

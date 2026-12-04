@@ -326,10 +326,10 @@ function countableByStore(filter: MediaFilter): Filter | null {
 export interface Media extends MediaFiles {
   /** Stores a file under the `canonicalMediaType` form of its declared type, refusing a type that is not exactly one media type. `svgSanitized` says an SVG's bytes passed `sanitize.svg`; `media.upload` sets it from {@link Media.sanitizesSvg}, never from the request. */
   upload(file: { filename: string; contentType: string; data: Uint8Array }, folder?: string, provenance?: unknown, svgSanitized?: boolean): Promise<Result<Upload, MediaError>>;
-  /** `upload` with the item id given, which must be a lower-case UUID. The same id with the same folder, name and bytes is the item already there (`created: false`); the id taken otherwise is `CONFLICT` with `details.reason: "exists"`; the folder and name taken under another id stay `CONFLICT` on `location`. */
+  /** `upload` with the item id given, which must be a lower-case UUID. The same id with the same folder, name and bytes is the item already there (`created: false`); the id taken otherwise is `CONFLICT` with `details.reason: "exists"`; the folder and name taken under another id stay `CONFLICT` on `location`; an upload under the id still under way is `TRANSIENT`. */
   uploadWithId(id: string, file: UploadedFile, folder?: string, provenance?: unknown, svgSanitized?: boolean): Promise<Result<Upload, MediaError>>;
   /** What `uploadWithId` would meet, without writing: `new`; `unchanged` for the same id and bytes, or with `reason: "same-file"` for the same folder, name and bytes under another item; `conflict` with `reason` `"exists"` (the id holds something else) or `"location"` (the name is taken by other bytes). */
-  planImport(id: string, file: UploadedFile, folder?: string, svgSanitized?: boolean): Promise<Result<ImportCheck, MediaError>>;
+  planImport(id: string, file: UploadedFile, folder?: string, provenance?: unknown, svgSanitized?: boolean): Promise<Result<ImportCheck, MediaError>>;
   get(id: string, locale?: string): Promise<Result<MediaItem | null, MediaError>>;
   /** A text query (`q`) or a `mediaKind: "other"` filter scans every ready item in scope, in batches, since neither can be expressed as a store filter; `image`/`video` and an unfiltered list filter and count at the store directly. */
   list(options?: ListOptions & { locale?: string }): Promise<Result<{ items: MediaItem[]; total: number }, MediaError>>;
@@ -950,6 +950,8 @@ export async function createMediaDefault(config: Config, blobs: Blobstore, db: P
     return ok({ file, contentType, essence, folder: folderPath.value, name, location: keyFor(folderPath.value, name), stripped, stripping, sanitized, data, checksum, sent });
   };
   const sameBytes = (item: MediaItem, prepared: PreparedUpload): boolean => (item.checksum !== null && [prepared.checksum, prepared.sent].includes(item.checksum)) || item.sourceChecksum === prepared.sent;
+  const stillUploading = (item: MediaItem): boolean => item.status === "uploading" && now() - item.updatedAt < config.uploadStaleAfterMs;
+  const uploadUnderWay = (id: string): MediaError => failure("TRANSIENT", `media/default: ${id} is still being uploaded – try again`);
   const idTaken = (id: string): MediaError => failure("CONFLICT", `media/default: ${id} already exists`, { details: { collection: COLLECTION, reason: "exists" } });
 
   const storeUpload = async (prepared: PreparedUpload, provenance: unknown, givenId: string | undefined): Promise<Result<Upload, MediaError>> => {
@@ -962,6 +964,7 @@ export async function createMediaDefault(config: Config, blobs: Blobstore, db: P
       if (isErr(byId)) return byId;
       if (byId.value !== null) {
         const item = resolveWith(byId.value, fallbackLocale);
+        if (stillUploading(item)) return err(uploadUnderWay(givenId));
         return isReady(item) && item.location === location && sameBytes(item, prepared) ? ok({ item, created: false }) : err(idTaken(givenId));
       }
     }
@@ -1027,14 +1030,17 @@ export async function createMediaDefault(config: Config, blobs: Blobstore, db: P
       const prepared = prepareUpload(file, folder, svgSanitized);
       return isErr(prepared) ? prepared : storeUpload(prepared.value, provenance, id);
     },
-    async planImport(id, file, folder = "", svgSanitized = false) {
+    async planImport(id, file, folder = "", provenance, svgSanitized = false) {
       if (!isGeneratedId(id)) return err(failure("VALIDATION", "media/default: an item id taken from outside must be a lower-case UUID"));
       const prepared = prepareUpload(file, folder, svgSanitized);
       if (isErr(prepared)) return prepared;
+      const parsedProvenance = parseProvenance(provenance);
+      if (isErr(parsedProvenance)) return parsedProvenance;
       const byId = await db.findOne<Document>(COLLECTION, { id });
       if (isErr(byId)) return byId;
       if (byId.value !== null) {
         const item = resolveWith(byId.value, fallbackLocale);
+        if (stillUploading(item)) return err(uploadUnderWay(id));
         return ok(isReady(item) && item.location === prepared.value.location && sameBytes(item, prepared.value) ? { status: "unchanged", existingId: id } : { status: "conflict", existingId: id, reason: "exists" });
       }
       const atLocation = await db.findOne<Document>(COLLECTION, { location: prepared.value.location });

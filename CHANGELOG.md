@@ -27,7 +27,8 @@ against the rule reference.
 - `media-default`: `media.uploadWithId` stores one file under a given lower-case UUID like `media.upload` (type
   sniffing, size limit, metadata removal); the same id, folder, name and bytes again end the pipeline with the
   stored item, the id holding another file is `409` with `details.reason: "exists"`, and a folder and name taken
-  under another id stay a `409` on `location`. `media.planImport` writes what such an upload would meet to
+  under another id stay a `409` on `location`; an upload under the id still under way is `503` (`TRANSIENT`).
+  `media.planImport` applies the same checks, provenance included, and writes what such an upload would meet to
   `importCheck` without storing anything. Both count as uploads for the `sanitize.svg` rule.
 - Core: a module may declare event names that depend on its config with the optional `emitsFromConfig(config)` beside
   `emits`. Boot evaluates it with the parsed config: its names silence the unemitted-event warning, are listed in the

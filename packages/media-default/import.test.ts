@@ -96,6 +96,21 @@ describe("media.uploadWithId", () => {
     expect([...blobs.blobs.values()].some((data) => Buffer.from(data).includes("GPSLatitude"))).toBe(false);
   });
 
+  it("answers TRANSIENT, not a final conflict, while an upload under the id is still under way, and conflict once it is stale", async () => {
+    let at = 1_000;
+    const blobs = fakeBlobstore();
+    const db = createFakePersistence();
+    const media = await createMediaDefault(CONFIG, blobs, db, noLogger, () => at);
+    const steps = module.steps!(media);
+    const id = randomUUID();
+    expectOk(await db.createOne("media_items", { id, filename: "other.png", folder: "", location: "other.png", contentType: "image/png", size: 1, key: `media/${id}/other.png`, checksum: "x", sourceChecksum: null, status: "uploading", createdAt: at, updatedAt: at }));
+    const busy = expectErr(await steps.uploadWithId(ctxFor(id, [png()])), "TRANSIENT");
+    expect(busy.status).toBe(503);
+    expect(expectErr(await steps.planImport(ctxFor(id, [png()])), "TRANSIENT").status).toBe(503);
+    at += CONFIG.uploadStaleAfterMs;
+    expect(expectErr(await steps.uploadWithId(ctxFor(id, [png()])), "CONFLICT").details).toMatchObject({ reason: "exists" });
+  });
+
   it("takes exactly one file", async () => {
     const { steps } = await setup();
     expect(expectErr(await steps.uploadWithId(ctxFor(randomUUID(), [])), "VALIDATION").status).toBe(400);
@@ -144,5 +159,12 @@ describe("media.planImport", () => {
   it("refuses a file media.upload would refuse", async () => {
     const { steps } = await setup({ maxBytes: 10 });
     expect(expectErr(await steps.planImport(ctxFor(randomUUID(), [png()])), "PAYLOAD_TOO_LARGE").status).toBe(413);
+  });
+
+  it("refuses a provenance media.uploadWithId would refuse", async () => {
+    const { steps } = await setup();
+    expect(expectErr(await steps.planImport(ctxFor(randomUUID(), [png()], { provenance: "robot" })), "VALIDATION").status).toBe(400);
+    expect(expectErr(await steps.uploadWithId(ctxFor(randomUUID(), [png()], { provenance: "robot" })), "VALIDATION").status).toBe(400);
+    expect(await plan(steps, randomUUID())).toEqual({ status: "new" });
   });
 });

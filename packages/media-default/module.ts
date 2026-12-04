@@ -293,7 +293,7 @@ export default defineModule({
       if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
       const [file, ...more] = ctx.files;
       if (file === undefined || more.length > 0) return ctx.fail("VALIDATION", "media.planImport takes exactly one file");
-      const planned = await media.planImport(ctx.params.id, file, first(ctx.payload.folder) ?? "", media.sanitizesSvg(ctx.runId));
+      const planned = await media.planImport(ctx.params.id, file, first(ctx.payload.folder) ?? "", ctx.payload.provenance, media.sanitizesSvg(ctx.runId));
       if (isErr(planned)) return ctx.fail(planned.error);
       return ok({ ...ctx, importCheck: planned.value });
     },
@@ -502,15 +502,15 @@ export default defineModule({
       input: { type: "object", properties: { folder: { type: "string" }, provenance: { type: "string", description: "origin (human|ai|mixed|unknown) or JSON of the provenance object; omitted means unknown" } }, additionalProperties: false },
       output: MEDIA_ITEM_SCHEMA,
       terminalOutput: MEDIA_ITEM_SCHEMA,
-      errors: { 400: "not exactly one file, params.id not a lower-case UUID, or an invalid folder or provenance", 409: "the id holds another file (`details.reason` `exists`), or the folder already has a file with that name under another id (`details.field` `location`)", 413: "file exceeds maxBytes", 415: "type not allowed, or an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is \"reject\"" },
+      errors: { 400: "not exactly one file, params.id not a lower-case UUID, or an invalid folder or provenance", 409: "the id holds another file (`details.reason` `exists`), or the folder already has a file with that name under another id (`details.field` `location`)", 413: "file exceeds maxBytes", 415: "type not allowed, or an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is \"reject\"", 503: "an upload under params.id is still under way" },
     },
     planImport: {
       summary: "What media.uploadWithId would meet for params.id and the one file, written to importCheck: new; unchanged (same id and bytes, or the same folder, name and bytes under another item, reason same-file); conflict (reason exists or location). Writes nothing else",
       reads: ["params.id", "files"],
       writes: ["importCheck"],
       multipart: true,
-      input: { type: "object", properties: { folder: { type: "string" }, provenance: { type: "string" } }, additionalProperties: false },
-      errors: { 400: "not exactly one file, params.id not a lower-case UUID, or an invalid folder", 413: "file exceeds maxBytes", 415: "type not allowed" },
+      input: { type: "object", properties: { folder: { type: "string" }, provenance: { type: "string", description: "origin (human|ai|mixed|unknown) or JSON of the provenance object; omitted means unknown" } }, additionalProperties: false },
+      errors: { 400: "not exactly one file, params.id not a lower-case UUID, or an invalid folder or provenance", 413: "file exceeds maxBytes", 415: "type not allowed", 503: "an upload under params.id is still under way" },
     },
     get: { summary: "Media metadata", reads: ["params.id"], writes: ["result"], query: { locale: { type: "string" } }, output: MEDIA_ITEM_SCHEMA, errors: { 400: "unknown locale", 404: "not found" } },
     list: { summary: "List media, newest first; anonymous callers may only fetch by ids; with texts, q also matches the alt text, title and description", reads: ["identity?"], writes: ["result", "searchedFields?"], query: { folder: { type: "string" }, recursive: { type: "boolean" }, q: { type: "string" }, texts: { type: "boolean" }, sort: { type: "string" }, type: { type: "string", enum: [...MEDIA_KINDS] }, limit: { type: "integer", minimum: 1, maximum: media.listLimits().max }, offset: { type: "integer", minimum: 0 }, ids: { type: "string" }, locale: { type: "string" } }, output: { type: "object", properties: { items: { type: "array", items: MEDIA_ITEM_SCHEMA }, total: { type: "number" } }, required: ["items", "total"] }, errors: { 400: "invalid folder, unknown locale, invalid type, or limit above maxLimit", 401: "no identity and no ids (unless anonymousList is \"all\")", 403: "no ids and, with an authz module, no listPermission" } },
