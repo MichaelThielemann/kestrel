@@ -225,6 +225,7 @@ Every route below that changes a user or its password (create, update, set passw
 | POST | `/users/:id/activate` | – | `{ ok: true }` |
 | DELETE | `/users/:id` | `{ reassignTo? }` | deletes the user and their sessions (`{ ok: true, username, reassignTo: { id, name } \| null }`, `username` being the deleted user's login name); 400 for self or an unusable target, 404 for an unknown target, 409 (`LAST_ADMIN`) for the last admin |
 | POST | `/admin/users/:id/revisions/reassign` | `{ reassignTo: string \| { id } \| null }` | re-runs the author reassignment for a deleted user: `{ from, to, revisions }`; 400 (`VALIDATION`) when `:id` is not a user id (a UUID); 409 (`CONFLICT`) when `:id` still names a user, active or not; a successful run is recorded as the audit entry `user.revisionsReassignRetried`; `reassignTo` names the target's id only — it is looked up and must be an existing, active user (400/404 otherwise); a name is never sent or trusted, the response and the stored author always carry the target's current username |
+| POST | `/admin/users/:id/workflow/reassign` | `{ reassignTo: string \| { id } \| null }` | re-runs the workflow actor reassignment for a deleted user: `{ from, to, workflow }`, `workflow` counting the history and schedule rows changed; the same checks as the revisions route (400 for an `:id` that is no user id, 409 while `:id` still names a user, `reassignTo` must name an existing, active user); without a `reassignTo` the rows are anonymised |
 | POST | `/admin/users/:id/audit/anonymize` | – | re-runs the audit anonymisation for a deleted user by id: `{ entries }` (the login name in logged sign-in attempts goes only with the `user.deleted` event); 400 (`VALIDATION`) when `:id` is not a user id (a UUID); 409 (`CONFLICT`) when `:id` still names a user, active or not; a successful run is recorded as the audit entry `user.auditAnonymizeRetried` |
 | GET | `/admin/audit` | – | the audit trail, permission `audit.read` (admin through `*`, not editor): `{ items: [{ id, eventId, event, at, identityId, ip, params }], total }`, newest first; query `event` (exact name), `identityId`, `from` and `to` (milliseconds since the epoch, both included), `limit` (1–200, default 50), `offset`; 400 (`VALIDATION`) on any other value |
 
@@ -447,7 +448,7 @@ restoring that revision answers 409.
 
 `news` runs the `default` template of `workflow-default`: its `status` is a state machine with the
 transitions `publish` (draft → published) and `unpublish` (published → draft), each a route of its own
-that needs `news.publish`. Editors hold `news.read`, `news.write` and `news.delete`, not `news.publish`:
+that needs `news.publish`. Editors hold `news.read`, `news.manage`, `news.write` and `news.delete`, not `news.publish`:
 they write drafts, the admin publishes. A save may not change `status` (409 with `details: { reason:
 "transition-required", state }`); a new document and a new translation start as `draft`. Removing a
 published translation is refused (409, `reason: "live"`) until it is unpublished. Every route takes
@@ -461,13 +462,13 @@ published translation is refused (409, `reason: "live"`) until it is unpublished
 | PATCH | `/admin/news/:id` | partial fields (+ `locale`) | `{ …document, _events }` (`news.write`); 409 when `status` would change; event `news.updated` |
 | DELETE | `/admin/news/:id` | – | `{ ok: true, _events }`; history and schedules go with it (`news.delete`); event `news.deleted` |
 | DELETE | `/admin/news/:id/translations/:locale` | – | `{ …document in the default language, _events }`; 409 while the translation is published (`news.write`); event `news.translationRemoved` |
-| POST | `/admin/news/:id/workflow/publish` | `{ comment? }`, `?locale=&expectedUpdatedAt=` | `{ …document, _workflow, _events }`, `_workflow` being the history entry written (`news.publish`); 409 with `reason` `stale`, `state` (the transition does not start here) or `blocked` with a `code` (`incomplete`: a required field is empty); event `news.updated` |
-| POST | `/admin/news/:id/workflow/unpublish` | as above | as above |
-| GET | `/admin/news/:id/workflow` | `?locale=` | `{ collection, documentId, locale, state, options: [{ transition, to, blocked }], schedules }` – the transitions the state allows, each with the reason it is blocked or `null` (`news.read`) |
-| GET | `/admin/news/:id/workflow/history` | `?locale=&limit=&offset=` | `{ items: [{ transition, from, to, actor, scheduledBy, comment, at, … }], total }`, newest first (`news.read`) |
-| POST | `/admin/news/:id/workflow/publish/schedule` | `{ at }` (milliseconds since the epoch, in the future), `?locale=` | the schedule `{ id, transition, at, by, createdAt, state: "pending", blocked: null, … }`, replacing an earlier plan of the same transition (`news.publish`); 409 when the transition will not start from the state the document is in by then |
-| DELETE | `/admin/news/:id/workflow/publish/schedule` | `?locale=` | `{ removed }` (`news.publish`) |
-| POST / DELETE | `/admin/news/:id/workflow/unpublish/schedule` | as above | as above |
+| POST | `/admin/news/:id/transitions/publish` | `{ comment? }`, `?locale=&expectedUpdatedAt=` | `{ …document, _workflow, _events }`, `_workflow` being the history entry written (`news.publish`); 409 with `reason` `stale`, `state` (the transition does not start here) or `blocked` with a `code` (`incomplete`: a required field is empty); event `news.updated` |
+| POST | `/admin/news/:id/transitions/unpublish` | as above | as above |
+| GET | `/admin/news/:id/workflow` | `?locale=` | `{ collection, documentId, locale, state, options: [{ transition, to, blocked }], schedules }` – the transitions the state allows, each with the reason it is blocked or `null` (`news.manage`) |
+| GET | `/admin/news/:id/workflow/history` | `?locale=&limit=&offset=` | `{ items: [{ transition, from, to, actor, scheduledBy, comment, at, … }], total }`, newest first (`news.manage`) |
+| PUT | `/admin/news/:id/transitions/publish/schedule` | `{ at }` (milliseconds since the epoch, in the future), `?locale=` | the schedule `{ id, transition, at, by, createdAt, state: "pending", blocked: null, … }`, replacing an earlier plan of the same transition (`news.publish`); 409 when the transition will not start from the state the document is in by then |
+| DELETE | `/admin/news/:id/transitions/publish/schedule` | `?locale=` | `{ removed }` (`news.publish`) |
+| PUT / DELETE | `/admin/news/:id/transitions/unpublish/schedule` | as above | as above |
 
 A planned transition runs from the cron pipeline `emitDueTransitions` (every minute) through the event
 `workflow.due` and the pipeline `runScheduledNewsTransition`: the actor is `{ id: null, name: "schedule" }`,
@@ -1149,10 +1150,14 @@ an `events_queue` row names the person inside its `payload`.
 `user.deleted` with `{ eventId, event, at, runId, identity, params, id, result: { ok: true, username,
 reassignTo: { id, name } | null } }` — ids, the deleted user's login name and the target's username
 snapshot, no secrets. With `events-queue` that payload stays in its table until `events.purgeDone` removes
-the delivered event after `retentionDays`. Two
-pipelines listen to it: one runs `authn.verifyUser:result.reassignTo` then
-`revisions.reassignAuthor`, the other `audit.anonymize`, which also drops `result.username` from the
-sign-in entries that name it. The audit log is only ever anonymised, never reassigned: a login
+the delivered event after `retentionDays`. Three
+pipelines listen to it: `reassignRevisionAuthor` runs `authn.verifyUser:result.reassignTo` then
+`revisions.reassignAuthor`, `reassignWorkflowActor` runs the same check then `workflow.reassignActor`
+for the workflow history and schedules, and `anonymizeAuditUser` runs `audit.anonymize`, which also drops
+`result.username` from the sign-in entries that name it. When the target is gone by the time the event
+is delivered, `reassignRevisionAuthor` and `reassignWorkflowActor` both fail and leave their rows as
+they were; `POST /admin/users/:id/revisions/reassign` and `POST /admin/users/:id/workflow/reassign` run
+them again. The audit log is only ever anonymised, never reassigned: a login
 belongs to nobody else. With `mfa-totp`, add a pipeline on `user.deleted` that runs `mfa.forget`;
 without it the factor's row stays.
 

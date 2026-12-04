@@ -21,6 +21,7 @@ describe("examples/minimal: news with a publish workflow", () => {
   let base = "";
   let admin = "";
   let editor = "";
+  let editorId = "";
 
   const request = async (token: string, method: string, path: string, json?: unknown): Promise<Answer> => {
     const headers: Record<string, string> = { authorization: `Bearer ${token}` };
@@ -53,7 +54,7 @@ describe("examples/minimal: news with a publish workflow", () => {
     const started = await kestrel.start();
     base = `http://127.0.0.1:${started.http?.port ?? 0}`;
     admin = await login("admin", "kestrel-demo");
-    await saved(admin, "POST", "/users", { username: "edda", password: "a-long-enough-password", roles: ["editor"] });
+    editorId = String((await saved(admin, "POST", "/users", { username: "edda", password: "a-long-enough-password", roles: ["editor"] })).id);
     editor = await login("edda", "a-long-enough-password");
   });
 
@@ -69,14 +70,14 @@ describe("examples/minimal: news with a publish workflow", () => {
   it("refuses publishing to an editor without news.publish and publishes for the admin", async () => {
     const news = await saved(editor, "POST", "/admin/news", { title: "Opening hours", status: "draft", locale: "de" });
     const id = String(news.id);
-    expect((await request(editor, "POST", `/admin/news/${id}/workflow/publish?locale=de`, {})).status).toBe(403);
+    expect((await request(editor, "POST", `/admin/news/${id}/transitions/publish?locale=de`, {})).status).toBe(403);
     expect((await request(editor, "PATCH", `/admin/news/${id}`, { locale: "de", status: "published" })).status).toBe(409);
-    const published = await saved(admin, "POST", `/admin/news/${id}/workflow/publish?locale=de`, {});
+    const published = await saved(admin, "POST", `/admin/news/${id}/transitions/publish?locale=de`, {});
     expect(published).toMatchObject({ status: "published", _workflow: { transition: "publish", from: "draft", to: "published", actor: { name: "admin" } } });
     expect(await saved(editor, "GET", `/admin/news/${id}/workflow?locale=de`)).toMatchObject({ state: "published", options: [{ transition: "unpublish" }] });
     expect((await saved(editor, "GET", `/admin/news/${id}/workflow/history?locale=de`)).total).toBe(1);
     expect((await request(editor, "DELETE", `/admin/news/${id}/translations/de`)).status).toBe(409);
-    await saved(admin, "POST", `/admin/news/${id}/workflow/unpublish?locale=de`, {});
+    await saved(admin, "POST", `/admin/news/${id}/transitions/unpublish?locale=de`, {});
     expect(await saved(editor, "DELETE", `/admin/news/${id}`)).toMatchObject({ ok: true });
     expect((await saved(editor, "GET", `/admin/news/${id}/workflow/history?locale=de`)).total).toBe(0);
   });
@@ -84,9 +85,9 @@ describe("examples/minimal: news with a publish workflow", () => {
   it("runs a planned unpublish at its time from the cron pipeline", async () => {
     const news = await saved(admin, "POST", "/admin/news", { title: "Summer break", status: "draft", locale: "de" });
     const id = String(news.id);
-    await saved(admin, "POST", `/admin/news/${id}/workflow/publish?locale=de`, {});
+    await saved(admin, "POST", `/admin/news/${id}/transitions/publish?locale=de`, {});
     const at = Date.now() + 60_000;
-    expect(await saved(admin, "POST", `/admin/news/${id}/workflow/unpublish/schedule?locale=de`, { at })).toMatchObject({ transition: "unpublish", at, state: "pending" });
+    expect(await saved(admin, "PUT", `/admin/news/${id}/transitions/unpublish/schedule?locale=de`, { at })).toMatchObject({ transition: "unpublish", at, state: "pending" });
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(at + 1_000);
     const due = await kestrel?.run("emitDueTransitions", { trigger: { kind: "cron", name: "emitDueTransitions" } });
@@ -96,5 +97,18 @@ describe("examples/minimal: news with a publish workflow", () => {
     expect(status).toMatchObject({ state: "draft", schedules: [] });
     const history = boundaryCast<{ items: { transition: string; actor: unknown; scheduledBy: unknown }[] }>(await saved(editor, "GET", `/admin/news/${id}/workflow/history?locale=de`), "json");
     expect(history.items[0]).toMatchObject({ transition: "unpublish", actor: { id: null, name: "schedule" }, scheduledBy: { name: "admin" } });
+  });
+
+  it("anonymises a deleted publisher in the history, and the retry route moves what is left to a verified account", async () => {
+    const pia = String((await saved(admin, "POST", "/users", { username: "pia", password: "a-long-enough-password", roles: ["admin"] })).id);
+    const token = await login("pia", "a-long-enough-password");
+    const id = String((await saved(token, "POST", "/admin/news", { title: "Festival", status: "draft", locale: "de" })).id);
+    await saved(token, "POST", `/admin/news/${id}/transitions/publish?locale=de`, {});
+    await saved(admin, "DELETE", `/users/${pia}`);
+    const history = boundaryCast<{ items: { actor: unknown }[] }>(await saved(editor, "GET", `/admin/news/${id}/workflow/history?locale=de`), "json");
+    expect(history.items[0]?.actor).toEqual({ id: null, name: null });
+    expect((await request(editor, "POST", `/admin/users/${pia}/workflow/reassign`, { reassignTo: editorId })).status).toBe(403);
+    expect((await request(admin, "POST", `/admin/users/${editorId}/workflow/reassign`, { reassignTo: null })).status).toBe(409);
+    expect(await saved(admin, "POST", `/admin/users/${pia}/workflow/reassign`, { reassignTo: editorId })).toMatchObject({ from: pia, to: { id: editorId, name: "edda" }, workflow: 0 });
   });
 });

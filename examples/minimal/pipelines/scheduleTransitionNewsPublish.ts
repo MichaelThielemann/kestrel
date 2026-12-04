@@ -1,11 +1,11 @@
 import { definePipeline } from "../modules.ts";
 
 export default definePipeline({
-  name: "unscheduleUnpublishNews",
+  name: "scheduleTransitionNewsPublish",
   steps: [
     "authn.requireUser",
     "authz.requireRole",
     "authz.require:news.publish",
-    "workflow.unschedule:news?transition=unpublish",
+    "workflow.schedule:news?transition=publish",
   ],
 });

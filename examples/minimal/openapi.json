@@ -4895,791 +4895,14 @@
         ]
       }
     },
-    "/admin/news/{id}/translations/{locale}": {
-      "delete": {
-        "operationId": "deleteNewsTranslation",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission news.write → Before a content write of news: refuse a change of the workflow state, keep the stored state on a restore or an import, and refuse to remove a live translation → Remove one translation of a news (locale from the route or ?locale=); the document stays in its other locales → Drop the revisions of one locale of a news document → After a news document or translation was removed: drop its history and schedules → Emit event \"news.translationRemoved\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
-        "tags": [
-          "admin"
-        ],
-        "x-kestrel-pipeline": "deleteNewsTranslation",
-        "x-kestrel-steps": [
-          "authn.requireUser",
-          "authz.requireRole",
-          "authz.require:news.write",
-          "workflow.guard:news?write=removeTranslation",
-          "content.removeTranslation:news",
-          "revisions.removeTranslation:news",
-          "workflow.remove:news",
-          "events.emit:news.translationRemoved",
-          "events.relay"
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "locale",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "locale",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "expectedUpdatedAt",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 0,
-              "description": "updatedAt of the document as last read; a different stored value answers 409"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "ok",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string"
-                    },
-                    "createdAt": {
-                      "type": "number"
-                    },
-                    "updatedAt": {
-                      "type": "number"
-                    },
-                    "title": {
-                      "anyOf": [
-                        {
-                          "type": "string"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "body": {
-                      "anyOf": [
-                        {
-                          "type": "string"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "status": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "enum": [
-                            "draft",
-                            "published"
-                          ]
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "_locales": {
-                      "type": "object",
-                      "additionalProperties": {
-                        "type": "string"
-                      },
-                      "description": "origin locale per field, only with fallback"
-                    },
-                    "_translations": {
-                      "type": "object",
-                      "additionalProperties": {
-                        "type": "boolean"
-                      },
-                      "description": "per locale: required localized fields present"
-                    },
-                    "_events": {
-                      "type": "object",
-                      "properties": {
-                        "status": {
-                          "type": "string",
-                          "enum": [
-                            "done",
-                            "error",
-                            "pending",
-                            "queued"
-                          ]
-                        },
-                        "pipelines": {
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "event": {
-                                "type": "string"
-                              },
-                              "pipeline": {
-                                "type": "string"
-                              },
-                              "status": {
-                                "type": "string",
-                                "enum": [
-                                  "done",
-                                  "error",
-                                  "pending",
-                                  "queued"
-                                ]
-                              },
-                              "attempts": {
-                                "type": "integer"
-                              },
-                              "dead": {
-                                "type": "boolean"
-                              },
-                              "error": {
-                                "type": [
-                                  "string",
-                                  "null"
-                                ]
-                              }
-                            },
-                            "required": [
-                              "event",
-                              "pipeline",
-                              "status",
-                              "attempts",
-                              "dead",
-                              "error"
-                            ]
-                          }
-                        }
-                      },
-                      "required": [
-                        "status",
-                        "pipelines"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "_events",
-                    "createdAt",
-                    "id",
-                    "updatedAt"
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "missing id",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "not authenticated",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "missing permission news.write",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "document or translation not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "last translation – remove the document; or expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "a subscribed handler failed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
-            "headers": {
-              "Retry-After": {
-                "description": "seconds until the client may retry",
-                "schema": {
-                  "type": "integer"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
-      }
-    },
-    "/admin/news/{id}/workflow": {
-      "get": {
-        "operationId": "newsWorkflow",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission news.read → The workflow state of a news document and locale, the transitions it allows for the caller and its schedules",
-        "tags": [
-          "admin"
-        ],
-        "x-kestrel-pipeline": "newsWorkflow",
-        "x-kestrel-steps": [
-          "authn.requireUser",
-          "authz.requireRole",
-          "authz.require:news.read",
-          "workflow.status:news"
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "locale",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "ok",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "collection": {
-                      "type": "string"
-                    },
-                    "documentId": {
-                      "type": "string"
-                    },
-                    "locale": {
-                      "type": "string"
-                    },
-                    "state": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    },
-                    "options": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "transition": {
-                            "type": "string"
-                          },
-                          "to": {
-                            "type": "string"
-                          },
-                          "blocked": {
-                            "type": [
-                              "object",
-                              "null"
-                            ],
-                            "properties": {
-                              "code": {
-                                "type": "string"
-                              },
-                              "details": {
-                                "type": "object"
-                              }
-                            },
-                            "required": [
-                              "code"
-                            ]
-                          }
-                        },
-                        "required": [
-                          "transition",
-                          "to",
-                          "blocked"
-                        ]
-                      }
-                    },
-                    "schedules": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "id": {
-                            "type": "string"
-                          },
-                          "collection": {
-                            "type": "string"
-                          },
-                          "documentId": {
-                            "type": "string"
-                          },
-                          "locale": {
-                            "type": "string"
-                          },
-                          "transition": {
-                            "type": "string"
-                          },
-                          "at": {
-                            "type": "number"
-                          },
-                          "by": {
-                            "type": "object",
-                            "properties": {
-                              "id": {
-                                "type": [
-                                  "string",
-                                  "null"
-                                ]
-                              },
-                              "name": {
-                                "type": [
-                                  "string",
-                                  "null"
-                                ]
-                              }
-                            },
-                            "required": [
-                              "id",
-                              "name"
-                            ]
-                          },
-                          "createdAt": {
-                            "type": "number"
-                          },
-                          "state": {
-                            "type": "string",
-                            "enum": [
-                              "pending",
-                              "missed"
-                            ]
-                          },
-                          "blocked": {
-                            "type": [
-                              "object",
-                              "null"
-                            ],
-                            "properties": {
-                              "code": {
-                                "type": "string"
-                              },
-                              "details": {
-                                "type": "object"
-                              }
-                            },
-                            "required": [
-                              "code"
-                            ]
-                          }
-                        },
-                        "required": [
-                          "id",
-                          "collection",
-                          "documentId",
-                          "locale",
-                          "transition",
-                          "at",
-                          "by",
-                          "createdAt",
-                          "state",
-                          "blocked"
-                        ]
-                      }
-                    }
-                  },
-                  "required": [
-                    "collection",
-                    "documentId",
-                    "locale",
-                    "state",
-                    "options",
-                    "schedules"
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "missing id",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "not authenticated",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "missing permission news.read",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "no such document or locale",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "internal error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
-            "headers": {
-              "Retry-After": {
-                "description": "seconds until the client may retry",
-                "schema": {
-                  "type": "integer"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
-      }
-    },
-    "/admin/news/{id}/workflow/history": {
-      "get": {
-        "operationId": "newsWorkflowHistory",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission news.read → The transitions of a news document and locale, newest first",
-        "tags": [
-          "admin"
-        ],
-        "x-kestrel-pipeline": "newsWorkflowHistory",
-        "x-kestrel-steps": [
-          "authn.requireUser",
-          "authz.requireRole",
-          "authz.require:news.read",
-          "workflow.history:news"
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "locale",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 100
-            }
-          },
-          {
-            "name": "offset",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 0
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "ok",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "items": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "id": {
-                            "type": "string"
-                          },
-                          "collection": {
-                            "type": "string"
-                          },
-                          "documentId": {
-                            "type": "string"
-                          },
-                          "locale": {
-                            "type": "string"
-                          },
-                          "transition": {
-                            "type": "string"
-                          },
-                          "from": {
-                            "type": "string"
-                          },
-                          "to": {
-                            "type": "string"
-                          },
-                          "actor": {
-                            "type": "object",
-                            "properties": {
-                              "id": {
-                                "type": [
-                                  "string",
-                                  "null"
-                                ]
-                              },
-                              "name": {
-                                "type": [
-                                  "string",
-                                  "null"
-                                ]
-                              }
-                            },
-                            "required": [
-                              "id",
-                              "name"
-                            ]
-                          },
-                          "scheduledBy": {
-                            "type": [
-                              "object",
-                              "null"
-                            ],
-                            "properties": {
-                              "id": {
-                                "type": [
-                                  "string",
-                                  "null"
-                                ]
-                              },
-                              "name": {
-                                "type": [
-                                  "string",
-                                  "null"
-                                ]
-                              }
-                            },
-                            "required": [
-                              "id",
-                              "name"
-                            ]
-                          },
-                          "comment": {
-                            "type": [
-                              "string",
-                              "null"
-                            ]
-                          },
-                          "at": {
-                            "type": "number"
-                          }
-                        },
-                        "required": [
-                          "id",
-                          "collection",
-                          "documentId",
-                          "locale",
-                          "transition",
-                          "from",
-                          "to",
-                          "actor",
-                          "scheduledBy",
-                          "comment",
-                          "at"
-                        ]
-                      }
-                    },
-                    "total": {
-                      "type": "number"
-                    }
-                  },
-                  "required": [
-                    "items",
-                    "total"
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "missing id",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "not authenticated",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "missing permission news.read",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "internal error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "temporarily unavailable; retry after the Retry-After header",
-            "headers": {
-              "Retry-After": {
-                "description": "seconds until the client may retry",
-                "schema": {
-                  "type": "integer"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
-      }
-    },
-    "/admin/news/{id}/workflow/publish": {
+    "/admin/news/{id}/transitions/publish": {
       "post": {
-        "operationId": "publishNews",
+        "operationId": "transitionNewsPublish",
         "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission news.publish → Run the transition named by ?transition= on a news document: check staleness, state and conditions, write the state, record the history entry under _workflow → Record the saved news document from the result as a revision; its parent is the head, or the revision a restore put on the context → Emit event \"news.updated\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "admin"
         ],
-        "x-kestrel-pipeline": "publishNews",
+        "x-kestrel-pipeline": "transitionNewsPublish",
         "x-kestrel-steps": [
           "authn.requireUser",
           "authz.requireRole",
@@ -5992,14 +5215,14 @@
         ]
       }
     },
-    "/admin/news/{id}/workflow/publish/schedule": {
+    "/admin/news/{id}/transitions/publish/schedule": {
       "delete": {
-        "operationId": "unschedulePublishNews",
+        "operationId": "unscheduleTransitionNewsPublish",
         "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission news.publish → Remove the plan of the transition named by ?transition= on a news document",
         "tags": [
           "admin"
         ],
-        "x-kestrel-pipeline": "unschedulePublishNews",
+        "x-kestrel-pipeline": "unscheduleTransitionNewsPublish",
         "x-kestrel-steps": [
           "authn.requireUser",
           "authz.requireRole",
@@ -6108,13 +5331,13 @@
           }
         ]
       },
-      "post": {
-        "operationId": "schedulePublishNews",
+      "put": {
+        "operationId": "scheduleTransitionNewsPublish",
         "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission news.publish → Plan the transition named by ?transition= on a news document for a later time, replacing an earlier plan of it",
         "tags": [
           "admin"
         ],
-        "x-kestrel-pipeline": "schedulePublishNews",
+        "x-kestrel-pipeline": "scheduleTransitionNewsPublish",
         "x-kestrel-steps": [
           "authn.requireUser",
           "authz.requireRole",
@@ -6336,14 +5559,14 @@
         ]
       }
     },
-    "/admin/news/{id}/workflow/unpublish": {
+    "/admin/news/{id}/transitions/unpublish": {
       "post": {
-        "operationId": "unpublishNews",
+        "operationId": "transitionNewsUnpublish",
         "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission news.publish → Run the transition named by ?transition= on a news document: check staleness, state and conditions, write the state, record the history entry under _workflow → Record the saved news document from the result as a revision; its parent is the head, or the revision a restore put on the context → Emit event \"news.updated\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "admin"
         ],
-        "x-kestrel-pipeline": "unpublishNews",
+        "x-kestrel-pipeline": "transitionNewsUnpublish",
         "x-kestrel-steps": [
           "authn.requireUser",
           "authz.requireRole",
@@ -6656,14 +5879,14 @@
         ]
       }
     },
-    "/admin/news/{id}/workflow/unpublish/schedule": {
+    "/admin/news/{id}/transitions/unpublish/schedule": {
       "delete": {
-        "operationId": "unscheduleUnpublishNews",
+        "operationId": "unscheduleTransitionNewsUnpublish",
         "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission news.publish → Remove the plan of the transition named by ?transition= on a news document",
         "tags": [
           "admin"
         ],
-        "x-kestrel-pipeline": "unscheduleUnpublishNews",
+        "x-kestrel-pipeline": "unscheduleTransitionNewsUnpublish",
         "x-kestrel-steps": [
           "authn.requireUser",
           "authz.requireRole",
@@ -6772,13 +5995,13 @@
           }
         ]
       },
-      "post": {
-        "operationId": "scheduleUnpublishNews",
+      "put": {
+        "operationId": "scheduleTransitionNewsUnpublish",
         "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission news.publish → Plan the transition named by ?transition= on a news document for a later time, replacing an earlier plan of it",
         "tags": [
           "admin"
         ],
-        "x-kestrel-pipeline": "scheduleUnpublishNews",
+        "x-kestrel-pipeline": "scheduleTransitionNewsUnpublish",
         "x-kestrel-steps": [
           "authn.requireUser",
           "authz.requireRole",
@@ -6989,6 +6212,783 @@
                   "at"
                 ],
                 "additionalProperties": false
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/admin/news/{id}/translations/{locale}": {
+      "delete": {
+        "operationId": "deleteNewsTranslation",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission news.write → Before a content write of news: refuse a change of the workflow state, keep the stored state on a restore or an import, and refuse to remove a live translation → Remove one translation of a news (locale from the route or ?locale=); the document stays in its other locales → Drop the revisions of one locale of a news document → After a news document or translation was removed: drop its history and schedules → Emit event \"news.translationRemoved\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "tags": [
+          "admin"
+        ],
+        "x-kestrel-pipeline": "deleteNewsTranslation",
+        "x-kestrel-steps": [
+          "authn.requireUser",
+          "authz.requireRole",
+          "authz.require:news.write",
+          "workflow.guard:news?write=removeTranslation",
+          "content.removeTranslation:news",
+          "revisions.removeTranslation:news",
+          "workflow.remove:news",
+          "events.emit:news.translationRemoved",
+          "events.relay"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "expectedUpdatedAt",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "updatedAt of the document as last read; a different stored value answers 409"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ok",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "createdAt": {
+                      "type": "number"
+                    },
+                    "updatedAt": {
+                      "type": "number"
+                    },
+                    "title": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "body": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "status": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "draft",
+                            "published"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "_locales": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "description": "origin locale per field, only with fallback"
+                    },
+                    "_translations": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "boolean"
+                      },
+                      "description": "per locale: required localized fields present"
+                    },
+                    "_events": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "done",
+                            "error",
+                            "pending",
+                            "queued"
+                          ]
+                        },
+                        "pipelines": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "event": {
+                                "type": "string"
+                              },
+                              "pipeline": {
+                                "type": "string"
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "done",
+                                  "error",
+                                  "pending",
+                                  "queued"
+                                ]
+                              },
+                              "attempts": {
+                                "type": "integer"
+                              },
+                              "dead": {
+                                "type": "boolean"
+                              },
+                              "error": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "event",
+                              "pipeline",
+                              "status",
+                              "attempts",
+                              "dead",
+                              "error"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "pipelines"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "_events",
+                    "createdAt",
+                    "id",
+                    "updatedAt"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "missing id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "missing permission news.write",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "document or translation not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "last translation – remove the document; or expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "a subscribed handler failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "temporarily unavailable; retry after the Retry-After header",
+            "headers": {
+              "Retry-After": {
+                "description": "seconds until the client may retry",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/admin/news/{id}/workflow": {
+      "get": {
+        "operationId": "newsWorkflow",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission news.manage → The workflow state of a news document and locale, the transitions it allows for the caller and its schedules",
+        "tags": [
+          "admin"
+        ],
+        "x-kestrel-pipeline": "newsWorkflow",
+        "x-kestrel-steps": [
+          "authn.requireUser",
+          "authz.requireRole",
+          "authz.require:news.manage",
+          "workflow.status:news"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ok",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "collection": {
+                      "type": "string"
+                    },
+                    "documentId": {
+                      "type": "string"
+                    },
+                    "locale": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "options": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "transition": {
+                            "type": "string"
+                          },
+                          "to": {
+                            "type": "string"
+                          },
+                          "blocked": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "properties": {
+                              "code": {
+                                "type": "string"
+                              },
+                              "details": {
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "code"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "transition",
+                          "to",
+                          "blocked"
+                        ]
+                      }
+                    },
+                    "schedules": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "collection": {
+                            "type": "string"
+                          },
+                          "documentId": {
+                            "type": "string"
+                          },
+                          "locale": {
+                            "type": "string"
+                          },
+                          "transition": {
+                            "type": "string"
+                          },
+                          "at": {
+                            "type": "number"
+                          },
+                          "by": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "name": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name"
+                            ]
+                          },
+                          "createdAt": {
+                            "type": "number"
+                          },
+                          "state": {
+                            "type": "string",
+                            "enum": [
+                              "pending",
+                              "missed"
+                            ]
+                          },
+                          "blocked": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "properties": {
+                              "code": {
+                                "type": "string"
+                              },
+                              "details": {
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "code"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "collection",
+                          "documentId",
+                          "locale",
+                          "transition",
+                          "at",
+                          "by",
+                          "createdAt",
+                          "state",
+                          "blocked"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "collection",
+                    "documentId",
+                    "locale",
+                    "state",
+                    "options",
+                    "schedules"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "missing id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "missing permission news.manage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no such document or locale",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "temporarily unavailable; retry after the Retry-After header",
+            "headers": {
+              "Retry-After": {
+                "description": "seconds until the client may retry",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/admin/news/{id}/workflow/history": {
+      "get": {
+        "operationId": "newsWorkflowHistory",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission news.manage → The transitions of a news document and locale, newest first",
+        "tags": [
+          "admin"
+        ],
+        "x-kestrel-pipeline": "newsWorkflowHistory",
+        "x-kestrel-steps": [
+          "authn.requireUser",
+          "authz.requireRole",
+          "authz.require:news.manage",
+          "workflow.history:news"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ok",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "collection": {
+                            "type": "string"
+                          },
+                          "documentId": {
+                            "type": "string"
+                          },
+                          "locale": {
+                            "type": "string"
+                          },
+                          "transition": {
+                            "type": "string"
+                          },
+                          "from": {
+                            "type": "string"
+                          },
+                          "to": {
+                            "type": "string"
+                          },
+                          "actor": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "name": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name"
+                            ]
+                          },
+                          "scheduledBy": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "name": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name"
+                            ]
+                          },
+                          "comment": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "at": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "collection",
+                          "documentId",
+                          "locale",
+                          "transition",
+                          "from",
+                          "to",
+                          "actor",
+                          "scheduledBy",
+                          "comment",
+                          "at"
+                        ]
+                      }
+                    },
+                    "total": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "total"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "missing id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "missing permission news.manage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "temporarily unavailable; retry after the Retry-After header",
+            "headers": {
+              "Retry-After": {
+                "description": "seconds until the client may retry",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
               }
             }
           }
@@ -11527,6 +11527,178 @@
           },
           "500": {
             "description": "a subscribed handler failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "temporarily unavailable; retry after the Retry-After header",
+            "headers": {
+              "Retry-After": {
+                "description": "seconds until the client may retry",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reassignTo": {
+                    "type": [
+                      "string",
+                      "object",
+                      "null"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/admin/users/{id}/workflow/reassign": {
+      "post": {
+        "operationId": "retryReassignWorkflowActor",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission users.manage → Require that params.id is the id of no user, active or not; the guard of the routes that clean up after a deleted user. An id that is not a UUID, the form of every user id, is refused → Verify the user reference at payload.reassignTo: it must be a user id, { id }, or null. Writes its canonical { id, name } to verifiedUser, or null when there was none to verify. authn.verifyUser:reassignTo reads payload.reassignTo; authn.verifyUser:result.reassignTo reads payload.result.reassignTo, the shape an event hands over → Replace the account in `params.id` or the event payload's `id` in workflow history and schedules with the `verifiedUser` a preceding step verified, or with the anonymous actor",
+        "tags": [
+          "admin"
+        ],
+        "x-kestrel-pipeline": "retryReassignWorkflowActor",
+        "x-kestrel-steps": [
+          "authn.requireUser",
+          "authz.requireRole",
+          "authz.require:users.manage",
+          "authn.requireAbsentUser",
+          "authn.verifyUser:reassignTo",
+          "workflow.reassignActor"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ok",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "from": {
+                      "type": "string"
+                    },
+                    "to": {
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    },
+                    "workflow": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "to",
+                    "workflow"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "no user id, or the former actor again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "missing permission users.manage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "user not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "the user still exists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal error",
             "content": {
               "application/json": {
                 "schema": {

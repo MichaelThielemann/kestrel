@@ -141,6 +141,6 @@ consumer wires those;
 | `revisions.remove:<arg>` | Drop every revision of a <arg> document, in every locale | `params.id` | – | – | – | 400 missing id | – | yes |
 | `revisions.removeTranslation:<arg>` | Drop the revisions of one locale of a <arg> document | `params.id` | – | ?locale: string | – | 400 missing id | – | yes |
 
-Used by 18 of 132 pipelines in `examples/minimal`.
+Used by 18 of 133 pipelines in `examples/minimal`.
 
 <!-- kestrel-docs:end -->

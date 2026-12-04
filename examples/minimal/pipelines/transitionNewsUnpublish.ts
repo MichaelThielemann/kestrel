@@ -1,7 +1,7 @@
 import { definePipeline } from "../modules.ts";
 
 export default definePipeline({
-  name: "unpublishNews",
+  name: "transitionNewsUnpublish",
   steps: [
     "authn.requireUser",
     "authz.requireRole",

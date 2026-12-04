@@ -5,7 +5,7 @@ export default definePipeline({
   steps: [
     "authn.requireUser",
     "authz.requireRole",
-    "authz.require:news.read",
+    "authz.require:news.manage",
     "workflow.history:news",
   ],
 });
