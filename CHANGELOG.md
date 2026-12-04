@@ -9,6 +9,16 @@ against the rule reference.
 
 ### Added
 
+- `workflow-default`: planned transitions run. `workflow.emitDue` (cron) claims the due schedules with a conditional
+  update for `claimSeconds`, so several processes on one store run each once, and raises one `workflow.due` per schedule
+  through `events@1`; the module declares it in `emits`, and boot fails when a pipeline runs the step without an
+  `events@1` provider. `workflow.applyScheduled:<collection>` (event, in an atomic group) runs the transition with the
+  planner as `scheduledBy` and deletes the schedule, or keeps it as `missed` with its reason. A schedule of a transition
+  into the live state more than `latenessSeconds` overdue is marked `missed` with `late` instead; a transition out of
+  the live state runs however late.
+- `revisions-default`: `revisions.record:<collection>?author=<name>` records the author `{ id: null, name }` for a run
+  without an identity, e.g. `?author=schedule` after a scheduled transition. Without the argument the step records as
+  before, and an identity always wins. Any other argument of `record` is refused at wiring.
 - `workflow-default`: the new package `@michaelthielemann/kestrel-workflow-default` provides `workflow@1` on
   `persistence@1` and `content@1`: a declarative state machine per collection over an `enum` status field, from the
   templates `default` and `review` or a definition of its own, with a permission per transition, the conditions

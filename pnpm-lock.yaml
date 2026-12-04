@@ -968,9 +968,18 @@ importers:
       '@michaelthielemann/kestrel-contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@michaelthielemann/kestrel-events-direct':
+        specifier: workspace:*
+        version: link:../events-direct
+      '@michaelthielemann/kestrel-events-inmemory':
+        specifier: workspace:*
+        version: link:../events-inmemory
       '@michaelthielemann/kestrel-persistence-sqlite':
         specifier: workspace:*
         version: link:../persistence-sqlite
+      '@michaelthielemann/kestrel-revisions-default':
+        specifier: workspace:*
+        version: link:../revisions-default
       vitest:
         specifier: ^4.1.12
         version: 4.1.12(@types/node@22.20.1)(jsdom@30.1.3)(vite@8.4.0(@types/node@22.20.1)(yaml@2.9.1))

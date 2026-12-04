@@ -34,7 +34,7 @@ interface ScheduleRow extends Document {
   byId: string | null;
   byName: string | null;
   createdAt: number;
-  state: "pending" | "missed";
+  state: "pending" | "running" | "missed";
   blocked: TransitionBlock | null;
   claimedUntil: number;
 }
@@ -60,6 +60,15 @@ export interface TransitionDone {
   entry: HistoryEntry;
 }
 
+/** What running one claimed schedule came to: the transition ran, the schedule was gone, or it was marked missed. */
+export type ScheduledRun = { ran: TransitionDone } | { skipped: "gone" } | { missed: TransitionBlock };
+
+/** What one pass over the due schedules found: the schedules this process claimed, and how many it marked missed as late. */
+export interface ClaimedDue {
+  won: WorkflowSchedule[];
+  late: number;
+}
+
 /** The stored state of one locale of a document, as the guard needs it. */
 export interface StoredState {
   exists: boolean;
@@ -75,7 +84,15 @@ export interface WorkflowDefault extends Workflow {
   storedState(located: Located): Promise<Result<StoredState, WorkflowError>>;
   /** Checks staleness, state and conditions, writes the field through `content@1` and records history. */
   run(request: TransitionRequest): Promise<Result<TransitionDone, WorkflowError>>;
-  /** Runs every due pending schedule once; a schedule that cannot run is marked missed. Returns how many ran. */
+  /**
+   * Claims the due pending schedules, oldest first and at most `dueBatch`, for `claimSeconds`. A schedule of a transition
+   * into the live state that is more than `latenessSeconds` overdue is marked missed with `late` instead. A schedule
+   * another process holds is left alone.
+   */
+  claimDue(): Promise<Result<ClaimedDue, WorkflowError>>;
+  /** Runs one schedule with the person who planned it as `scheduledBy` and deletes it; a schedule that cannot run is marked missed. */
+  applyScheduled(scheduleId: string): Promise<Result<ScheduledRun, WorkflowError>>;
+  /** Claims and runs every due schedule once. Returns how many ran. */
   runDue(): Promise<Result<number, WorkflowError>>;
   /** Drops history and schedules of a document, or of one locale of it. */
   remove(collection: string, documentId: string, locale?: string): Promise<Result<void, WorkflowError>>;
@@ -128,7 +145,7 @@ function scheduleOf(row: ScheduleRow): WorkflowSchedule {
     at: row.at,
     by: { id: row.byId, name: row.byName },
     createdAt: row.createdAt,
-    state: row.state,
+    state: row.state === "missed" ? "missed" : "pending",
     blocked: row.blocked,
   };
 }
@@ -303,7 +320,7 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
     return ok();
   };
 
-  return {
+  const instance: WorkflowDefault = {
     workflows,
     defaultLocale,
     locales,
@@ -379,22 +396,61 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
       return ok({ exists: true, state: stateIn(current.value, located.workflow.definition) });
     },
 
-    async runDue(): Promise<Result<number, WorkflowError>> {
-      const due = await db.findMany<ScheduleRow>(SCHEDULES, { state: "pending", at: { lte: clock() } }, { sort: { at: "asc" }, limit: config.dueBatch });
+    async claimDue(): Promise<Result<ClaimedDue, WorkflowError>> {
+      const now = clock();
+      const due = await db.findMany<ScheduleRow>(SCHEDULES, { state: "pending", at: { lte: now }, claimedUntil: { lt: now } }, { sort: { at: "asc", createdAt: "asc" }, limit: config.dueBatch });
       if (isErr(due)) return err(storageError(due.error));
-      let ran = 0;
+      const won: WorkflowSchedule[] = [];
+      let late = 0;
       for (const row of due.value.items) {
-        const done = await run({ target: { collection: row.collection, documentId: row.documentId, locale: row.locale }, transition: row.transition, actor: { id: null, name: config.scheduleMarker }, scheduledBy: { id: row.byId, name: row.byName } });
-        if (!isErr(done)) {
-          const gone = await db.deleteOne(SCHEDULES, row.id);
-          if (isErr(gone)) return err(storageError(gone.error));
-          ran += 1;
+        const workflow = Object.hasOwn(workflows, row.collection) ? workflows[row.collection] : undefined;
+        const to = workflow?.definition.transitions[row.transition]?.to;
+        const intoLive = to !== undefined && workflow?.definition.states[to]?.live === true;
+        if (intoLive && now - row.at > config.latenessSeconds * 1000) {
+          const marked = await markMissed(row, { code: "late", details: { at: row.at, latenessSeconds: config.latenessSeconds } });
+          if (isErr(marked)) return marked;
+          late += 1;
           continue;
         }
+        const claimed = await db.updateMany<ScheduleRow>(SCHEDULES, { id: row.id, state: "pending", claimedUntil: { lt: now } }, { claimedUntil: now + config.claimSeconds * 1000 });
+        if (isErr(claimed)) return err(storageError(claimed.error));
+        if (claimed.value === 1) won.push(scheduleOf(row));
+      }
+      return ok({ won, late });
+    },
+
+    async applyScheduled(scheduleId): Promise<Result<ScheduledRun, WorkflowError>> {
+      const found = await db.findMany<ScheduleRow>(SCHEDULES, { id: scheduleId, state: "pending" }, { limit: 1 });
+      if (isErr(found)) return err(storageError(found.error));
+      const row = found.value.items[0];
+      if (row === undefined) return ok({ skipped: "gone" });
+      const taken = await db.updateMany<ScheduleRow>(SCHEDULES, { id: row.id, state: "pending" }, { state: "running" });
+      if (isErr(taken)) return err(storageError(taken.error));
+      if (taken.value !== 1) return ok({ skipped: "gone" });
+      const done = await run({ target: { collection: row.collection, documentId: row.documentId, locale: row.locale }, transition: row.transition, actor: { id: null, name: config.scheduleMarker }, scheduledBy: { id: row.byId, name: row.byName } });
+      if (isErr(done)) {
         const block = missedBlock(done.error);
-        if (block === null) continue;
+        if (block === null) {
+          await db.updateOne<ScheduleRow>(SCHEDULES, row.id, { state: "pending" });
+          return done;
+        }
         const marked = await markMissed(row, block);
         if (isErr(marked)) return marked;
+        return ok({ missed: block });
+      }
+      const gone = await db.deleteOne(SCHEDULES, row.id);
+      if (isErr(gone)) return err(storageError(gone.error));
+      return ok({ ran: done.value });
+    },
+
+    async runDue(): Promise<Result<number, WorkflowError>> {
+      const claimed = await instance.claimDue();
+      if (isErr(claimed)) return claimed;
+      let ran = 0;
+      for (const schedule of claimed.value.won) {
+        const outcome = await instance.applyScheduled(schedule.id);
+        if (isErr(outcome)) return outcome;
+        if ("ran" in outcome.value) ran += 1;
       }
       return ok(ran);
     },
@@ -419,4 +475,5 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
       return ok(changed);
     },
   };
+  return instance;
 }

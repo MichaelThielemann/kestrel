@@ -93,3 +93,73 @@ describe("workflow/default conditions", () => {
     expect(expectOk(await workflow.status(target, BOB))?.state).toBe("draft");
   });
 });
+
+describe("workflow/default schedules", () => {
+  const MINUTE = 60_000;
+  const DAY = 24 * 60 * MINUTE;
+
+  async function planned(transition: "publish" | "unpublish", at: number, clock: { now: number }) {
+    const made = await harness(WORKFLOW_TEST_MODEL, SUITE_CONFIG, () => clock.now);
+    const doc = expectOk(await made.content.create("notes", { title: "Hours", status: "draft" }));
+    const target = { collection: "notes", documentId: doc.id, locale: "de" };
+    if (transition === "unpublish") expectOk(await made.workflow.run({ target, transition: "publish", actor: BOB }));
+    const schedule = expectOk(await made.workflow.schedule(target, transition, at, ALICE));
+    return { ...made, target, schedule };
+  }
+
+  it("runs a schedule exactly once when two passes claim and run it in parallel", async () => {
+    const clock = { now: 1_000 };
+    const { workflow, target } = await planned("publish", 1_000 + MINUTE, clock);
+    clock.now += 2 * MINUTE;
+    const [first, second] = await Promise.all([workflow.claimDue(), workflow.claimDue()]);
+    expect([...expectOk(first).won, ...expectOk(second).won]).toHaveLength(1);
+    const ran = await Promise.all([...expectOk(first).won, ...expectOk(second).won].flatMap((s) => [workflow.applyScheduled(s.id), workflow.applyScheduled(s.id)]));
+    expect(ran.map((outcome) => Object.keys(expectOk(outcome))[0]).sort()).toEqual(["ran", "skipped"]);
+    expect(expectOk(await workflow.history(target)).items).toHaveLength(1);
+  });
+
+  it("runs two parallel passes of the whole runner once", async () => {
+    const clock = { now: 1_000 };
+    const { workflow, target } = await planned("publish", 1_000 + MINUTE, clock);
+    clock.now += 2 * MINUTE;
+    const counts = await Promise.all([workflow.runDue(), workflow.runDue()]);
+    expect(counts.map((count) => expectOk(count)).reduce((a, b) => a + b)).toBe(1);
+    expect(expectOk(await workflow.history(target)).items).toHaveLength(1);
+  });
+
+  it("leaves a claimed schedule to its holder until the claim expires", async () => {
+    const clock = { now: 1_000 };
+    const { workflow } = await planned("publish", 1_000 + MINUTE, clock);
+    clock.now += 2 * MINUTE;
+    expect(expectOk(await workflow.claimDue()).won).toHaveLength(1);
+    clock.now += 5 * MINUTE;
+    expect(expectOk(await workflow.claimDue()).won).toEqual([]);
+    clock.now += 6 * MINUTE;
+    expect(expectOk(await workflow.claimDue()).won).toHaveLength(1);
+  });
+
+  it("marks a publish more than a day overdue missed as late, and runs an unpublish however late", async () => {
+    const clock = { now: 1_000 };
+    const late = await planned("publish", 1_000 + MINUTE, clock);
+    clock.now += MINUTE + DAY + 1;
+    expect(expectOk(await late.workflow.claimDue())).toEqual({ won: [], late: 1 });
+    const [missed] = expectOk(await late.workflow.status(late.target, ALICE))?.schedules ?? [];
+    expect(missed).toMatchObject({ state: "missed", blocked: { code: "late" } });
+    expect(expectOk(await late.workflow.status(late.target, ALICE))?.state).toBe("draft");
+
+    clock.now = 1_000;
+    const offline = await planned("unpublish", 1_000 + MINUTE, clock);
+    clock.now += MINUTE + 30 * DAY;
+    expect(expectOk(await offline.workflow.runDue())).toBe(1);
+    expect(expectOk(await offline.workflow.status(offline.target, ALICE))?.state).toBe("draft");
+  });
+
+  it("skips a schedule that is gone, and marks one whose document is gone missed", async () => {
+    const clock = { now: 1_000 };
+    const { workflow, content, target, schedule } = await planned("publish", 1_000 + MINUTE, clock);
+    expect(expectOk(await workflow.applyScheduled("no-such-schedule"))).toEqual({ skipped: "gone" });
+    expectOk(await content.remove("notes", target.documentId));
+    clock.now += 2 * MINUTE;
+    expect(expectOk(await workflow.applyScheduled(schedule.id))).toEqual({ missed: { code: "gone" } });
+  });
+});

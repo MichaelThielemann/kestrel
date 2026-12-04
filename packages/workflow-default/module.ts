@@ -2,6 +2,7 @@ import "@michaelthielemann/kestrel-contracts/authn";
 import "@michaelthielemann/kestrel-contracts/revisions";
 import "@michaelthielemann/kestrel-contracts/verifiedUser";
 import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
+import { EVENTS, type Events } from "@michaelthielemann/kestrel-contracts/events";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
 import { WORKFLOW, type WorkflowActor } from "@michaelthielemann/kestrel-contracts/workflow";
 import { first, stepFactory, type Context, type Step } from "@michaelthielemann/kestrel/context";
@@ -9,9 +10,14 @@ import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { bootProblems } from "./checks.ts";
 import { configSchema, expandWorkflows } from "./definitions.ts";
-import { APPLY_INPUT, APPLY_QUERY, ENTRY, EVENT_INPUT, HISTORY_PAGE, LOCALE_QUERY, REASSIGN, SCHEDULE, SCHEDULE_INPUT, STATUS, guardArgument, historyQuery, plainArgument, transitionArgument, type GuardArgument, type TransitionArgument } from "./describe.ts";
+import { APPLY_INPUT, APPLY_QUERY, DUE_OUTPUT, ENTRY, EVENT_INPUT, SKIPPED, HISTORY_PAGE, LOCALE_QUERY, REASSIGN, SCHEDULE, SCHEDULE_INPUT, STATUS, guardArgument, historyQuery, plainArgument, transitionArgument, type GuardArgument, type TransitionArgument } from "./describe.ts";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import { createWorkflowDefault, type Located, type WorkflowDefault } from "./impl.ts";
+
+/** The event `workflow.emitDue` raises once per due schedule it claimed. */
+export const DUE_EVENT = "workflow.due";
+
+type Instance = WorkflowDefault & { events: Events | undefined };
 
 export { configSchema } from "./definitions.ts";
 
@@ -101,16 +107,19 @@ export default defineModule({
   name: "workflow/default",
   provides: [WORKFLOW],
   requires: [PERSISTENCE, CONTENT],
+  optional: [EVENTS],
+  emits: [DUE_EVENT],
   configSchema,
 
-  async setup(config, deps): Promise<WorkflowDefault> {
+  async setup(config, deps): Promise<Instance> {
     const content = deps.get(CONTENT);
     const workflows = expandWorkflows(config, content.model());
-    return createWorkflowDefault(config, workflows, { db: deps.get(PERSISTENCE), content });
+    const workflow = await createWorkflowDefault(config, workflows, { db: deps.get(PERSISTENCE), content });
+    return Object.assign(workflow, { events: deps.find(EVENTS) });
   },
 
   attach(workflow, kestrel) {
-    const problems = bootProblems(kestrel.describe(), workflow.workflows);
+    const problems = bootProblems(kestrel.describe(), workflow.workflows, workflow.events !== undefined);
     if (problems.length > 0) throw new Error(problems.join("\n"));
   },
 
@@ -160,6 +169,32 @@ export default defineModule({
         const removed = await workflow.unschedule({ collection, documentId: ctx.params.id, locale: localeOf(ctx, workflow, false) }, transition);
         if (isErr(removed)) return ctx.fail(removed.error);
         return ok({ ...ctx, result: { removed: removed.value } });
+      };
+    }),
+
+    emitDue: async (ctx: Context) => {
+      const events = workflow.events;
+      if (events === undefined) throw new Error("workflow.emitDue: no events@1 provider (boot's workflow check refuses the pipeline)");
+      const claimed = await workflow.claimDue();
+      if (isErr(claimed)) return ctx.fail(claimed.error);
+      for (const schedule of claimed.value.won) {
+        const params = { id: schedule.documentId, locale: schedule.locale };
+        await events.emit(DUE_EVENT, { ...params, collection: schedule.collection, transition: schedule.transition, scheduleId: schedule.id, params });
+      }
+      return ok({ ...ctx, result: { emitted: claimed.value.won.length, late: claimed.value.late } });
+    },
+
+    applyScheduled: stepFactory((arg: string) => {
+      const { collection } = plainArgument("applyScheduled", arg, workflow.workflows);
+      return async (ctx: Context) => {
+        if (ctx.payload.collection !== collection) return ctx.done({ skipped: "collection" });
+        const scheduleId = ctx.payload.scheduleId;
+        if (typeof scheduleId !== "string") return ctx.fail("VALIDATION", "workflow.applyScheduled: no scheduleId in the event payload");
+        const outcome = await workflow.applyScheduled(scheduleId);
+        if (isErr(outcome)) return ctx.fail(outcome.error);
+        if ("ran" in outcome.value) return ok({ ...ctx, result: { ...outcome.value.ran.document, _workflow: outcome.value.ran.entry } });
+        if ("missed" in outcome.value) return ctx.done({ skipped: "missed", blocked: outcome.value.missed });
+        return ctx.done({ skipped: "gone" });
       };
     }),
 
@@ -244,6 +279,23 @@ export default defineModule({
       query: LOCALE_QUERY,
       output: { type: "object", properties: { removed: { type: "boolean" } }, required: ["removed"] },
       errors: { 400: "missing id" },
+      atomicSafe: true,
+    }),
+    emitDue: {
+      summary: "Claim the due schedules and raise workflow.due once per schedule; mark a schedule into the live state that is too late as missed",
+      reads: [],
+      writes: ["result"],
+      output: DUE_OUTPUT,
+      atomicSafe: false,
+    },
+    applyScheduled: (arg: string) => ({
+      summary: `On workflow.due for ${parseStepArgument(arg).target}: run the planned transition with the planner as scheduledBy and delete the schedule, or mark it missed`,
+      reads: ["payload"],
+      writes: ["result"],
+      input: EVENT_INPUT,
+      extendsOutput: { type: "object", properties: { _workflow: ENTRY }, required: ["_workflow"] },
+      terminalOutput: SKIPPED,
+      errors: { 400: "no scheduleId in the event payload" },
       atomicSafe: true,
     }),
     remove: (arg: string) => ({

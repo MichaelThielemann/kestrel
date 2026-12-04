@@ -48,6 +48,9 @@
     "@michaelthielemann/kestrel-content-default": "workspace:*",
     "@michaelthielemann/kestrel-authz-roles": "workspace:*",
     "@michaelthielemann/kestrel-persistence-sqlite": "workspace:*",
+    "@michaelthielemann/kestrel-events-direct": "workspace:*",
+    "@michaelthielemann/kestrel-events-inmemory": "workspace:*",
+    "@michaelthielemann/kestrel-revisions-default": "workspace:*",
     "vitest": "^4.1.12"
   },
   "repository": {

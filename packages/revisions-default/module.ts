@@ -10,6 +10,7 @@ import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { createRevisionsDefault, documentOf, restoreReportOf, snapshotFields, statusOf, withoutDropped, type RevisionsConfig, type RevisionsDefault } from "./impl.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 
 /** The locale recorded when the consumer's content model declares no locales at all. */
 export const NO_LOCALE = "*";
@@ -61,8 +62,8 @@ function localeOf(ctx: Context, fallback: string): string {
   return ctx.params.locale ?? first(ctx.payload.locale) ?? fallback;
 }
 
-function authorOf(ctx: Context): RevisionAuthor {
-  if (!ctx.identity) return { id: null, name: null };
+function authorOf(ctx: Context, anonymous: string | null = null): RevisionAuthor {
+  if (!ctx.identity) return { id: null, name: anonymous };
   const username = ctx.identity.claims.username;
   const name = ctx.identity.claims.name;
   return { id: ctx.identity.id, name: typeof username === "string" ? username : typeof name === "string" ? name : null };
@@ -104,6 +105,29 @@ function reportOf(content: Content | undefined, collection: string, revisionId: 
   return fields === null ? null : restoreReportOf(revisionId, snapshot, fields);
 }
 
+function recordStep(revisions: Instance, collection: string, anonymous: string | null) {
+  return async (ctx: Context) => {
+    const document = documentOf(ctx.result);
+    if (!document || typeof document.id !== "string") throw new Error(`revisions.record:${collection}: no document in result`);
+    const fields = snapshotFields(document);
+    const { status, live } = statusOf(revisions.config, fields);
+    const entry: NewRevision = {
+      collection,
+      documentId: document.id,
+      locale: localeOf(ctx, revisions.defaultLocale),
+      fields,
+      author: authorOf(ctx, anonymous),
+      kind: ctx.revisionParent === undefined ? "save" : "restore",
+      status,
+      live,
+      ...(ctx.revisionParent === undefined ? {} : { parentId: ctx.revisionParent }),
+    };
+    const recorded = await revisions.record(entry);
+    if (isErr(recorded)) return ctx.fail(recorded.error);
+    return ok(ctx);
+  };
+}
+
 export default defineModule({
   name: "revisions/default",
   provides: [REVISIONS],
@@ -118,26 +142,13 @@ export default defineModule({
   },
 
   steps: (revisions) => ({
-    record: stepFactory(inModel(revisions, "record", (collection: string) => async (ctx: Context) => {
-      const document = documentOf(ctx.result);
-      if (!document || typeof document.id !== "string") throw new Error(`revisions.record:${collection}: no document in result`);
-      const fields = snapshotFields(document);
-      const { status, live } = statusOf(revisions.config, fields);
-      const entry: NewRevision = {
-        collection,
-        documentId: document.id,
-        locale: localeOf(ctx, revisions.defaultLocale),
-        fields,
-        author: authorOf(ctx),
-        kind: ctx.revisionParent === undefined ? "save" : "restore",
-        status,
-        live,
-        ...(ctx.revisionParent === undefined ? {} : { parentId: ctx.revisionParent }),
-      };
-      const recorded = await revisions.record(entry);
-      if (isErr(recorded)) return ctx.fail(recorded.error);
-      return ok(ctx);
-    })),
+    record: stepFactory((arg: string) => {
+      const { target, raw } = parseStepArgument(arg);
+      const unknown = Object.keys(raw).filter((key) => key !== "author");
+      if (unknown.length > 0) throw new Error(`revisions.record:${arg}: unknown argument ${unknown.map((key) => `"${key}"`).join(", ")}; it takes "author"`);
+      if (raw.author !== undefined && !/^[A-Za-z][\w.-]{0,63}$/.test(raw.author)) throw new Error(`revisions.record:${arg}: author must be a name of letters, digits, ".", "_" or "-", at most 64 characters`);
+      return inModel(revisions, "record", (collection: string) => recordStep(revisions, collection, raw.author ?? null))(target);
+    }),
 
     list: stepFactory(inModel(revisions, "list", (collection: string) => async (ctx: Context) => {
       if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
@@ -220,8 +231,8 @@ export default defineModule({
   }),
 
   describe: (revisions) => ({
-    record: (collection: string) => ({
-      summary: `Record the saved ${collection} document from the result as a revision; its parent is the head, or the revision a restore put on the context`,
+    record: (arg: string) => ({
+      summary: `Record the saved ${parseStepArgument(arg).target} document from the result as a revision; its parent is the head, or the revision a restore put on the context${parseStepArgument(arg).raw.author === undefined ? "" : `; a run without identity is recorded with the author "${parseStepArgument(arg).raw.author}"`}`,
       reads: ["result", "revisionParent?"],
       writes: [],
       query: LOCALE_QUERY,

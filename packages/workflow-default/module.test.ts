@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { boot as bootKestrel, defineModule, type Kestrel } from "@michaelthielemann/kestrel";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -10,6 +10,9 @@ import { ok } from "@michaelthielemann/kestrel/result";
 import authzModule from "@michaelthielemann/kestrel-authz-roles";
 import contentModule from "@michaelthielemann/kestrel-content-default";
 import persistenceModule from "@michaelthielemann/kestrel-persistence-sqlite";
+import eventsModule from "@michaelthielemann/kestrel-events-inmemory";
+import eventsDirect from "@michaelthielemann/kestrel-events-direct";
+import revisionsModule from "@michaelthielemann/kestrel-revisions-default";
 import { WORKFLOW_STEP_ACCESS, type WorkflowStepAccess, type WorkflowStepName } from "@michaelthielemann/kestrel-contracts/workflow.steps";
 import "@michaelthielemann/kestrel-contracts/revisions";
 import module from "./module.ts";
@@ -71,7 +74,13 @@ const PIPELINES: PipelineDefinition[] = [
   definePipeline({ name: "pageWorkflowHistory", steps: [...SIGNED, "authz.require:pages.manage", "workflow.history:pages"] }),
 ];
 
-async function boot(pipelines: PipelineDefinition[] = PIPELINES, collections: Record<string, unknown> = { pages: "default" }): Promise<Kestrel> {
+interface Extras {
+  events?: boolean;
+  triggers?: ({ event: string; pipeline: string } | { http: string; pipeline: string })[];
+}
+
+async function boot(pipelines: PipelineDefinition[] = PIPELINES, collections: Record<string, unknown> = { pages: "default" }, extras: Extras = {}): Promise<Kestrel> {
+  const events = extras.events === true;
   return bootKestrel({
     config: {
       modules: [
@@ -81,11 +90,12 @@ async function boot(pipelines: PipelineDefinition[] = PIPELINES, collections: Re
         { use: "./authn.ts", config: {} },
         { use: "./restore.ts", config: {} },
         { use: "@michaelthielemann/kestrel-workflow-default", config: { collections } },
+        ...(events ? [{ use: "@michaelthielemann/kestrel-events-inmemory", config: {} }, { use: "@michaelthielemann/kestrel-events-direct", config: {} }, { use: "@michaelthielemann/kestrel-revisions-default", config: {} }] : []),
       ],
-      triggers: [],
+      triggers: extras.triggers ?? [],
       http: null,
     },
-    modules: [persistenceModule, contentModule, authzModule, testAuthn, testRestore, module],
+    modules: [persistenceModule, contentModule, authzModule, testAuthn, testRestore, module, ...(events ? [eventsModule, eventsDirect, revisionsModule] : [])],
     pipelines,
     logger: silentLogger,
   });
@@ -233,5 +243,57 @@ describe("workflow/default describe()", () => {
       expect(Object.keys(input?.properties ?? {}).sort(), step.name).toEqual(bare(declared.input));
       expect([...(input?.required ?? [])].sort(), step.name).toEqual(declared.input.filter((key) => !key.endsWith("?")).sort());
     }
+  });
+});
+
+describe("workflow/default schedules in a booted instance", () => {
+  const MINUTE = 60_000;
+  const SCHEDULING: PipelineDefinition[] = [
+    ...PIPELINES,
+    definePipeline({ name: "schedulePagePublish", steps: [...SIGNED, "authz.require:pages.publish", "workflow.schedule:pages?transition=publish"] }),
+    definePipeline({ name: "emitDueTransitions", steps: ["workflow.emitDue"] }),
+    definePipeline({ name: "runScheduledPagesTransition", steps: [{ atomic: ["workflow.applyScheduled:pages", "revisions.record:pages?author=schedule"] }] }),
+    definePipeline({ name: "pageRevisions", steps: [...SIGNED, "authz.require:pages.manage", "revisions.list:pages"] }),
+  ];
+  const DUE = [{ event: "workflow.due", pipeline: "runScheduledPagesTransition" }];
+  const cron = { kind: "cron" as const, name: "emitDueTransitions" };
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("runs a planned publish at its time through workflow.due, with the schedule as revision author", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(1_000_000);
+    const kestrel = await boot(SCHEDULING, { pages: "default" }, { events: true, triggers: DUE });
+    await kestrel.start();
+    const page = await createDraft(kestrel);
+    const planned = await kestrel.run("schedulePagePublish", { trigger, headers: as("publisher"), params: { id: page.id }, body: { at: Date.now() + 10 * MINUTE } });
+    expect(planned.status).toBe(200);
+    expect((await kestrel.run("emitDueTransitions", { trigger: cron })).result).toEqual({ emitted: 0, late: 0 });
+    vi.setSystemTime(Date.now() + 11 * MINUTE);
+    expect((await kestrel.run("emitDueTransitions", { trigger: cron })).result).toEqual({ emitted: 1, late: 0 });
+    const status = await kestrel.run("pageWorkflow", { trigger, headers: as("editor"), params: { id: page.id } });
+    expect(status.result).toMatchObject({ state: "published", schedules: [] });
+    const history = await kestrel.run("pageWorkflowHistory", { trigger, headers: as("editor"), params: { id: page.id } });
+    expect(boundaryCast<{ items: unknown[] }>(history.result, "json").items).toEqual([expect.objectContaining({ actor: { id: null, name: "schedule" }, scheduledBy: { id: "u-publisher", name: "publisher" } })]);
+    const revisions = await kestrel.run("pageRevisions", { trigger, headers: as("editor"), params: { id: page.id } });
+    expect(boundaryCast<{ items: { author: unknown }[] }>(revisions.result, "json").items[0]?.author).toEqual({ id: null, name: "schedule" });
+    expect((await kestrel.run("emitDueTransitions", { trigger: cron })).result).toEqual({ emitted: 0, late: 0 });
+    await kestrel.stop();
+  });
+
+  it("ends a workflow.due of another collection without a write", async () => {
+    const kestrel = await boot(SCHEDULING, { pages: "default" }, { events: true, triggers: DUE });
+    const run = await kestrel.run("runScheduledPagesTransition", { trigger: { kind: "event", name: "workflow.due" }, payload: { collection: "news", scheduleId: "s-1" } });
+    expect(run.result).toEqual({ skipped: "collection" });
+    const gone = await kestrel.run("runScheduledPagesTransition", { trigger: { kind: "event", name: "workflow.due" }, payload: { collection: "pages", scheduleId: "s-1" } });
+    expect(gone.result).toEqual({ skipped: "gone" });
+  });
+
+  it("fails boot for workflow.emitDue without an events@1 provider, and for a schedule runner with an HTTP trigger", async () => {
+    await expect(boot([...PIPELINES, definePipeline({ name: "emitDueTransitions", steps: ["workflow.emitDue"] })])).rejects.toThrow(/raises workflow\.due through events@1, and no module provides it/);
+    const overHttp = [...SCHEDULING, definePipeline({ name: "dueOverHttp", steps: [...SIGNED, "authz.require:pages.manage", { atomic: ["workflow.applyScheduled:pages"] }] })];
+    await expect(boot(overHttp, { pages: "default" }, { events: true, triggers: [...DUE, { http: "POST /due", pipeline: "dueOverHttp" }] })).rejects.toThrow(/has an HTTP trigger/);
   });
 });

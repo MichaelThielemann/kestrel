@@ -99,6 +99,24 @@ describe("revisions/default module steps", () => {
     expect(page(listed.result).head).toBe(first?.id);
   });
 
+  it("records the author of a run without identity as { id: null, name: null }, or with the name ?author= gives; an identity wins", async () => {
+    const authorAfter = async (steps: string[]) => {
+      const instance = await boot();
+      expect((await run(steps, {}, instance)).status).toBe(200);
+      return page((await run(["revisions.list:pages"], { params: { id: "p1" } }, instance)).result).items[0]?.author;
+    };
+    expect(await authorAfter(["test.seed", "revisions.record:pages"])).toEqual({ id: null, name: null });
+    expect(await authorAfter(["test.identify", "test.seed", "revisions.record:pages"])).toEqual({ id: "u1", name: "alice" });
+    expect(await authorAfter(["test.seed", "revisions.record:pages?author=schedule"])).toEqual({ id: null, name: "schedule" });
+    expect(await authorAfter(["test.identify", "test.seed", "revisions.record:pages?author=schedule"])).toEqual({ id: "u1", name: "alice" });
+  });
+
+  it("refuses an unknown argument of record and an author that is not a plain name, at wiring", async () => {
+    const instance = await boot();
+    await expect(async () => run(["test.seed", "revisions.record:pages?by=schedule"], {}, instance)).rejects.toThrow(/unknown argument "by"/);
+    await expect(async () => run(["test.seed", "revisions.record:pages?author=a b"], {}, instance)).rejects.toThrow(/author must be a name/);
+  });
+
   it("keeps a separate history per locale", async () => {
     const instance = await boot();
     await run(["test.seed", "revisions.record:pages"], {}, instance);

@@ -83,7 +83,10 @@ restore repairs — that is a content migration, which rewrites the stored docum
 matters, the snapshots) before anyone restores them.
 
 **The author reference.** A revision keeps `author: { id, name }` as a snapshot of who saved it, so a
-later rename does not rewrite history. That reference is the only personal datum in the store, and
+later rename does not rewrite history. A run without an identity records `{ id: null, name: null }`; a
+pipeline that saves without a person, such as a scheduled transition, names what saved it with
+`revisions.record:<collection>?author=<name>`, which records `{ id: null, name: "<name>" }` instead (`schedule` for the
+runs of `workflow-default`). With an identity the identity wins. The name is letters, digits, `.`, `_` and `-`. That reference is the only personal datum in the store, and
 `reassignAuthor(fromId, to)` is what a user deletion needs: it rewrites every revision of one author,
 either to another user or, with `null`, to the anonymous author `{ id: null, name: null }` — a
 display name for that is the frontend's business. Content, snapshots, order and count stay exactly as

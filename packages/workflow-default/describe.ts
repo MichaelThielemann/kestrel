@@ -102,4 +102,6 @@ export function historyQuery(maxLimit: number): Record<string, JsonSchema> {
 export const APPLY_INPUT: JsonSchema = { type: "object", properties: { comment: { type: "string", maxLength: 2000 } }, required: [], additionalProperties: false };
 export const SCHEDULE_INPUT: JsonSchema = { type: "object", properties: { at: { type: "number", description: "when the transition runs, in milliseconds since the epoch" } }, required: ["at"], additionalProperties: false };
 export const EVENT_INPUT: JsonSchema = { type: "object", additionalProperties: true };
+export const DUE_OUTPUT: JsonSchema = { type: "object", properties: { emitted: { type: "number" }, late: { type: "number" } }, required: ["emitted", "late"] };
+export const SKIPPED: JsonSchema = { type: "object", properties: { skipped: { type: "string", enum: ["collection", "gone", "missed"] }, blocked: BLOCK }, required: ["skipped"] };
 export { ENTRY, HISTORY_PAGE, REASSIGN, SCHEDULE, STATUS };
