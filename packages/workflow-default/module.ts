@@ -177,11 +177,16 @@ export default defineModule({
       if (events === undefined) throw new Error("workflow.emitDue: no events@1 provider (boot's workflow check refuses the pipeline)");
       const claimed = await workflow.claimDue();
       if (isErr(claimed)) return ctx.fail(claimed.error);
+      const failed: { scheduleId: string; message: string }[] = [];
       for (const schedule of claimed.value.won) {
         const params = { id: schedule.documentId, locale: schedule.locale };
-        await events.emit(DUE_EVENT, { ...params, collection: schedule.collection, transition: schedule.transition, scheduleId: schedule.id, params });
+        try {
+          await events.emit(DUE_EVENT, { ...params, collection: schedule.collection, transition: schedule.transition, scheduleId: schedule.id, params });
+        } catch (error) {
+          failed.push({ scheduleId: schedule.id, message: error instanceof Error ? error.message : String(error) });
+        }
       }
-      return ok({ ...ctx, result: { emitted: claimed.value.won.length, late: claimed.value.late } });
+      return ok({ ...ctx, result: { emitted: claimed.value.won.length - failed.length, late: claimed.value.late, failed } });
     },
 
     applyScheduled: stepFactory((arg: string) => {
@@ -282,7 +287,7 @@ export default defineModule({
       atomicSafe: true,
     }),
     emitDue: {
-      summary: "Claim the due schedules and raise workflow.due once per schedule; mark a schedule into the live state that is too late as missed",
+      summary: "Claim the due schedules and raise workflow.due once per schedule, each on its own; a failed delivery is listed in failed and runs again once its claim expired; mark a schedule into the live state that is too late as missed",
       reads: [],
       writes: ["result"],
       output: DUE_OUTPUT,

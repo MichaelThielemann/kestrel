@@ -5,7 +5,7 @@ import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testin
 import { WORKFLOW_TEST_MODEL, workflowContractTests } from "@michaelthielemann/kestrel-contracts/workflow.contract.test";
 import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import { configSchema, expandWorkflows, type WorkflowConfigInput } from "./definitions.ts";
-import { createWorkflowDefault } from "./impl.ts";
+import { createWorkflowDefault, SCHEDULES } from "./impl.ts";
 
 const SUITE_CONFIG: WorkflowConfigInput = { collections: { notes: "default", articles: "review" } };
 
@@ -152,6 +152,29 @@ describe("workflow/default schedules", () => {
     clock.now += MINUTE + 30 * DAY;
     expect(expectOk(await offline.workflow.runDue())).toBe(1);
     expect(expectOk(await offline.workflow.status(offline.target, ALICE))?.state).toBe("draft");
+  });
+
+  it("marks a publish missed as late when its delivery arrives after the lateness window", async () => {
+    const clock = { now: 1_000 };
+    const { workflow, target } = await planned("publish", 1_000 + MINUTE, clock);
+    clock.now += 2 * MINUTE;
+    const [won] = expectOk(await workflow.claimDue()).won;
+    clock.now += DAY;
+    expect(expectOk(await workflow.applyScheduled(won?.id ?? ""))).toMatchObject({ missed: { code: "late" } });
+    expect(expectOk(await workflow.status(target, ALICE))?.state).toBe("draft");
+  });
+
+  it("takes a schedule again whose run stopped half-way once its claim expired", async () => {
+    const clock = { now: 1_000 };
+    const { workflow, db, target, schedule } = await planned("publish", 1_000 + MINUTE, clock);
+    clock.now += 2 * MINUTE;
+    expect(expectOk(await workflow.claimDue()).won).toHaveLength(1);
+    expectOk(await db.updateOne(SCHEDULES, schedule.id, { state: "running" }));
+    clock.now += 5 * MINUTE;
+    expect(expectOk(await workflow.runDue())).toBe(0);
+    clock.now += 6 * MINUTE;
+    expect(expectOk(await workflow.runDue())).toBe(1);
+    expect(expectOk(await workflow.status(target, ALICE))?.state).toBe("published");
   });
 
   it("skips a schedule that is gone, and marks one whose document is gone missed", async () => {

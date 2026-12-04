@@ -85,12 +85,13 @@ export interface WorkflowDefault extends Workflow {
   /** Checks staleness, state and conditions, writes the field through `content@1` and records history. */
   run(request: TransitionRequest): Promise<Result<TransitionDone, WorkflowError>>;
   /**
-   * Claims the due pending schedules, oldest first and at most `dueBatch`, for `claimSeconds`. A schedule of a transition
+   * Claims the due pending schedules, and those a run took whose claim expired, oldest first and at most `dueBatch`, for
+   * `claimSeconds`. A schedule of a transition
    * into the live state that is more than `latenessSeconds` overdue is marked missed with `late` instead. A schedule
    * another process holds is left alone.
    */
   claimDue(): Promise<Result<ClaimedDue, WorkflowError>>;
-  /** Runs one schedule with the person who planned it as `scheduledBy` and deletes it; a schedule that cannot run is marked missed. */
+  /** Runs one schedule with the person who planned it as `scheduledBy` and deletes it; a schedule that cannot run, or is too late to go live, is marked missed. */
   applyScheduled(scheduleId: string): Promise<Result<ScheduledRun, WorkflowError>>;
   /** Claims and runs every due schedule once. Returns how many ran. */
   runDue(): Promise<Result<number, WorkflowError>>;
@@ -312,6 +313,13 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
     return { code: details.reason === "state" ? "state" : "invalid", details: { message: error.message } };
   };
 
+  const lateBlock = (row: ScheduleRow, now: number): TransitionBlock | null => {
+    const workflow = Object.hasOwn(workflows, row.collection) ? workflows[row.collection] : undefined;
+    const to = workflow?.definition.transitions[row.transition]?.to;
+    const intoLive = to !== undefined && workflow?.definition.states[to]?.live === true;
+    return intoLive && now - row.at > config.latenessSeconds * 1000 ? { code: "late", details: { at: row.at, latenessSeconds: config.latenessSeconds } } : null;
+  };
+
   const removeRows = async (filter: Record<string, unknown>): Promise<Result<void, WorkflowError>> => {
     for (const collection of [HISTORY, SCHEDULES]) {
       const gone = await db.deleteMany(collection, filter);
@@ -398,21 +406,19 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
 
     async claimDue(): Promise<Result<ClaimedDue, WorkflowError>> {
       const now = clock();
-      const due = await db.findMany<ScheduleRow>(SCHEDULES, { state: "pending", at: { lte: now }, claimedUntil: { lt: now } }, { sort: { at: "asc", createdAt: "asc" }, limit: config.dueBatch });
+      const due = await db.findMany<ScheduleRow>(SCHEDULES, { state: { in: ["pending", "running"] }, at: { lte: now }, claimedUntil: { lt: now } }, { sort: { at: "asc", createdAt: "asc" }, limit: config.dueBatch });
       if (isErr(due)) return err(storageError(due.error));
       const won: WorkflowSchedule[] = [];
       let late = 0;
       for (const row of due.value.items) {
-        const workflow = Object.hasOwn(workflows, row.collection) ? workflows[row.collection] : undefined;
-        const to = workflow?.definition.transitions[row.transition]?.to;
-        const intoLive = to !== undefined && workflow?.definition.states[to]?.live === true;
-        if (intoLive && now - row.at > config.latenessSeconds * 1000) {
-          const marked = await markMissed(row, { code: "late", details: { at: row.at, latenessSeconds: config.latenessSeconds } });
+        const tooLate = lateBlock(row, now);
+        if (tooLate !== null) {
+          const marked = await markMissed(row, tooLate);
           if (isErr(marked)) return marked;
           late += 1;
           continue;
         }
-        const claimed = await db.updateMany<ScheduleRow>(SCHEDULES, { id: row.id, state: "pending", claimedUntil: { lt: now } }, { claimedUntil: now + config.claimSeconds * 1000 });
+        const claimed = await db.updateMany<ScheduleRow>(SCHEDULES, { id: row.id, state: row.state, claimedUntil: { lt: now } }, { state: "pending", claimedUntil: now + config.claimSeconds * 1000 });
         if (isErr(claimed)) return err(storageError(claimed.error));
         if (claimed.value === 1) won.push(scheduleOf(row));
       }
@@ -424,6 +430,12 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
       if (isErr(found)) return err(storageError(found.error));
       const row = found.value.items[0];
       if (row === undefined) return ok({ skipped: "gone" });
+      const late = lateBlock(row, clock());
+      if (late !== null) {
+        const marked = await markMissed(row, late);
+        if (isErr(marked)) return marked;
+        return ok({ missed: late });
+      }
       const taken = await db.updateMany<ScheduleRow>(SCHEDULES, { id: row.id, state: "pending" }, { state: "running" });
       if (isErr(taken)) return err(storageError(taken.error));
       if (taken.value !== 1) return ok({ skipped: "gone" });

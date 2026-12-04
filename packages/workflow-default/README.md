@@ -110,7 +110,8 @@ same signed-in caller and permission as the transition. Planning it again replac
 is two plans (`publish` at X, `unpublish` at Y). The cron pipeline runs `workflow.emitDue` (every minute is the
 intended rhythm): it takes the pending schedules that are due, oldest first and at most `dueBatch`, claims each one for
 `claimSeconds` with a conditional update, and raises one `workflow.due` event per schedule it won, so several processes
-on one store run a schedule once. It needs an `events@1` provider; without one boot fails. Each collection's pipeline
+on one store run a schedule once. Each event is raised on its own: an emit that fails is listed in the step's
+`result.failed`, and its schedule is emitted again once the claim expired. It needs an `events@1` provider; without one boot fails. Each collection's pipeline
 on `workflow.due` runs `workflow.applyScheduled:<collection>` in an atomic group, followed by the steps a save has
 (`revisions.record:<collection>?author=schedule`, the `updated` event):
 
@@ -127,9 +128,10 @@ person), and records the actor `{ id: null, name: "schedule" }` (`scheduleMarker
 permission again. A schedule that cannot run is kept as `missed` with its reason (`gone`, `state`, or the condition's
 code) and ends the run with `{ skipped: "missed" }`; a schedule of another collection or one that is gone ends it with
 `{ skipped }` and writes nothing. A schedule of a transition into the live state more than `latenessSeconds` overdue
-is marked `missed` with `late` instead of running, so nothing goes online unexpectedly after a long outage; a
-transition out of the live state runs however late it is. A run that fails transiently leaves the schedule pending;
-the next run after the claim expired takes it again. Missed schedules stay until they are removed with
+is marked `missed` with `late` instead of running, both when it is claimed and when its event arrives, so nothing goes
+online unexpectedly after a long outage or a slow delivery; a
+transition out of the live state runs however late it is. A run that fails transiently leaves the schedule pending, and a run that
+stopped half-way outside a transaction leaves it taken; either way the next run after the claim expired takes it again. Missed schedules stay until they are removed with
 `workflow.unschedule` or with the document. The schedules of a deleted account keep running, anonymised by
 `workflow.reassignActor`. `workflow.emitDue` and `workflow.applyScheduled` must not have an HTTP trigger; boot fails
 otherwise.
@@ -161,7 +163,7 @@ and records it under the default locale.
 | `workflow.history:<arg>` | The transitions of a <arg> document and locale, newest first | `params.id` | `result` | ?locale: string, limit: integer, offset: integer | { items: object[], total: number, … } | 400 missing id | portable | yes |
 | `workflow.schedule:<arg>` | Plan the transition named by ?transition= on a <arg> document for a later time, replacing an earlier plan of it | `params.id`, `identity` | `result` | { at: number } ?locale: string | { id: string, collection: string, documentId: string, locale: string, transition: string, at: number, by: object, createdAt: number, state: "pending" \| "missed", blocked: object \| null, … } | 400 missing id, or a time not in the future; 404 no such document or locale; 409 the transition does not start from the state the document will be in | portable | yes |
 | `workflow.unschedule:<arg>` | Remove the plan of the transition named by ?transition= on a <arg> document | `params.id` | `result` | ?locale: string | { removed: boolean, … } | 400 missing id | portable | yes |
-| `workflow.emitDue` | Claim the due schedules and raise workflow.due once per schedule; mark a schedule into the live state that is too late as missed | – | `result` | – | { emitted: number, late: number, … } | – | portable | no |
+| `workflow.emitDue` | Claim the due schedules and raise workflow.due once per schedule, each on its own; a failed delivery is listed in failed and runs again once its claim expired; mark a schedule into the live state that is too late as missed | – | `result` | – | { emitted: number, late: number, failed: object[], … } | – | portable | no |
 | `workflow.applyScheduled:<arg>` | On workflow.due for <arg>: run the planned transition with the planner as scheduledBy and delete the schedule, or mark it missed | `payload` | `result` | object | { _workflow: object, … } (ends: { skipped: "collection" \| "gone" \| "missed", blocked?: object \| null, … }) | 400 no scheduleId in the event payload | portable | yes |
 | `workflow.remove:<arg>` | After a <arg> document or translation was removed: drop its history and schedules | `params.id`, `params.locale?` | – | ?locale: string | – | 400 missing id | portable | yes |
 | `workflow.reassignActor` | Replace the account in `params.id` or the event payload's `id` in workflow history and schedules with the `verifiedUser` a preceding step verified, or with the anonymous actor | `params.id`, `payload`, `verifiedUser` | `result` | object | { from: string, to: object \| null, workflow: number, … } | 400 no user id, or the former actor again | portable | yes |

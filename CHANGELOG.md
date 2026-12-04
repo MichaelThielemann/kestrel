@@ -14,11 +14,13 @@ against the rule reference.
   through `events@1`; the module declares it in `emits`, and boot fails when a pipeline runs the step without an
   `events@1` provider. `workflow.applyScheduled:<collection>` (event, in an atomic group) runs the transition with the
   planner as `scheduledBy` and deletes the schedule, or keeps it as `missed` with its reason. A schedule of a transition
-  into the live state more than `latenessSeconds` overdue is marked `missed` with `late` instead; a transition out of
-  the live state runs however late.
+  into the live state more than `latenessSeconds` overdue, at the claim or when its event arrives, is marked `missed`
+  with `late` instead; a transition out of the live state runs however late. Each `workflow.due` is raised on its own,
+  a failed emit is listed in the step's `result.failed` and emitted again once its claim expired.
 - `revisions-default`: `revisions.record:<collection>?author=<name>` records the author `{ id: null, name }` for a run
   without an identity, e.g. `?author=schedule` after a scheduled transition. Without the argument the step records as
-  before, and an identity always wins. Any other argument of `record` is refused at wiring.
+  before, and an identity always wins. An `author` that is not a plain name is refused at wiring; another argument
+  logs a warning and is kept as part of the collection name, as before.
 - `workflow-default`: the new package `@michaelthielemann/kestrel-workflow-default` provides `workflow@1` on
   `persistence@1` and `content@1`: a declarative state machine per collection over an `enum` status field, from the
   templates `default` and `review` or a definition of its own, with a permission per transition, the conditions

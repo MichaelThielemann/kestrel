@@ -145,7 +145,11 @@ export default defineModule({
     record: stepFactory((arg: string) => {
       const { target, raw } = parseStepArgument(arg);
       const unknown = Object.keys(raw).filter((key) => key !== "author");
-      if (unknown.length > 0) throw new Error(`revisions.record:${arg}: unknown argument ${unknown.map((key) => `"${key}"`).join(", ")}; it takes "author"`);
+      if (unknown.length > 0) {
+        const step = `revisions.record:${arg}`;
+        logWarn(revisions.logger, `revisions/default: ${step}: unknown argument ${unknown.map((key) => `"${key}"`).join(", ")}; the step keeps revisions under the whole argument "${arg}" as before, and a later major refuses it at boot`, { step });
+        return inModel(revisions, "record", (collection: string) => recordStep(revisions, collection, null))(arg);
+      }
       if (raw.author !== undefined && !/^[A-Za-z][\w.-]{0,63}$/.test(raw.author)) throw new Error(`revisions.record:${arg}: author must be a name of letters, digits, ".", "_" or "-", at most 64 characters`);
       return inModel(revisions, "record", (collection: string) => recordStep(revisions, collection, raw.author ?? null))(target);
     }),

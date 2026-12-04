@@ -111,10 +111,12 @@ describe("revisions/default module steps", () => {
     expect(await authorAfter(["test.identify", "test.seed", "revisions.record:pages?author=schedule"])).toEqual({ id: "u1", name: "alice" });
   });
 
-  it("refuses an unknown argument of record and an author that is not a plain name, at wiring", async () => {
+  it("refuses an author that is not a plain name at wiring, and warns about another argument while recording as before", async () => {
     const instance = await boot();
-    await expect(async () => run(["test.seed", "revisions.record:pages?by=schedule"], {}, instance)).rejects.toThrow(/unknown argument "by"/);
     await expect(async () => run(["test.seed", "revisions.record:pages?author=a b"], {}, instance)).rejects.toThrow(/author must be a name/);
+    expect((await run(["test.seed", "revisions.record:pages?by=schedule"], {}, instance)).status).toBe(200);
+    expect(page((await run(["revisions.list:pages?by=schedule"], { params: { id: "p1" } }, instance)).result).total).toBe(1);
+    expect(page((await run(["revisions.list:pages"], { params: { id: "p1" } }, instance)).result).total).toBe(0);
   });
 
   it("keeps a separate history per locale", async () => {
@@ -411,6 +413,13 @@ describe("revisions/default: a collection the content model does not know", () =
       { step: "revisions.list:pagse", collection: "pagse" },
     ]);
     expect(warnings[0]?.message).toContain('revisions.record:pagse: the content model has no type "pagse"');
+  });
+
+  it("warns about an unknown argument of record and keeps the whole argument as the collection", async () => {
+    const { steps, warnings } = await bootLogging(fakeContent());
+    steps.record("pages?by=schedule");
+    expect(warnings[0]?.message).toContain('revisions.record:pages?by=schedule: unknown argument "by"');
+    expect(warnings.map((w) => w.data)).toContainEqual({ step: "revisions.record:pages?by=schedule", collection: "pages?by=schedule" });
   });
 
   it("stays silent for a collection of the model and without a content provider", async () => {
