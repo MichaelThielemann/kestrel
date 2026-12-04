@@ -1,0 +1,159 @@
+import { readFileSync } from "node:fs";
+import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+
+/** An HTTP operation of the server: its method and its path template with `{name}` parameters. */
+export interface Operation {
+  method: string;
+  path: string;
+}
+
+/** The steps the transfer commands call, each found as the operation whose pipeline runs it. */
+export type TransferStep =
+  | "authn.login"
+  | "transfer.startExport"
+  | "transfer.exportPart"
+  | "transfer.createUpload"
+  | "transfer.uploadPart"
+  | "transfer.stage"
+  | "transfer.check"
+  | "transfer.confirm"
+  | "transfer.job"
+  | "transfer.report";
+
+/** A failed request or a missing operation, with the message the command prints. */
+export class TransferError extends Error {}
+
+const METHODS = ["get", "post", "put", "patch", "delete"];
+
+function runsStep(steps: unknown, step: string): boolean {
+  return Array.isArray(steps) && steps.some((name) => name === step || (typeof name === "string" && name.startsWith(`${step}:`)));
+}
+
+/** The operations of an OpenAPI document whose `x-kestrel-steps` run `step`. */
+export function operationsOf(description: unknown, step: string): Operation[] {
+  const paths = isRecord(description) && isRecord(description.paths) ? description.paths : {};
+  const found: Operation[] = [];
+  for (const [path, item] of Object.entries(paths)) {
+    if (!isRecord(item)) continue;
+    for (const method of METHODS) {
+      const op = item[method];
+      if (isRecord(op) && runsStep(op["x-kestrel-steps"], step)) found.push({ method: method.toUpperCase(), path });
+    }
+  }
+  return found;
+}
+
+/** Parses a `--path` value, `<step>=<METHOD> <path>`. */
+export function parsePathOption(value: string): { step: string; operation: Operation } | undefined {
+  const match = /^([a-z][\w-]*\.[\w-]+)=(GET|POST|PUT|PATCH|DELETE)\s+(\/\S*)$/i.exec(value.trim());
+  if (match === null) return undefined;
+  return { step: match[1]!, operation: { method: match[2]!.toUpperCase(), path: match[3]! } };
+}
+
+async function readDescription(base: string, source: string | undefined): Promise<unknown> {
+  const location = source ?? `${base}/openapi.json`;
+  if (!/^https?:\/\//.test(location)) return JSON.parse(readFileSync(location, "utf8"));
+  const response = await fetch(location, { headers: { accept: "application/json" } });
+  if (!response.ok) throw new TransferError(`the server answered ${response.status} for its API description at ${location}`);
+  return response.json();
+}
+
+/**
+ * Finds the operation of every step in `needed`: a `--path` given for it, else the one operation of the API
+ * description that runs it. The description is read only when a step has no `--path`.
+ */
+export async function resolveOperations(base: string, needed: readonly TransferStep[], given: ReadonlyMap<string, Operation>, source: string | undefined): Promise<Map<TransferStep, Operation>> {
+  const resolved = new Map<TransferStep, Operation>();
+  const open = needed.filter((step) => !given.has(step));
+  for (const step of needed) {
+    const operation = given.get(step);
+    if (operation !== undefined) resolved.set(step, operation);
+  }
+  if (open.length === 0) return resolved;
+  let description: unknown;
+  try {
+    description = await readDescription(base, source);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new TransferError(`cannot read the API description (${reason}); give the operations of ${open.join(", ")} with --path <step>=<METHOD> <path>`);
+  }
+  for (const step of open) {
+    const found = operationsOf(description, step);
+    if (found.length === 0) throw new TransferError(`no operation of the API description runs ${step}; give it with --path ${step}=<METHOD> <path>`);
+    if (found.length > 1) throw new TransferError(`several operations run ${step} (${found.map((op) => `${op.method} ${op.path}`).join(", ")}); choose one with --path ${step}=<METHOD> <path>`);
+    resolved.set(step, found[0]!);
+  }
+  return resolved;
+}
+
+/** The request a step sends: path parameters, query, and a JSON or multipart body. */
+export interface CallInput {
+  params?: Record<string, string>;
+  query?: Record<string, string>;
+  json?: unknown;
+  form?: FormData;
+}
+
+/** Calls the operations of a server as one signed-in user. */
+export class TransferClient {
+  private token: string | null = null;
+  private readonly base: string;
+  private readonly operations: ReadonlyMap<TransferStep, Operation>;
+
+  constructor(base: string, operations: ReadonlyMap<TransferStep, Operation>) {
+    this.base = base;
+    this.operations = operations;
+  }
+
+  private url(step: TransferStep, input: CallInput): string {
+    const operation = this.operations.get(step);
+    if (operation === undefined) throw new TransferError(`no operation for ${step}`);
+    const path = operation.path.replace(/\{([^}]+)\}/g, (_whole, name: string) => encodeURIComponent(input.params?.[name] ?? ""));
+    const query = new URLSearchParams(input.query ?? {}).toString();
+    return `${this.base}${path}${query === "" ? "" : `?${query}`}`;
+  }
+
+  /** Sends the request of `step` and answers the response; a status of 400 or more is a {@link TransferError}. */
+  async send(step: TransferStep, input: CallInput = {}): Promise<Response> {
+    const method = this.operations.get(step)?.method ?? "GET";
+    const headers: Record<string, string> = { accept: "application/json" };
+    if (this.token !== null) headers.authorization = `Bearer ${this.token}`;
+    let body: string | FormData | undefined;
+    if (input.form !== undefined) body = input.form;
+    else if (input.json !== undefined) {
+      headers["content-type"] = "application/json";
+      body = JSON.stringify(input.json);
+    }
+    const response = await fetch(this.url(step, input), { method, headers, ...(body === undefined ? {} : { body }) });
+    if (response.status >= 400) throw new TransferError(`${step}: ${await failureOf(response)}`);
+    return response;
+  }
+
+  /** Sends the request of `step` and answers its JSON body as a record. */
+  async call(step: TransferStep, input: CallInput = {}): Promise<Record<string, unknown>> {
+    const answer: unknown = await (await this.send(step, input)).json();
+    if (!isRecord(answer)) throw new TransferError(`${step}: the server answered no JSON object`);
+    return answer;
+  }
+
+  /** Signs in and keeps the session token for the requests that follow. */
+  async login(credentials: Record<string, string>): Promise<void> {
+    const answer = await this.call("authn.login", { json: credentials });
+    if (typeof answer.token !== "string") throw new TransferError("authn.login: the server answered no token");
+    this.token = answer.token;
+  }
+}
+
+async function failureOf(response: Response): Promise<string> {
+  const text = await response.text();
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return `${response.status} ${text.slice(0, 200)}`;
+  }
+  if (!isRecord(parsed)) return `${response.status} ${text.slice(0, 200)}`;
+  const message = typeof parsed.error === "string" ? parsed.error : text.slice(0, 200);
+  const reason = isRecord(parsed.details) && typeof parsed.details.reason === "string" ? ` (${parsed.details.reason})` : "";
+  return `${response.status} ${message}${reason}`;
+}

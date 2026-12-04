@@ -319,6 +319,15 @@ importers:
       '@michaelthielemann/kestrel':
         specifier: workspace:*
         version: link:../core
+      '@michaelthielemann/kestrel-authn-multi':
+        specifier: workspace:*
+        version: link:../authn-multi
+      '@michaelthielemann/kestrel-authz-roles':
+        specifier: workspace:*
+        version: link:../authz-roles
+      '@michaelthielemann/kestrel-content-default':
+        specifier: workspace:*
+        version: link:../content-default
       '@michaelthielemann/kestrel-contracts':
         specifier: workspace:*
         version: link:../contracts
@@ -334,6 +343,9 @@ importers:
       '@michaelthielemann/kestrel-persistence-sqlite':
         specifier: workspace:*
         version: link:../persistence-sqlite
+      '@michaelthielemann/kestrel-transfer-default':
+        specifier: workspace:*
+        version: link:../transfer-default
       '@types/jsdom':
         specifier: ^30.0.0
         version: 30.0.0

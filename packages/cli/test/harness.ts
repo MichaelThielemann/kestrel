@@ -27,6 +27,19 @@ export function runCli(args: readonly string[], options: { cwd?: string; env?: R
   });
 }
 
+/** Runs the CLI from source in a child process with `input` on its standard input. */
+export function runWithInput(args: readonly string[], input: string, cwd: string): Promise<RunResult> {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", CLI, ...args], { cwd, stdio: ["pipe", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString("utf8")));
+    child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString("utf8")));
+    child.on("close", (code) => resolve({ code: code ?? 1, stdout, stderr }));
+    child.stdin.end(input);
+  });
+}
+
 /** A fresh directory under the OS temp dir whose name contains `kestrel-`. */
 export function tempDir(label: string): string {
   return mkdtempSync(join(tmpdir(), `kestrel-cli-${label}-`));

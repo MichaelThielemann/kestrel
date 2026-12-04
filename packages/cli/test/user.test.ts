@@ -1,23 +1,10 @@
-import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { boot, silentLogger } from "@michaelthielemann/kestrel";
 import type { Authn } from "@michaelthielemann/kestrel-contracts/authn";
 import { AUTHN } from "@michaelthielemann/kestrel-contracts/authn";
 import { loadConfig, loadModules } from "@michaelthielemann/kestrel/load";
-import { CLI, copyProject, MINIMAL, removeDir, type RunResult } from "./harness.ts";
-
-function runWithInput(args: readonly string[], input: string, cwd: string): Promise<RunResult> {
-  return new Promise((resolve) => {
-    const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", CLI, ...args], { cwd, stdio: ["pipe", "pipe", "pipe"] });
-    let stdout = "";
-    let stderr = "";
-    child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString("utf8")));
-    child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString("utf8")));
-    child.on("close", (code) => resolve({ code: code ?? 1, stdout, stderr }));
-    child.stdin.end(input);
-  });
-}
+import { copyProject, MINIMAL, removeDir, runWithInput } from "./harness.ts";
 
 async function loginAs(dir: string, username: string, password: string): Promise<boolean> {
   const previous = process.cwd();

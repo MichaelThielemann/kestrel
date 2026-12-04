@@ -9,6 +9,10 @@ against the rule reference.
 
 ### Added
 
+- `cli`: `kestrel transfer export` and `kestrel transfer import`, an HTTP client of a running server with
+  `transfer-default`. They sign in with an existing account, find the operations in the server's API description
+  by the `authn.login` and `transfer.*` steps their pipelines run (or take them from `--path`), download an export
+  in parts and check its SHA-256, and upload, check and start an import, asking before stored entries are replaced.
 - `transfer-default` (new package, module `transfer/default`, no contract): the transfer file format version 1
   (a ZIP archive with a manifest, JSON Lines per area and the media files, or one JSON object without media; media
   entries may carry the image framing), uploads in parts with a declared size and SHA-256 kept in `blobstore@1`,

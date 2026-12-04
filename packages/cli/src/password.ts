@@ -53,3 +53,9 @@ export async function readPassword(input: TtyInput, output: Writable): Promise<s
   const second = await readHidden(input, output, "Repeat the password: ");
   return first === second ? first : undefined;
 }
+
+/** Reads one secret without echoing it: on a terminal after `prompt`, from a pipe the first line. */
+export async function readSecret(input: TtyInput, output: Writable, prompt: string): Promise<string> {
+  if (input.isTTY !== true) return lineFromPipe(await readAll(input));
+  return readHidden(input, output, prompt);
+}
