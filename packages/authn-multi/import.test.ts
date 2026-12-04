@@ -185,6 +185,17 @@ describe("authn.importUser", () => {
     expect(users.ok && users.value).toEqual([]);
   });
 
+  it.each(["password", "passwordHash"])("refuses an entry carrying %s with 400 and stores nothing", async (field) => {
+    const instance = await setUp();
+    const res = await importUser(instance, randomUUID(), { username: "dora", [field]: "scrypt$planted" });
+    expect(res.status).toBe(400);
+    expect(res.code).toBe("VALIDATION");
+    const users = await instance.listUsers();
+    expect(users.ok && users.value).toEqual([]);
+    const planned = await runPipeline(planPipeline, { trigger: { kind: "event", name: "transfer.test" }, params: { id: randomUUID() }, body: { username: "dora", [field]: "x" } }, { modules: [{ module, instance }], steps: { "check.record": async (ctx: Context) => ok(ctx) } });
+    expect(planned.status).toBe(400);
+  });
+
   it("refuses an empty name or role with 400", async () => {
     const instance = await setUp();
     expect((await importUser(instance, randomUUID(), { username: "  " })).status).toBe(400);

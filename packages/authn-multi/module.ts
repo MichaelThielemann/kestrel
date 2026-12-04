@@ -58,7 +58,7 @@ function importedUser(ctx: Context): ImportedUser | string {
   return { id, username, roles, ...(active === undefined ? {} : { active }) };
 }
 
-const IMPORTED_USER_INPUT: JsonSchema = { type: "object", properties: { username: { type: "string" }, roles: { type: "array", items: { type: "string" } }, active: { type: "boolean" } }, required: ["username"], additionalProperties: true };
+const IMPORTED_USER_INPUT: JsonSchema = { type: "object", properties: { username: { type: "string" }, roles: { type: "array", items: { type: "string" } }, active: { type: "boolean" } }, required: ["username"], additionalProperties: false };
 
 const USER_OUTPUT: JsonSchema = { type: "object", properties: { id: { type: "string" }, username: { type: "string" }, roles: { type: "array", items: { type: "string" } }, active: { type: "boolean" }, createdAt: { type: "number" } }, required: ["id", "username", "roles", "active", "createdAt"] };
 

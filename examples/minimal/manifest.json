@@ -9615,7 +9615,7 @@
           "required": [
             "username"
           ],
-          "additionalProperties": true
+          "additionalProperties": false
         },
         "output": {
           "type": "object",
@@ -9684,7 +9684,7 @@
           "required": [
             "username"
           ],
-          "additionalProperties": true
+          "additionalProperties": false
         },
         "errors": {
           "400": "the id is not a lower-case UUID, or the name or a role is empty"
