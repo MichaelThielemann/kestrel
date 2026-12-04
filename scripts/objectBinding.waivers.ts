@@ -61,6 +61,8 @@ export const OBJECT_BINDING_REGISTRY: Record<string, ObjectBindingDisposition> =
     upstream: "authn.verifyUser",
   },
 
+  [key("transfer/default", "uploadPart")]: { kind: "test", file: "transfer-default/impl.test.ts", title: "keeps an upload to the user who opened it" },
+
   [key("workflow/default", "guard")]: { kind: "waiver", reason: "params.id names the document the content write that follows addresses; the payload is that document's own fields and the query only its locale." },
   [key("workflow/default", "apply")]: { kind: "waiver", reason: "beside params.id the request carries only the locale, expectedUpdatedAt and a comment; the transition comes from the step argument, not from the request." },
   [key("workflow/default", "status")]: { kind: "waiver", reason: "the only request-controlled value beside params.id is the query locale, not an object id." },

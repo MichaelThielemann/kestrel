@@ -104,6 +104,9 @@
       "path": "./packages/target-cloudfoundry"
     },
     {
+      "path": "./packages/transfer-default"
+    },
+    {
       "path": "./packages/upgrade"
     },
     {

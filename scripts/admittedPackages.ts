@@ -34,6 +34,7 @@ export const ADMITTED_PACKAGES: readonly string[] = [
   "sanitize-svg",
   "site-default",
   "target-cloudfoundry",
+  "transfer-default",
   "upgrade",
   "validate-jsonschema",
   "workflow-default",

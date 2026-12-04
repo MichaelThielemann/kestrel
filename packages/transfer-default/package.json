@@ -1,0 +1,56 @@
+{
+  "name": "@michaelthielemann/kestrel-transfer-default",
+  "version": "6.0.1",
+  "description": "Moves content, media and users between Kestrel sites: the transfer file format, uploads in parts, archive safety and staging.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "exports": {
+    ".": "./module.ts",
+    "./format": "./format.ts"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/module.d.ts",
+        "default": "./dist/module.js"
+      },
+      "./format": {
+        "types": "./dist/format.d.ts",
+        "default": "./dist/format.js"
+      }
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -b tsconfig.json"
+  },
+  "peerDependencies": {
+    "@michaelthielemann/kestrel": "workspace:^",
+    "@michaelthielemann/kestrel-contracts": "workspace:^"
+  },
+  "dependencies": {
+    "fflate": "^0.8.3",
+    "zod": "^4.6.6"
+  },
+  "devDependencies": {
+    "@michaelthielemann/kestrel": "workspace:*",
+    "@michaelthielemann/kestrel-contracts": "workspace:*",
+    "@michaelthielemann/kestrel-persistence-sqlite": "workspace:*",
+    "@michaelthielemann/kestrel-blobstore-filesystem": "workspace:*",
+    "@michaelthielemann/kestrel-authn-single": "workspace:*",
+    "vitest": "^4.1.12"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MichaelThielemann/kestrel.git",
+    "directory": "packages/transfer-default"
+  },
+  "homepage": "https://github.com/MichaelThielemann/kestrel#readme",
+  "bugs": "https://github.com/MichaelThielemann/kestrel/issues"
+}

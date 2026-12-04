@@ -1,21 +1,5 @@
 {
-  "additive": [
-    {
-      "collection": "authn_recoveries",
-      "note": "new, empty until a recovery applies; a release before it neither reads nor needs it"
-    },
-    {
-      "collection": "events_queue",
-      "fields": [
-        "startedAt"
-      ],
-      "note": "nullable; rows stored before read as null and are reclaimed uncounted; 6.0.x ignores the column"
-    },
-    {
-      "collection": "mfa_recoveries",
-      "note": "new, empty until a recovery applies; a release before it neither reads nor needs it"
-    }
-  ],
+  "additive": [],
   "collections": {
     "audit_entries": {
       "columns": {
@@ -84,6 +68,32 @@
       },
       "unique": {
         "sqlite_autoindex_audit_entries_1": [
+          "id"
+        ]
+      }
+    },
+    "authn_recoveries": {
+      "columns": {
+        "appliedAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "id": {
+          "notNull": false,
+          "primaryKey": true,
+          "type": "TEXT"
+        }
+      },
+      "package": "authn-multi",
+      "schema": {
+        "appliedAt": {
+          "type": "number",
+          "unique": false
+        }
+      },
+      "unique": {
+        "sqlite_autoindex_authn_recoveries_1": [
           "id"
         ]
       }
@@ -772,6 +782,11 @@
           "primaryKey": false,
           "type": "TEXT"
         },
+        "startedAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
         "state": {
           "notNull": false,
           "primaryKey": false,
@@ -834,6 +849,10 @@
         },
         "runId": {
           "type": "string",
+          "unique": false
+        },
+        "startedAt": {
+          "type": "number",
           "unique": false
         },
         "state": {
@@ -2073,6 +2092,32 @@
         ]
       }
     },
+    "mfa_recoveries": {
+      "columns": {
+        "appliedAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "id": {
+          "notNull": false,
+          "primaryKey": true,
+          "type": "TEXT"
+        }
+      },
+      "package": "mfa-totp",
+      "schema": {
+        "appliedAt": {
+          "type": "number",
+          "unique": false
+        }
+      },
+      "unique": {
+        "sqlite_autoindex_mfa_recoveries_1": [
+          "id"
+        ]
+      }
+    },
     "redirects_auto_paths": {
       "columns": {
         "docId": {
@@ -3175,6 +3220,229 @@
         ],
         "storage_fields_text_unique_unique": [
           "text_unique"
+        ]
+      }
+    },
+    "transfer_entries": {
+      "columns": {
+        "area": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "collection": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "data": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "file": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "id": {
+          "notNull": false,
+          "primaryKey": true,
+          "type": "TEXT"
+        },
+        "jobId": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "locale": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "n": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "sourceId": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "state": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        }
+      },
+      "package": "transfer-default",
+      "schema": {
+        "area": {
+          "type": "string",
+          "unique": false
+        },
+        "collection": {
+          "type": "string",
+          "unique": false
+        },
+        "data": {
+          "type": "json",
+          "unique": false
+        },
+        "file": {
+          "type": "json",
+          "unique": false
+        },
+        "jobId": {
+          "type": "string",
+          "unique": false
+        },
+        "locale": {
+          "type": "string",
+          "unique": false
+        },
+        "n": {
+          "type": "number",
+          "unique": false
+        },
+        "sourceId": {
+          "type": "string",
+          "unique": false
+        },
+        "state": {
+          "type": "string",
+          "unique": false
+        }
+      },
+      "unique": {
+        "sqlite_autoindex_transfer_entries_1": [
+          "id"
+        ]
+      }
+    },
+    "transfer_jobs": {
+      "columns": {
+        "counts": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "createdAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "expiresAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "failure": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "id": {
+          "notNull": false,
+          "primaryKey": true,
+          "type": "TEXT"
+        },
+        "manifest": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "parts": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "phase": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "received": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "sha256": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "size": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "updatedAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "userId": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        }
+      },
+      "package": "transfer-default",
+      "schema": {
+        "counts": {
+          "type": "json",
+          "unique": false
+        },
+        "createdAt": {
+          "type": "number",
+          "unique": false
+        },
+        "expiresAt": {
+          "type": "number",
+          "unique": false
+        },
+        "failure": {
+          "type": "json",
+          "unique": false
+        },
+        "manifest": {
+          "type": "json",
+          "unique": false
+        },
+        "parts": {
+          "type": "json",
+          "unique": false
+        },
+        "phase": {
+          "type": "string",
+          "unique": false
+        },
+        "received": {
+          "type": "number",
+          "unique": false
+        },
+        "sha256": {
+          "type": "string",
+          "unique": false
+        },
+        "size": {
+          "type": "number",
+          "unique": false
+        },
+        "updatedAt": {
+          "type": "number",
+          "unique": false
+        },
+        "userId": {
+          "type": "string",
+          "unique": false
+        }
+      },
+      "unique": {
+        "sqlite_autoindex_transfer_jobs_1": [
+          "id"
         ]
       }
     },

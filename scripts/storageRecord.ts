@@ -13,6 +13,8 @@ import authnMulti from "../packages/authn-multi/module.ts";
 import mfaTotp from "../packages/mfa-totp/module.ts";
 import contentDefault from "../packages/content-default/module.ts";
 import workflowDefault from "../packages/workflow-default/module.ts";
+import blobstoreFilesystem from "../packages/blobstore-filesystem/module.ts";
+import transferDefault from "../packages/transfer-default/module.ts";
 import { CONTENT_FIXTURE_COLLECTION, CONTENT_FIXTURE_LOCALES, CONTENT_FIXTURE_TYPES } from "./storageContentModel.ts";
 import { sortedKeys, type Recording, type RecordedCollection, type RecordedColumn, type RecordedField } from "./storageShapes.ts";
 
@@ -176,11 +178,13 @@ async function extraBoot(dir: string, persistence: ModuleDefinition): Promise<Bo
       { use: "@michaelthielemann/kestrel-mfa-totp", config: { secretKey: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" } },
       { use: "@michaelthielemann/kestrel-content-default", config: { locales: [...CONTENT_FIXTURE_LOCALES], defaultLocale: CONTENT_FIXTURE_LOCALES[0], types: CONTENT_FIXTURE_TYPES } },
       { use: "@michaelthielemann/kestrel-workflow-default", config: { collections: { [CONTENT_FIXTURE_COLLECTION]: { field: "enum", initial: "a", live: "b", transitions: { go: { from: "a", to: "b" } } } } } },
+      { use: "@michaelthielemann/kestrel-blobstore-filesystem", config: { root: join(dir, "blobs") } },
+      { use: "@michaelthielemann/kestrel-transfer-default", config: {} },
     ],
     triggers: [],
     http: null,
   };
-  return { config, modules: [persistence, eventsInmemory, eventsQueue, authnMulti, mfaTotp, contentDefault, workflowDefault], pipelines: [], root: workspace, keep: () => true };
+  return { config, modules: [persistence, eventsInmemory, eventsQueue, authnMulti, mfaTotp, contentDefault, workflowDefault, blobstoreFilesystem, transferDefault], pipelines: [], root: workspace, keep: () => true };
 }
 
 function merge(into: Recording, from: Recording): void {
@@ -191,7 +195,7 @@ function merge(into: Recording, from: Recording): void {
   }
 }
 
-/** Boots the module set of `examples/minimal` and a second set with `events-queue`, `mfa-totp`, the fixed content model and `workflow-default` on it, and records every collection they ensure. */
+/** Boots the module set of `examples/minimal` and a second set with `events-queue`, `mfa-totp`, the fixed content model, `workflow-default` on it and `transfer-default`, and records every collection they ensure. */
 export async function recordStorageShapes(): Promise<Recording> {
   const out: Recording = {};
   merge(out, await recordBoot(exampleBoot));

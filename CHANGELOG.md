@@ -9,6 +9,13 @@ against the rule reference.
 
 ### Added
 
+- `transfer-default` (new package, module `transfer/default`, no contract): the transfer file format version 1
+  (a ZIP archive with a manifest, JSON Lines per area and the media files, or one JSON object without media; media
+  entries may carry the image framing), uploads in parts with a declared size and SHA-256 kept in `blobstore@1`,
+  and staging into its own collections `transfer_jobs` and `transfer_entries`. Staging uses no member name as a
+  path and refuses unsafe names, duplicates, symbolic links, encryption, ZIP64, bombs, checksum mismatches and
+  entries outside the format's closed schemas; every limit is module config. Steps `transfer.createUpload`,
+  `transfer.uploadPart`, `transfer.stage`, `transfer.job` and `transfer.sweep`.
 - `contracts`: `transferContext` declares the context members `actor`, `remap`, `foundRefs` and `importCheck` that
   steps writing entries taken from a file exchange (no contract); `helpers/transfer` holds `isGeneratedId` (the
   lower-case UUID form of every generated id) and the builder of `authn.identifyActor`.
