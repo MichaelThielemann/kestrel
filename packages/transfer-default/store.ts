@@ -32,6 +32,11 @@ export const JOBS_SCHEMA: Schema = {
   busyAt: "number",
   summary: "json",
   finishedAt: "number",
+  kind: "string",
+  plan: "json",
+  runId: "string",
+  claimedAt: "number",
+  attempts: "number",
 };
 
 /** The schema of {@link ENTRIES} this release reads and writes. */
@@ -68,9 +73,31 @@ export const ENTRIES_SCHEMA: Schema = {
 
 /**
  * Where a job is: receiving parts, received whole, being staged, staged, refused for good, in its check pass, checked,
- * importing, relinking the entries whose cycle was cut, finished, or cancelled.
+ * importing, relinking the entries whose cycle was cut, reading an export, packing its archive, finished, or cancelled.
  */
-export type Phase = "uploading" | "uploaded" | "staging" | "staged" | "failed" | "checking" | "checked" | "importing" | "relinking" | "finished" | "cancelled";
+export type Phase = "uploading" | "uploaded" | "staging" | "staged" | "failed" | "checking" | "checked" | "importing" | "relinking" | "exporting" | "packing" | "finished" | "cancelled";
+
+/** Whether a job takes a file in or writes one out. */
+export type JobKind = "import" | "export";
+
+/** One read of an export: an export pipeline, run chunk by chunk, in one locale or without one. */
+export interface ExportTask {
+  pipeline: string;
+  area: "content" | "media" | "users";
+  collection: string | null;
+  locale: string | null;
+}
+
+/** What an export reads and how far it got: its tasks, the current one and the offset of its next chunk. */
+export interface ExportPlan {
+  tasks: ExportTask[];
+  task: number;
+  offset: number;
+  /** The event of the current chunk was raised at this time and no run has claimed it yet. */
+  scheduledAt: number | null;
+  /** The number the next entry row of the export gets. */
+  rows: number;
+}
 
 /** How a job's ids are chosen: a migration keeps the file's ids, an import gives new ones. */
 export type Mode = "migration" | "import";
@@ -166,6 +193,12 @@ export interface JobRow extends Document {
   busyAt: number;
   summary: Summary | null;
   finishedAt: number | null;
+  kind: JobKind;
+  plan: ExportPlan | null;
+  /** The run that holds the current chunk of an export. */
+  runId: string | null;
+  claimedAt: number | null;
+  attempts: number;
 }
 
 /**
@@ -229,4 +262,4 @@ export const UNSCHEDULED = {
 } as const satisfies Partial<EntryRow>;
 
 /** The members of a new job that only the check pass and the import set. */
-export const UNCHECKED = { mode: null, conflictMode: null, includeBroken: false, nonce: null, generation: 0, wave: null, planned: false, busyAt: 0, summary: null, finishedAt: null } as const satisfies Partial<JobRow>;
+export const UNCHECKED = { mode: null, conflictMode: null, includeBroken: false, nonce: null, generation: 0, wave: null, planned: false, busyAt: 0, summary: null, finishedAt: null, kind: "import", plan: null, runId: null, claimedAt: null, attempts: 0 } as const satisfies Partial<JobRow>;

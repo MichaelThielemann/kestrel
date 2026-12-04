@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Manifest } from "@michaelthielemann/kestrel";
 import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
 import { configSchema } from "./config.ts";
-import { compareWithManifest, deriveTransferPipelines, manifestPipelines, moduleOfSteps, type TransferRoute } from "./derive.ts";
+import { compareWithManifest, deriveTransferPipelines, manifestPipelines, moduleOfSteps, type ExportRoute, type TransferRoute } from "./derive.ts";
 
 const SAVE = [
   definePipeline({
@@ -98,5 +98,27 @@ describe("deriveTransferPipelines", () => {
     ]);
     const changed = { ...manifest, pipelines: manifest.pipelines.map((pipeline) => (pipeline.name === "importMedia" ? { ...pipeline, steps: pipeline.steps.filter((step) => step.spec !== "sanitize.svg") } : pipeline)), triggers: { ...manifest.triggers, http: [], crons: [] } };
     expect(compareWithManifest(changed, ROUTES).problems.map((problem) => problem.pipeline)).toEqual(["importMedia"]);
+  });
+
+  it("mirrors a read pipeline as an export pipeline between the chunk's load and its append, and refuses one that reads the request", () => {
+    const read = [
+      definePipeline({ name: "listAllPages", steps: ["authn.requireUser", "authz.requireRole", "authz.require:pages.manage", "content.list:pages", "site.attachPaths:pages", "authz.fields:pages?shape=list"] }),
+      definePipeline({ name: "listMedia", steps: ["authn.identifyUser", "authz.require:media.read", "project.audit", "media.list", "images.attach"] }),
+    ];
+    const exports: ExportRoute[] = [
+      { pipeline: "exportPages", read: "listAllPages", area: "content", collection: "pages" },
+      { pipeline: "exportMedia", read: "listMedia", area: "media" },
+      { pipeline: "exportUsers", read: "listUsers", area: "users" },
+    ];
+    const derived = deriveTransferPipelines(read, [], { describe: (spec) => (spec === "project.audit" ? { summary: "audit", reads: ["ip"], writes: [] } : undefined) }, exports);
+    expect(derived.pipelines.find((pipeline) => pipeline.name === "exportPages")?.steps).toEqual(["transfer.loadExportChunk:exportPages", "authn.identifyActor", "authz.requireRole", "authz.require:pages.manage", "content.list:pages", "site.attachPaths:pages", "authz.fields:pages?shape=list", "transfer.appendExport"]);
+    expect(derived.triggers).toContainEqual({ event: "transfer.exportPages.scheduled", pipeline: "exportPages" });
+    expect(derived.refused).toEqual([
+      { pipeline: "listMedia", step: "project.audit", message: "the step project.audit reads ip from the request, which an export run does not have" },
+      { pipeline: "exportUsers", message: 'the read pipeline "listUsers" is not booted' },
+    ]);
+    expect(configSchema.safeParse({ exports: [{ pipeline: "exportPages", read: "listAllPages", area: "content" }] }).success).toBe(false);
+    expect(configSchema.safeParse({ exports: [{ pipeline: "readPages", read: "listAllPages", area: "content", collection: "pages" }] }).success).toBe(false);
+    expect(configSchema.safeParse({ exports: [...exports, { pipeline: "exportMoreMedia", read: "listMedia", area: "media" }] }).success).toBe(false);
   });
 });

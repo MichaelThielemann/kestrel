@@ -1,0 +1,348 @@
+import { createHash } from "node:crypto";
+import { strFromU8, unzipSync } from "fflate";
+import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
+import { boot as bootKestrel, defineModule, type Kestrel } from "@michaelthielemann/kestrel";
+import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import type { Context } from "@michaelthielemann/kestrel/context";
+import { definePipeline, type PipelineDefinition } from "@michaelthielemann/kestrel/definePipeline";
+import { silentLogger } from "@michaelthielemann/kestrel/logger";
+import { ok } from "@michaelthielemann/kestrel/result";
+import authnModule from "@michaelthielemann/kestrel-authn-multi";
+import authzModule from "@michaelthielemann/kestrel-authz-roles";
+import contentModule from "@michaelthielemann/kestrel-content-default";
+import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
+import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
+import { createFakeBlobstore } from "@michaelthielemann/kestrel-contracts/testing/fakeBlobstore";
+import eventsInmemory from "@michaelthielemann/kestrel-events-inmemory";
+import eventsQueue from "@michaelthielemann/kestrel-events-queue";
+import imagesModule from "@michaelthielemann/kestrel-images-default";
+import mediaModule from "@michaelthielemann/kestrel-media-default";
+import persistenceModule from "@michaelthielemann/kestrel-persistence-sqlite";
+import referencesModule from "@michaelthielemann/kestrel-references-default";
+import type { ReportEntry } from "./control.ts";
+import { deriveTransferPipelines, moduleOfSteps, type ExportRoute, type TransferRoute } from "./derive.ts";
+import module from "./module.ts";
+
+const blobstore = defineModule({
+  name: "blobstore/test",
+  provides: [BLOBSTORE],
+  requires: [],
+  configSchema: z.object({}).strict(),
+  async setup() {
+    return createFakeBlobstore();
+  },
+});
+
+const signIn = defineModule({
+  name: "test/signin",
+  provides: [],
+  requires: [],
+  configSchema: z.object({}).strict(),
+  async setup() {
+    return {};
+  },
+  steps: () => ({
+    as: async (ctx: Context) => ok({ ...ctx, identity: { id: ctx.headers["x-user-id"] ?? "", claims: { roles: [ctx.headers["x-role"] ?? "admin"] } } }),
+  }),
+  describe: () => ({
+    as: { summary: "the caller named by the x-user-id header, in the role of x-role", reads: [], writes: ["identity"] },
+  }),
+});
+
+const PAGES = { kind: "multi" as const, fields: { title: { type: "text" as const, required: true, localized: true }, parent: { type: "ref" as const, to: "pages" }, related: { type: "ref" as const, to: "pages" } } };
+const SITE = { kind: "single" as const, fields: { name: { type: "text" as const, localized: true } } };
+
+const signedIn = ["authn.requireUser", "authz.requireRole"];
+const SAVE: PipelineDefinition[] = [
+  definePipeline({ name: "createPage", steps: [...signedIn, "authz.require:pages.write", { atomic: ["references.check:pages", "content.create:pages", "references.index:pages"] }] }),
+  definePipeline({ name: "updatePage", steps: [...signedIn, "authz.require:pages.write", { atomic: ["references.check:pages", "content.update:pages", "references.index:pages"] }] }),
+  definePipeline({ name: "setSite", steps: [...signedIn, "authz.require:site.write", { atomic: ["content.set:site"] }] }),
+  definePipeline({ name: "uploadMedia", steps: [...signedIn, "authz.require:media.write", "media.upload"] }),
+  definePipeline({ name: "updateMedia", steps: [...signedIn, "authz.require:media.write", "media.update"] }),
+  definePipeline({ name: "frameMedia", steps: [...signedIn, "authz.require:media.write", "images.setFraming"] }),
+  definePipeline({ name: "createUser", steps: [...signedIn, "authz.require:users.manage", "authn.requireRecentAuth:300", "authn.createUser"] }),
+  definePipeline({ name: "updateUser", steps: [...signedIn, "authz.require:users.manage", "authn.requireRecentAuth:300", { atomic: ["authn.updateUser"] }] }),
+  definePipeline({ name: "activateUser", steps: [...signedIn, "authz.require:users.manage", "authn.requireRecentAuth:300", "authn.activateUser"] }),
+  definePipeline({ name: "deactivateUser", steps: [...signedIn, "authz.require:users.manage", "authn.requireRecentAuth:300", { atomic: ["authn.deactivateUser"] }] }),
+];
+
+const READ: PipelineDefinition[] = [
+  definePipeline({ name: "listAllPages", steps: [...signedIn, "authz.require:pages.manage", "content.list:pages", "authz.fields:pages?shape=list"] }),
+  definePipeline({ name: "getAnySite", steps: [...signedIn, "authz.require:site.manage", "content.get:site"] }),
+  definePipeline({ name: "listMedia", steps: ["authn.identifyUser", "authz.require:media.read", "media.list", "images.attach"] }),
+  definePipeline({ name: "listUsers", steps: [...signedIn, "authz.require:users.manage", "authn.listUsers"] }),
+];
+
+const ROUTES: TransferRoute[] = [
+  { pipeline: "importCreatePage", save: "createPage", kind: "create", collection: "pages" },
+  { pipeline: "importUpdatePage", save: "updatePage", kind: "update", collection: "pages" },
+  { pipeline: "importSetSite", save: "setSite", kind: "set", collection: "site" },
+  { pipeline: "importMedia", save: "uploadMedia", kind: "upload" },
+  { pipeline: "importMediaDetails", save: "updateMedia", kind: "details" },
+  { pipeline: "importFraming", save: "frameMedia", kind: "framing" },
+  { pipeline: "importUser", save: "createUser", kind: "user" },
+  { pipeline: "importUpdateUser", save: "updateUser", kind: "updateUser" },
+  { pipeline: "importActivateUser", save: "activateUser", kind: "activateUser" },
+  { pipeline: "importDeactivateUser", save: "deactivateUser", kind: "deactivateUser" },
+];
+
+const EXPORTS: ExportRoute[] = [
+  { pipeline: "exportPages", read: "listAllPages", area: "content", collection: "pages" },
+  { pipeline: "exportSite", read: "getAnySite", area: "content", collection: "site" },
+  { pipeline: "exportMedia", read: "listMedia", area: "media" },
+  { pipeline: "exportUsers", read: "listUsers", area: "users" },
+];
+
+const DERIVED = deriveTransferPipelines([...SAVE, ...READ], ROUTES, { moduleOf: moduleOfSteps([{ name: "authz/roles", steps: ["authz.requireRole", "authz.require"] }]) }, EXPORTS);
+
+const as = ["test.as"];
+const TOOLS: PipelineDefinition[] = [
+  definePipeline({ name: "seedUser", steps: ["authn.createUser"] }),
+  definePipeline({ name: "seedPage", steps: ["content.create:pages"] }),
+  definePipeline({ name: "seedPageUpdate", steps: ["content.update:pages"] }),
+  definePipeline({ name: "seedSite", steps: ["content.set:site"] }),
+  definePipeline({ name: "seedMedia", steps: [...as, "media.upload"] }),
+  definePipeline({ name: "seedMediaTexts", steps: ["media.update"] }),
+  definePipeline({ name: "seedFraming", steps: ["images.setFraming"] }),
+  definePipeline({ name: "seedTrash", steps: [...as, "media.trash"] }),
+  definePipeline({ name: "readFramed", steps: ["media.get", "images.attach"] }),
+  definePipeline({ name: "readUsers", steps: ["authn.listUsers"] }),
+  definePipeline({ name: "startExport", steps: [...as, "transfer.startExport"] }),
+  definePipeline({ name: "exportPart", steps: [...as, "transfer.exportPart"] }),
+  definePipeline({ name: "createUpload", steps: [...as, "transfer.createUpload"] }),
+  definePipeline({ name: "uploadPart", steps: [...as, "transfer.uploadPart"] }),
+  definePipeline({ name: "stage", steps: [...as, "transfer.stage"] }),
+  definePipeline({ name: "checkTransfer", steps: [...as, "transfer.check"] }),
+  definePipeline({ name: "confirmTransfer", steps: [...as, "transfer.confirm"] }),
+  definePipeline({ name: "cancelTransfer", steps: [...as, "transfer.cancel"] }),
+  definePipeline({ name: "readJob", steps: [...as, "transfer.job"] }),
+  definePipeline({ name: "readReport", steps: [...as, "transfer.report"] }),
+  definePipeline({ name: "sweepTransfers", steps: ["transfer.sweep"] }),
+  definePipeline({ name: "advanceTransfers", steps: ["transfer.advance"] }),
+];
+
+const booted: Kestrel[] = [];
+
+afterEach(async () => {
+  for (const kestrel of booted.splice(0)) await kestrel.stop();
+});
+
+async function boot(options: { partBytes?: number; now?: () => number } = {}): Promise<Kestrel> {
+  const kestrel = await bootKestrel({
+    config: {
+      modules: [
+        { use: "@michaelthielemann/kestrel-persistence-sqlite", config: { file: ":memory:" } },
+        { use: "./blobstore.ts", config: {} },
+        { use: "@michaelthielemann/kestrel-content-default", config: { locales: ["de", "en"], defaultLocale: "de", maxLimit: 2, types: { pages: PAGES, site: SITE } } },
+        { use: "@michaelthielemann/kestrel-references-default", config: { targets: { pages: { content: "pages" } } } },
+        { use: "@michaelthielemann/kestrel-media-default", config: { locales: ["de", "en"], defaultLocale: "de" } },
+        { use: "@michaelthielemann/kestrel-images-default", config: {} },
+        { use: "@michaelthielemann/kestrel-authz-roles", config: { roles: { admin: ["pages.*", "site.*", "media.*", "users.*"], editor: ["pages.*", "media.*"] }, fields: { editor: { pages: ["id", "title", "parent"] } } } },
+        { use: "@michaelthielemann/kestrel-authn-multi", config: {} },
+        { use: "./signIn.ts", config: {} },
+        { use: "@michaelthielemann/kestrel-events-inmemory", config: {} },
+        { use: "@michaelthielemann/kestrel-events-queue", config: { pollMs: 5, relayMs: 0, backoffSeconds: [0] } },
+        { use: "@michaelthielemann/kestrel-transfer-default", config: { routes: ROUTES, exports: EXPORTS, stuckAfterSeconds: 60, ...(options.partBytes === undefined ? {} : { exportPartBytes: options.partBytes }) } },
+      ],
+      triggers: DERIVED.triggers,
+      http: null,
+    },
+    modules: [persistenceModule, blobstore, contentModule, referencesModule, mediaModule, imagesModule, authzModule, authnModule, signIn, eventsInmemory, eventsQueue, module],
+    pipelines: [...SAVE, ...READ, ...DERIVED.pipelines, ...TOOLS],
+    logger: silentLogger,
+  });
+  booted.push(kestrel);
+  await kestrel.start();
+  return kestrel;
+}
+
+const http = { kind: "http" as const, name: "test" };
+const record = (value: unknown): Record<string, unknown> => boundaryCast<Record<string, unknown>>(value, "json");
+const sha = (data: Uint8Array): string => createHash("sha256").update(data).digest("hex");
+const PNG = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"));
+const FOCUS = { x: 0.1, y: 0.2, w: 0.3, h: 0.3 };
+
+async function run(kestrel: Kestrel, pipeline: string, input: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const body = record(input.body ?? {});
+  const done = await kestrel.run(pipeline, { trigger: http, ...input, payload: { ...body, ...record(input.payload ?? {}) } });
+  if (done.status !== 200) throw new Error(`${pipeline} answered ${done.status}: ${JSON.stringify(done.result ?? null)} ${JSON.stringify(done.details ?? null)}`);
+  return record(done.result);
+}
+
+async function user(kestrel: Kestrel, username: string, roles: string[]): Promise<string> {
+  return String((await run(kestrel, "seedUser", { body: { username, password: "a long enough password", roles } })).id);
+}
+
+async function until(kestrel: Kestrel, headers: Record<string, string>, id: string, phases: string[]): Promise<Record<string, unknown>> {
+  for (let round = 0; round < 400; round++) {
+    await kestrel.run("advanceTransfers", { trigger: { kind: "cron", name: "test" } });
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    const job = await run(kestrel, "readJob", { headers, params: { id } });
+    if (phases.includes(String(job.phase))) return job;
+  }
+  throw new Error(`the job never reached ${phases.join(" or ")}: ${JSON.stringify(await run(kestrel, "readJob", { headers, params: { id } }))}`);
+}
+
+async function exported(kestrel: Kestrel, headers: Record<string, string>, body: Record<string, unknown>): Promise<{ id: string; job: Record<string, unknown> }> {
+  const id = String((await run(kestrel, "startExport", { headers, body })).id);
+  return { id, job: await until(kestrel, headers, id, ["finished", "failed"]) };
+}
+
+async function download(kestrel: Kestrel, headers: Record<string, string>, id: string, parts: number): Promise<Uint8Array> {
+  const chunks: Uint8Array[] = [];
+  for (let part = 0; part < parts; part++) {
+    const read = await kestrel.run("exportPart", { trigger: http, headers, params: { id }, query: { part: String(part) }, payload: { part: String(part) } });
+    expect(read.status).toBe(200);
+    chunks.push(boundaryCast<{ data: Uint8Array }>(read.result, "host").data);
+  }
+  return Uint8Array.from(Buffer.concat(chunks));
+}
+
+function lines(archive: Record<string, Uint8Array>, member: string): Record<string, unknown>[] {
+  const data = archive[member];
+  if (data === undefined) return [];
+  return strFromU8(data)
+    .split("\n")
+    .filter((line) => line !== "")
+    .map((line) => record(JSON.parse(line)));
+}
+
+interface Site {
+  pages: { home: string; team: string; contact: string };
+  image: string;
+  trashed: string;
+  clara: string;
+}
+
+async function seed(kestrel: Kestrel, admin: string): Promise<Site> {
+  const clara = await user(kestrel, "clara", ["editor"]);
+  const home = String((await run(kestrel, "seedPage", { body: { title: "Start" }, payload: { locale: "de" } })).id);
+  await run(kestrel, "seedPageUpdate", { params: { id: home }, body: { title: "Home" }, payload: { locale: "en" } });
+  const team = String((await run(kestrel, "seedPage", { body: { title: "Team", parent: home }, payload: { locale: "de" } })).id);
+  const contact = String((await run(kestrel, "seedPage", { body: { title: "Kontakt", parent: team, related: home }, payload: { locale: "de" } })).id);
+  await run(kestrel, "seedPageUpdate", { params: { id: home }, body: { related: team }, payload: { locale: "de" } });
+  await run(kestrel, "seedSite", { body: { name: "Seite" }, payload: { locale: "de" } });
+  await run(kestrel, "seedSite", { body: { name: "Site" }, payload: { locale: "en" } });
+  const headers = { "x-user-id": admin };
+  const upload = (filename: string) => run(kestrel, "seedMedia", { headers, body: { folder: "photos", provenance: "human" }, payload: { folder: "photos", provenance: "human" }, files: [{ field: "file", filename, contentType: "image/png", data: PNG }] });
+  const image = String((await upload("garden.png")).id);
+  await run(kestrel, "seedMediaTexts", { params: { id: image }, body: { alt: "Garten" }, payload: { alt: "Garten", locale: "de" } });
+  await run(kestrel, "seedMediaTexts", { params: { id: image }, body: { alt: "Garden" }, payload: { alt: "Garden", locale: "en" } });
+  await run(kestrel, "seedFraming", { params: { id: image }, body: { focus: FOCUS, crops: {} }, payload: { focus: FOCUS, crops: {} } });
+  const trashed = String((await upload("old.png")).id);
+  await run(kestrel, "seedTrash", { headers, body: { ids: [trashed] }, payload: { ids: [trashed] } });
+  return { pages: { home, team, contact }, image, trashed, clara };
+}
+
+async function migrate(kestrel: Kestrel, headers: Record<string, string>, file: Uint8Array): Promise<ReportEntry[]> {
+  const id = String((await run(kestrel, "createUpload", { headers, body: { size: file.length, sha256: sha(file) } })).id);
+  await run(kestrel, "uploadPart", { headers, params: { id }, payload: { part: "0" }, files: [{ field: "file", filename: "site.zip", contentType: "application/zip", data: file }] });
+  await run(kestrel, "stage", { headers, params: { id } });
+  await run(kestrel, "checkTransfer", { headers, params: { id }, body: { mode: "migration" } });
+  await until(kestrel, headers, id, ["checked"]);
+  await run(kestrel, "confirmTransfer", { headers, params: { id }, body: {} });
+  await until(kestrel, headers, id, ["finished"]);
+  return boundaryCast<{ items: ReportEntry[] }>(await run(kestrel, "readReport", { headers, params: { id }, query: { limit: "500" }, payload: { limit: "500" } }), "json").items;
+}
+
+describe("transfer/default export", () => {
+  it("exports through the read pipelines in chunks and parts, and a migration of the file restores the content, references, media with framing and users", async () => {
+    const source = await boot({ partBytes: 512 });
+    const admin = await user(source, "admin", ["admin"]);
+    const site = await seed(source, admin);
+    const headers = { "x-user-id": admin };
+    const { id, job } = await exported(source, headers, { content: ["pages", "site"], media: true, users: true });
+    expect(job).toMatchObject({ kind: "export", phase: "finished", counts: { content: { pages: 3, site: 1 }, media: 1, framing: 1, users: 2 }, failure: null, progress: { total: 7, settled: 7 } });
+    expect(Number(job.parts)).toBeGreaterThan(1);
+    const file = await download(source, headers, id, Number(job.parts));
+    expect(file.length).toBe(job.size);
+    expect(sha(file)).toBe(job.sha256);
+
+    const archive = unzipSync(file);
+    expect(Object.keys(archive).filter((name) => name.startsWith("files/"))).toEqual(["files/0"]);
+    expect(lines(archive, "media.jsonl").map((entry) => entry.id)).toEqual([site.image]);
+    expect(lines(archive, "content/pages.jsonl").find((entry) => entry.id === site.pages.home)).toEqual({ id: site.pages.home, locales: { de: { title: "Start", parent: null, related: site.pages.team }, en: { title: "Home", parent: null, related: site.pages.team } } });
+
+    const target = await boot();
+    const owner = { "x-user-id": await user(target, "owner", ["admin"]) };
+    const report = await migrate(target, owner, file);
+    expect(report.filter((entry) => entry.outcome === "failed")).toEqual([]);
+    const page = async (id: string, locale = "de") => {
+      const doc = await target.contracts.get(CONTENT).get("pages", id, { locale });
+      if (!doc.ok || doc.value === null) throw new Error(`no page ${id}`);
+      return record(doc.value);
+    };
+    expect(await page(site.pages.home)).toMatchObject({ title: "Start", related: site.pages.team });
+    expect(await page(site.pages.home, "en")).toMatchObject({ title: "Home" });
+    expect(await page(site.pages.team)).toMatchObject({ title: "Team", parent: site.pages.home });
+    expect(await page(site.pages.contact)).toMatchObject({ parent: site.pages.team, related: site.pages.home });
+    const name = async (locale: string) => {
+      const doc = await target.contracts.get(CONTENT).get("site", undefined, { locale });
+      return doc.ok && doc.value !== null ? doc.value.name : undefined;
+    };
+    expect([await name("de"), await name("en")]).toEqual(["Seite", "Site"]);
+    const framed = await run(target, "readFramed", { params: { id: site.image }, payload: { locale: "en" } });
+    expect(framed).toMatchObject({ id: site.image, filename: "garden.png", folder: "photos", alt: "Garden", provenance: { origin: "human" }, framing: { focus: FOCUS } });
+    expect((await target.run("readFramed", { trigger: http, params: { id: site.trashed } })).status).toBe(404);
+    const users = boundaryCast<Array<{ id: string; username: string; roles: string[] }>>((await target.run("readUsers", { trigger: http })).result, "json");
+    expect(users.find((entry) => entry.username === "clara")).toMatchObject({ id: site.clara, roles: ["editor"] });
+  });
+
+  it("applies the rights and the field cut of the read pipelines to the user who started the export", async () => {
+    const source = await boot();
+    const admin = await user(source, "admin", ["admin"]);
+    const site = await seed(source, admin);
+    const editor = { "x-user-id": site.clara, "x-role": "editor" };
+
+    const pages = await exported(source, editor, { content: ["pages"] });
+    expect(pages.job.phase).toBe("finished");
+    const archive = unzipSync(await download(source, editor, pages.id, Number(pages.job.parts)));
+    expect(lines(archive, "content/pages.jsonl").find((entry) => entry.id === site.pages.contact)).toEqual({ id: site.pages.contact, locales: { de: { title: "Kontakt", parent: site.pages.team } } });
+
+    const users = await exported(source, editor, { users: true });
+    expect(users.job).toMatchObject({ phase: "failed", failure: { reason: "forbidden", member: "users.jsonl" }, parts: 0 });
+  });
+
+  it("lets only the user who started an export download it, and removes a cancelled one at the next sweep", async () => {
+    const source = await boot();
+    const admin = await user(source, "admin", ["admin"]);
+    const other = await user(source, "other", ["admin"]);
+    const site = await seed(source, admin);
+    const headers = { "x-user-id": admin };
+    const { id, job } = await exported(source, headers, { media: true });
+    expect(job).toMatchObject({ phase: "finished", counts: { media: 1 } });
+    expect((await run(source, "readJob", { headers: { "x-user-id": other }, params: { id } })).phase).toBe("finished");
+    const refused = await source.run("exportPart", { trigger: http, headers: { "x-user-id": other }, params: { id }, payload: { part: "0" } });
+    expect(refused).toMatchObject({ status: 403, details: { reason: "creator" } });
+    expect(site.image).toBeTruthy();
+
+    const started = await run(source, "startExport", { headers, body: { content: ["pages"] } });
+    const again = await source.run("startExport", { trigger: http, headers, body: { users: true } });
+    expect(again).toMatchObject({ status: 409, details: { reason: "limit" } });
+    expect((await run(source, "cancelTransfer", { headers: { "x-user-id": other }, params: { id: String(started.id) } })).phase).toBe("cancelled");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const swept = await run(source, "sweepTransfers", { trigger: { kind: "cron", name: "test" } });
+    expect(swept.removed).toBe(1);
+    expect((await source.run("readJob", { trigger: http, headers, params: { id: String(started.id) } })).status).toBe(404);
+  });
+
+  it("refuses an export of nothing, of a collection no export pipeline reads and of a locale the site does not have", async () => {
+    const source = await boot();
+    const headers = { "x-user-id": await user(source, "admin", ["admin"]) };
+    for (const body of [{}, { content: ["news"] }, { content: ["pages"], locales: ["fr"] }, { media: "yes" }]) {
+      expect((await source.run("startExport", { trigger: http, headers, body })).status).toBe(400);
+    }
+  });
+
+  it("refuses a chunk run that its own export did not raise", async () => {
+    const source = await boot();
+    const headers = { "x-user-id": await user(source, "admin", ["admin"]) };
+    const id = String((await run(source, "startExport", { headers, body: { users: true } })).id);
+    const event = { kind: "event" as const, name: "transfer.exportUsers.scheduled" };
+    expect((await source.run("exportUsers", { trigger: http, payload: { jobId: id, nonce: "x", generation: 1 } })).status).toBe(403);
+    expect((await source.run("exportUsers", { trigger: event, payload: { jobId: id, nonce: "forged", generation: 1 } })).status).toBe(403);
+    expect((await source.run("exportUsers", { trigger: event, payload: { id: "an envelope", identity: null } })).status).toBe(403);
+    expect((await source.run("exportUsers", { trigger: { kind: "event" as const, name: "transfer.exportMedia.scheduled" }, payload: { jobId: id, nonce: "x", generation: 1 } })).status).toBe(403);
+  });
+});

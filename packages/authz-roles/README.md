@@ -79,7 +79,7 @@ unchecked under it.
 Field grants: `anonymousFields: { media: ["id", "path", "variants[].path"] }` says which members of
 an answer a caller without an identity keeps, per resource; `fields: { reviewer: { media: ["folder"]
 } }` does the same per role (a role `fields` names must be defined in `roles`). Step:
-`authz.fields:<resource>?shape=<item|list|array|file>`, last in a pipeline, cuts `result` to the
+`authz.fields:<resource>?shape=<item|list|array|file>`, last in a pipeline (only steps that write nothing may follow it), cuts `result` to the
 caller's set: without an identity, or with one that holds no configured role, the anonymous grant
 (403 `FORBIDDEN` when there is none) — such a caller never sees everything; otherwise everything when
 one of its configured roles has no grant for the resource, else the union of its roles' grants and
@@ -106,7 +106,7 @@ The same holds for a search: a listing step that searched fields beyond the name
 because a hit would show what the grant withholds. The step knows no resource or field name; it only
 compares the names with the grant.
 
-At `attach()` boot fails, one line per problem, when a step runs after `authz.fields`; when the
+At `attach()` boot fails, one line per problem, when a step that writes anything runs after `authz.fields`; when the
 declared output does not fit the shape parameter (`item` fits any object, `list` an object whose
 `items` is an array of objects, `array` an array of objects, `file` a pipeline with a `binary`
 step; every branch of a union must fit); when `?shape=item` cuts an answer that reads as a list (an

@@ -76,14 +76,14 @@ export function createControl(config: TransferConfig, deps: { db: Persistence; n
       return isErr(after) ? after : after.value === null ? err(failure("NOT_FOUND", "transfer/default: no such job")) : ok(after.value);
     },
 
-    /** Cancels a job in its check pass or import; what was written stays. */
+    /** Cancels a job in its check pass, import or export; what an import wrote stays, what an export read is removed by the next sweep. */
     async cancel(jobId: string): Promise<Result<JobRow, KestrelError>> {
       const job = await db.findOne<JobRow>(JOBS, { id: jobId });
       if (isErr(job)) return job;
       if (job.value === null) return err(failure("NOT_FOUND", "transfer/default: no such job"));
       const phase = job.value.phase;
-      if (phase !== "staged" && phase !== "checking" && phase !== "checked" && phase !== "importing" && phase !== "relinking") return err(failure("CONFLICT", "transfer/default: the job cannot be cancelled now", { details: { reason: "phase", phase } }));
-      const updated = await db.updateMany<JobRow>(JOBS, { id: jobId, phase }, { phase: "cancelled", finishedAt: now(), updatedAt: now() });
+      if (phase !== "staged" && phase !== "checking" && phase !== "checked" && phase !== "importing" && phase !== "relinking" && phase !== "exporting" && phase !== "packing") return err(failure("CONFLICT", "transfer/default: the job cannot be cancelled now", { details: { reason: "phase", phase } }));
+      const updated = await db.updateMany<JobRow>(JOBS, { id: jobId, phase }, { phase: "cancelled", finishedAt: now(), updatedAt: now(), ...(job.value.kind === "export" ? { expiresAt: now(), runId: null } : {}) });
       if (isErr(updated)) return updated;
       if (updated.value !== 1) return err(failure("CONFLICT", "transfer/default: the job changed meanwhile", { details: { reason: "phase" } }));
       if (phase === "importing" || phase === "relinking") {
@@ -102,7 +102,7 @@ export function createControl(config: TransferConfig, deps: { db: Persistence; n
       if (isErr(job)) return job;
       if (job.value === null) return err(failure("NOT_FOUND", "transfer/default: no such job"));
       if (job.value.userId !== userId) return err(failure("FORBIDDEN", "transfer/default: only the user who created the job can retry it", { details: { reason: "creator" } }));
-      if (job.value.phase !== "finished") return err(failure("CONFLICT", "transfer/default: only a finished job can retry its failed entries", { details: { reason: "phase", phase: job.value.phase } }));
+      if (job.value.phase !== "finished" || job.value.kind === "export") return err(failure("CONFLICT", "transfer/default: only a finished import can retry its failed entries", { details: { reason: "phase", phase: job.value.phase } }));
       const failed = await db.updateMany<EntryRow>(ENTRIES, { jobId, outcome: "failed" }, { state: "pending", outcome: null, failure: null, attempts: 0, runId: null, updatedAt: now() });
       if (isErr(failed)) return failed;
       const stopped = await db.updateMany<EntryRow>(ENTRIES, { jobId, outcome: "skipped", reason: "stopped" }, { state: "pending", outcome: null, reason: null, attempts: 0, runId: null, updatedAt: now() });

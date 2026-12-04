@@ -18,6 +18,16 @@ export interface TransferRoute {
   collection?: string | undefined;
 }
 
+/** One export pipeline: its name, the read pipeline it mirrors, the area it reads and, for content, the collection. */
+export interface ExportRoute {
+  /** The name of the export pipeline, starting with `export`. */
+  pipeline: string;
+  /** The read pipeline it is derived from, as the server boots it: for a collection its admin list (or, for a single type, its admin read), for media and users their lists. */
+  read: string;
+  area: "content" | "media" | "users";
+  collection?: string | undefined;
+}
+
 /** A derived pipeline that cannot be built, or that differs from what the server boots. */
 export interface DeriveProblem {
   pipeline: string;
@@ -142,9 +152,18 @@ function afterIdentify(entries: PipelineEntry[], spec: string | null): PipelineE
   return [...entries.slice(0, index), spec, ...entries.slice(index)];
 }
 
+function refuseRequestBound(derived: DerivedTransfer, source: string, steps: readonly PipelineEntry[], describe: DeriveLookup["describe"], run: string): void {
+  if (describe === undefined) return;
+  for (const spec of flat(steps)) {
+    const reads = describe(spec)?.reads ?? [];
+    const bound = reads.find((path) => REQUEST_BOUND.has(path.replace(/\?$/, "").split(".", 1)[0] ?? path));
+    if (bound !== undefined) derived.refused.push({ pipeline: source, step: spec, message: `the step ${spec} reads ${bound} from the request, which ${run} does not have` });
+  }
+}
+
 /**
- * Derives, from the save pipelines a server boots, one import pipeline and one check pipeline per route, and the
- * event trigger that runs each. An import pipeline is its save pipeline with the entry's origin changed: it starts with
+ * Derives, from the save and read pipelines a server boots, one import pipeline and one check pipeline per route, one
+ * export pipeline per export route, and the event trigger that runs each. An import pipeline is its save pipeline with the entry's origin changed: it starts with
  * `transfer.loadEntry:<pipeline>`, identifies the job's user with `authn.identifyActor` in place of `authn.requireUser`
  * and `authn.identifyUser`, drops `authn.requireRecentAuth`, writes under the fixed id with `content.createWithId`,
  * `media.uploadWithId` and `authn.importUser`, runs `workflow.guard` with `origin=import`, and, for content whose save
@@ -152,9 +171,11 @@ function afterIdentify(entries: PipelineEntry[], spec: string | null): PipelineE
  * before the first atomic group whose module `moduleOf` names as one that writes nothing (`authz/roles`,
  * `validate/jsonschema`, `sanitize/svg`), the owning module's `planImport` steps and `transfer.recordCheck`; without
  * `moduleOf` no such step is checked. With `describe`, a save pipeline whose mirrored steps read the request (`token`,
- * `headers`, `ip`) is refused.
+ * `headers`, `ip`) is refused. An export pipeline is its read pipeline by the same rule: it starts with
+ * `transfer.loadExportChunk:<pipeline>`, identifies the job's user with `authn.identifyActor`, drops
+ * `authn.requireRecentAuth`, runs every other step of the read pipeline unchanged and ends with `transfer.appendExport`.
  */
-export function deriveTransferPipelines(saved: readonly PipelineDefinition[], routes: readonly TransferRoute[], steps: DeriveLookup = {}): DerivedTransfer {
+export function deriveTransferPipelines(saved: readonly PipelineDefinition[], routes: readonly TransferRoute[], steps: DeriveLookup = {}, exports: readonly ExportRoute[] = []): DerivedTransfer {
   const { describe, moduleOf } = steps;
   const byName = new Map(saved.map((pipeline) => [pipeline.name, pipeline]));
   const derived: DerivedTransfer = { pipelines: [], triggers: [], notChecked: [], refused: [] };
@@ -166,13 +187,7 @@ export function deriveTransferPipelines(saved: readonly PipelineDefinition[], ro
     }
     const load = `transfer.loadEntry:${route.pipeline}`;
     const mirrored = afterIdentify([load, ...mapEntries(save.steps, substitute)], remapStep(route, save.steps));
-    if (describe !== undefined) {
-      for (const spec of flat(mirrored)) {
-        const reads = describe(spec)?.reads ?? [];
-        const bound = reads.find((path) => REQUEST_BOUND.has(path.replace(/\?$/, "").split(".", 1)[0] ?? path));
-        if (bound !== undefined) derived.refused.push({ pipeline: route.save, step: spec, message: `the step ${spec} reads ${bound} from the request, which an import run does not have` });
-      }
-    }
+    refuseRequestBound(derived, route.save, mirrored, describe, "an import run");
     const firstGroup = mirrored.findIndex(isAtomicGroup);
     const prefix = flat(firstGroup < 0 ? mirrored : mirrored.slice(0, firstGroup));
     const check: string[] = [];
@@ -187,6 +202,17 @@ export function deriveTransferPipelines(saved: readonly PipelineDefinition[], ro
     const checkName = checkPipelineOf(route.pipeline);
     derived.pipelines.push({ name: route.pipeline, steps: mirrored }, { name: checkName, steps: [...check, ...planSteps(save.steps), "transfer.recordCheck"] });
     derived.triggers.push({ event: scheduledEvent(route.pipeline), pipeline: route.pipeline }, { event: scheduledEvent(checkName), pipeline: checkName });
+  }
+  for (const route of exports) {
+    const read = byName.get(route.read);
+    if (read === undefined) {
+      derived.refused.push({ pipeline: route.pipeline, message: `the read pipeline "${route.read}" is not booted` });
+      continue;
+    }
+    const mirrored = [`transfer.loadExportChunk:${route.pipeline}`, ...mapEntries(read.steps, substitute), "transfer.appendExport"];
+    refuseRequestBound(derived, route.read, mirrored, describe, "an export run");
+    derived.pipelines.push({ name: route.pipeline, steps: mirrored });
+    derived.triggers.push({ event: scheduledEvent(route.pipeline), pipeline: route.pipeline });
   }
   return derived;
 }
@@ -212,14 +238,14 @@ export function manifestPipelines(manifest: Manifest): PipelineDefinition[] {
 }
 
 /**
- * Compares what {@link deriveTransferPipelines} derives from the booted save pipelines with the import and check
- * pipelines and triggers the server booted, and names every difference: a missing or different pipeline, a missing
+ * Compares what {@link deriveTransferPipelines} derives from the booted save and read pipelines with the import, check
+ * and export pipelines and triggers the server booted, and names every difference: a missing or different pipeline, a missing
  * event trigger, and an HTTP or cron trigger on a derived pipeline.
  */
-export function compareWithManifest(manifest: Manifest, routes: readonly TransferRoute[]): { derived: DerivedTransfer; problems: DeriveProblem[] } {
+export function compareWithManifest(manifest: Manifest, routes: readonly TransferRoute[], exports: readonly ExportRoute[] = []): { derived: DerivedTransfer; problems: DeriveProblem[] } {
   const booted = manifestPipelines(manifest);
   const descriptions = new Map(manifest.pipelines.flatMap((pipeline) => pipeline.steps.map((step) => [step.spec, step.description] as const)));
-  const derived = deriveTransferPipelines(booted, routes, { describe: (spec) => descriptions.get(spec), moduleOf: moduleOfSteps(manifest.modules) });
+  const derived = deriveTransferPipelines(booted, routes, { describe: (spec) => descriptions.get(spec), moduleOf: moduleOfSteps(manifest.modules) }, exports);
   const problems: DeriveProblem[] = [...derived.refused];
   const bootedByName = new Map(booted.map((pipeline) => [pipeline.name, pipeline]));
   for (const pipeline of derived.pipelines) {

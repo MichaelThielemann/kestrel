@@ -5,15 +5,17 @@ import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
 import { MEDIA } from "@michaelthielemann/kestrel-contracts/media";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
 import "@michaelthielemann/kestrel-contracts/transferContext";
-import { first, stepFactory, type Context } from "@michaelthielemann/kestrel/context";
+import { binaryResult, first, stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule, type JsonSchema } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { configSchema } from "./config.ts";
 import { checkPipelineOf, compareWithManifest, scheduledEvent } from "./derive.ts";
+import type { ExportRequest } from "./exports.ts";
 import { createTransferDefault, type TransferDefault } from "./impl.ts";
+import type { Manifest } from "@michaelthielemann/kestrel";
 
 export { configSchema } from "./config.ts";
-export { checkPipelineOf, deriveTransferPipelines, moduleOfSteps, scheduledEvent, type DeriveLookup, type DerivedTransfer, type DeriveProblem, type NotChecked, type RouteKind, type TransferRoute } from "./derive.ts";
+export { checkPipelineOf, deriveTransferPipelines, moduleOfSteps, scheduledEvent, type DeriveLookup, type DerivedTransfer, type DeriveProblem, type ExportRoute, type NotChecked, type RouteKind, type TransferRoute } from "./derive.ts";
 
 const MODES = ["migration", "import"];
 const CONFLICT_MODES = ["skip", "overwrite", "stop"];
@@ -38,7 +40,8 @@ const JOB: JsonSchema = {
   type: "object",
   properties: {
     id: { type: "string" },
-    phase: { type: "string", enum: ["uploading", "uploaded", "staging", "staged", "failed", "checking", "checked", "importing", "relinking", "finished", "cancelled"] },
+    kind: { type: "string", enum: ["import", "export"] },
+    phase: { type: "string", enum: ["uploading", "uploaded", "staging", "staged", "failed", "checking", "checked", "importing", "relinking", "exporting", "packing", "finished", "cancelled"] },
     size: { type: "integer" },
     received: { type: "integer" },
     parts: { type: "integer" },
@@ -57,10 +60,11 @@ const JOB: JsonSchema = {
     wave: { type: ["integer", "null"] },
     summary: SUMMARY,
     finishedAt: { type: ["integer", "null"] },
+    sha256: { type: ["string", "null"] },
     progress: { type: "object", properties: { total: { type: "integer" }, settled: { type: "integer" } }, required: ["total", "settled"] },
     notChecked: { type: "array", items: { type: "object", properties: { pipeline: { type: "string" }, step: { type: "string" } }, required: ["pipeline", "step"] } },
   },
-  required: ["id", "phase", "size", "received", "parts", "createdAt", "expiresAt", "failure", "manifest", "counts", "mode", "conflictMode", "includeBroken", "wave", "summary", "finishedAt", "notChecked"],
+  required: ["id", "kind", "phase", "size", "received", "parts", "createdAt", "expiresAt", "failure", "manifest", "counts", "mode", "conflictMode", "includeBroken", "wave", "summary", "finishedAt", "notChecked"],
 };
 
 const MISSING: JsonSchema = { type: "array", items: { type: "object", properties: { field: { type: "string" }, target: { type: "string" }, id: { type: "string" }, via: { type: "string", enum: ["field", "body"] } }, required: ["field", "target", "id", "via"] } };
@@ -97,6 +101,30 @@ const REPORT: JsonSchema = {
   required: ["items", "total"],
 };
 
+function exportRequest(body: Record<string, unknown>): ExportRequest | null {
+  const names = (value: unknown): string[] | undefined | null => (value === undefined ? undefined : Array.isArray(value) && value.every((item) => typeof item === "string") ? value.filter((item): item is string => typeof item === "string") : null);
+  const flag = (value: unknown): boolean | undefined | null => (value === undefined ? undefined : typeof value === "boolean" ? value : null);
+  const content = names(body.content);
+  const locales = names(body.locales);
+  const media = flag(body.media);
+  const users = flag(body.users);
+  if (content === null || locales === null || media === null || users === null) return null;
+  return { ...(content === undefined ? {} : { content }), ...(locales === undefined ? {} : { locales }), ...(media === undefined ? {} : { media }), ...(users === undefined ? {} : { users }) };
+}
+
+function chunkSizes(manifest: Manifest, pipelines: readonly string[]): Map<string, number> {
+  const sizes = new Map<string, number>();
+  for (const pipeline of manifest.pipelines) {
+    if (!pipelines.includes(pipeline.name)) continue;
+    for (const step of pipeline.steps) {
+      const limit: unknown = step.description?.query?.limit;
+      const maximum: unknown = typeof limit === "object" && limit !== null && "maximum" in limit ? limit.maximum : undefined;
+      if (typeof maximum === "number" && Number.isInteger(maximum) && maximum > 0) sizes.set(pipeline.name, Math.min(sizes.get(pipeline.name) ?? maximum, maximum));
+    }
+  }
+  return sizes;
+}
+
 const ROUTE_WRITES = ["actor", "transferJob", "params", "body", "payload", "query", "files", "remap", "result?"];
 
 export default defineModule({
@@ -106,33 +134,48 @@ export default defineModule({
   optional: [CONTENT, MEDIA],
   configSchema,
   emits: ["transfer.finished"],
-  emitsFromConfig: (config) => config.routes.flatMap((route) => [scheduledEvent(route.pipeline), scheduledEvent(checkPipelineOf(route.pipeline))]),
+  emitsFromConfig: (config) => [...config.routes.flatMap((route) => [scheduledEvent(route.pipeline), scheduledEvent(checkPipelineOf(route.pipeline))]), ...config.exports.map((route) => scheduledEvent(route.pipeline))],
 
   async setup(config, deps): Promise<TransferDefault> {
     const content = deps.find(CONTENT);
     const media = deps.find(MEDIA);
+    for (const route of config.exports) {
+      if (route.area === "content" && (content === undefined || route.collection === undefined || !Object.hasOwn(content.model().types, route.collection))) throw new Error(`transfer/default: the export pipeline ${route.pipeline} reads the collection "${route.collection ?? ""}", which no content@1 provider defines`);
+      if (route.area === "media" && media === undefined) throw new Error(`transfer/default: the export pipeline ${route.pipeline} reads media, and no media@1 provider loads their files`);
+    }
     return createTransferDefault(config, { db: deps.get(PERSISTENCE), blobs: deps.get(BLOBSTORE), events: deps.get(EVENTS), logger: deps.logger, ...(content === undefined ? {} : { content }), ...(media === undefined ? {} : { media }) });
   },
 
   attach(transfer, kestrel) {
-    const { derived, problems } = compareWithManifest(kestrel.describe(), transfer.config.routes);
+    const manifest = kestrel.describe();
+    const { derived, problems } = compareWithManifest(manifest, transfer.config.routes, transfer.config.exports);
     if (problems.length > 0) throw new Error(`transfer/default: the import pipelines do not match their save pipelines: ${problems.map((problem) => `${problem.pipeline}${problem.step === undefined ? "" : ` (${problem.step})`} ${problem.message}`).join("; ")}`);
     transfer.attached.notChecked = derived.notChecked;
     transfer.attached.remapped = new Set(transfer.config.routes.filter((route) => route.collection !== undefined && derived.pipelines.some((pipeline) => pipeline.name === route.pipeline && JSON.stringify(pipeline.steps).includes(`"references.remap:${route.collection}"`))).flatMap((route) => (route.collection === undefined ? [] : [route.collection])));
-    const unobserve = kestrel.observe({ runEnd: (event) => transfer.scheduler.runEnded(event) });
+    transfer.attached.chunks = chunkSizes(manifest, transfer.config.exports.map((route) => route.pipeline));
+    transfer.attached.kestrelVersion = manifest.core.version;
+    const unobserve = kestrel.observe({
+      runEnd: (event) => {
+        transfer.scheduler.runEnded(event);
+        transfer.exporter.runEnded(event);
+      },
+    });
     return () => {
       unobserve();
       transfer.scheduler.stop();
+      transfer.exporter.stop();
     };
   },
 
   quiesce(transfer) {
     transfer.scheduler.stop();
+    transfer.exporter.stop();
   },
 
   async teardown(transfer) {
     transfer.scheduler.stop();
-    await transfer.scheduler.idle();
+    transfer.exporter.stop();
+    await Promise.all([transfer.scheduler.idle(), transfer.exporter.idle()]);
   },
 
   steps: (transfer) => ({
@@ -227,7 +270,46 @@ export default defineModule({
     advance: async (ctx: Context) => {
       const advanced = await transfer.scheduler.advance();
       if (isErr(advanced)) return ctx.fail(advanced.error);
-      return ok({ ...ctx, result: advanced.value });
+      const exported = await transfer.exporter.advance();
+      if (isErr(exported)) return ctx.fail(exported.error);
+      return ok({ ...ctx, result: { jobs: advanced.value.jobs + exported.value.jobs } });
+    },
+
+    startExport: async (ctx: Context) => {
+      const request = exportRequest(ctx.body);
+      if (request === null) return ctx.fail("VALIDATION", "transfer.startExport: content and locales must be lists of names, media and users booleans");
+      const started = await transfer.exporter.start(userOf(ctx, "startExport"), request);
+      if (isErr(started)) return ctx.fail(started.error);
+      const view = await transfer.job(started.value.id);
+      if (isErr(view)) return ctx.fail(view.error);
+      return ok({ ...ctx, result: view.value });
+    },
+
+    exportPart: async (ctx: Context) => {
+      if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
+      const part = first(ctx.payload.part) ?? "0";
+      if (!PART.test(part)) return ctx.fail("VALIDATION", "transfer.exportPart: part must be the number of the part, starting at 0");
+      const read = await transfer.exporter.download(ctx.params.id, userOf(ctx, "exportPart"), Number(part));
+      if (isErr(read)) return ctx.fail(read.error);
+      const result = binaryResult(read.value.data, "application/octet-stream", `kestrel-export-${ctx.params.id}.zip${read.value.parts === 1 ? "" : `.${part}`}`);
+      result.headers = { "x-kestrel-parts": String(read.value.parts) };
+      return ok({ ...ctx, result });
+    },
+
+    loadExportChunk: stepFactory((pipeline: string) => {
+      if (!transfer.config.exports.some((route) => route.pipeline === pipeline)) throw new Error(`transfer.loadExportChunk: "${pipeline}" is not an export pipeline of the config's exports`);
+      return async (ctx: Context) => {
+        const loaded = await transfer.exporter.load(pipeline, ctx.trigger, ctx.payload, ctx.runId);
+        if (isErr(loaded)) return ctx.fail(loaded.error);
+        if ("skipped" in loaded.value) return { ...ctx, actor: { userId: "" }, query: {}, payload: {} }.done({});
+        return ok({ ...ctx, ...loaded.value });
+      };
+    }),
+
+    appendExport: async (ctx: Context) => {
+      const appended = await transfer.exporter.append(ctx.runId, ctx.result);
+      if (isErr(appended)) return ctx.fail(appended.error);
+      return ok(ctx);
     },
 
     loadEntry: stepFactory((route: string) => {
@@ -280,7 +362,7 @@ export default defineModule({
       errors: { 400: "missing id", 404: "no such job" },
     },
     sweep: {
-      summary: "Remove uploads older than uploadTtlSeconds and staged, checked, finished or cancelled jobs older than jobRetentionDays, with their parts, entries and staged files; at most 100 per run",
+      summary: "Remove uploads older than uploadTtlSeconds, finished, failed or cancelled exports older than exportTtlSeconds, and staged, checked, finished or cancelled jobs older than jobRetentionDays, with their parts, entries and staged files; at most 100 per run",
       reads: [],
       writes: ["result"],
       output: { type: "object", properties: { removed: { type: "integer" } }, required: ["removed"] },
@@ -324,7 +406,7 @@ export default defineModule({
       errors: { 400: "missing id, or an invalid limit or offset", 404: "no such job" },
     },
     advance: {
-      summary: "Move every running job on: release entries whose run reported nothing for stuckAfterSeconds, raise up to raiseBatch entries of the current pass and wave through events@1, complete the check pass, plan the import, start the relink pass and finish jobs",
+      summary: "Move every running job on: release entries whose run reported nothing for stuckAfterSeconds, raise up to raiseBatch entries of the current pass and wave through events@1, complete the check pass, plan the import, start the relink pass and finish jobs; raise the next chunk of every export and pack an export whose reads are done",
       reads: [],
       writes: ["result"],
       output: { type: "object", properties: { jobs: { type: "integer" } }, required: ["jobs"] },
@@ -337,6 +419,36 @@ export default defineModule({
       terminalOutput: { type: "object", properties: { skipped: { type: "string" } }, required: ["skipped"] },
       errors: { 403: "not an event of this route, an unknown job or entry, a wrong nonce, or an entry not scheduled for this pass" },
     }),
+    startExport: {
+      summary: "Start an export for the caller: the collections named in content, media and users, in the locales named (all locales of the content model when none are). transfer.advance reads it chunk by chunk through the export pipelines, as the caller, and packs it into an archive in parts",
+      reads: ["identity", "body"],
+      writes: ["result"],
+      input: { type: "object", properties: { content: { type: "array", items: { type: "string" } }, media: { type: "boolean" }, users: { type: "boolean" }, locales: { type: "array", items: { type: "string" } } }, additionalProperties: false },
+      output: JOB,
+      errors: { 400: "nothing chosen, a collection, media or users no export pipeline reads, or a locale the site does not have", 409: "an export of the caller is still running (`details.reason` `limit`)" },
+    },
+    exportPart: {
+      summary: "Part `part` (from 0, default 0) of the caller's finished export params.id as binary; the header x-kestrel-parts and the job's parts, size and sha256 tell how many parts there are and what the whole file must match",
+      reads: ["params.id", "identity", "payload"],
+      writes: ["result"],
+      binary: true,
+      query: { part: { type: "integer", minimum: 0 } },
+      errors: { 400: "missing id or a malformed part", 403: "the caller did not start the export (`details.reason` `creator`)", 404: "no such export, or no such part", 409: "the export is not finished (`details.reason` `phase`)" },
+    },
+    loadExportChunk: (pipeline: string) => ({
+      summary: `Load the chunk of an export the event of export pipeline ${pipeline} names (data jobId, nonce, generation), claim it for this run, and write the export's creator to actor and the chunk's limit, offset and locale to query and payload, as a list request would carry them. Refuses any trigger but the pipeline's own events; ends the run at once with an empty answer, which any field grant covers, for a cancelled or finished export, an event another one replaced and a claim another run holds`,
+      reads: ["payload"],
+      writes: ["actor", "query", "payload", "result?"],
+      input: { type: "object", properties: { jobId: { type: "string" }, nonce: { type: "string" }, generation: { type: "integer" } }, additionalProperties: true },
+      terminalOutput: { type: "object", properties: {}, required: [], additionalProperties: false },
+      errors: { 403: "not an event of this pipeline, an unknown export, a wrong nonce, or a chunk of another pipeline" },
+    }),
+    appendExport: {
+      summary: "Add the items the read steps answered (a page, a list or one document), as cut for the caller, to the export whose chunk this run holds, with the file of every media item loaded through media@1, and move the export on to its next chunk; writes nothing on the context, so it may follow authz.fields",
+      reads: ["result"],
+      writes: [],
+      errors: { 409: "the run holds no chunk of an export" },
+    },
     recordCheck: {
       summary: "Record the verdict of the check steps (importCheck) and the references found (foundRefs) on the entry this check run holds",
       reads: ["importCheck?", "foundRefs?"],

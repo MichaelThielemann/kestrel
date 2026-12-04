@@ -1,0 +1,450 @@
+import { createHash, randomUUID } from "node:crypto";
+import type { Trigger } from "@michaelthielemann/kestrel/context";
+import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
+import type { Logger } from "@michaelthielemann/kestrel/logger";
+import type { RunEndEvent } from "@michaelthielemann/kestrel";
+import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
+import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
+import type { Content } from "@michaelthielemann/kestrel-contracts/content";
+import type { Events } from "@michaelthielemann/kestrel-contracts/events";
+import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
+import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Actor } from "@michaelthielemann/kestrel-contracts/transferContext";
+import type { TransferConfig } from "./config.ts";
+import { scheduledEvent, type ExportRoute } from "./derive.ts";
+import { contentMember, MEDIA_MEMBER, USERS_MEMBER } from "./format.ts";
+import { packExport } from "./pack.ts";
+import { stagedPrefix } from "./staging.ts";
+import { ENTRIES, JOBS, UNCHECKED, UNSCHEDULED, type EntryRow, type ExportPlan, type ExportTask, type JobRow, type Refusal } from "./store.ts";
+
+/** What the exporter needs besides its config. */
+export interface ExporterDeps {
+  db: Persistence;
+  blobs: Blobstore;
+  events: Events;
+  content?: Content;
+  media?: MediaFiles;
+  logger?: Logger;
+  now: () => number;
+}
+
+/** What the exporter learns from the booted instance: the chunk size of each export pipeline and the Kestrel version. */
+export interface ExportInfo {
+  chunkOf(pipeline: string): number | null;
+  kestrelVersion(): string;
+}
+
+/** What a caller asks to export: collections by name, media, users, and the locales; all locales of the content model when none are named. */
+export interface ExportRequest {
+  content?: string[];
+  media?: boolean;
+  users?: boolean;
+  locales?: string[];
+}
+
+/** What `transfer.loadExportChunk` puts on the context of a run: who acts, and the chunk as a list request would ask for it. */
+export interface LoadedChunk {
+  actor: Actor;
+  query: Record<string, string>;
+  payload: Record<string, string>;
+}
+
+const DAY_MS = 86_400_000;
+const RUNNING = ["exporting", "packing"];
+const TEXTS = ["alt", "title", "description"] as const;
+const PROVENANCE = ["origin", "tool", "model", "at"] as const;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function pick(value: unknown, keys: readonly string[]): Record<string, unknown> {
+  if (!isRecord(value)) return {};
+  return Object.fromEntries(keys.filter((key) => Object.hasOwn(value, key) && value[key] !== undefined).map((key) => [key, value[key]]));
+}
+
+function memberOf(task: ExportTask): string {
+  if (task.area === "media") return MEDIA_MEMBER;
+  if (task.area === "users") return USERS_MEMBER;
+  return contentMember(task.collection ?? "");
+}
+
+function itemsOf(result: unknown): { items: Record<string, unknown>[]; total: number | null } {
+  if (Array.isArray(result)) return { items: result.filter(isRecord), total: null };
+  if (isRecord(result) && Array.isArray(result.items)) return { items: result.items.filter(isRecord), total: typeof result.total === "number" ? result.total : null };
+  if (isRecord(result)) return { items: [result], total: null };
+  return { items: [], total: null };
+}
+
+function framingOf(item: Record<string, unknown>): Record<string, unknown> | undefined {
+  const framing = item.framing;
+  if (!isRecord(framing)) return undefined;
+  const crops = isRecord(framing.crops) ? framing.crops : {};
+  const focus = framing.focus ?? null;
+  return focus === null && Object.keys(crops).length === 0 ? undefined : { focus, crops };
+}
+
+function eventData(value: Record<string, unknown>): { jobId: string; nonce: string; generation: number } | null {
+  const { jobId, nonce, generation } = value;
+  return typeof jobId === "string" && typeof nonce === "string" && typeof generation === "number" ? { jobId, nonce, generation } : null;
+}
+
+/** Reads exports chunk by chunk through the export pipelines and packs what they read into an archive in parts. */
+export function createExporter(config: TransferConfig, deps: ExporterDeps, info: ExportInfo) {
+  const { db, blobs, events, now } = deps;
+  const routes = new Map(config.exports.map((route) => [route.pipeline, route]));
+  const eventNames = new Set(config.exports.map((route) => scheduledEvent(route.pipeline)));
+  const stuckMs = config.stuckAfterSeconds * 1000;
+  const archivePrefix = (jobId: string): string => `${config.prefix}uploads/${jobId}/`;
+  let stopped = false;
+  const pending = new Set<Promise<unknown>>();
+  let running: Promise<void> | null = null;
+  let again = false;
+
+  const removePrefix = async (prefix: string): Promise<KestrelError | null> => {
+    const listed = await blobs.list(prefix);
+    if (isErr(listed)) return listed.error;
+    for (const blob of listed.value) {
+      const removed = await blobs.remove(blob.key);
+      if (isErr(removed)) return removed.error;
+    }
+    return null;
+  };
+
+  const removeRead = async (jobId: string): Promise<KestrelError | null> => {
+    const removed = await removePrefix(stagedPrefix(config.prefix, jobId));
+    if (removed !== null) return removed;
+    const rows = await db.deleteMany(ENTRIES, { jobId });
+    return isErr(rows) ? rows.error : null;
+  };
+
+  const fail = async (job: JobRow, refusal: Refusal): Promise<KestrelError | null> => {
+    const at = now();
+    const failed = await db.updateMany<JobRow>(JOBS, { id: job.id, phase: { in: RUNNING } }, { phase: "failed", failure: refusal, runId: null, claimedAt: null, finishedAt: at, expiresAt: at + config.exportTtlSeconds * 1000, busyAt: 0, updatedAt: at });
+    if (isErr(failed)) return failed.error;
+    const parts = await removePrefix(archivePrefix(job.id));
+    return parts ?? removeRead(job.id);
+  };
+
+  const raise = async (job: JobRow, plan: ExportPlan, task: ExportTask): Promise<KestrelError | null> => {
+    if (!routes.has(task.pipeline)) return fail(job, { reason: "route", message: `the export pipeline ${task.pipeline} is not configured any more`, member: memberOf(task) });
+    if (job.attempts >= config.maxAttempts) return fail(job, { reason: "attempts", message: `reading ${memberOf(task)} failed ${job.attempts} times`, member: memberOf(task) });
+    const generation = job.generation + 1;
+    const claimed = await db.updateMany<JobRow>(JOBS, { id: job.id, phase: "exporting", generation: job.generation, runId: null }, { generation, plan: { ...plan, scheduledAt: now() }, updatedAt: now() });
+    if (isErr(claimed)) return claimed.error;
+    if (claimed.value !== 1) return null;
+    try {
+      await events.emit(scheduledEvent(task.pipeline), { jobId: job.id, nonce: job.nonce, generation, coalesceKey: `transfer:${job.id}:export:${generation}` });
+    } catch (error) {
+      deps.logger?.error("transfer/default: raising an export chunk failed; transfer.advance raises it again after stuckAfterSeconds", { jobId: job.id, error: error instanceof Error ? error.message : String(error) });
+    }
+    return null;
+  };
+
+  const pack = async (job: JobRow, plan: ExportPlan): Promise<KestrelError | null> => {
+    const claimed = await db.updateMany<JobRow>(JOBS, { id: job.id, phase: "packing", busyAt: { lt: now() - stuckMs } }, { busyAt: now() });
+    if (isErr(claimed)) return claimed.error;
+    if (claimed.value !== 1) return null;
+    const cleared = await removePrefix(archivePrefix(job.id));
+    if (cleared !== null) return cleared;
+    const locales = [...new Set(plan.tasks.flatMap((task) => (task.locale === null ? [] : [task.locale])))];
+    const packed = await packExport({ db, blobs }, { id: job.id, tasks: plan.tasks, locales, createdAt: new Date(job.createdAt).toISOString(), kestrelVersion: info.kestrelVersion(), model: deps.content?.model() ?? null }, { prefix: archivePrefix(job.id), partBytes: config.exportPartBytes });
+    if (isErr(packed)) return packed.error;
+    if ("refused" in packed.value) return fail(job, packed.value.refused);
+    const { archive, manifest, counts } = packed.value;
+    const at = now();
+    const shown = { format: manifest.format, formatVersion: manifest.formatVersion, kestrelVersion: manifest.kestrelVersion, createdAt: manifest.createdAt, areas: manifest.areas };
+    const done = await db.updateMany<JobRow>(JOBS, { id: job.id, phase: "packing" }, { phase: "finished", parts: archive.parts, size: archive.size, received: archive.size, sha256: archive.sha256, manifest: shown, counts, finishedAt: at, expiresAt: at + config.exportTtlSeconds * 1000, busyAt: 0, updatedAt: at });
+    if (isErr(done)) return done.error;
+    if (done.value !== 1) {
+      const removed = await removePrefix(archivePrefix(job.id));
+      if (removed !== null) return removed;
+    }
+    const read = await removeRead(job.id);
+    if (read !== null) return read;
+    if (done.value === 1) {
+      try {
+        await events.emit("transfer.finished", { jobId: job.id, userId: job.userId, kind: "export", counts });
+      } catch (error) {
+        deps.logger?.error("transfer/default: transfer.finished could not be raised", { jobId: job.id, error: error instanceof Error ? error.message : String(error) });
+      }
+    }
+    return null;
+  };
+
+  const advanceJob = async (job: JobRow): Promise<KestrelError | null> => {
+    const plan = job.plan;
+    if (plan === null) return fail(job, { reason: "plan", message: "the export has no plan" });
+    if (job.phase === "packing") return pack(job, plan);
+    const task = plan.tasks[plan.task];
+    if (task === undefined) {
+      const moved = await db.updateMany<JobRow>(JOBS, { id: job.id, phase: "exporting", runId: null }, { phase: "packing", busyAt: 0, updatedAt: now() });
+      if (isErr(moved)) return moved.error;
+      return moved.value === 1 ? pack({ ...job, phase: "packing" }, plan) : null;
+    }
+    if (job.runId !== null) {
+      if ((job.claimedAt ?? 0) >= now() - stuckMs) return null;
+      const released = await db.updateMany<JobRow>(JOBS, { id: job.id, runId: job.runId }, { runId: null, claimedAt: null, plan: { ...plan, scheduledAt: null }, updatedAt: now() });
+      return isErr(released) ? released.error : null;
+    }
+    if (plan.scheduledAt !== null && plan.scheduledAt >= now() - stuckMs) return null;
+    return raise(job, plan, task);
+  };
+
+  const advanceAll = async (): Promise<Result<{ jobs: number }, KestrelError>> => {
+    const jobs = await db.findMany<JobRow>(JOBS, { kind: "export", phase: { in: RUNNING } }, { sort: { updatedAt: "asc" }, limit: 20, withTotal: false });
+    if (isErr(jobs)) return jobs;
+    for (const job of jobs.value.items) {
+      if (stopped) break;
+      const failed = await advanceJob(job);
+      if (failed !== null) return err(failed);
+    }
+    return ok({ jobs: jobs.value.items.length });
+  };
+
+  const advance = async (): Promise<Result<{ jobs: number }, KestrelError>> => {
+    if (running !== null) {
+      again = true;
+      await running;
+      return ok({ jobs: 0 });
+    }
+    let result: Result<{ jobs: number }, KestrelError> = ok({ jobs: 0 });
+    running = (async () => {
+      do {
+        again = false;
+        result = await advanceAll();
+      } while (again && !stopped && !isErr(result));
+    })();
+    try {
+      await running;
+    } finally {
+      running = null;
+    }
+    return result;
+  };
+
+  const track = (work: Promise<unknown>): void => {
+    pending.add(work);
+    void work.finally(() => pending.delete(work));
+  };
+
+  const nudge = (): void => {
+    if (stopped) return;
+    setImmediate(() => {
+      if (stopped) return;
+      track(
+        advance().then((result) => {
+          if (isErr(result)) deps.logger?.error("transfer/default: advancing the exports failed; the next transfer.advance tries again", { error: result.error.message });
+        }),
+      );
+    });
+  };
+
+  const rowsOf = async (jobId: string, area: string, collection: string | null, keys: readonly string[]): Promise<Result<Map<string, EntryRow>, KestrelError>> => {
+    if (keys.length === 0) return ok(new Map());
+    const found = await db.findMany<EntryRow>(ENTRIES, { jobId, area, ...(collection === null ? {} : { collection }), sourceId: { in: [...keys] } }, { withTotal: false });
+    if (isErr(found)) return found;
+    return ok(new Map(found.value.items.flatMap((row) => (row.sourceId === null ? [] : [[row.sourceId, row] as const]))));
+  };
+
+  const newRow = (job: JobRow, n: number, task: ExportTask, sourceId: string, data: Record<string, unknown>, file: string[] | null): Omit<EntryRow, "id"> => ({ jobId: job.id, n, area: task.area, collection: task.collection, locale: null, sourceId, file, data, state: "settled", ...UNSCHEDULED, passes: [], updatedAt: now() });
+
+  const contentFields = (task: ExportTask, item: Record<string, unknown>): Record<string, unknown> => {
+    const type = task.collection === null ? undefined : deps.content?.model().types[task.collection];
+    return pick(item, Object.keys(type?.fields ?? {}));
+  };
+
+  const translated = (task: ExportTask, item: Record<string, unknown>, locale: string): boolean => {
+    if (isRecord(item._translations)) return item._translations[locale] !== false;
+    const type = task.collection === null ? undefined : deps.content?.model().types[task.collection];
+    const localized = Object.entries(type?.fields ?? {}).filter(([, definition]) => typeof definition === "object" && definition.localized === true);
+    return localized.length === 0 || localized.some(([field]) => item[field] !== null && item[field] !== undefined);
+  };
+
+  const appendItems = async (job: JobRow, plan: ExportPlan, task: ExportTask, items: readonly Record<string, unknown>[]): Promise<Result<number, KestrelError>> => {
+    let next = plan.rows;
+    const single = task.area === "content" && task.collection !== null && deps.content?.model().types[task.collection]?.kind === "single";
+    const keyOf = (item: Record<string, unknown>): string | null => (single ? (task.collection ?? null) : typeof item.id === "string" ? item.id : null);
+    const keyed = items.flatMap((item) => {
+      const key = keyOf(item);
+      if (key === null) return [];
+      if (task.area === "content" && task.locale !== null && !translated(task, item, task.locale)) return [];
+      return [{ key, item }];
+    });
+    const stored = await rowsOf(job.id, task.area, task.collection, keyed.map(({ key }) => key));
+    if (isErr(stored)) return stored;
+    for (const { key, item } of keyed) {
+      const row = stored.value.get(key);
+      const locales = isRecord(row?.data.locales) ? row.data.locales : {};
+      let texts: Record<string, unknown> | null = null;
+      if (task.area === "content") texts = contentFields(task, item);
+      if (task.area === "media") texts = Object.fromEntries(TEXTS.filter((field) => typeof item[field] === "string").map((field) => [field, item[field]]));
+      const withLocale = task.locale !== null && texts !== null && Object.keys(texts).length > 0 ? { ...locales, [task.locale]: texts } : locales;
+      if (row !== undefined) {
+        const updated = await db.updateOne<EntryRow>(ENTRIES, row.id, { data: { ...row.data, locales: withLocale }, updatedAt: now() });
+        if (isErr(updated)) return updated;
+        continue;
+      }
+      if (task.area === "content") {
+        const created = await db.createOne<EntryRow>(ENTRIES, newRow(job, next++, task, key, { ...(single ? {} : { id: key }), locales: withLocale }, null));
+        if (isErr(created)) return created;
+      } else if (task.area === "users") {
+        const created = await db.createOne<EntryRow>(ENTRIES, newRow(job, next++, task, key, { id: key, ...pick(item, ["username", "roles", "active"]) }, null));
+        if (isErr(created)) return created;
+      } else {
+        const loaded = deps.media === undefined ? null : await deps.media.load(key);
+        if (loaded !== null && isErr(loaded)) return loaded;
+        if (loaded === null || loaded.value === null) continue;
+        const blob = `${stagedPrefix(config.prefix, job.id)}export/${randomUUID()}`;
+        const put = await blobs.put(blob, loaded.value.data);
+        if (isErr(put)) return put;
+        const { file } = loaded.value;
+        const provenance = isRecord(item.provenance) ? pick(item.provenance, PROVENANCE) : null;
+        const framing = framingOf(item);
+        const data = {
+          id: key,
+          filename: typeof item.filename === "string" ? item.filename : file.filename,
+          folder: typeof item.folder === "string" ? item.folder : file.folder,
+          contentType: typeof item.contentType === "string" ? item.contentType : file.contentType,
+          checksum: createHash("sha256").update(loaded.value.data).digest("hex"),
+          provenance,
+          locales: withLocale,
+          ...(framing === undefined ? {} : { framing }),
+        };
+        const created = await db.createOne<EntryRow>(ENTRIES, newRow(job, next++, task, key, data, [blob]));
+        if (isErr(created)) return created;
+      }
+    }
+    return ok(next);
+  };
+
+  return {
+    advance,
+    nudge,
+
+    stop(): void {
+      stopped = true;
+    },
+
+    /** Resolves once no recording of a run's end and no advance is under way any more. */
+    async idle(): Promise<void> {
+      while (pending.size > 0 || running !== null) await Promise.allSettled([...pending, ...(running === null ? [] : [running])]);
+    },
+
+    /** Starts an export of what `request` names for `userId`: one task per collection and locale, per media locale and for users. */
+    async start(userId: string, request: ExportRequest): Promise<Result<JobRow, KestrelError>> {
+      const invalid = (message: string) => err(failure("VALIDATION", `transfer/default: ${message}`));
+      const byArea = (area: ExportRoute["area"], collection?: string): ExportRoute | undefined => config.exports.find((route) => route.area === area && route.collection === collection);
+      const collections = [...new Set(request.content ?? [])];
+      const unknown = collections.find((collection) => byArea("content", collection) === undefined);
+      if (unknown !== undefined) return invalid(`no export pipeline reads the collection "${unknown}"`);
+      if (request.media === true && byArea("media") === undefined) return invalid("no export pipeline reads media");
+      if (request.users === true && byArea("users") === undefined) return invalid("no export pipeline reads users");
+      if (collections.length === 0 && request.media !== true && request.users !== true) return invalid("choose at least one collection, media or users");
+      const known = deps.content?.model().locales ?? [];
+      const outside = (request.locales ?? []).find((locale) => !known.includes(locale));
+      if (outside !== undefined) return invalid(`the locale "${outside}" is not one of the site's locales`);
+      const locales = request.locales === undefined ? known : [...new Set(request.locales)];
+      if (collections.length > 0 && locales.length === 0) return invalid("content is exported per locale, and no locale is chosen or configured");
+      const open = await db.count(JOBS, { userId, kind: "export", phase: { in: RUNNING } });
+      if (isErr(open)) return open;
+      if (open.value > 0) return err(failure("CONFLICT", "transfer/default: an export of the caller is still running; wait for it or cancel it", { details: { reason: "limit" } }));
+      const tasks: ExportTask[] = [];
+      for (const collection of collections) for (const locale of locales) tasks.push({ pipeline: byArea("content", collection)?.pipeline ?? "", area: "content", collection, locale });
+      const media = byArea("media");
+      if (request.media === true && media !== undefined) for (const locale of locales.length === 0 ? [null] : locales) tasks.push({ pipeline: media.pipeline, area: "media", collection: null, locale });
+      const users = byArea("users");
+      if (request.users === true && users !== undefined) tasks.push({ pipeline: users.pipeline, area: "users", collection: null, locale: null });
+      const at = now();
+      const created = await db.createOne<JobRow>(JOBS, { id: randomUUID(), userId, phase: "exporting", size: 0, sha256: "", received: 0, parts: [], createdAt: at, updatedAt: at, expiresAt: at + config.jobRetentionDays * DAY_MS, failure: null, manifest: null, counts: null, ...UNCHECKED, kind: "export", nonce: randomUUID(), plan: { tasks, task: 0, offset: 0, scheduledAt: null, rows: 0 } });
+      if (isErr(created)) return created;
+      nudge();
+      return created;
+    },
+
+    /** Loads the chunk an export event names, claims it for the run and returns what the run's context gets. */
+    async load(pipeline: string, trigger: Trigger, data: Record<string, unknown>, runId: string): Promise<Result<LoadedChunk | { skipped: string }, KestrelError>> {
+      const forged = (why: string) => err(failure("FORBIDDEN", `transfer.loadExportChunk: ${why}`));
+      if (!routes.has(pipeline)) return forged(`no export pipeline ${pipeline}`);
+      if (trigger.kind !== "event" || trigger.name !== scheduledEvent(pipeline)) return forged("runs on its own events only");
+      const event = eventData(data);
+      if (event === null) return forged("the event carries no chunk of an export");
+      const job = await db.findOne<JobRow>(JOBS, { id: event.jobId });
+      if (isErr(job)) return job;
+      if (job.value === null || job.value.kind !== "export" || job.value.nonce !== event.nonce) return forged("no such export");
+      if (job.value.phase !== "exporting") return ok({ skipped: job.value.phase });
+      if (job.value.generation !== event.generation) return ok({ skipped: "superseded" });
+      const plan = job.value.plan;
+      const task = plan?.tasks[plan.task];
+      if (plan === null || task === undefined || task.pipeline !== pipeline) return forged("the chunk is not this pipeline's");
+      const claimed = await db.updateMany<JobRow>(JOBS, { id: job.value.id, phase: "exporting", generation: event.generation, runId: null }, { runId, claimedAt: now(), attempts: job.value.attempts + 1, updatedAt: now() });
+      if (isErr(claimed)) return claimed;
+      if (claimed.value !== 1) return ok({ skipped: "claimed by another run" });
+      const chunk = info.chunkOf(pipeline);
+      const query: Record<string, string> = { ...(chunk === null ? {} : { limit: String(chunk), offset: String(plan.offset) }), ...(task.locale === null ? {} : { locale: task.locale }) };
+      return ok({ actor: { userId: job.value.userId }, query, payload: { ...query } });
+    },
+
+    /** Adds what the read pipeline of the run `runId` answered to its export and moves the export on to its next chunk. */
+    async append(runId: string, result: unknown): Promise<Result<{ items: number }, KestrelError>> {
+      const found = await db.findOne<JobRow>(JOBS, { runId, phase: "exporting" });
+      if (isErr(found)) return found;
+      const job = found.value;
+      const plan = job?.plan;
+      const task = plan?.tasks[plan.task];
+      if (job === null || plan === null || plan === undefined || task === undefined) return err(failure("CONFLICT", "transfer/default: the run holds no chunk of an export"));
+      const { items, total } = itemsOf(result);
+      const rows = await appendItems(job, plan, task, items);
+      if (isErr(rows)) return rows;
+      const step = info.chunkOf(task.pipeline) ?? items.length;
+      const more = total !== null && items.length > 0 && plan.offset + step < total;
+      const next: ExportPlan = { ...plan, task: more ? plan.task : plan.task + 1, offset: more ? plan.offset + step : 0, scheduledAt: null, rows: rows.value };
+      const moved = await db.updateMany<JobRow>(JOBS, { id: job.id, runId }, { plan: next, runId: null, claimedAt: null, attempts: 0, updatedAt: now() });
+      if (isErr(moved)) return moved;
+      return moved.value === 1 ? ok({ items: items.length }) : err(failure("CONFLICT", "transfer/default: the run lost its chunk of the export"));
+    },
+
+    /** Records the end of a run of an export chunk: a failed run is tried again or fails the export, naming what it could not read. */
+    runEnded(event: RunEndEvent): void {
+      if (stopped || event.trigger.kind !== "event" || !eventNames.has(event.trigger.name)) return;
+      const recording = (async (): Promise<KestrelError | null> => {
+        if (event.status < 400) return null;
+        const found = await db.findOne<JobRow>(JOBS, { runId: event.runId, kind: "export" });
+        if (isErr(found)) return found.error;
+        const job = found.value;
+        if (job === null || job.plan === null) return null;
+        const task = job.plan.tasks[job.plan.task];
+        const retryable = event.code === "TRANSIENT" || event.status === 503;
+        if (retryable && job.attempts < config.maxAttempts) {
+          const released = await db.updateMany<JobRow>(JOBS, { id: job.id, runId: event.runId }, { runId: null, claimedAt: null, plan: { ...job.plan, scheduledAt: null }, updatedAt: now() });
+          return isErr(released) ? released.error : null;
+        }
+        const reason = event.code === "FORBIDDEN" || event.code === "UNAUTHENTICATED" ? event.code.toLowerCase() : "read";
+        return fail(job, { reason, message: `reading ${task === undefined ? "the export" : memberOf(task)} failed${event.step === undefined ? "" : ` at ${event.step}`}: ${event.message ?? event.code ?? String(event.status)}`, ...(task === undefined ? {} : { member: memberOf(task) }) });
+      })().then((failed) => {
+        if (failed !== null) deps.logger?.error("transfer/default: recording the end of an export chunk failed; transfer.advance retries it after stuckAfterSeconds", { runId: event.runId, error: failed.message });
+        nudge();
+      });
+      track(recording);
+    },
+
+    /** Part `part` of the finished export `jobId`; only the user who started the export may read it. */
+    async download(jobId: string, userId: string, part: number): Promise<Result<{ data: Uint8Array; parts: number }, KestrelError>> {
+      const found = await db.findOne<JobRow>(JOBS, { id: jobId });
+      if (isErr(found)) return found;
+      const job = found.value;
+      if (job === null || job.kind !== "export") return err(failure("NOT_FOUND", "transfer/default: no such export"));
+      if (job.userId !== userId) return err(failure("FORBIDDEN", "transfer/default: only the user who started the export can download it", { details: { reason: "creator" } }));
+      if (job.phase !== "finished") return err(failure("CONFLICT", "transfer/default: the export is not finished", { details: { reason: "phase", phase: job.phase } }));
+      const stored = job.parts[part];
+      if (stored === undefined) return err(failure("NOT_FOUND", `transfer/default: the export has ${job.parts.length} parts, numbered from 0`));
+      const got = await blobs.get(stored.key);
+      if (isErr(got)) return got;
+      if (got.value === null || got.value.length !== stored.size) return err(failure("TRANSIENT", "transfer/default: a part of the export is missing from the blobstore"));
+      return ok({ data: got.value, parts: job.parts.length });
+    },
+  };
+}
+
+/** The exporter {@link createExporter} builds. */
+export type Exporter = ReturnType<typeof createExporter>;

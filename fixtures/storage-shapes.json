@@ -3449,7 +3449,17 @@
     },
     "transfer_jobs": {
       "columns": {
+        "attempts": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
         "busyAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "claimedAt": {
           "notNull": false,
           "primaryKey": false,
           "type": "REAL"
@@ -3499,6 +3509,11 @@
           "primaryKey": false,
           "type": "INTEGER"
         },
+        "kind": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
         "manifest": {
           "notNull": false,
           "primaryKey": false,
@@ -3524,6 +3539,11 @@
           "primaryKey": false,
           "type": "TEXT"
         },
+        "plan": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
         "planned": {
           "notNull": false,
           "primaryKey": false,
@@ -3533,6 +3553,11 @@
           "notNull": false,
           "primaryKey": false,
           "type": "REAL"
+        },
+        "runId": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
         },
         "sha256": {
           "notNull": false,
@@ -3567,7 +3592,15 @@
       },
       "package": "transfer-default",
       "schema": {
+        "attempts": {
+          "type": "number",
+          "unique": false
+        },
         "busyAt": {
+          "type": "number",
+          "unique": false
+        },
+        "claimedAt": {
           "type": "number",
           "unique": false
         },
@@ -3603,6 +3636,10 @@
           "type": "boolean",
           "unique": false
         },
+        "kind": {
+          "type": "string",
+          "unique": false
+        },
         "manifest": {
           "type": "json",
           "unique": false
@@ -3623,12 +3660,20 @@
           "type": "string",
           "unique": false
         },
+        "plan": {
+          "type": "json",
+          "unique": false
+        },
         "planned": {
           "type": "boolean",
           "unique": false
         },
         "received": {
           "type": "number",
+          "unique": false
+        },
+        "runId": {
+          "type": "string",
           "unique": false
         },
         "sha256": {

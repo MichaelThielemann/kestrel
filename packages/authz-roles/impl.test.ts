@@ -322,6 +322,12 @@ describe("fieldGrantProblems", () => {
     expect(fieldGrantProblems(config, fieldManifest(pipelines))).toContain('authz/roles: pipeline "getMedia" runs images.attach after authz.fields:media?shape=item – authz.fields must be the last step');
   });
 
+  it("lets a step that writes nothing read the cut answer after authz.fields", () => {
+    const pipelines = passing();
+    pipelines[0] = ["getMedia", [identify, gate("media.read"), getMedia, fields("media?shape=item"), described("archive.append", { reads: ["result"], writes: [] })]];
+    expect(fieldGrantProblems(config, fieldManifest(pipelines))).toEqual([]);
+  });
+
   it("refuses a shape parameter the declared output does not fit, naming the shape it has", () => {
     const pipelines = passing();
     pipelines[0] = ["getMedia", [identify, gate("media.read"), getMedia, fields("media?shape=list")]];

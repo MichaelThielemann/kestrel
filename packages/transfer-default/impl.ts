@@ -7,15 +7,18 @@ import type { Persistence } from "@michaelthielemann/kestrel-contracts/persisten
 import type { TransferConfig } from "./config.ts";
 import type { NotChecked } from "./derive.ts";
 import { createControl, type Control } from "./control.ts";
+import { createExporter, type Exporter } from "./exports.ts";
 import { createScheduler, type Scheduler, type SchedulerDeps } from "./jobs.ts";
 import type { Manifest } from "./format.ts";
 import { partSource, type Part } from "./source.ts";
 import { stageArchive, stagedPrefix, stageJson, type StageOutcome } from "./staging.ts";
-import { COLLECTIONS, ENTRIES, ENTRIES_SCHEMA, JOBS, JOBS_SCHEMA, UNCHECKED, type ConflictMode, type Counts, type JobRow, type Mode, type Phase, type Refusal, type Summary } from "./store.ts";
+import { COLLECTIONS, ENTRIES, ENTRIES_SCHEMA, JOBS, JOBS_SCHEMA, UNCHECKED, type ConflictMode, type Counts, type JobKind, type JobRow, type Mode, type Phase, type Refusal, type Summary } from "./store.ts";
 
 /** A job as a caller sees it: never the storage keys of its parts. */
 export interface JobView {
   id: string;
+  /** Whether the job takes a file in or writes one out. */
+  kind: JobKind;
   phase: Phase;
   size: number;
   received: number;
@@ -32,7 +35,9 @@ export interface JobView {
   /** Per area, the entries per check status (after the check pass) or per outcome (once finished). */
   summary: Summary | null;
   finishedAt: number | null;
-  /** How many entries the job has and how many of them ended their current pass; absent before staging. */
+  /** The sha256 digest of the file: as declared for an upload, as written for a finished export; `null` before an export is written. */
+  sha256: string | null;
+  /** How many entries the job has and how many of them ended their current pass, or for an export how many of its reads are done; absent before staging. */
   progress?: { total: number; settled: number };
   /** The steps of the save pipelines the check pass does not run, because they are not known to write nothing. */
   notChecked: NotChecked[];
@@ -43,6 +48,9 @@ export interface Attached {
   /** The collections whose import pipeline rewrites references. */
   remapped: Set<string>;
   notChecked: NotChecked[];
+  /** Per export pipeline, the most items one call of its read steps answers; absent when none of them limits it. */
+  chunks: Map<string, number>;
+  kestrelVersion: string;
 }
 
 /** What the module keeps: jobs, their upload parts and staged entries. */
@@ -56,7 +64,7 @@ export interface TransferDefault {
   stage(jobId: string, userId: string): Promise<Result<JobView, KestrelError>>;
   /** The job, or `null`. */
   job(jobId: string): Promise<Result<JobView | null, KestrelError>>;
-  /** Removes uploads past `uploadTtlSeconds` and staged jobs past `jobRetentionDays`, with their parts and staged files. */
+  /** Removes uploads past `uploadTtlSeconds`, exports past `exportTtlSeconds` and jobs past `jobRetentionDays`, with their parts and staged files. */
   sweep(): Promise<Result<{ removed: number }, KestrelError>>;
   /** Starts the check pass of the caller's staged or checked job in `mode`. */
   check(jobId: string, userId: string, mode: Mode): Promise<Result<JobView, KestrelError>>;
@@ -70,6 +78,8 @@ export interface TransferDefault {
   scheduler: Scheduler;
   /** What callers do with a job: check, confirm, cancel, retry, read its report. */
   control: Control;
+  /** The exports: started, read chunk by chunk, packed and downloaded in parts. */
+  exporter: Exporter;
   /** Filled when the module attaches. */
   attached: Attached;
 }
@@ -83,6 +93,7 @@ const SWEPT: Phase[] = [...OPEN, "staging", "staged", "failed", "checked", "fini
 function viewOf(row: JobRow, notChecked: NotChecked[] = []): JobView {
   return {
     id: row.id,
+    kind: row.kind,
     phase: row.phase,
     size: row.size,
     received: row.received,
@@ -98,6 +109,7 @@ function viewOf(row: JobRow, notChecked: NotChecked[] = []): JobView {
     wave: row.wave,
     summary: row.summary,
     finishedAt: row.finishedAt,
+    sha256: row.sha256 === "" ? null : row.sha256,
     notChecked,
   };
 }
@@ -115,8 +127,9 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
   const db = ownedPersistence(deps.db, "transfer/default", COLLECTIONS);
   const blobs = deps.blobs;
   const now = deps.now ?? Date.now;
-  const attached: Attached = { remapped: new Set(), notChecked: [] };
+  const attached: Attached = { remapped: new Set(), notChecked: [], chunks: new Map(), kestrelVersion: "unknown" };
   const scheduler = createScheduler(config, { ...deps, db, now }, { remapped: () => attached.remapped });
+  const exporter = createExporter(config, { ...deps, db, now }, { chunkOf: (pipeline) => attached.chunks.get(pipeline) ?? null, kestrelVersion: () => attached.kestrelVersion });
   const control = createControl(config, { db, now });
   const view = async (row: Result<JobRow, KestrelError>): Promise<Result<JobView, KestrelError>> => (isErr(row) ? row : ok(viewOf(row.value, attached.notChecked)));
   for (const [name, schema] of [[JOBS, JOBS_SCHEMA], [ENTRIES, ENTRIES_SCHEMA]] as const) {
@@ -176,6 +189,7 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
     config,
     scheduler,
     control,
+    exporter,
     attached,
     check: async (jobId, userId, mode) => view(await control.check(jobId, userId, mode)),
     confirm: async (jobId, userId, conflictMode, includeBroken) => view(await control.confirm(jobId, userId, conflictMode, includeBroken)),
@@ -260,6 +274,8 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
       const row = await db.findOne<JobRow>(JOBS, { id: jobId });
       if (isErr(row)) return row;
       if (row.value === null) return ok(null);
+      const plan = row.value.plan;
+      if (row.value.kind === "export" && plan !== null) return ok({ ...viewOf(row.value, attached.notChecked), progress: { total: plan.tasks.length, settled: Math.min(plan.task, plan.tasks.length) } });
       if (row.value.counts === null) return ok(viewOf(row.value, attached.notChecked));
       const progress = await control.progress(jobId);
       return isErr(progress) ? progress : ok({ ...viewOf(row.value, attached.notChecked), progress: progress.value });

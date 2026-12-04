@@ -16,6 +16,16 @@ const routeSchema = z
   .refine((route) => route.collection !== "media" && route.collection !== "users", { message: "a content collection named media or users cannot be told apart from the media and users areas of a transfer file", path: ["collection"] });
 const GIB = 1024 * MIB;
 
+const exportRouteSchema = z
+  .object({
+    pipeline: z.string().regex(/^export[A-Z][A-Za-z0-9]*$/, 'an export pipeline name starts with "export" and a capital letter, e.g. "exportPages"'),
+    read: z.string().min(1),
+    area: z.enum(["content", "media", "users"]),
+    collection: z.string().regex(/^[A-Za-z_][A-Za-z0-9_-]{0,63}$/).optional(),
+  })
+  .strict()
+  .refine((route) => (route.area === "content") === (route.collection !== undefined), { message: "a content route names its collection, and no other route does", path: ["collection"] });
+
 /** The config of transfer/default: where it keeps staged data, and the limits every upload and every staged file is held to. */
 export const configSchema = z
   .object({
@@ -34,12 +44,16 @@ export const configSchema = z
     maxAttempts: z.number().int().positive().default(3).describe("How often an entry is tried before it counts as failed"),
     stuckAfterSeconds: z.number().int().positive().default(900).describe("After how long a claimed entry without an outcome is tried again"),
     raiseBatch: z.number().int().positive().max(10_000).default(200).describe("The most entries transfer.advance raises in one call"),
+    exportPartBytes: z.number().int().positive().default(8 * MIB).describe("The most bytes of a finished export one download part carries"),
+    exports: z.array(exportRouteSchema).default([]).describe("The export pipelines: per pipeline the read pipeline it mirrors, its area and, for content, the collection; the same list deriveTransferPipelines derives them from"),
     routes: z.array(routeSchema).default([]).describe("The import pipelines: per pipeline the save pipeline it mirrors, what it writes and, for content, the collection; the same list deriveTransferPipelines derives them from"),
   })
   .strict()
   .refine((config) => config.maxEntryBytes <= config.maxUncompressedBytes, { message: "maxEntryBytes must not exceed maxUncompressedBytes", path: ["maxEntryBytes"] })
   .refine((config) => new Set(config.routes.map((route) => route.pipeline)).size === config.routes.length, { message: "an import pipeline is named by two routes", path: ["routes"] })
-  .refine((config) => new Set(config.routes.map((route) => `${route.kind}:${route.collection ?? ""}`)).size === config.routes.length, { message: "two routes have the same kind and collection", path: ["routes"] });
+  .refine((config) => new Set(config.routes.map((route) => `${route.kind}:${route.collection ?? ""}`)).size === config.routes.length, { message: "two routes have the same kind and collection", path: ["routes"] })
+  .refine((config) => new Set(config.exports.map((route) => route.pipeline)).size === config.exports.length, { message: "an export pipeline is named by two routes", path: ["exports"] })
+  .refine((config) => new Set(config.exports.map((route) => `${route.area}:${route.collection ?? ""}`)).size === config.exports.length, { message: "two export routes read the same area and collection", path: ["exports"] });
 
 /** The parsed config of transfer/default. */
 export type TransferConfig = z.output<typeof configSchema>;

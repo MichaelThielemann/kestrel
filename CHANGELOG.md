@@ -43,6 +43,19 @@ against the rule reference.
   UUID, deactivated and without a usable password, and `authn.planImport`, which compares a user to import with the
   stored one of the same id or name and writes the verdict to `importCheck`. None of them is part of the `authn`
   step set.
+- `transfer-default`: the export. `deriveTransferPipelines` takes export routes as a fourth argument (`exports` in
+  the config: export pipeline, read pipeline, area and collection) and derives one export pipeline per route from the
+  project's read pipeline: `transfer.loadExportChunk:<pipeline>`, `authn.identifyActor` in place of the sign-in step,
+  every other read step unchanged, `transfer.appendExport` last, so the read's permission checks and field cut apply
+  to the user who started the export. `transfer.startExport` starts an export of the chosen collections, media and
+  users in the chosen locales; `transfer.advance` reads it chunk by chunk (the chunk is the `limit` maximum the read
+  steps declare), loads media files through `media@1`, takes framing from the media list, and packs a ZIP archive in
+  the transfer format, compressed while it is written into parts of `exportPartBytes` in the blobstore. Every entry
+  is checked against the schema the import reads it with. `transfer.exportPart` answers one part as binary, to the
+  user who started the export only; `transfer.sweep` removes finished exports after `exportTtlSeconds`, cancelled ones at
+  its next run. `transfer.job` names the job's `kind` and the file's `sha256`; `transfer.finished` carries `kind`.
+- `authz-roles`: `authz.fields` may be followed by steps that write nothing, such as a step that reads the cut answer;
+  a step that writes anything after it still fails boot.
 - `contracts`: `transferContext` declares `transferJob`, which `transfer.loadEntry` writes next to `actor`: the job's
   mode (`migration` or `import`) and `report`, through which a step adds a line to the report of the entry it
   writes. `transfer.report` lists the lines of the run that settled an entry under `notes`.

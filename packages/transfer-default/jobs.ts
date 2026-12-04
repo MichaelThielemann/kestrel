@@ -270,7 +270,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     if (isErr(done)) return done.error;
     if (done.value === 1) {
       try {
-        await events.emit("transfer.finished", { jobId: job.id, userId: job.userId, counts: summary });
+        await events.emit("transfer.finished", { jobId: job.id, userId: job.userId, kind: "import", counts: summary });
       } catch (error) {
         deps.logger?.error("transfer/default: transfer.finished could not be raised", { jobId: job.id, error: error instanceof Error ? error.message : String(error) });
       }

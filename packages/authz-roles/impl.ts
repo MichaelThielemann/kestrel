@@ -180,14 +180,14 @@ interface FieldCut {
 const SHAPE_WORDS: Record<AnswerShape, string> = { item: "one item", list: "a list ({ items, total })", array: "an array", file: "a file" };
 
 function cutOf(pipeline: PipelineManifest, problems: string[]): FieldCut | undefined {
-  const last = pipeline.steps.length - 1;
-  const misplaced = pipeline.steps.findIndex((step, index) => step.name === "authz.fields" && index !== last);
-  if (misplaced !== -1) {
-    problems.push(`authz/roles: pipeline "${pipeline.name}" runs ${pipeline.steps[misplaced + 1]!.spec} after ${pipeline.steps[misplaced]!.spec} – authz.fields must be the last step`);
+  const last = pipeline.steps.findIndex((step) => step.name === "authz.fields");
+  if (last === -1) return undefined;
+  const step = pipeline.steps[last]!;
+  const writer = pipeline.steps.slice(last + 1).find((after) => after.name === "authz.fields" || after.description.writes.length > 0);
+  if (writer !== undefined) {
+    problems.push(`authz/roles: pipeline "${pipeline.name}" runs ${writer.spec} after ${step.spec} – authz.fields must be the last step`);
     return undefined;
   }
-  const step = pipeline.steps[last];
-  if (step?.name !== "authz.fields") return undefined;
   const target = parseFieldsArgument(step.spec.slice("authz.fields:".length));
   if (target === undefined) return undefined;
   const before = pipeline.steps.slice(0, last);
