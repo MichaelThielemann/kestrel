@@ -115,7 +115,8 @@ kestrel help [<command>] | kestrel --help | kestrel --version
   `transfer.advance` moves the jobs on; the command only reads their progress, every `--poll` milliseconds
   (default 1000), and prints it to standard error. The summary lists the notes of the report, such as a
   workflow state a migration did not keep, with document and locale. `--report` writes the import's report as JSON; `--json` prints
-  the result as JSON. Exit `0` done, `1` refused, failed or an import with failed entries, `2` usage error.
+  the result as JSON. Exit `0` done, `1` refused, failed or an import with failed entries, `2` usage error. What a job does,
+  its modes and its report are described in the README of `@michaelthielemann/kestrel-transfer-default`.
 - `status`, `backup`, `restore` and `update` work on the environments `kestrel.environments.json`
   describes, through `@michaelthielemann/kestrel-ops`: the state of the app, its replica and its
   backups; verified backups of the database, the originals and the public output; a restore of one

@@ -58,6 +58,67 @@ a second start answers `409` (`details.reason` `limit`). A media entry takes its
 answer as cut; when the cut withholds a member the format requires, the export fails with `invalid-entry` and names it. A
 read pipeline that answers pages must declare the most it answers at once (`query.limit` maximum), or boot fails.
 
+**Importing.** `transfer.check` starts the check pass of a staged file in one of two modes: a *migration* keeps the
+file's ids, an *import* gives every entry a new id and rewrites the references between them (an entry that matches a
+stored one by its unique value keeps the stored id). Every entry runs its check pipeline once, as the user who
+created the job, and writes nothing; the verdict is `new`, `unchanged`, `changed`, `conflict` or `invalid`, and
+`transfer.job` counts them per area. References to something neither the file nor the site holds, cycles of
+required references and two entries that would get the same public path are found here. Only the user who created
+the job can confirm it. `conflictMode` decides what happens to changed and conflicting entries: `skip` (the default)
+leaves them as they are, `overwrite` writes over them, `stop` refuses to start while there are any;
+`includeBroken` also imports entries with references to nothing. Entries run in waves, a wave starting when the
+previous one has settled; a cycle of optional references is cut and the references are filled in at the end by a
+relink pass. An import is not undone: cancelling stops further entries and keeps what was written. A user account is
+created deactivated and without a usable password, and the importing account itself is never changed.
+
+**Migration and workflows.** With `workflow-default`, a document written by a migration keeps the file's workflow
+state only where that is the initial state or the job's creator may make a transition into it; otherwise it starts
+in the initial state. A migration onto a stored document keeps the stored state. Each state not kept appears in the
+report of the entry as a note (`state-not-kept`) with the document, the locale, the file's state and the state
+written. An import keeps the workflow's ordinary rules.
+
+**The report.** `transfer.report` pages through one line per entry: area, source and target id, a label, the
+check verdict, the outcome (`created`, `updated`, `unchanged`, `skipped`, `failed`, `cancelled` or `deferred`), why,
+the passes it ran, its attempts, the failure and the notes. A failure names the step and its `details.reason`. An
+entry whose write landed before its outcome was recorded counts as created, and in a migration says it may have
+been written by this job. `transfer.retry` schedules the failed entries of a finished job again.
+
+**Running it.** The module raises one event per entry and pass through `events@1`, named
+`transfer.<pipeline>.scheduled` after the derived import, check or export pipeline that handles it; the names come
+from the module's config (`emitsFromConfig`), and `deriveTransferPipelines` returns the triggers that connect them.
+Nothing is raised in a request: `transfer.advance` raises up to `raiseBatch` entries per call, from the current wave
+only, and has to run on a schedule. Give it a cron pipeline of its own that runs every minute or so, and
+`transfer.sweep` another that runs hourly or daily. It also releases an entry whose run reported nothing for
+`stuckAfterSeconds` (a crashed process) and counts that as an attempt. Each run claims its entry first, so an event
+delivered twice writes once.
+
+Both delivery modules work. With `events-queue` events are durable rows, a failed run is retried with backoff, and
+the derived pipelines can sit in a lane of their own so a long import does not hold up other events; set the queue's
+`maxAttempts` above the module's. With `events-direct` every event runs its pipeline inline without retries, so an
+entry that failed transiently is not repeated: `transfer.advance` settles it as failed after `stuckAfterSeconds`,
+and `transfer.retry` repeats it. A failure that is not
+transient (validation, conflict, missing right) fails the entry at once with either module. `transfer.finished`
+is emitted when a job ends, with `jobId`, `userId`, `kind` and the counts.
+
+**Limits.** Each one is module config with a readable error when exceeded: `maxArchiveBytes` and
+`maxUncompressedBytes`, `maxEntries` (archive members, below what a ZIP without ZIP64 records can hold),
+`maxImportEntries` (entries across all areas), `maxEntryBytes`, `maxJsonBytes`, `maxParts`, `maxOpenUploads` per
+user, `uploadTtlSeconds`, `exportTtlSeconds`, `jobRetentionDays`, `maxAttempts` and `stuckAfterSeconds`. The table
+below lists the defaults. Every entry costs one save, so a site of a few thousand entries takes minutes, plus whatever
+the site does after a save, such as rendering.
+
+**Security.** There is no second write path: every entry is written by a pipeline derived from the project's own save
+pipeline, which at boot is compared with the booted manifest, and boot fails on a difference. Each entry therefore
+passes the project's authorization, validation, sanitizing and reference checks with the current roles of the user
+who created the job. Recent authentication (`authn.requireRecentAuth`) belongs to the requests that start and confirm
+a job, which the host wires; the derived pipelines drop it because an event run has no session. An upload belongs to the
+user who opened it (another user gets `404`), and only the user who created a job can confirm or retry it and only the
+user who started an export can download it (`403`); reading a job or its report is open to every caller the
+route's permission admits. A step that takes a
+given id accepts only the owning module's lower-case UUID form, so an id cannot be used as a path. Parts and staged
+files live in the blobstore under `prefix`, which must not be served publicly. The file never carries a password,
+hash, secret, session or token, and an import never writes one.
+
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
 `@michaelthielemann/kestrel-transfer-default` – module `transfer/default`: provides no contract; requires `persistence@1`, `blobstore@1`, `events@1`; optional `content@1`, `media@1`.
