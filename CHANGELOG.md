@@ -31,9 +31,10 @@ against the rule reference.
   `media.planImport` applies the same checks, provenance included, and writes what such an upload would meet to
   `importCheck` without storing anything. Both count as uploads for the `sanitize.svg` rule.
 - `references-default`: the config switch `richtextLinks` (default `false`) indexes `kestrel:<type>:<id>` links in
-  `richtext` fields as `"body"` references, so `references.report`, `references.guard`, `references.scan` and
-  `references.remap` see them. Turning it on or off rebuilds the reference index on the first boot after, which
-  takes longer on a large site. The default becomes `true` in the next major.
+  `richtext` fields as `"body"` references. With it on, `references.guard` refuses (`CONFLICT`) to delete a
+  document that a `richtext` link names, `references.report` lists such links once `references.scan` finds their
+  target gone, and `references.remap` rewrites them. Turning it on or off rebuilds the reference index on the first
+  boot after, which takes longer on a large site. The default becomes `true` in the next major.
 - `references-default`: `references.remap:<type>` rewrites the references of an entry in `body` and `payload` to
   the ids `remap.ids` gives for `<target>:<old id>`, writes every reference it found to `foundRefs` and writes
   each optional `ref` field `remap.defer` names as `null` where the entry holds it; a new id that is not a
@@ -680,9 +681,10 @@ against the rule reference.
 
 ### Deprecated
 
-- `references-default`: leaving `richtextLinks` unset. Its default `false` becomes `true` in the next major, which
-  then indexes `kestrel:` links in `richtext` fields and rebuilds the index once; set it to `false` to keep today's
-  index.
+- `references-default`: leaving `richtextLinks` unset. The next major changes its default to `true`, and that is a
+  behaviour change: `kestrel:` links in `richtext` fields are then indexed, deleting a document that such a link
+  names is refused by `references.guard`, `references.report` lists those links, and the first boot rebuilds the
+  index. Set `richtextLinks: false` to keep today's behaviour.
 - `OpsFacts` (the answer of a plugin's `ops` hook) and `HostFacts` (the facts `bundle.json` stores): `readyPath`,
   `exportChecks` and `migrationSwitches` are marked `@deprecated`. `kestrel update` passes them on and reads none of
   them; the readiness path of a local start is `update.localBoot.readyPath` of the environment file. The members stay

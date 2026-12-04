@@ -105,6 +105,11 @@ describe("references/default richtextLinks", () => {
     expect(remapped.foundRefs).toEqual([{ target: "pages", id: PAGE, field: "text", via: "body", required: false }]);
   });
 
+  it("refuses a schema for a richtext field, with or without the switch", async () => {
+    const { content, db } = linkingSite();
+    for (const richtextLinks of [false, true]) await expect(boot(content, db, { richtextLinks, schemas: { "pages.text": { type: "string" } } })).rejects.toThrow('schema "pages.text" must name a json field');
+  });
+
   it("rebuilds the index on the first boot after switching it on or off, and leaves the hash of a config without it as it was", async () => {
     expect(extractionHash({ targets, richtextLinks: false }, model)).toBe(extractionHash({ targets }, model));
     expect(extractionHash({ targets, richtextLinks: true }, model)).not.toBe(extractionHash({ targets }, model));
