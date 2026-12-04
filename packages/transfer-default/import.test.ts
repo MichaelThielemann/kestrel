@@ -1,4 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
+import { appendFileSync, mkdirSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { boot as bootKestrel, defineModule, type Kestrel } from "@michaelthielemann/kestrel";
@@ -26,6 +28,13 @@ import { deriveTransferPipelines, moduleOfSteps, scheduledEvent, type TransferRo
 import type { ReportEntry } from "./control.ts";
 import module from "./module.ts";
 import { ENTRIES, type EntryRow } from "./store.ts";
+
+const OBJECT_BINDING_PROOF_FILE = join(process.cwd(), "node_modules", ".cache", "kestrel-object-binding-proofs.ndjson");
+
+function provesObjectBinding(moduleName: string, step: string): void {
+  mkdirSync(dirname(OBJECT_BINDING_PROOF_FILE), { recursive: true });
+  appendFileSync(OBJECT_BINDING_PROOF_FILE, `${moduleName}#${step}\n`);
+}
 
 const blobstore = defineModule({
   name: "blobstore/test",
@@ -293,6 +302,8 @@ describe("transfer/default import", () => {
     const cancelled = await kestrel.run("cancelTransfer", { trigger: http, headers: other, params: { id } });
     expect(record(cancelled.result).phase).toBe("cancelled");
     expect((await kestrel.run("confirmTransfer", { trigger: http, headers: { "x-user-id": admin }, params: { id }, body: {} })).status).toBe(409);
+    provesObjectBinding("transfer/default", "check");
+    provesObjectBinding("transfer/default", "confirm");
   });
 
   it("writes an entry once when its event is delivered twice at the same time", async () => {

@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { appendFileSync, mkdirSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { strFromU8, unzipSync } from "fflate";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -23,6 +25,13 @@ import referencesModule from "@michaelthielemann/kestrel-references-default";
 import type { ReportEntry } from "./control.ts";
 import { deriveTransferPipelines, moduleOfSteps, type ExportRoute, type TransferRoute } from "./derive.ts";
 import module from "./module.ts";
+
+const OBJECT_BINDING_PROOF_FILE = join(process.cwd(), "node_modules", ".cache", "kestrel-object-binding-proofs.ndjson");
+
+function provesObjectBinding(moduleName: string, step: string): void {
+  mkdirSync(dirname(OBJECT_BINDING_PROOF_FILE), { recursive: true });
+  appendFileSync(OBJECT_BINDING_PROOF_FILE, `${moduleName}#${step}\n`);
+}
 
 const blobstore = defineModule({
   name: "blobstore/test",
@@ -359,6 +368,7 @@ describe("transfer/default export", () => {
     const swept = await run(source, "sweepTransfers", { trigger: { kind: "cron", name: "test" } });
     expect(swept.removed).toBe(1);
     expect((await source.run("readJob", { trigger: http, headers, params: { id: String(started.id) } })).status).toBe(404);
+    provesObjectBinding("transfer/default", "exportPart");
   });
 
   it("refuses an export of nothing, of a collection no export pipeline reads and of a locale the site does not have", async () => {
