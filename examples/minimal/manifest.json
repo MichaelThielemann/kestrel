@@ -2301,6 +2301,11 @@
               "type": "boolean",
               "default": false
             },
+            "richtextLinks": {
+              "type": "boolean",
+              "default": false,
+              "description": "Also index and rewrite kestrel:<type>:<id> links in richtext fields; the first boot after switching rebuilds the index"
+            },
             "reportVerb": {
               "type": "string",
               "pattern": "^[A-Za-z0-9_-]+$",
@@ -2342,6 +2347,17 @@
           },
           {
             "path": "watch",
+            "type": "boolean",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": false,
+            "redacted": false,
+            "default": false
+          },
+          {
+            "path": "richtextLinks",
             "type": "boolean",
             "required": false,
             "secret": false,

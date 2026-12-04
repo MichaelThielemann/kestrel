@@ -32,6 +32,8 @@ export interface Config {
   schemas?: Record<string, SchemaSource>;
   /** Re-read a schema file whose modification time changed, before each index of its field. */
   watch?: boolean;
+  /** Also index and rewrite `kestrel:<type>:<id>` links in `richtext` fields, as references found `"body"`. */
+  richtextLinks?: boolean;
 }
 
 /** A schema of a `json` field, and the file it was read from when it came from one. */
@@ -132,11 +134,11 @@ export function extractionHash(config: Config, model: ContentModel): string {
     .flatMap((type) =>
       Object.entries(model.types[type]?.fields ?? {})
         .map(([field, raw]) => ({ type, field, def: contentFieldDefinition(raw) }))
-        .filter(({ def }) => def.type === "ref" || def.type === "json")
+        .filter(({ def }) => def.type === "ref" || def.type === "json" || (config.richtextLinks === true && def.type === "richtext"))
         .map(({ type: owner, field, def }) => ({ type: owner, field, kind: def.type, to: def.to ?? null, localized: def.localized === true })),
     );
   const schemas = Object.fromEntries(Object.entries(config.schemas ?? {}).map(([key, source]) => [key, walkedProjection(source.schema)]));
-  const input = { version: EXTRACTOR_VERSION, targets: Object.keys(config.targets).sort(), fields, locales: model.locales ?? [], schemas };
+  const input = { version: EXTRACTOR_VERSION, targets: Object.keys(config.targets).sort(), fields, locales: model.locales ?? [], schemas, ...(config.richtextLinks === true ? { richtextLinks: true } : {}) };
   return createHash("sha256").update(JSON.stringify(canonical(input))).digest("hex");
 }
 
@@ -148,7 +150,7 @@ export function createReferencesDefault(config: Config, content: Content, db: Pe
       .map(([f, raw]) => [f, contentFieldDefinition(raw)] as [string, FieldDefinition])
       .filter(([, def]) => def.type === kind);
   const refFields = (type: string): Array<[string, FieldDefinition]> => fieldsOfType(type, "ref");
-  const jsonFields = (type: string): Array<[string, FieldDefinition]> => fieldsOfType(type, "json");
+  const bodyFields = (type: string): Array<[string, FieldDefinition]> => [...fieldsOfType(type, "json"), ...(config.richtextLinks === true ? fieldsOfType(type, "richtext") : [])];
 
   for (const type of Object.keys(model.types)) {
     for (const [field, def] of refFields(type)) {
@@ -198,8 +200,8 @@ export function createReferencesDefault(config: Config, content: Content, db: Pe
 
   const entriesOf = async (type: string, id: string): Promise<Result<Array<Omit<IndexEntry, "id">>, ReferencesError>> => {
     const refs = refFields(type);
-    const jsons = jsonFields(type);
-    if (refs.length === 0 && jsons.length === 0) return ok([]);
+    const bodies = bodyFields(type);
+    if (refs.length === 0 && bodies.length === 0) return ok([]);
     const out: Array<Omit<IndexEntry, "id">> = [];
     const docs = new Map<string, ContentDocument | null>();
     const docFor = async (locale: string | undefined): Promise<Result<ContentDocument | null, ReferencesError>> => {
@@ -211,7 +213,7 @@ export function createReferencesDefault(config: Config, content: Content, db: Pe
       return ok(doc.value);
     };
     const localesOf = (def: FieldDefinition): Array<string | undefined> => (def.localized ? locales : [undefined]);
-    for (const [field, def] of [...refs, ...jsons]) {
+    for (const [field, def] of [...refs, ...bodies]) {
       const schema = await schemaOf(type, field);
       for (const locale of localesOf(def)) {
         const doc = await docFor(locale);
@@ -244,7 +246,7 @@ export function createReferencesDefault(config: Config, content: Content, db: Pe
     return ok(entries.value.length);
   };
 
-  const indexedType = (type: string): boolean => Object.hasOwn(model.types, type) && (refFields(type).length > 0 || jsonFields(type).length > 0);
+  const indexedType = (type: string): boolean => Object.hasOwn(model.types, type) && (refFields(type).length > 0 || bodyFields(type).length > 0);
 
   const dropOrphans = async (): Promise<Result<void, ReferencesError>> => {
     const checked = new Set<string>();
@@ -282,7 +284,7 @@ export function createReferencesDefault(config: Config, content: Content, db: Pe
     },
     async remap(type, data, ids, defer = []) {
       knownType(type);
-      const fields = [...refFields(type), ...jsonFields(type)];
+      const fields = [...refFields(type), ...bodyFields(type)];
       const wrongDefer = defer.filter((field) => !refFields(type).some(([name, def]) => name === field && def.required !== true));
       if (wrongDefer.length > 0) return err(failure("VALIDATION", `references/default: only an optional ref field of ${type} can be written empty, not ${wrongDefer.join(", ")}`));
       const badIds = Object.entries(ids).filter(([, next]) => !isGeneratedId(next)).map(([key]) => key);
@@ -359,7 +361,7 @@ export function createReferencesDefault(config: Config, content: Content, db: Pe
       let documents = 0;
       let entries = 0;
       for (const type of Object.keys(model.types)) {
-        if (refFields(type).length === 0 && jsonFields(type).length === 0) continue;
+        if (refFields(type).length === 0 && bodyFields(type).length === 0) continue;
         for (let offset = 0; ; offset += PAGE) {
           const page = await content.list(type, {}, { limit: PAGE, offset });
           if (isErr(page)) return page;

@@ -5,6 +5,10 @@ Referential integrity for internal references of `content@1`, backed by its own 
 for `kestrel:<type>:<id>` strings and `{ type: "internal", collection, id }` objects anywhere inside
 a `json` field (every locale; a type that is not a configured target is ignored). Rows written
 before `via` existed read as `"field"`.
+`kestrel:<type>:<id>` links in a `richtext` field are indexed only with `richtextLinks: true` (default
+`false`), as `"body"` references of that field; `references.report`, `references.guard`, `references.scan`
+and `references.remap` then see them too. The switch is part of the extraction config, so the first boot
+after turning it on or off rebuilds the index. The default becomes `true` in the next major.
 Only `ref` fields are checked when a document is saved: `references.check` answers `DANGLING_REF` (400) for a
 `ref` field whose target does not exist. References inside a `json` field are soft: a media id in a block, a
 `kestrel:<type>:<id>` link in rich text and an internal link object are indexed, but an unknown id is stored
@@ -103,6 +107,7 @@ the error `can` answers. With `reportVerb` set and no module providing `authz@1`
 | `targets` | record | yes | – |
 | `schemas` | record | no | – |
 | `watch` | boolean | no | `false` |
+| `richtextLinks` | boolean | no | `false` |
 | `reportVerb` | string | no | – |
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |

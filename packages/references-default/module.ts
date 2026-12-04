@@ -18,6 +18,7 @@ export const configSchema = z
     targets: z.record(z.string(), z.union([z.object({ content: z.string().min(1) }).strict(), z.object({ media: z.literal(true) }).strict(), z.object({ collection: z.string().min(1) }).strict()])),
     schemas: z.record(z.string(), z.union([z.string().min(1), z.record(z.string(), z.unknown())])).optional(),
     watch: z.boolean().default(false),
+    richtextLinks: z.boolean().default(false).describe("Also index and rewrite kestrel:<type>:<id> links in richtext fields; the first boot after switching rebuilds the index"),
     reportVerb: z
       .string()
       .regex(/^[A-Za-z0-9_-]+$/)
@@ -56,7 +57,7 @@ export default defineModule({
     for (const [key, source] of Object.entries(config.schemas ?? {})) {
       schemas[key] = typeof source === "string" ? await readSchemaFile(key, resolve(deps.root, source)) : { schema: source };
     }
-    const refs = createReferencesDefault({ targets: config.targets, schemas, watch: config.watch }, deps.get(CONTENT), deps.get(PERSISTENCE), Date.now, deps.find(MEDIA));
+    const refs = createReferencesDefault({ targets: config.targets, schemas, watch: config.watch, richtextLinks: config.richtextLinks }, deps.get(CONTENT), deps.get(PERSISTENCE), Date.now, deps.find(MEDIA));
     const reconciled = await refs.reconcile();
     if (isErr(reconciled)) throw new Error(`references/default: the reference index could not be rebuilt: ${reconciled.error.message}`);
     if (reconciled.value.rebuilt) deps.logger.info("references/default: index rebuilt", { documents: reconciled.value.documents, entries: reconciled.value.entries });

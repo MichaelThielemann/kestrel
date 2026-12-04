@@ -32,7 +32,7 @@ function positions(def: FieldDefinition, value: unknown, schema: Record<string, 
   const out: Position[] = [];
   if (def.type === "ref") {
     if (typeof value === "string" && value !== "") out.push({ target: def.to ?? "", id: value, path: [], kind: "id" });
-  } else if (def.type === "json") {
+  } else if (def.type === "json" || def.type === "richtext") {
     linkPositions(value, [], out);
     if (schema !== undefined) for (const { target, id, path } of schemaRefPositions(schema, value)) out.push({ target, id, path, kind: "id" });
   }
@@ -55,7 +55,7 @@ function setAt(root: unknown, path: ValuePath, value: unknown): unknown {
 
 /**
  * The one walk over the reference positions of a field value, shared by indexing and rewriting: a `ref` field's
- * value, and inside a `json` field every `kestrel:<type>:<id>` string, every `{ type: "internal", collection, id }`
+ * value, every `kestrel:<type>:<id>` link in a `richtext` field, and inside a `json` field every such string, every `{ type: "internal", collection, id }`
  * object and, with a schema, every id at a position marked `x-kestrel-ref`.
  */
 export const fieldWalk = {
