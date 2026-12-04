@@ -1,0 +1,183 @@
+import { randomUUID } from "node:crypto";
+import { describe, expect, it } from "vitest";
+import type { ContentDocument } from "@michaelthielemann/kestrel-contracts/content";
+import { PERSISTENCE, type Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
+import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
+import type { ImportCheck } from "@michaelthielemann/kestrel-contracts/transferContext";
+import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import type { Context } from "@michaelthielemann/kestrel/context";
+import type { Contract } from "@michaelthielemann/kestrel/defineContract";
+import type { Deps } from "@michaelthielemann/kestrel/defineModule";
+import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
+import { silentLogger } from "@michaelthielemann/kestrel/logger";
+import { ok } from "@michaelthielemann/kestrel/result";
+import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
+import type { ContentDefault } from "./impl.ts";
+import module, { configSchema } from "./module.ts";
+
+const MODEL = {
+  locales: ["de", "en"],
+  defaultLocale: "de",
+  types: {
+    notes: {
+      kind: "multi",
+      fields: {
+        slug: { type: "slug", required: true, unique: true },
+        title: { type: "text", required: true, localized: true },
+        status: { type: "enum", options: ["draft", "published"], required: true },
+        body: "json",
+      },
+    },
+    settings: { kind: "single", fields: { title: { type: "text" } } },
+  },
+};
+
+const WRITES = new Set(["createOne", "updateOne", "updateMany", "deleteOne", "deleteMany", "ensureCollection"]);
+
+async function boot() {
+  const fake = createFakePersistence();
+  const counted = { writes: 0 };
+  const db = new Proxy<Persistence>(fake, {
+    get(target, property, receiver) {
+      const value: unknown = Reflect.get(target, property, receiver);
+      if (typeof property === "string" && WRITES.has(property) && typeof value === "function") {
+        return (...args: unknown[]) => {
+          counted.writes++;
+          return Reflect.apply(boundaryCast<(...a: unknown[]) => unknown>(value, "host"), target, args);
+        };
+      }
+      return value;
+    },
+  });
+  const deps: Deps = {
+    get: <T>(contract: Contract<T>): T => {
+      if (contract.name !== PERSISTENCE.name) throw new Error(`no provider for "${contract.name}"`);
+      return boundaryCast<T>(db, "host");
+    },
+    find: <T>(contract: Contract<T>): T | undefined => (contract.name === PERSISTENCE.name ? boundaryCast<T>(db, "host") : undefined),
+    logger: silentLogger,
+    root: process.cwd(),
+    eventTriggers: [],
+  };
+  const instance = boundaryCast<ContentDefault>(await module.setup(configSchema.parse(MODEL), deps), "host");
+  counted.writes = 0;
+  return { instance, counted };
+}
+
+function run(steps: string[], input: Record<string, unknown>, instance: ContentDefault, extra: Record<string, (ctx: Context) => Promise<ReturnType<typeof ok<Context>>>> = {}) {
+  return runPipeline(definePipeline({ name: "test", steps }), input, { modules: [{ module, instance }], steps: extra });
+}
+
+async function plan(instance: ContentDefault, type: string, id: string | undefined, body: Record<string, unknown>, query: Record<string, string> = {}): Promise<ImportCheck | undefined> {
+  let seen: ImportCheck | undefined;
+  const res = await run([`content.planImport:${type}`, "check.record"], { params: id === undefined ? {} : { id }, body, query }, instance, {
+    "check.record": async (ctx) => {
+      seen = ctx.importCheck;
+      return ok(ctx);
+    },
+  });
+  expect(res.status, res.error).toBe(200);
+  return seen;
+}
+
+const NOTE = { slug: "first", title: "Erste", status: "draft", body: { blocks: [{ type: "text", text: "Hallo" }] } };
+
+describe("content.createWithId", () => {
+  it("stores the document under params.id, exactly as content.create stores it otherwise", async () => {
+    const { instance } = await boot();
+    const id = randomUUID();
+    const res = await run(["content.createWithId:notes"], { params: { id }, body: NOTE }, instance);
+    expect(res.status).toBe(200);
+    const doc = boundaryCast<ContentDocument>(res.result, "host");
+    expect(doc).toMatchObject({ id, ...NOTE });
+    const created = await run(["content.create:notes"], { body: { ...NOTE, slug: "second" } }, instance);
+    const plain = boundaryCast<ContentDocument>(created.result, "host");
+    expect(Object.keys(doc).sort()).toEqual(Object.keys(plain).sort());
+    expect((await instance.get("notes", id)).ok).toBe(true);
+  });
+
+  it("validates, checks unique fields and completeness like content.create", async () => {
+    const { instance } = await boot();
+    await run(["content.create:notes"], { body: NOTE }, instance);
+    const invalid = await run(["content.createWithId:notes"], { params: { id: randomUUID() }, body: { ...NOTE, slug: "x", status: "archived" } }, instance);
+    expect(invalid.status).toBe(400);
+    const systemField = await instance.imports.createWithId("notes", randomUUID(), { ...NOTE, slug: "y", createdAt: 1 });
+    expect(systemField.ok ? null : systemField.error.message).toMatch(/createdAt is set by the system/);
+    const duplicate = await run(["content.createWithId:notes"], { params: { id: randomUUID() }, body: NOTE }, instance);
+    expect(duplicate.status).toBe(400);
+    expect(duplicate.error).toMatch(/slug must be unique/);
+    const incomplete = await run(["content.createWithId:notes"], { params: { id: randomUUID() }, body: { slug: "z", status: "draft" } }, instance);
+    expect(incomplete.status).toBe(400);
+  });
+
+  it("answers 409 with the reason exists for an id that is taken", async () => {
+    const { instance } = await boot();
+    const id = randomUUID();
+    await run(["content.createWithId:notes"], { params: { id }, body: NOTE }, instance);
+    const again = await run(["content.createWithId:notes"], { params: { id }, body: { ...NOTE, slug: "other" } }, instance);
+    expect(again.status).toBe(409);
+    expect(again.details).toMatchObject({ reason: "exists" });
+  });
+
+  it.each([
+    ["a path", "../notes"],
+    ["a slash", "a/b"],
+    ["an encoded slash", "%2f"],
+    ["a NUL", `${randomUUID().slice(0, 35)}\0`],
+    ["an upper-case UUID", randomUUID().toUpperCase()],
+    ["an over-long value", `${randomUUID()}${"0".repeat(4096)}`],
+  ])("refuses %s as id with 400 and stores nothing", async (_label, id) => {
+    const { instance, counted } = await boot();
+    const res = await run(["content.createWithId:notes"], { params: { id }, body: NOTE }, instance);
+    expect(res.status).toBe(400);
+    expect(counted.writes).toBe(0);
+    const planned = await run(["content.planImport:notes"], { params: { id }, body: NOTE }, instance);
+    expect(planned.status).toBe(400);
+  });
+});
+
+describe("content.planImport", () => {
+  it("answers new, unchanged and changed against the document of the same id, and writes nothing", async () => {
+    const { instance, counted } = await boot();
+    const id = randomUUID();
+    expect(await plan(instance, "notes", id, NOTE)).toEqual({ status: "new" });
+    await instance.imports.createWithId("notes", id, NOTE);
+    counted.writes = 0;
+    expect(await plan(instance, "notes", id, NOTE)).toEqual({ status: "unchanged", existingId: id });
+    expect(await plan(instance, "notes", id, { ...NOTE, body: { blocks: [] } })).toEqual({ status: "changed", existingId: id, reason: "differs" });
+    expect(await plan(instance, "notes", id, { title: "First" }, { locale: "en" })).toEqual({ status: "changed", existingId: id, reason: "differs" });
+    expect(counted.writes).toBe(0);
+  });
+
+  it("matches the document holding the same value in a unique field when the id is unknown", async () => {
+    const { instance } = await boot();
+    const existing = randomUUID();
+    await instance.imports.createWithId("notes", existing, NOTE);
+    expect(await plan(instance, "notes", randomUUID(), NOTE)).toEqual({ status: "unchanged", existingId: existing });
+    expect(await plan(instance, "notes", randomUUID(), { ...NOTE, status: "published" })).toEqual({ status: "changed", existingId: existing, reason: "differs" });
+  });
+
+  it("answers conflict when the id names one document and a unique value another", async () => {
+    const { instance } = await boot();
+    const first = randomUUID();
+    await instance.imports.createWithId("notes", first, NOTE);
+    const second = randomUUID();
+    await instance.imports.createWithId("notes", second, { ...NOTE, slug: "second" });
+    expect(await plan(instance, "notes", second, NOTE)).toEqual({ status: "conflict", existingId: second, reason: "unique" });
+  });
+
+  it("compares a single type with its one stored document", async () => {
+    const { instance } = await boot();
+    expect(await plan(instance, "settings", undefined, { title: "Site" })).toEqual({ status: "new" });
+    const stored = await instance.set("settings", { title: "Site" });
+    const id = stored.ok ? stored.value.id : "";
+    expect(await plan(instance, "settings", undefined, { title: "Site" })).toEqual({ status: "unchanged", existingId: id });
+    expect(await plan(instance, "settings", undefined, { title: "Other" })).toEqual({ status: "changed", existingId: id, reason: "differs" });
+  });
+
+  it("refuses an invalid entry with 400", async () => {
+    const { instance } = await boot();
+    const res = await run(["content.planImport:notes"], { params: { id: randomUUID() }, body: { ...NOTE, status: "archived" } }, instance);
+    expect(res.status).toBe(400);
+  });
+});

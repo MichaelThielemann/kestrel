@@ -6,6 +6,9 @@ import { noteRead } from "@michaelthielemann/kestrel/reads";
 import type { Err } from "@michaelthielemann/kestrel/result";
 import type { Document, FieldType as StorageType, Filter, FindOptions, Persistence, PersistenceError, Schema } from "@michaelthielemann/kestrel-contracts/persistence";
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
+import { deepEqual } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import { isGeneratedId } from "@michaelthielemann/kestrel-contracts/helpers/transfer";
+import type { ImportCheck } from "@michaelthielemann/kestrel-contracts/transferContext";
 
 /** The members every document carries and the system sets: `id`, `createdAt`, `updatedAt`. A filter or sort may name them on any type. */
 export const SYSTEM_FIELDS: ReadonlySet<string> = new Set(["id", "createdAt", "updatedAt"]);
@@ -102,8 +105,21 @@ export interface GuardedWrites {
   removeTranslation(type: string, id: string, locale: string, options?: { expectedUpdatedAt?: number }): Promise<Result<ContentDocument, ContentError>>;
 }
 
-/** `content@1` plus the {@link GuardedWrites} the steps of `content/default` use. */
-export type ContentDefault = Content & { guarded: GuardedWrites };
+/** The write and the check of `content/default` for documents taken from a file; neither is part of `content@1`. */
+export interface ImportWrites {
+  /** `create` under the given `id`, which must be a lower-case UUID (else `VALIDATION`); a taken id is `CONFLICT` with `details.reason: "exists"`. */
+  createWithId(type: string, id: string, data: Record<string, unknown>, options?: LocaleOptions): Promise<Result<ContentDocument, ContentError>>;
+  /**
+   * Compares `data` with the stored document of `id` (the one document of a single type), else with the document
+   * holding the same value in a unique field, and answers the verdict. Only the fields `data` names are compared, in
+   * the given locale; a field `data` leaves out is not compared and not required, so a translation of a stored
+   * document can be checked too. Writes nothing.
+   */
+  planImport(type: string, id: string | undefined, data: Record<string, unknown>, options?: LocaleOptions): Promise<Result<ImportCheck, ContentError>>;
+}
+
+/** `content@1` plus the {@link GuardedWrites} and {@link ImportWrites} the steps of `content/default` use. */
+export type ContentDefault = Content & { guarded: GuardedWrites; imports: ImportWrites };
 
 /** Behaviour switches of `createContentDefault` that are not part of the `content@1` model. */
 export interface ContentDefaultOptions {
@@ -254,6 +270,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
 
   const single = (typeName: string) => db.findOne<Document>(typeName, {});
 
+  const idTaken = (typeName: string, id: string): Err<KestrelError<"CONFLICT">> => err(failure("CONFLICT", `${typeName}/${id} already exists`, { details: { reason: "exists" } }));
   const stale = (typeName: string, id: string, updatedAt: unknown): Err<KestrelError<"CONFLICT">> =>
     err(failure("CONFLICT", `${typeName}/${id} was changed since it was read`, { details: { reason: "stale", updatedAt: typeof updatedAt === "number" ? updatedAt : null } }));
 
@@ -295,6 +312,66 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     const row = await write(typeName, existing.value, { ...cleared, ...toRow(typeName, fields, locale.value), updatedAt: touched(existing.value) }, expected);
     if (isErr(row)) return row.error.code === "NOT_FOUND" && expected !== undefined ? stale(typeName, existing.value.id, null) : row;
     return ok(fromRow(typeName, row.value, locale.value));
+  };
+
+  const createDocument = async (typeName: string, data: Record<string, unknown>, options: LocaleOptions | undefined, id: string | undefined): Promise<Result<ContentDocument, ContentError>> => {
+    if (typeOf(typeName).kind !== "multi") throw new Error(`content/default: create() is only for multi types, "${typeName}" is single (use set)`);
+    const locale = localeOf(options);
+    if (isErr(locale)) return locale;
+    const validation = validate(typeName, data, "create", options);
+    if (!validation.ok) return fieldFailure(typeName, validation.errors);
+    const fields = validation.data;
+    const unique = await assertUnique(typeName, fields, locale.value);
+    if (isErr(unique)) return unique;
+    const complete = assertComplete(typeName, toRow(typeName, fields, locale.value), locale.value);
+    if (isErr(complete)) return complete;
+    if (id !== undefined) {
+      const taken = await db.findOne<Document>(typeName, { id });
+      if (isErr(taken)) return taken;
+      if (taken.value) return idTaken(typeName, id);
+    }
+    const at = now();
+    const row = await db.createOne<Document>(typeName, { ...(id === undefined ? {} : { id }), ...toRow(typeName, fields, locale.value), createdAt: at, updatedAt: at });
+    if (isErr(row)) return id !== undefined && row.error.code === "CONFLICT" && typeof row.error.details?.field !== "string" ? idTaken(typeName, id) : uniqueConflict(typeName, row.error, fields);
+    return ok(fromRow(typeName, row.value, locale.value));
+  };
+
+  const matchingDocument = async (typeName: string, id: string | undefined, fields: Record<string, unknown>, locale: string | undefined): Promise<Result<{ stored: Document | null; clash: boolean }, ContentError>> => {
+    const type = typeOf(typeName);
+    if (type.kind === "single") {
+      const stored = await single(typeName);
+      return isErr(stored) ? stored : ok({ stored: stored.value, clash: false });
+    }
+    const byId = id === undefined ? ok(null) : await db.findOne<Document>(typeName, { id });
+    if (isErr(byId)) return byId;
+    const byUnique = new Map<string, Document>();
+    for (const [field, raw] of Object.entries(type.fields)) {
+      const def = contentFieldDefinition(raw);
+      if (!def.unique || fields[field] === undefined || fields[field] === null) continue;
+      const found = await db.findOne<Document>(typeName, { [column(field, def, locale)]: fields[field] });
+      if (isErr(found)) return found;
+      if (found.value) byUnique.set(found.value.id, found.value);
+    }
+    const others = [...byUnique.values()].filter((doc) => doc.id !== byId.value?.id);
+    if (byId.value) return ok({ stored: byId.value, clash: others.length > 0 });
+    return ok({ stored: others[0] ?? null, clash: others.length > 1 });
+  };
+
+  const planImport: ImportWrites["planImport"] = async (typeName, id, data, options) => {
+    if (id !== undefined && !isGeneratedId(id)) return err(failure("VALIDATION", `content/default: the id of a ${typeName} taken from outside must be a lower-case UUID`));
+    const locale = localeOf(options);
+    if (isErr(locale)) return locale;
+    const validation = validate(typeName, data, "update", options);
+    if (!validation.ok) return fieldFailure(typeName, validation.errors);
+    const fields = validation.data;
+    const match = await matchingDocument(typeName, id, fields, locale.value);
+    if (isErr(match)) return match;
+    const { stored, clash } = match.value;
+    if (stored === null) return ok({ status: "new" });
+    if (clash) return ok({ status: "conflict", existingId: stored.id, reason: "unique" });
+    const current: Record<string, unknown> = fromRow(typeName, stored, locale.value);
+    const same = Object.keys(fields).every((field) => deepEqual(fields[field] ?? null, current[field] ?? null));
+    return ok(same ? { status: "unchanged", existingId: stored.id } : { status: "changed", existingId: stored.id, reason: "differs" });
   };
 
   const updateDocument = async (typeName: string, id: string, patch: Record<string, unknown>, options: LocaleOptions | undefined, expected: number | undefined): Promise<Result<ContentDocument, ContentError>> => {
@@ -380,22 +457,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
       return ok({ items: page.value.items.map((row) => fromRow(typeName, row, locale.value, fallback)), total: page.value.total });
     },
 
-    async create(typeName, data, options) {
-      if (typeOf(typeName).kind !== "multi") throw new Error(`content/default: create() is only for multi types, "${typeName}" is single (use set)`);
-      const locale = localeOf(options);
-      if (isErr(locale)) return locale;
-      const validation = validate(typeName, data, "create", options);
-      if (!validation.ok) return fieldFailure(typeName, validation.errors);
-      const fields = validation.data;
-      const unique = await assertUnique(typeName, fields, locale.value);
-      if (isErr(unique)) return unique;
-      const complete = assertComplete(typeName, toRow(typeName, fields, locale.value), locale.value);
-      if (isErr(complete)) return complete;
-      const at = now();
-      const row = await db.createOne<Document>(typeName, { ...toRow(typeName, fields, locale.value), createdAt: at, updatedAt: at });
-      if (isErr(row)) return uniqueConflict(typeName, row.error, fields);
-      return ok(fromRow(typeName, row.value, locale.value));
-    },
+    create: (typeName, data, options) => createDocument(typeName, data, options, undefined),
 
     set: (typeName, data, options) => setDocument(typeName, data, options, undefined),
     update: (typeName, id, patch, options) => updateDocument(typeName, id, patch, options, undefined),
@@ -408,6 +470,10 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     },
 
     removeTranslation: (typeName, id, locale) => removeTranslationOf(typeName, id, locale, undefined),
+    imports: {
+      createWithId: (typeName, id, data, options) => (isGeneratedId(id) ? createDocument(typeName, data, options, id) : Promise.resolve(err(failure("VALIDATION", `content/default: the id of a ${typeName} taken from outside must be a lower-case UUID`)))),
+      planImport,
+    },
     guarded: {
       set: (typeName, data, options) => setDocument(typeName, data, options, options?.expectedUpdatedAt),
       update: (typeName, id, patch, options) => updateDocument(typeName, id, patch, options, options?.expectedUpdatedAt),

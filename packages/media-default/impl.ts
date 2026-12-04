@@ -5,7 +5,9 @@ import type { Introspection, PipelineManifest, PipelineStepManifest } from "@mic
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { LoadedMediaFile, MediaFile, MediaFiles, MediaFilesError, MediaFilter } from "@michaelthielemann/kestrel-contracts/media";
 import { eachPage } from "@michaelthielemann/kestrel-contracts/helpers/paging";
-import { canonicalMediaType, mediaTypeAllowed, mediaTypeEssence, mediaTypeMatches, NEUTRAL_EXTENSION, NEUTRAL_TYPE, publicFormOf, sniffMediaType, verifiedMediaType } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
+import { isGeneratedId } from "@michaelthielemann/kestrel-contracts/helpers/transfer";
+import type { ImportCheck } from "@michaelthielemann/kestrel-contracts/transferContext";
+import { canonicalMediaType, mediaTypeAllowed, mediaTypeEssence, mediaTypeMatches, NEUTRAL_TYPE, sniffMediaType, verifiedMediaType } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
 import type { Document, Filter, FindOptions, Persistence, Schema } from "@michaelthielemann/kestrel-contracts/persistence";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -14,7 +16,8 @@ import { noteRead } from "@michaelthielemann/kestrel/reads";
 import { imageSize } from "./imageSize.ts";
 import { searchMatches } from "./searchTexts.ts";
 import { stripImageMetadata, type StripResult } from "./stripMetadata.ts";
-import { transliterate } from "./transliterate.ts";
+export { suffixedName, safeName, nameFor, publishedFileOf, urlNameOf, canonicalIdOf, publicTreeOf, publicUrlOf } from "./names.ts";
+import { suffixedName, safeName, nameFor, publishedFileOf, canonicalIdOf, isCanonicalKey, publicTreeOf, publicUrlOf, copyKeyOf } from "./names.ts";
 
 export const COLLECTION = "media_items";
 export const FOLDERS = "media_folders";
@@ -240,6 +243,23 @@ export interface Upload {
   created: boolean;
 }
 
+type UploadedFile = { filename: string; contentType: string; data: Uint8Array };
+
+interface PreparedUpload {
+  file: UploadedFile;
+  contentType: string;
+  essence: string;
+  folder: string;
+  name: string;
+  location: string;
+  stripped: StripResult;
+  stripping: boolean;
+  sanitized: boolean;
+  data: Uint8Array;
+  checksum: string;
+  sent: string;
+}
+
 const MEDIA_READ_TYPE = "media";
 const READY = { status: "ready" } as const;
 const REMOVING = "removing";
@@ -306,6 +326,10 @@ function countableByStore(filter: MediaFilter): Filter | null {
 export interface Media extends MediaFiles {
   /** Stores a file under the `canonicalMediaType` form of its declared type, refusing a type that is not exactly one media type. `svgSanitized` says an SVG's bytes passed `sanitize.svg`; `media.upload` sets it from {@link Media.sanitizesSvg}, never from the request. */
   upload(file: { filename: string; contentType: string; data: Uint8Array }, folder?: string, provenance?: unknown, svgSanitized?: boolean): Promise<Result<Upload, MediaError>>;
+  /** `upload` with the item id given, which must be a lower-case UUID. The same id with the same folder, name and bytes is the item already there (`created: false`); the id taken otherwise is `CONFLICT` with `details.reason: "exists"`; the folder and name taken under another id stay `CONFLICT` on `location`. */
+  uploadWithId(id: string, file: UploadedFile, folder?: string, provenance?: unknown, svgSanitized?: boolean): Promise<Result<Upload, MediaError>>;
+  /** What `uploadWithId` would meet, without writing: `new`; `unchanged` for the same id and bytes, or with `reason: "same-file"` for the same folder, name and bytes under another item; `conflict` with `reason` `"exists"` (the id holds something else) or `"location"` (the name is taken by other bytes). */
+  planImport(id: string, file: UploadedFile, folder?: string, svgSanitized?: boolean): Promise<Result<ImportCheck, MediaError>>;
   get(id: string, locale?: string): Promise<Result<MediaItem | null, MediaError>>;
   /** A text query (`q`) or a `mediaKind: "other"` filter scans every ready item in scope, in batches, since neither can be expressed as a store filter; `image`/`video` and an unfiltered list filter and count at the store directly. */
   list(options?: ListOptions & { locale?: string }): Promise<Result<{ items: MediaItem[]; total: number }, MediaError>>;
@@ -377,10 +401,16 @@ function parentsOf(folder: string): string[] {
 
 const SVG = "image/svg+xml";
 const UPLOAD_STEP = "media.upload";
+const UPLOAD_STEPS = new Set([UPLOAD_STEP, "media.uploadWithId"]);
+const NAMING_STEPS = new Set([...UPLOAD_STEPS, "media.planImport"]);
 const SANITIZE_STEP = "sanitize.svg";
 
 function isUploadStep(step: PipelineStepManifest): boolean {
-  return step.module === "media/default" && step.name === UPLOAD_STEP;
+  return step.module === "media/default" && UPLOAD_STEPS.has(step.name);
+}
+
+function isNamingStep(step: PipelineStepManifest): boolean {
+  return step.module === "media/default" && NAMING_STEPS.has(step.name);
 }
 
 function writeRootOf(path: string): string {
@@ -393,15 +423,15 @@ function writesFiles(step: PipelineStepManifest): boolean {
   return step.description.writes.some((path) => writeRootOf(path) === "files");
 }
 
-function unsanitisedUpload(pipeline: PipelineManifest): string | null {
+function unsanitisedUpload(pipeline: PipelineManifest, isStep: (step: PipelineStepManifest) => boolean = isUploadStep): string | null {
   const steps = pipeline.steps;
   for (const [at, step] of steps.entries()) {
-    if (!isUploadStep(step)) continue;
+    if (!isStep(step)) continue;
     let sanitizer = -1;
     for (const [index, earlier] of steps.slice(0, at).entries()) if (earlier.name === SANITIZE_STEP) sanitizer = index;
-    if (sanitizer === -1) return `runs ${UPLOAD_STEP} without ${SANITIZE_STEP} before it`;
+    if (sanitizer === -1) return `runs ${step.name} without ${SANITIZE_STEP} before it`;
     const writer = steps.slice(sanitizer + 1, at).find(writesFiles);
-    if (writer !== undefined) return `runs ${writer.name} between ${SANITIZE_STEP} and ${UPLOAD_STEP}, which writes the uploaded files again`;
+    if (writer !== undefined) return `runs ${writer.name} between ${SANITIZE_STEP} and ${step.name}, which writes the uploaded files again`;
   }
   return null;
 }
@@ -477,93 +507,6 @@ function exportTargetPath(base: string, folder: string, filename: string, used: 
   const path = resolvePath(base, folder, candidate);
   used.add(path);
   return { path, conflict: attempt > 1 };
-}
-
-const MAX_NAME_BYTES = 200;
-
-function capName(name: string): string {
-  if (Buffer.byteLength(name) <= MAX_NAME_BYTES) return name;
-  const ext = extname(name);
-  const budget = MAX_NAME_BYTES - Buffer.byteLength(ext);
-  if (budget <= 0) return Buffer.from(name).subarray(0, MAX_NAME_BYTES).toString("latin1");
-  const stem = ext === "" ? name : name.slice(0, -ext.length);
-  return Buffer.from(stem).subarray(0, budget).toString("latin1") + ext;
-}
-
-/** `<stem>-<attempt>.<ext>`, kept within the name length limit. */
-export function suffixedName(filename: string, attempt: number): string {
-  const ext = extname(filename);
-  const stem = ext === "" ? filename : filename.slice(0, -ext.length);
-  const tail = `-${attempt}${ext}`;
-  const budget = MAX_NAME_BYTES - Buffer.byteLength(tail);
-  return `${Buffer.from(stem).subarray(0, Math.max(budget, 1)).toString("latin1")}${tail}`;
-}
-
-export function safeName(filename: string): string {
-  const base = filename.split(/[\\/]/).pop() ?? "file";
-  const cleaned = transliterate(base).replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[.-]+/, "");
-  const named = capName(cleaned === "" ? "file" : cleaned);
-  return named.replace(/\.meta\.json$/i, "-meta.json");
-}
-
-/** The upload-time name for a file, which is the last segment of its key and of its public URL: the uploaded name reduced by `safeName`, without its extension when the file is published as its own type, with every remaining `.` turned into `-`, and then `.` plus the extension `publicFormOf(contentType, svgSanitized)` gives (`bin` for an unlisted type or an unsanitised SVG). So the name carries exactly one extension, and it always follows the type the file is published as, never the uploaded name. */
-export function nameFor(filename: string, contentType: string, svgSanitized = false): string {
-  const base = safeName(filename);
-  const { extension } = publicFormOf(contentType, svgSanitized);
-  const uploadedExt = extname(base);
-  const stem = (extension !== NEUTRAL_EXTENSION && uploadedExt !== "" ? base.slice(0, -uploadedExt.length) : base).replace(/\./g, "-").replace(/^-+|-+$/g, "");
-  return capName(`${stem === "" ? "file" : stem}.${extension}`);
-}
-
-/**
- * The name and `Content-Type` a stored file is published with — the last segment of its public URL and
- * of its public copy, and the type every host, `media.serve` and `media.download` send. The name is the
- * last segment of its key, which never changes: a name stored as `.bin` stays `.bin` and is published as
- * `application/octet-stream`, even once `EXTENSION_BY_TYPE` lists its type, so the name and the
- * type always agree for a static host that types by extension. A name that ends in the extension of
- * `publicFormOf(contentType, svgSanitized)` is published with that type. Any other name — an SVG that
- * did not pass `sanitize.svg`, a stored type that is not one media type — is demoted: every `.` turned
- * into `-`, plus `.bin`, published as `application/octet-stream`.
- */
-export function publishedFileOf(item: Pick<MediaItem, "key" | "contentType"> & { svgSanitized?: boolean | null }): { name: string; contentType: string } {
-  const name = urlNameOf(item.key);
-  const extension = extname(name).slice(1);
-  if (extension === NEUTRAL_EXTENSION) return { name, contentType: NEUTRAL_TYPE };
-  const form = publicFormOf(item.contentType, item.svgSanitized === true);
-  if (extension === form.extension) return { name, contentType: form.contentType };
-  return { name: capName(`${name.replace(/\./g, "-")}.${NEUTRAL_EXTENSION}`), contentType: NEUTRAL_TYPE };
-}
-
-/** The last path segment of a blob key: for `<prefix><id>/<name>` this is the upload-time `<name>`. */
-export function urlNameOf(key: string): string {
-  const slash = key.lastIndexOf("/");
-  return slash === -1 ? key : key.slice(slash + 1);
-}
-
-/** The `<id>` of a key of the form `<prefix><id>/<name>`, or `null` for a key of another form. */
-export function canonicalIdOf(key: string, prefix: string): string | null {
-  if (!key.startsWith(prefix)) return null;
-  const rest = key.slice(prefix.length);
-  const slash = rest.indexOf("/");
-  if (slash <= 0 || slash === rest.length - 1 || rest.includes("/", slash + 1)) return null;
-  return rest.slice(0, slash);
-}
-
-function isCanonicalKey(key: string, id: string, prefix: string): boolean {
-  return canonicalIdOf(key, prefix) === id;
-}
-
-/** `<publicCopy.prefix><publicPath without its leading "/">/`: the root under which the public copy of every original lives. */
-export function publicTreeOf(config: Pick<Config, "publicPath" | "publicCopy">): string {
-  return `${config.publicCopy?.prefix ?? ""}${config.publicPath.slice(1)}/`;
-}
-
-export function publicUrlOf(config: Pick<Config, "publicPath">, id: string, name: string): string {
-  return `${config.publicPath}/${id}/${name}`;
-}
-
-function copyKeyOf(config: Pick<Config, "publicPath" | "publicCopy">, id: string, name: string): string {
-  return `${publicTreeOf(config)}${id}/${name}`;
 }
 
 export async function createMediaDefault(config: Config, blobs: Blobstore, db: Persistence, logger: Logger, now: () => number = Date.now): Promise<Media> {
@@ -986,80 +929,120 @@ export async function createMediaDefault(config: Config, blobs: Blobstore, db: P
     logger.error(`media/default: ${list === "failed" ? "could not move" : "could not update the public copy of"} ${id}: ${error.message}`, { id, error: error.message });
   };
 
-  const api: Media = {
-    async upload(file, folder = "", provenance, svgSanitized = false) {
-      const verified = verifiedMediaType(file.contentType, file.data);
-      const contentType = canonicalMediaType(verified);
-      const essence = contentType === null ? null : mediaTypeEssence(contentType);
-      if (contentType === null || essence === null || !mediaTypeAllowed(config.allowedTypes, config.deniedTypes, essence)) {
-        const declared = verified === file.contentType ? "" : ` (declared as ${JSON.stringify(file.contentType)})`;
-        return err(failure("UNSUPPORTED", `media/default: type ${JSON.stringify(verified)}${declared} is not allowed`));
+  const prepareUpload = (file: UploadedFile, folder: string, svgSanitized: boolean): Result<PreparedUpload, MediaError> => {
+    const verified = verifiedMediaType(file.contentType, file.data);
+    const contentType = canonicalMediaType(verified);
+    const essence = contentType === null ? null : mediaTypeEssence(contentType);
+    if (contentType === null || essence === null || !mediaTypeAllowed(config.allowedTypes, config.deniedTypes, essence)) {
+      const declared = verified === file.contentType ? "" : ` (declared as ${JSON.stringify(file.contentType)})`;
+      return err(failure("UNSUPPORTED", `media/default: type ${JSON.stringify(verified)}${declared} is not allowed`));
+    }
+    if (file.data.byteLength > config.maxBytes) return err(failure("PAYLOAD_TOO_LARGE", `media/default: file exceeds ${config.maxBytes} bytes`));
+    const folderPath = safeFolder(folder);
+    if (isErr(folderPath)) return folderPath;
+    const sanitized = svgSanitized && essence === SVG;
+    const name = nameFor(file.filename, contentType, sanitized);
+    const stripped = stripImageMetadata(file.data);
+    const stripping = config.stripImageMetadata !== false;
+    const data = stripping && stripped.kind === "stripped" ? stripped.data : file.data;
+    const checksum = createHash("sha256").update(data).digest("hex");
+    const sent = data === file.data ? checksum : createHash("sha256").update(file.data).digest("hex");
+    return ok({ file, contentType, essence, folder: folderPath.value, name, location: keyFor(folderPath.value, name), stripped, stripping, sanitized, data, checksum, sent });
+  };
+  const sameBytes = (item: MediaItem, prepared: PreparedUpload): boolean => (item.checksum !== null && [prepared.checksum, prepared.sent].includes(item.checksum)) || item.sourceChecksum === prepared.sent;
+  const idTaken = (id: string): MediaError => failure("CONFLICT", `media/default: ${id} already exists`, { details: { collection: COLLECTION, reason: "exists" } });
+
+  const storeUpload = async (prepared: PreparedUpload, provenance: unknown, givenId: string | undefined): Promise<Result<Upload, MediaError>> => {
+    const { file, contentType, essence, name, location, stripped, stripping, sanitized, data, checksum, sent } = prepared;
+    const released = await releaseFailed(location);
+    if (isErr(released)) return released;
+    if (stripping && stripped.kind === "malformed") logWarn(logger, `media/default: could not remove the metadata from ${name}, it is stored as uploaded`, { name });
+    if (givenId !== undefined) {
+      const byId = await db.findOne<Document>(COLLECTION, { id: givenId });
+      if (isErr(byId)) return byId;
+      if (byId.value !== null) {
+        const item = resolveWith(byId.value, fallbackLocale);
+        return isReady(item) && item.location === location && sameBytes(item, prepared) ? ok({ item, created: false }) : err(idTaken(givenId));
       }
-      if (file.data.byteLength > config.maxBytes) return err(failure("PAYLOAD_TOO_LARGE", `media/default: file exceeds ${config.maxBytes} bytes`));
-      const folderPath = safeFolder(folder);
-      if (isErr(folderPath)) return folderPath;
-      const sanitized = svgSanitized && essence === SVG;
-      const name = nameFor(file.filename, contentType, sanitized);
-      const location = keyFor(folderPath.value, name);
-      const stripped = stripImageMetadata(file.data);
-      const stripping = config.stripImageMetadata !== false;
-      const released = await releaseFailed(location);
-      if (isErr(released)) return released;
-      const strippedData = stripped.kind === "stripped" ? stripped.data : file.data;
-      if (stripping && stripped.kind === "malformed") logWarn(logger, `media/default: could not remove the metadata from ${name}, it is stored as uploaded`, { name });
-      const data = stripping ? strippedData : file.data;
-      const checksum = createHash("sha256").update(data).digest("hex");
-      const sent = data === file.data ? checksum : createHash("sha256").update(file.data).digest("hex");
-      const existing = await existingFor(location, [checksum, sent], sent);
-      if (isErr(existing)) return existing;
-      if (existing.value !== null) return ok({ item: existing.value, created: false });
-      if (stripping && config.unstrippableImages === "reject") {
-        const refusal = unstrippableMessage(file.filename, stripped, essence, file.data);
-        if (refusal !== null) return err(failure("UNSUPPORTED", refusal));
-      }
-      const parsedProvenance = parseProvenance(provenance);
-      if (isErr(parsedProvenance)) return parsedProvenance;
-      const size = essence.startsWith("image/") ? imageSize(data) : null;
-      const id = randomUUID();
-      const key = idKey(id, name);
-      const at = now();
-      const folderReady = await ensureFolder(folderPath.value);
-      if (isErr(folderReady)) return folderReady;
-      const created = await db.createOne<Document>(COLLECTION, {
-        id, filename: name, folder: folderPath.value, location, contentType, size: data.byteLength, key,
-        checksum, sourceChecksum: sent === checksum ? null : sent, status: "uploading", createdAt: at, updatedAt: at,
-        provenance: parsedProvenance.value, width: size?.width ?? null, height: size?.height ?? null, alt: {}, title: {}, description: {}, svgSanitized: sanitized,
-      });
-      if (isErr(created)) return created.error.code === "CONFLICT" ? err(locationConflict(location)) : created;
-      const stored = await blobs.put(key, data, { contentType });
-      if (isErr(stored)) {
+    }
+    const existing = await existingFor(location, [checksum, sent], sent);
+    if (isErr(existing)) return existing;
+    if (existing.value !== null) return givenId === undefined ? ok({ item: existing.value, created: false }) : err(locationConflict(location));
+    if (stripping && config.unstrippableImages === "reject") {
+      const refusal = unstrippableMessage(file.filename, stripped, essence, file.data);
+      if (refusal !== null) return err(failure("UNSUPPORTED", refusal));
+    }
+    const parsedProvenance = parseProvenance(provenance);
+    if (isErr(parsedProvenance)) return parsedProvenance;
+    const size = essence.startsWith("image/") ? imageSize(data) : null;
+    const id = givenId ?? randomUUID();
+    const key = idKey(id, name);
+    const at = now();
+    const folderReady = await ensureFolder(prepared.folder);
+    if (isErr(folderReady)) return folderReady;
+    const created = await db.createOne<Document>(COLLECTION, {
+      id, filename: name, folder: prepared.folder, location, contentType, size: data.byteLength, key,
+      checksum, sourceChecksum: sent === checksum ? null : sent, status: "uploading", createdAt: at, updatedAt: at,
+      provenance: parsedProvenance.value, width: size?.width ?? null, height: size?.height ?? null, alt: {}, title: {}, description: {}, svgSanitized: sanitized,
+    });
+    if (isErr(created)) return created.error.code !== "CONFLICT" ? created : givenId !== undefined && created.error.details?.field !== "location" ? err(idTaken(givenId)) : err(locationConflict(location));
+    const stored = await blobs.put(key, data, { contentType });
+    if (isErr(stored)) {
+      const marked = await db.updateOne(COLLECTION, id, { status: "failed", updatedAt: now() });
+      if (isErr(marked)) logger.error(`media/default: could not mark ${id} as failed`, { id, key, error: marked.error.message });
+      return stored;
+    }
+    if (config.publicCopy !== undefined) {
+      const copied = await blobs.put(copyKey(id, name), data, { contentType: publishedTypeOf({ id, key, contentType, svgSanitized: sanitized }) });
+      if (isErr(copied)) {
+        const removedBlob = await blobs.remove(key);
+        if (isErr(removedBlob)) logger.error(`media/default: could not delete blob ${key} after a failed public copy`, { id, key, error: removedBlob.error.message });
         const marked = await db.updateOne(COLLECTION, id, { status: "failed", updatedAt: now() });
         if (isErr(marked)) logger.error(`media/default: could not mark ${id} as failed`, { id, key, error: marked.error.message });
-        return stored;
+        return copied;
       }
+    }
+    const readyAt = now();
+    const ready = await db.updateMany<Document>(COLLECTION, { id, status: "uploading" }, { status: "ready", updatedAt: readyAt });
+    if (isErr(ready)) return ready;
+    if (ready.value === 0) {
       if (config.publicCopy !== undefined) {
-        const copied = await blobs.put(copyKey(id, name), data, { contentType: publishedTypeOf({ id, key, contentType, svgSanitized: sanitized }) });
-        if (isErr(copied)) {
-          const removedBlob = await blobs.remove(key);
-          if (isErr(removedBlob)) logger.error(`media/default: could not delete blob ${key} after a failed public copy`, { id, key, error: removedBlob.error.message });
-          const marked = await db.updateOne(COLLECTION, id, { status: "failed", updatedAt: now() });
-          if (isErr(marked)) logger.error(`media/default: could not mark ${id} as failed`, { id, key, error: marked.error.message });
-          return copied;
-        }
+        const droppedCopy = await blobs.remove(copyKey(id, name));
+        if (isErr(droppedCopy)) logger.error(`media/default: could not delete the copy of abandoned upload ${id}`, { id, key, error: droppedCopy.error.message });
       }
-      const readyAt = now();
-      const ready = await db.updateMany<Document>(COLLECTION, { id, status: "uploading" }, { status: "ready", updatedAt: readyAt });
-      if (isErr(ready)) return ready;
-      if (ready.value === 0) {
-        if (config.publicCopy !== undefined) {
-          const droppedCopy = await blobs.remove(copyKey(id, name));
-          if (isErr(droppedCopy)) logger.error(`media/default: could not delete the copy of abandoned upload ${id}`, { id, key, error: droppedCopy.error.message });
-        }
-        const droppedBlob = await blobs.remove(key);
-        if (isErr(droppedBlob)) logger.error(`media/default: could not delete blob ${key} of abandoned upload ${id}`, { id, key, error: droppedBlob.error.message });
-        return err(failure("TRANSIENT", `media/default: the upload of ${name} took longer than uploadStaleAfterMs and was abandoned – upload it again`));
+      const droppedBlob = await blobs.remove(key);
+      if (isErr(droppedBlob)) logger.error(`media/default: could not delete blob ${key} of abandoned upload ${id}`, { id, key, error: droppedBlob.error.message });
+      return err(failure("TRANSIENT", `media/default: the upload of ${name} took longer than uploadStaleAfterMs and was abandoned – upload it again`));
+    }
+    return ok({ item: resolveWith({ ...created.value, status: "ready", updatedAt: readyAt }, fallbackLocale), created: true });
+  };
+
+  const api: Media = {
+    upload: async (file, folder = "", provenance, svgSanitized = false) => {
+      const prepared = prepareUpload(file, folder, svgSanitized);
+      return isErr(prepared) ? prepared : storeUpload(prepared.value, provenance, undefined);
+    },
+    async uploadWithId(id, file, folder = "", provenance, svgSanitized = false) {
+      if (!isGeneratedId(id)) return err(failure("VALIDATION", "media/default: an item id taken from outside must be a lower-case UUID"));
+      const prepared = prepareUpload(file, folder, svgSanitized);
+      return isErr(prepared) ? prepared : storeUpload(prepared.value, provenance, id);
+    },
+    async planImport(id, file, folder = "", svgSanitized = false) {
+      if (!isGeneratedId(id)) return err(failure("VALIDATION", "media/default: an item id taken from outside must be a lower-case UUID"));
+      const prepared = prepareUpload(file, folder, svgSanitized);
+      if (isErr(prepared)) return prepared;
+      const byId = await db.findOne<Document>(COLLECTION, { id });
+      if (isErr(byId)) return byId;
+      if (byId.value !== null) {
+        const item = resolveWith(byId.value, fallbackLocale);
+        return ok(isReady(item) && item.location === prepared.value.location && sameBytes(item, prepared.value) ? { status: "unchanged", existingId: id } : { status: "conflict", existingId: id, reason: "exists" });
       }
-      return ok({ item: resolveWith({ ...created.value, status: "ready", updatedAt: readyAt }, fallbackLocale), created: true });
+      const atLocation = await db.findOne<Document>(COLLECTION, { location: prepared.value.location });
+      if (isErr(atLocation)) return atLocation;
+      if (atLocation.value === null) return ok({ status: "new" });
+      const item = resolveWith(atLocation.value, fallbackLocale);
+      if (!isReady(item)) return ok({ status: "new" });
+      return ok(sameBytes(item, prepared.value) ? { status: "unchanged", existingId: item.id, reason: "same-file" } : { status: "conflict", existingId: item.id, reason: "location" });
     },
     async get(id, locale) {
       noteRead({ kind: "document", type: MEDIA_READ_TYPE, id });
@@ -1753,7 +1736,7 @@ export async function createMediaDefault(config: Config, blobs: Blobstore, db: P
       const pipelines = kestrel.describe().pipelines;
       const runs = (name: string): boolean => pipelines.some((p) => p.steps.some((s) => s.module === "media/default" && s.name === name));
       const uploading = pipelines.filter((p) => p.steps.some(isUploadStep));
-      const sanitizing = new Set(uploading.filter((p) => unsanitisedUpload(p) === null).map((p) => p.name));
+      const sanitizing = new Set(pipelines.filter((p) => p.steps.some(isNamingStep) && unsanitisedUpload(p, isNamingStep) === null).map((p) => p.name));
       if (config.publicCopy === undefined) {
         const offender = pipelines.find((p) => p.steps.some((s) => s.module === "media/default" && s.name === "media.syncPublic"));
         if (offender) throw new Error(`media/default: pipeline "${offender.name}" runs media.syncPublic, but publicCopy is not set`);
@@ -1770,10 +1753,10 @@ export async function createMediaDefault(config: Config, blobs: Blobstore, db: P
       }
       return kestrel.observe({
         stepStart(event) {
-          if (event.step === UPLOAD_STEP && sanitizing.has(event.pipeline)) sanitizedRuns.add(event.runId);
+          if (NAMING_STEPS.has(event.step) && sanitizing.has(event.pipeline)) sanitizedRuns.add(event.runId);
         },
         stepEnd(event) {
-          if (event.step === UPLOAD_STEP) sanitizedRuns.delete(event.runId);
+          if (NAMING_STEPS.has(event.step)) sanitizedRuns.delete(event.runId);
         },
       });
     },

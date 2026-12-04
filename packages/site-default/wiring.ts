@@ -5,7 +5,7 @@ import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isScalar, isStatable, stated, type RoutesConfig } from "./routes.ts";
 
 /** Matches the specs of the steps that write a document of a type, capturing the type; a pipeline running one on a routed type must keep the paths. */
-export const WRITE = /^content\.(create|update|remove|removeTranslation):([^?]+)/;
+export const WRITE = /^content\.(create|createWithId|update|remove|removeTranslation):([^?]+)/;
 const RESOLVE = /^site\.resolve:([^?]+)(?:\?(.*))?$/;
 const RESOLVE_LINKS = /^site\.resolveLinks:[^?]+(?:\?(.*))?$/;
 const RULE_ARGUMENTS = new Set(["home", "slugField", "fallback", "prefixPrimary"]);

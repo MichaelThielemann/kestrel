@@ -11,6 +11,7 @@ import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { KestrelBootError, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
+import "@michaelthielemann/kestrel-contracts/transferContext";
 import { createContentDefault, SYSTEM_FIELDS, type ContentDefault } from "./impl.ts";
 
 const fieldType = z.enum(["text", "richtext", "number", "boolean", "date", "slug", "json", "enum", "ref"]);
@@ -212,6 +213,25 @@ function describeContent(content: ContentInstance) {
   return {
     validate: (arg: string) => ({ summary: `Validate a ${typeOf(arg)} payload`, reads: [], writes: [], input: writeSchema(typeOf(arg), "create"), query: localeQuery(), errors: { 400: "validation failed" }, atomicSafe: true }),
     create: (arg: string) => ({ summary: `Create a ${typeOf(arg)}`, reads: [], writes: ["result"], input: writeSchema(typeOf(arg), "create"), query: localeQuery(), output: docSchema(typeOf(arg)), errors: { 400: "validation failed", 409: "a document with that id already exists" }, atomicSafe: true }),
+    createWithId: (arg: string) => ({
+      summary: `Create a ${typeOf(arg)} under params.id, which must be a lower-case UUID; otherwise exactly content.create`,
+      reads: ["params.id"],
+      writes: ["result"],
+      input: writeSchema(typeOf(arg), "create"),
+      query: localeQuery(),
+      output: docSchema(typeOf(arg)),
+      errors: { 400: "validation failed, or params.id is not a lower-case UUID", 409: "the id is taken (`details.reason` `exists`)" },
+      atomicSafe: true,
+    }),
+    planImport: (arg: string) => ({
+      summary: `Compare a ${typeOf(arg)} to import with the stored document of params.id, else with the one holding the same value in a unique field, and write the verdict to importCheck; writes nothing else`,
+      reads: model.types[typeOf(arg)]?.kind === "single" ? [] : ["params.id"],
+      writes: ["importCheck"],
+      input: writeSchema(typeOf(arg), "update"),
+      query: localeQuery(),
+      errors: { 400: "validation failed, an unknown locale, or params.id is not a lower-case UUID" },
+      atomicSafe: true,
+    }),
     set: (arg: string) => ({ summary: `Replace the ${typeOf(arg)} document`, reads: [], writes: ["result"], input: writeSchema(typeOf(arg), "create"), query: writeQuery(), output: docSchema(typeOf(arg)), errors: { 400: "validation failed", 409: STALE }, atomicSafe: true }),
     get: (arg: string) => ({
       summary: `One ${typeOf(arg)} document`,
@@ -299,6 +319,19 @@ export default defineModule({
       const created = await content.create(type, payloadOf(ctx), localeOf(ctx));
       if (isErr(created)) return ctx.fail(created.error);
       return ok({ ...ctx, result: created.value });
+    })),
+    createWithId: stepFactory(checked(content, "createWithId", (type: string) => async (ctx: Context) => {
+      if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
+      const created = await content.imports.createWithId(type, ctx.params.id, payloadOf(ctx), localeOf(ctx));
+      if (isErr(created)) return ctx.fail(created.error);
+      return ok({ ...ctx, result: created.value });
+    })),
+    planImport: stepFactory(checked(content, "planImport", (type: string) => async (ctx: Context) => {
+      const single = content.model().types[type]?.kind === "single";
+      if (!single && !ctx.params.id) return ctx.fail("VALIDATION", "missing id");
+      const planned = await content.imports.planImport(type, single ? undefined : ctx.params.id, payloadOf(ctx), localeOf(ctx));
+      if (isErr(planned)) return ctx.fail(planned.error);
+      return ok({ ...ctx, importCheck: planned.value });
     })),
     set: stepFactory(checked(content, "set", (type: string) => async (ctx: Context) => {
       const expected = expectedOf(ctx);

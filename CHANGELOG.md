@@ -18,6 +18,17 @@ against the rule reference.
   UUID, deactivated and without a usable password, and `authn.planImport`, which compares a user to import with the
   stored one of the same id or name and writes the verdict to `importCheck`. None of them is part of the `authn`
   step set.
+- `content-default`: `content.createWithId:<type>` stores a document under a given lower-case UUID (`params.id`)
+  with the same validation, unique-field and completeness checks as `content.create`; a taken id is `409` with
+  `details.reason: "exists"`. `content.planImport:<type>` compares a document to import with the stored one of the
+  same id, else with the one holding the same unique value, and writes `new`, `unchanged`, `changed` or `conflict`
+  to `importCheck` without writing anything else. `site-default` checks `content.createWithId` on a routed type like
+  every other write: it must run in an atomic group that ends with `site.indexPath`.
+- `media-default`: `media.uploadWithId` stores one file under a given lower-case UUID like `media.upload` (type
+  sniffing, size limit, metadata removal); the same id, folder, name and bytes again end the pipeline with the
+  stored item, the id holding another file is `409` with `details.reason: "exists"`, and a folder and name taken
+  under another id stay a `409` on `location`. `media.planImport` writes what such an upload would meet to
+  `importCheck` without storing anything. Both count as uploads for the `sanitize.svg` rule.
 - Core: a module may declare event names that depend on its config with the optional `emitsFromConfig(config)` beside
   `emits`. Boot evaluates it with the parsed config: its names silence the unemitted-event warning, are listed in the
   manifest's `emits` and by `kestrel explain`, and the module is set up after the event trigger hook. `kestrel upgrade`'s

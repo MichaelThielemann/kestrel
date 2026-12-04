@@ -783,6 +783,6 @@ describe("content/default step descriptions", () => {
       })
       .map(([name]) => name)
       .sort();
-    expect(writes).toEqual(["create", "removeTranslation", "set", "update"]);
+    expect(writes).toEqual(["create", "createWithId", "removeTranslation", "set", "update"]);
   });
 });

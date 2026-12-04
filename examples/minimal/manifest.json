@@ -772,6 +772,8 @@
       },
       "steps": [
         "media.upload",
+        "media.uploadWithId",
+        "media.planImport",
         "media.update",
         "media.get",
         "media.list",
@@ -1966,6 +1968,8 @@
       "steps": [
         "content.validate",
         "content.create",
+        "content.createWithId",
+        "content.planImport",
         "content.set",
         "content.get",
         "content.list",
@@ -5543,6 +5547,282 @@
           "409": "the folder already has a file with that name, `details.field: \"location\"` (per-file for a multi-file request); the same bytes again are idempotent, not a conflict",
           "413": "file exceeds maxBytes (per-file for a multi-file request)",
           "415": "type not allowed, or an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is \"reject\" (per-file for a multi-file request)"
+        }
+      }
+    },
+    {
+      "name": "media.uploadWithId",
+      "module": "media/default",
+      "factory": false,
+      "description": {
+        "summary": "Upload one file as the item params.id, which must be a lower-case UUID; otherwise exactly media.upload with one file. The same id with the same folder, name and bytes is the item already there, and the step then ends the pipeline itself (200)",
+        "reads": [
+          "params.id",
+          "files"
+        ],
+        "writes": [
+          "result"
+        ],
+        "multipart": true,
+        "input": {
+          "type": "object",
+          "properties": {
+            "folder": {
+              "type": "string"
+            },
+            "provenance": {
+              "type": "string",
+              "description": "origin (human|ai|mixed|unknown) or JSON of the provenance object; omitted means unknown"
+            }
+          },
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string",
+              "description": "the file's one public URL, <publicPath>/<id>/<name>; the name is fixed at upload, so renaming or moving the item never changes it"
+            },
+            "filename": {
+              "type": "string"
+            },
+            "folder": {
+              "type": "string"
+            },
+            "contentType": {
+              "type": "string"
+            },
+            "size": {
+              "type": "number"
+            },
+            "createdAt": {
+              "type": "number"
+            },
+            "updatedAt": {
+              "type": "number"
+            },
+            "provenance": {
+              "type": "object",
+              "properties": {
+                "origin": {
+                  "type": "string",
+                  "enum": [
+                    "human",
+                    "ai",
+                    "mixed",
+                    "unknown"
+                  ]
+                },
+                "tool": {
+                  "type": "string"
+                },
+                "model": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "origin"
+              ],
+              "description": "who made the file; anything but human is flagged on download (X-Content-Provenance); an upload without provenance is recorded as unknown"
+            },
+            "width": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "height": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "alt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "title": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "path",
+            "filename",
+            "folder",
+            "contentType",
+            "size",
+            "createdAt",
+            "updatedAt",
+            "provenance",
+            "width",
+            "height",
+            "alt",
+            "title",
+            "description"
+          ],
+          "additionalProperties": false
+        },
+        "terminalOutput": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string",
+              "description": "the file's one public URL, <publicPath>/<id>/<name>; the name is fixed at upload, so renaming or moving the item never changes it"
+            },
+            "filename": {
+              "type": "string"
+            },
+            "folder": {
+              "type": "string"
+            },
+            "contentType": {
+              "type": "string"
+            },
+            "size": {
+              "type": "number"
+            },
+            "createdAt": {
+              "type": "number"
+            },
+            "updatedAt": {
+              "type": "number"
+            },
+            "provenance": {
+              "type": "object",
+              "properties": {
+                "origin": {
+                  "type": "string",
+                  "enum": [
+                    "human",
+                    "ai",
+                    "mixed",
+                    "unknown"
+                  ]
+                },
+                "tool": {
+                  "type": "string"
+                },
+                "model": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "origin"
+              ],
+              "description": "who made the file; anything but human is flagged on download (X-Content-Provenance); an upload without provenance is recorded as unknown"
+            },
+            "width": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "height": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "alt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "title": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "path",
+            "filename",
+            "folder",
+            "contentType",
+            "size",
+            "createdAt",
+            "updatedAt",
+            "provenance",
+            "width",
+            "height",
+            "alt",
+            "title",
+            "description"
+          ],
+          "additionalProperties": false
+        },
+        "errors": {
+          "400": "not exactly one file, params.id not a lower-case UUID, or an invalid folder or provenance",
+          "409": "the id holds another file (`details.reason` `exists`), or the folder already has a file with that name under another id (`details.field` `location`)",
+          "413": "file exceeds maxBytes",
+          "415": "type not allowed, or an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is \"reject\""
+        }
+      }
+    },
+    {
+      "name": "media.planImport",
+      "module": "media/default",
+      "factory": false,
+      "description": {
+        "summary": "What media.uploadWithId would meet for params.id and the one file, written to importCheck: new; unchanged (same id and bytes, or the same folder, name and bytes under another item, reason same-file); conflict (reason exists or location). Writes nothing else",
+        "reads": [
+          "params.id",
+          "files"
+        ],
+        "writes": [
+          "importCheck"
+        ],
+        "multipart": true,
+        "input": {
+          "type": "object",
+          "properties": {
+            "folder": {
+              "type": "string"
+            },
+            "provenance": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        "errors": {
+          "400": "not exactly one file, params.id not a lower-case UUID, or an invalid folder",
+          "413": "file exceeds maxBytes",
+          "415": "type not allowed"
         }
       }
     },
@@ -10274,6 +10554,120 @@
         "errors": {
           "400": "validation failed",
           "409": "a document with that id already exists"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "content.createWithId",
+      "module": "content/default",
+      "factory": true,
+      "description": {
+        "summary": "Create a <arg> under params.id, which must be a lower-case UUID; otherwise exactly content.create",
+        "reads": [
+          "params.id"
+        ],
+        "writes": [
+          "result"
+        ],
+        "input": {
+          "type": "object",
+          "properties": {
+            "locale": {
+              "type": "string",
+              "enum": [
+                "de",
+                "en"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "query": {
+          "locale": {
+            "type": "string",
+            "enum": [
+              "de",
+              "en"
+            ]
+          }
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "createdAt": {
+              "type": "number"
+            },
+            "updatedAt": {
+              "type": "number"
+            },
+            "_locales": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              },
+              "description": "origin locale per field, only with fallback"
+            },
+            "_translations": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "boolean"
+              },
+              "description": "per locale: required localized fields present"
+            }
+          },
+          "required": [
+            "id",
+            "createdAt",
+            "updatedAt"
+          ]
+        },
+        "errors": {
+          "400": "validation failed, or params.id is not a lower-case UUID",
+          "409": "the id is taken (`details.reason` `exists`)"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "content.planImport",
+      "module": "content/default",
+      "factory": true,
+      "description": {
+        "summary": "Compare a <arg> to import with the stored document of params.id, else with the one holding the same value in a unique field, and write the verdict to importCheck; writes nothing else",
+        "reads": [
+          "params.id"
+        ],
+        "writes": [
+          "importCheck"
+        ],
+        "input": {
+          "type": "object",
+          "properties": {
+            "locale": {
+              "type": "string",
+              "enum": [
+                "de",
+                "en"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "query": {
+          "locale": {
+            "type": "string",
+            "enum": [
+              "de",
+              "en"
+            ]
+          }
+        },
+        "errors": {
+          "400": "validation failed, an unknown locale, or params.id is not a lower-case UUID"
         },
         "atomicSafe": true
       }
