@@ -219,7 +219,7 @@ describe("root package table", () => {
 });
 
 describe("unexpectedBootWarnings", () => {
-  const unemitted: BootWarning = { code: "unemitted-event", message: "event trigger listens to an event no pipeline emits via events.emit and no module declares in emits", pipeline: "onCreated", event: "page.creted" };
+  const unemitted: BootWarning = { code: "unemitted-event", message: "event trigger listens to an event no pipeline emits via events.emit and no module declares in emits or emitsFromConfig", pipeline: "onCreated", event: "page.creted" };
 
   it("returns an empty array when boot produced no warnings", () => {
     expect(unexpectedBootWarnings([], [])).toEqual([]);
@@ -254,8 +254,8 @@ describe("unexpectedBootWarnings", () => {
 
 describe("formatBootWarning", () => {
   it("names the pipeline and the event", () => {
-    const warning: BootWarning = { code: "unemitted-event", message: "event trigger listens to an event no pipeline emits via events.emit and no module declares in emits", pipeline: "onCreated", event: "page.creted" };
-    expect(formatBootWarning(warning)).toBe('pipeline "onCreated", event "page.creted": event trigger listens to an event no pipeline emits via events.emit and no module declares in emits');
+    const warning: BootWarning = { code: "unemitted-event", message: "event trigger listens to an event no pipeline emits via events.emit and no module declares in emits or emitsFromConfig", pipeline: "onCreated", event: "page.creted" };
+    expect(formatBootWarning(warning)).toBe('pipeline "onCreated", event "page.creted": event trigger listens to an event no pipeline emits via events.emit and no module declares in emits or emitsFromConfig');
   });
 
   it("names the module, the check and, when there is one, the pipeline", () => {
@@ -277,8 +277,8 @@ describe("example config with an event trigger no pipeline emits", { timeout: 30
     const kestrel = await boot({ config: withBadTrigger, modules, pipelines, logger: silentLogger, root: example });
     const unexpected = unexpectedBootWarnings(kestrel.warnings, []);
     await kestrel.stop();
-    expect(unexpected).toEqual([{ code: "unemitted-event", message: "event trigger listens to an event no pipeline emits via events.emit and no module declares in emits", pipeline: "createPage", event: "content.bogus" }]);
-    expect(unexpected.map(formatBootWarning)).toEqual(['pipeline "createPage", event "content.bogus": event trigger listens to an event no pipeline emits via events.emit and no module declares in emits']);
+    expect(unexpected).toEqual([{ code: "unemitted-event", message: "event trigger listens to an event no pipeline emits via events.emit and no module declares in emits or emitsFromConfig", pipeline: "createPage", event: "content.bogus" }]);
+    expect(unexpected.map(formatBootWarning)).toEqual(['pipeline "createPage", event "content.bogus": event trigger listens to an event no pipeline emits via events.emit and no module declares in emits or emitsFromConfig']);
   });
 });
 
@@ -340,7 +340,7 @@ describe("collectingLogger", () => {
 });
 
 describe("unexpectedLogEntries", () => {
-  const unemitted: BootWarning = { code: "unemitted-event", message: "event trigger listens to an event no pipeline emits via events.emit and no module declares in emits", pipeline: "onCreated", event: "page.creted" };
+  const unemitted: BootWarning = { code: "unemitted-event", message: "event trigger listens to an event no pipeline emits via events.emit and no module declares in emits or emitsFromConfig", pipeline: "onCreated", event: "page.creted" };
 
   it("returns an empty array when there are no warn or error entries", () => {
     const entries: LogEntry[] = [{ level: "info", message: "hi" }];

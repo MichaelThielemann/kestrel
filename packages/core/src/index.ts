@@ -6,6 +6,7 @@ export { defineModule, type ModuleDefinition, type ModuleInput, type ModuleTrigg
 export type { Manifest, ModuleManifest, StepManifest, PipelineManifest, PipelineStepManifest, TriggersManifest, ConfigDefaults, ConfigStatus, ConfigVariable } from "./describe.ts";
 export { SECRET } from "./describe.ts";
 export { effectiveModuleConfig, zodSchemaProblem } from "./zodSchema.ts";
+export { moduleEventsFromConfig } from "./emits.ts";
 export { REDACTED, type JsonValue } from "./configValue.ts";
 export type { RunObserver, RunStartEvent, RunEndEvent, StepStartEvent, StepEndEvent, Unobserve } from "./observer.ts";
 export type { ResolvedPipeline } from "./runner.ts";

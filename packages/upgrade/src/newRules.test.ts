@@ -749,6 +749,18 @@ describe("modules/emits", () => {
     expect(findings[1]?.message).not.toContain("importer.pages.due");
   });
 
+  it("reports boot's own refusal text when the computed names cannot be resolved for the project's config", async () => {
+    const file = join(dir, "importer.ts");
+    await writeFile(file, importerSource);
+    const invalid = await project({ configModules: [{ use: "./importer.ts", config: { kinds: "pages" } }], modules: [importer], moduleFiles: { "importer/default": file } });
+    const [badConfig] = await emitsRule.check(contextFor(invalid));
+    expect(badConfig?.message).toContain("none could be computed from its config here: invalid config:");
+    const empty: ModuleDefinition = { ...importer, emitsFromConfig: () => [""] };
+    const refused = await project({ configModules: [{ use: "./importer.ts", config: { kinds: [] } }], modules: [empty], moduleFiles: { "importer/default": file } });
+    const [badNames] = await emitsRule.check(contextFor(refused));
+    expect(badNames?.message).toContain("emitsFromConfig() must return an array of non-empty event names");
+  });
+
   it("never adds a computed name to emits, even when the answer names it", async () => {
     const file = join(dir, "importer.ts");
     await writeFile(file, importerSource);

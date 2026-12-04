@@ -157,7 +157,9 @@ async function offerGate(ctx: InternalRuleContext): Promise<{ unmet: string[]; u
   const sqlite = moduleEntry(ctx, "persistence-sqlite");
   if (sqlite !== undefined && isRecord(sqlite.config) && sqlite.config.file === ":memory:") unmet.push("persistence-sqlite's file is :memory:; a queue that vanishes on restart gains nothing");
   if ((await eventPayloadRule.check(ctx)).length > 0) unmet.push("an open steps/closed-event-input finding exists");
-  if ((await emitsRule.check(ctx)).some((f) => f.fix.kind === "ask" || f.fix.kind === "manual")) unmet.push("an open modules/emits finding exists");
+  const emitsFindings = await emitsRule.check(ctx);
+  if (emitsFindings.some((f) => f.fix.kind === "ask" || f.fix.kind === "manual")) unmet.push("an open modules/emits finding exists");
+  if (emitsFindings.some((f) => f.severity === "info")) unmet.push("a module computing its events with emitsFromConfig is only partly checked by modules/emits");
   const { blockers } = await switchAvailability(ctx, defaultRelayPipelines(ctx));
   unmet.push(...blockers);
   const verification = await verifySwitch(ctx, defaultRelayPipelines(ctx));

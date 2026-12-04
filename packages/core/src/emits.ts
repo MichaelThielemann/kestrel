@@ -2,6 +2,7 @@ import type { EventEntry, ModuleDefinition } from "./defineModule.ts";
 import type { UnemittedEventWarning } from "./bootWarning.ts";
 import { pipelineSteps, type PipelineDefinition } from "./definePipeline.ts";
 import { logWarn, type Logger } from "./logger.ts";
+import { describeConfigIssue, effectiveModuleConfig, type ConfigDefaults } from "./zodSchema.ts";
 
 const EVENTS_EMIT = "events.emit";
 
@@ -23,6 +24,20 @@ export function eventsFromConfig(mod: ModuleDefinition, config: unknown): string
   return [...new Set(names)];
 }
 
+/**
+ * The event names a module's `emitsFromConfig` returns for one config entry, with the entry's config and defaults
+ * merged and parsed and the names checked exactly as boot does. `{ error }` carries the text boot would fail with;
+ * a module without `emitsFromConfig` yields no names.
+ */
+export function moduleEventsFromConfig(mod: ModuleDefinition, entry: { config?: unknown; defaults?: ConfigDefaults | undefined } = {}): { events: string[] } | { error: string } {
+  if (mod.emitsFromConfig === undefined) return { events: [] };
+  const effective = effectiveModuleConfig(entry);
+  const parsed = mod.configSchema.safeParse(effective);
+  if (!parsed.success) return { error: `invalid config: ${parsed.error.issues.map((i) => describeConfigIssue(mod.configSchema, i, effective)).join("; ")}` };
+  const events = eventsFromConfig(mod, parsed.data);
+  return typeof events === "string" ? { error: events } : { events };
+}
+
 export function warnUnemittedEvents(modules: readonly ModuleDefinition[], computedEmits: ReadonlyMap<ModuleDefinition, readonly string[]>, definitions: ReadonlyMap<string, PipelineDefinition>, events: readonly EventEntry[], logger: Logger): UnemittedEventWarning[] {
   const emitted = new Set<string>();
   for (const def of definitions.values()) {
@@ -35,7 +50,7 @@ export function warnUnemittedEvents(modules: readonly ModuleDefinition[], comput
   const warnings: UnemittedEventWarning[] = [];
   for (const entry of events) {
     if (emitted.has(entry.event)) continue;
-    const message = "event trigger listens to an event no pipeline emits via events.emit and no module declares in emits";
+    const message = "event trigger listens to an event no pipeline emits via events.emit and no module declares in emits or emitsFromConfig";
     logWarn(logger, message, { event: entry.event, pipeline: entry.pipeline });
     warnings.push({ code: "unemitted-event", message, pipeline: entry.pipeline, event: entry.event });
   }

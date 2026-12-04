@@ -126,6 +126,17 @@ describe("offer/event-queue", () => {
     expect(partial[0]?.message).toContain("an open modules/emits finding exists");
   });
 
+  it("blocks while a module computing its events with emitsFromConfig is only partly checked", async () => {
+    const p = await directProject();
+    const file = join(dir, "importer.ts");
+    await writeFile(file, 'export default defineModule({ name: "importer/default", emitsFromConfig: () => ["importer.due"], async setup() { return {}; } });\n');
+    const importer: ModuleDefinition = { name: "importer/default", provides: [], requires: [], emitsFromConfig: () => ["importer.due"], configSchema: z.object({}), async setup() { return {}; } };
+    const withModule: LoadedProject = { ...p, input: { ...p.input, modules: [...p.input.modules, importer] }, moduleFiles: new Map([["importer/default", file]]) };
+    const findings = await queueOfferRule.check(contextFor(withModule));
+    expect(findings[0]?.message).toContain("only partly checked by modules/emits");
+    expect(findings[0]?.message).not.toContain("an open modules/emits finding exists");
+  });
+
   it("reports the unmet conditions when nothing emits an event", async () => {
     const p = await directProject();
     p.input.config.triggers = p.input.config.triggers.filter((t) => !("event" in t));
