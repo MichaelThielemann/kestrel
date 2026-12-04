@@ -138,7 +138,7 @@ Frozen means a `defineContract` interface and its own types — they do not chan
 change request goes to a human, never straight into the file. Concretely, this package's frozen
 surface is: every contract listed above; `query`'s shared vocabulary (`Condition`, `Filter`,
 `FindOptions`, `Page`); `links`'s `content@1` underpinning (`INTERNAL_REF`, `InternalRef`,
-`LinkTarget`); `verifiedUser`'s and `knownDevice`'s `Context` augmentations; `authn.steps`'s step-set declaration
+`LinkTarget`); `verifiedUser`'s, `knownDevice`'s and `transferContext`'s `Context` augmentations; `authn.steps`'s step-set declaration
 (`AUTHN_STEPS`); `events.steps`'s step-set declaration and payload/status shapes
 (`EVENT_DELIVERY_STEPS`, `EventIdentity`, `EventEnvelope`, `DeliveryStatus`, `DELIVERY_STATUS_SCHEMA`,
 `RELAY_SCHEMA`, `RelayEntry`, `RelayReport`); and `stepSet`'s `StepSet` type, the shape of every
@@ -183,6 +183,9 @@ frozen shapes in `events.steps`), `helpers/persistence.owned` (`ownedPersistence
 `HTML_ID_PATTERN`, `isAllowedHtmlUrl`, `normalizeHtmlAttributes`),
 `helpers/session` (`SESSION_COOKIE`, `SECURE_SESSION_COOKIE`, `sessionCookieName`, `requestToken`, `sessionCookie`,
 `clearedSessionCookie`, `crossOriginRefusal`, `sessionSteps`, `sessionStepDescriptions`),
+`helpers/transfer` (`GENERATED_ID`, `isGeneratedId` — the lower-case UUID form every module generates its ids in,
+the only form a step that takes an id from outside accepts — and `actorSteps`, `actorStepDescriptions`,
+the `authn.identifyActor` step an authn module builds on its own user lookup),
 `helpers/password` (`hashPassword`, `hashPasswordAsync`, `checkPasswordHash`, `malformedHashError`, `deriveKey`,
 `verifyParsedPassword`, `verifyPassword`, `verifyPasswordAsync`, `weakerThan`, `SCRYPT_PARAMS`, `SCRYPT2_PARAMS`,
 `MAX_SCRYPT_MEMORY`),

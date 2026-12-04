@@ -1338,6 +1338,9 @@
         "authn.verifyUser",
         "authn.requireAbsentUser",
         "authn.createUser",
+        "authn.identifyActor",
+        "authn.importUser",
+        "authn.planImport",
         "authn.listUsers",
         "authn.getUser",
         "authn.updateUser",
@@ -9560,6 +9563,131 @@
         "errors": {
           "400": "invalid input",
           "409": "username already exists"
+        }
+      }
+    },
+    {
+      "name": "authn.identifyActor",
+      "module": "authn/multi",
+      "factory": false,
+      "description": {
+        "summary": "Identify the user an event run acts for (actor.userId) with the account's current claims; refuses any trigger but an event, and an unknown or deactivated account",
+        "reads": [
+          "actor"
+        ],
+        "writes": [
+          "identity"
+        ],
+        "errors": {
+          "401": "the run names no acting user, or the account does not exist or is deactivated",
+          "403": "the run's trigger is not an event"
+        }
+      }
+    },
+    {
+      "name": "authn.importUser",
+      "module": "authn/multi",
+      "factory": false,
+      "description": {
+        "summary": "Create the user of an imported entry under params.id, deactivated and with a password nobody knows; an administrator sets a password and activates it. Only a lower-case UUID is accepted as id",
+        "reads": [
+          "params.id"
+        ],
+        "writes": [
+          "result"
+        ],
+        "input": {
+          "type": "object",
+          "properties": {
+            "username": {
+              "type": "string"
+            },
+            "roles": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "active": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "username"
+          ],
+          "additionalProperties": true
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "username": {
+              "type": "string"
+            },
+            "roles": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "active": {
+              "type": "boolean"
+            },
+            "createdAt": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "id",
+            "username",
+            "roles",
+            "active",
+            "createdAt"
+          ]
+        },
+        "errors": {
+          "400": "the id is not a lower-case UUID, or the name or a role is empty",
+          "409": "the id is taken (`details.reason` `exists`) or another user has the name (`username`)"
+        }
+      }
+    },
+    {
+      "name": "authn.planImport",
+      "module": "authn/multi",
+      "factory": false,
+      "description": {
+        "summary": "Compare an imported user with the stored user of params.id, else with the one of the same name as stored (trimmed, NFC), and write the verdict to importCheck; writes nothing else",
+        "reads": [
+          "params.id"
+        ],
+        "writes": [
+          "importCheck"
+        ],
+        "input": {
+          "type": "object",
+          "properties": {
+            "username": {
+              "type": "string"
+            },
+            "roles": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "active": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "username"
+          ],
+          "additionalProperties": true
+        },
+        "errors": {
+          "400": "the id is not a lower-case UUID, or the name or a role is empty"
         }
       }
     },

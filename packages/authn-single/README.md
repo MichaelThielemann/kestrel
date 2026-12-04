@@ -7,6 +7,10 @@ client-visible failure is `UNAUTHENTICATED` (401). `authn.loadIdentity` and `aut
 pipeline that runs `authn.requireUser` first (boot's dataflow check enforces it) and answer
 `UNAUTHENTICATED` when identity or token is missing anyway.
 
+`authn.identifyActor` writes the configured user's `identity` for an event run whose `actor.userId` is the
+configured `username`; another user is `UNAUTHENTICATED`, a trigger other than an event `FORBIDDEN`. It is a step
+of this module, not part of the `authn` step set.
+
 Login derives the scrypt key on the libuv thread pool (`verifyPasswordAsync`) and does so for any
 username, so a wrong username takes as long as a wrong password.
 
@@ -59,5 +63,6 @@ multi-factor requirement uses `authn-multi` with `mfa-totp`.
 | `authn.requireUser` | Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin | – | `token`, `identity` | – | – | 401 not authenticated; 403 a state-changing request authenticated by the session cookie is not from the same origin | portable | no |
 | `authn.loadIdentity` | Current identity | `identity` | `result` | – | { id: string, claims: object, … } | 401 not authenticated | portable | no |
 | `authn.logout` | End the current session and remove the session cookie | `token` | `responseHeaders`, `result` | – | { ok: boolean, … } | 401 not authenticated | portable | no |
+| `authn.identifyActor` | Identify the user an event run acts for (actor.userId) with the account's current claims; refuses any trigger but an event, and an unknown or deactivated account | `actor` | `identity` | – | – | 401 the run names no acting user, or the account does not exist or is deactivated; 403 the run's trigger is not an event | beside | no |
 
 <!-- kestrel-docs:end -->

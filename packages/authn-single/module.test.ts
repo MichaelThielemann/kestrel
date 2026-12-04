@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { AUTHN_STEP_KEYS, authnStepsContractTests, writesByStepOf } from "@michaelthielemann/kestrel-contracts/authn.steps.contract.test";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import type { Context, TriggerKind } from "@michaelthielemann/kestrel/context";
 import type { Contract } from "@michaelthielemann/kestrel/defineContract";
 import type { Deps } from "@michaelthielemann/kestrel/defineModule";
 import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
+import { ok } from "@michaelthielemann/kestrel/result";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import { hashPassword } from "./impl.ts";
 import module, { configSchema } from "./module.ts";
@@ -106,5 +108,37 @@ describe("authn/single account names at sign-in", () => {
     const logger = { ...silentLogger, warn: (message: string) => void warnings.push(message) };
     await module.setup(configSchema.parse({ username: "admin", passwordHash: "scrypt$abcd$zz" }), { ...deps, logger });
     expect(warnings).toEqual([expect.stringContaining("authn/single: passwordHash checks no password") as unknown]);
+  });
+});
+
+describe("authn/single: authn.identifyActor", () => {
+  const pipeline = definePipeline({ name: "actAs", steps: ["load.entry", "authn.identifyActor", "seen.identity"] });
+  async function actAs(userId: string, kind: TriggerKind = "event") {
+    const instance = await boot();
+    let seen: unknown;
+    const res = await runPipeline(pipeline, { trigger: { kind, name: "transfer.test" } }, {
+      modules: [{ module, instance }],
+      steps: {
+        "load.entry": async (ctx: Context) => ok({ ...ctx, actor: { userId } }),
+        "seen.identity": async (ctx: Context) => {
+          seen = ctx.identity;
+          return ok(ctx);
+        },
+      },
+      writes: { "load.entry": ["actor"] },
+    });
+    return { res, seen };
+  }
+
+  it("writes the identity of the one configured user", async () => {
+    const { res, seen } = await actAs("admin");
+    expect(res.status).toBe(200);
+    expect(seen).toEqual({ id: "admin", claims: { roles: ["admin"] } });
+  });
+
+  it("refuses any other user with 401 and any trigger but an event with 403", async () => {
+    expect((await actAs("someone")).res.code).toBe("UNAUTHENTICATED");
+    expect((await actAs("admin", "http")).res.code).toBe("FORBIDDEN");
+    expect((await actAs("admin", "cron")).res.code).toBe("FORBIDDEN");
   });
 });

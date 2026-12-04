@@ -5,6 +5,8 @@ import { customFailure, err, failure, isErr, ok, type KestrelError, type Result 
 import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
 import { checkPasswordHash, hashPassword, hashPasswordAsync, malformedHashError, SCRYPT2_PARAMS, verifyParsedPassword, weakerThan, type ParsedPasswordHash, type PasswordHashFormat } from "@michaelthielemann/kestrel-contracts/helpers/password";
 import { requestToken, type SessionCookieOptions } from "@michaelthielemann/kestrel-contracts/helpers/session";
+import { isGeneratedId } from "@michaelthielemann/kestrel-contracts/helpers/transfer";
+import type { ImportCheck } from "@michaelthielemann/kestrel-contracts/transferContext";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 
 export { hashPassword, verifyPassword, verifyPasswordAsync } from "@michaelthielemann/kestrel-contracts/helpers/password";
@@ -79,6 +81,14 @@ export interface UserPatch {
   roles?: string[];
 }
 
+/** A user as a file to import names it: its id on the target, name and roles, and optionally whether it is active. */
+export interface ImportedUser {
+  id: string;
+  username: string;
+  roles: string[];
+  active?: boolean;
+}
+
 export interface AuthnMulti extends Authn {
   readonly sessionCookie: SessionCookieOptions;
   /** The credential field that names the user: `username` or `email`. */
@@ -98,6 +108,12 @@ export interface AuthnMulti extends Authn {
   recentlyAuthenticated(token: string, maxAgeSeconds: number): Promise<Result<boolean, AuthnMultiError>>;
   /** Checks the password of the session's user and, when it matches, marks the session as authenticated now. */
   confirmPassword(token: string, password: string): Promise<Result<boolean, AuthnMultiError>>;
+  /** The identity of the user `id` with its current claims; `null` for an unknown or deactivated account. */
+  actorIdentity(id: string): Promise<Result<Identity | null, AuthnMultiError>>;
+  /** Creates `user` under its given id, deactivated and with a password nobody knows. `CONFLICT` with `details.reason` `"exists"` when the id is taken, `"username"` when another account holds the name. */
+  importUser(user: ImportedUser): Promise<Result<PublicUser, AuthnMultiError>>;
+  /** Compares `user` with the stored account of the same id, else with the one holding the same name, as stored (trimmed, NFC); writes nothing. */
+  planImport(user: ImportedUser): Promise<Result<ImportCheck, AuthnMultiError>>;
 }
 
 function publicUser(user: User): PublicUser {
@@ -146,6 +162,19 @@ function recoveryDigest(username: string, passwordHash: string): string {
 
 function sameRoles(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((role, i) => role === b[i]);
+}
+
+function sameAccount(stored: User, entry: ImportedUser): boolean {
+  const roles = (list: readonly string[]): string[] => [...new Set(list)].sort();
+  return stored.username === canonicalName(entry.username) && sameRoles(roles(stored.roles), roles(entry.roles)) && (entry.active === undefined || entry.active === stored.active);
+}
+
+function checkImported(user: ImportedUser): Result<string, KestrelError<"VALIDATION">> {
+  if (!isGeneratedId(user.id)) return err(failure("VALIDATION", "authn/multi: an imported user's id must be a lower-case UUID"));
+  const username = canonicalName(user.username);
+  if (username === "") return err(failure("VALIDATION", "authn/multi: username must not be empty"));
+  const rolesCheck = checkRoles(user.roles);
+  return isErr(rolesCheck) ? rolesCheck : ok(username);
 }
 
 export async function createAuthnMulti(config: Config, db: Persistence, now: () => number = Date.now, authz?: Authz, logger?: Logger): Promise<AuthnMulti> {
@@ -449,6 +478,38 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
       if (isErr(found)) return found;
       const authTime = found.value?.authTime;
       return ok(typeof authTime === "number" && now() - authTime <= maxAgeSeconds * 1000);
+    },
+    async actorIdentity(id) {
+      const found = await db.findOne<User>(USERS, { id });
+      if (isErr(found)) return found;
+      return ok(found.value && found.value.active ? identity(found.value) : null);
+    },
+    async importUser(user) {
+      const checked = checkImported(user);
+      if (isErr(checked)) return checked;
+      const username = checked.value;
+      const byId = await db.findOne<User>(USERS, { id: user.id });
+      if (isErr(byId)) return byId;
+      if (byId.value) return err(failure("CONFLICT", `authn/multi: user ${user.id} already exists`, { details: { reason: "exists" } }));
+      const byName = await db.findOne<User>(USERS, { username });
+      if (isErr(byName)) return byName;
+      if (byName.value) return err(failure("CONFLICT", `authn/multi: user "${username}" already exists`, { details: { reason: "username" } }));
+      const passwordHash = await hashPasswordAsync(randomBytes(32).toString("base64url"), { format });
+      const created = await db.createOne<User>(USERS, { id: user.id, username, passwordHash, roles: user.roles, active: false, createdAt: now() });
+      if (isErr(created)) return created.error.code === "CONFLICT" ? err(failure("CONFLICT", `authn/multi: user "${username}" already exists`, { details: { reason: created.error.details?.field === "username" ? "username" : "exists" } })) : created;
+      return ok(publicUser(created.value));
+    },
+    async planImport(user) {
+      const checked = checkImported(user);
+      if (isErr(checked)) return checked;
+      const byId = await db.findOne<User>(USERS, { id: user.id });
+      if (isErr(byId)) return byId;
+      const byName = await db.findOne<User>(USERS, { username: checked.value });
+      if (isErr(byName)) return byName;
+      if (byId.value && byName.value && byName.value.id !== byId.value.id) return ok({ status: "conflict", existingId: byId.value.id, reason: "username" });
+      const stored = byId.value ?? byName.value;
+      if (!stored) return ok({ status: "new" });
+      return ok(sameAccount(stored, user) ? { status: "unchanged", existingId: stored.id } : { status: "changed", existingId: stored.id, reason: "differs" });
     },
     async confirmPassword(token, password) {
       const id = sessionId(token);

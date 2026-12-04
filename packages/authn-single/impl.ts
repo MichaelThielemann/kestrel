@@ -17,6 +17,8 @@ export interface Config {
 
 export interface AuthnSingle extends Authn {
   readonly sessionCookie: SessionCookieOptions;
+  /** The identity of the one configured user when `id` names it, else `null`. */
+  actorIdentity(id: string): Promise<Result<Identity | null, AuthnError>>;
 }
 
 function configuredHash(config: Config, logger: Logger | undefined): { hash: ParsedPasswordHash; usable: boolean } {
@@ -58,6 +60,9 @@ export function createAuthnSingle(config: Config, now: () => number = Date.now, 
         return ok(null);
       }
       return ok(identity());
+    },
+    async actorIdentity(id): Promise<Result<Identity | null, AuthnError>> {
+      return ok(id === config.username ? identity() : null);
     },
     async logout(token): Promise<Result<void, AuthnError>> {
       sessions.delete(token);

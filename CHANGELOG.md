@@ -9,6 +9,15 @@ against the rule reference.
 
 ### Added
 
+- `contracts`: `transferContext` declares the context members `actor`, `remap`, `foundRefs` and `importCheck` that
+  steps writing entries taken from a file exchange (no contract); `helpers/transfer` holds `isGeneratedId` (the
+  lower-case UUID form of every generated id) and the builder of `authn.identifyActor`.
+- `authn-multi`, `authn-single`: `authn.identifyActor` writes `identity` for the user an event run acts for
+  (`actor.userId`) with the account's current roles; it refuses any trigger but an event, and an unknown or
+  deactivated account. `authn-multi` also gains `authn.importUser`, which creates a user under a given lower-case
+  UUID, deactivated and without a usable password, and `authn.planImport`, which compares a user to import with the
+  stored one of the same id or name and writes the verdict to `importCheck`. None of them is part of the `authn`
+  step set.
 - Core: a module may declare event names that depend on its config with the optional `emitsFromConfig(config)` beside
   `emits`. Boot evaluates it with the parsed config: its names silence the unemitted-event warning, are listed in the
   manifest's `emits` and by `kestrel explain`, and the module is set up after the event trigger hook. `kestrel upgrade`'s

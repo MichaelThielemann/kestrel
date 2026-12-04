@@ -144,6 +144,9 @@ username is `CONFLICT` (409), the last admin guard is `LAST_ADMIN` (409).
 | `authn.loadIdentity` | `identity` | `result` | `UNAUTHENTICATED` |
 | `authn.logout` | `token` | `responseHeaders`, `result` | `UNAUTHENTICATED`, `TRANSIENT` |
 | `authn.createUser` | – | `result` | `VALIDATION`, `CONFLICT`, `TRANSIENT` |
+| `authn.identifyActor` | `actor` | `identity` | `UNAUTHENTICATED`, `FORBIDDEN` (not an event run), `TRANSIENT` |
+| `authn.importUser` | `params.id` | `result` | `VALIDATION`, `CONFLICT` (`details.reason` `exists` or `username`), `TRANSIENT` |
+| `authn.planImport` | `params.id` | `importCheck` | `VALIDATION`, `TRANSIENT` |
 | `authn.listUsers` | – | `result` | `TRANSIENT` |
 | `authn.getUser` | `params.id` | `result` | `NOT_FOUND`, `TRANSIENT` |
 | `authn.updateUser` | `params.id` | `result` | `VALIDATION`, `CONFLICT`, `NOT_FOUND`, `LAST_ADMIN`, `TRANSIENT` |
@@ -156,6 +159,19 @@ username is `CONFLICT` (409), the last admin guard is `LAST_ADMIN` (409).
 | `authn.endSessions` | `identity`, `params.id` | `result` | `VALIDATION` (self), `TRANSIENT` |
 | `authn.requireRecentAuth:<seconds>` | `token` | – | `UNAUTHENTICATED`, `REAUTH_REQUIRED`, `TRANSIENT` |
 | `authn.confirmPassword` | `token` | `result` | `VALIDATION`, `UNAUTHENTICATED`, `TRANSIENT` |
+
+**Importing users.** Three steps serve a pipeline that writes a user taken from a file, outside any request.
+They are this module's own, not part of the `authn` step set. `authn.identifyActor` runs only on an event trigger
+(anything else is `FORBIDDEN`): it reads `actor.userId`, which the step loading the run's work writes, and writes
+`identity` with the account's current roles, so a role taken away during a long import stops the next run at its
+permission check; an unknown or deactivated account is `UNAUTHENTICATED`. `authn.importUser` creates the user of
+`params.id` with `username` and `roles` from the payload, deactivated and with a random password nobody knows; an
+administrator sets a password and activates the account. It takes the id only in the form the module generates,
+a lower-case UUID, and refuses anything else with `VALIDATION`; a taken id is `CONFLICT` with
+`details.reason: "exists"`, a name another account holds `CONFLICT` with `"username"`. `authn.planImport` writes
+nothing but `importCheck`: `new`, or, against the account of the same id or else the one with the same name as
+stored (trimmed, NFC), `unchanged` or `changed` (name, roles as a set, and `active` when the payload has it) with
+`existingId`; `conflict` with `reason: "username"` when the id names one account and the name another.
 
 **Recent authentication.** A session remembers when its password was last checked: at login, on
 `changePassword` for the session that made the change, and through `authn.confirmPassword`
@@ -210,6 +226,9 @@ concerns), an e-mail field.
 | `authn.verifyUser:<arg>` | Verify the user reference at payload.<arg>: it must be a user id, { id }, or null. Writes its canonical { id, name } to verifiedUser, or null when there was none to verify. authn.verifyUser:reassignTo reads payload.reassignTo; authn.verifyUser:result.reassignTo reads payload.result.reassignTo, the shape an event hands over | `payload.<arg>` | `verifiedUser` | { <arg>?: string \| object \| null, … } | – | 400 the value is neither a user id, { id } nor null, or the user is not active; 404 user not found | beside | yes |
 | `authn.requireAbsentUser` | Require that params.id is the id of no user, active or not; the guard of the routes that clean up after a deleted user. An id that is not a UUID, the form of every user id, is refused | `params.id` | – | – | – | 400 params.id is not a user id; 409 the user still exists | beside | yes |
 | `authn.createUser` | Create a user | – | `result` | { username: string, password: string, roles?: string[] } | { id: string, username: string, roles: string[], active: boolean, createdAt: number, … } | 400 invalid input; 409 username already exists | beside | no |
+| `authn.identifyActor` | Identify the user an event run acts for (actor.userId) with the account's current claims; refuses any trigger but an event, and an unknown or deactivated account | `actor` | `identity` | – | – | 401 the run names no acting user, or the account does not exist or is deactivated; 403 the run's trigger is not an event | beside | no |
+| `authn.importUser` | Create the user of an imported entry under params.id, deactivated and with a password nobody knows; an administrator sets a password and activates it. Only a lower-case UUID is accepted as id | `params.id` | `result` | { username: string, roles?: string[], active?: boolean, … } | { id: string, username: string, roles: string[], active: boolean, createdAt: number, … } | 400 the id is not a lower-case UUID, or the name or a role is empty; 409 the id is taken (`details.reason` `exists`) or another user has the name (`username`) | beside | no |
+| `authn.planImport` | Compare an imported user with the stored user of params.id, else with the one of the same name as stored (trimmed, NFC), and write the verdict to importCheck; writes nothing else | `params.id` | `importCheck` | { username: string, roles?: string[], active?: boolean, … } | – | 400 the id is not a lower-case UUID, or the name or a role is empty | beside | no |
 | `authn.listUsers` | List users | – | `result` | – | object[] | – | beside | no |
 | `authn.getUser` | One user | `params.id` | `result` | – | { id: string, username: string, roles: string[], active: boolean, createdAt: number, … } | 404 user not found | beside | no |
 | `authn.updateUser` | Rename a user or set their roles (a role change ends their sessions) | `params.id` | `result` | { username?: string, roles?: string[] } | { id: string, username: string, roles: string[], active: boolean, createdAt: number, … } | 400 neither username nor roles given, or an empty one; 404 user not found; 409 username already exists (`CONFLICT`), or the last active admin would lose the admin permission (`LAST_ADMIN`) | beside | yes |

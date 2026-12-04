@@ -3,13 +3,15 @@ import { AUTHN } from "@michaelthielemann/kestrel-contracts/authn";
 import { AUTHZ } from "@michaelthielemann/kestrel-contracts/authz";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
 import "@michaelthielemann/kestrel-contracts/verifiedUser";
+import "@michaelthielemann/kestrel-contracts/transferContext";
+import { actorStepDescriptions, actorSteps } from "@michaelthielemann/kestrel-contracts/helpers/transfer";
 import { sessionCookie, sessionStepDescriptions, sessionSteps } from "@michaelthielemann/kestrel-contracts/helpers/session";
 import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule, type JsonSchema, type ModuleWarningInput } from "@michaelthielemann/kestrel/defineModule";
 import { customFailure } from "@michaelthielemann/kestrel/errors";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
-import { createAuthnMulti, type AuthnMulti } from "./impl.ts";
+import { createAuthnMulti, type AuthnMulti, type ImportedUser } from "./impl.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
 function payloadPath(ctx: Context, path: string): unknown {
@@ -43,6 +45,22 @@ export const configSchema = z
       .describe("Emergency access after a lockout: at the next start, sets passwordHash on the existing account named username and ends its sessions, once per value; remove it once the account has signed in"),
   })
   .strict();
+
+function importedUser(ctx: Context): ImportedUser | string {
+  const id = ctx.params.id;
+  const username = ctx.payload.username;
+  const roles = ctx.payload.roles ?? [];
+  const active = ctx.payload.active;
+  if (id === undefined) return "params.id is required";
+  if (typeof username !== "string") return "username is required";
+  if (!Array.isArray(roles) || !roles.every((r): r is string => typeof r === "string")) return "roles must be a list of role names";
+  if (active !== undefined && typeof active !== "boolean") return "active must be true or false";
+  return { id, username, roles, ...(active === undefined ? {} : { active }) };
+}
+
+const IMPORTED_USER_INPUT: JsonSchema = { type: "object", properties: { username: { type: "string" }, roles: { type: "array", items: { type: "string" } }, active: { type: "boolean" } }, required: ["username"], additionalProperties: true };
+
+const USER_OUTPUT: JsonSchema = { type: "object", properties: { id: { type: "string" }, username: { type: "string" }, roles: { type: "array", items: { type: "string" } }, active: { type: "boolean" }, createdAt: { type: "number" } }, required: ["id", "username", "roles", "active", "createdAt"] };
 
 function credentials(payload: Record<string, unknown>): Record<string, string> {
   return Object.fromEntries(Object.entries(payload).filter((e): e is [string, string] => typeof e[1] === "string"));
@@ -127,6 +145,21 @@ export default defineModule({
       const created = await authn.createUser({ username, password, roles });
       if (isErr(created)) return ctx.fail(created.error);
       return ok({ ...ctx, result: created.value });
+    },
+    ...actorSteps((id) => authn.actorIdentity(id)),
+    importUser: async (ctx: Context) => {
+      const user = importedUser(ctx);
+      if (typeof user === "string") return ctx.fail("VALIDATION", `authn.importUser: ${user}`);
+      const created = await authn.importUser(user);
+      if (isErr(created)) return ctx.fail(created.error);
+      return ok({ ...ctx, result: created.value });
+    },
+    planImport: async (ctx: Context) => {
+      const user = importedUser(ctx);
+      if (typeof user === "string") return ctx.fail("VALIDATION", `authn.planImport: ${user}`);
+      const planned = await authn.planImport(user);
+      if (isErr(planned)) return ctx.fail(planned.error);
+      return ok({ ...ctx, importCheck: planned.value });
     },
     listUsers: async (ctx: Context) => {
       const users = await authn.listUsers();
@@ -272,6 +305,22 @@ export default defineModule({
       input: { type: "object", properties: { username: { type: "string" }, password: { type: "string" }, roles: { type: "array", items: { type: "string" } } }, required: ["username", "password"], additionalProperties: false },
       output: { type: "object", properties: { id: { type: "string" }, username: { type: "string" }, roles: { type: "array", items: { type: "string" } }, active: { type: "boolean" }, createdAt: { type: "number" } }, required: ["id", "username", "roles", "active", "createdAt"] },
       errors: { 400: "invalid input", 409: "username already exists" },
+    },
+    ...actorStepDescriptions,
+    importUser: {
+      summary: "Create the user of an imported entry under params.id, deactivated and with a password nobody knows; an administrator sets a password and activates it. Only a lower-case UUID is accepted as id",
+      reads: ["params.id"],
+      writes: ["result"],
+      input: IMPORTED_USER_INPUT,
+      output: USER_OUTPUT,
+      errors: { 400: "the id is not a lower-case UUID, or the name or a role is empty", 409: "the id is taken (`details.reason` `exists`) or another user has the name (`username`)" },
+    },
+    planImport: {
+      summary: "Compare an imported user with the stored user of params.id, else with the one of the same name as stored (trimmed, NFC), and write the verdict to importCheck; writes nothing else",
+      reads: ["params.id"],
+      writes: ["importCheck"],
+      input: IMPORTED_USER_INPUT,
+      errors: { 400: "the id is not a lower-case UUID, or the name or a role is empty" },
     },
     listUsers: {
       summary: "List users",

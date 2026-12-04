@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { AUTHN } from "@michaelthielemann/kestrel-contracts/authn";
 import { sessionCookie, sessionStepDescriptions, sessionSteps } from "@michaelthielemann/kestrel-contracts/helpers/session";
+import { actorStepDescriptions, actorSteps } from "@michaelthielemann/kestrel-contracts/helpers/transfer";
 import type { Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
@@ -43,10 +44,12 @@ export default defineModule({
       return ok({ ...ctx, token: session.value.token, identity: session.value.identity, responseHeaders, result: session.value });
     },
     ...sessionSteps(authn, () => authn.sessionCookie),
+    ...actorSteps((id) => authn.actorIdentity(id)),
   }),
 
   describe: () => ({
     login: { summary: "Log in with credentials; the token comes back in the body and in an HttpOnly session cookie", reads: [], writes: ["token", "identity", "responseHeaders", "result"], input: { type: "object", properties: { username: { type: "string", maxLength: 320 }, password: { type: "string" }, code: { type: "string" } }, required: ["username", "password"], additionalProperties: false }, output: { type: "object", properties: { token: { type: "string" }, identity: { type: "object", properties: { id: { type: "string" }, claims: { type: "object", additionalProperties: true } }, required: ["id", "claims"] } }, required: ["token", "identity"] }, errors: { 401: "invalid credentials" } },
     ...sessionStepDescriptions,
+    ...actorStepDescriptions,
   }),
 });

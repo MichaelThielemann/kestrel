@@ -22,6 +22,8 @@ export const OBJECT_BINDING_REGISTRY: Record<string, ObjectBindingDisposition> =
   [key("authn/multi", "updateUser")]: { kind: "waiver", reason: "params.id names the only user this step acts on; there is no second object to bind to." },
   [key("mfa/totp", "forget")]: { kind: "waiver", reason: "params.id or the event payload's id names the only user this step acts on; there is no second object to bind to." },
   [key("authn/multi", "setPassword")]: { kind: "waiver", reason: "params.id names the only user this step acts on; there is no second object to bind to." },
+  [key("authn/multi", "importUser")]: { kind: "waiver", reason: "params.id is the id the new user is created under, not an existing object; a taken id is refused with CONFLICT." },
+  [key("authn/multi", "planImport")]: { kind: "waiver", reason: "params.id names the only user compared with, and the step writes nothing but importCheck." },
   [key("authn/multi", "deleteUser")]: { kind: "test", file: "authn-multi/module.test.ts", title: "deleteUser keeps the user when the reassign target is unknown, inactive, themselves or not an id" },
 
   [key("content/default", "get")]: { kind: "waiver", reason: "the only request-controlled value beside params.id is the query locale, not an object id." },
