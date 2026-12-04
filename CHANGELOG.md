@@ -9,6 +9,13 @@ against the rule reference.
 
 ### Added
 
+- `examples/minimal` has a `news` collection under the `default` workflow of `workflow-default`, wired by hand: the
+  routes `POST /admin/news/:id/workflow/publish` and `…/unpublish` (permission `news.publish`, which editors lack),
+  status, history and schedules under `/admin/news/:id/workflow`, the cron pipeline `emitDueTransitions`, the event
+  pipeline `runScheduledNewsTransition` on `workflow.due` and `reassignWorkflowActor` on `user.deleted`. `docs/api.md`
+  describes the routes, and its personal-data table lists the workflow tables.
+- `upgrade`: the sandbox of `kestrel check`, `manifest` and `openapi` runs the `setup()` of `workflow-default` like the
+  other official modules that reach nothing outside the database, so a project with it is no longer reported as outside.
 - `workflow-default`: planned transitions run. `workflow.emitDue` (cron) claims the due schedules with a conditional
   update for `claimSeconds`, so several processes on one store run each once, and raises one `workflow.due` per schedule
   through `events@1`; the module declares it in `emits`, and boot fails when a pipeline runs the step without an

@@ -168,4 +168,6 @@ and records it under the default locale.
 | `workflow.remove:<arg>` | After a <arg> document or translation was removed: drop its history and schedules | `params.id`, `params.locale?` | – | ?locale: string | – | 400 missing id | portable | yes |
 | `workflow.reassignActor` | Replace the account in `params.id` or the event payload's `id` in workflow history and schedules with the `verifiedUser` a preceding step verified, or with the anonymous actor | `params.id`, `payload`, `verifiedUser` | `result` | object | { from: string, to: object \| null, workflow: number, … } | 400 no user id, or the former actor again | portable | yes |
 
+Used by 15 of 132 pipelines in `examples/minimal`.
+
 <!-- kestrel-docs:end -->

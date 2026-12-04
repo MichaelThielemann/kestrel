@@ -35,6 +35,7 @@
     "@michaelthielemann/kestrel-revisions-default": "workspace:*",
     "@michaelthielemann/kestrel-sanitize-svg": "workspace:*",
     "@michaelthielemann/kestrel-site-default": "workspace:*",
-    "@michaelthielemann/kestrel-validate-jsonschema": "workspace:*"
+    "@michaelthielemann/kestrel-validate-jsonschema": "workspace:*",
+    "@michaelthielemann/kestrel-workflow-default": "workspace:*"
   }
 }

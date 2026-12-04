@@ -155,7 +155,7 @@ const targetFilter = (target: WorkflowTarget): Record<string, string> => ({ coll
 
 export async function createWorkflowDefault(config: WorkflowConfig, workflows: Readonly<Record<string, ExpandedWorkflow>>, deps: WorkflowDeps): Promise<WorkflowDefault> {
   const { db, content } = deps;
-  const clock = deps.now ?? Date.now;
+  const clock = deps.now ?? (() => Date.now());
   const model = content.model();
   const locales = model.locales !== undefined && model.locales.length > 0 ? model.locales : null;
   const defaultLocale = model.defaultLocale ?? locales?.[0] ?? NO_LOCALE;

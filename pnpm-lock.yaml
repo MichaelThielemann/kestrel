@@ -188,6 +188,9 @@ importers:
       '@michaelthielemann/kestrel-validate-jsonschema':
         specifier: workspace:*
         version: link:../../packages/validate-jsonschema
+      '@michaelthielemann/kestrel-workflow-default':
+        specifier: workspace:*
+        version: link:../../packages/workflow-default
 
   packages/audit-persistence:
     dependencies:

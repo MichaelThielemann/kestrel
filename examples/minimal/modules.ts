@@ -22,6 +22,7 @@ import eventsInmemory from "@michaelthielemann/kestrel-events-inmemory";
 import eventsDirect from "@michaelthielemann/kestrel-events-direct";
 import ratelimitMemory from "@michaelthielemann/kestrel-ratelimit-memory";
 import insightsDefault from "@michaelthielemann/kestrel-insights";
+import workflowDefault from "@michaelthielemann/kestrel-workflow-default";
 
 const modules = [
   blobstoreFilesystem,
@@ -47,6 +48,7 @@ const modules = [
   eventsDirect,
   ratelimitMemory,
   insightsDefault,
+  workflowDefault,
 ] as const;
 
 export default modules;

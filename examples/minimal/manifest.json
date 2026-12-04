@@ -15,7 +15,8 @@
     "validate@1",
     "migrations@1",
     "renderer@1",
-    "insights@1"
+    "insights@1",
+    "workflow@1"
   ],
   "modules": [
     {
@@ -1473,7 +1474,10 @@
                 "media.*",
                 "images.read",
                 "settings.read",
-                "redirects.*"
+                "redirects.*",
+                "news.read",
+                "news.write",
+                "news.delete"
               ]
             },
             "redacted": false
@@ -1844,6 +1848,29 @@
                 "completeWhen": {
                   "field": "status",
                   "equals": "published"
+                }
+              },
+              "news": {
+                "kind": "multi",
+                "fields": {
+                  "title": {
+                    "type": "text",
+                    "required": true,
+                    "localized": true
+                  },
+                  "body": {
+                    "type": "text",
+                    "localized": true
+                  },
+                  "status": {
+                    "type": "enum",
+                    "required": true,
+                    "localized": true,
+                    "options": [
+                      "draft",
+                      "published"
+                    ]
+                  }
                 }
               },
               "redirects": {
@@ -4115,6 +4142,275 @@
       "eventHook": false,
       "atomicScope": false,
       "emits": []
+    },
+    {
+      "name": "workflow/default",
+      "use": "@michaelthielemann/kestrel-workflow-default",
+      "version": "6.0.1",
+      "provides": [
+        "workflow@1"
+      ],
+      "requires": [
+        "persistence@1",
+        "content@1"
+      ],
+      "optional": [
+        "events@1"
+      ],
+      "config": {
+        "schema": {
+          "type": "object",
+          "properties": {
+            "collections": {
+              "type": "object",
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "const": "default"
+                  },
+                  {
+                    "const": "review"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "template": {
+                        "type": "string",
+                        "enum": [
+                          "default",
+                          "review"
+                        ]
+                      },
+                      "field": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "initial": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "live": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "states": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "object",
+                          "properties": {
+                            "locked": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "transitions": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "from": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      }
+                                    }
+                                  ]
+                                },
+                                "to": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "permission": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "when": {
+                                  "type": "array",
+                                  "items": {
+                                    "anyOf": [
+                                      {
+                                        "const": "complete"
+                                      },
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "defaultLocaleIn": {
+                                            "type": "array",
+                                            "items": {
+                                              "type": "string",
+                                              "minLength": 1
+                                            },
+                                            "minItems": 1
+                                          }
+                                        },
+                                        "required": [
+                                          "defaultLocaleIn"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "notBy": {
+                                            "type": "array",
+                                            "items": {
+                                              "type": "string",
+                                              "minLength": 1
+                                            },
+                                            "minItems": 1
+                                          }
+                                        },
+                                        "required": [
+                                          "notBy"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    ]
+                                  }
+                                },
+                                "schedulable": {
+                                  "type": "boolean"
+                                },
+                                "comment": {
+                                  "type": "string",
+                                  "enum": [
+                                    "none",
+                                    "optional",
+                                    "required"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "from",
+                                "to"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "const": false
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "latenessSeconds": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "default": 86400
+            },
+            "claimSeconds": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "default": 600
+            },
+            "dueBatch": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "default": 50
+            },
+            "scheduleMarker": {
+              "type": "string",
+              "minLength": 1,
+              "default": "schedule"
+            }
+          },
+          "required": [
+            "collections"
+          ],
+          "additionalProperties": false
+        },
+        "variables": [
+          {
+            "path": "collections",
+            "type": "record",
+            "required": true,
+            "secret": false,
+            "set": true,
+            "status": "set",
+            "value": {
+              "news": "default"
+            },
+            "redacted": false
+          },
+          {
+            "path": "latenessSeconds",
+            "type": "integer",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": 86400,
+            "redacted": false,
+            "default": 86400
+          },
+          {
+            "path": "claimSeconds",
+            "type": "integer",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": 600,
+            "redacted": false,
+            "default": 600
+          },
+          {
+            "path": "dueBatch",
+            "type": "integer",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": 50,
+            "redacted": false,
+            "default": 50
+          },
+          {
+            "path": "scheduleMarker",
+            "type": "string",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": "schedule",
+            "redacted": false,
+            "default": "schedule"
+          }
+        ]
+      },
+      "steps": [
+        "workflow.guard",
+        "workflow.apply",
+        "workflow.status",
+        "workflow.history",
+        "workflow.schedule",
+        "workflow.unschedule",
+        "workflow.emitDue",
+        "workflow.applyScheduled",
+        "workflow.remove",
+        "workflow.reassignActor"
+      ],
+      "eventHook": false,
+      "atomicScope": false,
+      "emits": [
+        "workflow.due"
+      ]
     }
   ],
   "steps": [
@@ -14849,6 +15145,917 @@
           ]
         }
       }
+    },
+    {
+      "name": "workflow.guard",
+      "module": "workflow/default",
+      "factory": true,
+      "description": {
+        "summary": "Before a content write of <arg>: refuse a change of the workflow state, keep the stored state on a restore or an import, and refuse to remove a live translation",
+        "reads": [
+          "params.id?",
+          "params.locale?",
+          "payload",
+          "revisionParent?"
+        ],
+        "writes": [
+          "payload?"
+        ],
+        "query": {
+          "locale": {
+            "type": "string"
+          }
+        },
+        "errors": {
+          "409": "the write would change the workflow state, the document is in a locked state, or the translation is live"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "workflow.apply",
+      "module": "workflow/default",
+      "factory": true,
+      "description": {
+        "summary": "Run the transition named by ?transition= on a <arg> document: check staleness, state and conditions, write the state, record the history entry under _workflow",
+        "reads": [
+          "params.id",
+          "identity"
+        ],
+        "writes": [
+          "result"
+        ],
+        "query": {
+          "locale": {
+            "type": "string"
+          },
+          "expectedUpdatedAt": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "updatedAt of the document as last read; a different stored value answers 409"
+          }
+        },
+        "input": {
+          "type": "object",
+          "properties": {
+            "comment": {
+              "type": "string",
+              "maxLength": 2000
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "extendsOutput": {
+          "type": "object",
+          "properties": {
+            "_workflow": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "collection": {
+                  "type": "string"
+                },
+                "documentId": {
+                  "type": "string"
+                },
+                "locale": {
+                  "type": "string"
+                },
+                "transition": {
+                  "type": "string"
+                },
+                "from": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string"
+                },
+                "actor": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name"
+                  ]
+                },
+                "scheduledBy": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name"
+                  ]
+                },
+                "comment": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "at": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "collection",
+                "documentId",
+                "locale",
+                "transition",
+                "from",
+                "to",
+                "actor",
+                "scheduledBy",
+                "comment",
+                "at"
+              ]
+            }
+          },
+          "required": [
+            "_workflow"
+          ]
+        },
+        "errors": {
+          "400": "missing id, unknown locale, a malformed expectedUpdatedAt or a missing required comment",
+          "404": "no such document",
+          "409": "stale, the state does not allow the transition, or a condition blocks it"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "workflow.status",
+      "module": "workflow/default",
+      "factory": true,
+      "description": {
+        "summary": "The workflow state of a <arg> document and locale, the transitions it allows for the caller and its schedules",
+        "reads": [
+          "params.id",
+          "identity"
+        ],
+        "writes": [
+          "result"
+        ],
+        "query": {
+          "locale": {
+            "type": "string"
+          }
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "collection": {
+              "type": "string"
+            },
+            "documentId": {
+              "type": "string"
+            },
+            "locale": {
+              "type": "string"
+            },
+            "state": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "options": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "transition": {
+                    "type": "string"
+                  },
+                  "to": {
+                    "type": "string"
+                  },
+                  "blocked": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "properties": {
+                      "code": {
+                        "type": "string"
+                      },
+                      "details": {
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "code"
+                    ]
+                  }
+                },
+                "required": [
+                  "transition",
+                  "to",
+                  "blocked"
+                ]
+              }
+            },
+            "schedules": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "collection": {
+                    "type": "string"
+                  },
+                  "documentId": {
+                    "type": "string"
+                  },
+                  "locale": {
+                    "type": "string"
+                  },
+                  "transition": {
+                    "type": "string"
+                  },
+                  "at": {
+                    "type": "number"
+                  },
+                  "by": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "name": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name"
+                    ]
+                  },
+                  "createdAt": {
+                    "type": "number"
+                  },
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "pending",
+                      "missed"
+                    ]
+                  },
+                  "blocked": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "properties": {
+                      "code": {
+                        "type": "string"
+                      },
+                      "details": {
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "code"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "collection",
+                  "documentId",
+                  "locale",
+                  "transition",
+                  "at",
+                  "by",
+                  "createdAt",
+                  "state",
+                  "blocked"
+                ]
+              }
+            }
+          },
+          "required": [
+            "collection",
+            "documentId",
+            "locale",
+            "state",
+            "options",
+            "schedules"
+          ]
+        },
+        "errors": {
+          "400": "missing id",
+          "404": "no such document or locale"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "workflow.history",
+      "module": "workflow/default",
+      "factory": true,
+      "description": {
+        "summary": "The transitions of a <arg> document and locale, newest first",
+        "reads": [
+          "params.id"
+        ],
+        "writes": [
+          "result"
+        ],
+        "query": {
+          "locale": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "collection": {
+                    "type": "string"
+                  },
+                  "documentId": {
+                    "type": "string"
+                  },
+                  "locale": {
+                    "type": "string"
+                  },
+                  "transition": {
+                    "type": "string"
+                  },
+                  "from": {
+                    "type": "string"
+                  },
+                  "to": {
+                    "type": "string"
+                  },
+                  "actor": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "name": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name"
+                    ]
+                  },
+                  "scheduledBy": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "name": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name"
+                    ]
+                  },
+                  "comment": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "at": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "id",
+                  "collection",
+                  "documentId",
+                  "locale",
+                  "transition",
+                  "from",
+                  "to",
+                  "actor",
+                  "scheduledBy",
+                  "comment",
+                  "at"
+                ]
+              }
+            },
+            "total": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "items",
+            "total"
+          ]
+        },
+        "errors": {
+          "400": "missing id"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "workflow.schedule",
+      "module": "workflow/default",
+      "factory": true,
+      "description": {
+        "summary": "Plan the transition named by ?transition= on a <arg> document for a later time, replacing an earlier plan of it",
+        "reads": [
+          "params.id",
+          "identity"
+        ],
+        "writes": [
+          "result"
+        ],
+        "query": {
+          "locale": {
+            "type": "string"
+          }
+        },
+        "input": {
+          "type": "object",
+          "properties": {
+            "at": {
+              "type": "number",
+              "description": "when the transition runs, in milliseconds since the epoch"
+            }
+          },
+          "required": [
+            "at"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "collection": {
+              "type": "string"
+            },
+            "documentId": {
+              "type": "string"
+            },
+            "locale": {
+              "type": "string"
+            },
+            "transition": {
+              "type": "string"
+            },
+            "at": {
+              "type": "number"
+            },
+            "by": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ]
+            },
+            "createdAt": {
+              "type": "number"
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "missed"
+              ]
+            },
+            "blocked": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "details": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "code"
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "collection",
+            "documentId",
+            "locale",
+            "transition",
+            "at",
+            "by",
+            "createdAt",
+            "state",
+            "blocked"
+          ]
+        },
+        "errors": {
+          "400": "missing id, or a time not in the future",
+          "404": "no such document or locale",
+          "409": "the transition does not start from the state the document will be in"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "workflow.unschedule",
+      "module": "workflow/default",
+      "factory": true,
+      "description": {
+        "summary": "Remove the plan of the transition named by ?transition= on a <arg> document",
+        "reads": [
+          "params.id"
+        ],
+        "writes": [
+          "result"
+        ],
+        "query": {
+          "locale": {
+            "type": "string"
+          }
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "removed": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "removed"
+          ]
+        },
+        "errors": {
+          "400": "missing id"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "workflow.emitDue",
+      "module": "workflow/default",
+      "factory": false,
+      "description": {
+        "summary": "Claim the due schedules and raise workflow.due once per schedule, each on its own; a failed delivery is listed in failed and runs again once its claim expired; mark a schedule into the live state that is too late as missed",
+        "reads": [],
+        "writes": [
+          "result"
+        ],
+        "output": {
+          "type": "object",
+          "properties": {
+            "emitted": {
+              "type": "number"
+            },
+            "late": {
+              "type": "number"
+            },
+            "failed": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "scheduleId": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "scheduleId",
+                  "message"
+                ]
+              }
+            }
+          },
+          "required": [
+            "emitted",
+            "late",
+            "failed"
+          ]
+        },
+        "atomicSafe": false
+      }
+    },
+    {
+      "name": "workflow.applyScheduled",
+      "module": "workflow/default",
+      "factory": true,
+      "description": {
+        "summary": "On workflow.due for <arg>: run the planned transition with the planner as scheduledBy and delete the schedule, or mark it missed",
+        "reads": [
+          "payload"
+        ],
+        "writes": [
+          "result"
+        ],
+        "input": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "extendsOutput": {
+          "type": "object",
+          "properties": {
+            "_workflow": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "collection": {
+                  "type": "string"
+                },
+                "documentId": {
+                  "type": "string"
+                },
+                "locale": {
+                  "type": "string"
+                },
+                "transition": {
+                  "type": "string"
+                },
+                "from": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string"
+                },
+                "actor": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name"
+                  ]
+                },
+                "scheduledBy": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name"
+                  ]
+                },
+                "comment": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "at": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "collection",
+                "documentId",
+                "locale",
+                "transition",
+                "from",
+                "to",
+                "actor",
+                "scheduledBy",
+                "comment",
+                "at"
+              ]
+            }
+          },
+          "required": [
+            "_workflow"
+          ]
+        },
+        "terminalOutput": {
+          "type": "object",
+          "properties": {
+            "skipped": {
+              "type": "string",
+              "enum": [
+                "collection",
+                "gone",
+                "missed"
+              ]
+            },
+            "blocked": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "details": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "code"
+              ]
+            }
+          },
+          "required": [
+            "skipped"
+          ]
+        },
+        "errors": {
+          "400": "no scheduleId in the event payload"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "workflow.remove",
+      "module": "workflow/default",
+      "factory": true,
+      "description": {
+        "summary": "After a <arg> document or translation was removed: drop its history and schedules",
+        "reads": [
+          "params.id",
+          "params.locale?"
+        ],
+        "writes": [],
+        "query": {
+          "locale": {
+            "type": "string"
+          }
+        },
+        "errors": {
+          "400": "missing id"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "workflow.reassignActor",
+      "module": "workflow/default",
+      "factory": false,
+      "description": {
+        "summary": "Replace the account in `params.id` or the event payload's `id` in workflow history and schedules with the `verifiedUser` a preceding step verified, or with the anonymous actor",
+        "reads": [
+          "params.id",
+          "payload",
+          "verifiedUser"
+        ],
+        "writes": [
+          "result"
+        ],
+        "input": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "from": {
+              "type": "string"
+            },
+            "to": {
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "workflow": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "from",
+            "to",
+            "workflow"
+          ]
+        },
+        "errors": {
+          "400": "no user id, or the former actor again"
+        },
+        "atomicSafe": true
+      }
     }
   ],
   "pipelines": [
@@ -15964,6 +17171,335 @@
             },
             "errors": {
               "400": "missing or invalid path"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "createNews",
+      "steps": [
+        {
+          "spec": "authn.requireUser",
+          "name": "authn.requireUser",
+          "module": "authn/multi",
+          "description": {
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "reads": [],
+            "writes": [
+              "token",
+              "identity"
+            ],
+            "security": "required",
+            "errors": {
+              "401": "not authenticated",
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+            }
+          }
+        },
+        {
+          "spec": "authz.requireRole",
+          "name": "authz.requireRole",
+          "module": "authz/roles",
+          "description": {
+            "summary": "Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names",
+            "reads": [
+              "identity?"
+            ],
+            "writes": [],
+            "errors": {
+              "401": "not authenticated",
+              "403": "this account has no role"
+            }
+          }
+        },
+        {
+          "spec": "authz.require:news.write",
+          "name": "authz.require",
+          "module": "authz/roles",
+          "description": {
+            "summary": "Requires permission news.write",
+            "reads": [],
+            "writes": [],
+            "security": "required",
+            "errors": {
+              "401": "not authenticated",
+              "403": "missing permission news.write"
+            }
+          }
+        },
+        {
+          "spec": "workflow.guard:news",
+          "name": "workflow.guard",
+          "module": "workflow/default",
+          "description": {
+            "summary": "Before a content write of news: refuse a change of the workflow state, keep the stored state on a restore or an import, and refuse to remove a live translation",
+            "reads": [
+              "params.id?",
+              "params.locale?",
+              "payload",
+              "revisionParent?"
+            ],
+            "writes": [
+              "payload?"
+            ],
+            "query": {
+              "locale": {
+                "type": "string"
+              }
+            },
+            "errors": {
+              "409": "the write would change the workflow state, the document is in a locked state, or the translation is live"
+            },
+            "atomicSafe": true
+          },
+          "atomic": 1
+        },
+        {
+          "spec": "content.create:news",
+          "name": "content.create",
+          "module": "content/default",
+          "description": {
+            "summary": "Create a news",
+            "reads": [],
+            "writes": [
+              "result"
+            ],
+            "input": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "body": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "draft",
+                    "published"
+                  ]
+                },
+                "locale": {
+                  "type": "string",
+                  "enum": [
+                    "de",
+                    "en"
+                  ]
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "title",
+                "status"
+              ]
+            },
+            "query": {
+              "locale": {
+                "type": "string",
+                "enum": [
+                  "de",
+                  "en"
+                ]
+              }
+            },
+            "output": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "createdAt": {
+                  "type": "number"
+                },
+                "updatedAt": {
+                  "type": "number"
+                },
+                "title": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "body": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "status": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "draft",
+                        "published"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "_locales": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "description": "origin locale per field, only with fallback"
+                },
+                "_translations": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "description": "per locale: required localized fields present"
+                }
+              },
+              "required": [
+                "id",
+                "createdAt",
+                "updatedAt"
+              ]
+            },
+            "errors": {
+              "400": "validation failed",
+              "409": "a document with that id already exists"
+            },
+            "atomicSafe": true
+          },
+          "atomic": 1
+        },
+        {
+          "spec": "revisions.record:news",
+          "name": "revisions.record",
+          "module": "revisions/default",
+          "description": {
+            "summary": "Record the saved news document from the result as a revision; its parent is the head, or the revision a restore put on the context",
+            "reads": [
+              "result",
+              "revisionParent?"
+            ],
+            "writes": [],
+            "query": {
+              "locale": {
+                "type": "string"
+              }
+            },
+            "errors": {
+              "503": "the revision could not be written"
+            },
+            "atomicSafe": true
+          },
+          "atomic": 1
+        },
+        {
+          "spec": "events.emit:news.created",
+          "name": "events.emit",
+          "module": "events/direct",
+          "description": {
+            "summary": "Emit event \"news.created\" to every subscribed handler pipeline and wait for them",
+            "reads": [],
+            "writes": [],
+            "errors": {
+              "500": "a subscribed handler failed"
+            }
+          }
+        },
+        {
+          "spec": "events.relay",
+          "name": "events.relay",
+          "module": "events/direct",
+          "description": {
+            "summary": "Report how the events this run raised were delivered (adds `_events` to the result)",
+            "reads": [],
+            "writes": [
+              "result._events"
+            ],
+            "extendsOutput": {
+              "type": "object",
+              "properties": {
+                "_events": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "done",
+                        "error",
+                        "pending",
+                        "queued"
+                      ]
+                    },
+                    "pipelines": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "event": {
+                            "type": "string"
+                          },
+                          "pipeline": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "done",
+                              "error",
+                              "pending",
+                              "queued"
+                            ]
+                          },
+                          "attempts": {
+                            "type": "integer"
+                          },
+                          "dead": {
+                            "type": "boolean"
+                          },
+                          "error": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "event",
+                          "pipeline",
+                          "status",
+                          "attempts",
+                          "dead",
+                          "error"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "pipelines"
+                  ]
+                }
+              },
+              "required": [
+                "_events"
+              ]
             }
           }
         }
@@ -17393,6 +18929,546 @@
       ]
     },
     {
+      "name": "deleteNews",
+      "steps": [
+        {
+          "spec": "authn.requireUser",
+          "name": "authn.requireUser",
+          "module": "authn/multi",
+          "description": {
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "reads": [],
+            "writes": [
+              "token",
+              "identity"
+            ],
+            "security": "required",
+            "errors": {
+              "401": "not authenticated",
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+            }
+          }
+        },
+        {
+          "spec": "authz.requireRole",
+          "name": "authz.requireRole",
+          "module": "authz/roles",
+          "description": {
+            "summary": "Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names",
+            "reads": [
+              "identity?"
+            ],
+            "writes": [],
+            "errors": {
+              "401": "not authenticated",
+              "403": "this account has no role"
+            }
+          }
+        },
+        {
+          "spec": "authz.require:news.delete",
+          "name": "authz.require",
+          "module": "authz/roles",
+          "description": {
+            "summary": "Requires permission news.delete",
+            "reads": [],
+            "writes": [],
+            "security": "required",
+            "errors": {
+              "401": "not authenticated",
+              "403": "missing permission news.delete"
+            }
+          }
+        },
+        {
+          "spec": "content.remove:news",
+          "name": "content.remove",
+          "module": "content/default",
+          "description": {
+            "summary": "Delete a news",
+            "reads": [
+              "params.id"
+            ],
+            "writes": [
+              "result"
+            ],
+            "output": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "ok"
+              ]
+            },
+            "errors": {
+              "400": "missing id"
+            },
+            "atomicSafe": true
+          },
+          "atomic": 1
+        },
+        {
+          "spec": "revisions.remove:news",
+          "name": "revisions.remove",
+          "module": "revisions/default",
+          "description": {
+            "summary": "Drop every revision of a news document, in every locale",
+            "reads": [
+              "params.id"
+            ],
+            "writes": [],
+            "errors": {
+              "400": "missing id"
+            },
+            "atomicSafe": true
+          },
+          "atomic": 1
+        },
+        {
+          "spec": "workflow.remove:news",
+          "name": "workflow.remove",
+          "module": "workflow/default",
+          "description": {
+            "summary": "After a news document or translation was removed: drop its history and schedules",
+            "reads": [
+              "params.id",
+              "params.locale?"
+            ],
+            "writes": [],
+            "query": {
+              "locale": {
+                "type": "string"
+              }
+            },
+            "errors": {
+              "400": "missing id"
+            },
+            "atomicSafe": true
+          },
+          "atomic": 1
+        },
+        {
+          "spec": "events.emit:news.deleted",
+          "name": "events.emit",
+          "module": "events/direct",
+          "description": {
+            "summary": "Emit event \"news.deleted\" to every subscribed handler pipeline and wait for them",
+            "reads": [],
+            "writes": [],
+            "errors": {
+              "500": "a subscribed handler failed"
+            }
+          }
+        },
+        {
+          "spec": "events.relay",
+          "name": "events.relay",
+          "module": "events/direct",
+          "description": {
+            "summary": "Report how the events this run raised were delivered (adds `_events` to the result)",
+            "reads": [],
+            "writes": [
+              "result._events"
+            ],
+            "extendsOutput": {
+              "type": "object",
+              "properties": {
+                "_events": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "done",
+                        "error",
+                        "pending",
+                        "queued"
+                      ]
+                    },
+                    "pipelines": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "event": {
+                            "type": "string"
+                          },
+                          "pipeline": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "done",
+                              "error",
+                              "pending",
+                              "queued"
+                            ]
+                          },
+                          "attempts": {
+                            "type": "integer"
+                          },
+                          "dead": {
+                            "type": "boolean"
+                          },
+                          "error": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "event",
+                          "pipeline",
+                          "status",
+                          "attempts",
+                          "dead",
+                          "error"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "pipelines"
+                  ]
+                }
+              },
+              "required": [
+                "_events"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "deleteNewsTranslation",
+      "steps": [
+        {
+          "spec": "authn.requireUser",
+          "name": "authn.requireUser",
+          "module": "authn/multi",
+          "description": {
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "reads": [],
+            "writes": [
+              "token",
+              "identity"
+            ],
+            "security": "required",
+            "errors": {
+              "401": "not authenticated",
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+            }
+          }
+        },
+        {
+          "spec": "authz.requireRole",
+          "name": "authz.requireRole",
+          "module": "authz/roles",
+          "description": {
+            "summary": "Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names",
+            "reads": [
+              "identity?"
+            ],
+            "writes": [],
+            "errors": {
+              "401": "not authenticated",
+              "403": "this account has no role"
+            }
+          }
+        },
+        {
+          "spec": "authz.require:news.write",
+          "name": "authz.require",
+          "module": "authz/roles",
+          "description": {
+            "summary": "Requires permission news.write",
+            "reads": [],
+            "writes": [],
+            "security": "required",
+            "errors": {
+              "401": "not authenticated",
+              "403": "missing permission news.write"
+            }
+          }
+        },
+        {
+          "spec": "workflow.guard:news?write=removeTranslation",
+          "name": "workflow.guard",
+          "module": "workflow/default",
+          "description": {
+            "summary": "Before a content write of news: refuse a change of the workflow state, keep the stored state on a restore or an import, and refuse to remove a live translation",
+            "reads": [
+              "params.id?",
+              "params.locale?",
+              "payload",
+              "revisionParent?"
+            ],
+            "writes": [
+              "payload?"
+            ],
+            "query": {
+              "locale": {
+                "type": "string"
+              }
+            },
+            "errors": {
+              "409": "the write would change the workflow state, the document is in a locked state, or the translation is live"
+            },
+            "atomicSafe": true
+          },
+          "atomic": 1
+        },
+        {
+          "spec": "content.removeTranslation:news",
+          "name": "content.removeTranslation",
+          "module": "content/default",
+          "description": {
+            "summary": "Remove one translation of a news (locale from the route or ?locale=); the document stays in its other locales",
+            "reads": [
+              "params.id"
+            ],
+            "writes": [
+              "result"
+            ],
+            "query": {
+              "locale": {
+                "type": "string",
+                "enum": [
+                  "de",
+                  "en"
+                ]
+              },
+              "expectedUpdatedAt": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "updatedAt of the document as last read; a different stored value answers 409"
+              }
+            },
+            "output": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "createdAt": {
+                  "type": "number"
+                },
+                "updatedAt": {
+                  "type": "number"
+                },
+                "title": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "body": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "status": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "draft",
+                        "published"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "_locales": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "description": "origin locale per field, only with fallback"
+                },
+                "_translations": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "description": "per locale: required localized fields present"
+                }
+              },
+              "required": [
+                "id",
+                "createdAt",
+                "updatedAt"
+              ]
+            },
+            "errors": {
+              "400": "unknown or missing locale",
+              "404": "document or translation not found",
+              "409": "last translation – remove the document; or expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt)"
+            },
+            "atomicSafe": true
+          },
+          "atomic": 1
+        },
+        {
+          "spec": "revisions.removeTranslation:news",
+          "name": "revisions.removeTranslation",
+          "module": "revisions/default",
+          "description": {
+            "summary": "Drop the revisions of one locale of a news document",
+            "reads": [
+              "params.id"
+            ],
+            "writes": [],
+            "query": {
+              "locale": {
+                "type": "string"
+              }
+            },
+            "errors": {
+              "400": "missing id"
+            },
+            "atomicSafe": true
+          },
+          "atomic": 1
+        },
+        {
+          "spec": "workflow.remove:news",
+          "name": "workflow.remove",
+          "module": "workflow/default",
+          "description": {
+            "summary": "After a news document or translation was removed: drop its history and schedules",
+            "reads": [
+              "params.id",
+              "params.locale?"
+            ],
+            "writes": [],
+            "query": {
+              "locale": {
+                "type": "string"
+              }
+            },
+            "errors": {
+              "400": "missing id"
+            },
+            "atomicSafe": true
+          },
+          "atomic": 1
+        },
+        {
+          "spec": "events.emit:news.translationRemoved",
+          "name": "events.emit",
+          "module": "events/direct",
+          "description": {
+            "summary": "Emit event \"news.translationRemoved\" to every subscribed handler pipeline and wait for them",
+            "reads": [],
+            "writes": [],
+            "errors": {
+              "500": "a subscribed handler failed"
+            }
+          }
+        },
+        {
+          "spec": "events.relay",
+          "name": "events.relay",
+          "module": "events/direct",
+          "description": {
+            "summary": "Report how the events this run raised were delivered (adds `_events` to the result)",
+            "reads": [],
+            "writes": [
+              "result._events"
+            ],
+            "extendsOutput": {
+              "type": "object",
+              "properties": {
+                "_events": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "done",
+                        "error",
+                        "pending",
+                        "queued"
+                      ]
+                    },
+                    "pipelines": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "event": {
+                            "type": "string"
+                          },
+                          "pipeline": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "done",
+                              "error",
+                              "pending",
+                              "queued"
+                            ]
+                          },
+                          "attempts": {
+                            "type": "integer"
+                          },
+                          "dead": {
+                            "type": "boolean"
+                          },
+                          "error": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "event",
+                          "pipeline",
+                          "status",
+                          "attempts",
+                          "dead",
+                          "error"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "pipelines"
+                  ]
+                }
+              },
+              "required": [
+                "_events"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
       "name": "deletePage",
       "steps": [
         {
@@ -18365,6 +20441,58 @@
                 ]
               }
             }
+          }
+        }
+      ]
+    },
+    {
+      "name": "emitDueTransitions",
+      "steps": [
+        {
+          "spec": "workflow.emitDue",
+          "name": "workflow.emitDue",
+          "module": "workflow/default",
+          "description": {
+            "summary": "Claim the due schedules and raise workflow.due once per schedule, each on its own; a failed delivery is listed in failed and runs again once its claim expired; mark a schedule into the live state that is too late as missed",
+            "reads": [],
+            "writes": [
+              "result"
+            ],
+            "output": {
+              "type": "object",
+              "properties": {
+                "emitted": {
+                  "type": "number"
+                },
+                "late": {
+                  "type": "number"
+                },
+                "failed": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "scheduleId": {
+                        "type": "string"
+                      },
+                      "message": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "scheduleId",
+                      "message"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "emitted",
+                "late",
+                "failed"
+              ]
+            },
+            "atomicSafe": false
           }
         }
       ]
@@ -23154,6 +25282,180 @@
       ]
     },
     {
+      "name": "listNews",
+      "steps": [
+        {
+          "spec": "authn.requireUser",
+          "name": "authn.requireUser",
+          "module": "authn/multi",
+          "description": {
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "reads": [],
+            "writes": [
+              "token",
+              "identity"
+            ],
+            "security": "required",
+            "errors": {
+              "401": "not authenticated",
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+            }
+          }
+        },
+        {
+          "spec": "authz.requireRole",
+          "name": "authz.requireRole",
+          "module": "authz/roles",
+          "description": {
+            "summary": "Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names",
+            "reads": [
+              "identity?"
+            ],
+            "writes": [],
+            "errors": {
+              "401": "not authenticated",
+              "403": "this account has no role"
+            }
+          }
+        },
+        {
+          "spec": "authz.require:news.read",
+          "name": "authz.require",
+          "module": "authz/roles",
+          "description": {
+            "summary": "Requires permission news.read",
+            "reads": [],
+            "writes": [],
+            "security": "required",
+            "errors": {
+              "401": "not authenticated",
+              "403": "missing permission news.read"
+            }
+          }
+        },
+        {
+          "spec": "content.list:news",
+          "name": "content.list",
+          "module": "content/default",
+          "description": {
+            "summary": "List news",
+            "reads": [],
+            "writes": [
+              "result"
+            ],
+            "query": {
+              "locale": {
+                "type": "string",
+                "enum": [
+                  "de",
+                  "en"
+                ]
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 200
+              },
+              "offset": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "sort": {
+                "type": "string",
+                "description": "field name, prefix - for descending"
+              }
+            },
+            "output": {
+              "type": "object",
+              "properties": {
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "createdAt": {
+                        "type": "number"
+                      },
+                      "updatedAt": {
+                        "type": "number"
+                      },
+                      "title": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "body": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "status": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "draft",
+                              "published"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "_locales": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "string"
+                        },
+                        "description": "origin locale per field, only with fallback"
+                      },
+                      "_translations": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "boolean"
+                        },
+                        "description": "per locale: required localized fields present"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "createdAt",
+                      "updatedAt"
+                    ]
+                  }
+                },
+                "total": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "items",
+                "total"
+              ]
+            },
+            "errors": {
+              "400": "invalid limit, offset, sort or locale"
+            },
+            "atomicSafe": true
+          }
+        }
+      ]
+    },
+    {
       "name": "listPages",
       "steps": [
         {
@@ -24260,6 +26562,429 @@
             },
             "errors": {
               "400": "missing ids or more than 200 ids"
+            },
+            "atomicSafe": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "newsWorkflow",
+      "steps": [
+        {
+          "spec": "authn.requireUser",
+          "name": "authn.requireUser",
+          "module": "authn/multi",
+          "description": {
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "reads": [],
+            "writes": [
+              "token",
+              "identity"
+            ],
+            "security": "required",
+            "errors": {
+              "401": "not authenticated",
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+            }
+          }
+        },
+        {
+          "spec": "authz.requireRole",
+          "name": "authz.requireRole",
+          "module": "authz/roles",
+          "description": {
+            "summary": "Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names",
+            "reads": [
+              "identity?"
+            ],
+            "writes": [],
+            "errors": {
+              "401": "not authenticated",
+              "403": "this account has no role"
+            }
+          }
+        },
+        {
+          "spec": "authz.require:news.read",
+          "name": "authz.require",
+          "module": "authz/roles",
+          "description": {
+            "summary": "Requires permission news.read",
+            "reads": [],
+            "writes": [],
+            "security": "required",
+            "errors": {
+              "401": "not authenticated",
+              "403": "missing permission news.read"
+            }
+          }
+        },
+        {
+          "spec": "workflow.status:news",
+          "name": "workflow.status",
+          "module": "workflow/default",
+          "description": {
+            "summary": "The workflow state of a news document and locale, the transitions it allows for the caller and its schedules",
+            "reads": [
+              "params.id",
+              "identity"
+            ],
+            "writes": [
+              "result"
+            ],
+            "query": {
+              "locale": {
+                "type": "string"
+              }
+            },
+            "output": {
+              "type": "object",
+              "properties": {
+                "collection": {
+                  "type": "string"
+                },
+                "documentId": {
+                  "type": "string"
+                },
+                "locale": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "options": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "transition": {
+                        "type": "string"
+                      },
+                      "to": {
+                        "type": "string"
+                      },
+                      "blocked": {
+                        "type": [
+                          "object",
+                          "null"
+                        ],
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "details": {
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "code"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "transition",
+                      "to",
+                      "blocked"
+                    ]
+                  }
+                },
+                "schedules": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "collection": {
+                        "type": "string"
+                      },
+                      "documentId": {
+                        "type": "string"
+                      },
+                      "locale": {
+                        "type": "string"
+                      },
+                      "transition": {
+                        "type": "string"
+                      },
+                      "at": {
+                        "type": "number"
+                      },
+                      "by": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "name": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name"
+                        ]
+                      },
+                      "createdAt": {
+                        "type": "number"
+                      },
+                      "state": {
+                        "type": "string",
+                        "enum": [
+                          "pending",
+                          "missed"
+                        ]
+                      },
+                      "blocked": {
+                        "type": [
+                          "object",
+                          "null"
+                        ],
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "details": {
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "code"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "collection",
+                      "documentId",
+                      "locale",
+                      "transition",
+                      "at",
+                      "by",
+                      "createdAt",
+                      "state",
+                      "blocked"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "collection",
+                "documentId",
+                "locale",
+                "state",
+                "options",
+                "schedules"
+              ]
+            },
+            "errors": {
+              "400": "missing id",
+              "404": "no such document or locale"
+            },
+            "atomicSafe": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "newsWorkflowHistory",
+      "steps": [
+        {
+          "spec": "authn.requireUser",
+          "name": "authn.requireUser",
+          "module": "authn/multi",
+          "description": {
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "reads": [],
+            "writes": [
+              "token",
+              "identity"
+            ],
+            "security": "required",
+            "errors": {
+              "401": "not authenticated",
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+            }
+          }
+        },
+        {
+          "spec": "authz.requireRole",
+          "name": "authz.requireRole",
+          "module": "authz/roles",
+          "description": {
+            "summary": "Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names",
+            "reads": [
+              "identity?"
+            ],
+            "writes": [],
+            "errors": {
+              "401": "not authenticated",
+              "403": "this account has no role"
+            }
+          }
+        },
+        {
+          "spec": "authz.require:news.read",
+          "name": "authz.require",
+          "module": "authz/roles",
+          "description": {
+            "summary": "Requires permission news.read",
+            "reads": [],
+            "writes": [],
+            "security": "required",
+            "errors": {
+              "401": "not authenticated",
+              "403": "missing permission news.read"
+            }
+          }
+        },
+        {
+          "spec": "workflow.history:news",
+          "name": "workflow.history",
+          "module": "workflow/default",
+          "description": {
+            "summary": "The transitions of a news document and locale, newest first",
+            "reads": [
+              "params.id"
+            ],
+            "writes": [
+              "result"
+            ],
+            "query": {
+              "locale": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "offset": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "output": {
+              "type": "object",
+              "properties": {
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "collection": {
+                        "type": "string"
+                      },
+                      "documentId": {
+                        "type": "string"
+                      },
+                      "locale": {
+                        "type": "string"
+                      },
+                      "transition": {
+                        "type": "string"
+                      },
+                      "from": {
+                        "type": "string"
+                      },
+                      "to": {
+                        "type": "string"
+                      },
+                      "actor": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "name": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name"
+                        ]
+                      },
+                      "scheduledBy": {
+                        "type": [
+                          "object",
+                          "null"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "name": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name"
+                        ]
+                      },
+                      "comment": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "at": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "collection",
+                      "documentId",
+                      "locale",
+                      "transition",
+                      "from",
+                      "to",
+                      "actor",
+                      "scheduledBy",
+                      "comment",
+                      "at"
+                    ]
+                  }
+                },
+                "total": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "items",
+                "total"
+              ]
+            },
+            "errors": {
+              "400": "missing id"
             },
             "atomicSafe": true
           }
@@ -26043,6 +28768,321 @@
       ]
     },
     {
+      "name": "publishNews",
+      "steps": [
+        {
+          "spec": "authn.requireUser",
+          "name": "authn.requireUser",
+          "module": "authn/multi",
+          "description": {
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "reads": [],
+            "writes": [
+              "token",
+              "identity"
+            ],
+            "security": "required",
+            "errors": {
+              "401": "not authenticated",
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+            }
+          }
+        },
+        {
+          "spec": "authz.requireRole",
+          "name": "authz.requireRole",
+          "module": "authz/roles",
+          "description": {
+            "summary": "Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names",
+            "reads": [
+              "identity?"
+            ],
+            "writes": [],
+            "errors": {
+              "401": "not authenticated",
+              "403": "this account has no role"
+            }
+          }
+        },
+        {
+          "spec": "authz.require:news.publish",
+          "name": "authz.require",
+          "module": "authz/roles",
+          "description": {
+            "summary": "Requires permission news.publish",
+            "reads": [],
+            "writes": [],
+            "security": "required",
+            "errors": {
+              "401": "not authenticated",
+              "403": "missing permission news.publish"
+            }
+          }
+        },
+        {
+          "spec": "workflow.apply:news?transition=publish",
+          "name": "workflow.apply",
+          "module": "workflow/default",
+          "description": {
+            "summary": "Run the transition named by ?transition= on a news document: check staleness, state and conditions, write the state, record the history entry under _workflow",
+            "reads": [
+              "params.id",
+              "identity"
+            ],
+            "writes": [
+              "result"
+            ],
+            "query": {
+              "locale": {
+                "type": "string"
+              },
+              "expectedUpdatedAt": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "updatedAt of the document as last read; a different stored value answers 409"
+              }
+            },
+            "input": {
+              "type": "object",
+              "properties": {
+                "comment": {
+                  "type": "string",
+                  "maxLength": 2000
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            },
+            "extendsOutput": {
+              "type": "object",
+              "properties": {
+                "_workflow": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "collection": {
+                      "type": "string"
+                    },
+                    "documentId": {
+                      "type": "string"
+                    },
+                    "locale": {
+                      "type": "string"
+                    },
+                    "transition": {
+                      "type": "string"
+                    },
+                    "from": {
+                      "type": "string"
+                    },
+                    "to": {
+                      "type": "string"
+                    },
+                    "actor": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "name": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name"
+                      ]
+                    },
+                    "scheduledBy": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "name": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name"
+                      ]
+                    },
+                    "comment": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "at": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "collection",
+                    "documentId",
+                    "locale",
+                    "transition",
+                    "from",
+                    "to",
+                    "actor",
+                    "scheduledBy",
+                    "comment",
+                    "at"
+                  ]
+                }
+              },
+              "required": [
+                "_workflow"
+              ]
+            },
+            "errors": {
+              "400": "missing id, unknown locale, a malformed expectedUpdatedAt or a missing required comment",
+              "404": "no such document",
+              "409": "stale, the state does not allow the transition, or a condition blocks it"
+            },
+            "atomicSafe": true
+          },
+          "atomic": 1
+        },
+        {
+          "spec": "revisions.record:news",
+          "name": "revisions.record",
+          "module": "revisions/default",
+          "description": {
+            "summary": "Record the saved news document from the result as a revision; its parent is the head, or the revision a restore put on the context",
+            "reads": [
+              "result",
+              "revisionParent?"
+            ],
+            "writes": [],
+            "query": {
+              "locale": {
+                "type": "string"
+              }
+            },
+            "errors": {
+              "503": "the revision could not be written"
+            },
+            "atomicSafe": true
+          },
+          "atomic": 1
+        },
+        {
+          "spec": "events.emit:news.updated",
+          "name": "events.emit",
+          "module": "events/direct",
+          "description": {
+            "summary": "Emit event \"news.updated\" to every subscribed handler pipeline and wait for them",
+            "reads": [],
+            "writes": [],
+            "errors": {
+              "500": "a subscribed handler failed"
+            }
+          }
+        },
+        {
+          "spec": "events.relay",
+          "name": "events.relay",
+          "module": "events/direct",
+          "description": {
+            "summary": "Report how the events this run raised were delivered (adds `_events` to the result)",
+            "reads": [],
+            "writes": [
+              "result._events"
+            ],
+            "extendsOutput": {
+              "type": "object",
+              "properties": {
+                "_events": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "done",
+                        "error",
+                        "pending",
+                        "queued"
+                      ]
+                    },
+                    "pipelines": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "event": {
+                            "type": "string"
+                          },
+                          "pipeline": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "done",
+                              "error",
+                              "pending",
+                              "queued"
+                            ]
+                          },
+                          "attempts": {
+                            "type": "integer"
+                          },
+                          "dead": {
+                            "type": "boolean"
+                          },
+                          "error": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "event",
+                          "pipeline",
+                          "status",
+                          "attempts",
+                          "dead",
+                          "error"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "pipelines"
+                  ]
+                }
+              },
+              "required": [
+                "_events"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
       "name": "publishPage",
       "steps": [
         {
@@ -26930,6 +29970,155 @@
       ]
     },
     {
+      "name": "readNews",
+      "steps": [
+        {
+          "spec": "authn.requireUser",
+          "name": "authn.requireUser",
+          "module": "authn/multi",
+          "description": {
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "reads": [],
+            "writes": [
+              "token",
+              "identity"
+            ],
+            "security": "required",
+            "errors": {
+              "401": "not authenticated",
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+            }
+          }
+        },
+        {
+          "spec": "authz.requireRole",
+          "name": "authz.requireRole",
+          "module": "authz/roles",
+          "description": {
+            "summary": "Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names",
+            "reads": [
+              "identity?"
+            ],
+            "writes": [],
+            "errors": {
+              "401": "not authenticated",
+              "403": "this account has no role"
+            }
+          }
+        },
+        {
+          "spec": "authz.require:news.read",
+          "name": "authz.require",
+          "module": "authz/roles",
+          "description": {
+            "summary": "Requires permission news.read",
+            "reads": [],
+            "writes": [],
+            "security": "required",
+            "errors": {
+              "401": "not authenticated",
+              "403": "missing permission news.read"
+            }
+          }
+        },
+        {
+          "spec": "content.get:news",
+          "name": "content.get",
+          "module": "content/default",
+          "description": {
+            "summary": "One news document",
+            "reads": [
+              "params.id"
+            ],
+            "writes": [
+              "result"
+            ],
+            "query": {
+              "locale": {
+                "type": "string",
+                "enum": [
+                  "de",
+                  "en"
+                ]
+              }
+            },
+            "output": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "createdAt": {
+                  "type": "number"
+                },
+                "updatedAt": {
+                  "type": "number"
+                },
+                "title": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "body": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "status": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "draft",
+                        "published"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "_locales": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "description": "origin locale per field, only with fallback"
+                },
+                "_translations": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "description": "per locale: required localized fields present"
+                }
+              },
+              "required": [
+                "id",
+                "createdAt",
+                "updatedAt"
+              ]
+            },
+            "errors": {
+              "400": "unknown locale",
+              "404": "not found"
+            },
+            "atomicSafe": true
+          }
+        }
+      ]
+    },
+    {
       "name": "readPage",
       "steps": [
         {
@@ -27277,6 +30466,106 @@
             },
             "errors": {
               "400": "no user id, or the former author again"
+            },
+            "atomicSafe": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "reassignWorkflowActor",
+      "steps": [
+        {
+          "spec": "authn.verifyUser:result.reassignTo",
+          "name": "authn.verifyUser",
+          "module": "authn/multi",
+          "description": {
+            "summary": "Verify the user reference at payload.result.reassignTo: it must be a user id, { id }, or null. Writes its canonical { id, name } to verifiedUser, or null when there was none to verify. authn.verifyUser:reassignTo reads payload.reassignTo; authn.verifyUser:result.reassignTo reads payload.result.reassignTo, the shape an event hands over",
+            "reads": [
+              "payload.result.reassignTo"
+            ],
+            "writes": [
+              "verifiedUser"
+            ],
+            "input": {
+              "type": "object",
+              "properties": {
+                "result": {
+                  "type": "object",
+                  "properties": {
+                    "reassignTo": {
+                      "type": [
+                        "string",
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id"
+                      ]
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              },
+              "additionalProperties": true
+            },
+            "errors": {
+              "400": "the value is neither a user id, { id } nor null, or the user is not active",
+              "404": "user not found"
+            },
+            "atomicSafe": true
+          }
+        },
+        {
+          "spec": "workflow.reassignActor",
+          "name": "workflow.reassignActor",
+          "module": "workflow/default",
+          "description": {
+            "summary": "Replace the account in `params.id` or the event payload's `id` in workflow history and schedules with the `verifiedUser` a preceding step verified, or with the anonymous actor",
+            "reads": [
+              "params.id",
+              "payload",
+              "verifiedUser"
+            ],
+            "writes": [
+              "result"
+            ],
+            "input": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "output": {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "workflow": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "from",
+                "to",
+                "workflow"
+              ]
+            },
+            "errors": {
+              "400": "no user id, or the former actor again"
             },
             "atomicSafe": true
           }
@@ -31180,6 +34469,204 @@
       ]
     },
     {
+      "name": "runScheduledNewsTransition",
+      "steps": [
+        {
+          "spec": "workflow.applyScheduled:news",
+          "name": "workflow.applyScheduled",
+          "module": "workflow/default",
+          "description": {
+            "summary": "On workflow.due for news: run the planned transition with the planner as scheduledBy and delete the schedule, or mark it missed",
+            "reads": [
+              "payload"
+            ],
+            "writes": [
+              "result"
+            ],
+            "input": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "extendsOutput": {
+              "type": "object",
+              "properties": {
+                "_workflow": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "collection": {
+                      "type": "string"
+                    },
+                    "documentId": {
+                      "type": "string"
+                    },
+                    "locale": {
+                      "type": "string"
+                    },
+                    "transition": {
+                      "type": "string"
+                    },
+                    "from": {
+                      "type": "string"
+                    },
+                    "to": {
+                      "type": "string"
+                    },
+                    "actor": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "name": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name"
+                      ]
+                    },
+                    "scheduledBy": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "name": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name"
+                      ]
+                    },
+                    "comment": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "at": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "collection",
+                    "documentId",
+                    "locale",
+                    "transition",
+                    "from",
+                    "to",
+                    "actor",
+                    "scheduledBy",
+                    "comment",
+                    "at"
+                  ]
+                }
+              },
+              "required": [
+                "_workflow"
+              ]
+            },
+            "terminalOutput": {
+              "type": "object",
+              "properties": {
+                "skipped": {
+                  "type": "string",
+                  "enum": [
+                    "collection",
+                    "gone",
+                    "missed"
+                  ]
+                },
+                "blocked": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "code"
+                  ]
+                }
+              },
+              "required": [
+                "skipped"
+              ]
+            },
+            "errors": {
+              "400": "no scheduleId in the event payload"
+            },
+            "atomicSafe": true
+          },
+          "atomic": 1
+        },
+        {
+          "spec": "revisions.record:news?author=schedule",
+          "name": "revisions.record",
+          "module": "revisions/default",
+          "description": {
+            "summary": "Record the saved news document from the result as a revision; its parent is the head, or the revision a restore put on the context; a run without identity is recorded with the author \"schedule\"",
+            "reads": [
+              "result",
+              "revisionParent?"
+            ],
+            "writes": [],
+            "query": {
+              "locale": {
+                "type": "string"
+              }
+            },
+            "errors": {
+              "503": "the revision could not be written"
+            },
+            "atomicSafe": true
+          },
+          "atomic": 1
+        },
+        {
+          "spec": "events.emit:news.updated",
+          "name": "events.emit",
+          "module": "events/direct",
+          "description": {
+            "summary": "Emit event \"news.updated\" to every subscribed handler pipeline and wait for them",
+            "reads": [],
+            "writes": [],
+            "errors": {
+              "500": "a subscribed handler failed"
+            }
+          }
+        }
+      ]
+    },
+    {
       "name": "scanReferences",
       "steps": [
         {
@@ -31207,6 +34694,358 @@
                 "broken"
               ]
             }
+          }
+        }
+      ]
+    },
+    {
+      "name": "schedulePublishNews",
+      "steps": [
+        {
+          "spec": "authn.requireUser",
+          "name": "authn.requireUser",
+          "module": "authn/multi",
+          "description": {
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "reads": [],
+            "writes": [
+              "token",
+              "identity"
+            ],
+            "security": "required",
+            "errors": {
+              "401": "not authenticated",
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+            }
+          }
+        },
+        {
+          "spec": "authz.requireRole",
+          "name": "authz.requireRole",
+          "module": "authz/roles",
+          "description": {
+            "summary": "Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names",
+            "reads": [
+              "identity?"
+            ],
+            "writes": [],
+            "errors": {
+              "401": "not authenticated",
+              "403": "this account has no role"
+            }
+          }
+        },
+        {
+          "spec": "authz.require:news.publish",
+          "name": "authz.require",
+          "module": "authz/roles",
+          "description": {
+            "summary": "Requires permission news.publish",
+            "reads": [],
+            "writes": [],
+            "security": "required",
+            "errors": {
+              "401": "not authenticated",
+              "403": "missing permission news.publish"
+            }
+          }
+        },
+        {
+          "spec": "workflow.schedule:news?transition=publish",
+          "name": "workflow.schedule",
+          "module": "workflow/default",
+          "description": {
+            "summary": "Plan the transition named by ?transition= on a news document for a later time, replacing an earlier plan of it",
+            "reads": [
+              "params.id",
+              "identity"
+            ],
+            "writes": [
+              "result"
+            ],
+            "query": {
+              "locale": {
+                "type": "string"
+              }
+            },
+            "input": {
+              "type": "object",
+              "properties": {
+                "at": {
+                  "type": "number",
+                  "description": "when the transition runs, in milliseconds since the epoch"
+                }
+              },
+              "required": [
+                "at"
+              ],
+              "additionalProperties": false
+            },
+            "output": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "collection": {
+                  "type": "string"
+                },
+                "documentId": {
+                  "type": "string"
+                },
+                "locale": {
+                  "type": "string"
+                },
+                "transition": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "number"
+                },
+                "by": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name"
+                  ]
+                },
+                "createdAt": {
+                  "type": "number"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "pending",
+                    "missed"
+                  ]
+                },
+                "blocked": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "code"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "collection",
+                "documentId",
+                "locale",
+                "transition",
+                "at",
+                "by",
+                "createdAt",
+                "state",
+                "blocked"
+              ]
+            },
+            "errors": {
+              "400": "missing id, or a time not in the future",
+              "404": "no such document or locale",
+              "409": "the transition does not start from the state the document will be in"
+            },
+            "atomicSafe": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "scheduleUnpublishNews",
+      "steps": [
+        {
+          "spec": "authn.requireUser",
+          "name": "authn.requireUser",
+          "module": "authn/multi",
+          "description": {
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "reads": [],
+            "writes": [
+              "token",
+              "identity"
+            ],
+            "security": "required",
+            "errors": {
+              "401": "not authenticated",
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+            }
+          }
+        },
+        {
+          "spec": "authz.requireRole",
+          "name": "authz.requireRole",
+          "module": "authz/roles",
+          "description": {
+            "summary": "Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names",
+            "reads": [
+              "identity?"
+            ],
+            "writes": [],
+            "errors": {
+              "401": "not authenticated",
+              "403": "this account has no role"
+            }
+          }
+        },
+        {
+          "spec": "authz.require:news.publish",
+          "name": "authz.require",
+          "module": "authz/roles",
+          "description": {
+            "summary": "Requires permission news.publish",
+            "reads": [],
+            "writes": [],
+            "security": "required",
+            "errors": {
+              "401": "not authenticated",
+              "403": "missing permission news.publish"
+            }
+          }
+        },
+        {
+          "spec": "workflow.schedule:news?transition=unpublish",
+          "name": "workflow.schedule",
+          "module": "workflow/default",
+          "description": {
+            "summary": "Plan the transition named by ?transition= on a news document for a later time, replacing an earlier plan of it",
+            "reads": [
+              "params.id",
+              "identity"
+            ],
+            "writes": [
+              "result"
+            ],
+            "query": {
+              "locale": {
+                "type": "string"
+              }
+            },
+            "input": {
+              "type": "object",
+              "properties": {
+                "at": {
+                  "type": "number",
+                  "description": "when the transition runs, in milliseconds since the epoch"
+                }
+              },
+              "required": [
+                "at"
+              ],
+              "additionalProperties": false
+            },
+            "output": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "collection": {
+                  "type": "string"
+                },
+                "documentId": {
+                  "type": "string"
+                },
+                "locale": {
+                  "type": "string"
+                },
+                "transition": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "number"
+                },
+                "by": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name"
+                  ]
+                },
+                "createdAt": {
+                  "type": "number"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "pending",
+                    "missed"
+                  ]
+                },
+                "blocked": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "code"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "collection",
+                "documentId",
+                "locale",
+                "transition",
+                "at",
+                "by",
+                "createdAt",
+                "state",
+                "blocked"
+              ]
+            },
+            "errors": {
+              "400": "missing id, or a time not in the future",
+              "404": "no such document or locale",
+              "409": "the transition does not start from the state the document will be in"
+            },
+            "atomicSafe": true
           }
         }
       ]
@@ -34234,6 +38073,321 @@
       ]
     },
     {
+      "name": "unpublishNews",
+      "steps": [
+        {
+          "spec": "authn.requireUser",
+          "name": "authn.requireUser",
+          "module": "authn/multi",
+          "description": {
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "reads": [],
+            "writes": [
+              "token",
+              "identity"
+            ],
+            "security": "required",
+            "errors": {
+              "401": "not authenticated",
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+            }
+          }
+        },
+        {
+          "spec": "authz.requireRole",
+          "name": "authz.requireRole",
+          "module": "authz/roles",
+          "description": {
+            "summary": "Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names",
+            "reads": [
+              "identity?"
+            ],
+            "writes": [],
+            "errors": {
+              "401": "not authenticated",
+              "403": "this account has no role"
+            }
+          }
+        },
+        {
+          "spec": "authz.require:news.publish",
+          "name": "authz.require",
+          "module": "authz/roles",
+          "description": {
+            "summary": "Requires permission news.publish",
+            "reads": [],
+            "writes": [],
+            "security": "required",
+            "errors": {
+              "401": "not authenticated",
+              "403": "missing permission news.publish"
+            }
+          }
+        },
+        {
+          "spec": "workflow.apply:news?transition=unpublish",
+          "name": "workflow.apply",
+          "module": "workflow/default",
+          "description": {
+            "summary": "Run the transition named by ?transition= on a news document: check staleness, state and conditions, write the state, record the history entry under _workflow",
+            "reads": [
+              "params.id",
+              "identity"
+            ],
+            "writes": [
+              "result"
+            ],
+            "query": {
+              "locale": {
+                "type": "string"
+              },
+              "expectedUpdatedAt": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "updatedAt of the document as last read; a different stored value answers 409"
+              }
+            },
+            "input": {
+              "type": "object",
+              "properties": {
+                "comment": {
+                  "type": "string",
+                  "maxLength": 2000
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            },
+            "extendsOutput": {
+              "type": "object",
+              "properties": {
+                "_workflow": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "collection": {
+                      "type": "string"
+                    },
+                    "documentId": {
+                      "type": "string"
+                    },
+                    "locale": {
+                      "type": "string"
+                    },
+                    "transition": {
+                      "type": "string"
+                    },
+                    "from": {
+                      "type": "string"
+                    },
+                    "to": {
+                      "type": "string"
+                    },
+                    "actor": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "name": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name"
+                      ]
+                    },
+                    "scheduledBy": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "name": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name"
+                      ]
+                    },
+                    "comment": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "at": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "collection",
+                    "documentId",
+                    "locale",
+                    "transition",
+                    "from",
+                    "to",
+                    "actor",
+                    "scheduledBy",
+                    "comment",
+                    "at"
+                  ]
+                }
+              },
+              "required": [
+                "_workflow"
+              ]
+            },
+            "errors": {
+              "400": "missing id, unknown locale, a malformed expectedUpdatedAt or a missing required comment",
+              "404": "no such document",
+              "409": "stale, the state does not allow the transition, or a condition blocks it"
+            },
+            "atomicSafe": true
+          },
+          "atomic": 1
+        },
+        {
+          "spec": "revisions.record:news",
+          "name": "revisions.record",
+          "module": "revisions/default",
+          "description": {
+            "summary": "Record the saved news document from the result as a revision; its parent is the head, or the revision a restore put on the context",
+            "reads": [
+              "result",
+              "revisionParent?"
+            ],
+            "writes": [],
+            "query": {
+              "locale": {
+                "type": "string"
+              }
+            },
+            "errors": {
+              "503": "the revision could not be written"
+            },
+            "atomicSafe": true
+          },
+          "atomic": 1
+        },
+        {
+          "spec": "events.emit:news.updated",
+          "name": "events.emit",
+          "module": "events/direct",
+          "description": {
+            "summary": "Emit event \"news.updated\" to every subscribed handler pipeline and wait for them",
+            "reads": [],
+            "writes": [],
+            "errors": {
+              "500": "a subscribed handler failed"
+            }
+          }
+        },
+        {
+          "spec": "events.relay",
+          "name": "events.relay",
+          "module": "events/direct",
+          "description": {
+            "summary": "Report how the events this run raised were delivered (adds `_events` to the result)",
+            "reads": [],
+            "writes": [
+              "result._events"
+            ],
+            "extendsOutput": {
+              "type": "object",
+              "properties": {
+                "_events": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "done",
+                        "error",
+                        "pending",
+                        "queued"
+                      ]
+                    },
+                    "pipelines": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "event": {
+                            "type": "string"
+                          },
+                          "pipeline": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "done",
+                              "error",
+                              "pending",
+                              "queued"
+                            ]
+                          },
+                          "attempts": {
+                            "type": "integer"
+                          },
+                          "dead": {
+                            "type": "boolean"
+                          },
+                          "error": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "event",
+                          "pipeline",
+                          "status",
+                          "attempts",
+                          "dead",
+                          "error"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "pipelines"
+                  ]
+                }
+              },
+              "required": [
+                "_events"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
       "name": "unpublishPage",
       "steps": [
         {
@@ -34267,6 +38421,182 @@
             "errors": {
               "503": "with dependencies.render \"events\": the export request could not be queued"
             }
+          }
+        }
+      ]
+    },
+    {
+      "name": "unschedulePublishNews",
+      "steps": [
+        {
+          "spec": "authn.requireUser",
+          "name": "authn.requireUser",
+          "module": "authn/multi",
+          "description": {
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "reads": [],
+            "writes": [
+              "token",
+              "identity"
+            ],
+            "security": "required",
+            "errors": {
+              "401": "not authenticated",
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+            }
+          }
+        },
+        {
+          "spec": "authz.requireRole",
+          "name": "authz.requireRole",
+          "module": "authz/roles",
+          "description": {
+            "summary": "Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names",
+            "reads": [
+              "identity?"
+            ],
+            "writes": [],
+            "errors": {
+              "401": "not authenticated",
+              "403": "this account has no role"
+            }
+          }
+        },
+        {
+          "spec": "authz.require:news.publish",
+          "name": "authz.require",
+          "module": "authz/roles",
+          "description": {
+            "summary": "Requires permission news.publish",
+            "reads": [],
+            "writes": [],
+            "security": "required",
+            "errors": {
+              "401": "not authenticated",
+              "403": "missing permission news.publish"
+            }
+          }
+        },
+        {
+          "spec": "workflow.unschedule:news?transition=publish",
+          "name": "workflow.unschedule",
+          "module": "workflow/default",
+          "description": {
+            "summary": "Remove the plan of the transition named by ?transition= on a news document",
+            "reads": [
+              "params.id"
+            ],
+            "writes": [
+              "result"
+            ],
+            "query": {
+              "locale": {
+                "type": "string"
+              }
+            },
+            "output": {
+              "type": "object",
+              "properties": {
+                "removed": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "removed"
+              ]
+            },
+            "errors": {
+              "400": "missing id"
+            },
+            "atomicSafe": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "unscheduleUnpublishNews",
+      "steps": [
+        {
+          "spec": "authn.requireUser",
+          "name": "authn.requireUser",
+          "module": "authn/multi",
+          "description": {
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "reads": [],
+            "writes": [
+              "token",
+              "identity"
+            ],
+            "security": "required",
+            "errors": {
+              "401": "not authenticated",
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+            }
+          }
+        },
+        {
+          "spec": "authz.requireRole",
+          "name": "authz.requireRole",
+          "module": "authz/roles",
+          "description": {
+            "summary": "Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names",
+            "reads": [
+              "identity?"
+            ],
+            "writes": [],
+            "errors": {
+              "401": "not authenticated",
+              "403": "this account has no role"
+            }
+          }
+        },
+        {
+          "spec": "authz.require:news.publish",
+          "name": "authz.require",
+          "module": "authz/roles",
+          "description": {
+            "summary": "Requires permission news.publish",
+            "reads": [],
+            "writes": [],
+            "security": "required",
+            "errors": {
+              "401": "not authenticated",
+              "403": "missing permission news.publish"
+            }
+          }
+        },
+        {
+          "spec": "workflow.unschedule:news?transition=unpublish",
+          "name": "workflow.unschedule",
+          "module": "workflow/default",
+          "description": {
+            "summary": "Remove the plan of the transition named by ?transition= on a news document",
+            "reads": [
+              "params.id"
+            ],
+            "writes": [
+              "result"
+            ],
+            "query": {
+              "locale": {
+                "type": "string"
+              }
+            },
+            "output": {
+              "type": "object",
+              "properties": {
+                "removed": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "removed"
+              ]
+            },
+            "errors": {
+              "400": "missing id"
+            },
+            "atomicSafe": true
           }
         }
       ]
@@ -34517,6 +38847,353 @@
           "module": "events/direct",
           "description": {
             "summary": "Emit event \"media.updated\" to every subscribed handler pipeline and wait for them",
+            "reads": [],
+            "writes": [],
+            "errors": {
+              "500": "a subscribed handler failed"
+            }
+          }
+        },
+        {
+          "spec": "events.relay",
+          "name": "events.relay",
+          "module": "events/direct",
+          "description": {
+            "summary": "Report how the events this run raised were delivered (adds `_events` to the result)",
+            "reads": [],
+            "writes": [
+              "result._events"
+            ],
+            "extendsOutput": {
+              "type": "object",
+              "properties": {
+                "_events": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "done",
+                        "error",
+                        "pending",
+                        "queued"
+                      ]
+                    },
+                    "pipelines": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "event": {
+                            "type": "string"
+                          },
+                          "pipeline": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "done",
+                              "error",
+                              "pending",
+                              "queued"
+                            ]
+                          },
+                          "attempts": {
+                            "type": "integer"
+                          },
+                          "dead": {
+                            "type": "boolean"
+                          },
+                          "error": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "event",
+                          "pipeline",
+                          "status",
+                          "attempts",
+                          "dead",
+                          "error"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "pipelines"
+                  ]
+                }
+              },
+              "required": [
+                "_events"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "updateNews",
+      "steps": [
+        {
+          "spec": "authn.requireUser",
+          "name": "authn.requireUser",
+          "module": "authn/multi",
+          "description": {
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "reads": [],
+            "writes": [
+              "token",
+              "identity"
+            ],
+            "security": "required",
+            "errors": {
+              "401": "not authenticated",
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+            }
+          }
+        },
+        {
+          "spec": "authz.requireRole",
+          "name": "authz.requireRole",
+          "module": "authz/roles",
+          "description": {
+            "summary": "Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names",
+            "reads": [
+              "identity?"
+            ],
+            "writes": [],
+            "errors": {
+              "401": "not authenticated",
+              "403": "this account has no role"
+            }
+          }
+        },
+        {
+          "spec": "authz.require:news.write",
+          "name": "authz.require",
+          "module": "authz/roles",
+          "description": {
+            "summary": "Requires permission news.write",
+            "reads": [],
+            "writes": [],
+            "security": "required",
+            "errors": {
+              "401": "not authenticated",
+              "403": "missing permission news.write"
+            }
+          }
+        },
+        {
+          "spec": "workflow.guard:news",
+          "name": "workflow.guard",
+          "module": "workflow/default",
+          "description": {
+            "summary": "Before a content write of news: refuse a change of the workflow state, keep the stored state on a restore or an import, and refuse to remove a live translation",
+            "reads": [
+              "params.id?",
+              "params.locale?",
+              "payload",
+              "revisionParent?"
+            ],
+            "writes": [
+              "payload?"
+            ],
+            "query": {
+              "locale": {
+                "type": "string"
+              }
+            },
+            "errors": {
+              "409": "the write would change the workflow state, the document is in a locked state, or the translation is live"
+            },
+            "atomicSafe": true
+          },
+          "atomic": 1
+        },
+        {
+          "spec": "content.update:news",
+          "name": "content.update",
+          "module": "content/default",
+          "description": {
+            "summary": "Update a news",
+            "reads": [
+              "params.id"
+            ],
+            "writes": [
+              "result"
+            ],
+            "input": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "body": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "status": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "draft",
+                        "published"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "locale": {
+                  "type": "string",
+                  "enum": [
+                    "de",
+                    "en"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            },
+            "query": {
+              "locale": {
+                "type": "string",
+                "enum": [
+                  "de",
+                  "en"
+                ]
+              },
+              "expectedUpdatedAt": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "updatedAt of the document as last read; a different stored value answers 409"
+              }
+            },
+            "output": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "createdAt": {
+                  "type": "number"
+                },
+                "updatedAt": {
+                  "type": "number"
+                },
+                "title": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "body": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "status": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "draft",
+                        "published"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "_locales": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "description": "origin locale per field, only with fallback"
+                },
+                "_translations": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "description": "per locale: required localized fields present"
+                }
+              },
+              "required": [
+                "id",
+                "createdAt",
+                "updatedAt"
+              ]
+            },
+            "errors": {
+              "400": "validation failed",
+              "404": "not found",
+              "409": "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt)"
+            },
+            "atomicSafe": true
+          },
+          "atomic": 1
+        },
+        {
+          "spec": "revisions.record:news",
+          "name": "revisions.record",
+          "module": "revisions/default",
+          "description": {
+            "summary": "Record the saved news document from the result as a revision; its parent is the head, or the revision a restore put on the context",
+            "reads": [
+              "result",
+              "revisionParent?"
+            ],
+            "writes": [],
+            "query": {
+              "locale": {
+                "type": "string"
+              }
+            },
+            "errors": {
+              "503": "the revision could not be written"
+            },
+            "atomicSafe": true
+          },
+          "atomic": 1
+        },
+        {
+          "spec": "events.emit:news.updated",
+          "name": "events.emit",
+          "module": "events/direct",
+          "description": {
+            "summary": "Emit event \"news.updated\" to every subscribed handler pipeline and wait for them",
             "reads": [],
             "writes": [],
             "errors": {
@@ -36548,6 +41225,76 @@
         "method": "GET",
         "path": "/admin/events/delivery",
         "pipeline": "eventsDeliveryStatus"
+      },
+      {
+        "method": "GET",
+        "path": "/admin/news",
+        "pipeline": "listNews"
+      },
+      {
+        "method": "POST",
+        "path": "/admin/news",
+        "pipeline": "createNews"
+      },
+      {
+        "method": "GET",
+        "path": "/admin/news/:id",
+        "pipeline": "readNews"
+      },
+      {
+        "method": "PATCH",
+        "path": "/admin/news/:id",
+        "pipeline": "updateNews"
+      },
+      {
+        "method": "DELETE",
+        "path": "/admin/news/:id",
+        "pipeline": "deleteNews"
+      },
+      {
+        "method": "DELETE",
+        "path": "/admin/news/:id/translations/:locale",
+        "pipeline": "deleteNewsTranslation"
+      },
+      {
+        "method": "GET",
+        "path": "/admin/news/:id/workflow",
+        "pipeline": "newsWorkflow"
+      },
+      {
+        "method": "GET",
+        "path": "/admin/news/:id/workflow/history",
+        "pipeline": "newsWorkflowHistory"
+      },
+      {
+        "method": "POST",
+        "path": "/admin/news/:id/workflow/publish",
+        "pipeline": "publishNews"
+      },
+      {
+        "method": "POST",
+        "path": "/admin/news/:id/workflow/unpublish",
+        "pipeline": "unpublishNews"
+      },
+      {
+        "method": "POST",
+        "path": "/admin/news/:id/workflow/publish/schedule",
+        "pipeline": "schedulePublishNews"
+      },
+      {
+        "method": "DELETE",
+        "path": "/admin/news/:id/workflow/publish/schedule",
+        "pipeline": "unschedulePublishNews"
+      },
+      {
+        "method": "POST",
+        "path": "/admin/news/:id/workflow/unpublish/schedule",
+        "pipeline": "scheduleUnpublishNews"
+      },
+      {
+        "method": "DELETE",
+        "path": "/admin/news/:id/workflow/unpublish/schedule",
+        "pipeline": "unscheduleUnpublishNews"
       }
     ],
     "events": [
@@ -36658,6 +41405,14 @@
       {
         "event": "user.revisionsReassignRetried",
         "pipeline": "auditUsers"
+      },
+      {
+        "event": "workflow.due",
+        "pipeline": "runScheduledNewsTransition"
+      },
+      {
+        "event": "user.deleted",
+        "pipeline": "reassignWorkflowActor"
       }
     ],
     "crons": [
@@ -36708,6 +41463,10 @@
       {
         "expression": "45 3 * * *",
         "pipeline": "pruneAudit"
+      },
+      {
+        "expression": "* * * * *",
+        "pipeline": "emitDueTransitions"
       }
     ]
   },

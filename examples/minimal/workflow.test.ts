@@ -1,0 +1,100 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { boot, type Kestrel } from "@michaelthielemann/kestrel";
+import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import type { KestrelConfigInput } from "@michaelthielemann/kestrel/defineConfig";
+import { loadConfig, loadModules, loadPipelines } from "@michaelthielemann/kestrel/load";
+
+const root = dirname(fileURLToPath(import.meta.url));
+
+interface Answer {
+  status: number;
+  json: Record<string, unknown>;
+}
+
+describe("examples/minimal: news with a publish workflow", () => {
+  let kestrel: Kestrel | undefined;
+  let dataDir = "";
+  let base = "";
+  let admin = "";
+  let editor = "";
+
+  const request = async (token: string, method: string, path: string, json?: unknown): Promise<Answer> => {
+    const headers: Record<string, string> = { authorization: `Bearer ${token}` };
+    if (json !== undefined) headers["content-type"] = "application/json";
+    const response = await fetch(`${base}${path}`, { method, headers, ...(json === undefined ? {} : { body: JSON.stringify(json) }) });
+    return { status: response.status, json: boundaryCast<Record<string, unknown>>(await response.json(), "json") };
+  };
+  const saved = async (token: string, method: string, path: string, json?: unknown): Promise<Record<string, unknown>> => {
+    const answer = await request(token, method, path, json);
+    expect(answer.status, `${method} ${path}: ${JSON.stringify(answer.json)}`).toBe(200);
+    return answer.json;
+  };
+  const login = async (username: string, password: string): Promise<string> => String((await saved("", "POST", "/login", { username, password })).token);
+
+  beforeAll(async () => {
+    const loaded = await loadConfig(join(root, "kestrel.config.ts"));
+    dataDir = mkdtempSync(join(tmpdir(), "kestrel-minimal-workflow-"));
+    const config: KestrelConfigInput = {
+      ...loaded,
+      http: { ...boundaryCast<Record<string, unknown>>(loaded.http, "host"), port: 0, host: "127.0.0.1" },
+      modules: loaded.modules.map((m) => {
+        const own = boundaryCast<Record<string, unknown>>(m.config, "host");
+        if (m.use === "@michaelthielemann/kestrel-persistence-sqlite") return { ...m, config: { ...own, file: ":memory:" } };
+        if (m.use === "@michaelthielemann/kestrel-replication-sqlite") return { ...m, config: { ...own, file: join(dataDir, "replication.db") } };
+        if (m.use === "@michaelthielemann/kestrel-blobstore-filesystem") return { ...m, config: { ...own, root: join(dataDir, "blobs") } };
+        return m;
+      }),
+    };
+    kestrel = await boot({ config, modules: await loadModules(root, config), pipelines: await loadPipelines(root, "pipelines"), root, validateOutput: true });
+    const started = await kestrel.start();
+    base = `http://127.0.0.1:${started.http?.port ?? 0}`;
+    admin = await login("admin", "kestrel-demo");
+    await saved(admin, "POST", "/users", { username: "edda", password: "a-long-enough-password", roles: ["editor"] });
+    editor = await login("edda", "a-long-enough-password");
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  afterAll(async () => {
+    await kestrel?.stop();
+    rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  it("refuses publishing to an editor without news.publish and publishes for the admin", async () => {
+    const news = await saved(editor, "POST", "/admin/news", { title: "Opening hours", status: "draft", locale: "de" });
+    const id = String(news.id);
+    expect((await request(editor, "POST", `/admin/news/${id}/workflow/publish?locale=de`, {})).status).toBe(403);
+    expect((await request(editor, "PATCH", `/admin/news/${id}`, { locale: "de", status: "published" })).status).toBe(409);
+    const published = await saved(admin, "POST", `/admin/news/${id}/workflow/publish?locale=de`, {});
+    expect(published).toMatchObject({ status: "published", _workflow: { transition: "publish", from: "draft", to: "published", actor: { name: "admin" } } });
+    expect(await saved(editor, "GET", `/admin/news/${id}/workflow?locale=de`)).toMatchObject({ state: "published", options: [{ transition: "unpublish" }] });
+    expect((await saved(editor, "GET", `/admin/news/${id}/workflow/history?locale=de`)).total).toBe(1);
+    expect((await request(editor, "DELETE", `/admin/news/${id}/translations/de`)).status).toBe(409);
+    await saved(admin, "POST", `/admin/news/${id}/workflow/unpublish?locale=de`, {});
+    expect(await saved(editor, "DELETE", `/admin/news/${id}`)).toMatchObject({ ok: true });
+    expect((await saved(editor, "GET", `/admin/news/${id}/workflow/history?locale=de`)).total).toBe(0);
+  });
+
+  it("runs a planned unpublish at its time from the cron pipeline", async () => {
+    const news = await saved(admin, "POST", "/admin/news", { title: "Summer break", status: "draft", locale: "de" });
+    const id = String(news.id);
+    await saved(admin, "POST", `/admin/news/${id}/workflow/publish?locale=de`, {});
+    const at = Date.now() + 60_000;
+    expect(await saved(admin, "POST", `/admin/news/${id}/workflow/unpublish/schedule?locale=de`, { at })).toMatchObject({ transition: "unpublish", at, state: "pending" });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(at + 1_000);
+    const due = await kestrel?.run("emitDueTransitions", { trigger: { kind: "cron", name: "emitDueTransitions" } });
+    expect(due?.result).toMatchObject({ late: 0, failed: [] });
+    vi.useRealTimers();
+    const status = await saved(editor, "GET", `/admin/news/${id}/workflow?locale=de`);
+    expect(status).toMatchObject({ state: "draft", schedules: [] });
+    const history = boundaryCast<{ items: { transition: string; actor: unknown; scheduledBy: unknown }[] }>(await saved(editor, "GET", `/admin/news/${id}/workflow/history?locale=de`), "json");
+    expect(history.items[0]).toMatchObject({ transition: "unpublish", actor: { id: null, name: "schedule" }, scheduledBy: { name: "admin" } });
+  });
+});

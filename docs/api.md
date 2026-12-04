@@ -253,6 +253,8 @@ pages (multi):      slug (slug, required, localized; the public path is unique),
                     status (enum draft|finished|published, required, **localized** – publication per language),
                     hero (ref → media), seo (json, localized – { title?, description?, noindex? }),
                     parent (ref → pages – the page this one is a subpage of)
+news (multi):       title (text, required, localized), body (text, localized),
+                    status (enum draft|published, required, localized – changed only by a workflow transition)
 redirects (single): rules (json, list of {from, to, status}, order = priority)
 ```
 
@@ -440,6 +442,39 @@ was ever live, every labelled one, the head, every branch tip and every branch p
 revisions hand their children to their nearest surviving ancestor, so the chain never breaks. A
 snapshot beyond 1 MiB is recorded as `skipped: true` without content — the save still succeeds, only
 restoring that revision answers 409.
+
+### News with a publish workflow
+
+`news` runs the `default` template of `workflow-default`: its `status` is a state machine with the
+transitions `publish` (draft → published) and `unpublish` (published → draft), each a route of its own
+that needs `news.publish`. Editors hold `news.read`, `news.write` and `news.delete`, not `news.publish`:
+they write drafts, the admin publishes. A save may not change `status` (409 with `details: { reason:
+"transition-required", state }`); a new document and a new translation start as `draft`. Removing a
+published translation is refused (409, `reason: "live"`) until it is unpublished. Every route takes
+`?locale=` (default `de`); the status is kept per language.
+
+| Method | Path | Body / Query | Response |
+|---|---|---|---|
+| GET | `/admin/news` | `?locale=&limit=&offset=` | `{ items, total }` (`news.read`) |
+| POST | `/admin/news` | fields (+ `locale`); `status` may only be `draft` or left out | `{ …document, _events }` (`news.write`); event `news.created` |
+| GET | `/admin/news/:id` | `?locale=` | the document (`news.read`) |
+| PATCH | `/admin/news/:id` | partial fields (+ `locale`) | `{ …document, _events }` (`news.write`); 409 when `status` would change; event `news.updated` |
+| DELETE | `/admin/news/:id` | – | `{ ok: true, _events }`; history and schedules go with it (`news.delete`); event `news.deleted` |
+| DELETE | `/admin/news/:id/translations/:locale` | – | `{ …document in the default language, _events }`; 409 while the translation is published (`news.write`); event `news.translationRemoved` |
+| POST | `/admin/news/:id/workflow/publish` | `{ comment? }`, `?locale=&expectedUpdatedAt=` | `{ …document, _workflow, _events }`, `_workflow` being the history entry written (`news.publish`); 409 with `reason` `stale`, `state` (the transition does not start here) or `blocked` with a `code` (`incomplete`: a required field is empty); event `news.updated` |
+| POST | `/admin/news/:id/workflow/unpublish` | as above | as above |
+| GET | `/admin/news/:id/workflow` | `?locale=` | `{ collection, documentId, locale, state, options: [{ transition, to, blocked }], schedules }` – the transitions the state allows, each with the reason it is blocked or `null` (`news.read`) |
+| GET | `/admin/news/:id/workflow/history` | `?locale=&limit=&offset=` | `{ items: [{ transition, from, to, actor, scheduledBy, comment, at, … }], total }`, newest first (`news.read`) |
+| POST | `/admin/news/:id/workflow/publish/schedule` | `{ at }` (milliseconds since the epoch, in the future), `?locale=` | the schedule `{ id, transition, at, by, createdAt, state: "pending", blocked: null, … }`, replacing an earlier plan of the same transition (`news.publish`); 409 when the transition will not start from the state the document is in by then |
+| DELETE | `/admin/news/:id/workflow/publish/schedule` | `?locale=` | `{ removed }` (`news.publish`) |
+| POST / DELETE | `/admin/news/:id/workflow/unpublish/schedule` | as above | as above |
+
+A planned transition runs from the cron pipeline `emitDueTransitions` (every minute) through the event
+`workflow.due` and the pipeline `runScheduledNewsTransition`: the actor is `{ id: null, name: "schedule" }`,
+`scheduledBy` the person who planned it, and the revision it records names the author `schedule`. A
+schedule that can no longer run stays in `schedules` with `state: "missed"` and `blocked: { code }`
+(`gone`, `state`, a condition's code, or `late` for a publish more than a day overdue) until it is
+removed. An unpublish runs however late.
 
 ### Settings (single)
 
@@ -1089,6 +1124,7 @@ the *reference*: who wrote something and who was logged in when.
 | `authn_users` | username, scrypt password hash, roles, active, createdAt | `DELETE /users/:id` removes the row for good |
 | `authn_sessions` | SHA-256 digest of the session token (the row id), user id, expiry | deleted with the user, on logout, on a role or password change, and by the hourly cleanup cron |
 | `revisions_entries` | `author: { id, name }` per revision — the username as a snapshot of that moment | the `user.deleted` event moves every revision to `reassignTo` or anonymises it to `{ id: null, name: null }`; snapshots, count and order stay untouched |
+| `workflow_history`, `workflow_schedules` | `actorId`/`actorName` and `scheduledById`/`scheduledByName` per transition, `byId`/`byName` per schedule — the username as a snapshot of that moment | the `user.deleted` event replaces them by `reassignTo` or anonymises them to `{ id: null, name: null }`; comments, states and times stay; pending schedules of the deleted account still run |
 | `audit_entries` | `identityId` (who acted), the client address `ip` and route params (which may carry a user id) per login and logout; the ids of the objects an event is about, the roles of an event emitted `?with=result`; the attempted username of a failed sign-in | the same event anonymises them — `identityId` becomes `null`, params naming that user are dropped, their id leaves the list of ids, and so is the username of a sign-in attempt that names the deleted user's login name; event, time and `ip` remain until `audit.prune` deletes everything older than `retentionDays` (365 in this instance) via the nightly cron |
 | `mfa_factors` (`mfa-totp`) | `userId`, the sealed TOTP secret, the digests of the recovery codes | a pipeline on `user.deleted` that runs `mfa.forget` removes the row |
 | `events_queue` (`events-queue`) | the whole event envelope as `payload` once an event has a subscriber; every envelope carries `identity` (`{ id, claims: { username, roles } }`) and `ip` | `events.purgeDone`, once a cron pipeline runs it, deletes delivered rows after `retentionDays` (7 by default); a dead letter stays until it is delivered again |

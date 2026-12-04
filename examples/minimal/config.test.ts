@@ -1157,10 +1157,10 @@ describe("user deletion wiring", () => {
         return counts.pending === 0 && counts.running === 0;
       });
 
-      expect(await failedPipelines(kestrel, admin)).toContain("reassignRevisionAuthor");
+      expect(await failedPipelines(kestrel, admin)).toEqual(expect.arrayContaining(["reassignRevisionAuthor", "reassignWorkflowActor"]));
       const status = await kestrel.run("eventsDeliveryStatus", { trigger, headers: bearer(admin.token) });
       expect(status.status).toBe(200);
-      expect(boundaryCast<{ dead: number }>(status.result, "json").dead).toBe(1);
+      expect(boundaryCast<{ dead: number }>(status.result, "json").dead).toBe(2);
       expect(kestrel.health().ok).toBe(true);
     } finally {
       await dispose();

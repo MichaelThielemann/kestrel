@@ -21,7 +21,7 @@ export default defineConfig({
     {
       use: "@michaelthielemann/kestrel-authz-roles",
       config: {
-        roles: { admin: ["*"], editor: ["pages.*", "media.*", "images.read", "settings.read", "redirects.*"] },
+        roles: { admin: ["*"], editor: ["pages.*", "media.*", "images.read", "settings.read", "redirects.*", "news.read", "news.write", "news.delete"] },
         anonymous: ["pages.read", "settings.read", "media.read"],
         anonymousFields: {
           pages: ["id", "slug", "title", "body", "status", "hero", "seo", "_locale", "_locales", "_translations", "_links", "_paths", "redirect"],
@@ -53,6 +53,14 @@ export default defineConfig({
             },
             completeWhen: { field: "status", equals: "published" },
           },
+          news: {
+            kind: "multi",
+            fields: {
+              title: { type: "text", required: true, localized: true },
+              body: { type: "text", localized: true },
+              status: { type: "enum", options: ["draft", "published"], required: true, localized: true },
+            },
+          },
           redirects: { kind: "single", fields: { rules: { type: "json" } } },
           settings: { kind: "single", fields: { title: { type: "text", required: true, localized: true }, description: { type: "text", localized: true }, navigation: { type: "json", localized: true } } },
         },
@@ -72,6 +80,7 @@ export default defineConfig({
     { use: "@michaelthielemann/kestrel-events-direct", config: {} },
     { use: "@michaelthielemann/kestrel-ratelimit-memory", config: { buckets: { login: { limit: 5, windowSeconds: 60 }, passwordCheck: { limit: 5, windowSeconds: 300, maxBlockSeconds: 900, key: "identity", counts: "failures" } } } },
     { use: "@michaelthielemann/kestrel-insights", config: {} },
+    { use: "@michaelthielemann/kestrel-workflow-default", config: { collections: { news: "default" } } },
   ],
   triggers: [
     { http: "POST /login", pipeline: "login" },
@@ -201,6 +210,23 @@ export default defineConfig({
     { event: "user.auditAnonymizeRetried", pipeline: "auditUsers" },
     { event: "user.revisionsReassignRetried", pipeline: "auditUsers" },
     { cron: "45 3 * * *", pipeline: "pruneAudit" },
+    { http: "GET /admin/news", pipeline: "listNews" },
+    { http: "POST /admin/news", pipeline: "createNews" },
+    { http: "GET /admin/news/:id", pipeline: "readNews" },
+    { http: "PATCH /admin/news/:id", pipeline: "updateNews" },
+    { http: "DELETE /admin/news/:id", pipeline: "deleteNews" },
+    { http: "DELETE /admin/news/:id/translations/:locale", pipeline: "deleteNewsTranslation" },
+    { http: "GET /admin/news/:id/workflow", pipeline: "newsWorkflow" },
+    { http: "GET /admin/news/:id/workflow/history", pipeline: "newsWorkflowHistory" },
+    { http: "POST /admin/news/:id/workflow/publish", pipeline: "publishNews" },
+    { http: "POST /admin/news/:id/workflow/unpublish", pipeline: "unpublishNews" },
+    { http: "POST /admin/news/:id/workflow/publish/schedule", pipeline: "schedulePublishNews" },
+    { http: "DELETE /admin/news/:id/workflow/publish/schedule", pipeline: "unschedulePublishNews" },
+    { http: "POST /admin/news/:id/workflow/unpublish/schedule", pipeline: "scheduleUnpublishNews" },
+    { http: "DELETE /admin/news/:id/workflow/unpublish/schedule", pipeline: "unscheduleUnpublishNews" },
+    { cron: "* * * * *", pipeline: "emitDueTransitions" },
+    { event: "workflow.due", pipeline: "runScheduledNewsTransition" },
+    { event: "user.deleted", pipeline: "reassignWorkflowActor" },
   ],
   http: { port: 4000, host: "127.0.0.1", corsOrigin: "http://localhost:3000", inlineTypes: ["image/svg+xml"] },
 });
