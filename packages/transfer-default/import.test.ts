@@ -6,6 +6,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Context, ContextInput } from "@michaelthielemann/kestrel/context";
 import { definePipeline, type PipelineDefinition } from "@michaelthielemann/kestrel/definePipeline";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
+import { failure } from "@michaelthielemann/kestrel/errors";
 import { ok } from "@michaelthielemann/kestrel/result";
 import authnModule from "@michaelthielemann/kestrel-authn-multi";
 import authzModule from "@michaelthielemann/kestrel-authz-roles";
@@ -19,7 +20,7 @@ import eventsInmemory from "@michaelthielemann/kestrel-events-inmemory";
 import eventsQueue from "@michaelthielemann/kestrel-events-queue";
 import persistenceModule from "@michaelthielemann/kestrel-persistence-sqlite";
 import referencesModule from "@michaelthielemann/kestrel-references-default";
-import { deriveTransferPipelines, scheduledEvent, type TransferRoute } from "./derive.ts";
+import { deriveTransferPipelines, moduleOfSteps, scheduledEvent, type TransferRoute } from "./derive.ts";
 import type { ReportEntry } from "./control.ts";
 import module from "./module.ts";
 
@@ -33,6 +34,11 @@ const blobstore = defineModule({
   },
 });
 
+const LOCKED = new Set<string>();
+const FLAKY = new Set<string>();
+const BROKEN = new Set<string>();
+const titleOf = (ctx: Context): unknown => (typeof ctx.body === "object" && ctx.body !== null && "title" in ctx.body ? ctx.body.title : undefined);
+
 const signIn = defineModule({
   name: "test/signin",
   provides: [],
@@ -41,14 +47,30 @@ const signIn = defineModule({
   async setup() {
     return {};
   },
-  steps: () => ({ as: async (ctx: Context) => ok({ ...ctx, identity: { id: ctx.headers["x-user-id"] ?? "", claims: { roles: ["admin"] } } }) }),
-  describe: () => ({ as: { summary: "the caller named by the x-user-id header", reads: [], writes: ["identity"] } }),
+  steps: () => ({
+    as: async (ctx: Context) => ok({ ...ctx, identity: { id: ctx.headers["x-user-id"] ?? "", claims: { roles: ["admin"] } } }),
+    lock: async (ctx: Context) => {
+      const title = titleOf(ctx);
+      return typeof title === "string" && LOCKED.has(title) ? ctx.fail(failure("CONFLICT", "the page is locked", { details: { reason: "locked" } })) : ok(ctx);
+    },
+    flaky: async (ctx: Context) => {
+      const title = titleOf(ctx);
+      if (typeof title === "string" && FLAKY.delete(title)) return ctx.fail(failure("TRANSIENT", "the answer was lost"));
+      if (typeof title === "string" && BROKEN.delete(title)) return ctx.fail(failure("INTERNAL", "the run broke after the write"));
+      return ok(ctx);
+    },
+  }),
+  describe: () => ({
+    as: { summary: "the caller named by the x-user-id header", reads: [], writes: ["identity"] },
+    lock: { summary: "refuses a page whose title is locked", reads: ["body"], writes: [] },
+    flaky: { summary: "fails once, after the write, for a page whose title is flaky or broken", reads: ["body"], writes: [] },
+  }),
 });
 
 const PAGES = { kind: "multi" as const, fields: { title: { type: "text" as const, required: true, localized: true }, parent: { type: "ref" as const, to: "pages" }, related: { type: "ref" as const, to: "pages" } } };
 
 const SAVE: PipelineDefinition[] = [
-  definePipeline({ name: "createPage", steps: ["authn.requireUser", "authz.requireRole", "authz.require:pages.write", { atomic: ["references.check:pages", "content.create:pages", "references.index:pages"] }] }),
+  definePipeline({ name: "createPage", steps: ["authn.requireUser", "authz.requireRole", "authz.require:pages.write", "test.lock", { atomic: ["references.check:pages", "content.create:pages", "references.index:pages"] }, "test.flaky"] }),
   definePipeline({ name: "updatePage", steps: ["authn.requireUser", "authz.requireRole", "authz.require:pages.write", { atomic: ["references.check:pages", "content.update:pages", "references.index:pages"] }] }),
   definePipeline({ name: "createUser", steps: ["authn.requireUser", "authz.requireRole", "authz.require:users.manage", "authn.requireRecentAuth:300", "authn.createUser"] }),
   definePipeline({ name: "updateUser", steps: ["authn.requireUser", "authz.requireRole", "authz.require:users.manage", "authn.requireRecentAuth:300", { atomic: ["authn.updateUser"] }] }),
@@ -73,20 +95,26 @@ const TRANSFER: PipelineDefinition[] = [
   definePipeline({ name: "checkTransfer", steps: ["test.as", "transfer.check"] }),
   definePipeline({ name: "confirmTransfer", steps: ["test.as", "transfer.confirm"] }),
   definePipeline({ name: "cancelTransfer", steps: ["test.as", "transfer.cancel"] }),
+  definePipeline({ name: "retryTransfer", steps: ["test.as", "transfer.retry"] }),
   definePipeline({ name: "readJob", steps: ["test.as", "transfer.job"] }),
   definePipeline({ name: "readReport", steps: ["test.as", "transfer.report"] }),
   definePipeline({ name: "advanceTransfers", steps: ["transfer.advance"] }),
 ];
 
+const LOOKUP = { moduleOf: moduleOfSteps([{ name: "authz/roles", steps: ["authz.requireRole", "authz.require"] }]) };
+
 type Delivery = "direct" | "queue";
 const booted: Kestrel[] = [];
 
 afterEach(async () => {
+  LOCKED.clear();
+  FLAKY.clear();
+  BROKEN.clear();
   for (const kestrel of booted.splice(0)) await kestrel.stop();
 });
 
-async function boot(delivery: Delivery = "direct", save: PipelineDefinition[] = SAVE, derived: PipelineDefinition[] = deriveTransferPipelines(SAVE, ROUTES).pipelines, beforeStart?: (kestrel: Kestrel) => void): Promise<Kestrel> {
-  const triggers = deriveTransferPipelines(SAVE, ROUTES).triggers;
+async function boot(delivery: Delivery = "direct", save: PipelineDefinition[] = SAVE, derived: PipelineDefinition[] = deriveTransferPipelines(SAVE, ROUTES, LOOKUP).pipelines, beforeStart?: (kestrel: Kestrel) => void, crons: Array<{ cron: string; pipeline: string }> = []): Promise<Kestrel> {
+  const triggers = [...deriveTransferPipelines(SAVE, ROUTES, LOOKUP).triggers, ...crons];
   const kestrel = await bootKestrel({
     config: {
       modules: [
@@ -232,7 +260,7 @@ describe("transfer/default import", () => {
     const admin = await seedAdmin(kestrel);
     const { entries } = await run(kestrel, admin, transferFile([{ id: admin, username: "admin", roles: ["editor"], active: false }]), "migration", "overwrite");
     expect(entries.find((entry) => entry.area === "users")).toMatchObject({ check: "changed", outcome: "skipped", reason: "own-account" });
-    expect(entries.find((entry) => entry.area === "flag")).toMatchObject({ outcome: "skipped", reason: "parent-not-imported" });
+    expect(entries.find((entry) => entry.area === "flag")).toMatchObject({ outcome: "skipped", reason: "own-account" });
     const roles = await kestrel.run("readJob", { trigger: http, headers: { "x-user-id": admin }, params: { id: randomUUID() } });
     expect(roles.status).toBe(404);
   });
@@ -254,7 +282,7 @@ describe("transfer/default import", () => {
 
   it("writes an entry once when its event is delivered twice at the same time", async () => {
     const duplicates: Array<ReturnType<Kestrel["run"]>> = [];
-    const kestrel = await boot("direct", SAVE, deriveTransferPipelines(SAVE, ROUTES).pipelines, (instance) => {
+    const kestrel = await boot("direct", SAVE, deriveTransferPipelines(SAVE, ROUTES, LOOKUP).pipelines, (instance) => {
       instance.contracts.get(EVENTS).on(scheduledEvent("importCreatePage"), async (_name, data) => {
         duplicates.push(instance.run("importCreatePage", { trigger: { kind: "event", name: scheduledEvent("importCreatePage") }, payload: { ...data } }));
       });
@@ -289,16 +317,64 @@ describe("transfer/default import", () => {
     expect(await page(kestrel, B)).toMatchObject({ parent: A });
   });
 
+  it("reports a locked entry with its reason, stops at it, holds the reference it leaves unlinked, and finishes on retry", async () => {
+    const kestrel = await boot();
+    const admin = await seedAdmin(kestrel);
+    LOCKED.add("Start");
+    const { id, entries } = await run(kestrel, admin, transferFile([]), "migration", "stop");
+    const content = (source: string, locale = "de") => entries.find((entry) => entry.area === "content" && entry.sourceId === source && entry.locale === locale);
+    expect(content(A)).toMatchObject({ outcome: "failed", failure: { code: "CONFLICT", reason: "locked" } });
+    expect(content(A, "en")).toMatchObject({ outcome: "skipped", reason: "stopped" });
+    expect(content(C)).toMatchObject({ outcome: "skipped", reason: "stopped" });
+    expect(content(B)).toMatchObject({ outcome: "deferred", reason: "relink-not-run", problems: { defer: ["parent"] } });
+    expect(await page(kestrel, B)).toMatchObject({ parent: null });
+    LOCKED.clear();
+    expect((await kestrel.run("retryTransfer", { trigger: http, headers: { "x-user-id": admin }, params: { id } })).status).toBe(200);
+    await until(kestrel, admin, id, "finished");
+    const retried = await report(kestrel, admin, id);
+    expect(retried.filter((entry) => entry.area === "content").every((entry) => entry.outcome !== "failed" && entry.outcome !== "skipped" && entry.reason !== "relink-not-run")).toBe(true);
+    expect(await page(kestrel, A)).toMatchObject({ related: B });
+    expect(await page(kestrel, B)).toMatchObject({ parent: A });
+    expect(await page(kestrel, C)).toMatchObject({ parent: B, related: A });
+  });
+
+  it("settles an entry whose write landed before its result was lost as created, and says this job may have written it", async () => {
+    const kestrel = await boot("queue");
+    const admin = await seedAdmin(kestrel);
+    FLAKY.add("Kontakt");
+    const { entries } = await run(kestrel, admin, transferFile([]), "migration");
+    expect(entries.find((entry) => entry.area === "content" && entry.sourceId === C)).toMatchObject({ outcome: "created", reason: "exists-possibly-written-by-this-job", failure: null });
+    expect(await page(kestrel, C)).toMatchObject({ title: "Kontakt", parent: B });
+  });
+
+  it("still knows on retry that the job wrote an entry before, though retry starts its attempts anew", async () => {
+    const kestrel = await boot();
+    const admin = await seedAdmin(kestrel);
+    BROKEN.add("Kontakt");
+    const { id, entries } = await run(kestrel, admin, transferFile([]), "import");
+    const contact = (rows: ReportEntry[]) => rows.find((entry) => entry.area === "content" && entry.sourceId === C);
+    expect(contact(entries)).toMatchObject({ outcome: "failed", failure: { code: "INTERNAL" } });
+    expect((await kestrel.run("retryTransfer", { trigger: http, headers: { "x-user-id": admin }, params: { id } })).status).toBe(200);
+    await until(kestrel, admin, id, "finished");
+    const retried = contact(await report(kestrel, admin, id));
+    expect(retried).toMatchObject({ outcome: "created", reason: "written-before-lost-outcome", attempts: 1, failure: null });
+    expect(await page(kestrel, retried?.targetId ?? "")).toMatchObject({ title: "Kontakt" });
+  });
+
+  it("stops the boot when a derived pipeline has a cron trigger", async () => {
+    await expect(boot("direct", SAVE, deriveTransferPipelines(SAVE, ROUTES, LOOKUP).pipelines, undefined, [{ cron: "0 3 * * *", pipeline: "importCreatePage" }])).rejects.toThrow(/importCreatePage must not have a cron trigger/);
+  });
+
   it("stops the boot when an import pipeline differs from its save pipeline", async () => {
-    const derived = deriveTransferPipelines(SAVE, ROUTES).pipelines.map((pipeline) => (pipeline.name === "importCreatePage" ? { ...pipeline, steps: pipeline.steps.filter((step) => step !== "authz.require:pages.write") } : pipeline));
+    const derived = deriveTransferPipelines(SAVE, ROUTES, LOOKUP).pipelines.map((pipeline) => (pipeline.name === "importCreatePage" ? { ...pipeline, steps: pipeline.steps.filter((step) => step !== "authz.require:pages.write") } : pipeline));
     await expect(boot("direct", SAVE, derived)).rejects.toThrow(/importCreatePage differs from its save pipeline/);
   });
 
   it("carries a replaced save pipeline into its import pipeline", async () => {
     const replaced = SAVE.map((pipeline) => (pipeline.name === "createPage" ? definePipeline({ name: "createPage", steps: ["authn.requireUser", "authz.requireRole", "authz.require:pages.publish", { atomic: ["references.check:pages", "content.create:pages", "references.index:pages"] }] }) : pipeline));
-    const derived = deriveTransferPipelines(replaced, ROUTES).pipelines;
+    const derived = deriveTransferPipelines(replaced, ROUTES, LOOKUP).pipelines;
     expect(derived.find((pipeline) => pipeline.name === "importCreatePage")?.steps).toContain("authz.require:pages.publish");
-    await expect(boot("direct", replaced, deriveTransferPipelines(SAVE, ROUTES).pipelines)).rejects.toThrow(/importCreatePage differs/);
+    await expect(boot("direct", replaced, deriveTransferPipelines(SAVE, ROUTES, LOOKUP).pipelines)).rejects.toThrow(/importCreatePage differs/);
     await expect(boot("direct", replaced, derived)).resolves.toBeDefined();
   });
 });

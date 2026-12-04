@@ -33,6 +33,8 @@ export interface ImportPathCheck {
   path: string | null;
   /** What keeps the path from being written: a short reason and, when another document holds it, its id. */
   conflict: { reason: string; id?: string } | null;
+  /** The id the route's parent field holds, when the route has one and the entry sets it; tells apart same slugs under different parents while `path` is `null`. */
+  parent?: string;
 }
 
 /** The verdict of the check steps on one entry; they write nothing else. */

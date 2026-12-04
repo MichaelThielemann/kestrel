@@ -84,6 +84,8 @@ export function createControl(config: TransferConfig, deps: { db: Persistence; n
       if (isErr(updated)) return updated;
       if (updated.value !== 1) return err(failure("CONFLICT", "transfer/default: the job changed meanwhile", { details: { reason: "phase" } }));
       if (phase === "importing" || phase === "relinking") {
+        const deferred = await db.updateMany<EntryRow>(ENTRIES, { jobId, outcome: "deferred", state: { in: ["settled", "pending", "scheduled", "retrying"] } }, { state: "settled", reason: "relink-not-run", updatedAt: now() });
+        if (isErr(deferred)) return deferred;
         const rows = await db.updateMany<EntryRow>(ENTRIES, { jobId, state: { in: ["pending", "scheduled", "retrying"] } }, { state: "settled", outcome: "cancelled", updatedAt: now() });
         if (isErr(rows)) return rows;
       }
@@ -91,7 +93,7 @@ export function createControl(config: TransferConfig, deps: { db: Persistence; n
       return isErr(after) ? after : after.value === null ? err(failure("NOT_FOUND", "transfer/default: no such job")) : ok(after.value);
     },
 
-    /** Schedules the failed entries of a finished job of `userId` again, under a new generation. */
+    /** Schedules the failed entries of a finished job of `userId` again, with the entries and references a stop left undone, under a new generation. */
     async retry(jobId: string, userId: string): Promise<Result<JobRow, KestrelError>> {
       const job = await db.findOne<JobRow>(JOBS, { id: jobId });
       if (isErr(job)) return job;
@@ -100,7 +102,11 @@ export function createControl(config: TransferConfig, deps: { db: Persistence; n
       if (job.value.phase !== "finished") return err(failure("CONFLICT", "transfer/default: only a finished job can retry its failed entries", { details: { reason: "phase", phase: job.value.phase } }));
       const failed = await db.updateMany<EntryRow>(ENTRIES, { jobId, outcome: "failed" }, { state: "pending", outcome: null, failure: null, attempts: 0, runId: null, updatedAt: now() });
       if (isErr(failed)) return failed;
-      if (failed.value === 0) return err(failure("CONFLICT", "transfer/default: the job has no failed entries", { details: { reason: "none-failed" } }));
+      const stopped = await db.updateMany<EntryRow>(ENTRIES, { jobId, outcome: "skipped", reason: "stopped" }, { state: "pending", outcome: null, reason: null, attempts: 0, runId: null, updatedAt: now() });
+      if (isErr(stopped)) return stopped;
+      const unlinked = await db.updateMany<EntryRow>(ENTRIES, { jobId, outcome: "deferred", reason: "relink-not-run" }, { relink: true, reason: null, updatedAt: now() });
+      if (isErr(unlinked)) return unlinked;
+      if (failed.value + stopped.value + unlinked.value === 0) return err(failure("CONFLICT", "transfer/default: the job has no failed entries and no unlinked references", { details: { reason: "none-failed" } }));
       const next = await db.findMany<EntryRow>(ENTRIES, { jobId, state: "pending", pass: "import" }, { sort: { wave: "asc" }, limit: 1, withTotal: false });
       if (isErr(next)) return next;
       const updated = await db.updateMany<JobRow>(JOBS, { id: jobId, phase: "finished" }, { phase: "importing", wave: next.value.items[0]?.wave ?? null, generation: job.value.generation + 1, finishedAt: null, updatedAt: now() });

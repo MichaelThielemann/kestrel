@@ -13,7 +13,7 @@ import { checkPipelineOf, compareWithManifest, scheduledEvent } from "./derive.t
 import { createTransferDefault, type TransferDefault } from "./impl.ts";
 
 export { configSchema } from "./config.ts";
-export { checkPipelineOf, deriveTransferPipelines, scheduledEvent, type DerivedTransfer, type DeriveProblem, type NotChecked, type RouteKind, type TransferRoute } from "./derive.ts";
+export { checkPipelineOf, deriveTransferPipelines, moduleOfSteps, scheduledEvent, type DeriveLookup, type DerivedTransfer, type DeriveProblem, type NotChecked, type RouteKind, type TransferRoute } from "./derive.ts";
 
 const MODES = ["migration", "import"];
 const CONFLICT_MODES = ["skip", "overwrite", "stop"];
@@ -85,7 +85,7 @@ const REPORT: JsonSchema = {
           reason: { type: ["string", "null"] },
           passes: { type: "array", items: { type: "string", enum: ["check", "import", "relink"] } },
           attempts: { type: "integer" },
-          failure: { type: ["object", "null"], properties: { code: { type: "string" }, step: { type: "string" }, message: { type: "string" }, fields: {} }, required: ["code"] },
+          failure: { type: ["object", "null"], properties: { code: { type: "string" }, reason: { type: "string" }, step: { type: "string" }, message: { type: "string" }, fields: {} }, required: ["code"] },
           problems: { type: "object", properties: { missing: MISSING, broken: MISSING, cycle: { type: "array", items: { type: "string" } }, defer: { type: "array", items: { type: "string" } }, path: { type: "object" } }, required: [] },
         },
         required: ["entry", "area", "collection", "locale", "sourceId", "targetId", "label", "check", "outcome", "reason", "passes", "attempts", "failure", "problems"],

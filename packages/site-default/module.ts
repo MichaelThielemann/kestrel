@@ -342,7 +342,7 @@ export default defineModule({
         if (typeof slug !== "string" || slug === "") return ok({ ...ctx, importCheck: { ...check, path: { path: null, conflict: null } } });
         const preview = await paths.preview(type, { slug, ...(id ? { id } : {}), ...(typeof locale === "string" && locale !== "" ? { locale } : {}), ...(parent === null || (typeof parent === "string" && parent !== "") ? { parent } : {}) });
         if (isErr(preview)) return ctx.fail(preview.error);
-        const path = importPathOf(preview.value);
+        const path = { ...importPathOf(preview.value), ...(typeof parent === "string" && parent !== "" ? { parent } : {}) };
         const blocked = path.conflict !== null && check.status !== "conflict";
         return ok({ ...ctx, importCheck: { ...check, ...(blocked ? { status: "conflict", reason: "path" } : {}), path } });
       };

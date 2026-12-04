@@ -92,7 +92,7 @@ describe("site.planImport", () => {
     const s = await site();
     const parent = await s.page({ slug: "ueber-uns" });
     expect(await s.plan({ slug: "team" }, randomUUID())).toEqual({ status: "new", path: { path: "/team", conflict: null } });
-    expect(await s.plan({ slug: "team", parent }, randomUUID(), { status: "new" })).toEqual({ status: "new", path: { path: "/ueber-uns/team", conflict: null } });
+    expect(await s.plan({ slug: "team", parent }, randomUUID(), { status: "new" })).toEqual({ status: "new", path: { path: "/ueber-uns/team", conflict: null, parent } });
     expect(await s.plan({ slug: "team", locale: "en" }, randomUUID())).toEqual({ status: "new", path: { path: "/en/team", conflict: null } });
   });
 
@@ -122,7 +122,8 @@ describe("site.planImport", () => {
 
   it("answers no path when it cannot be computed yet: a parent the store does not hold, or no slug", async () => {
     const s = await site();
-    expect(await s.plan({ slug: "team", parent: randomUUID() }, randomUUID())).toEqual({ status: "new", path: { path: null, conflict: null } });
+    const missing = randomUUID();
+    expect(await s.plan({ slug: "team", parent: missing }, randomUUID())).toEqual({ status: "new", path: { path: null, conflict: null, parent: missing } });
     expect(await s.plan({ title: "Nur Titel" }, randomUUID())).toEqual({ status: "new", path: { path: null, conflict: null } });
   });
 

@@ -1,0 +1,173 @@
+import { createHash } from "node:crypto";
+import { zipSync, type Zippable } from "fflate";
+import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
+import { boot as bootKestrel, defineModule, type Kestrel } from "@michaelthielemann/kestrel";
+import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import type { Context } from "@michaelthielemann/kestrel/context";
+import { definePipeline, type PipelineDefinition } from "@michaelthielemann/kestrel/definePipeline";
+import { failure } from "@michaelthielemann/kestrel/errors";
+import { silentLogger } from "@michaelthielemann/kestrel/logger";
+import { ok } from "@michaelthielemann/kestrel/result";
+import authnModule from "@michaelthielemann/kestrel-authn-multi";
+import authzModule from "@michaelthielemann/kestrel-authz-roles";
+import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
+import { createFakeBlobstore } from "@michaelthielemann/kestrel-contracts/testing/fakeBlobstore";
+import eventsInmemory from "@michaelthielemann/kestrel-events-inmemory";
+import eventsQueue from "@michaelthielemann/kestrel-events-queue";
+import imagesModule from "@michaelthielemann/kestrel-images-default";
+import mediaModule from "@michaelthielemann/kestrel-media-default";
+import persistenceModule from "@michaelthielemann/kestrel-persistence-sqlite";
+import type { ReportEntry } from "./control.ts";
+import { deriveTransferPipelines, moduleOfSteps, type TransferRoute } from "./derive.ts";
+import module from "./module.ts";
+
+const blobstore = defineModule({
+  name: "blobstore/test",
+  provides: [BLOBSTORE],
+  requires: [],
+  configSchema: z.object({}).strict(),
+  async setup() {
+    return createFakeBlobstore();
+  },
+});
+
+const framed = new Set<string>();
+
+const helpers = defineModule({
+  name: "test/helpers",
+  provides: [],
+  requires: [],
+  configSchema: z.object({}).strict(),
+  async setup() {
+    return {};
+  },
+  steps: () => ({
+    as: async (ctx: Context) => ok({ ...ctx, identity: { id: ctx.headers["x-user-id"] ?? "", claims: { roles: ["admin"] } } }),
+    notYet: async (ctx: Context) => {
+      const id = ctx.params.id ?? "";
+      if (framed.has(id)) return ok(ctx);
+      framed.add(id);
+      return ctx.fail(failure("NOT_FOUND", "the image is not processed yet"));
+    },
+  }),
+  describe: () => ({
+    as: { summary: "the caller named by the x-user-id header", reads: [], writes: ["identity"] },
+    notYet: { summary: "answers 404 the first time it sees a medium", reads: ["params.id"], writes: [] },
+  }),
+});
+
+const SAVE: PipelineDefinition[] = [
+  definePipeline({ name: "uploadMedia", steps: ["authn.requireUser", "authz.requireRole", "authz.require:media.write", "media.upload"] }),
+  definePipeline({ name: "updateMedia", steps: ["authn.requireUser", "authz.requireRole", "authz.require:media.write", "media.update"] }),
+  definePipeline({ name: "frameMedia", steps: ["authn.requireUser", "authz.requireRole", "authz.require:media.write", "test.notYet", "images.setFraming"] }),
+];
+
+const ROUTES: TransferRoute[] = [
+  { pipeline: "importMedia", save: "uploadMedia", kind: "upload" },
+  { pipeline: "importMediaDetails", save: "updateMedia", kind: "details" },
+  { pipeline: "importFraming", save: "frameMedia", kind: "framing" },
+];
+
+const DERIVED = deriveTransferPipelines(SAVE, ROUTES, { moduleOf: moduleOfSteps([{ name: "authz/roles", steps: ["authz.requireRole", "authz.require"] }]) });
+
+const TRANSFER: PipelineDefinition[] = [
+  definePipeline({ name: "seedUser", steps: ["authn.createUser"] }),
+  definePipeline({ name: "readMedia", steps: ["media.get"] }),
+  definePipeline({ name: "createUpload", steps: ["test.as", "transfer.createUpload"] }),
+  definePipeline({ name: "uploadPart", steps: ["test.as", "transfer.uploadPart"] }),
+  definePipeline({ name: "stage", steps: ["test.as", "transfer.stage"] }),
+  definePipeline({ name: "checkTransfer", steps: ["test.as", "transfer.check"] }),
+  definePipeline({ name: "confirmTransfer", steps: ["test.as", "transfer.confirm"] }),
+  definePipeline({ name: "readJob", steps: ["test.as", "transfer.job"] }),
+  definePipeline({ name: "readReport", steps: ["test.as", "transfer.report"] }),
+  definePipeline({ name: "advanceTransfers", steps: ["transfer.advance"] }),
+];
+
+const booted: Kestrel[] = [];
+
+afterEach(async () => {
+  framed.clear();
+  for (const kestrel of booted.splice(0)) await kestrel.stop();
+});
+
+async function boot(): Promise<Kestrel> {
+  const kestrel = await bootKestrel({
+    config: {
+      modules: [
+        { use: "@michaelthielemann/kestrel-persistence-sqlite", config: { file: ":memory:" } },
+        { use: "./blobstore.ts", config: {} },
+        { use: "@michaelthielemann/kestrel-media-default", config: { locales: ["de", "en"], defaultLocale: "de" } },
+        { use: "@michaelthielemann/kestrel-images-default", config: {} },
+        { use: "@michaelthielemann/kestrel-authz-roles", config: { roles: { admin: ["media.*", "users.*"] } } },
+        { use: "@michaelthielemann/kestrel-authn-multi", config: {} },
+        { use: "./helpers.ts", config: {} },
+        { use: "@michaelthielemann/kestrel-events-inmemory", config: {} },
+        { use: "@michaelthielemann/kestrel-events-queue", config: { pollMs: 5, relayMs: 0, backoffSeconds: [0] } },
+        { use: "@michaelthielemann/kestrel-transfer-default", config: { routes: ROUTES, stuckAfterSeconds: 60 } },
+      ],
+      triggers: DERIVED.triggers,
+      http: null,
+    },
+    modules: [persistenceModule, blobstore, mediaModule, imagesModule, authzModule, authnModule, helpers, eventsInmemory, eventsQueue, module],
+    pipelines: [...SAVE, ...DERIVED.pipelines, ...TRANSFER],
+    logger: silentLogger,
+  });
+  booted.push(kestrel);
+  await kestrel.start();
+  return kestrel;
+}
+
+const http = { kind: "http" as const, name: "test" };
+const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+const sha = (data: Uint8Array): string => createHash("sha256").update(data).digest("hex");
+const record = (value: unknown): Record<string, unknown> => boundaryCast<Record<string, unknown>>(value, "json");
+
+const IMAGE = "0e0e0e0e-0000-4000-8000-00000000000e";
+const PNG = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"));
+const FOCUS = { x: 0.1, y: 0.2, w: 0.3, h: 0.3 };
+
+function transferFile(): Uint8Array {
+  const entry = { id: IMAGE, file: "files/0", filename: "garden.png", folder: "photos", contentType: "image/png", checksum: sha(PNG), provenance: { origin: "human" }, locales: { de: { alt: "Garten" }, en: { alt: "Garden" } }, framing: { focus: FOCUS, crops: {} } };
+  const files: Record<string, Uint8Array> = { "media.jsonl": encode(JSON.stringify(entry) + "\n"), "files/0": PNG };
+  const members = Object.fromEntries(Object.entries(files).map(([name, data]) => [name, { sha256: sha(data), bytes: data.length }]));
+  const manifest = { format: "kestrel-transfer", formatVersion: 1, kestrelVersion: "6.1.0", createdAt: "2026-12-01T10:00:00.000Z", areas: { media: { count: 1 } }, members };
+  const zippable: Zippable = { "manifest.json": encode(JSON.stringify(manifest)), ...files };
+  return zipSync(zippable);
+}
+
+async function until(kestrel: Kestrel, as: Record<string, string>, id: string, phase: string): Promise<void> {
+  for (let round = 0; round < 400; round++) {
+    await kestrel.run("advanceTransfers", { trigger: { kind: "cron", name: "test" } });
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    const job = await kestrel.run("readJob", { trigger: http, headers: as, params: { id } });
+    if (record(job.result).phase === phase) return;
+  }
+  const report = await kestrel.run("readReport", { trigger: http, headers: as, params: { id }, query: { limit: "50" } });
+  throw new Error(`the job never reached ${phase}: ${JSON.stringify(report.result)}`);
+}
+
+describe("transfer/default media import", () => {
+  it("uploads a medium with its provenance under its id, writes its texts per locale and retries its framing until the image is ready", async () => {
+    const kestrel = await boot();
+    const seeded = await kestrel.run("seedUser", { trigger: http, body: { username: "admin", password: "a long enough password", roles: ["admin"] } });
+    const as = { "x-user-id": String(record(seeded.result).id) };
+    const file = transferFile();
+    const created = await kestrel.run("createUpload", { trigger: http, headers: as, body: { size: file.length, sha256: sha(file) } });
+    const id = String(record(created.result).id);
+    expect((await kestrel.run("uploadPart", { trigger: http, headers: as, params: { id }, payload: { part: "0" }, files: [{ field: "file", filename: "site.zip", contentType: "application/zip", data: file }] })).status).toBe(200);
+    expect((await kestrel.run("stage", { trigger: http, headers: as, params: { id } })).status).toBe(200);
+    expect((await kestrel.run("checkTransfer", { trigger: http, headers: as, params: { id }, body: { mode: "migration" } })).status).toBe(200);
+    await until(kestrel, as, id, "checked");
+    expect((await kestrel.run("confirmTransfer", { trigger: http, headers: as, params: { id }, body: {} })).status).toBe(200);
+    await until(kestrel, as, id, "finished");
+    const report = boundaryCast<{ items: ReportEntry[] }>((await kestrel.run("readReport", { trigger: http, headers: as, params: { id }, query: { limit: "50" } })).result, "json").items;
+    expect(report.find((entry) => entry.area === "media")).toMatchObject({ outcome: "created", targetId: IMAGE, failure: null });
+    expect(report.filter((entry) => entry.area === "details").map((entry) => [entry.locale, entry.outcome])).toEqual([["de", "updated"], ["en", "updated"]]);
+    expect(report.find((entry) => entry.area === "framing")).toMatchObject({ outcome: "updated", attempts: 2, failure: null });
+    const de = record((await kestrel.run("readMedia", { trigger: http, params: { id: IMAGE }, query: { locale: "de" } })).result);
+    const en = record((await kestrel.run("readMedia", { trigger: http, params: { id: IMAGE }, query: { locale: "en" } })).result);
+    expect(de).toMatchObject({ id: IMAGE, alt: "Garten", folder: "photos", provenance: { origin: "human" } });
+    expect(en).toMatchObject({ alt: "Garden" });
+  });
+});

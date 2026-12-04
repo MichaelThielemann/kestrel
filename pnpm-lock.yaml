@@ -903,6 +903,12 @@ importers:
       '@michaelthielemann/kestrel-events-queue':
         specifier: workspace:*
         version: link:../events-queue
+      '@michaelthielemann/kestrel-images-default':
+        specifier: workspace:*
+        version: link:../images-default
+      '@michaelthielemann/kestrel-media-default':
+        specifier: workspace:*
+        version: link:../media-default
       '@michaelthielemann/kestrel-persistence-sqlite':
         specifier: workspace:*
         version: link:../persistence-sqlite

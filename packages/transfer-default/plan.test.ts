@@ -55,9 +55,34 @@ describe("completeChecks", () => {
     expect(changed.get(1)).toMatchObject({ status: "conflict", reason: "path-duplicate" });
     expect(changed.has(2)).toBe(false);
   });
+
+  it("tells same slugs apart by the parent the route's parent field holds, not by another reference to the collection", () => {
+    const pending = (parent: number) => ({ path: null, conflict: null, parent: id(parent) });
+    const rows = [
+      { ...page(0, 1, [field(9, "related"), field(5, "parent")], { path: pending(5) }), slug: "team" },
+      { ...page(1, 2, [field(9, "related"), field(6, "parent")], { path: pending(6) }), slug: "team" },
+      { ...page(2, 3, [field(8, "related"), field(5, "parent")], { path: pending(5) }), slug: "team" },
+    ];
+    const changed = completeChecks(rows, new Set([`pages:${id(5)}`, `pages:${id(6)}`, `pages:${id(8)}`, `pages:${id(9)}`]), always);
+    expect(changed.has(1)).toBe(false);
+    expect(changed.get(2)).toMatchObject({ status: "conflict", reason: "path-duplicate" });
+  });
+
+  it("finds a cycle that only a translation's localized reference closes", () => {
+    const changed = completeChecks([page(0, 1, [field(2, "parent")]), page(1, 2), page(2, 2, [field(1, "related")], {}, "en")], new Set(), always);
+    expect(changed.get(0)?.defer).toEqual(["parent"]);
+    expect(changed.get(1)?.defer).toEqual(["related"]);
+  });
 });
 
 describe("planImport", () => {
+  it("runs a document after the targets of its translations' localized references", () => {
+    const { decisions } = planImport([page(0, 1, [], {}), page(1, 1, [field(2, "related")], {}, "en"), page(2, 2)], ROUTES, { conflictMode: "skip", includeBroken: false });
+    expect(decisions.get(2)).toMatchObject({ wave: 2 });
+    expect(decisions.get(0)).toMatchObject({ wave: 4 });
+    expect(decisions.get(1)).toMatchObject({ wave: 5 });
+  });
+
   it("runs media first, their texts next, documents by the depth of their references and translations after their document", () => {
     const rows: PlanRow[] = [
       { n: 0, area: "media", collection: null, locale: null, sourceId: id(50), check: { status: "new" }, texts: { de: { alt: "Ein Bild" } } },

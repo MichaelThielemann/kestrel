@@ -198,7 +198,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
       if (decision === undefined) continue;
       const parent = parents.get(row.n) ?? null;
       const patch: Partial<EntryRow> = decision.run
-        ? { state: "pending", pass: "import", route: decision.route, wave: decision.wave, defer: decision.defer ?? null, relink: (decision.defer ?? []).length > 0, parent, outcome: null, reason: null }
+        ? { state: "pending", pass: "import", route: decision.route, wave: decision.wave, defer: decision.defer ?? null, relink: (decision.defer ?? []).length > 0, parent, outcome: null, reason: null, attempts: 0 }
         : { state: "settled", pass: "import", outcome: decision.outcome, reason: decision.reason ?? null, parent };
       const key = JSON.stringify(patch);
       const group = groups.get(key) ?? { patch, ids: [] };
@@ -287,11 +287,12 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     return null;
   };
 
-  const parentLanded = async (job: JobRow, row: EntryRow): Promise<Result<boolean, KestrelError>> => {
-    if (row.parent === null) return ok(true);
+  const parentMissing = async (job: JobRow, row: EntryRow): Promise<Result<string | null, KestrelError>> => {
+    if (row.parent === null) return ok(null);
     const parent = await db.findOne<EntryRow>(ENTRIES, { jobId: job.id, n: row.parent });
     if (isErr(parent)) return parent;
-    return ok(parent.value !== null && parent.value.outcome !== null && LANDED.includes(parent.value.outcome));
+    if (parent.value !== null && parent.value.outcome !== null && LANDED.includes(parent.value.outcome)) return ok(null);
+    return ok(parent.value?.reason === "own-account" ? "own-account" : "parent-not-imported");
   };
 
   const raisePass = async (job: JobRow, pass: Pass, wave: number | null): Promise<Result<number, KestrelError>> => {
@@ -299,10 +300,10 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     if (isErr(batch)) return batch;
     for (const row of batch.value.items) {
       if (stopped) break;
-      const landed = await parentLanded(job, row);
-      if (isErr(landed)) return landed;
+      const missing = await parentMissing(job, row);
+      if (isErr(missing)) return missing;
       const route = pass === "relink" ? relinkRoute(row) : row.route;
-      const failed = !landed.value ? await settle(row, { state: "settled", outcome: "skipped", reason: "parent-not-imported" }) : route === null ? await settle(row, { state: "settled", outcome: "skipped", reason: "no-route" }) : await raise(job, row, route, pass);
+      const failed = missing.value !== null ? await settle(row, { state: "settled", outcome: "skipped", reason: missing.value }) : route === null ? await settle(row, { state: "settled", outcome: "skipped", reason: "no-route" }) : await raise(job, row, route, pass);
       if (failed !== null) return err(failed);
     }
     return ok(batch.value.items.length);
@@ -315,6 +316,32 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     if (isErr(moved)) return moved;
     const pending = await db.count(ENTRIES, { jobId: job.id, state: "pending", pass: "relink" });
     return pending;
+  };
+
+  const holdUnlinked = async (job: JobRow): Promise<KestrelError | null> => {
+    const rows = await compactRows(db, job, false);
+    if (isErr(rows)) return rows.error;
+    const landed = new Set(rows.value.filter((row) => row.outcome !== null && LANDED.includes(row.outcome)).map(targetKey));
+    for (const row of rows.value) {
+      if (row.outcome !== "deferred") continue;
+      const entry = await db.findOne<EntryRow>(ENTRIES, { id: row.id });
+      if (isErr(entry)) return entry.error;
+      const fields = new Set(entry.value?.defer ?? []);
+      if (!(row.check?.refs ?? []).some((ref) => fields.has(ref.field) && !landed.has(`${ref.target}:${ref.id}`))) continue;
+      const held = await db.updateMany<EntryRow>(ENTRIES, { id: row.id, outcome: "deferred" }, { relink: false, reason: "relink-not-run", updatedAt: now() });
+      if (isErr(held)) return held.error;
+    }
+    return null;
+  };
+
+  const endImport = async (job: JobRow): Promise<KestrelError | null> => {
+    const held = await holdUnlinked(job);
+    if (held !== null) return held;
+    const relink = await startRelink(job);
+    if (isErr(relink)) return relink.error;
+    if (relink.value === 0) return finish(job, "importing");
+    const moved = await db.updateMany<JobRow>(JOBS, { id: job.id, phase: "importing" }, { phase: "relinking", wave: null, updatedAt: now() });
+    return isErr(moved) ? moved.error : null;
   };
 
   const advanceJob = async (job: JobRow): Promise<KestrelError | null> => {
@@ -338,7 +365,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
           if (isErr(stoppedRows)) return stoppedRows.error;
           const left = await active(job, {});
           if (isErr(left)) return left.error;
-          return left.value === 0 ? finish(job, "importing") : null;
+          return left.value === 0 ? endImport(job) : null;
         }
       }
       if (job.wave !== null) {
@@ -358,12 +385,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
       }
       const left = await active(job, {});
       if (isErr(left)) return left.error;
-      if (left.value > 0) return null;
-      const relink = await startRelink(job);
-      if (isErr(relink)) return relink.error;
-      if (relink.value === 0) return finish(job, "importing");
-      const moved = await db.updateMany<JobRow>(JOBS, { id: job.id, phase: "importing" }, { phase: "relinking", wave: null, updatedAt: now() });
-      return isErr(moved) ? moved.error : null;
+      return left.value > 0 ? null : endImport(job);
     }
     if (job.phase === "relinking") {
       const raised = await raisePass(job, "relink", null);
@@ -427,15 +449,18 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     if (row === null) return null;
     const route = row.route === null ? undefined : routes.get(row.route);
     const fields = event.details?.fields;
-    const fail: EntryFailure = { code: event.code ?? String(event.status), ...(event.step === undefined ? {} : { step: event.step }), ...(event.message === undefined ? {} : { message: event.message }), ...(fields === undefined ? {} : { fields }) };
+    const reason = event.details?.reason;
+    const fail: EntryFailure = { code: event.code ?? String(event.status), ...(typeof reason === "string" ? { reason } : {}), ...(event.step === undefined ? {} : { step: event.step }), ...(event.message === undefined ? {} : { message: event.message }), ...(fields === undefined ? {} : { fields }) };
     const retryable = event.code === "TRANSIENT" || event.status === 503 || (route?.kind === "framing" && event.status === 404);
     const written: Outcome = route !== undefined && (CREATES.includes(route.kind) || (route.kind === "set" && row.check?.status === "new")) ? "created" : "updated";
     const passes: Pass[] = [...row.passes, row.pass ?? "import"];
     let patch: Partial<EntryRow>;
     if (event.status < 400) {
       patch = row.pass === "check" ? { state: "settled", check: row.check ?? { status: "new" }, failure: null } : { state: "settled", outcome: row.pass === "import" && row.relink ? "deferred" : written, failure: null, passes };
-    } else if (row.pass === "import" && route !== undefined && CREATES.includes(route.kind) && row.attempts > 1 && event.status === 409 && event.details?.reason === "exists") {
-      patch = { state: "settled", outcome: row.relink ? "deferred" : "created", failure: null, passes };
+    } else if (row.pass === "import" && route !== undefined && CREATES.includes(route.kind) && row.claims > 1 && event.status === 409 && event.details?.reason === "exists") {
+      const job = await db.findOne<JobRow>(JOBS, { id: row.jobId });
+      if (isErr(job)) return job.error;
+      patch = { state: "settled", outcome: row.relink ? "deferred" : "created", reason: job.value?.mode === "migration" ? "exists-possibly-written-by-this-job" : "written-before-lost-outcome", failure: null, passes };
     } else if (retryable && row.attempts < config.maxAttempts) {
       patch = { state: "retrying", failure: fail };
     } else if (row.pass === "check") {
@@ -507,7 +532,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
       }
       const target = await targetOf(job.value, row, event.pass);
       if (isErr(target)) return target;
-      const claimed = await db.updateMany<EntryRow>(ENTRIES, { id: row.id, state: { in: ["scheduled", "retrying"] }, generation: event.generation, attempts: row.attempts }, { state: "running", runId, claimedAt: now(), attempts: row.attempts + 1, targetId: target.value, updatedAt: now() });
+      const claimed = await db.updateMany<EntryRow>(ENTRIES, { id: row.id, state: { in: ["scheduled", "retrying"] }, generation: event.generation, attempts: row.attempts }, { state: "running", runId, claimedAt: now(), attempts: row.attempts + 1, claims: row.claims + (event.pass === "import" ? 1 : 0), targetId: target.value, updatedAt: now() });
       if (isErr(claimed)) return claimed;
       if (claimed.value !== 1) return ok({ skipped: "claimed by another run" });
       if ((route.kind === "updateUser" || route.kind === "activateUser" || route.kind === "deactivateUser") && target.value === job.value.userId) {

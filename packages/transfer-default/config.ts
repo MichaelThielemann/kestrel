@@ -12,7 +12,8 @@ const routeSchema = z
     collection: z.string().regex(/^[A-Za-z_][A-Za-z0-9_-]{0,63}$/).optional(),
   })
   .strict()
-  .refine((route) => (route.kind === "create" || route.kind === "update" || route.kind === "set") === (route.collection !== undefined), { message: "a create, update or set route names its collection, and no other route does", path: ["collection"] });
+  .refine((route) => (route.kind === "create" || route.kind === "update" || route.kind === "set") === (route.collection !== undefined), { message: "a create, update or set route names its collection, and no other route does", path: ["collection"] })
+  .refine((route) => route.collection !== "media" && route.collection !== "users", { message: "a content collection named media or users cannot be told apart from the media and users areas of a transfer file", path: ["collection"] });
 const GIB = 1024 * MIB;
 
 /** The config of transfer/default: where it keeps staged data, and the limits every upload and every staged file is held to. */

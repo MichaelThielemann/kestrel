@@ -59,6 +59,7 @@ export const ENTRIES_SCHEMA: Schema = {
   wave: "number",
   defer: "json",
   relink: "boolean",
+  claims: "number",
   parent: "number",
   targetId: "string",
   updatedAt: "number",
@@ -88,6 +89,8 @@ export type Outcome = "created" | "updated" | "unchanged" | "skipped" | "failed"
 /** Why a run of an entry failed, from the run's end and the failing step's field errors. */
 export interface EntryFailure {
   code: string;
+  /** The failing step's `details.reason`, e.g. `locked` or `exists`, telling conflicts apart. */
+  reason?: string;
   step?: string;
   message?: string;
   fields?: unknown;
@@ -194,6 +197,8 @@ export interface EntryRow extends Document {
   wave: number | null;
   defer: string[] | null;
   relink: boolean;
+  /** How often runs of this job claimed the entry in its import pass, never reset; from the second claim on, a target found may be this job's own write. */
+  claims: number;
   parent: number | null;
   targetId: string | null;
   updatedAt: number;
@@ -214,6 +219,7 @@ export const UNSCHEDULED = {
   wave: null,
   defer: null,
   relink: false,
+  claims: 0,
   parent: null,
   targetId: null,
 } as const satisfies Partial<EntryRow>;

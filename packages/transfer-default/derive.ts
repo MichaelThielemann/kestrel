@@ -40,7 +40,19 @@ export interface DerivedTransfer {
   refused: DeriveProblem[];
 }
 
-const CHECK_FAMILIES = ["authz.", "validate.", "sanitize."];
+const CHECK_MODULES = new Set(["authz/roles", "validate/jsonschema", "sanitize/svg"]);
+/** What {@link deriveTransferPipelines} knows of the booted steps: the module a step name belongs to, the description of a step spec. */
+export interface DeriveLookup {
+  moduleOf?: (name: string) => string | undefined;
+  describe?: (spec: string) => StepDescription | undefined;
+}
+
+/** A {@link DeriveLookup} `moduleOf` from module definitions or manifests and the step names they register. */
+export function moduleOfSteps(modules: ReadonlyArray<{ name: string; steps: readonly string[] }>): (name: string) => string | undefined {
+  const owners = new Map(modules.flatMap((module) => module.steps.map((step) => [step, module.name] as const)));
+  return (name) => owners.get(name);
+}
+
 const REQUEST_BOUND = new Set(["token", "headers", "ip"]);
 const IDENTIFY = new Set(["authn.requireUser", "authn.identifyUser"]);
 
@@ -137,11 +149,13 @@ function afterIdentify(entries: PipelineEntry[], spec: string | null): PipelineE
  * and `authn.identifyUser`, drops `authn.requireRecentAuth`, writes under the fixed id with `content.createWithId`,
  * `media.uploadWithId` and `authn.importUser`, runs `workflow.guard` with `origin=import`, and, for content whose save
  * pipeline checks references, rewrites ids with `references.remap`. A check pipeline runs the same prefix, the steps
- * before the first atomic group that are known to write nothing, the owning module's `planImport` steps and
- * `transfer.recordCheck`. With `describe`, a save pipeline whose mirrored steps read the request (`token`, `headers`,
- * `ip`) is refused.
+ * before the first atomic group whose module `moduleOf` names as one that writes nothing (`authz/roles`,
+ * `validate/jsonschema`, `sanitize/svg`), the owning module's `planImport` steps and `transfer.recordCheck`; without
+ * `moduleOf` no such step is checked. With `describe`, a save pipeline whose mirrored steps read the request (`token`,
+ * `headers`, `ip`) is refused.
  */
-export function deriveTransferPipelines(saved: readonly PipelineDefinition[], routes: readonly TransferRoute[], describe?: (spec: string) => StepDescription | undefined): DerivedTransfer {
+export function deriveTransferPipelines(saved: readonly PipelineDefinition[], routes: readonly TransferRoute[], steps: DeriveLookup = {}): DerivedTransfer {
+  const { describe, moduleOf } = steps;
   const byName = new Map(saved.map((pipeline) => [pipeline.name, pipeline]));
   const derived: DerivedTransfer = { pipelines: [], triggers: [], notChecked: [], refused: [] };
   for (const route of routes) {
@@ -164,7 +178,7 @@ export function deriveTransferPipelines(saved: readonly PipelineDefinition[], ro
     const check: string[] = [];
     for (const spec of prefix) {
       const name = nameOf(spec);
-      if (spec === load || name === "authn.identifyActor" || name === "references.remap" || CHECK_FAMILIES.some((family) => name.startsWith(family))) {
+      if (spec === load || name === "authn.identifyActor" || name === "references.remap" || CHECK_MODULES.has(moduleOf?.(name) ?? "")) {
         if (!check.includes(spec)) check.push(spec);
       } else if (name !== "authn.importUser" && name !== "media.uploadWithId" && name !== "content.createWithId") {
         derived.notChecked.push({ pipeline: checkPipelineOf(route.pipeline), step: spec });
@@ -205,7 +219,7 @@ export function manifestPipelines(manifest: Manifest): PipelineDefinition[] {
 export function compareWithManifest(manifest: Manifest, routes: readonly TransferRoute[]): { derived: DerivedTransfer; problems: DeriveProblem[] } {
   const booted = manifestPipelines(manifest);
   const descriptions = new Map(manifest.pipelines.flatMap((pipeline) => pipeline.steps.map((step) => [step.spec, step.description] as const)));
-  const derived = deriveTransferPipelines(booted, routes, (spec) => descriptions.get(spec));
+  const derived = deriveTransferPipelines(booted, routes, { describe: (spec) => descriptions.get(spec), moduleOf: moduleOfSteps(manifest.modules) });
   const problems: DeriveProblem[] = [...derived.refused];
   const bootedByName = new Map(booted.map((pipeline) => [pipeline.name, pipeline]));
   for (const pipeline of derived.pipelines) {

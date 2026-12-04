@@ -1,3 +1,4 @@
+import type { FoundRef } from "@michaelthielemann/kestrel-contracts/transferContext";
 import type { TransferRoute } from "./derive.ts";
 import type { Area, ConflictMode, EntryCheck, MissingRef, Outcome, Summary } from "./store.ts";
 
@@ -34,6 +35,15 @@ export function primaries(rows: readonly PlanRow[]): Map<string, PlanRow> {
     if (key !== null && !first.has(key)) first.set(key, row);
   }
   return first;
+}
+
+function documentRefs(rows: readonly PlanRow[], checkOf: (row: PlanRow) => EntryCheck | null): Map<string, FoundRef[]> {
+  const refs = new Map<string, FoundRef[]>();
+  for (const row of rows) {
+    const key = targetKey(row);
+    if (key !== null && row.area === "content") refs.set(key, [...(refs.get(key) ?? []), ...(checkOf(row)?.refs ?? [])]);
+  }
+  return refs;
 }
 
 /** The keys of every reference that points at nothing in the file; whether the target system holds them is asked next. */
@@ -141,11 +151,12 @@ export function completeChecks(rows: readonly PlanRow[], stored: ReadonlySet<str
     }
     const docs = [...inFile.values()].filter((row) => row.area === "content" && row.sourceId !== null && checkOf(row)?.status !== "invalid");
     const keys = new Set(docs.map((row) => targetKey(row) ?? ""));
+    const refsOf = documentRefs(rows, checkOf);
     const all = new Map<string, string[]>();
     const required = new Map<string, string[]>();
     for (const row of docs) {
       const key = targetKey(row) ?? "";
-      const refs = (checkOf(row)?.refs ?? []).filter((ref) => ref.via === "field" && keys.has(`${ref.target}:${ref.id}`));
+      const refs = (refsOf.get(key) ?? []).filter((ref) => ref.via === "field" && keys.has(`${ref.target}:${ref.id}`));
       all.set(key, refs.map((ref) => `${ref.target}:${ref.id}`));
       required.set(key, refs.filter((ref) => ref.required || !canRelink(row.collection ?? "")).map((ref) => `${ref.target}:${ref.id}`));
     }
@@ -156,7 +167,7 @@ export function completeChecks(rows: readonly PlanRow[], stored: ReadonlySet<str
         const row = inFile.get(key);
         const check = row === undefined ? null : checkOf(row);
         if (row === undefined || check === null) continue;
-        const defer = (check.refs ?? []).filter((ref) => ref.via === "field" && !ref.required && canRelink(row.collection ?? "") && members.has(`${ref.target}:${ref.id}`)).map((ref) => ref.field);
+        const defer = (refsOf.get(key) ?? []).filter((ref) => ref.via === "field" && !ref.required && canRelink(row.collection ?? "") && members.has(`${ref.target}:${ref.id}`)).map((ref) => ref.field);
         const fields = [...new Set(defer)];
         if (fields.length > 0 && JSON.stringify(fields) !== JSON.stringify(check.defer ?? [])) changed.set(row.n, { ...check, defer: fields });
       }
@@ -167,7 +178,7 @@ export function completeChecks(rows: readonly PlanRow[], stored: ReadonlySet<str
         const row = inFile.get(key);
         const check = row === undefined ? null : checkOf(row);
         if (row === undefined || check === null) continue;
-        const fields = [...new Set((check.refs ?? []).filter((ref) => ref.via === "field" && members.has(`${ref.target}:${ref.id}`)).map((ref) => ref.field))];
+        const fields = [...new Set((refsOf.get(key) ?? []).filter((ref) => ref.via === "field" && members.has(`${ref.target}:${ref.id}`)).map((ref) => ref.field))];
         changed.set(row.n, { ...invalid(check, "required-cycle"), cycle: fields });
         again = true;
       }
@@ -178,8 +189,7 @@ export function completeChecks(rows: readonly PlanRow[], stored: ReadonlySet<str
   for (const row of rows) {
     const check = checkOf(row);
     if (check === null || check.status === "invalid" || check.path === undefined || row.collection === null) continue;
-    const parent = (check.refs ?? []).find((ref) => ref.via === "field" && ref.target === row.collection);
-    const key = check.path.path !== null ? `${row.collection}|${row.locale ?? ""}|${check.path.path}` : typeof row.slug === "string" && row.slug !== "" ? `${row.collection}|${row.locale ?? ""}|${parent?.id ?? ""}|${row.slug}` : null;
+    const key = check.path.path !== null ? `${row.collection}|${row.locale ?? ""}|${check.path.path}` : typeof row.slug === "string" && row.slug !== "" ? `${row.collection}|${row.locale ?? ""}|${check.path.parent ?? ""}|${row.slug}` : null;
     if (key === null) continue;
     const holder = paths.get(key);
     if (holder === undefined) paths.set(key, row.n);
@@ -295,6 +305,7 @@ export function planImport(rows: readonly PlanRow[], routes: readonly TransferRo
     const defer = first.run ? first.defer : undefined;
     decisions.set(row.n, decision.run && defer !== undefined ? { ...decision, defer } : decision);
   }
+  const refsOf = documentRefs(rows, (row) => row.check);
   const running = docs.filter((row) => primaryOf(row) === row && decisions.get(row.n)?.run === true);
   const keys = new Map(running.map((row) => [targetKey(row) ?? `${row.collection ?? ""}:`, row]));
   const depth = new Map<string, number>();
@@ -303,7 +314,7 @@ export function planImport(rows: readonly PlanRow[], routes: readonly TransferRo
   for (const [key, row] of keys) {
     const decision = decisions.get(row.n);
     const deferred = new Set(decision?.run ? (decision.defer ?? []) : []);
-    const deps = [...new Set((row.check?.refs ?? []).filter((ref) => ref.via === "field" && !deferred.has(ref.field)).map((ref) => `${ref.target}:${ref.id}`).filter((dep) => dep !== key && keys.has(dep)))];
+    const deps = [...new Set((refsOf.get(key) ?? []).filter((ref) => ref.via === "field" && !deferred.has(ref.field)).map((ref) => `${ref.target}:${ref.id}`).filter((dep) => dep !== key && keys.has(dep)))];
     indegree.set(key, deps.length);
     for (const dep of deps) edges.set(dep, [...(edges.get(dep) ?? []), key]);
   }

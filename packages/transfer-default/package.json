@@ -49,6 +49,8 @@
     "@michaelthielemann/kestrel-events-direct": "workspace:*",
     "@michaelthielemann/kestrel-events-inmemory": "workspace:*",
     "@michaelthielemann/kestrel-events-queue": "workspace:*",
+    "@michaelthielemann/kestrel-images-default": "workspace:*",
+    "@michaelthielemann/kestrel-media-default": "workspace:*",
     "@michaelthielemann/kestrel-persistence-sqlite": "workspace:*",
     "@michaelthielemann/kestrel-references-default": "workspace:*",
     "vitest": "^4.1.12"

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Manifest } from "@michaelthielemann/kestrel";
 import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
-import { compareWithManifest, deriveTransferPipelines, manifestPipelines, type TransferRoute } from "./derive.ts";
+import { configSchema } from "./config.ts";
+import { compareWithManifest, deriveTransferPipelines, manifestPipelines, moduleOfSteps, type TransferRoute } from "./derive.ts";
 
 const SAVE = [
   definePipeline({
@@ -18,7 +19,14 @@ const ROUTES: TransferRoute[] = [
   { pipeline: "importUser", save: "createUser", kind: "user" },
 ];
 
-const steps = (name: string) => deriveTransferPipelines(SAVE, ROUTES).pipelines.find((pipeline) => pipeline.name === name)?.steps;
+const moduleOf = moduleOfSteps([
+  { name: "authz/roles", steps: ["authz.requireRole", "authz.require", "authz.validateRoles"] },
+  { name: "validate/jsonschema", steps: ["validate.check"] },
+  { name: "sanitize/svg", steps: ["sanitize.svg"] },
+  { name: "project/audit", steps: ["project.audit"] },
+]);
+
+const steps = (name: string) => deriveTransferPipelines(SAVE, ROUTES, { moduleOf }).pipelines.find((pipeline) => pipeline.name === name)?.steps;
 
 describe("deriveTransferPipelines", () => {
   it("mirrors a save pipeline with the entry's origin changed and every other step kept in place", () => {
@@ -39,7 +47,7 @@ describe("deriveTransferPipelines", () => {
   });
 
   it("checks with the steps known to write nothing, the owning module's plan steps and transfer.recordCheck, and names the steps it leaves out", () => {
-    const derived = deriveTransferPipelines(SAVE, ROUTES);
+    const derived = deriveTransferPipelines(SAVE, ROUTES, { moduleOf });
     expect(steps("checkCreatePage")).toEqual(["transfer.loadEntry:importCreatePage", "authn.identifyActor", "references.remap:pages", "authz.requireRole", "authz.require:pages.write", "validate.check:pages.body", "content.planImport:pages", "site.planImport:pages", "transfer.recordCheck"]);
     expect(steps("checkMedia")).toEqual(["transfer.loadEntry:importMedia", "authn.identifyActor", "authz.require:media.write", "sanitize.svg", "media.planImport", "transfer.recordCheck"]);
     expect(steps("checkUser")).toEqual(["transfer.loadEntry:importUser", "authn.identifyActor", "authz.require:users.manage", "authz.validateRoles:roles", "authn.planImport", "transfer.recordCheck"]);
@@ -48,15 +56,27 @@ describe("deriveTransferPipelines", () => {
     expect(derived.triggers).toContainEqual({ event: "transfer.checkCreatePage.scheduled", pipeline: "checkCreatePage" });
   });
 
+  it("refuses a route for a content collection named media or users, which the areas of a transfer file own", () => {
+    for (const collection of ["media", "users"]) expect(configSchema.safeParse({ routes: [{ pipeline: "importCreateMedia", save: "createMedia", kind: "create", collection }] }).success).toBe(false);
+    expect(configSchema.safeParse({ routes: ROUTES }).success).toBe(true);
+  });
+
+  it("checks a step by the module that registers it, not by its name", () => {
+    const foreign = moduleOfSteps([{ name: "acme/authz", steps: ["authz.requireRole", "authz.require"] }, { name: "validate/jsonschema", steps: ["validate.check"] }]);
+    const derived = deriveTransferPipelines(SAVE, ROUTES, { moduleOf: foreign });
+    expect(derived.pipelines.find((pipeline) => pipeline.name === "checkCreatePage")?.steps).toEqual(["transfer.loadEntry:importCreatePage", "authn.identifyActor", "references.remap:pages", "validate.check:pages.body", "content.planImport:pages", "site.planImport:pages", "transfer.recordCheck"]);
+    expect(derived.notChecked).toContainEqual({ pipeline: "checkCreatePage", step: "authz.require:pages.write" });
+  });
+
   it("refuses a save pipeline whose mirrored step reads the request, and a route whose save pipeline is not booted", () => {
-    const derived = deriveTransferPipelines(SAVE, [...ROUTES, { pipeline: "importUpdatePage", save: "updatePage", kind: "update", collection: "pages" }], (spec) => (spec === "project.audit" ? { summary: "audit", reads: ["headers.user-agent"], writes: [] } : undefined));
+    const derived = deriveTransferPipelines(SAVE, [...ROUTES, { pipeline: "importUpdatePage", save: "updatePage", kind: "update", collection: "pages" }], { describe: (spec) => (spec === "project.audit" ? { summary: "audit", reads: ["headers.user-agent"], writes: [] } : undefined) });
     expect(derived.refused).toEqual([
       { pipeline: "createPage", step: "project.audit", message: "the step project.audit reads headers.user-agent from the request, which an import run does not have" },
       { pipeline: "importUpdatePage", message: 'the save pipeline "updatePage" is not booted' },
     ]);
   });
 
-  it("finds a booted import pipeline that differs, and an HTTP trigger on a derived pipeline", () => {
+  it("finds a booted import pipeline that differs, and an HTTP or cron trigger on a derived pipeline", () => {
     const derived = deriveTransferPipelines(SAVE, ROUTES);
     const all = [...SAVE, ...derived.pipelines];
     const manifest: Manifest = {
@@ -68,12 +88,15 @@ describe("deriveTransferPipelines", () => {
         name: pipeline.name,
         steps: pipeline.steps.flatMap((entry, index) => (typeof entry === "string" ? [{ spec: entry, name: entry, module: "", description: { summary: "", reads: [], writes: [] } }] : entry.atomic.map((spec) => ({ spec, name: spec, module: "", description: { summary: "", reads: [], writes: [] }, atomic: index })))),
       })),
-      triggers: { http: [{ method: "POST", path: "/import", pipeline: "importUser" }], events: derived.triggers, crons: [] },
+      triggers: { http: [{ method: "POST", path: "/import", pipeline: "importUser" }], events: derived.triggers, crons: [{ expression: "0 3 * * *", pipeline: "importMedia" }] },
       warnings: [],
     };
     expect(manifestPipelines(manifest)).toEqual(all.map((pipeline) => ({ name: pipeline.name, steps: [...pipeline.steps] })));
-    expect(compareWithManifest(manifest, ROUTES).problems).toEqual([{ pipeline: "importUser", message: "must not have an HTTP trigger (POST /import)" }]);
-    const changed = { ...manifest, pipelines: manifest.pipelines.map((pipeline) => (pipeline.name === "importMedia" ? { ...pipeline, steps: pipeline.steps.filter((step) => step.spec !== "sanitize.svg") } : pipeline)), triggers: { ...manifest.triggers, http: [] } };
+    expect(compareWithManifest(manifest, ROUTES).problems).toEqual([
+      { pipeline: "importUser", message: "must not have an HTTP trigger (POST /import)" },
+      { pipeline: "importMedia", message: "must not have a cron trigger (0 3 * * *)" },
+    ]);
+    const changed = { ...manifest, pipelines: manifest.pipelines.map((pipeline) => (pipeline.name === "importMedia" ? { ...pipeline, steps: pipeline.steps.filter((step) => step.spec !== "sanitize.svg") } : pipeline)), triggers: { ...manifest.triggers, http: [], crons: [] } };
     expect(compareWithManifest(changed, ROUTES).problems.map((problem) => problem.pipeline)).toEqual(["importMedia"]);
   });
 });

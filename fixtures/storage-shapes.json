@@ -3200,6 +3200,11 @@
           "primaryKey": false,
           "type": "REAL"
         },
+        "claims": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
         "collection": {
           "notNull": false,
           "primaryKey": false,
@@ -3331,6 +3336,10 @@
           "unique": false
         },
         "claimedAt": {
+          "type": "number",
+          "unique": false
+        },
+        "claims": {
           "type": "number",
           "unique": false
         },
