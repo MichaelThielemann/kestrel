@@ -123,6 +123,7 @@ prefix).
 | `site.previewPath` | none |
 | `site.attachPaths` | none |
 | `references.check` | none |
+| `references.remap` | none |
 | `references.index` | none |
 | `references.unindex` | none |
 | `references.guard` | none |

@@ -2,11 +2,12 @@ import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import type { Content, ContentDocument, ContentModel, FieldDefinition, FieldType } from "@michaelthielemann/kestrel-contracts/content";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
-import { collectInternalRefs } from "@michaelthielemann/kestrel-contracts/helpers/links";
 import { eachPage } from "@michaelthielemann/kestrel-contracts/helpers/paging";
 import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
 import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
-import { collectSchemaRefs, walkedProjection } from "./schema-refs.ts";
+import type { FoundRef } from "@michaelthielemann/kestrel-contracts/transferContext";
+import { walkedProjection } from "./schema-refs.ts";
+import { fieldWalk, type FieldRef } from "./walk.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 
@@ -68,6 +69,12 @@ export type ReferencesError = KestrelError<"VALIDATION" | "NOT_FOUND" | "CONFLIC
 export interface References {
   missing(type: string, data: Record<string, unknown>): Promise<Result<Missing[], ReferencesError>>;
   index(type: string, id: string): Promise<Result<number, ReferencesError>>;
+  /**
+   * `data` with each reference at an indexed position replaced by the id `ids` gives for `<target>:<id>`, and the
+   * references `data` holds. An id `ids` does not list is kept; each field `defer` names, which must be an
+   * optional `ref` field, is `null` in the answer.
+   */
+  remap(type: string, data: Record<string, unknown>, ids: Readonly<Record<string, string>>, defer?: readonly string[]): Promise<Result<{ data: Record<string, unknown>; found: FoundRef[] }, ReferencesError>>;
   unindex(type: string, id: string): Promise<Result<number, ReferencesError>>;
   referrers(target: string, id: string): Promise<Result<Referrer[], ReferencesError>>;
   scan(): Promise<Result<{ checked: number; broken: number }, ReferencesError>>;
@@ -181,6 +188,12 @@ export function createReferencesDefault(config: Config, content: Content, db: Pe
     return ok(row.value !== null);
   };
 
+  const schemaOf = async (type: string, field: string): Promise<Record<string, unknown> | undefined> => {
+    const reader = schemas.get(`${type}.${field}`);
+    return reader === undefined ? undefined : reader();
+  };
+  const walkRefs = (def: FieldDefinition, value: unknown, schema: Record<string, unknown> | undefined): FieldRef[] => fieldWalk.refs(def, value, schema).filter((ref) => def.type === "ref" || ref.target in config.targets);
+
   const entriesOf = async (type: string, id: string): Promise<Result<Array<Omit<IndexEntry, "id">>, ReferencesError>> => {
     const refs = refFields(type);
     const jsons = jsonFields(type);
@@ -196,31 +209,13 @@ export function createReferencesDefault(config: Config, content: Content, db: Pe
       return ok(doc.value);
     };
     const localesOf = (def: FieldDefinition): Array<string | undefined> => (def.localized ? locales : [undefined]);
-    for (const [field, def] of refs) {
+    for (const [field, def] of [...refs, ...jsons]) {
+      const schema = await schemaOf(type, field);
       for (const locale of localesOf(def)) {
         const doc = await docFor(locale);
         if (isErr(doc)) return doc;
-        const value = doc.value?.[field];
-        if (typeof value !== "string" || value === "") continue;
-        out.push({ fromType: type, fromId: id, field, locale: locale ?? "", toTarget: def.to ?? "", toId: value, via: "field", broken: false, checkedAt: null });
-      }
-    }
-    for (const [field, def] of jsons) {
-      const reader = schemas.get(`${type}.${field}`);
-      const schema = reader === undefined ? undefined : await reader();
-      for (const locale of localesOf(def)) {
-        const doc = await docFor(locale);
-        if (isErr(doc)) return doc;
-        const value = doc.value?.[field];
-        const found = collectInternalRefs(value).map((ref) => ({ target: ref.type, id: ref.id }));
-        if (schema !== undefined) found.push(...collectSchemaRefs(schema, value));
-        const seen = new Set<string>();
-        for (const ref of found) {
-          const key = `${ref.target}\u0000${ref.id}`;
-          if (!(ref.target in config.targets) || seen.has(key)) continue;
-          seen.add(key);
-          out.push({ fromType: type, fromId: id, field, locale: locale ?? "", toTarget: ref.target, toId: ref.id, via: "body", broken: false, checkedAt: null });
-        }
+        const via: Via = def.type === "ref" ? "field" : "body";
+        for (const ref of walkRefs(def, doc.value?.[field], schema)) out.push({ fromType: type, fromId: id, field, locale: locale ?? "", toTarget: ref.target, toId: ref.id, via, broken: false, checkedAt: null });
       }
     }
     return ok(out);
@@ -282,6 +277,24 @@ export function createReferencesDefault(config: Config, content: Content, db: Pe
         if (!found.value) out.push({ field, to, id });
       }
       return ok(out);
+    },
+    async remap(type, data, ids, defer = []) {
+      knownType(type);
+      const fields = [...refFields(type), ...jsonFields(type)];
+      const wrongDefer = defer.filter((field) => !refFields(type).some(([name, def]) => name === field && def.required !== true));
+      if (wrongDefer.length > 0) return err(failure("VALIDATION", `references/default: only an optional ref field of ${type} can be written empty, not ${wrongDefer.join(", ")}`));
+      const lookup = (target: string, id: string): string | undefined => (target in config.targets ? ids[`${target}:${id}`] : undefined);
+      const rewritten: Record<string, unknown> = { ...data };
+      const found: FoundRef[] = [];
+      for (const [field, def] of fields) {
+        if (!Object.hasOwn(data, field)) continue;
+        const schema = await schemaOf(type, field);
+        const via: Via = def.type === "ref" ? "field" : "body";
+        for (const ref of walkRefs(def, data[field], schema)) found.push({ target: ref.target, id: ref.id, field, via, required: def.type === "ref" && def.required === true });
+        rewritten[field] = fieldWalk.rewrite(def, data[field], schema, lookup);
+      }
+      for (const field of defer) rewritten[field] = null;
+      return ok({ data: rewritten, found });
     },
     index,
     async unindex(type, id) {

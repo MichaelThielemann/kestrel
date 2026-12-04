@@ -30,6 +30,10 @@ against the rule reference.
   under another id stay a `409` on `location`; an upload under the id still under way is `503` (`TRANSIENT`).
   `media.planImport` applies the same checks, provenance included, and writes what such an upload would meet to
   `importCheck` without storing anything. Both count as uploads for the `sanitize.svg` rule.
+- `references-default`: `references.remap:<type>` rewrites the references of an entry in `body` and `payload` to
+  the ids `remap.ids` gives for `<target>:<old id>`, writes every reference it found to `foundRefs` and writes
+  each optional `ref` field `remap.defer` names as `null`. It walks the same positions as `references.index`,
+  which now shares that walk; what the index holds is unchanged.
 - Core: a module may declare event names that depend on its config with the optional `emitsFromConfig(config)` beside
   `emits`. Boot evaluates it with the parsed config: its names silence the unemitted-event warning, are listed in the
   manifest's `emits` and by `kestrel explain`, and the module is set up after the event trigger hook. `kestrel upgrade`'s

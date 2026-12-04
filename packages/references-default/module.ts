@@ -5,6 +5,7 @@ import { AUTHZ, type AuthzError } from "@michaelthielemann/kestrel-contracts/aut
 import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
 import { MEDIA } from "@michaelthielemann/kestrel-contracts/media";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
+import "@michaelthielemann/kestrel-contracts/transferContext";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { first, stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
@@ -74,6 +75,15 @@ export default defineModule({
         });
       }
       return ok(ctx);
+    }),
+    remap: stepFactory((type: string) => async (ctx: Context) => {
+      const ids = ctx.remap?.ids ?? {};
+      const defer = ctx.remap?.defer ?? [];
+      const payload = await refs.remap(type, ctx.payload, ids, defer);
+      if (isErr(payload)) return ctx.fail(payload.error);
+      const body = await refs.remap(type, ctx.body, ids, defer);
+      if (isErr(body)) return ctx.fail(body.error);
+      return ok({ ...ctx, payload: payload.value.data, body: body.value.data, foundRefs: payload.value.found });
     }),
     index: stepFactory((type: string) => async (ctx: Context) => {
       const result = boundaryCast<{ id?: unknown } | undefined>(ctx.result, "json");
@@ -163,6 +173,14 @@ export default defineModule({
 
   describe: (refs) => ({
     check: (type: string) => ({ summary: `Referenced ids of ${type} must exist`, reads: [], writes: [], input: { type: "object", additionalProperties: true }, errors: { 400: "a referenced document does not exist" }, atomicSafe: true }),
+    remap: (type: string) => ({
+      summary: `Rewrite every reference of a ${type} entry in body and payload to the id remap.ids gives for <target>:<old id>, at the positions references.index indexes; write every reference found before the rewrite to foundRefs, and each field remap.defer names as null`,
+      reads: ["remap?", "body", "payload"],
+      writes: ["body", "payload", "foundRefs"],
+      input: { type: "object", additionalProperties: true },
+      errors: { 400: "remap.defer names a field that is not an optional ref field" },
+      atomicSafe: true,
+    }),
     index: (type: string) => ({ summary: `Index the references of a ${type} document`, reads: ["result.id"], writes: [], atomicSafe: true }),
     unindex: (type: string) => ({ summary: `Drop indexed references of a ${type} document`, reads: ["params.id"], writes: [], errors: { 400: "missing id" }, atomicSafe: true }),
     guard: (target: string) => ({ summary: `Refuse deletion while ${target} is referenced`, reads: ["params.id"], writes: [], errors: { 400: "missing id", 409: "still referenced" }, atomicSafe: true }),

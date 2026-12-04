@@ -2365,6 +2365,7 @@
       },
       "steps": [
         "references.check",
+        "references.remap",
         "references.index",
         "references.unindex",
         "references.guard",
@@ -11806,6 +11807,32 @@
         },
         "errors": {
           "400": "a referenced document does not exist"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "references.remap",
+      "module": "references/default",
+      "factory": true,
+      "description": {
+        "summary": "Rewrite every reference of a <arg> entry in body and payload to the id remap.ids gives for <target>:<old id>, at the positions references.index indexes; write every reference found before the rewrite to foundRefs, and each field remap.defer names as null",
+        "reads": [
+          "remap?",
+          "body",
+          "payload"
+        ],
+        "writes": [
+          "body",
+          "payload",
+          "foundRefs"
+        ],
+        "input": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "errors": {
+          "400": "remap.defer names a field that is not an optional ref field"
         },
         "atomicSafe": true
       }
