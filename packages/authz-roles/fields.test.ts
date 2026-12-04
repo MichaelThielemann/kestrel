@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { binaryResult } from "@michaelthielemann/kestrel/context";
 import type { JsonSchema } from "@michaelthielemann/kestrel/defineModule";
-import { answerShape, cutAnswer, declaredPath, fieldTree, parseFieldsArgument, shapeFits, uncoveredMember } from "./fields.ts";
+import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import { answerShape, cutAnswer, declaredPath, deepFreeze, fieldTree, parseFieldsArgument, shapeFits, uncoveredMember } from "./fields.ts";
 
 describe("the authz.fields argument", () => {
   it("names a resource and the answer's shape", () => {
@@ -140,5 +141,42 @@ describe("whether a field tree covers every member an answer schema can carry", 
     expect(uncoveredMember(redirect, fieldTree(["redirect.to"]))).toEqual({ kind: "ungranted", path: "redirect.status" });
     expect(uncoveredMember(redirect, fieldTree(["id"]))).toEqual({ kind: "ungranted", path: "redirect" });
     expect(uncoveredMember({ type: "object", properties: { redirect: { type: "string" } }, required: ["redirect"] }, fieldTree(["redirect"]))).toEqual({ kind: "open", path: "" });
+  });
+});
+
+describe("freezing a cut answer", () => {
+  it("freezes a copy of a member kept whole, so the object the provider answered with stays changeable", () => {
+    const cached = { id: "m1", provenance: { origin: "human", tags: ["a"] }, secret: "s" };
+    const cut = deepFreeze(cutAnswer(cached, "item", fieldTree(["id", "provenance"])));
+    expect(Object.isFrozen(cut)).toBe(true);
+    expect(cut).toEqual({ id: "m1", provenance: { origin: "human", tags: ["a"] } });
+    cached.provenance.origin = "ai";
+    cached.provenance.tags.push("b");
+    expect(Object.isFrozen(cached.provenance)).toBe(false);
+    expect(cut).toEqual({ id: "m1", provenance: { origin: "human", tags: ["a"] } });
+  });
+
+  it("copies granted headers kept whole instead of freezing the provider's headers", () => {
+    const headers = { "Cache-Control": "public" };
+    deepFreeze(cutAnswer({ ...binaryResult(new Uint8Array([1]), "image/png"), headers }, "file", fieldTree(["headers"])));
+    expect(Object.isFrozen(headers)).toBe(false);
+  });
+
+  it("makes the bytes of a file answer non-extensible", () => {
+    const cut = deepFreeze(cutAnswer(binaryResult(new Uint8Array([1, 2]), "image/png", "a.png"), "file", fieldTree(["headers.cache-control"])));
+    const data: unknown = isRecord(cut) ? cut.data : undefined;
+    expect(data).toBeInstanceOf(Uint8Array);
+    expect(Object.isExtensible(data)).toBe(false);
+    expect(Reflect.set(isRecord(data) ? data : {}, "extra", 1)).toBe(false);
+  });
+
+  it("freezes the members of an object that is already frozen and stops at a cycle", () => {
+    const inner = { open: true };
+    const outer = Object.freeze({ inner });
+    deepFreeze(outer);
+    expect(Object.isFrozen(inner)).toBe(true);
+    const cyclic: Record<string, unknown> = { name: "a" };
+    cyclic.self = cyclic;
+    expect(Object.isFrozen(deepFreeze(cyclic))).toBe(true);
   });
 });

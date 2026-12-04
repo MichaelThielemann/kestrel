@@ -54,8 +54,11 @@ against the rule reference.
   is checked against the schema the import reads it with. `transfer.exportPart` answers one part as binary, to the
   user who started the export only; `transfer.sweep` removes finished exports after `exportTtlSeconds`, cancelled ones at
   its next run. `transfer.job` names the job's `kind` and the file's `sha256`; `transfer.finished` carries `kind`.
+  A user has one running export at a time, held by the unique `exportLock` column of `transfer_jobs`.
 - `authz-roles`: `authz.fields` may be followed by steps that write nothing, such as a step that reads the cut answer;
-  a step that writes anything after it still fails boot. The cut answer is frozen, so such a step cannot change it.
+  a step that writes anything after it still fails boot. The cut answer is frozen, so such a step cannot change it;
+  members kept whole are copied first, so the objects a provider answered with stay as they were, and the bytes of a
+  file answer are made non-extensible.
 - `contracts`: `transferContext` declares `transferJob`, which `transfer.loadEntry` writes next to `actor`: the job's
   mode (`migration` or `import`) and `report`, through which a step adds a line to the report of the entry it
   writes. `transfer.report` lists the lines of the run that settled an entry under `notes`.

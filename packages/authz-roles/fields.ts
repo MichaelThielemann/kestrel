@@ -56,6 +56,28 @@ export function fieldTree(paths: readonly string[]): FieldTree {
   return root;
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (!isRecord(value)) return false;
+  const prototype: unknown = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+function copyWhole(value: unknown, copies: WeakMap<object, unknown> = new WeakMap()): unknown {
+  if (!Array.isArray(value) && !isPlainObject(value)) return value;
+  const known = copies.get(value);
+  if (known !== undefined) return known;
+  if (Array.isArray(value)) {
+    const copy: unknown[] = [];
+    copies.set(value, copy);
+    for (const element of value) copy.push(copyWhole(element, copies));
+    return copy;
+  }
+  const copy: Record<string, unknown> = {};
+  copies.set(value, copy);
+  for (const [key, member] of Object.entries(value)) copy[key] = copyWhole(member, copies);
+  return copy;
+}
+
 function cutValue(value: unknown, tree: FieldTree): unknown {
   if (Array.isArray(value)) return value.map((element) => cutValue(element, tree));
   if (!isRecord(value)) return value;
@@ -63,24 +85,28 @@ function cutValue(value: unknown, tree: FieldTree): unknown {
   for (const key of Object.keys(value)) {
     const grant = tree.get(key);
     if (grant === undefined) continue;
-    kept.push([key, grant === true ? value[key] : cutValue(value[key], grant)]);
+    kept.push([key, grant === true ? copyWhole(value[key]) : cutValue(value[key], grant)]);
   }
   return Object.fromEntries(kept);
 }
 
 function cutHeaders(headers: Record<string, string>, grant: FieldTree | true | undefined): Record<string, string> | undefined {
   if (grant === undefined) return undefined;
-  if (grant === true) return headers;
+  if (grant === true) return { ...headers };
   const names = new Set([...grant.keys()].map((name) => name.toLowerCase()));
   return Object.fromEntries(Object.entries(headers).filter(([name]) => names.has(name.toLowerCase())));
 }
 
-/** Keeps of `answer` what `tree` grants, with the items where `shape` says they are. Pure; a value that is not an object is kept as it is. */
+/**
+ * Keeps of `answer` what `tree` grants, with the items where `shape` says they are. Pure: arrays and plain objects in
+ * the result are copies, so freezing it leaves the answer it was cut from as it was; byte arrays and other objects
+ * stay shared. A value that is not an object is kept as it is.
+ */
 export function cutAnswer(answer: unknown, shape: AnswerShape, tree: FieldTree): unknown {
   if (shape === "list" && isRecord(answer)) {
     const kept: Array<[string, unknown]> = [];
     if (Array.isArray(answer.items)) kept.push(["items", answer.items.map((item) => cutValue(item, tree))]);
-    if (Object.hasOwn(answer, "total")) kept.push(["total", answer.total]);
+    if (Object.hasOwn(answer, "total")) kept.push(["total", copyWhole(answer.total)]);
     return Object.fromEntries(kept);
   }
   if (shape === "file" && isBinaryResult(answer)) {
@@ -263,10 +289,18 @@ export function uncoveredMember(schema: JsonSchema, tree: FieldTree, at = ""): U
   return undefined;
 }
 
-/** Freezes `value` and every object and array inside it, leaving byte arrays as they are, so that a step after the cut can read the answer but not change it. */
-export function deepFreeze<T>(value: T): T {
-  if (typeof value !== "object" || value === null || ArrayBuffer.isView(value) || Object.isFrozen(value)) return value;
+/**
+ * Freezes `value` and every object and array inside it, so that a step after the cut can read the answer but not
+ * change it. A byte array cannot be frozen; it is made non-extensible, so that no member can be added to it.
+ */
+export function deepFreeze<T>(value: T, visited: WeakSet<object> = new WeakSet()): T {
+  if (typeof value !== "object" || value === null || visited.has(value)) return value;
+  visited.add(value);
+  if (ArrayBuffer.isView(value)) {
+    Object.preventExtensions(value);
+    return value;
+  }
   Object.freeze(value);
-  for (const member of Object.values(value)) deepFreeze(member);
+  for (const member of Object.values(value)) deepFreeze(member, visited);
   return value;
 }
