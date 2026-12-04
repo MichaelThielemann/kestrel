@@ -141,8 +141,9 @@ async function exportCommand(args: StrictArgs, reporter: Reporter): Promise<numb
   const choice = { content: args.repeated.get("content") ?? [], media: args.booleans.has("media"), users: args.booleans.has("users"), locales: args.repeated.get("locale") ?? [] };
   if (choice.content.length === 0 && !choice.media && !choice.users) throw new UsageError("choose what to export: --content <collection>, --media or --users");
   const out = args.strings.get("out");
-  if (out !== undefined) await allowWrite(args, resolve(out));
-  const result = await signedIn(args, EXPORT_STEPS, (client) => runExport(client, choice, (id) => allowWrite(args, resolve(out ?? `kestrel-export-${id}.zip`)), reporter));
+  const given = out === undefined ? undefined : await allowWrite(args, resolve(out));
+  const target = async (id: string): Promise<string> => given ?? allowWrite(args, resolve(`kestrel-export-${id}.zip`));
+  const result = await signedIn(args, EXPORT_STEPS, (client) => runExport(client, choice, target, reporter));
   if (args.booleans.has("json")) process.stdout.write(`${JSON.stringify({ file: result.file, size: result.size, sha256: result.sha256, counts: result.job.counts ?? null })}\n`);
   else process.stdout.write(`wrote ${result.file} (${result.size} bytes, sha256 ${result.sha256})\n`);
   return 0;

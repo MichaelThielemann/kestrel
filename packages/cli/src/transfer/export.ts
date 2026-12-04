@@ -44,7 +44,7 @@ export async function runExport(client: TransferClient, choice: ExportChoice, ta
     await pending.commit();
     return { file, size: pending.size, sha256, job };
   } catch (error) {
-    await pending.discard();
+    await pending.discard().catch(() => undefined);
     throw error;
   }
 }

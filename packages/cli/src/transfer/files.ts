@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createReadStream } from "node:fs";
+import { rmSync } from "node:fs";
 import { open, rename, rm, type FileHandle } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 
@@ -37,23 +38,38 @@ export interface PendingFile {
   discard(): Promise<void>;
 }
 
-/** Opens a temporary file in the directory of `target`. */
+const SIGNALS = ["SIGINT", "SIGTERM"] as const;
+
+/**
+ * Opens a temporary file in the directory of `target`. While it is open, SIGINT and SIGTERM remove it before the
+ * process ends the way the signal would have ended it.
+ */
 export async function pendingFile(target: string): Promise<PendingFile> {
   const temp = join(dirname(target), `.${basename(target)}.${randomBytes(6).toString("hex")}.part`);
   const handle = await open(temp, "wx");
   const hash = createHash("sha256");
   let size = 0;
   let closed = false;
+  const onSignal = (signal: NodeJS.Signals): void => {
+    rmSync(temp, { force: true });
+    release();
+    process.kill(process.pid, signal);
+  };
+  const release = (): void => {
+    for (const signal of SIGNALS) process.off(signal, onSignal);
+  };
+  for (const signal of SIGNALS) process.on(signal, onSignal);
   const close = async (): Promise<void> => {
     if (closed) return;
     closed = true;
+    release();
     await handle.close();
   };
   return {
     async append(data) {
       hash.update(data);
       size += data.length;
-      await handle.write(data);
+      await handle.writeFile(data);
     },
     get size() {
       return size;

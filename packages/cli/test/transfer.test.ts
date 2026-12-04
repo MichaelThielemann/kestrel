@@ -1,4 +1,7 @@
+import { spawn } from "node:child_process";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { Writable } from "node:stream";
+import { pathToFileURL } from "node:url";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -17,8 +20,13 @@ import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import eventsInmemory from "@michaelthielemann/kestrel-events-inmemory";
 import eventsQueue from "@michaelthielemann/kestrel-events-queue";
 import { generateOpenApi } from "@michaelthielemann/kestrel-openapi";
+import mfaModule from "@michaelthielemann/kestrel-mfa-totp";
+import { base32Decode, totp } from "@michaelthielemann/kestrel-mfa-totp/impl";
 import persistenceModule from "@michaelthielemann/kestrel-persistence-sqlite";
+import referencesModule from "@michaelthielemann/kestrel-references-default";
 import transferModule, { deriveTransferPipelines, moduleOfSteps, type ExportRoute, type TransferRoute } from "@michaelthielemann/kestrel-transfer-default";
+import { TransferClient, TransferError, type TransferStep } from "../src/transfer/client.ts";
+import { runExport } from "../src/transfer/export.ts";
 import { removeDir, runWithInput, tempDir } from "./harness.ts";
 
 const blobstore = defineModule({
@@ -31,11 +39,11 @@ const blobstore = defineModule({
   },
 });
 
-const PAGES = { kind: "multi" as const, fields: { title: { type: "text" as const, required: true, localized: true } } };
+const PAGES = { kind: "multi" as const, fields: { title: { type: "text" as const, required: true, localized: true }, related: { type: "ref" as const, to: "pages" } } };
 const gate = ["authn.requireUser", "authz.requireRole"];
 const SAVE: PipelineDefinition[] = [
-  definePipeline({ name: "createPage", steps: [...gate, "authz.require:pages.write", "content.create:pages"] }),
-  definePipeline({ name: "updatePage", steps: [...gate, "authz.require:pages.write", "content.update:pages"] }),
+  definePipeline({ name: "createPage", steps: [...gate, "authz.require:pages.write", { atomic: ["references.check:pages", "content.create:pages", "references.index:pages"] }] }),
+  definePipeline({ name: "updatePage", steps: [...gate, "authz.require:pages.write", { atomic: ["references.check:pages", "content.update:pages", "references.index:pages"] }] }),
 ];
 const READ: PipelineDefinition[] = [definePipeline({ name: "listAllPages", steps: [...gate, "authz.require:pages.manage", "content.list:pages"] })];
 const ROUTES: TransferRoute[] = [
@@ -58,6 +66,7 @@ const OPERATIONS: Array<[string, string, string]> = [
 ];
 
 const PASSWORD = "a long enough password";
+const SECRET_KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const running: Array<{ kestrel: Kestrel; timer: NodeJS.Timeout }> = [];
 const dirs: string[] = [];
 const hosts: Server[] = [];
@@ -79,7 +88,7 @@ async function describeApi(kestrel: Kestrel): Promise<string> {
   return `http://127.0.0.1:${boundaryCast<AddressInfo>(host.address(), "host").port}/api.json`;
 }
 
-async function server(): Promise<{ kestrel: Kestrel; url: string; description: string }> {
+async function server(options: { mfa?: boolean } = {}): Promise<{ kestrel: Kestrel; url: string; description: string }> {
   const derived = deriveTransferPipelines([...SAVE, ...READ], ROUTES, { moduleOf: moduleOfSteps([{ name: "authz/roles", steps: ["authz.requireRole", "authz.require"] }]) }, EXPORTS);
   const http = OPERATIONS.map(([route, pipeline]) => ({ http: route, pipeline }));
   const kestrel = await boot({
@@ -88,21 +97,25 @@ async function server(): Promise<{ kestrel: Kestrel; url: string; description: s
         { use: "persistence", config: { file: ":memory:" } },
         { use: "blobstore", config: {} },
         { use: "content", config: { locales: ["de", "en"], defaultLocale: "de", types: { pages: PAGES } } },
+        { use: "references", config: { targets: { pages: { content: "pages" } } } },
         { use: "authz", config: { roles: { admin: ["pages.*", "users.*"] } } },
         { use: "authn", config: {} },
+        ...(options.mfa === true ? [{ use: "mfa", config: { issuer: "Example", secretKey: SECRET_KEY } }] : []),
         { use: "events", config: {} },
         { use: "queue", config: { pollMs: 5, relayMs: 0, backoffSeconds: [0] } },
         { use: "transfer", config: { routes: ROUTES, exports: EXPORTS, stuckAfterSeconds: 60 } },
       ],
-      triggers: [...derived.triggers, ...http, { http: "POST /auth/logout", pipeline: "logout" }],
+      triggers: [...derived.triggers, ...http, { http: "POST /auth/logout", pipeline: "logout" }, { http: "GET /whoami", pipeline: "whoami" }],
       http: { port: 0 },
     },
-    modules: [persistenceModule, blobstore, contentModule, authzModule, authnModule, eventsInmemory, eventsQueue, transferModule],
+    modules: [persistenceModule, blobstore, contentModule, referencesModule, authzModule, authnModule, ...(options.mfa === true ? [mfaModule] : []), eventsInmemory, eventsQueue, transferModule],
     pipelines: [
       ...SAVE,
       ...READ,
       ...derived.pipelines,
-      definePipeline({ name: "login", steps: ["authn.login"] }),
+      definePipeline({ name: "login", steps: options.mfa === true ? ["authn.login", "mfa.check"] : ["authn.login"] }),
+      ...(options.mfa === true ? [definePipeline({ name: "setupSecondFactor", steps: ["mfa.startSetup"] })] : []),
+      definePipeline({ name: "whoami", steps: gate }),
       definePipeline({ name: "logout", steps: ["authn.requireUser", "authn.logout"] }),
       ...OPERATIONS.slice(1).map(([, name, step]) => definePipeline({ name, steps: [...gate, "authz.require:pages.manage", step] })),
       definePipeline({ name: "seedUser", steps: ["authn.createUser"] }),
@@ -201,6 +214,120 @@ describe("kestrel transfer", () => {
     expect(forced.code, forced.stderr).toBe(0);
     expect(readFileSync(file).subarray(0, 2).toString("latin1")).toBe("PK");
     expect(readdirSync(dir)).toEqual(["site.zip"]);
+  });
+
+
+  it("keeps the target as it was and leaves no temporary file when the downloaded bytes do not match the export", async () => {
+    class WrongBytes extends TransferClient {
+      override async call(step: TransferStep): Promise<Record<string, unknown>> {
+        if (step === "transfer.startExport") return { id: "job-1" };
+        return { id: "job-1", phase: "finished", parts: 1, size: 5, sha256: "0".repeat(64) };
+      }
+
+      override async send(): Promise<Response> {
+        return new Response(new Uint8Array([1, 2, 3, 4, 5]), { headers: { "x-kestrel-parts": "1" } });
+      }
+    }
+    const dir = tempDir("transfer-mismatch");
+    dirs.push(dir);
+    const file = join(dir, "site.zip");
+    writeFileSync(file, "kept");
+    const quiet = { progress: new Writable({ write: (_chunk, _encoding, done) => done() }), pollMs: 1 };
+    await expect(runExport(new WrongBytes("http://127.0.0.1:1", new Map()), { content: ["pages"], media: false, users: false, locales: [] }, async () => file, quiet)).rejects.toThrow(TransferError);
+    expect(readFileSync(file, "utf8")).toBe("kept");
+    expect(readdirSync(dir)).toEqual(["site.zip"]);
+  });
+
+  it("removes the hidden temporary file when the process is ended by SIGTERM during a download", async () => {
+    const dir = tempDir("transfer-signal");
+    dirs.push(dir);
+    const script = join(dir, "hold.mjs");
+    const files = pathToFileURL(join(import.meta.dirname, "..", "src", "transfer", "files.ts")).href;
+    writeFileSync(script, [`import { pendingFile } from ${JSON.stringify(files)};`, "const pending = await pendingFile(process.argv[2]);", "await pending.append(new Uint8Array([1, 2, 3]));", 'process.stdout.write("ready\\n");', "setInterval(() => undefined, 1000);", ""].join("\n"));
+    const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", script, join(dir, "site.zip")], { stdio: ["ignore", "pipe", "inherit"] });
+    await new Promise<void>((resolve) => child.stdout.once("data", () => resolve()));
+    expect(readdirSync(dir).filter((name) => name.endsWith(".part"))).toHaveLength(1);
+    const ended = new Promise<string | null>((resolve) => child.on("close", (_code, signal) => resolve(signal)));
+    child.kill("SIGTERM");
+    expect(await ended).toBe("SIGTERM");
+    expect(readdirSync(dir).filter((name) => name.endsWith(".part"))).toEqual([]);
+  });
+
+  it("asks for the code of the second factor after the password and reads it from the second line of standard input", async () => {
+    const secured = await server({ mfa: true });
+    const trigger = { kind: "http" as const, name: "test" };
+    const credentials = { username: "ada", password: PASSWORD };
+    const started = await secured.kestrel.run("setupSecondFactor", { trigger, payload: credentials });
+    const { secret } = boundaryCast<{ secret: string }>(started.result, "json");
+    const code = totp(base32Decode(secret), Math.floor(Date.now() / 30_000));
+    const enrolled = await secured.kestrel.run("login", { trigger, payload: { ...credentials, code } });
+    expect(enrolled.status).toBe(200);
+    const recovery = boundaryCast<{ recoveryCodes: string[] }>(enrolled.result, "json").recoveryCodes[0] ?? "";
+    const dir = tempDir("transfer-mfa");
+    dirs.push(dir);
+    const file = join(dir, "site.zip");
+    const args = ["transfer", "export", "--url", secured.url, "--user", "ada", "--content", "pages", "--locale", "de", "--out", file, "--openapi", secured.description, "--poll", "20"];
+
+    const without = await runWithInput(args, `${PASSWORD}\n\n`, dir);
+    expect(without.code).toBe(1);
+    expect(without.stderr).toContain("enter the code of your second factor");
+    const signedIn = await runWithInput(args, `${PASSWORD}\n${recovery}\n`, dir);
+    expect(signedIn.code, signedIn.stderr).toBe(0);
+    expect(signedIn.stderr).not.toContain(recovery);
+    expect(readFileSync(file).subarray(0, 2).toString("latin1")).toBe("PK");
+  });
+
+  it("ends the session at the server when the command is done", async () => {
+    const source = await server();
+    const tokens = new Set<string>();
+    const proxy = createServer((request, response) => {
+      void (async () => {
+        const chunks: Buffer[] = [];
+        for await (const chunk of request) chunks.push(Buffer.from(boundaryCast<Uint8Array>(chunk, "host")));
+        const token = /^Bearer (.+)$/.exec(request.headers.authorization ?? "")?.[1];
+        if (token !== undefined) tokens.add(token);
+        const headers = Object.fromEntries(Object.entries(request.headers).flatMap(([name, value]) => (typeof value === "string" && !["host", "content-length", "connection"].includes(name) ? [[name, value]] : [])));
+        const body = Buffer.concat(chunks);
+        const answer = await fetch(`${source.url}${request.url ?? "/"}`, { method: request.method ?? "GET", headers, ...(body.length > 0 ? { body } : {}) });
+        response.writeHead(answer.status, { "content-type": answer.headers.get("content-type") ?? "application/octet-stream", "x-kestrel-parts": answer.headers.get("x-kestrel-parts") ?? "" });
+        response.end(Buffer.from(await answer.arrayBuffer()));
+      })();
+    });
+    await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
+    hosts.push(proxy);
+    const dir = tempDir("transfer-logout");
+    dirs.push(dir);
+    const url = `http://127.0.0.1:${boundaryCast<AddressInfo>(proxy.address(), "host").port}`;
+    const result = await runWithInput(["transfer", "export", "--url", url, "--user", "ada", "--content", "pages", "--locale", "de", "--out", join(dir, "site.zip"), "--openapi", source.description, "--poll", "20"], `${PASSWORD}\n`, dir);
+    expect(result.code, result.stderr).toBe(0);
+    expect(tokens.size).toBe(1);
+    const [token = ""] = [...tokens];
+    const live = await source.kestrel.run("login", { trigger: { kind: "http", name: "test" }, payload: { username: "ada", password: PASSWORD } });
+    const whoami = (bearer: string) => fetch(`${source.url}/whoami`, { headers: { authorization: `Bearer ${bearer}` } });
+    expect((await whoami(boundaryCast<{ token: string }>(live.result, "json").token)).status).toBe(200);
+    expect((await whoami(token)).status).toBe(401);
+  });
+
+  it("lists the entries that point at something neither the file nor the site holds when --include-broken imports them", async () => {
+    const source = await server();
+    const trigger = { kind: "http" as const, name: "test" };
+    const pages = source.kestrel.contracts.get(CONTENT);
+    const target = boundaryCast<{ id: string }>((await source.kestrel.run("seedPage", { trigger, payload: { title: "Target" } })).result, "json").id;
+    const linking = await source.kestrel.run("seedPage", { trigger, payload: { title: "Linking", related: target } });
+    expect(linking.status).toBe(200);
+    expectOk(await pages.remove("pages", target));
+    const dir = tempDir("transfer-broken");
+    dirs.push(dir);
+    const file = join(dir, "site.zip");
+    const exported = await runWithInput(["transfer", "export", "--url", source.url, "--user", "ada", "--content", "pages", "--locale", "de", "--out", file, "--openapi", source.description, "--poll", "20"], `${PASSWORD}\n`, dir);
+    expect(exported.code, exported.stderr).toBe(0);
+
+    const destination = await server();
+    const args = ["transfer", "import", file, "--url", destination.url, "--user", "ada", "--mode", "migration", "--openapi", destination.description, "--poll", "20"];
+    const listed = await runWithInput([...args, "--include-broken"], `${PASSWORD}\n`, dir);
+    expect(listed.code, listed.stderr).toBe(0);
+    expect(listed.stderr).toContain("1 entries are imported although they point at something neither the file nor the site holds");
+    expect(listed.stderr).toContain("content.pages Linking (de): related");
   });
 
   it("refuses plain http to a server that is not this machine", async () => {

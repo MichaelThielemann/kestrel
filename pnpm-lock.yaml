@@ -340,9 +340,15 @@ importers:
       '@michaelthielemann/kestrel-events-queue':
         specifier: workspace:*
         version: link:../events-queue
+      '@michaelthielemann/kestrel-mfa-totp':
+        specifier: workspace:*
+        version: link:../mfa-totp
       '@michaelthielemann/kestrel-persistence-sqlite':
         specifier: workspace:*
         version: link:../persistence-sqlite
+      '@michaelthielemann/kestrel-references-default':
+        specifier: workspace:*
+        version: link:../references-default
       '@michaelthielemann/kestrel-transfer-default':
         specifier: workspace:*
         version: link:../transfer-default
