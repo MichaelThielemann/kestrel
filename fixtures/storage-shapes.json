@@ -3185,6 +3185,21 @@
           "primaryKey": false,
           "type": "TEXT"
         },
+        "attempts": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "check": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "claimedAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
         "collection": {
           "notNull": false,
           "primaryKey": false,
@@ -3195,10 +3210,25 @@
           "primaryKey": false,
           "type": "TEXT"
         },
+        "defer": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "failure": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
         "file": {
           "notNull": false,
           "primaryKey": false,
           "type": "TEXT"
+        },
+        "generation": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
         },
         "id": {
           "notNull": false,
@@ -3220,6 +3250,46 @@
           "primaryKey": false,
           "type": "REAL"
         },
+        "outcome": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "parent": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "pass": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "passes": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "reason": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "relink": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "INTEGER"
+        },
+        "route": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "runId": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
         "sourceId": {
           "notNull": false,
           "primaryKey": false,
@@ -3229,12 +3299,39 @@
           "notNull": false,
           "primaryKey": false,
           "type": "TEXT"
+        },
+        "targetId": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "updatedAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "wave": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
         }
       },
       "package": "transfer-default",
       "schema": {
         "area": {
           "type": "string",
+          "unique": false
+        },
+        "attempts": {
+          "type": "number",
+          "unique": false
+        },
+        "check": {
+          "type": "json",
+          "unique": false
+        },
+        "claimedAt": {
+          "type": "number",
           "unique": false
         },
         "collection": {
@@ -3245,8 +3342,20 @@
           "type": "json",
           "unique": false
         },
+        "defer": {
+          "type": "json",
+          "unique": false
+        },
+        "failure": {
+          "type": "json",
+          "unique": false
+        },
         "file": {
           "type": "json",
+          "unique": false
+        },
+        "generation": {
+          "type": "number",
           "unique": false
         },
         "jobId": {
@@ -3261,12 +3370,56 @@
           "type": "number",
           "unique": false
         },
+        "outcome": {
+          "type": "string",
+          "unique": false
+        },
+        "parent": {
+          "type": "number",
+          "unique": false
+        },
+        "pass": {
+          "type": "string",
+          "unique": false
+        },
+        "passes": {
+          "type": "json",
+          "unique": false
+        },
+        "reason": {
+          "type": "string",
+          "unique": false
+        },
+        "relink": {
+          "type": "boolean",
+          "unique": false
+        },
+        "route": {
+          "type": "string",
+          "unique": false
+        },
+        "runId": {
+          "type": "string",
+          "unique": false
+        },
         "sourceId": {
           "type": "string",
           "unique": false
         },
         "state": {
           "type": "string",
+          "unique": false
+        },
+        "targetId": {
+          "type": "string",
+          "unique": false
+        },
+        "updatedAt": {
+          "type": "number",
+          "unique": false
+        },
+        "wave": {
+          "type": "number",
           "unique": false
         }
       },
@@ -3278,6 +3431,16 @@
     },
     "transfer_jobs": {
       "columns": {
+        "busyAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "conflictMode": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
         "counts": {
           "notNull": false,
           "primaryKey": false,
@@ -3297,13 +3460,38 @@
           "notNull": false,
           "primaryKey": false,
           "type": "TEXT"
+        },
+        "finishedAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "generation": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
         },
         "id": {
           "notNull": false,
           "primaryKey": true,
           "type": "TEXT"
         },
+        "includeBroken": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "INTEGER"
+        },
         "manifest": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "mode": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
+        "nonce": {
           "notNull": false,
           "primaryKey": false,
           "type": "TEXT"
@@ -3317,6 +3505,11 @@
           "notNull": false,
           "primaryKey": false,
           "type": "TEXT"
+        },
+        "planned": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "INTEGER"
         },
         "received": {
           "notNull": false,
@@ -3333,6 +3526,11 @@
           "primaryKey": false,
           "type": "REAL"
         },
+        "summary": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
         "updatedAt": {
           "notNull": false,
           "primaryKey": false,
@@ -3342,10 +3540,23 @@
           "notNull": false,
           "primaryKey": false,
           "type": "TEXT"
+        },
+        "wave": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
         }
       },
       "package": "transfer-default",
       "schema": {
+        "busyAt": {
+          "type": "number",
+          "unique": false
+        },
+        "conflictMode": {
+          "type": "string",
+          "unique": false
+        },
         "counts": {
           "type": "json",
           "unique": false
@@ -3362,8 +3573,28 @@
           "type": "json",
           "unique": false
         },
+        "finishedAt": {
+          "type": "number",
+          "unique": false
+        },
+        "generation": {
+          "type": "number",
+          "unique": false
+        },
+        "includeBroken": {
+          "type": "boolean",
+          "unique": false
+        },
         "manifest": {
           "type": "json",
+          "unique": false
+        },
+        "mode": {
+          "type": "string",
+          "unique": false
+        },
+        "nonce": {
+          "type": "string",
           "unique": false
         },
         "parts": {
@@ -3372,6 +3603,10 @@
         },
         "phase": {
           "type": "string",
+          "unique": false
+        },
+        "planned": {
+          "type": "boolean",
           "unique": false
         },
         "received": {
@@ -3386,12 +3621,20 @@
           "type": "number",
           "unique": false
         },
+        "summary": {
+          "type": "json",
+          "unique": false
+        },
         "updatedAt": {
           "type": "number",
           "unique": false
         },
         "userId": {
           "type": "string",
+          "unique": false
+        },
+        "wave": {
+          "type": "number",
           "unique": false
         }
       },

@@ -40,10 +40,17 @@
   },
   "devDependencies": {
     "@michaelthielemann/kestrel": "workspace:*",
-    "@michaelthielemann/kestrel-contracts": "workspace:*",
-    "@michaelthielemann/kestrel-persistence-sqlite": "workspace:*",
-    "@michaelthielemann/kestrel-blobstore-filesystem": "workspace:*",
+    "@michaelthielemann/kestrel-authn-multi": "workspace:*",
     "@michaelthielemann/kestrel-authn-single": "workspace:*",
+    "@michaelthielemann/kestrel-authz-roles": "workspace:*",
+    "@michaelthielemann/kestrel-blobstore-filesystem": "workspace:*",
+    "@michaelthielemann/kestrel-content-default": "workspace:*",
+    "@michaelthielemann/kestrel-contracts": "workspace:*",
+    "@michaelthielemann/kestrel-events-direct": "workspace:*",
+    "@michaelthielemann/kestrel-events-inmemory": "workspace:*",
+    "@michaelthielemann/kestrel-events-queue": "workspace:*",
+    "@michaelthielemann/kestrel-persistence-sqlite": "workspace:*",
+    "@michaelthielemann/kestrel-references-default": "workspace:*",
     "vitest": "^4.1.12"
   },
   "repository": {

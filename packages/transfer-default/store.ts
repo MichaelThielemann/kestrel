@@ -1,4 +1,5 @@
 import type { Document, Schema } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { FoundRef, ImportCheckStatus, ImportPathCheck } from "@michaelthielemann/kestrel-contracts/transferContext";
 import type { Part } from "./source.ts";
 
 export const JOBS = "transfer_jobs";
@@ -21,6 +22,16 @@ export const JOBS_SCHEMA: Schema = {
   failure: "json",
   manifest: "json",
   counts: "json",
+  mode: "string",
+  conflictMode: "string",
+  includeBroken: "boolean",
+  nonce: "string",
+  generation: "number",
+  wave: "number",
+  planned: "boolean",
+  busyAt: "number",
+  summary: "json",
+  finishedAt: "number",
 };
 
 /** The schema of {@link ENTRIES} this release reads and writes. */
@@ -34,10 +45,82 @@ export const ENTRIES_SCHEMA: Schema = {
   file: "json",
   data: "json",
   state: "string",
+  route: "string",
+  pass: "string",
+  generation: "number",
+  runId: "string",
+  claimedAt: "number",
+  attempts: "number",
+  check: "json",
+  outcome: "string",
+  reason: "string",
+  failure: "json",
+  passes: "json",
+  wave: "number",
+  defer: "json",
+  relink: "boolean",
+  parent: "number",
+  targetId: "string",
+  updatedAt: "number",
 };
 
-/** Where a job is: receiving parts, received whole, being staged, staged, or refused for good. */
-export type Phase = "uploading" | "uploaded" | "staging" | "staged" | "failed";
+/**
+ * Where a job is: receiving parts, received whole, being staged, staged, refused for good, in its check pass, checked,
+ * importing, relinking the entries whose cycle was cut, finished, or cancelled.
+ */
+export type Phase = "uploading" | "uploaded" | "staging" | "staged" | "failed" | "checking" | "checked" | "importing" | "relinking" | "finished" | "cancelled";
+
+/** How a job's ids are chosen: a migration keeps the file's ids, an import gives new ones. */
+export type Mode = "migration" | "import";
+
+/** What happens to an entry that differs from or collides with stored data: left alone, written over, or the job stops. */
+export type ConflictMode = "skip" | "overwrite" | "stop";
+
+/** The pass an entry runs in. */
+export type Pass = "check" | "import" | "relink";
+
+/** Where an entry is within its pass; `settled` ends it, `outcome` (import) or `check` (check pass) saying how. */
+export type EntryState = "staged" | "pending" | "scheduled" | "running" | "retrying" | "settled";
+
+/** How an entry ended in the import: written, the same as stored, left out, failed, cancelled, or waiting for the relink pass. */
+export type Outcome = "created" | "updated" | "unchanged" | "skipped" | "failed" | "cancelled" | "deferred";
+
+/** Why a run of an entry failed, from the run's end and the failing step's field errors. */
+export interface EntryFailure {
+  code: string;
+  step?: string;
+  message?: string;
+  fields?: unknown;
+}
+
+/** A reference whose target is neither in the file nor stored. */
+export interface MissingRef {
+  field: string;
+  target: string;
+  id: string;
+  via: "field" | "body";
+}
+
+/** The verdict of the check pass on one entry. */
+export interface EntryCheck {
+  status: ImportCheckStatus | "invalid";
+  existingId?: string;
+  reason?: string;
+  path?: ImportPathCheck;
+  refs?: FoundRef[];
+  failure?: EntryFailure;
+  /** References the entry would write broken: links and media ids inside a body, which a save does not check. */
+  broken?: MissingRef[];
+  /** `ref` fields whose target is missing; the entry would fail its save. */
+  missing?: MissingRef[];
+  /** The fields of a cycle of required references the entry is in. */
+  cycle?: string[];
+  /** Optional `ref` fields written empty on import and set by the relink pass, because a cycle is cut there. */
+  defer?: string[];
+}
+
+/** Per area, how many entries the check pass or the import counted per status or outcome. */
+export type Summary = Record<string, Record<string, number>>;
 
 /** Why a job was refused: a short machine-readable reason, the message, and where in the file. */
 export interface Refusal {
@@ -69,10 +152,23 @@ export interface JobRow extends Document {
   failure: Refusal | null;
   manifest: unknown;
   counts: Counts | null;
+  mode: Mode | null;
+  conflictMode: ConflictMode | null;
+  includeBroken: boolean;
+  nonce: string | null;
+  generation: number;
+  wave: number | null;
+  planned: boolean;
+  busyAt: number;
+  summary: Summary | null;
+  finishedAt: number | null;
 }
 
-/** The area an entry belongs to; `framing` is the framing of a media entry, staged as an entry of its own. */
-export type Area = "content" | "media" | "framing" | "users";
+/**
+ * The area an entry belongs to; `framing` is the framing of a media entry, staged as an entry of its own. The texts of
+ * a medium per locale and the active flag of a user are entries the import adds after the check (`details`, `flag`).
+ */
+export type Area = "content" | "media" | "framing" | "users" | "details" | "flag";
 
 export interface EntryRow extends Document {
   jobId: string;
@@ -83,5 +179,44 @@ export interface EntryRow extends Document {
   sourceId: string | null;
   file: string[] | null;
   data: Record<string, unknown>;
-  state: string;
+  state: EntryState;
+  route: string | null;
+  pass: Pass | null;
+  generation: number;
+  runId: string | null;
+  claimedAt: number | null;
+  attempts: number;
+  check: EntryCheck | null;
+  outcome: Outcome | null;
+  reason: string | null;
+  failure: EntryFailure | null;
+  passes: Pass[];
+  wave: number | null;
+  defer: string[] | null;
+  relink: boolean;
+  parent: number | null;
+  targetId: string | null;
+  updatedAt: number;
 }
+
+/** The members of a new entry row that only a pass sets. */
+export const UNSCHEDULED = {
+  route: null,
+  pass: null,
+  generation: 0,
+  runId: null,
+  claimedAt: null,
+  attempts: 0,
+  check: null,
+  outcome: null,
+  reason: null,
+  failure: null,
+  wave: null,
+  defer: null,
+  relink: false,
+  parent: null,
+  targetId: null,
+} as const satisfies Partial<EntryRow>;
+
+/** The members of a new job that only the check pass and the import set. */
+export const UNCHECKED = { mode: null, conflictMode: null, includeBroken: false, nonce: null, generation: 0, wave: null, planned: false, busyAt: 0, summary: null, finishedAt: null } as const satisfies Partial<JobRow>;

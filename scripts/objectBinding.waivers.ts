@@ -62,6 +62,9 @@ export const OBJECT_BINDING_REGISTRY: Record<string, ObjectBindingDisposition> =
   },
 
   [key("transfer/default", "uploadPart")]: { kind: "test", file: "transfer-default/impl.test.ts", title: "keeps an upload to the user who opened it" },
+  [key("transfer/default", "check")]: { kind: "test", file: "transfer-default/import.test.ts", title: "keeps checking and confirming a job to the user who created it, and lets another user cancel it" },
+  [key("transfer/default", "confirm")]: { kind: "test", file: "transfer-default/import.test.ts", title: "keeps checking and confirming a job to the user who created it, and lets another user cancel it" },
+  [key("transfer/default", "report")]: { kind: "waiver", reason: "params.id names the only job read; like transfer.job, the report is open to every caller the route's permission admits, and the query only pages it." },
 
   [key("workflow/default", "guard")]: { kind: "waiver", reason: "params.id names the document the content write that follows addresses; the payload is that document's own fields and the query only its locale." },
   [key("workflow/default", "apply")]: { kind: "waiver", reason: "beside params.id the request carries only the locale, expectedUpdatedAt and a comment; the transition comes from the step argument, not from the request." },

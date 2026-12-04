@@ -22,7 +22,7 @@ function transferFile(): Uint8Array {
 }
 
 async function boot() {
-  const instance = await createTransferDefault(configSchema.parse({}), { db: createFakePersistence(), blobs: createFakeBlobstore() });
+  const instance = await createTransferDefault(configSchema.parse({}), { db: createFakePersistence(), blobs: createFakeBlobstore(), events: { emit: async () => {}, on: () => () => {} } });
   const signIn = (id: string): Step => async (ctx) => ok({ ...ctx, identity: { id, claims: {} } });
   const run = (step: string, input: Parameters<typeof runPipeline>[1], user = "user-anna") =>
     runPipeline(definePipeline({ name: "transfer", steps: ["test.signIn", step] }), input, { modules: [{ module, instance }], steps: { "test.signIn": signIn(user) }, writes: { "test.signIn": ["identity"] } });

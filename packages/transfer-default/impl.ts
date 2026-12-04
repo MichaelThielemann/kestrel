@@ -5,10 +5,13 @@ import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { ownedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/persistence.owned";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
 import type { TransferConfig } from "./config.ts";
+import type { NotChecked } from "./derive.ts";
+import { createControl, type Control } from "./control.ts";
+import { createScheduler, type Scheduler, type SchedulerDeps } from "./jobs.ts";
 import type { Manifest } from "./format.ts";
 import { partSource, type Part } from "./source.ts";
 import { stageArchive, stagedPrefix, stageJson, type StageOutcome } from "./staging.ts";
-import { COLLECTIONS, ENTRIES, ENTRIES_SCHEMA, JOBS, JOBS_SCHEMA, type Counts, type JobRow, type Phase, type Refusal } from "./store.ts";
+import { COLLECTIONS, ENTRIES, ENTRIES_SCHEMA, JOBS, JOBS_SCHEMA, UNCHECKED, type ConflictMode, type Counts, type JobRow, type Mode, type Phase, type Refusal, type Summary } from "./store.ts";
 
 /** A job as a caller sees it: never the storage keys of its parts. */
 export interface JobView {
@@ -22,6 +25,24 @@ export interface JobView {
   failure: Refusal | null;
   manifest: unknown;
   counts: Counts | null;
+  mode: Mode | null;
+  conflictMode: ConflictMode | null;
+  includeBroken: boolean;
+  wave: number | null;
+  /** Per area, the entries per check status (after the check pass) or per outcome (once finished). */
+  summary: Summary | null;
+  finishedAt: number | null;
+  /** How many entries the job has and how many of them ended their current pass; absent before staging. */
+  progress?: { total: number; settled: number };
+  /** The steps of the save pipelines the check pass does not run, because they are not known to write nothing. */
+  notChecked: NotChecked[];
+}
+
+/** What the module learns from the booted instance when it attaches. */
+export interface Attached {
+  /** The collections whose import pipeline rewrites references. */
+  remapped: Set<string>;
+  notChecked: NotChecked[];
 }
 
 /** What the module keeps: jobs, their upload parts and staged entries. */
@@ -37,16 +58,48 @@ export interface TransferDefault {
   job(jobId: string): Promise<Result<JobView | null, KestrelError>>;
   /** Removes uploads past `uploadTtlSeconds` and staged jobs past `jobRetentionDays`, with their parts and staged files. */
   sweep(): Promise<Result<{ removed: number }, KestrelError>>;
+  /** Starts the check pass of the caller's staged or checked job in `mode`. */
+  check(jobId: string, userId: string, mode: Mode): Promise<Result<JobView, KestrelError>>;
+  /** Confirms the caller's checked job and starts its import. */
+  confirm(jobId: string, userId: string, conflictMode: ConflictMode, includeBroken: boolean): Promise<Result<JobView, KestrelError>>;
+  /** Cancels a job; entries already written stay. */
+  cancel(jobId: string): Promise<Result<JobView, KestrelError>>;
+  /** Schedules the failed entries of the caller's finished job again. */
+  retry(jobId: string, userId: string): Promise<Result<JobView, KestrelError>>;
+  /** The scheduler of the check pass, the import and the relink pass. */
+  scheduler: Scheduler;
+  /** What callers do with a job: check, confirm, cancel, retry, read its report. */
+  control: Control;
+  /** Filled when the module attaches. */
+  attached: Attached;
 }
 
 const SHA256 = /^[0-9a-f]{64}$/;
 const ZIP_MAGIC = [0x50, 0x4b, 0x03, 0x04];
 const DAY_MS = 86_400_000;
 const OPEN: Phase[] = ["uploading", "uploaded"];
-const SWEPT: Phase[] = [...OPEN, "staging", "staged", "failed"];
+const SWEPT: Phase[] = [...OPEN, "staging", "staged", "failed", "checked", "finished", "cancelled"];
 
-function viewOf(row: JobRow): JobView {
-  return { id: row.id, phase: row.phase, size: row.size, received: row.received, parts: row.parts.length, createdAt: row.createdAt, expiresAt: row.expiresAt, failure: row.failure, manifest: row.manifest, counts: row.counts };
+function viewOf(row: JobRow, notChecked: NotChecked[] = []): JobView {
+  return {
+    id: row.id,
+    phase: row.phase,
+    size: row.size,
+    received: row.received,
+    parts: row.parts.length,
+    createdAt: row.createdAt,
+    expiresAt: row.expiresAt,
+    failure: row.failure,
+    manifest: row.manifest,
+    counts: row.counts,
+    mode: row.mode,
+    conflictMode: row.conflictMode,
+    includeBroken: row.includeBroken,
+    wave: row.wave,
+    summary: row.summary,
+    finishedAt: row.finishedAt,
+    notChecked,
+  };
 }
 
 function withoutMembers(manifest: Manifest): Omit<Manifest, "members"> {
@@ -58,10 +111,14 @@ function refused(refusal: Refusal, code: "VALIDATION" | "PAYLOAD_TOO_LARGE" | "U
 }
 
 /** Sets up the module's collections and returns its operations. */
-export async function createTransferDefault(config: TransferConfig, deps: { db: Persistence; blobs: Blobstore; now?: () => number }): Promise<TransferDefault> {
+export async function createTransferDefault(config: TransferConfig, deps: Omit<SchedulerDeps, "now"> & { db: Persistence; blobs: Blobstore; now?: () => number }): Promise<TransferDefault> {
   const db = ownedPersistence(deps.db, "transfer/default", COLLECTIONS);
   const blobs = deps.blobs;
   const now = deps.now ?? Date.now;
+  const attached: Attached = { remapped: new Set(), notChecked: [] };
+  const scheduler = createScheduler(config, { ...deps, db, now }, { remapped: () => attached.remapped });
+  const control = createControl(config, { db, now });
+  const view = async (row: Result<JobRow, KestrelError>): Promise<Result<JobView, KestrelError>> => (isErr(row) ? row : ok(viewOf(row.value, attached.notChecked)));
   for (const [name, schema] of [[JOBS, JOBS_SCHEMA], [ENTRIES, ENTRIES_SCHEMA]] as const) {
     const ensured = await db.ensureCollection(name, schema);
     if (isErr(ensured)) throw new Error(`transfer/default: cannot create ${name}: ${ensured.error.message}`);
@@ -117,6 +174,13 @@ export async function createTransferDefault(config: TransferConfig, deps: { db: 
 
   return {
     config,
+    scheduler,
+    control,
+    attached,
+    check: async (jobId, userId, mode) => view(await control.check(jobId, userId, mode)),
+    confirm: async (jobId, userId, conflictMode, includeBroken) => view(await control.confirm(jobId, userId, conflictMode, includeBroken)),
+    cancel: async (jobId) => view(await control.cancel(jobId)),
+    retry: async (jobId, userId) => view(await control.retry(jobId, userId)),
 
     async createUpload(userId, size, sha256) {
       if (!Number.isInteger(size) || size <= 0) return err(failure("VALIDATION", "transfer/default: size must be a positive whole number of bytes"));
@@ -126,7 +190,7 @@ export async function createTransferDefault(config: TransferConfig, deps: { db: 
       if (isErr(open)) return open;
       if (open.value >= config.maxOpenUploads) return err(failure("CONFLICT", `transfer/default: at most ${config.maxOpenUploads} uploads may be open per user; stage or wait for the earlier ones`, { details: { reason: "limit", limit: "maxOpenUploads" } }));
       const at = now();
-      const created = await db.createOne<JobRow>(JOBS, { id: randomUUID(), userId, phase: "uploading", size, sha256, received: 0, parts: [], createdAt: at, updatedAt: at, expiresAt: at + config.uploadTtlSeconds * 1000, failure: null, manifest: null, counts: null });
+      const created = await db.createOne<JobRow>(JOBS, { id: randomUUID(), userId, phase: "uploading", size, sha256, received: 0, parts: [], createdAt: at, updatedAt: at, expiresAt: at + config.uploadTtlSeconds * 1000, failure: null, manifest: null, counts: null, ...UNCHECKED });
       return isErr(created) ? created : ok(viewOf(created.value));
     },
 
@@ -195,7 +259,10 @@ export async function createTransferDefault(config: TransferConfig, deps: { db: 
     async job(jobId) {
       const row = await db.findOne<JobRow>(JOBS, { id: jobId });
       if (isErr(row)) return row;
-      return ok(row.value === null ? null : viewOf(row.value));
+      if (row.value === null) return ok(null);
+      if (row.value.counts === null) return ok(viewOf(row.value, attached.notChecked));
+      const progress = await control.progress(jobId);
+      return isErr(progress) ? progress : ok({ ...viewOf(row.value, attached.notChecked), progress: progress.value });
     },
 
     async sweep() {

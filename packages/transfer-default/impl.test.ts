@@ -59,7 +59,7 @@ async function harness(config: Record<string, unknown> = {}) {
   const db = createFakePersistence();
   const blobs = createFakeBlobstore();
   let clock = 1_000_000;
-  const transfer = await createTransferDefault(configSchema.parse(config), { db, blobs, now: () => clock });
+  const transfer = await createTransferDefault(configSchema.parse(config), { db, blobs, events: { emit: async () => {}, on: () => () => {} }, now: () => clock });
   const upload = async (file: Uint8Array, user = ANNA, partSize = 97) => {
     const job = expectOk(await transfer.createUpload(user, file.length, sha(file)));
     for (let index = 0; index * partSize < file.length; index++) expectOk(await transfer.appendPart(job.id, user, index, file.subarray(index * partSize, (index + 1) * partSize)));

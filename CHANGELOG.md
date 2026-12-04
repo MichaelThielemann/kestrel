@@ -16,6 +16,17 @@ against the rule reference.
   path and refuses unsafe names, duplicates, symbolic links, encryption, ZIP64, bombs, checksum mismatches and
   entries outside the format's closed schemas; every limit is module config. Steps `transfer.createUpload`,
   `transfer.uploadPart`, `transfer.stage`, `transfer.job` and `transfer.sweep`.
+- `transfer-default`: the import. `deriveTransferPipelines(saved, routes)` derives from the save pipelines a server
+  boots one import and one check pipeline per route, with the entry's origin changed and every other step kept;
+  `attach` derives again from the booted manifest and stops the boot on any difference, on a mirrored step that reads
+  the request, and on an HTTP or cron trigger of a derived pipeline. A job runs a check pass (one run per entry, as
+  its creator, writing nothing), completes the verdicts with missing targets, cycles and duplicate paths, and after
+  the creator's confirmation imports in waves through `events@1` (`events-queue` or `events-direct`), cuts cycles of
+  optional references and fills them in a relink pass, and reports every entry. Each run claims its entry, so a
+  second delivery writes nothing; a migration keeps the file's ids, an import gives new ones and rewrites the
+  references; the importing account itself is never changed. New config `routes` and `raiseBatch`; new steps
+  `transfer.check`, `transfer.confirm`, `transfer.cancel`, `transfer.retry`, `transfer.report`, `transfer.advance`,
+  `transfer.loadEntry:<route>` and `transfer.recordCheck`; the module now requires `events@1`.
 - `contracts`: `transferContext` declares the context members `actor`, `remap`, `foundRefs` and `importCheck` that
   steps writing entries taken from a file exchange (no contract); `helpers/transfer` holds `isGeneratedId` (the
   lower-case UUID form of every generated id) and the builder of `authn.identifyActor`.

@@ -1,6 +1,18 @@
 import { z } from "zod";
 
 const MIB = 1024 * 1024;
+
+const KINDS = ["create", "update", "set", "upload", "details", "framing", "user", "updateUser", "activateUser", "deactivateUser"] as const;
+
+const routeSchema = z
+  .object({
+    pipeline: z.string().regex(/^import[A-Z][A-Za-z0-9]*$/, 'an import pipeline name starts with "import" and a capital letter, e.g. "importCreatePage"'),
+    save: z.string().min(1),
+    kind: z.enum(KINDS),
+    collection: z.string().regex(/^[A-Za-z_][A-Za-z0-9_-]{0,63}$/).optional(),
+  })
+  .strict()
+  .refine((route) => (route.kind === "create" || route.kind === "update" || route.kind === "set") === (route.collection !== undefined), { message: "a create, update or set route names its collection, and no other route does", path: ["collection"] });
 const GIB = 1024 * MIB;
 
 /** The config of transfer/default: where it keeps staged data, and the limits every upload and every staged file is held to. */
@@ -20,9 +32,13 @@ export const configSchema = z
     jobRetentionDays: z.number().int().positive().default(30).describe("How long a finished job, its entries and its staged files are kept"),
     maxAttempts: z.number().int().positive().default(3).describe("How often an entry is tried before it counts as failed"),
     stuckAfterSeconds: z.number().int().positive().default(900).describe("After how long a claimed entry without an outcome is tried again"),
+    raiseBatch: z.number().int().positive().max(10_000).default(200).describe("The most entries transfer.advance raises in one call"),
+    routes: z.array(routeSchema).default([]).describe("The import pipelines: per pipeline the save pipeline it mirrors, what it writes and, for content, the collection; the same list deriveTransferPipelines derives them from"),
   })
   .strict()
-  .refine((config) => config.maxEntryBytes <= config.maxUncompressedBytes, { message: "maxEntryBytes must not exceed maxUncompressedBytes", path: ["maxEntryBytes"] });
+  .refine((config) => config.maxEntryBytes <= config.maxUncompressedBytes, { message: "maxEntryBytes must not exceed maxUncompressedBytes", path: ["maxEntryBytes"] })
+  .refine((config) => new Set(config.routes.map((route) => route.pipeline)).size === config.routes.length, { message: "an import pipeline is named by two routes", path: ["routes"] })
+  .refine((config) => new Set(config.routes.map((route) => `${route.kind}:${route.collection ?? ""}`)).size === config.routes.length, { message: "two routes have the same kind and collection", path: ["routes"] });
 
 /** The parsed config of transfer/default. */
 export type TransferConfig = z.output<typeof configSchema>;

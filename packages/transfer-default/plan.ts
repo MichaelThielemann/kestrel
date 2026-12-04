@@ -1,0 +1,332 @@
+import type { TransferRoute } from "./derive.ts";
+import type { Area, ConflictMode, EntryCheck, MissingRef, Outcome, Summary } from "./store.ts";
+
+/** What the planning reads of one entry row: never a document's fields, only a medium's texts and a user's flag. */
+export interface PlanRow {
+  n: number;
+  area: Area;
+  collection: string | null;
+  locale: string | null;
+  sourceId: string | null;
+  check: EntryCheck | null;
+  /** The value of the collection's slug field in this locale, for routed collections. */
+  slug?: string | null;
+  /** A medium's texts per locale. */
+  texts?: Record<string, Record<string, unknown>>;
+  /** A user's active flag in the file. */
+  active?: boolean;
+}
+
+/** The key under which references name an entry: `<collection>:<id>` for a document, `media:<id>` for a medium. */
+export function targetKey(row: Pick<PlanRow, "area" | "collection" | "sourceId">): string | null {
+  if (row.sourceId === null) return null;
+  if (row.area === "content" && row.collection !== null) return `${row.collection}:${row.sourceId}`;
+  if (row.area === "media") return `media:${row.sourceId}`;
+  if (row.area === "users") return `users:${row.sourceId}`;
+  return null;
+}
+
+/** The first row of every document, medium and user: the one whose verdict decides for the whole entry. */
+export function primaries(rows: readonly PlanRow[]): Map<string, PlanRow> {
+  const first = new Map<string, PlanRow>();
+  for (const row of rows) {
+    const key = row.area === "content" && row.collection !== null && row.sourceId === null ? `${row.collection}:` : targetKey(row);
+    if (key !== null && !first.has(key)) first.set(key, row);
+  }
+  return first;
+}
+
+/** The keys of every reference that points at nothing in the file; whether the target system holds them is asked next. */
+export function outsideRefs(rows: readonly PlanRow[]): string[] {
+  const inFile = primaries(rows);
+  const outside = new Set<string>();
+  for (const row of rows) for (const ref of row.check?.refs ?? []) if (!inFile.has(`${ref.target}:${ref.id}`)) outside.add(`${ref.target}:${ref.id}`);
+  return [...outside];
+}
+
+function lands(row: PlanRow): boolean {
+  const check = row.check;
+  if (check === null) return false;
+  if (check.existingId !== undefined) return true;
+  return check.status !== "invalid" && check.status !== "conflict";
+}
+
+function invalid(check: EntryCheck, reason: string): EntryCheck {
+  return { ...check, status: "invalid", reason };
+}
+
+function sccs(nodes: readonly string[], edges: ReadonlyMap<string, readonly string[]>): string[][] {
+  let index = 0;
+  const indices = new Map<string, number>();
+  const low = new Map<string, number>();
+  const stack: string[] = [];
+  const onStack = new Set<string>();
+  const out: string[][] = [];
+  for (const root of nodes) {
+    if (indices.has(root)) continue;
+    const work: Array<{ node: string; next: number }> = [{ node: root, next: 0 }];
+    indices.set(root, index);
+    low.set(root, index++);
+    stack.push(root);
+    onStack.add(root);
+    while (work.length > 0) {
+      const frame = work[work.length - 1];
+      if (frame === undefined) break;
+      const targets = edges.get(frame.node) ?? [];
+      if (frame.next < targets.length) {
+        const target = targets[frame.next++];
+        if (target === undefined) continue;
+        if (!indices.has(target)) {
+          indices.set(target, index);
+          low.set(target, index++);
+          stack.push(target);
+          onStack.add(target);
+          work.push({ node: target, next: 0 });
+        } else if (onStack.has(target)) {
+          low.set(frame.node, Math.min(low.get(frame.node) ?? 0, indices.get(target) ?? 0));
+        }
+        continue;
+      }
+      work.pop();
+      const parent = work[work.length - 1];
+      if (parent !== undefined) low.set(parent.node, Math.min(low.get(parent.node) ?? 0, low.get(frame.node) ?? 0));
+      if (low.get(frame.node) === indices.get(frame.node)) {
+        const component: string[] = [];
+        let member: string | undefined;
+        do {
+          member = stack.pop();
+          if (member === undefined) break;
+          onStack.delete(member);
+          component.push(member);
+        } while (member !== frame.node);
+        out.push(component);
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Completes the verdicts of a finished check pass with what only the whole file shows: `ref` fields whose target is
+ * neither in the file nor stored make an entry invalid, such links and media ids in a body are named as broken, a cycle
+ * of `ref` fields is cut at its optional fields (written by the relink pass) or, made of required fields only, makes its
+ * members invalid, and two entries that would get the same path collide. `stored` holds the keys of the references
+ * outside the file that the target system holds; `canRelink` tells whether a collection has a route the relink pass can
+ * run. Returns the rows whose verdict changed.
+ */
+export function completeChecks(rows: readonly PlanRow[], stored: ReadonlySet<string>, canRelink: (collection: string) => boolean): Map<number, EntryCheck> {
+  const changed = new Map<number, EntryCheck>();
+  const checkOf = (row: PlanRow): EntryCheck | null => changed.get(row.n) ?? row.check;
+  const view = (row: PlanRow): PlanRow => ({ ...row, check: checkOf(row) });
+  const inFile = primaries(rows);
+  for (let round = 0; round < rows.length + 1; round++) {
+    let again = false;
+    for (const row of rows) {
+      const check = checkOf(row);
+      if (check === null || check.status === "invalid") continue;
+      const missing: MissingRef[] = [];
+      const broken: MissingRef[] = [];
+      for (const ref of check.refs ?? []) {
+        const key = `${ref.target}:${ref.id}`;
+        const target = inFile.get(key);
+        if (target !== undefined ? lands(view(target)) : stored.has(key)) continue;
+        (ref.via === "field" ? missing : broken).push({ field: ref.field, target: ref.target, id: ref.id, via: ref.via });
+      }
+      if (missing.length > 0) {
+        changed.set(row.n, { ...invalid(check, "missing-target"), missing, ...(broken.length > 0 ? { broken } : {}) });
+        if (inFile.get(targetKey(row) ?? "") === row) again = true;
+      } else if (broken.length > 0 && JSON.stringify(broken) !== JSON.stringify(check.broken ?? [])) {
+        changed.set(row.n, { ...check, broken });
+      }
+    }
+    const docs = [...inFile.values()].filter((row) => row.area === "content" && row.sourceId !== null && checkOf(row)?.status !== "invalid");
+    const keys = new Set(docs.map((row) => targetKey(row) ?? ""));
+    const all = new Map<string, string[]>();
+    const required = new Map<string, string[]>();
+    for (const row of docs) {
+      const key = targetKey(row) ?? "";
+      const refs = (checkOf(row)?.refs ?? []).filter((ref) => ref.via === "field" && keys.has(`${ref.target}:${ref.id}`));
+      all.set(key, refs.map((ref) => `${ref.target}:${ref.id}`));
+      required.set(key, refs.filter((ref) => ref.required || !canRelink(row.collection ?? "")).map((ref) => `${ref.target}:${ref.id}`));
+    }
+    const cyclic = (component: string[], edges: ReadonlyMap<string, readonly string[]>): boolean => component.length > 1 || (edges.get(component[0] ?? "") ?? []).includes(component[0] ?? "");
+    for (const component of sccs([...keys], all).filter((members) => cyclic(members, all))) {
+      const members = new Set(component);
+      for (const key of component) {
+        const row = inFile.get(key);
+        const check = row === undefined ? null : checkOf(row);
+        if (row === undefined || check === null) continue;
+        const defer = (check.refs ?? []).filter((ref) => ref.via === "field" && !ref.required && canRelink(row.collection ?? "") && members.has(`${ref.target}:${ref.id}`)).map((ref) => ref.field);
+        const fields = [...new Set(defer)];
+        if (fields.length > 0 && JSON.stringify(fields) !== JSON.stringify(check.defer ?? [])) changed.set(row.n, { ...check, defer: fields });
+      }
+    }
+    for (const component of sccs([...keys], required).filter((members) => cyclic(members, required))) {
+      const members = new Set(component);
+      for (const key of component) {
+        const row = inFile.get(key);
+        const check = row === undefined ? null : checkOf(row);
+        if (row === undefined || check === null) continue;
+        const fields = [...new Set((check.refs ?? []).filter((ref) => ref.via === "field" && members.has(`${ref.target}:${ref.id}`)).map((ref) => ref.field))];
+        changed.set(row.n, { ...invalid(check, "required-cycle"), cycle: fields });
+        again = true;
+      }
+    }
+    if (!again) break;
+  }
+  const paths = new Map<string, number>();
+  for (const row of rows) {
+    const check = checkOf(row);
+    if (check === null || check.status === "invalid" || check.path === undefined || row.collection === null) continue;
+    const parent = (check.refs ?? []).find((ref) => ref.via === "field" && ref.target === row.collection);
+    const key = check.path.path !== null ? `${row.collection}|${row.locale ?? ""}|${check.path.path}` : typeof row.slug === "string" && row.slug !== "" ? `${row.collection}|${row.locale ?? ""}|${parent?.id ?? ""}|${row.slug}` : null;
+    if (key === null) continue;
+    const holder = paths.get(key);
+    if (holder === undefined) paths.set(key, row.n);
+    else if (rows.find((other) => other.n === holder)?.sourceId !== row.sourceId) changed.set(row.n, { ...check, status: "conflict", reason: "path-duplicate" });
+  }
+  return changed;
+}
+
+/** Counts per area and status (or outcome): content per collection as `content.<collection>`. */
+export function summarize(rows: ReadonlyArray<{ area: Area; collection: string | null; value: string }>): Summary {
+  const summary: Summary = {};
+  for (const row of rows) {
+    const area = row.area === "content" ? `content.${row.collection ?? ""}` : row.area;
+    const counts = summary[area] ?? {};
+    counts[row.value] = (counts[row.value] ?? 0) + 1;
+    summary[area] = counts;
+  }
+  return summary;
+}
+
+/** What the import does with one entry: run it through a route in a wave, or settle it at once with an outcome and a reason. */
+export type Decision = { run: true; route: string; wave: number; defer?: string[] } | { run: false; outcome: Outcome; reason?: string };
+
+/** An entry the import adds after the check: a medium's texts in one locale, or a user's active flag. */
+export interface AddedRow {
+  area: "details" | "flag";
+  parent: number;
+  locale: string | null;
+  sourceId: string | null;
+  data: Record<string, unknown>;
+  decision: Decision;
+}
+
+/** The choices of the job's creator that the planning follows. */
+export interface PlanChoices {
+  conflictMode: ConflictMode;
+  includeBroken: boolean;
+}
+
+function routeFor(routes: readonly TransferRoute[], kind: TransferRoute["kind"], collection?: string): string | null {
+  return routes.find((route) => route.kind === kind && route.collection === collection)?.pipeline ?? null;
+}
+
+/**
+ * Decides, from the completed verdicts and the creator's choices, which entries the import runs, through which route
+ * and in which wave, and which it settles at once. Media and users come first, a medium's texts and framing and a
+ * user's flag after them, documents by the depth of their `ref` fields to other documents of the file, and every
+ * translation after the entry that creates its document.
+ */
+export function planImport(rows: readonly PlanRow[], routes: readonly TransferRoute[], choices: PlanChoices): { decisions: Map<number, Decision>; added: AddedRow[] } {
+  const decisions = new Map<number, Decision>();
+  const added: AddedRow[] = [];
+  const firsts = primaries(rows);
+  const overwrite = choices.conflictMode === "overwrite";
+  const skip = (reason: string): Decision => ({ run: false, outcome: "skipped", reason });
+  const own = (run: (route: string) => Decision, kind: TransferRoute["kind"], collection?: string): Decision => {
+    const route = routeFor(routes, kind, collection);
+    return route === null ? skip("no-route") : run(route);
+  };
+  const byStatus = (row: PlanRow, write: TransferRoute["kind"], change: TransferRoute["kind"] | null, wave: number): Decision => {
+    const check = row.check;
+    if (check === null) return skip("not-checked");
+    if (check.status === "invalid") return skip(check.reason ?? "invalid");
+    if ((check.broken ?? []).length > 0 && !choices.includeBroken) return skip("broken-reference");
+    if (check.status === "unchanged") return { run: false, outcome: "unchanged" };
+    if (check.status === "new") return own((route) => ({ run: true, route, wave, ...(check.defer && check.defer.length > 0 ? { defer: check.defer } : {}) }), write, row.collection ?? undefined);
+    if (!overwrite || change === null || check.existingId === undefined) return skip(check.status === "changed" ? "changed" : (check.reason ?? "conflict"));
+    return own((route) => ({ run: true, route, wave }), change, row.collection ?? undefined);
+  };
+  const isSingle = (collection: string | null): boolean => collection !== null && routeFor(routes, "set", collection) !== null;
+  for (const row of rows) {
+    if (row.area === "media") {
+      const decision = byStatus(row, "upload", null, 0);
+      decisions.set(row.n, decision);
+      if (decision.run) {
+        for (const [locale, texts] of Object.entries(row.texts ?? {})) {
+          const route = routeFor(routes, "details");
+          added.push({ area: "details", parent: row.n, locale, sourceId: row.sourceId, data: texts, decision: route === null ? skip("no-route") : { run: true, route, wave: 1 } });
+        }
+      }
+    } else if (row.area === "framing") {
+      const media = firsts.get(`media:${row.sourceId ?? ""}`);
+      const parent = media === undefined ? undefined : decisions.get(media.n);
+      if (row.check?.status === "invalid") decisions.set(row.n, skip(row.check.reason ?? "invalid"));
+      else if (parent === undefined || !parent.run) decisions.set(row.n, skip("parent-not-imported"));
+      else decisions.set(row.n, own((route) => ({ run: true, route, wave: 1 }), "framing"));
+    } else if (row.area === "users") {
+      const decision = byStatus(row, "user", "updateUser", 0);
+      decisions.set(row.n, decision);
+      if (decision.run && row.check?.status !== "new" && typeof row.active === "boolean") {
+        const kind = row.active ? "activateUser" : "deactivateUser";
+        const route = routeFor(routes, kind);
+        added.push({ area: "flag", parent: row.n, locale: null, sourceId: row.sourceId, data: { active: row.active }, decision: route === null ? skip("no-route") : { run: true, route, wave: 1 } });
+      }
+    }
+  }
+  const docs = rows.filter((row) => row.area === "content");
+  const primaryOf = (row: PlanRow): PlanRow | undefined => firsts.get(row.sourceId === null ? `${row.collection ?? ""}:` : (targetKey(row) ?? ""));
+  for (const row of docs) {
+    const single = isSingle(row.collection);
+    const primary = primaryOf(row);
+    if (primary === row) {
+      decisions.set(row.n, single ? byStatus(row, "set", "set", 2) : byStatus(row, "create", "update", 2));
+      continue;
+    }
+    const first = primary === undefined ? undefined : decisions.get(primary.n);
+    const parentLands = first !== undefined && (first.run || (primary?.check?.existingId !== undefined && first.outcome !== "cancelled"));
+    if (!parentLands) {
+      decisions.set(row.n, skip("parent-not-imported"));
+      continue;
+    }
+    const decision = single ? byStatus(row, "set", "set", 2) : byStatus(row, "update", "update", 2);
+    const defer = first.run ? first.defer : undefined;
+    decisions.set(row.n, decision.run && defer !== undefined ? { ...decision, defer } : decision);
+  }
+  const running = docs.filter((row) => primaryOf(row) === row && decisions.get(row.n)?.run === true);
+  const keys = new Map(running.map((row) => [targetKey(row) ?? `${row.collection ?? ""}:`, row]));
+  const depth = new Map<string, number>();
+  const edges = new Map<string, string[]>();
+  const indegree = new Map<string, number>();
+  for (const [key, row] of keys) {
+    const decision = decisions.get(row.n);
+    const deferred = new Set(decision?.run ? (decision.defer ?? []) : []);
+    const deps = [...new Set((row.check?.refs ?? []).filter((ref) => ref.via === "field" && !deferred.has(ref.field)).map((ref) => `${ref.target}:${ref.id}`).filter((dep) => dep !== key && keys.has(dep)))];
+    indegree.set(key, deps.length);
+    for (const dep of deps) edges.set(dep, [...(edges.get(dep) ?? []), key]);
+  }
+  const ready = [...keys.keys()].filter((key) => indegree.get(key) === 0);
+  for (const key of ready) depth.set(key, 0);
+  while (ready.length > 0) {
+    const key = ready.pop();
+    if (key === undefined) break;
+    for (const next of edges.get(key) ?? []) {
+      depth.set(next, Math.max(depth.get(next) ?? 0, (depth.get(key) ?? 0) + 1));
+      const left = (indegree.get(next) ?? 0) - 1;
+      indegree.set(next, left);
+      if (left === 0) ready.push(next);
+    }
+  }
+  const deepest = Math.max(0, ...depth.values()) + 1;
+  for (const row of docs) {
+    const decision = decisions.get(row.n);
+    if (decision === undefined || !decision.run) continue;
+    const primary = primaryOf(row);
+    const key = primary === undefined ? null : (targetKey(primary) ?? `${primary.collection ?? ""}:`);
+    const level = key === null ? deepest : (depth.get(key) ?? deepest);
+    decisions.set(row.n, { ...decision, wave: 2 + level * 2 + (primary === row ? 0 : 1) });
+  }
+  return { decisions, added };
+}

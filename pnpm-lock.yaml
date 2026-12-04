@@ -876,18 +876,39 @@ importers:
       '@michaelthielemann/kestrel':
         specifier: workspace:*
         version: link:../core
+      '@michaelthielemann/kestrel-authn-multi':
+        specifier: workspace:*
+        version: link:../authn-multi
       '@michaelthielemann/kestrel-authn-single':
         specifier: workspace:*
         version: link:../authn-single
+      '@michaelthielemann/kestrel-authz-roles':
+        specifier: workspace:*
+        version: link:../authz-roles
       '@michaelthielemann/kestrel-blobstore-filesystem':
         specifier: workspace:*
         version: link:../blobstore-filesystem
+      '@michaelthielemann/kestrel-content-default':
+        specifier: workspace:*
+        version: link:../content-default
       '@michaelthielemann/kestrel-contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@michaelthielemann/kestrel-events-direct':
+        specifier: workspace:*
+        version: link:../events-direct
+      '@michaelthielemann/kestrel-events-inmemory':
+        specifier: workspace:*
+        version: link:../events-inmemory
+      '@michaelthielemann/kestrel-events-queue':
+        specifier: workspace:*
+        version: link:../events-queue
       '@michaelthielemann/kestrel-persistence-sqlite':
         specifier: workspace:*
         version: link:../persistence-sqlite
+      '@michaelthielemann/kestrel-references-default':
+        specifier: workspace:*
+        version: link:../references-default
       vitest:
         specifier: ^4.1.12
         version: 4.1.12(@types/node@22.20.1)(jsdom@30.1.3)(vite@8.4.0(@types/node@22.20.1)(yaml@2.9.1))

@@ -3,7 +3,7 @@ import { isErr } from "@michaelthielemann/kestrel/result";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
 import type { z } from "zod";
 import { contentEntrySchema, firstIssue, mediaEntrySchema, userEntrySchema, type ContentEntry, type Manifest, type MediaEntry } from "./format.ts";
-import { ENTRIES, type Area, type Counts, type EntryRow, type Refusal } from "./store.ts";
+import { ENTRIES, UNSCHEDULED, type Area, type Counts, type EntryRow, type Refusal } from "./store.ts";
 
 const BATCH = 200;
 
@@ -53,7 +53,7 @@ export class EntryWriter {
   }
 
   private async push(area: Area, fields: Pick<EntryRow, "collection" | "locale" | "sourceId" | "file" | "data">): Promise<Outcome> {
-    this.rows.push({ jobId: this.jobId, n: this.next, area, state: "staged", ...fields });
+    this.rows.push({ jobId: this.jobId, n: this.next, area, state: "staged", ...fields, ...UNSCHEDULED, passes: [], updatedAt: 0 });
     this.next++;
     return this.rows.length >= BATCH ? this.flush() : null;
   }

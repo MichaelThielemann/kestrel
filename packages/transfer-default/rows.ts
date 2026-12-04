@@ -1,0 +1,143 @@
+import type { UploadedFile } from "@michaelthielemann/kestrel/context";
+import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
+import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
+import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
+import type { Content } from "@michaelthielemann/kestrel-contracts/content";
+import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
+import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Actor, Remap } from "@michaelthielemann/kestrel-contracts/transferContext";
+import type { TransferRoute } from "./derive.ts";
+import type { PlanRow } from "./plan.ts";
+import { ENTRIES, type EntryRow, type JobRow, type Outcome } from "./store.ts";
+
+const PAGE = 500;
+
+/** What `transfer.loadEntry` puts on the context of a run: the entry as a request would carry it, and who acts. */
+export interface LoadedEntry {
+  actor: Actor;
+  params: Record<string, string>;
+  body: Record<string, unknown>;
+  query: Record<string, unknown>;
+  payload: Record<string, unknown>;
+  files: UploadedFile[];
+  remap: Remap;
+}
+
+/** An entry as the planning reads it, with its row id and outcome. */
+export type CompactRow = PlanRow & { id: string; outcome: Outcome | null };
+
+function texts(value: unknown): Record<string, Record<string, unknown>> {
+  if (typeof value !== "object" || value === null) return {};
+  const out: Record<string, Record<string, unknown>> = {};
+  const entries: Array<[string, unknown]> = Object.entries(value);
+  for (const [locale, entry] of entries) if (typeof entry === "object" && entry !== null) out[locale] = Object.fromEntries(Object.entries(entry));
+  return out;
+}
+
+async function stagedFile(blobs: Blobstore, row: EntryRow): Promise<Result<Uint8Array, KestrelError>> {
+  const parts: Uint8Array[] = [];
+  for (const key of row.file ?? []) {
+    const got = await blobs.get(key);
+    if (isErr(got)) return got;
+    if (got.value === null) return err(failure("TRANSIENT", "transfer/default: a staged media file is missing from the blobstore"));
+    parts.push(got.value);
+  }
+  const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+  let at = 0;
+  for (const part of parts) {
+    out.set(part, at);
+    at += part.length;
+  }
+  return ok(out);
+}
+
+/** The request an entry stands for in a run of `route`: its fields, locale, target id and, for a medium, its staged file. */
+export async function requestOf(blobs: Blobstore, route: TransferRoute, row: EntryRow, target: string | null): Promise<Result<Omit<LoadedEntry, "actor" | "remap">, KestrelError>> {
+  const id: Record<string, string> = target === null || route.kind === "set" ? {} : { id: target };
+  const plain = (body: Record<string, unknown>, query: Record<string, unknown> = {}) => ok({ params: id, body, query, payload: { ...query, ...body }, files: [] });
+  const data = row.data;
+  switch (route.kind) {
+    case "create":
+    case "update":
+    case "set":
+      return plain({ ...data }, row.locale === null ? {} : { locale: row.locale });
+    case "details":
+      return plain({ ...data }, row.locale === null ? {} : { locale: row.locale });
+    case "framing":
+      return plain({ ...data });
+    case "user":
+      return plain({ username: data.username, roles: data.roles, active: data.active });
+    case "updateUser":
+      return plain({ roles: data.roles });
+    case "activateUser":
+    case "deactivateUser":
+      return plain({});
+    case "upload": {
+      const bytes = await stagedFile(blobs, row);
+      if (isErr(bytes)) return bytes;
+      const body: Record<string, unknown> = { folder: data.folder ?? "" };
+      if (data.provenance !== null && data.provenance !== undefined) body.provenance = JSON.stringify(data.provenance);
+      const filename = typeof data.filename === "string" ? data.filename : "file";
+      const contentType = typeof data.contentType === "string" ? data.contentType : "application/octet-stream";
+      return ok({ params: id, body, query: {}, payload: { ...body }, files: [{ field: "file", filename, contentType, data: bytes.value }] });
+    }
+  }
+  return err(failure("INTERNAL", `transfer/default: the route ${route.pipeline} has no request shape`));
+}
+
+/** Every entry of a job as the planning reads it, page by page; `withData` adds a medium's texts and a user's flag. */
+export async function compactRows(db: Persistence, job: JobRow, withData: boolean): Promise<Result<CompactRow[], KestrelError>> {
+  const rows: CompactRow[] = [];
+  const manifest = job.manifest;
+  const slugField = (collection: string | null): string | undefined => {
+    if (collection === null || typeof manifest !== "object" || manifest === null || !("areas" in manifest)) return undefined;
+    const areas: unknown = manifest.areas;
+    if (typeof areas !== "object" || areas === null || !("content" in areas) || typeof areas.content !== "object" || areas.content === null) return undefined;
+    const declared: unknown = Object.entries(areas.content).find(([name]) => name === collection)?.[1];
+    if (typeof declared !== "object" || declared === null || !("fields" in declared) || typeof declared.fields !== "object" || declared.fields === null) return undefined;
+    return Object.entries(declared.fields).find(([, type]) => type === "slug")?.[0];
+  };
+  for (let offset = 0; ; offset += PAGE) {
+    const page = await db.findMany<EntryRow>(ENTRIES, { jobId: job.id }, { sort: { n: "asc" }, limit: PAGE, offset, withTotal: false });
+    if (isErr(page)) return page;
+    for (const row of page.value.items) {
+      const slugKey = slugField(row.collection);
+      const slug = slugKey === undefined ? undefined : row.data[slugKey];
+      rows.push({
+        id: row.id,
+        n: row.n,
+        area: row.area,
+        collection: row.collection,
+        locale: row.locale,
+        sourceId: row.sourceId,
+        check: row.check,
+        outcome: row.outcome,
+        ...(typeof slug === "string" ? { slug } : {}),
+        ...(withData && row.area === "media" ? { texts: texts(row.data.locales) } : {}),
+        ...(withData && row.area === "users" && typeof row.data.active === "boolean" ? { active: row.data.active } : {}),
+      });
+    }
+    if (page.value.items.length < PAGE) return ok(rows);
+  }
+}
+
+/** Which of the reference keys `<target>:<id>` the target system holds, asked through `content@1` and `media@1`. */
+export async function storedKeys(deps: { content?: Content; media?: MediaFiles }, keys: readonly string[]): Promise<Result<Set<string>, KestrelError>> {
+  const stored = new Set<string>();
+  for (const key of keys) {
+    const colon = key.indexOf(":");
+    const target = key.slice(0, colon);
+    const id = key.slice(colon + 1);
+    if (target === "media") {
+      const file = deps.media === undefined ? null : await deps.media.file(id);
+      if (file !== null && isErr(file) && file.error.retryable) return err(file.error);
+      if (file !== null && !isErr(file) && file.value !== null) stored.add(key);
+    } else {
+      const doc = deps.content === undefined ? null : await deps.content.get(target, id);
+      if (doc !== null && isErr(doc) && doc.error.retryable) return err(doc.error);
+      if (doc !== null && !isErr(doc) && doc.value !== null) stored.add(key);
+    }
+  }
+  return ok(stored);
+}
+
