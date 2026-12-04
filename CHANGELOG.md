@@ -55,7 +55,7 @@ against the rule reference.
   user who started the export only; `transfer.sweep` removes finished exports after `exportTtlSeconds`, cancelled ones at
   its next run. `transfer.job` names the job's `kind` and the file's `sha256`; `transfer.finished` carries `kind`.
 - `authz-roles`: `authz.fields` may be followed by steps that write nothing, such as a step that reads the cut answer;
-  a step that writes anything after it still fails boot.
+  a step that writes anything after it still fails boot. The cut answer is frozen, so such a step cannot change it.
 - `contracts`: `transferContext` declares `transferJob`, which `transfer.loadEntry` writes next to `actor`: the job's
   mode (`migration` or `import`) and `report`, through which a step adds a line to the report of the entry it
   writes. `transfer.report` lists the lines of the run that settled an entry under `notes`.

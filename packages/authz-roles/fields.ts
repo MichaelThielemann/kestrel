@@ -262,3 +262,11 @@ export function uncoveredMember(schema: JsonSchema, tree: FieldTree, at = ""): U
   }
   return undefined;
 }
+
+/** Freezes `value` and every object and array inside it, leaving byte arrays as they are, so that a step after the cut can read the answer but not change it. */
+export function deepFreeze<T>(value: T): T {
+  if (typeof value !== "object" || value === null || ArrayBuffer.isView(value) || Object.isFrozen(value)) return value;
+  Object.freeze(value);
+  for (const member of Object.values(value)) deepFreeze(member);
+  return value;
+}

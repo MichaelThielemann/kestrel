@@ -92,7 +92,8 @@ one item: `title` keeps the member whole, `provenance.origin` keeps `provenance`
 `origin`, `variants[].path` keeps the array `variants` whose elements hold only `path`; a whole grant
 wins over a sub-path of the same member, and a map or a free-form value is granted whole. A value
 that is not an object (`null`, a string) is kept as it is. The step declares `narrows` with one
-answer per audience (`anonymous`, `role:<name>`), so `kestrel openapi` documents each.
+answer per audience (`anonymous`, `role:<name>`), so `kestrel openapi` documents each. The cut answer is frozen,
+so a step after the cut can read it but not change it.
 
 With `?shape=list` the step also checks the request's `sort` (`field` or `-field`; a repeated
 parameter is checked value by value). A caller whose answer is cut may sort only by a member its grant

@@ -53,7 +53,10 @@ When every read is done the rows are packed into a ZIP archive in the transfer f
 schema the import reads it with, compressed while it is written into blobs of `exportPartBytes`. `transfer.exportPart`
 answers one part as binary to the user who started the export, and no one else, since the archive holds what that
 user's rights let the read pipelines show; the job's `parts`, `size` and `sha256` describe the whole file. A finished
-export is kept for `exportTtlSeconds`; a cancelled one goes at the next `transfer.sweep`.
+export is kept for `exportTtlSeconds`; a cancelled one goes at the next `transfer.sweep`. A user runs one export at a time;
+a second start answers `409` (`details.reason` `limit`). A media entry takes its name, folder and type only from the
+answer as cut; when the cut withholds a member the format requires, the export fails with `invalid-entry` and names it. A
+read pipeline that answers pages must declare the most it answers at once (`query.limit` maximum), or boot fails.
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest

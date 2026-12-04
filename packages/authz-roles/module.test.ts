@@ -376,6 +376,12 @@ function recordsModule() {
         return ok({ ...ctx, ...(searched.length > 0 ? { searchedFields: searched } : {}), result: { items: [RECORD, RECORD], total: 2, cursor: "next" } });
       },
       stop: async (ctx: Context) => ctx.done(ctx.result),
+      tamper: async (ctx: Context) => {
+        const answer: unknown = ctx.result;
+        if (typeof answer === "object" && answer !== null && "nested" in answer && typeof answer.nested === "object" && answer.nested !== null) Reflect.set(answer.nested, "secret", "s3cret");
+        if (typeof answer === "object" && answer !== null && !Reflect.set(answer, "secret", "s3cret")) throw new TypeError("the answer is frozen");
+        return ok(ctx);
+      },
       bundle: async (ctx: Context) => ok({ ...ctx, result: { id: "b1", secret: "s3cret", items: [{ label: "a", note: "x" }, { label: "b", note: "y" }], total: 2 } }),
       signIn: async (ctx: Context) => {
         const role = ctx.headers["x-role"];
@@ -388,6 +394,7 @@ function recordsModule() {
       searchList: { summary: "records, reporting the fields payload.search names as searched", reads: [], writes: ["result", "searchedFields?"], output: { type: "object", properties: { items: { type: "array", items: ITEM_SCHEMA }, total: { type: "number" }, cursor: { type: "string" } }, required: ["items", "total"] } },
       signIn: { summary: "signs in the x-role header's roles", reads: [], writes: ["identity?"] },
       stop: { summary: "ends the run with the answer so far, declaring no early answer", reads: ["result"], writes: [] },
+      tamper: { summary: "puts a secret back into the answer in place, declaring no write", reads: ["result"], writes: [] },
       bundle: {
         summary: "one record whose items member is a list",
         reads: [],
@@ -518,6 +525,15 @@ describe("authz/roles: authz.fields cuts the answer to the caller's field grant"
     expect(JSON.stringify(res)).not.toContain("s3cret");
     expect((await signedInOnlyKestrel.run("getRecord", as("editor"))).result).toEqual(RECORD);
     await signedInOnlyKestrel.stop();
+  });
+
+  it("hands a step after the cut a frozen answer, so a step that writes nothing cannot put a cut member back", async () => {
+    const pipelines = [definePipeline({ name: "getRecord", steps: ["records.signIn", "authz.require:records.read", "records.get", "authz.fields:records?shape=item", "records.tamper"] })];
+    const kestrel = await bootRecords(grants, pipelines);
+    const res = await kestrel.run("getRecord", as());
+    expect(res.status).toBe(500);
+    expect(JSON.stringify(res)).not.toContain("s3cret");
+    await kestrel.stop();
   });
 
   it("cuts an item whose items member is an array as one item when the step names ?shape=item", async () => {

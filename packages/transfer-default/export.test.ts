@@ -44,9 +44,11 @@ const signIn = defineModule({
   },
   steps: () => ({
     as: async (ctx: Context) => ok({ ...ctx, identity: { id: ctx.headers["x-user-id"] ?? "", claims: { roles: [ctx.headers["x-role"] ?? "admin"] } } }),
+    page: async (ctx: Context) => ok({ ...ctx, result: { items: [], total: 0 } }),
   }),
   describe: () => ({
     as: { summary: "the caller named by the x-user-id header, in the role of x-role", reads: [], writes: ["identity"] },
+    page: { summary: "an empty page of a list that takes no limit", reads: [], writes: ["result"], output: { type: "object", properties: { items: { type: "array", items: { type: "object" } }, total: { type: "integer" } }, required: ["items", "total"] } },
   }),
 });
 
@@ -70,7 +72,7 @@ const SAVE: PipelineDefinition[] = [
 const READ: PipelineDefinition[] = [
   definePipeline({ name: "listAllPages", steps: [...signedIn, "authz.require:pages.manage", "content.list:pages", "authz.fields:pages?shape=list"] }),
   definePipeline({ name: "getAnySite", steps: [...signedIn, "authz.require:site.manage", "content.get:site"] }),
-  definePipeline({ name: "listMedia", steps: ["authn.identifyUser", "authz.require:media.read", "media.list", "images.attach"] }),
+  definePipeline({ name: "listMedia", steps: ["authn.identifyUser", "authz.require:media.read", "media.list", "images.attach", "authz.fields:media?shape=list"] }),
   definePipeline({ name: "listUsers", steps: [...signedIn, "authz.require:users.manage", "authn.listUsers"] }),
 ];
 
@@ -94,7 +96,6 @@ const EXPORTS: ExportRoute[] = [
   { pipeline: "exportUsers", read: "listUsers", area: "users" },
 ];
 
-const DERIVED = deriveTransferPipelines([...SAVE, ...READ], ROUTES, { moduleOf: moduleOfSteps([{ name: "authz/roles", steps: ["authz.requireRole", "authz.require"] }]) }, EXPORTS);
 
 const as = ["test.as"];
 const TOOLS: PipelineDefinition[] = [
@@ -128,7 +129,10 @@ afterEach(async () => {
   for (const kestrel of booted.splice(0)) await kestrel.stop();
 });
 
-async function boot(options: { partBytes?: number; now?: () => number } = {}): Promise<Kestrel> {
+async function boot(options: { partBytes?: number; exports?: ExportRoute[]; read?: PipelineDefinition[] } = {}): Promise<Kestrel> {
+  const exports = options.exports ?? EXPORTS;
+  const read = [...READ, ...(options.read ?? [])];
+  const derived = deriveTransferPipelines([...SAVE, ...read], ROUTES, { moduleOf: moduleOfSteps([{ name: "authz/roles", steps: ["authz.requireRole", "authz.require"] }]) }, exports);
   const kestrel = await bootKestrel({
     config: {
       modules: [
@@ -138,18 +142,18 @@ async function boot(options: { partBytes?: number; now?: () => number } = {}): P
         { use: "@michaelthielemann/kestrel-references-default", config: { targets: { pages: { content: "pages" } } } },
         { use: "@michaelthielemann/kestrel-media-default", config: { locales: ["de", "en"], defaultLocale: "de" } },
         { use: "@michaelthielemann/kestrel-images-default", config: {} },
-        { use: "@michaelthielemann/kestrel-authz-roles", config: { roles: { admin: ["pages.*", "site.*", "media.*", "users.*"], editor: ["pages.*", "media.*"] }, fields: { editor: { pages: ["id", "title", "parent"] } } } },
+        { use: "@michaelthielemann/kestrel-authz-roles", config: { roles: { admin: ["pages.*", "site.*", "media.*", "users.*"], editor: ["pages.*", "media.*"] }, fields: { editor: { pages: ["id", "title", "parent"], media: ["id", "path"] } } } },
         { use: "@michaelthielemann/kestrel-authn-multi", config: {} },
         { use: "./signIn.ts", config: {} },
         { use: "@michaelthielemann/kestrel-events-inmemory", config: {} },
         { use: "@michaelthielemann/kestrel-events-queue", config: { pollMs: 5, relayMs: 0, backoffSeconds: [0] } },
-        { use: "@michaelthielemann/kestrel-transfer-default", config: { routes: ROUTES, exports: EXPORTS, stuckAfterSeconds: 60, ...(options.partBytes === undefined ? {} : { exportPartBytes: options.partBytes }) } },
+        { use: "@michaelthielemann/kestrel-transfer-default", config: { routes: ROUTES, exports, stuckAfterSeconds: 60, ...(options.partBytes === undefined ? {} : { exportPartBytes: options.partBytes }) } },
       ],
-      triggers: DERIVED.triggers,
+      triggers: derived.triggers,
       http: null,
     },
     modules: [persistenceModule, blobstore, contentModule, referencesModule, mediaModule, imagesModule, authzModule, authnModule, signIn, eventsInmemory, eventsQueue, module],
-    pipelines: [...SAVE, ...READ, ...DERIVED.pipelines, ...TOOLS],
+    pipelines: [...SAVE, ...read, ...derived.pipelines, ...TOOLS],
     logger: silentLogger,
   });
   booted.push(kestrel);
@@ -302,6 +306,22 @@ describe("transfer/default export", () => {
 
     const users = await exported(source, editor, { users: true });
     expect(users.job).toMatchObject({ phase: "failed", failure: { reason: "forbidden", member: "users.jsonl" }, parts: 0 });
+
+    const media = await exported(source, editor, { media: true });
+    expect(media.job).toMatchObject({ phase: "failed", failure: { reason: "invalid-entry", member: "media.jsonl" }, parts: 0 });
+    expect(String(record(media.job.failure).message)).toContain("filename");
+  });
+
+  it("refuses at boot an export whose read answers pages without declaring the most it answers at once", async () => {
+    const read = [definePipeline({ name: "listThings", steps: [...signedIn, "authz.require:users.manage", "test.page"] })];
+    await expect(boot({ read, exports: [{ pipeline: "exportUsers", read: "listThings", area: "users" }] })).rejects.toThrow(/exportUsers answer pages/);
+  });
+
+  it("starts one export per user when two starts race", async () => {
+    const source = await boot();
+    const headers = { "x-user-id": await user(source, "admin", ["admin"]) };
+    const started = await Promise.all([1, 2].map(() => source.run("startExport", { trigger: http, headers, body: { users: true } })));
+    expect(started.map((answer) => answer.status).sort()).toEqual([200, 409]);
   });
 
   it("lets only the user who started an export download it, and removes a cancelled one at the next sweep", async () => {

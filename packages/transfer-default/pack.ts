@@ -12,7 +12,12 @@ const PAGE = 200;
 const encoder = new TextEncoder();
 
 /** What packing an export produced: the archive and what it holds, or why the export cannot be written as a valid file. */
-export type Packed = { archive: WrittenArchive; manifest: Manifest; counts: Counts } | { refused: Refusal };
+export type Packed = { archive: WrittenArchive; manifest: Manifest; counts: Counts } | { refused: Refusal } | { lost: true };
+
+/** Tells the packer whether it still holds the export, renewing its hold; `false` stops it. */
+export type KeepAlive = () => Promise<Result<boolean, KestrelError>>;
+
+const LOST: Refusal = { reason: "lost", message: "another run took over packing the export" };
 
 function fieldType(definition: unknown): (typeof FIELD_TYPES)[number] | undefined {
   const type: unknown = typeof definition === "object" && definition !== null && "type" in definition ? definition.type : definition;
@@ -31,9 +36,12 @@ export function collectionManifest(model: ContentModel, collection: string, loca
   return { kind: type.kind, locales: [...locales], fields };
 }
 
-async function eachRow(db: Persistence, filter: Record<string, unknown>, visit: (row: EntryRow, index: number) => Promise<Result<Refusal | null, KestrelError>>): Promise<Result<Refusal | null, KestrelError>> {
+async function eachRow(db: Persistence, alive: KeepAlive, filter: Record<string, unknown>, visit: (row: EntryRow, index: number) => Promise<Result<Refusal | null, KestrelError>>): Promise<Result<Refusal | null, KestrelError>> {
   let index = 0;
   for (let offset = 0; ; offset += PAGE) {
+    const held = await alive();
+    if (isErr(held)) return held;
+    if (!held.value) return ok(LOST);
     const page = await db.findMany<EntryRow>(ENTRIES, filter, { sort: { sourceId: "asc" }, limit: PAGE, offset, withTotal: false });
     if (isErr(page)) return page;
     for (const row of page.value.items) {
@@ -44,9 +52,9 @@ async function eachRow(db: Persistence, filter: Record<string, unknown>, visit: 
   }
 }
 
-async function jsonLines(db: Persistence, member: MemberWriter, name: string, filter: Record<string, unknown>, schema: z.ZodType, shape: (row: EntryRow, index: number) => unknown): Promise<Result<Refusal | number, KestrelError>> {
+async function jsonLines(db: Persistence, alive: KeepAlive, member: MemberWriter, name: string, filter: Record<string, unknown>, schema: z.ZodType, shape: (row: EntryRow, index: number) => unknown): Promise<Result<Refusal | number, KestrelError>> {
   let count = 0;
-  const written = await eachRow(db, filter, async (row, index) => {
+  const written = await eachRow(db, alive, filter, async (row, index) => {
     const entry = shape(row, index);
     const parsed = schema.safeParse(entry);
     if (!parsed.success) return ok({ reason: "invalid-entry", message: `${name}: the entry ${row.sourceId ?? ""} would not be read back: ${firstIssue(parsed.error)}`, member: name });
@@ -63,13 +71,14 @@ async function jsonLines(db: Persistence, member: MemberWriter, name: string, fi
  * media and users, the media files, and the manifest with every member's digest last. Every entry is checked against
  * the schema the import reads it with, so an export never writes a file its own import refuses.
  */
-export async function packExport(deps: { db: Persistence; blobs: Blobstore }, job: { id: string; tasks: readonly ExportTask[]; locales: readonly string[]; createdAt: string; kestrelVersion: string; model: ContentModel | null }, archive: { prefix: string; partBytes: number }): Promise<Result<Packed, KestrelError>> {
+export async function packExport(deps: { db: Persistence; blobs: Blobstore }, job: { id: string; tasks: readonly ExportTask[]; locales: readonly string[]; createdAt: string; kestrelVersion: string; model: ContentModel | null }, archive: { prefix: string; partBytes: number; alive: KeepAlive }): Promise<Result<Packed, KestrelError>> {
   const { db, blobs } = deps;
   const writer = createArchiveWriter(blobs, archive.prefix, archive.partBytes);
   const members: Record<string, { sha256: string; bytes: number }> = {};
   const counts: Counts = { content: {}, media: 0, framing: 0, users: 0 };
   const areas: Manifest["areas"] = {};
-  const refuse = (refusal: Refusal): Result<Packed, KestrelError> => ok({ refused: refusal });
+  const alive = archive.alive;
+  const refuse = (refusal: Refusal): Result<Packed, KestrelError> => ok(refusal === LOST ? { lost: true } : { refused: refusal });
   const close = async (name: string, member: MemberWriter): Promise<KestrelError | null> => {
     const ended = await member.end();
     if (isErr(ended)) return ended.error;
@@ -83,7 +92,7 @@ export async function packExport(deps: { db: Persistence; blobs: Blobstore }, jo
     if (declared === null) return refuse({ reason: "model", message: `the collection "${collection}" is not in the content model` });
     const name = contentMember(collection);
     const member = writer.member(name, true);
-    const lines = await jsonLines(db, member, name, { jobId: job.id, area: "content", collection }, contentEntrySchema({ ...declared, count: 0 }), (row) => row.data);
+    const lines = await jsonLines(db, alive, member, name, { jobId: job.id, area: "content", collection }, contentEntrySchema({ ...declared, count: 0 }), (row) => row.data);
     if (isErr(lines)) return lines;
     if (typeof lines.value !== "number") return refuse(lines.value);
     const closed = await close(name, member);
@@ -94,7 +103,7 @@ export async function packExport(deps: { db: Persistence; blobs: Blobstore }, jo
 
   if (job.tasks.some((task) => task.area === "media")) {
     const media = writer.member(MEDIA_MEMBER, true);
-    const lines = await jsonLines(db, media, MEDIA_MEMBER, { jobId: job.id, area: "media" }, mediaEntrySchema, (row, index) => {
+    const lines = await jsonLines(db, alive, media, MEDIA_MEMBER, { jobId: job.id, area: "media" }, mediaEntrySchema, (row, index) => {
       if (row.data.framing !== undefined) counts.framing++;
       return { ...row.data, file: `files/${index}` };
     });
@@ -104,7 +113,10 @@ export async function packExport(deps: { db: Persistence; blobs: Blobstore }, jo
     if (closed !== null) return err(closed);
     counts.media = lines.value;
     areas.media = { count: lines.value };
-    const files = await eachRow(db, { jobId: job.id, area: "media" }, async (row, index) => {
+    const files = await eachRow(db, alive, { jobId: job.id, area: "media" }, async (row, index) => {
+      const held = await alive();
+      if (isErr(held)) return held;
+      if (!held.value) return ok(LOST);
       const name = `files/${index}`;
       const file = writer.member(name, false);
       for (const key of row.file ?? []) {
@@ -123,7 +135,7 @@ export async function packExport(deps: { db: Persistence; blobs: Blobstore }, jo
 
   if (job.tasks.some((task) => task.area === "users")) {
     const users = writer.member(USERS_MEMBER, true);
-    const lines = await jsonLines(db, users, USERS_MEMBER, { jobId: job.id, area: "users" }, userEntrySchema, (row) => row.data);
+    const lines = await jsonLines(db, alive, users, USERS_MEMBER, { jobId: job.id, area: "users" }, userEntrySchema, (row) => row.data);
     if (isErr(lines)) return lines;
     if (typeof lines.value !== "number") return refuse(lines.value);
     const closed = await close(USERS_MEMBER, users);
@@ -139,6 +151,9 @@ export async function packExport(deps: { db: Persistence; blobs: Blobstore }, jo
   if (isErr(pushed)) return pushed;
   const ended = await head.end();
   if (isErr(ended)) return ended;
+  const held = await alive();
+  if (isErr(held)) return held;
+  if (!held.value) return refuse(LOST);
   const finished = await writer.finish();
   if (isErr(finished)) return finished;
   return ok({ archive: finished.value, manifest: manifest.data, counts });

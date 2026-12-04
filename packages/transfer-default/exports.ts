@@ -118,10 +118,11 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
     return isErr(rows) ? rows.error : null;
   };
 
-  const fail = async (job: JobRow, refusal: Refusal): Promise<KestrelError | null> => {
+  const fail = async (job: JobRow, refusal: Refusal, held: Partial<Pick<JobRow, "busyAt">> = {}): Promise<KestrelError | null> => {
     const at = now();
-    const failed = await db.updateMany<JobRow>(JOBS, { id: job.id, phase: { in: RUNNING } }, { phase: "failed", failure: refusal, runId: null, claimedAt: null, finishedAt: at, expiresAt: at + config.exportTtlSeconds * 1000, busyAt: 0, updatedAt: at });
+    const failed = await db.updateMany<JobRow>(JOBS, { id: job.id, phase: { in: RUNNING }, ...held }, { phase: "failed", failure: refusal, runId: null, claimedAt: null, finishedAt: at, expiresAt: at + config.exportTtlSeconds * 1000, busyAt: 0, updatedAt: at });
     if (isErr(failed)) return failed.error;
+    if (failed.value !== 1) return null;
     const parts = await removePrefix(archivePrefix(job.id));
     return parts ?? removeRead(job.id);
   };
@@ -141,33 +142,53 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
     return null;
   };
 
+  const removeOthers = async (jobId: string, keep: string): Promise<KestrelError | null> => {
+    const listed = await blobs.list(archivePrefix(jobId));
+    if (isErr(listed)) return listed.error;
+    for (const blob of listed.value) {
+      if (blob.key.startsWith(keep)) continue;
+      const removed = await blobs.remove(blob.key);
+      if (isErr(removed)) return removed.error;
+    }
+    return null;
+  };
+
   const pack = async (job: JobRow, plan: ExportPlan): Promise<KestrelError | null> => {
-    const claimed = await db.updateMany<JobRow>(JOBS, { id: job.id, phase: "packing", busyAt: { lt: now() - stuckMs } }, { busyAt: now() });
+    let token = now();
+    const claimed = await db.updateMany<JobRow>(JOBS, { id: job.id, phase: "packing", busyAt: { lt: token - stuckMs } }, { busyAt: token });
     if (isErr(claimed)) return claimed.error;
     if (claimed.value !== 1) return null;
-    const cleared = await removePrefix(archivePrefix(job.id));
-    if (cleared !== null) return cleared;
+    const own = `${archivePrefix(job.id)}${randomUUID()}/`;
+    let beat = token;
+    const alive = async (): Promise<Result<boolean, KestrelError>> => {
+      if (now() - beat < stuckMs / 3) return ok(true);
+      const next = Math.max(now(), token + 1);
+      const renewed = await db.updateMany<JobRow>(JOBS, { id: job.id, phase: "packing", busyAt: token }, { busyAt: next });
+      if (isErr(renewed)) return renewed;
+      if (renewed.value !== 1) return ok(false);
+      token = next;
+      beat = now();
+      return ok(true);
+    };
     const locales = [...new Set(plan.tasks.flatMap((task) => (task.locale === null ? [] : [task.locale])))];
-    const packed = await packExport({ db, blobs }, { id: job.id, tasks: plan.tasks, locales, createdAt: new Date(job.createdAt).toISOString(), kestrelVersion: info.kestrelVersion(), model: deps.content?.model() ?? null }, { prefix: archivePrefix(job.id), partBytes: config.exportPartBytes });
+    const packed = await packExport({ db, blobs }, { id: job.id, tasks: plan.tasks, locales, createdAt: new Date(job.createdAt).toISOString(), kestrelVersion: info.kestrelVersion(), model: deps.content?.model() ?? null }, { prefix: own, partBytes: config.exportPartBytes, alive });
     if (isErr(packed)) return packed.error;
-    if ("refused" in packed.value) return fail(job, packed.value.refused);
+    if ("lost" in packed.value) return removePrefix(own);
+    if ("refused" in packed.value) return fail(job, packed.value.refused, { busyAt: token });
     const { archive, manifest, counts } = packed.value;
     const at = now();
     const shown = { format: manifest.format, formatVersion: manifest.formatVersion, kestrelVersion: manifest.kestrelVersion, createdAt: manifest.createdAt, areas: manifest.areas };
-    const done = await db.updateMany<JobRow>(JOBS, { id: job.id, phase: "packing" }, { phase: "finished", parts: archive.parts, size: archive.size, received: archive.size, sha256: archive.sha256, manifest: shown, counts, finishedAt: at, expiresAt: at + config.exportTtlSeconds * 1000, busyAt: 0, updatedAt: at });
+    const done = await db.updateMany<JobRow>(JOBS, { id: job.id, phase: "packing", busyAt: token }, { phase: "finished", parts: archive.parts, size: archive.size, received: archive.size, sha256: archive.sha256, manifest: shown, counts, finishedAt: at, expiresAt: at + config.exportTtlSeconds * 1000, busyAt: 0, updatedAt: at });
     if (isErr(done)) return done.error;
-    if (done.value !== 1) {
-      const removed = await removePrefix(archivePrefix(job.id));
-      if (removed !== null) return removed;
-    }
+    if (done.value !== 1) return removePrefix(own);
+    const others = await removeOthers(job.id, own);
+    if (others !== null) return others;
     const read = await removeRead(job.id);
     if (read !== null) return read;
-    if (done.value === 1) {
-      try {
-        await events.emit("transfer.finished", { jobId: job.id, userId: job.userId, kind: "export", counts });
-      } catch (error) {
-        deps.logger?.error("transfer/default: transfer.finished could not be raised", { jobId: job.id, error: error instanceof Error ? error.message : String(error) });
-      }
+    try {
+      await events.emit("transfer.finished", { jobId: job.id, userId: job.userId, kind: "export", counts });
+    } catch (error) {
+      deps.logger?.error("transfer/default: transfer.finished could not be raised", { jobId: job.id, error: error instanceof Error ? error.message : String(error) });
     }
     return null;
   };
@@ -298,16 +319,12 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
         const blob = `${stagedPrefix(config.prefix, job.id)}export/${randomUUID()}`;
         const put = await blobs.put(blob, loaded.value.data);
         if (isErr(put)) return put;
-        const { file } = loaded.value;
-        const provenance = isRecord(item.provenance) ? pick(item.provenance, PROVENANCE) : null;
         const framing = framingOf(item);
-        const data = {
+        const data: Record<string, unknown> = {
           id: key,
-          filename: typeof item.filename === "string" ? item.filename : file.filename,
-          folder: typeof item.folder === "string" ? item.folder : file.folder,
-          contentType: typeof item.contentType === "string" ? item.contentType : file.contentType,
+          ...pick(item, ["filename", "folder", "contentType"]),
           checksum: createHash("sha256").update(loaded.value.data).digest("hex"),
-          provenance,
+          ...(isRecord(item.provenance) ? { provenance: pick(item.provenance, PROVENANCE) } : item.provenance === null ? { provenance: null } : {}),
           locales: withLocale,
           ...(framing === undefined ? {} : { framing }),
         };
@@ -358,6 +375,13 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
       const at = now();
       const created = await db.createOne<JobRow>(JOBS, { id: randomUUID(), userId, phase: "exporting", size: 0, sha256: "", received: 0, parts: [], createdAt: at, updatedAt: at, expiresAt: at + config.jobRetentionDays * DAY_MS, failure: null, manifest: null, counts: null, ...UNCHECKED, kind: "export", nonce: randomUUID(), plan: { tasks, task: 0, offset: 0, scheduledAt: null, rows: 0 } });
       if (isErr(created)) return created;
+      const first = await db.findMany<JobRow>(JOBS, { userId, kind: "export", phase: { in: RUNNING } }, { sort: { createdAt: "asc", id: "asc" }, limit: 1, withTotal: false });
+      if (isErr(first)) return first;
+      if (first.value.items[0]?.id !== created.value.id) {
+        const removed = await db.deleteOne(JOBS, created.value.id);
+        if (isErr(removed)) return removed;
+        return err(failure("CONFLICT", "transfer/default: an export of the caller is still running; wait for it or cancel it", { details: { reason: "limit" } }));
+      }
       nudge();
       return created;
     },
@@ -399,9 +423,16 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
       const step = info.chunkOf(task.pipeline) ?? items.length;
       const more = total !== null && items.length > 0 && plan.offset + step < total;
       const next: ExportPlan = { ...plan, task: more ? plan.task : plan.task + 1, offset: more ? plan.offset + step : 0, scheduledAt: null, rows: rows.value };
-      const moved = await db.updateMany<JobRow>(JOBS, { id: job.id, runId }, { plan: next, runId: null, claimedAt: null, attempts: 0, updatedAt: now() });
+      const moved = await db.updateMany<JobRow>(JOBS, { id: job.id, runId, phase: "exporting" }, { plan: next, runId: null, claimedAt: null, attempts: 0, updatedAt: now() });
       if (isErr(moved)) return moved;
-      return moved.value === 1 ? ok({ items: items.length }) : err(failure("CONFLICT", "transfer/default: the run lost its chunk of the export"));
+      if (moved.value === 1) return ok({ items: items.length });
+      const after = await db.findOne<JobRow>(JOBS, { id: job.id });
+      if (isErr(after)) return after;
+      if (after.value === null || after.value.phase !== "exporting") {
+        const removed = await removeRead(job.id);
+        if (removed !== null) return err(removed);
+      }
+      return err(failure("CONFLICT", "transfer/default: the run lost its chunk of the export"));
     },
 
     /** Records the end of a run of an export chunk: a failed run is tried again or fails the export, naming what it could not read. */

@@ -5,7 +5,7 @@ import { AUTHZ } from "@michaelthielemann/kestrel-contracts/authz";
 import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
-import { cutAnswer, FIELD_PATH, parseFieldsArgument, RESOURCE, unsearchableField, unsortableField } from "./fields.ts";
+import { cutAnswer, deepFreeze, FIELD_PATH, parseFieldsArgument, RESOURCE, unsearchableField, unsortableField } from "./fields.ts";
 import { createAuthzRoles, DEFAULT_ROLELESS_PIPELINES, type AuthzRoles } from "./impl.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
@@ -100,7 +100,7 @@ export default defineModule({
           if (searched !== undefined) return ctx.fail("VALIDATION", `authz.fields:${resource}: cannot search "${searched}"`);
         }
         if (ctx.result === undefined) return ok(ctx);
-        return ok({ ...ctx, result: cutAnswer(ctx.result, shape, tree) });
+        return ok({ ...ctx, result: deepFreeze(cutAnswer(ctx.result, shape, tree)) });
       };
     }),
 

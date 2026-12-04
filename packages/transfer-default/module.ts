@@ -125,6 +125,19 @@ function chunkSizes(manifest: Manifest, pipelines: readonly string[]): Map<strin
   return sizes;
 }
 
+function unlimitedPages(manifest: Manifest, pipelines: readonly string[], chunks: ReadonlyMap<string, number>): string[] {
+  return manifest.pipelines
+    .filter((pipeline) => pipelines.includes(pipeline.name) && !chunks.has(pipeline.name))
+    .filter((pipeline) =>
+      pipeline.steps.some((step) => {
+        const output: unknown = step.description?.output;
+        const properties: unknown = typeof output === "object" && output !== null && "properties" in output ? output.properties : undefined;
+        return typeof properties === "object" && properties !== null && "items" in properties && "total" in properties;
+      }),
+    )
+    .map((pipeline) => pipeline.name);
+}
+
 const ROUTE_WRITES = ["actor", "transferJob", "params", "body", "payload", "query", "files", "remap", "result?"];
 
 export default defineModule({
@@ -152,7 +165,10 @@ export default defineModule({
     if (problems.length > 0) throw new Error(`transfer/default: the import pipelines do not match their save pipelines: ${problems.map((problem) => `${problem.pipeline}${problem.step === undefined ? "" : ` (${problem.step})`} ${problem.message}`).join("; ")}`);
     transfer.attached.notChecked = derived.notChecked;
     transfer.attached.remapped = new Set(transfer.config.routes.filter((route) => route.collection !== undefined && derived.pipelines.some((pipeline) => pipeline.name === route.pipeline && JSON.stringify(pipeline.steps).includes(`"references.remap:${route.collection}"`))).flatMap((route) => (route.collection === undefined ? [] : [route.collection])));
-    transfer.attached.chunks = chunkSizes(manifest, transfer.config.exports.map((route) => route.pipeline));
+    const exportPipelines = transfer.config.exports.map((route) => route.pipeline);
+    transfer.attached.chunks = chunkSizes(manifest, exportPipelines);
+    const unlimited = unlimitedPages(manifest, exportPipelines, transfer.attached.chunks);
+    if (unlimited.length > 0) throw new Error(`transfer/default: the export pipelines ${unlimited.join(", ")} answer pages ({ items, total }) but no read step declares a maximum for query.limit, so an export cannot read them in chunks`);
     transfer.attached.kestrelVersion = manifest.core.version;
     const unobserve = kestrel.observe({
       runEnd: (event) => {
