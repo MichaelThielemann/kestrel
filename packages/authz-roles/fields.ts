@@ -290,8 +290,10 @@ export function uncoveredMember(schema: JsonSchema, tree: FieldTree, at = ""): U
 }
 
 /**
- * Freezes `value` and every object and array inside it, so that a step after the cut can read the answer but not
- * change it. A byte array cannot be frozen; it is made non-extensible, so that no member can be added to it.
+ * Freezes `value` and every array and plain object inside it, which is what {@link cutAnswer} copies, so that a step
+ * after the cut can read the answer but not change it. A byte array cannot be frozen; it is made non-extensible, so
+ * that no member can be added to it. Any other object, such as a class instance, a `Date` or a `Map`, is left as it
+ * is and stays shared with the answer it was cut from.
  */
 export function deepFreeze<T>(value: T, visited: WeakSet<object> = new WeakSet()): T {
   if (typeof value !== "object" || value === null || visited.has(value)) return value;
@@ -300,6 +302,7 @@ export function deepFreeze<T>(value: T, visited: WeakSet<object> = new WeakSet()
     Object.preventExtensions(value);
     return value;
   }
+  if (!Array.isArray(value) && !isPlainObject(value)) return value;
   Object.freeze(value);
   for (const member of Object.values(value)) deepFreeze(member, visited);
   return value;

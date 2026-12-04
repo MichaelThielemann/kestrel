@@ -93,7 +93,9 @@ one item: `title` keeps the member whole, `provenance.origin` keeps `provenance`
 wins over a sub-path of the same member, and a map or a free-form value is granted whole. A value
 that is not an object (`null`, a string) is kept as it is. The step declares `narrows` with one
 answer per audience (`anonymous`, `role:<name>`), so `kestrel openapi` documents each. The cut answer is frozen,
-so a step after the cut can read it but not change it.
+so a step after the cut, and an in-process caller of `kestrel.run`, can read it but not change it. Its arrays and
+plain objects are copies, so the provider's own objects stay changeable; the bytes of a file answer are made
+non-extensible, and other objects (class instances, `Date`, `Map`) stay unfrozen and shared.
 
 With `?shape=list` the step also checks the request's `sort` (`field` or `-field`; a repeated
 parameter is checked value by value). A caller whose answer is cut may sort only by a member its grant

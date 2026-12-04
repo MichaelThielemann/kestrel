@@ -282,6 +282,8 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
     },
 
     async sweep() {
+      const stale = await exporter.expire();
+      if (isErr(stale)) return stale;
       const at = now();
       const expired = await db.findMany<JobRow>(JOBS, { expiresAt: { lt: at }, phase: { in: SWEPT } }, { limit: 100, withTotal: false });
       if (isErr(expired)) return expired;

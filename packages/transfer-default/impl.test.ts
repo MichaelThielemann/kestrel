@@ -7,7 +7,7 @@ import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testin
 import { configSchema } from "./config.ts";
 import { createTransferDefault } from "./impl.ts";
 import { STAGED_CHUNK_BYTES } from "./staging.ts";
-import { ENTRIES, JOBS, type EntryRow } from "./store.ts";
+import { ENTRIES, JOBS, type EntryRow, type JobRow } from "./store.ts";
 
 const ANNA = "user-anna";
 const BEN = "user-ben";
@@ -359,5 +359,16 @@ describe("transfer sweep", () => {
     expect(await keys("transfer/")).toEqual([]);
     expect(expectOk(await db.count(ENTRIES, {}))).toBe(0);
     expect(expectOk(await db.count(JOBS, {}))).toBe(0);
+  });
+
+  it("fails a running export past its expiry at the sweep, keeps its job and lets its creator start another", async () => {
+    const { transfer, db, advance } = await harness({ exports: [{ pipeline: "exportUsers", read: "listUsers", area: "users" }] });
+    const started = expectOk(await transfer.exporter.start(ANNA, { users: true }));
+    expect(started.exportLock).toBe(ANNA);
+    advance(31 * 86_400_000);
+    expect(expectOk(await transfer.sweep())).toEqual({ removed: 0 });
+    const failed = expectOk(await db.findOne<JobRow>(JOBS, { id: started.id }));
+    expect(failed).toMatchObject({ phase: "failed", exportLock: null, failure: { reason: "expired" } });
+    expect(expectOk(await transfer.exporter.start(ANNA, { users: true })).exportLock).toBe(ANNA);
   });
 });

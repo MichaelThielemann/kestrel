@@ -56,9 +56,7 @@ against the rule reference.
   its next run. `transfer.job` names the job's `kind` and the file's `sha256`; `transfer.finished` carries `kind`.
   A user has one running export at a time, held by the unique `exportLock` column of `transfer_jobs`.
 - `authz-roles`: `authz.fields` may be followed by steps that write nothing, such as a step that reads the cut answer;
-  a step that writes anything after it still fails boot. The cut answer is frozen, so such a step cannot change it;
-  members kept whole are copied first, so the objects a provider answered with stay as they were, and the bytes of a
-  file answer are made non-extensible.
+  a step that writes anything after it still fails boot.
 - `contracts`: `transferContext` declares `transferJob`, which `transfer.loadEntry` writes next to `actor`: the job's
   mode (`migration` or `import`) and `report`, through which a step adds a line to the report of the entry it
   writes. `transfer.report` lists the lines of the run that settled an entry under `notes`.
@@ -591,6 +589,11 @@ against the rule reference.
 
 ### Changed
 
+- `authz-roles`: the answer `authz.fields` cuts is frozen, so a step after the cut can read it but not change it. This
+  also holds for in-process callers of `kestrel.run`: the `result` of a pipeline that ends with `authz.fields` is
+  frozen, and code that changed it in place has to copy it first. Arrays and plain objects in the answer are copies of
+  what the provider answered, so the provider's own objects, such as cached ones, stay changeable; the bytes of a file
+  answer are made non-extensible, and other objects (class instances, `Date`, `Map`) are left unfrozen and shared.
 - `site-default`: the error messages and the preview `reason` no longer print the title of another document. A taken
   path reads `<path> (<locale>) is taken` (409 `CONFLICT`) and the preview `reason` is `taken`; the occupant's type,
   id and title stay in `details.conflicts` and in the preview's `conflict`. Publishing below a page that has no slug in

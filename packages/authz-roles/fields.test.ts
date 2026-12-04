@@ -170,6 +170,15 @@ describe("freezing a cut answer", () => {
     expect(Reflect.set(isRecord(data) ? data : {}, "extra", 1)).toBe(false);
   });
 
+  it("leaves a class instance, a Date or a Map kept whole unfrozen and shared", () => {
+    const at = new Date(0);
+    const index = new Map([["a", 1]]);
+    const cut = deepFreeze(cutAnswer({ id: "m1", at, index }, "item", fieldTree(["id", "at", "index"])));
+    expect(Object.isFrozen(cut)).toBe(true);
+    expect(isRecord(cut) && cut.at === at && cut.index === index).toBe(true);
+    expect(Object.isFrozen(at) || Object.isFrozen(index)).toBe(false);
+  });
+
   it("freezes the members of an object that is already frozen and stops at a cycle", () => {
     const inner = { open: true };
     const outer = Object.freeze({ inner });

@@ -348,6 +348,17 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
       while (pending.size > 0 || running !== null) await Promise.allSettled([...pending, ...(running === null ? [] : [running])]);
     },
 
+    /** Fails every running export whose `expiresAt` has passed, which removes what it read and frees its creator for another export. */
+    async expire(): Promise<Result<{ failed: number }, KestrelError>> {
+      const expired = await db.findMany<JobRow>(JOBS, { kind: "export", phase: { in: RUNNING }, expiresAt: { lt: now() } }, { limit: 100, withTotal: false });
+      if (isErr(expired)) return expired;
+      for (const job of expired.value.items) {
+        const failed = await fail(job, { reason: "expired", message: "the export ran longer than the jobs are kept" });
+        if (failed !== null) return err(failed);
+      }
+      return ok({ failed: expired.value.items.length });
+    },
+
     /** Starts an export of what `request` names for `userId`: one task per collection and locale, per media locale and for users. */
     async start(userId: string, request: ExportRequest): Promise<Result<JobRow, KestrelError>> {
       const invalid = (message: string) => err(failure("VALIDATION", `transfer/default: ${message}`));
