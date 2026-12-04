@@ -1,12 +1,12 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { resolve } from "node:path";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { parseStrict, type StrictArgs } from "../args.ts";
-import { readSecret } from "../password.ts";
+import { secretReader } from "../password.ts";
 import { parsePathOption, resolveOperations, TransferClient, TransferError, type Operation, type TransferStep } from "../transfer/client.ts";
 import { runExport } from "../transfer/export.ts";
-import { runImport, type ConfirmLoss, type ImportChoice } from "../transfer/import.ts";
+import { noteLines, runImport, type ConfirmLoss, type ImportChoice } from "../transfer/import.ts";
 import type { Reporter } from "../transfer/jobs.ts";
 import { COMMAND_USAGE } from "../usage.ts";
 
@@ -30,6 +30,7 @@ const FLAGS = {
   "part-bytes": "string",
   report: "string",
   yes: "boolean",
+  force: "boolean",
 } as const;
 
 const EXPORT_STEPS: TransferStep[] = ["authn.login", "transfer.startExport", "transfer.job", "transfer.exportPart"];
@@ -66,45 +67,82 @@ function credentialsField(args: StrictArgs): Record<string, string> {
   const user = args.strings.get("user");
   const email = args.strings.get("email");
   if ((user === undefined) === (email === undefined)) throw new UsageError("give the account with either --user <name> or --email <address>");
-  const code = args.strings.get("code");
-  return { ...(user === undefined ? {} : { username: user }), ...(email === undefined ? {} : { email }), ...(code === undefined ? {} : { code }) };
+  return { ...(user === undefined ? {} : { username: user }), ...(email === undefined ? {} : { email }) };
+}
+
+async function askYes(question: string): Promise<boolean> {
+  if (process.stdin.isTTY !== true) return false;
+  const prompt = createInterface({ input: process.stdin, output: process.stderr });
+  try {
+    return (await prompt.question(`${question} Type "yes" to go on: `)).trim() === "yes";
+  } finally {
+    prompt.close();
+  }
 }
 
 function confirmer(args: StrictArgs): ConfirmLoss {
   return async (lines) => {
     process.stderr.write(`${lines.join("\n")}\n`);
     if (args.booleans.has("yes")) return true;
-    if (process.stdin.isTTY !== true) {
-      process.stderr.write("run the command again with --yes to replace them\n");
-      return false;
-    }
-    const prompt = createInterface({ input: process.stdin, output: process.stderr });
-    try {
-      return (await prompt.question('Type "yes" to replace them: ')).trim() === "yes";
-    } finally {
-      prompt.close();
-    }
+    if (await askYes("Replace them?")) return true;
+    if (process.stdin.isTTY !== true) process.stderr.write("run the command again with --yes to replace them\n");
+    return false;
   };
 }
 
+async function allowWrite(args: StrictArgs, file: string): Promise<string> {
+  if (!existsSync(file) || args.booleans.has("force")) return file;
+  if (await askYes(`${file} exists.`)) return file;
+  throw new TransferError(`${file} exists; give --force to replace it`);
+}
+
+const LOOPBACK = /^(localhost|127(\.\d{1,3}){3}|\[::1\])$/i;
+
+function serverBase(args: StrictArgs): string {
+  const raw = args.strings.get("url");
+  let url: URL;
+  try {
+    url = new URL(raw ?? "");
+  } catch {
+    throw new UsageError("--url must name the server, e.g. https://example.org");
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") throw new UsageError("--url must name the server, e.g. https://example.org");
+  if (url.protocol === "http:" && !LOOPBACK.test(url.hostname)) throw new UsageError(`--url ${url.origin} sends the password unencrypted; use https, plain http only for this machine (localhost)`);
+  return `${url.origin}${url.pathname}`.replace(/\/+$/, "");
+}
+
 async function signIn(args: StrictArgs, steps: readonly TransferStep[]): Promise<TransferClient> {
-  const url = args.strings.get("url");
-  if (url === undefined || !/^https?:\/\//.test(url)) throw new UsageError("--url must name the server, e.g. https://example.org");
+  const base = serverBase(args);
   const credentials = credentialsField(args);
-  const base = url.replace(/\/+$/, "");
-  const operations = await resolveOperations(base, steps, givenPaths(args), args.strings.get("openapi"));
-  const password = await readSecret(process.stdin, process.stderr, "Password: ");
+  const operations = await resolveOperations(base, steps, givenPaths(args), args.strings.get("openapi"), ["authn.logout"]);
+  const secret = secretReader(process.stdin, process.stderr);
+  const password = await secret("Password: ");
   const client = new TransferClient(base, operations);
-  await client.login({ ...credentials, password });
+  const given = args.strings.get("code");
+  try {
+    await client.login({ ...credentials, password, ...(given === undefined ? {} : { code: given }) });
+  } catch (error) {
+    if (!(error instanceof TransferError) || error.code !== "SECOND_FACTOR_REQUIRED" || given !== undefined) throw error;
+    await client.login({ ...credentials, password, code: await secret("Code of the second factor: ") });
+  }
   return client;
+}
+
+async function signedIn<T>(args: StrictArgs, steps: readonly TransferStep[], work: (client: TransferClient) => Promise<T>): Promise<T> {
+  const client = await signIn(args, steps);
+  try {
+    return await work(client);
+  } finally {
+    await client.logout();
+  }
 }
 
 async function exportCommand(args: StrictArgs, reporter: Reporter): Promise<number> {
   const choice = { content: args.repeated.get("content") ?? [], media: args.booleans.has("media"), users: args.booleans.has("users"), locales: args.repeated.get("locale") ?? [] };
   if (choice.content.length === 0 && !choice.media && !choice.users) throw new UsageError("choose what to export: --content <collection>, --media or --users");
   const out = args.strings.get("out");
-  const client = await signIn(args, EXPORT_STEPS);
-  const result = await runExport(client, choice, (id) => resolve(out ?? `kestrel-export-${id}.zip`), reporter);
+  if (out !== undefined) await allowWrite(args, resolve(out));
+  const result = await signedIn(args, EXPORT_STEPS, (client) => runExport(client, choice, (id) => allowWrite(args, resolve(out ?? `kestrel-export-${id}.zip`)), reporter));
   if (args.booleans.has("json")) process.stdout.write(`${JSON.stringify({ file: result.file, size: result.size, sha256: result.sha256, counts: result.job.counts ?? null })}\n`);
   else process.stdout.write(`wrote ${result.file} (${result.size} bytes, sha256 ${result.sha256})\n`);
   return 0;
@@ -118,14 +156,14 @@ async function importCommand(args: StrictArgs, file: string | undefined, reporte
     includeBroken: args.booleans.has("include-broken"),
     partBytes: positiveInt(args, "part-bytes", DEFAULT_PART_BYTES),
   };
-  const data = new Uint8Array(readFileSync(resolve(file)));
-  const client = await signIn(args, IMPORT_STEPS);
-  const result = await runImport(client, data, choice, confirmer(args), reporter);
+  const path = resolve(file);
+  if (!existsSync(path)) throw new UsageError(`${file} does not exist`);
+  const result = await signedIn(args, IMPORT_STEPS, (client) => runImport(client, path, choice, confirmer(args), reporter));
   const failed = result.report.filter((line) => isRecord(line) && line.outcome === "failed").length;
   const reportFile = args.strings.get("report");
   if (reportFile !== undefined) writeFileSync(resolve(reportFile), `${JSON.stringify(result.report, null, 2)}\n`);
   if (args.booleans.has("json")) process.stdout.write(`${JSON.stringify({ job: result.job.id, summary: result.job.summary ?? null, report: result.report })}\n`);
-  else process.stdout.write(`imported ${result.report.length - failed} of ${result.report.length} entries${failed > 0 ? `, ${failed} failed` : ""}\n`);
+  else process.stdout.write([`imported ${result.report.length - failed} of ${result.report.length} entries${failed > 0 ? `, ${failed} failed` : ""}`, ...noteLines(result.report), ""].join("\n"));
   return failed > 0 ? 1 : 0;
 }
 

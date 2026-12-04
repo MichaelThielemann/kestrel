@@ -37,7 +37,7 @@ kestrel update   prepare [--full-media] | accept | rollback | status | resume | 
                  [--run <id>]
 kestrel user     set-password <name> [--root <dir>]
 kestrel transfer export --url <server> (--user <name> | --email <address>)
-                 (--content <collection>... | --media | --users) [--locale <locale>]... [--out <file>]
+                 (--content <collection>... | --media | --users) [--locale <locale>]... [--out <file>] [--force]
 kestrel transfer import <file> --url <server> (--user <name> | --email <address>) --mode migration|import
                  [--conflict skip|overwrite|stop] [--include-broken] [--part-bytes <n>] [--report <file>] [--yes]
                  (both: [--code <code>] [--openapi <url or file>] [--path <step>=<METHOD> <path>]... [--poll <ms>] [--json])
@@ -94,22 +94,27 @@ kestrel help [<command>] | kestrel --help | kestrel --version
   be stopped, for example on Cloud Foundry, or when the second factor is lost too, use the `recovery` option
   instead; see "Locked out" in the `authn-multi` README.
 - `transfer export` and `transfer import` move content, media and users between running servers that
-  use `transfer-default`, as an HTTP client of the server at `--url`. They sign in with an existing account
-  (`--user` or `--email`, `--code` for a second factor); the password is read without echo on a terminal, or
-  as the first line of standard input. The operations are found in the server's API description, read from
+  use `transfer-default`, as an HTTP client of the server at `--url`, which must use https unless it is
+  `localhost`. They sign in with an existing account (`--user` or `--email`); the password, and the code of a
+  second factor when the account asks for one and `--code` is not given, are read without echo on a terminal, or
+  as the first and second line of standard input. When the description names an `authn.logout` operation, the
+  session is logged out at the end. The operations are found in the server's API description, read from
   `<server>/openapi.json` or from `--openapi` (a URL, or a file `kestrel openapi` wrote): for each step the
   command needs (`authn.login`, `transfer.startExport`, `transfer.exportPart`, `transfer.job` for an export;
   `authn.login`, `transfer.createUpload`, `transfer.uploadPart`, `transfer.stage`, `transfer.check`,
   `transfer.confirm`, `transfer.job`, `transfer.report` for an import) the one operation whose pipeline runs it.
   `--path "transfer.job=GET /transfer/jobs/{id}"` gives an operation directly, for a server that serves no
   description or runs a step in more than one operation. An export waits until the server has packed the
-  archive, downloads it in parts and checks it against the size and SHA-256 the job names. An import uploads
-  the file in parts of `--part-bytes` (default 4 MiB, below the server's body limit), stages and checks it,
-  prints the check's overview per area and what the import will do, and starts it with `--conflict` (default
+  archive, downloads it in parts into a temporary file next to `--out`, checks it against the size and sha256 the
+  job names and only then renames it; an existing file is replaced only with `--force`, or after asking on a
+  terminal. An import reads and uploads the file in parts of `--part-bytes` (default 4 MiB, below the server's body limit), stages and checks it,
+  prints the check's overview per area and what the import will do (with `--include-broken`, the entries
+  whose references point at nothing first), and starts it with `--conflict` (default
   `skip`). Before it replaces stored entries (`--conflict overwrite` with changed or conflicting entries) it
   says how many and asks; without a terminal it needs `--yes` and otherwise imports nothing. The server's
   `transfer.advance` moves the jobs on; the command only reads their progress, every `--poll` milliseconds
-  (default 1000), and prints it to standard error. `--report` writes the import's report as JSON; `--json` prints
+  (default 1000), and prints it to standard error. The summary lists the notes of the report, such as a
+  workflow state a migration did not keep, with document and locale. `--report` writes the import's report as JSON; `--json` prints
   the result as JSON. Exit `0` done, `1` refused, failed or an import with failed entries, `2` usage error.
 - `status`, `backup`, `restore` and `update` work on the environments `kestrel.environments.json`
   describes, through `@michaelthielemann/kestrel-ops`: the state of the app, its replica and its

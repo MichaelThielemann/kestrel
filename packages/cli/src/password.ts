@@ -54,8 +54,16 @@ export async function readPassword(input: TtyInput, output: Writable): Promise<s
   return first === second ? first : undefined;
 }
 
-/** Reads one secret without echoing it: on a terminal after `prompt`, from a pipe the first line. */
-export async function readSecret(input: TtyInput, output: Writable, prompt: string): Promise<string> {
-  if (input.isTTY !== true) return lineFromPipe(await readAll(input));
-  return readHidden(input, output, prompt);
+/**
+ * Reads secrets one after the other without echoing them: on a terminal each after its prompt, from a pipe one line
+ * each, in order. A line the pipe does not hold reads as the empty string.
+ */
+export function secretReader(input: TtyInput, output: Writable): (prompt: string) => Promise<string> {
+  let lines: Promise<string[]> | undefined;
+  let next = 0;
+  return async (prompt) => {
+    if (input.isTTY === true) return readHidden(input, output, prompt);
+    lines ??= readAll(input).then((text) => text.split("\n").map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line)));
+    return (await lines)[next++] ?? "";
+  };
 }

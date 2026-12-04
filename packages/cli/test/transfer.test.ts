@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -94,7 +94,7 @@ async function server(): Promise<{ kestrel: Kestrel; url: string; description: s
         { use: "queue", config: { pollMs: 5, relayMs: 0, backoffSeconds: [0] } },
         { use: "transfer", config: { routes: ROUTES, exports: EXPORTS, stuckAfterSeconds: 60 } },
       ],
-      triggers: [...derived.triggers, ...http],
+      triggers: [...derived.triggers, ...http, { http: "POST /auth/logout", pipeline: "logout" }],
       http: { port: 0 },
     },
     modules: [persistenceModule, blobstore, contentModule, authzModule, authnModule, eventsInmemory, eventsQueue, transferModule],
@@ -103,6 +103,7 @@ async function server(): Promise<{ kestrel: Kestrel; url: string; description: s
       ...READ,
       ...derived.pipelines,
       definePipeline({ name: "login", steps: ["authn.login"] }),
+      definePipeline({ name: "logout", steps: ["authn.requireUser", "authn.logout"] }),
       ...OPERATIONS.slice(1).map(([, name, step]) => definePipeline({ name, steps: [...gate, "authz.require:pages.manage", step] })),
       definePipeline({ name: "seedUser", steps: ["authn.createUser"] }),
       definePipeline({ name: "seedPage", steps: ["content.create:pages"] }),
@@ -182,6 +183,30 @@ describe("kestrel transfer", () => {
     expect(result.code).toBe(1);
     expect(result.stderr).toContain("cannot read the API description");
     expect(result.stderr).toContain("--path");
+  });
+
+  it("writes an export over an existing file only with --force and leaves no partial file behind", async () => {
+    const source = await server();
+    await source.kestrel.run("seedPage", { trigger: { kind: "http", name: "test" }, payload: { title: "Start" } });
+    const dir = tempDir("transfer-force");
+    dirs.push(dir);
+    const file = join(dir, "site.zip");
+    writeFileSync(file, "kept");
+    const args = ["transfer", "export", "--url", source.url, "--user", "ada", "--content", "pages", "--locale", "de", "--out", file, "--openapi", source.description, "--poll", "20"];
+    const refused = await runWithInput(args, `${PASSWORD}\n`, dir);
+    expect(refused.code).toBe(1);
+    expect(refused.stderr).toContain("--force");
+    expect(readFileSync(file, "utf8")).toBe("kept");
+    const forced = await runWithInput([...args, "--force"], `${PASSWORD}\n`, dir);
+    expect(forced.code, forced.stderr).toBe(0);
+    expect(readFileSync(file).subarray(0, 2).toString("latin1")).toBe("PK");
+    expect(readdirSync(dir)).toEqual(["site.zip"]);
+  });
+
+  it("refuses plain http to a server that is not this machine", async () => {
+    const result = await runWithInput(["transfer", "export", "--url", "http://example.org", "--user", "ada", "--users"], "", process.cwd());
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain("unencrypted");
   });
 
   it("refuses an export without a choice and an import without a mode as usage errors", async () => {

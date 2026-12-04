@@ -18,10 +18,18 @@ export type TransferStep =
   | "transfer.check"
   | "transfer.confirm"
   | "transfer.job"
-  | "transfer.report";
+  | "transfer.report"
+  | "authn.logout";
 
-/** A failed request or a missing operation, with the message the command prints. */
-export class TransferError extends Error {}
+/** A failed request or a missing operation, with the message the command prints and the server's error code. */
+export class TransferError extends Error {
+  readonly code: string | undefined;
+
+  constructor(message: string, code?: string) {
+    super(message);
+    this.code = code;
+  }
+}
 
 const METHODS = ["get", "post", "put", "patch", "delete"];
 
@@ -60,12 +68,13 @@ async function readDescription(base: string, source: string | undefined): Promis
 
 /**
  * Finds the operation of every step in `needed`: a `--path` given for it, else the one operation of the API
- * description that runs it. The description is read only when a step has no `--path`.
+ * description that runs it. The description is read only when a step has no `--path`. A step in `optional` is
+ * taken from the same sources when it is found there and left out otherwise.
  */
-export async function resolveOperations(base: string, needed: readonly TransferStep[], given: ReadonlyMap<string, Operation>, source: string | undefined): Promise<Map<TransferStep, Operation>> {
+export async function resolveOperations(base: string, needed: readonly TransferStep[], given: ReadonlyMap<string, Operation>, source: string | undefined, optional: readonly TransferStep[] = []): Promise<Map<TransferStep, Operation>> {
   const resolved = new Map<TransferStep, Operation>();
   const open = needed.filter((step) => !given.has(step));
-  for (const step of needed) {
+  for (const step of [...needed, ...optional]) {
     const operation = given.get(step);
     if (operation !== undefined) resolved.set(step, operation);
   }
@@ -82,6 +91,10 @@ export async function resolveOperations(base: string, needed: readonly TransferS
     if (found.length === 0) throw new TransferError(`no operation of the API description runs ${step}; give it with --path ${step}=<METHOD> <path>`);
     if (found.length > 1) throw new TransferError(`several operations run ${step} (${found.map((op) => `${op.method} ${op.path}`).join(", ")}); choose one with --path ${step}=<METHOD> <path>`);
     resolved.set(step, found[0]!);
+  }
+  for (const step of optional) {
+    const found = operationsOf(description, step);
+    if (!resolved.has(step) && found.length === 1) resolved.set(step, found[0]!);
   }
   return resolved;
 }
@@ -125,7 +138,10 @@ export class TransferClient {
       body = JSON.stringify(input.json);
     }
     const response = await fetch(this.url(step, input), { method, headers, ...(body === undefined ? {} : { body }) });
-    if (response.status >= 400) throw new TransferError(`${step}: ${await failureOf(response)}`);
+    if (response.status >= 400) {
+      const failed = await failureOf(response);
+      throw new TransferError(`${step}: ${failed.text}`, failed.code);
+    }
     return response;
   }
 
@@ -142,18 +158,30 @@ export class TransferClient {
     if (typeof answer.token !== "string") throw new TransferError("authn.login: the server answered no token");
     this.token = answer.token;
   }
+
+  /** Ends the session when the server names a logout operation; a failure leaves the session to expire. */
+  async logout(): Promise<void> {
+    if (this.token === null || !this.operations.has("authn.logout")) return;
+    try {
+      await this.send("authn.logout");
+    } catch {
+      return;
+    } finally {
+      this.token = null;
+    }
+  }
 }
 
-async function failureOf(response: Response): Promise<string> {
+async function failureOf(response: Response): Promise<{ text: string; code?: string }> {
   const text = await response.text();
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
   } catch {
-    return `${response.status} ${text.slice(0, 200)}`;
+    return { text: `${response.status} ${text.slice(0, 200)}` };
   }
-  if (!isRecord(parsed)) return `${response.status} ${text.slice(0, 200)}`;
+  if (!isRecord(parsed)) return { text: `${response.status} ${text.slice(0, 200)}` };
   const message = typeof parsed.error === "string" ? parsed.error : text.slice(0, 200);
   const reason = isRecord(parsed.details) && typeof parsed.details.reason === "string" ? ` (${parsed.details.reason})` : "";
-  return `${response.status} ${message}${reason}`;
+  return { text: `${response.status} ${message}${reason}`, ...(typeof parsed.code === "string" ? { code: parsed.code } : {}) };
 }

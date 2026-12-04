@@ -1,6 +1,5 @@
-import { createHash } from "node:crypto";
-import { writeFileSync } from "node:fs";
 import { TransferError, type TransferClient } from "./client.ts";
+import { pendingFile } from "./files.ts";
 import { idOf, waitFor, type Reporter } from "./jobs.ts";
 
 /** What an export reads: collections, media, users, and the locales of the content. */
@@ -20,27 +19,32 @@ export interface ExportResult {
 }
 
 /**
- * Starts an export, waits until it is packed, downloads its parts in order into `out`, and checks the whole file
- * against the size and sha256 checksum the job names before writing it.
+ * Starts an export, waits until it is packed, and downloads its parts in order into a temporary file next to the
+ * file `target` names for the export's id. Only when the whole file matches the size and sha256 checksum the job
+ * names does it replace the target; `target` refuses by throwing when the file may not be written.
  */
-export async function runExport(client: TransferClient, choice: ExportChoice, out: (id: string) => string, reporter: Reporter): Promise<ExportResult> {
+export async function runExport(client: TransferClient, choice: ExportChoice, target: (id: string) => Promise<string>, reporter: Reporter): Promise<ExportResult> {
   const body = { ...(choice.content.length > 0 ? { content: choice.content } : {}), ...(choice.media ? { media: true } : {}), ...(choice.users ? { users: true } : {}), ...(choice.locales.length > 0 ? { locales: choice.locales } : {}) };
   const id = idOf(await client.call("transfer.startExport", { json: body }));
   const job = await waitFor(client, id, ["finished"], reporter);
-  const declared = typeof job.parts === "number" ? job.parts : 0;
-  const chunks: Uint8Array[] = [];
-  for (let part = 0, parts = Math.max(declared, 1); part < parts; part++) {
-    const response = await client.send("transfer.exportPart", { params: { id }, query: { part: String(part) } });
-    const header = Number(response.headers.get("x-kestrel-parts"));
-    if (Number.isInteger(header) && header > 0) parts = header;
-    chunks.push(new Uint8Array(await response.arrayBuffer()));
-    reporter.progress.write(`downloaded part ${part + 1}/${parts}\n`);
+  const file = await target(id);
+  const pending = await pendingFile(file);
+  try {
+    const declared = typeof job.parts === "number" ? job.parts : 0;
+    for (let part = 0, parts = Math.max(declared, 1); part < parts; part++) {
+      const response = await client.send("transfer.exportPart", { params: { id }, query: { part: String(part) } });
+      const header = Number(response.headers.get("x-kestrel-parts"));
+      if (Number.isInteger(header) && header > 0) parts = header;
+      await pending.append(new Uint8Array(await response.arrayBuffer()));
+      reporter.progress.write(`downloaded part ${part + 1}/${parts}\n`);
+    }
+    const sha256 = pending.digest();
+    if (typeof job.size === "number" && pending.size !== job.size) throw new TransferError(`the download has ${pending.size} bytes, the export ${job.size}`);
+    if (typeof job.sha256 === "string" && job.sha256 !== "" && job.sha256 !== sha256) throw new TransferError("the download does not match the sha256 checksum of the export");
+    await pending.commit();
+    return { file, size: pending.size, sha256, job };
+  } catch (error) {
+    await pending.discard();
+    throw error;
   }
-  const data = Buffer.concat(chunks);
-  const sha256 = createHash("sha256").update(data).digest("hex");
-  if (typeof job.size === "number" && data.length !== job.size) throw new TransferError(`the download has ${data.length} bytes, the export ${job.size}`);
-  if (typeof job.sha256 === "string" && job.sha256 !== "" && job.sha256 !== sha256) throw new TransferError("the download does not match the SHA-256 of the export");
-  const file = out(id);
-  writeFileSync(file, data);
-  return { file, size: data.length, sha256, job };
 }
