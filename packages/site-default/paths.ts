@@ -778,7 +778,11 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
         const source = sourceKey === undefined ? undefined : table.row(sourceKey.slice(0, sourceKey.indexOf("/")), sourceKey.slice(sourceKey.indexOf("/") + 1), locale);
         const prefix = sourceKey === undefined ? undefined : (source?.tail ?? null);
         const tail = prefix === undefined ? tailOf(input.slug, route) : prefix === null ? null : prefix === "" ? input.slug : `${prefix}/${input.slug}`;
-        if (tail === null) return { path: "", reachable: false, reason: "a page above has no slug in this locale", reasonDetail: { code: "parentWithoutSlug" }, conflict: null, shadows: [], exposesParentSlug: null };
+        if (tail === null) {
+          const missing = sourceKey !== undefined && table.rowsOf(sourceKey.slice(0, sourceKey.indexOf("/")), sourceKey.slice(sourceKey.indexOf("/") + 1)).length === 0;
+          if (missing) return { path: "", reachable: false, reason: "the page above is not stored", reasonDetail: { code: "parentMissing" }, conflict: null, shadows: [], exposesParentSlug: null };
+          return { path: "", reachable: false, reason: "a page above has no slug in this locale", reasonDetail: { code: "parentWithoutSlug" }, conflict: null, shadows: [], exposesParentSlug: null };
+        }
         const path = pathOfTail(format, tail, locale);
         const bad = violation(format, tail, locale);
         const claim = table.claim(locale, tail);

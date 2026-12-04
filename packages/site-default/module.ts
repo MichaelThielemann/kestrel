@@ -56,9 +56,9 @@ function siteRules(fixed: Record<string, unknown>): SiteRules {
 }
 
 function importPathOf(preview: PathPreview): ImportPathCheck {
-  if (preview.reasonDetail?.code === "parentWithoutSlug") return { path: null, conflict: null };
-  if (preview.conflict !== null) return { path: preview.path, conflict: { reason: "taken", id: preview.conflict.id } };
   const code = preview.reasonDetail?.code;
+  if (code === "parentWithoutSlug" || code === "parentMissing") return { path: null, conflict: null };
+  if (preview.conflict !== null) return { path: preview.path, conflict: { reason: "taken", id: preview.conflict.id } };
   return { path: preview.path, conflict: code === "reserved" || code === "locale" ? { reason: code } : null };
 }
 
@@ -174,7 +174,7 @@ function describeSite(site: SiteDefault) {
           path: { type: "string" },
           reachable: { type: "boolean" },
           reason: { type: ["string", "null"] },
-          reasonDetail: { anyOf: [{ type: "object", properties: { code: { type: "string", enum: ["taken", "reserved", "locale", "parentWithoutSlug"] }, segment: { type: "string" }, reservedPath: { type: "string" } }, required: ["code"] }, { type: "null" }] },
+          reasonDetail: { anyOf: [{ type: "object", properties: { code: { type: "string", enum: ["taken", "reserved", "locale", "parentWithoutSlug", "parentMissing"] }, segment: { type: "string" }, reservedPath: { type: "string" } }, required: ["code"] }, { type: "null" }] },
           conflict: { anyOf: [CONFLICT_SCHEMA, { type: "null" }] },
           shadows: { type: "array", items: { type: "object", properties: { type: { type: "string" }, id: { type: "string" }, label: { type: "string" }, path: { type: "string" } }, required: ["type", "id", "label", "path"] } },
           exposesParentSlug: { anyOf: [{ type: "object", properties: { type: { type: "string" }, id: { type: "string" }, label: { type: "string" } }, required: ["type", "id", "label"] }, { type: "null" }] },
@@ -337,8 +337,8 @@ export default defineModule({
         const slug = route === undefined ? undefined : first(ctx.payload[route.slugField]);
         const locale = first(ctx.payload.locale);
         const parent: unknown = route?.parentField ? ctx.payload[route.parentField] : undefined;
-        const id = ctx.params.id;
         const check = ctx.importCheck ?? { status: "new" };
+        const id = check.existingId ?? ctx.params.id;
         if (typeof slug !== "string" || slug === "") return ok({ ...ctx, importCheck: { ...check, path: { path: null, conflict: null } } });
         const preview = await paths.preview(type, { slug, ...(id ? { id } : {}), ...(typeof locale === "string" && locale !== "" ? { locale } : {}), ...(parent === null || (typeof parent === "string" && parent !== "") ? { parent } : {}) });
         if (isErr(preview)) return ctx.fail(preview.error);

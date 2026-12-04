@@ -101,7 +101,18 @@ describe("site.planImport", () => {
     const holder = await s.page({ slug: "kontakt" });
     expect(await s.plan({ slug: "kontakt" }, randomUUID(), { status: "new" })).toEqual({ status: "conflict", reason: "path", path: { path: "/kontakt", conflict: { reason: "taken", id: holder } } });
     expect(await s.plan({ slug: "kontakt" }, holder, { status: "unchanged", existingId: holder })).toEqual({ status: "unchanged", existingId: holder, path: { path: "/kontakt", conflict: null } });
-    expect(await s.plan({ slug: "kontakt" }, randomUUID(), { status: "conflict", existingId: holder, reason: "unique" })).toEqual({ status: "conflict", existingId: holder, reason: "unique", path: { path: "/kontakt", conflict: { reason: "taken", id: holder } } });
+    const other = await s.page({ slug: "andere" });
+    expect(await s.plan({ slug: "kontakt" }, randomUUID(), { status: "conflict", existingId: other, reason: "unique" })).toEqual({ status: "conflict", existingId: other, reason: "unique", path: { path: "/kontakt", conflict: { reason: "taken", id: holder } } });
+  });
+
+  it("on a re-import compares with the stored document the earlier check matched, not with the fresh id", async () => {
+    const s = await site();
+    const stored = await s.page({ slug: "kontakt" });
+    const fresh = randomUUID();
+    expect(await s.plan({ slug: "kontakt" }, fresh, { status: "unchanged", existingId: stored })).toEqual({ status: "unchanged", existingId: stored, path: { path: "/kontakt", conflict: null } });
+    expect(await s.plan({ slug: "kontakt", title: "Neu" }, fresh, { status: "changed", existingId: stored, reason: "differs" })).toEqual({ status: "changed", existingId: stored, reason: "differs", path: { path: "/kontakt", conflict: null } });
+    const other = await s.page({ slug: "impressum" });
+    expect(await s.plan({ slug: "impressum" }, fresh, { status: "changed", existingId: stored, reason: "differs" })).toEqual({ status: "conflict", existingId: stored, reason: "path", path: { path: "/impressum", conflict: { reason: "taken", id: other } } });
   });
 
   it("refuses a reserved path", async () => {

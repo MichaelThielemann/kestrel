@@ -170,17 +170,19 @@ paths and per-locale `live` state. `site.attachPaths:<t>?reachable` adds `_paths
 taken path; `shadows` stays empty, since no page serves a path it does not hold with its own slug. `reason`
 names only a problem of the path itself (invalid, taken, or a page above without a slug in the locale) and is
 `null` for a free, valid path. `reasonDetail` gives the same problem as a code, `{ code, segment?, reservedPath? }`
-with `code` one of `taken`, `reserved`, `locale` and `parentWithoutSlug` and the values its text names, or `null`
+with `code` one of `taken`, `reserved`, `locale`, `parentWithoutSlug` and `parentMissing` (the page above is not
+stored at all) and the values its text names, or `null`
 next to a `null` reason; neither names the document that holds the path. `reachable` is `true` only when, in addition, the stored document passes its
 route's `liveWhen` in the locale, so it is `false` for a document not saved yet and does not follow a status
 the caller has not saved; a form that knows its own status decides from `reason`.
 `site.planImport:<t>` computes the same for an entry to import, from the route's slug field, its parent field,
-`locale` and `params.id`, and writes `{ path, conflict }` to `importCheck.path` (starting a `{ status: "new" }`
+`locale` and the id of the entry it stands for (`importCheck.existingId` when an earlier check found one, else
+`params.id`), so the stored document's own path never counts as taken, and writes `{ path, conflict }` to `importCheck.path` (starting a `{ status: "new" }`
 verdict when no earlier step wrote one). `conflict` is `{ reason: "taken", id }` for a path another document
 holds, `{ reason: "reserved" }` or `{ reason: "locale" }` for an invalid one, and `null` otherwise; a conflict
 also sets `importCheck.status` to `conflict` with `reason: "path"` unless it already is one. `path` is `null`
-when it cannot be computed yet: no slug, or a page above without a slug, which includes a parent the store does
-not hold yet. The step writes nothing else.
+when it cannot be computed yet: no slug, a page above without a slug, or a page above the store does not hold
+yet (`parentMissing`). The step writes nothing else.
 
 **Rebuilding.** The table is stored in `site_docs`, `site_paths`, `site_runs` and `site_meta`. Setup
 rebuilds it when the routes, the locales, `prefixPrimary`, `reservedPaths` or a routed slug field

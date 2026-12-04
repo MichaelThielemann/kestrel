@@ -11657,7 +11657,8 @@
                         "taken",
                         "reserved",
                         "locale",
-                        "parentWithoutSlug"
+                        "parentWithoutSlug",
+                        "parentMissing"
                       ]
                     },
                     "segment": {
@@ -28880,7 +28881,8 @@
                             "taken",
                             "reserved",
                             "locale",
-                            "parentWithoutSlug"
+                            "parentWithoutSlug",
+                            "parentMissing"
                           ]
                         },
                         "segment": {

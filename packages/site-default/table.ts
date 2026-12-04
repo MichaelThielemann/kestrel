@@ -62,7 +62,7 @@ export interface Base {
 
 /** The code behind a path preview's `reason`: the locale code that starts the path (`segment`) or the reserved path it lies under (`reservedPath`). */
 export interface PathReasonDetail {
-  code: "taken" | "reserved" | "locale" | "parentWithoutSlug";
+  code: "taken" | "reserved" | "locale" | "parentWithoutSlug" | "parentMissing";
   segment?: string;
   reservedPath?: string;
 }

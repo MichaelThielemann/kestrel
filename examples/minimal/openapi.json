@@ -8697,7 +8697,8 @@
                                 "taken",
                                 "reserved",
                                 "locale",
-                                "parentWithoutSlug"
+                                "parentWithoutSlug",
+                                "parentMissing"
                               ]
                             },
                             "segment": {

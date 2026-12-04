@@ -34,7 +34,9 @@ against the rule reference.
   `site.previewPath` does from the route's slug and parent fields, and writes it with what blocks it (a taken,
   reserved or locale path) to `importCheck.path`; a blocked path also sets `importCheck.status` to `conflict`. It
   answers no path when it cannot be computed yet, for instance under a parent the store does not hold, and writes
-  nothing else.
+  nothing else. The entry's own stored document (`importCheck.existingId`, else `params.id`) never counts as
+  holding the path. `site.previewPath` (and `site.planImport`) answer the new `reasonDetail.code`
+  `parentMissing` when the page above is not stored at all, apart from `parentWithoutSlug`.
 - `references-default`: the config switch `richtextLinks` (default `false`) indexes `kestrel:<type>:<id>` links in
   `richtext` fields as `"body"` references. With it on, `references.guard` refuses (`CONFLICT`) to delete a
   document that a `richtext` link names, `references.report` lists such links once `references.scan` finds their

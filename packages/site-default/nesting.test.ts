@@ -269,6 +269,11 @@ describe("site/default nested pages: the preview below a page without a slug in 
     const parent = await s.page({ slug: "eltern" });
     expect(expectOk(await s.paths.preview("pages", { locale: "en", slug: "kind", parent }))).toMatchObject({ path: "", reachable: false, reason: "a page above has no slug in this locale", reasonDetail: { code: "parentWithoutSlug" } });
   });
+
+  it("gives the code parentMissing for a page above that is not stored at all", async () => {
+    const s = await site();
+    expect(expectOk(await s.paths.preview("pages", { slug: "kind", parent: "11111111-1111-4111-8111-111111111111" }))).toMatchObject({ path: "", reachable: false, reason: "the page above is not stored", reasonDetail: { code: "parentMissing" } });
+  });
 });
 
 describe("site/default nested pages: tree", () => {
