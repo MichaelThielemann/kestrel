@@ -92,6 +92,16 @@ needs the unpublish permission. Import pipelines run it as `?origin=import`: a c
 `initial` whatever the file says, an updated one keeps its stored state. An import does not pass a lock: the
 update of a document in a locked state is refused with `409` (`reason: "locked"`) like any other write.
 
+**Migrations.** A migration job runs the same import pipelines; the step that loads its entry marks the run
+with `transferJob.mode: "migration"` (no trigger can set it). With `?origin=import` the guard then lets a created
+document, or one whose locale has no stored state, keep the file's state when it is `initial` or when `identity`
+(the job's creator) holds, through `authz@1`, the permission of a transition whose `to` is that state. The
+transition's conditions are not evaluated. A state the workflow does not know, a run without an identity, or an
+instance without an `authz@1` provider starts the document in `initial`. A migration onto a stored document keeps
+the stored state, and a locked state still refuses the write. Every state not kept is reported through
+`transferJob.report` as `{ reason: "state-not-kept", document, locale, field, value, written }`, which the job
+report shows on the entry. No mode writes a history row. A write without `?origin=import` ignores `transferJob`.
+
 At attach the module fails boot for a pipeline that writes a workflow collection without the guard
 before the write (in the same atomic group, when the write is in one), or with a guard of the wrong
 kind. A write is recognised from the manifest: a step of a module providing `content@1`, whose
@@ -145,7 +155,7 @@ and records it under the default locale.
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
-`@michaelthielemann/kestrel-workflow-default` – module `workflow/default`: provides `workflow@1`; requires `persistence@1`, `content@1`; optional `events@1`.
+`@michaelthielemann/kestrel-workflow-default` – module `workflow/default`: provides `workflow@1`; requires `persistence@1`, `content@1`; optional `events@1`, `authz@1`.
 
 | Config | Type | Required | Default |
 |---|---|---|---|
@@ -157,7 +167,7 @@ and records it under the default locale.
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|
-| `workflow.guard:<arg>` | Before a content write of <arg>: refuse a change of the workflow state, keep the stored state on a restore or an import, and refuse to remove a live translation | `params.id?`, `params.locale?`, `payload`, `revisionParent?` | `payload?` | ?locale: string | – | 409 the write would change the workflow state, the document is in a locked state, or the translation is live | portable | yes |
+| `workflow.guard:<arg>` | Before a content write of <arg>: refuse a change of the workflow state, keep the stored state on a restore or an import, start a migrated document in the file's state only where the job's creator may move it there and report every state not kept, and refuse to remove a live translation | `params.id?`, `params.locale?`, `payload`, `revisionParent?` | `payload?` | ?locale: string | – | 409 the write would change the workflow state, the document is in a locked state, or the translation is live | portable | yes |
 | `workflow.apply:<arg>` | Run the transition named by ?transition= on a <arg> document: check staleness, state and conditions, write the state, record the history entry under _workflow | `params.id`, `identity` | `result` | { comment?: string } ?locale: string, expectedUpdatedAt: integer | { _workflow: object, … } | 400 missing id, unknown locale, a malformed expectedUpdatedAt or a missing required comment; 404 no such document; 409 stale, the state does not allow the transition, or a condition blocks it | portable | yes |
 | `workflow.status:<arg>` | The workflow state of a <arg> document and locale, the transitions it allows for the caller and its schedules | `params.id`, `identity` | `result` | ?locale: string | { collection: string, documentId: string, locale: string, state: string \| null, options: object[], schedules: object[], … } | 400 missing id; 404 no such document or locale | portable | yes |
 | `workflow.history:<arg>` | The transitions of a <arg> document and locale, newest first | `params.id` | `result` | ?locale: string, limit: integer, offset: integer | { items: object[], total: number, … } | 400 missing id | portable | yes |

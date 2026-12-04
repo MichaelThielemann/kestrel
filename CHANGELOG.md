@@ -43,6 +43,15 @@ against the rule reference.
   UUID, deactivated and without a usable password, and `authn.planImport`, which compares a user to import with the
   stored one of the same id or name and writes the verdict to `importCheck`. None of them is part of the `authn`
   step set.
+- `contracts`: `transferContext` declares `transferJob`, which `transfer.loadEntry` writes next to `actor`: the job's
+  mode (`migration` or `import`) and `report`, through which a step adds a line to the report of the entry it
+  writes. `transfer.report` lists the lines of the run that settled an entry under `notes`.
+- `workflow-default`: in a migration job, `workflow.guard:<c>?origin=import` lets a new document keep the file's state
+  when it is the initial state or the job's creator holds, through `authz@1` (now optional), the permission of a
+  transition into it; otherwise the document starts in the initial state. A migration onto a stored document keeps the
+  stored state. Every state not kept is reported on the entry (`state-not-kept`, with document, locale, the file's
+  state and the state written). An import keeps its rules, and a write without `origin=import` ignores the job.
+  `WORKFLOW_STEP_ACCESS` lists `identity?` and `transferJob?` as reads of the guard, declared with `origin=import`.
 - `content-default`: `content.createWithId:<type>` stores a document under a given lower-case UUID (`params.id`)
   with the same validation, unique-field and completeness checks as `content.create`; a taken id is `409` with
   `details.reason: "exists"`. `content.planImport:<type>` compares a document to import with the stored one of the

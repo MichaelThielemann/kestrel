@@ -86,9 +86,10 @@ const REPORT: JsonSchema = {
           passes: { type: "array", items: { type: "string", enum: ["check", "import", "relink"] } },
           attempts: { type: "integer" },
           failure: { type: ["object", "null"], properties: { code: { type: "string" }, reason: { type: "string" }, step: { type: "string" }, message: { type: "string" }, fields: {} }, required: ["code"] },
+          notes: { type: "array", items: { type: "object", properties: { reason: { type: "string" }, document: { type: "string" }, locale: { type: "string" }, field: { type: "string" }, value: { type: "string" }, written: { type: "string" } }, required: ["reason", "document"] } },
           problems: { type: "object", properties: { missing: MISSING, broken: MISSING, cycle: { type: "array", items: { type: "string" } }, defer: { type: "array", items: { type: "string" } }, path: { type: "object" } }, required: [] },
         },
-        required: ["entry", "area", "collection", "locale", "sourceId", "targetId", "label", "check", "outcome", "reason", "passes", "attempts", "failure", "problems"],
+        required: ["entry", "area", "collection", "locale", "sourceId", "targetId", "label", "check", "outcome", "reason", "passes", "attempts", "failure", "notes", "problems"],
       },
     },
     total: { type: "integer" },
@@ -96,7 +97,7 @@ const REPORT: JsonSchema = {
   required: ["items", "total"],
 };
 
-const ROUTE_WRITES = ["actor", "params", "body", "payload", "query", "files", "remap", "result?"];
+const ROUTE_WRITES = ["actor", "transferJob", "params", "body", "payload", "query", "files", "remap", "result?"];
 
 export default defineModule({
   name: "transfer/default",
@@ -234,7 +235,7 @@ export default defineModule({
       return async (ctx: Context) => {
         const loaded = await transfer.scheduler.load(route, ctx.trigger, ctx.payload, ctx.runId);
         if (isErr(loaded)) return ctx.fail(loaded.error);
-        if ("skipped" in loaded.value) return { ...ctx, actor: { userId: "" }, remap: { ids: {} } }.done({ skipped: loaded.value.skipped });
+        if ("skipped" in loaded.value) return { ...ctx, actor: { userId: "" }, transferJob: { mode: "import" as const, report: () => undefined }, remap: { ids: {} } }.done({ skipped: loaded.value.skipped });
         return ok({ ...ctx, ...loaded.value });
       };
     }),
@@ -329,7 +330,7 @@ export default defineModule({
       output: { type: "object", properties: { jobs: { type: "integer" } }, required: ["jobs"] },
     },
     loadEntry: (route: string) => ({
-      summary: `Load the entry the event of import route ${route} names (data jobId, entry, pass, nonce, generation) into body, payload, query, params and files as a request would carry it, claim it for this run, and write the job's creator to actor and the ids to rewrite to remap. Refuses any trigger but the route's own events; ends the run at once (skipped) for a cancelled job, a settled entry, a claim another run holds and a change to the importing account itself`,
+      summary: `Load the entry the event of import route ${route} names (data jobId, entry, pass, nonce, generation) into body, payload, query, params and files as a request would carry it, claim it for this run, and write the job's creator to actor, the job's mode and its report to transferJob and the ids to rewrite to remap. Refuses any trigger but the route's own events; ends the run at once (skipped) for a cancelled job, a settled entry, a claim another run holds and a change to the importing account itself`,
       reads: ["payload"],
       writes: ROUTE_WRITES,
       input: { type: "object", properties: { jobId: { type: "string" }, entry: { type: "integer" }, pass: { type: "string" }, nonce: { type: "string" }, generation: { type: "integer" } }, additionalProperties: true },

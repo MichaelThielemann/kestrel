@@ -47,11 +47,36 @@ export interface ImportCheck {
   path?: ImportPathCheck;
 }
 
+/** A line a step adds to the job report about the entry its run writes. */
+export interface TransferReportLine {
+  /** A short machine-readable word, e.g. `state-not-kept`. */
+  reason: string;
+  /** The id of the document the line is about. */
+  document: string;
+  locale?: string;
+  /** The field of the entry the line is about. */
+  field?: string;
+  /** The value of the file that was not written. */
+  value?: string;
+  /** The value written instead. */
+  written?: string;
+}
+
+/** Which kind of job a run belongs to, and where its steps report what they did not take from the file. */
+export interface TransferJob {
+  /** `"migration"` keeps the source ids; any other value, like an absent member, means an import. */
+  mode: "import" | "migration";
+  /** Adds a line to the report of the entry this run writes; the line is kept only when the run succeeds. */
+  report(line: TransferReportLine): void;
+}
+
 declare global {
   namespace Kestrel {
     interface ContextExtensions {
       /** The user an event run acts for; written only by the step that loads the run's work. */
       actor?: Actor;
+      /** The job of an event run; written only by the step that loads the run's work, never by a trigger. */
+      transferJob?: TransferJob;
       /** The id table a run rewrites references with. */
       remap?: Remap;
       /** Every reference the rewriting step saw in the entry. */

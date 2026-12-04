@@ -3255,6 +3255,11 @@
           "primaryKey": false,
           "type": "REAL"
         },
+        "notes": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
         "outcome": {
           "notNull": false,
           "primaryKey": false,
@@ -3377,6 +3382,10 @@
         },
         "n": {
           "type": "number",
+          "unique": false
+        },
+        "notes": {
+          "type": "json",
           "unique": false
         },
         "outcome": {

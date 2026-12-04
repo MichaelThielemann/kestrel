@@ -3,6 +3,7 @@ import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
 import type { TransferConfig } from "./config.ts";
+import type { TransferReportLine } from "@michaelthielemann/kestrel-contracts/transferContext";
 import { ENTRIES, JOBS, UNSCHEDULED, type ConflictMode, type EntryCheck, type EntryFailure, type EntryRow, type JobRow, type Mode, type Outcome, type Pass } from "./store.ts";
 
 const DAY_MS = 86_400_000;
@@ -22,6 +23,8 @@ export interface ReportEntry {
   passes: Pass[];
   attempts: number;
   failure: EntryFailure | null;
+  /** What the steps of the entry's runs did not take from the file, e.g. a workflow state they did not keep. */
+  notes: TransferReportLine[];
   problems: Pick<EntryCheck, "missing" | "broken" | "cycle" | "defer" | "path">;
 }
 
@@ -135,7 +138,7 @@ export function createControl(config: TransferConfig, deps: { db: Persistence; n
         if (check?.cycle) problems.cycle = check.cycle;
         if (row.defer) problems.defer = row.defer;
         if (check?.path) problems.path = check.path;
-        return { entry: row.n, area: row.area, collection: row.collection, locale: row.locale, sourceId: row.sourceId, targetId: row.targetId ?? check?.existingId ?? null, label: labelOf(row), check: check?.status ?? null, outcome: row.outcome, reason: row.reason ?? check?.reason ?? null, passes: row.passes, attempts: row.attempts, failure: row.failure ?? check?.failure ?? null, problems };
+        return { entry: row.n, area: row.area, collection: row.collection, locale: row.locale, sourceId: row.sourceId, targetId: row.targetId ?? check?.existingId ?? null, label: labelOf(row), check: check?.status ?? null, outcome: row.outcome, reason: row.reason ?? check?.reason ?? null, passes: row.passes, attempts: row.attempts, failure: row.failure ?? check?.failure ?? null, notes: row.notes ?? [], problems };
       });
       return ok({ items, total: page.value.total });
     },

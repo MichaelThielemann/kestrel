@@ -1,13 +1,15 @@
-import "@michaelthielemann/kestrel-contracts/authn";
+import type { Identity } from "@michaelthielemann/kestrel-contracts/authn";
+import { AUTHZ, type AuthzError } from "@michaelthielemann/kestrel-contracts/authz";
 import "@michaelthielemann/kestrel-contracts/revisions";
+import "@michaelthielemann/kestrel-contracts/transferContext";
 import "@michaelthielemann/kestrel-contracts/verifiedUser";
 import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
 import { EVENTS, type Events } from "@michaelthielemann/kestrel-contracts/events";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
 import { WORKFLOW, type WorkflowActor } from "@michaelthielemann/kestrel-contracts/workflow";
-import { first, stepFactory, type Context, type Step } from "@michaelthielemann/kestrel/context";
+import { first, stepFactory, type Context, type Step, type StepResult } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
-import { isErr, ok } from "@michaelthielemann/kestrel/result";
+import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { bootProblems } from "./checks.ts";
 import { configSchema, expandWorkflows } from "./definitions.ts";
 import { APPLY_INPUT, APPLY_QUERY, DUE_OUTPUT, ENTRY, EVENT_INPUT, SKIPPED, HISTORY_PAGE, LOCALE_QUERY, REASSIGN, SCHEDULE, SCHEDULE_INPUT, STATUS, guardArgument, historyQuery, plainArgument, transitionArgument, type GuardArgument, type TransitionArgument } from "./describe.ts";
@@ -17,7 +19,9 @@ import { createWorkflowDefault, type Located, type WorkflowDefault } from "./imp
 /** The event `workflow.emitDue` raises once per due schedule it claimed. */
 export const DUE_EVENT = "workflow.due";
 
-type Instance = WorkflowDefault & { events: Events | undefined };
+type Can = (identity: Identity, permission: string) => Promise<Result<boolean, AuthzError>>;
+
+type Instance = WorkflowDefault & { events: Events | undefined; can: Can | undefined };
 
 export { configSchema } from "./definitions.ts";
 
@@ -44,7 +48,11 @@ function countOf(ctx: Context, key: string): number | undefined {
   return Number.isInteger(value) && value >= 0 ? value : undefined;
 }
 
-function guardStep(workflow: WorkflowDefault, argument: GuardArgument): Step {
+function textOf(value: unknown): string {
+  return typeof value === "string" ? value : JSON.stringify(value);
+}
+
+function guardStep(workflow: Instance, argument: GuardArgument): Step {
   const definition = workflow.workflows[argument.collection]?.definition;
   if (definition === undefined) throw new Error(`workflow.guard:${argument.collection}: no workflow for "${argument.collection}"`);
   return async (ctx) => {
@@ -65,7 +73,25 @@ function guardStep(workflow: WorkflowDefault, argument: GuardArgument): Step {
 
     const given = Object.hasOwn(ctx.payload, field) ? ctx.payload[field] : undefined;
     const imported = argument.origin === "import";
+    const migration = imported && ctx.transferJob?.mode === "migration" ? ctx.transferJob : undefined;
+    const replace = (written: string) => {
+      migration?.report({ reason: "state-not-kept", document: ctx.params.id ?? "", locale: target.target.locale, field, value: textOf(given), written });
+      return set(written);
+    };
+    const keepIfAllowed = async (): Promise<StepResult> => {
+      if (given === undefined || given === initial) return set(initial);
+      if (typeof given === "string" && states[given] !== undefined && ctx.identity !== undefined && workflow.can !== undefined) {
+        const permissions = new Set(Object.values(definition.transitions).filter((transition) => transition.to === given).map((transition) => transition.permission));
+        for (const permission of permissions) {
+          const allowed = await workflow.can(ctx.identity, permission);
+          if (isErr(allowed)) return ctx.fail(allowed.error);
+          if (allowed.value) return set(given);
+        }
+      }
+      return replace(initial);
+    };
     const startFresh = () => {
+      if (migration !== undefined) return keepIfAllowed();
       if (imported || given === undefined) return set(initial);
       if (given !== initial) return refuse("transition-required", `a new ${argument.collection} starts in "${initial}"; change "${field}" with a transition`, null);
       return ok(ctx);
@@ -74,12 +100,13 @@ function guardStep(workflow: WorkflowDefault, argument: GuardArgument): Step {
     if (ctx.params.id === undefined) return startFresh();
     const stored = await workflow.storedState(target);
     if (isErr(stored)) return ctx.fail(stored.error);
-    if (!stored.value.exists) return imported ? set(initial) : ok(ctx);
+    if (!stored.value.exists) return imported ? startFresh() : ok(ctx);
     const state = stored.value.state;
     if (state !== null && states[state]?.locked === true) return refuse("locked", `the document is in "${state}", which only a transition leaves`, state);
     if (state === null) return startFresh();
     if (given === undefined || given === state) return ok(ctx);
-    if (imported || ctx.revisionParent !== undefined) return set(state);
+    if (imported) return replace(state);
+    if (ctx.revisionParent !== undefined) return set(state);
     return refuse("transition-required", `"${field}" is "${state}"; change it with a transition`, state);
   };
 }
@@ -107,7 +134,7 @@ export default defineModule({
   name: "workflow/default",
   provides: [WORKFLOW],
   requires: [PERSISTENCE, CONTENT],
-  optional: [EVENTS],
+  optional: [EVENTS, AUTHZ],
   emits: [DUE_EVENT],
   configSchema,
 
@@ -115,7 +142,9 @@ export default defineModule({
     const content = deps.get(CONTENT);
     const workflows = expandWorkflows(config, content.model());
     const workflow = await createWorkflowDefault(config, workflows, { db: deps.get(PERSISTENCE), content });
-    return Object.assign(workflow, { events: deps.find(EVENTS) });
+    const authz = deps.find(AUTHZ);
+    const can: Can | undefined = authz === undefined ? undefined : (identity, permission) => authz.can(identity, permission);
+    return Object.assign(workflow, { events: deps.find(EVENTS), can });
   },
 
   attach(workflow, kestrel) {
@@ -232,8 +261,8 @@ export default defineModule({
 
   describe: () => ({
     guard: (arg: string) => ({
-      summary: `Before a content write of ${parseStepArgument(arg).target}: refuse a change of the workflow state, keep the stored state on a restore or an import, and refuse to remove a live translation`,
-      reads: ["params.id?", "params.locale?", "payload", "revisionParent?"],
+      summary: `Before a content write of ${parseStepArgument(arg).target}: refuse a change of the workflow state, keep the stored state on a restore or an import, start a migrated document in the file's state only where the job's creator may move it there and report every state not kept, and refuse to remove a live translation`,
+      reads: parseStepArgument(arg).raw.origin === "import" ? ["params.id?", "params.locale?", "payload", "revisionParent?", "identity?", "transferJob?"] : ["params.id?", "params.locale?", "payload", "revisionParent?"],
       writes: ["payload?"],
       query: LOCALE_QUERY,
       errors: { 409: "the write would change the workflow state, the document is in a locked state, or the translation is live" },

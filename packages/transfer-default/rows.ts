@@ -5,7 +5,7 @@ import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Content } from "@michaelthielemann/kestrel-contracts/content";
 import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
-import type { Actor, Remap } from "@michaelthielemann/kestrel-contracts/transferContext";
+import type { Actor, Remap, TransferJob } from "@michaelthielemann/kestrel-contracts/transferContext";
 import type { TransferRoute } from "./derive.ts";
 import type { PlanRow } from "./plan.ts";
 import { ENTRIES, type EntryRow, type JobRow, type Outcome } from "./store.ts";
@@ -15,6 +15,7 @@ const PAGE = 500;
 /** What `transfer.loadEntry` puts on the context of a run: the entry as a request would carry it, and who acts. */
 export interface LoadedEntry {
   actor: Actor;
+  transferJob: TransferJob;
   params: Record<string, string>;
   body: Record<string, unknown>;
   query: Record<string, unknown>;
@@ -52,7 +53,7 @@ async function stagedFile(blobs: Blobstore, row: EntryRow): Promise<Result<Uint8
 }
 
 /** The request an entry stands for in a run of `route`: its fields, locale, target id and, for a medium, its staged file. */
-export async function requestOf(blobs: Blobstore, route: TransferRoute, row: EntryRow, target: string | null): Promise<Result<Omit<LoadedEntry, "actor" | "remap">, KestrelError>> {
+export async function requestOf(blobs: Blobstore, route: TransferRoute, row: EntryRow, target: string | null): Promise<Result<Omit<LoadedEntry, "actor" | "transferJob" | "remap">, KestrelError>> {
   const id: Record<string, string> = target === null || route.kind === "set" ? {} : { id: target };
   const plain = (body: Record<string, unknown>, query: Record<string, unknown> = {}) => ok({ params: id, body, query, payload: { ...query, ...body }, files: [] });
   const data = row.data;

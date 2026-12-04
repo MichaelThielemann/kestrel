@@ -4181,7 +4181,8 @@
         "content@1"
       ],
       "optional": [
-        "events@1"
+        "events@1",
+        "authz@1"
       ],
       "config": {
         "schema": {
@@ -15745,7 +15746,7 @@
       "module": "workflow/default",
       "factory": true,
       "description": {
-        "summary": "Before a content write of <arg>: refuse a change of the workflow state, keep the stored state on a restore or an import, and refuse to remove a live translation",
+        "summary": "Before a content write of <arg>: refuse a change of the workflow state, keep the stored state on a restore or an import, start a migrated document in the file's state only where the job's creator may move it there and report every state not kept, and refuse to remove a live translation",
         "reads": [
           "params.id?",
           "params.locale?",
@@ -17827,7 +17828,7 @@
           "name": "workflow.guard",
           "module": "workflow/default",
           "description": {
-            "summary": "Before a content write of news: refuse a change of the workflow state, keep the stored state on a restore or an import, and refuse to remove a live translation",
+            "summary": "Before a content write of news: refuse a change of the workflow state, keep the stored state on a restore or an import, start a migrated document in the file's state only where the job's creator may move it there and report every state not kept, and refuse to remove a live translation",
             "reads": [
               "params.id?",
               "params.locale?",
@@ -19797,7 +19798,7 @@
           "name": "workflow.guard",
           "module": "workflow/default",
           "description": {
-            "summary": "Before a content write of news: refuse a change of the workflow state, keep the stored state on a restore or an import, and refuse to remove a live translation",
+            "summary": "Before a content write of news: refuse a change of the workflow state, keep the stored state on a restore or an import, start a migrated document in the file's state only where the job's creator may move it there and report every state not kept, and refuse to remove a live translation",
             "reads": [
               "params.id?",
               "params.locale?",
@@ -39749,7 +39750,7 @@
           "name": "workflow.guard",
           "module": "workflow/default",
           "description": {
-            "summary": "Before a content write of news: refuse a change of the workflow state, keep the stored state on a restore or an import, and refuse to remove a live translation",
+            "summary": "Before a content write of news: refuse a change of the workflow state, keep the stored state on a restore or an import, start a migrated document in the file's state only where the job's creator may move it there and report every state not kept, and refuse to remove a live translation",
             "reads": [
               "params.id?",
               "params.locale?",

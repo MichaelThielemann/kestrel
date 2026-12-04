@@ -9,7 +9,7 @@ import type { Content } from "@michaelthielemann/kestrel-contracts/content";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
-import type { FoundRef, ImportCheck } from "@michaelthielemann/kestrel-contracts/transferContext";
+import type { FoundRef, ImportCheck, TransferReportLine } from "@michaelthielemann/kestrel-contracts/transferContext";
 import type { TransferConfig } from "./config.ts";
 import { checkPipelineOf, CONTENT_KINDS, scheduledEvent, type RouteKind, type TransferRoute } from "./derive.ts";
 import { completeChecks, outsideRefs, planImport, summarize, targetKey, type Decision } from "./plan.ts";
@@ -60,6 +60,12 @@ function eventData(value: Record<string, unknown>): { jobId: string; entry: numb
   return { jobId, entry, pass, nonce, generation };
 }
 
+function withLines(stored: TransferReportLine[] | null, lines: TransferReportLine[]): Partial<Pick<EntryRow, "notes">> {
+  if (lines.length === 0) return {};
+  const known = new Set((stored ?? []).map((line) => JSON.stringify(line)));
+  return { notes: [...(stored ?? []), ...lines.filter((line) => !known.has(JSON.stringify(line)))] };
+}
+
 /** Runs the check pass, the import and the relink pass of the jobs, entry by entry, through the derived pipelines. */
 export function createScheduler(config: TransferConfig, deps: SchedulerDeps, info: { remapped: () => ReadonlySet<string> }) {
   const { db, blobs, events, now } = deps;
@@ -71,6 +77,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
   const pending = new Set<Promise<unknown>>();
   let running: Promise<void> | null = null;
   let again = false;
+  const reported = new Map<string, TransferReportLine[]>();
 
   const settle = async (row: EntryRow, patch: Partial<EntryRow>): Promise<KestrelError | null> => {
     const updated = await db.updateOne<EntryRow>(ENTRIES, row.id, { ...patch, updatedAt: now() });
@@ -442,7 +449,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     });
   };
 
-  const recordEnd = async (event: RunEndEvent): Promise<KestrelError | null> => {
+  const recordEnd = async (event: RunEndEvent, lines: TransferReportLine[]): Promise<KestrelError | null> => {
     const found = await db.findOne<EntryRow>(ENTRIES, { runId: event.runId, state: "running" });
     if (isErr(found)) return found.error;
     const row = found.value;
@@ -456,11 +463,11 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     const passes: Pass[] = [...row.passes, row.pass ?? "import"];
     let patch: Partial<EntryRow>;
     if (event.status < 400) {
-      patch = row.pass === "check" ? { state: "settled", check: row.check ?? { status: "new" }, failure: null } : { state: "settled", outcome: row.pass === "import" && row.relink ? "deferred" : written, failure: null, passes };
+      patch = row.pass === "check" ? { state: "settled", check: row.check ?? { status: "new" }, failure: null } : { state: "settled", outcome: row.pass === "import" && row.relink ? "deferred" : written, failure: null, passes, ...withLines(row.notes, lines) };
     } else if (row.pass === "import" && route !== undefined && CREATES.includes(route.kind) && row.claims > 1 && event.status === 409 && event.details?.reason === "exists") {
       const job = await db.findOne<JobRow>(JOBS, { id: row.jobId });
       if (isErr(job)) return job.error;
-      patch = { state: "settled", outcome: row.relink ? "deferred" : "created", reason: job.value?.mode === "migration" ? "exists-possibly-written-by-this-job" : "written-before-lost-outcome", failure: null, passes };
+      patch = { state: "settled", outcome: row.relink ? "deferred" : "created", reason: job.value?.mode === "migration" ? "exists-possibly-written-by-this-job" : "written-before-lost-outcome", failure: null, passes, ...withLines(row.notes, lines) };
     } else if (retryable && row.attempts < config.maxAttempts) {
       patch = { state: "retrying", failure: fail };
     } else if (row.pass === "check") {
@@ -487,8 +494,10 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
 
     /** Records the end of a run of an entry: only the run that holds the entry's claim counts. */
     runEnded(event: RunEndEvent): void {
+      const lines = reported.get(event.runId) ?? [];
+      reported.delete(event.runId);
       if (stopped || event.trigger.kind !== "event" || !event.trigger.name.startsWith("transfer.") || !event.trigger.name.endsWith(".scheduled")) return;
-      const recording = recordEnd(event).then((failed) => {
+      const recording = recordEnd(event, lines).then((failed) => {
         if (failed !== null) deps.logger?.error("transfer/default: recording the end of an entry's run failed; transfer.advance retries the entry after stuckAfterSeconds", { runId: event.runId, error: failed.message });
         nudge();
       });
@@ -548,7 +557,10 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
         ids = mapped.value;
       }
       const defer = event.pass === "import" && row.defer !== null && row.defer.length > 0 ? { defer: row.defer } : {};
-      return ok({ actor: { userId: job.value.userId }, ...request.value, remap: { ids, ...defer } });
+      const report = (line: TransferReportLine) => {
+        reported.set(runId, [...(reported.get(runId) ?? []), line]);
+      };
+      return ok({ actor: { userId: job.value.userId }, transferJob: { mode: job.value.mode ?? "import", report }, ...request.value, remap: { ids, ...defer } });
     },
   };
 }

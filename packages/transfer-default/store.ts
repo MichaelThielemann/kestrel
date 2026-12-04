@@ -1,5 +1,5 @@
 import type { Document, Schema } from "@michaelthielemann/kestrel-contracts/persistence";
-import type { FoundRef, ImportCheckStatus, ImportPathCheck } from "@michaelthielemann/kestrel-contracts/transferContext";
+import type { FoundRef, ImportCheckStatus, ImportPathCheck, TransferReportLine } from "@michaelthielemann/kestrel-contracts/transferContext";
 import type { Part } from "./source.ts";
 
 export const JOBS = "transfer_jobs";
@@ -55,6 +55,7 @@ export const ENTRIES_SCHEMA: Schema = {
   outcome: "string",
   reason: "string",
   failure: "json",
+  notes: "json",
   passes: "json",
   wave: "number",
   defer: "json",
@@ -193,6 +194,8 @@ export interface EntryRow extends Document {
   outcome: Outcome | null;
   reason: string | null;
   failure: EntryFailure | null;
+  /** What the steps of the entry's successful runs reported they did not take from the file, e.g. a workflow state. */
+  notes: TransferReportLine[] | null;
   passes: Pass[];
   wave: number | null;
   defer: string[] | null;
@@ -216,6 +219,7 @@ export const UNSCHEDULED = {
   outcome: null,
   reason: null,
   failure: null,
+  notes: null,
   wave: null,
   defer: null,
   relink: false,

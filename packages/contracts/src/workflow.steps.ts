@@ -42,8 +42,12 @@ export interface WorkflowStepAccess {
  * paths and names; query parameters and body fields stay in `query` and `input`, never in `reads`.
  *
  * - `guard`: before every content write of the collection; refuses a status change, or replaces the status in
- *   `payload` where a restore or an import (`origin=import`) keeps it. Before a translation removal it runs as
- *   `write=removeTranslation` and refuses to remove a locale in the live state.
+ *   `payload` where a restore or an import (`origin=import`) keeps it. With `origin=import` in a run whose
+ *   `transferJob` is a migration, a new document keeps the file's status only when it is the initial state or
+ *   `identity` holds the permission of a transition into it, and every status not kept is reported through
+ *   `transferJob`. It declares the reads of `identity` and `transferJob` only with `origin=import`, the one argument
+ *   under which it reads them. Before a translation removal it runs as `write=removeTranslation` and refuses to remove a locale
+ *   in the live state.
  * - `apply`: runs one transition for the caller in `identity`; `result` is the updated document plus `_workflow`,
  *   the `HistoryEntry` written. A stored `updatedAt` other than `expectedUpdatedAt` is refused as stale.
  * - `status`, `history`: `result` is a `WorkflowStatus` or a `Page<HistoryEntry>`.
@@ -55,7 +59,7 @@ export interface WorkflowStepAccess {
  *   schedules to the `verifiedUser` a preceding step checked, or to the anonymous actor.
  */
 export const WORKFLOW_STEP_ACCESS = {
-  "workflow.guard": { reads: ["params.id?", "params.locale?", "payload", "revisionParent?"], writes: ["payload?"], args: ["origin?", "write?"], query: ["locale?"], input: [] },
+  "workflow.guard": { reads: ["params.id?", "params.locale?", "payload", "revisionParent?", "identity?", "transferJob?"], writes: ["payload?"], args: ["origin?", "write?"], query: ["locale?"], input: [] },
   "workflow.apply": { reads: ["params.id", "identity"], writes: ["result"], args: ["transition"], query: ["locale?", "expectedUpdatedAt?"], input: ["comment?"] },
   "workflow.status": { reads: ["params.id", "identity"], writes: ["result"], args: [], query: ["locale?"], input: [] },
   "workflow.history": { reads: ["params.id"], writes: ["result"], args: [], query: ["locale?", "limit?", "offset?"], input: [] },

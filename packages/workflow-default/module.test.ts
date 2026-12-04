@@ -15,6 +15,7 @@ import eventsDirect from "@michaelthielemann/kestrel-events-direct";
 import revisionsModule from "@michaelthielemann/kestrel-revisions-default";
 import { WORKFLOW_STEP_ACCESS, type WorkflowStepAccess, type WorkflowStepName } from "@michaelthielemann/kestrel-contracts/workflow.steps";
 import "@michaelthielemann/kestrel-contracts/revisions";
+import type { TransferReportLine } from "@michaelthielemann/kestrel-contracts/transferContext";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
 import module from "./module.ts";
 
@@ -54,6 +55,28 @@ const testRestore = defineModule({
   describe: () => ({ snapshot: { summary: "puts the body on the context as a restored snapshot", reads: [], writes: ["payload", "revisionParent"], input: { type: "object", additionalProperties: true } } }),
 });
 
+const reported: TransferReportLine[] = [];
+
+const testJob = defineModule({
+  name: "test/job",
+  provides: [],
+  requires: [],
+  configSchema: z.object({}).strict(),
+  async setup() {
+    return {};
+  },
+  steps: () => ({
+    migration: async (ctx: Context) => {
+      const user = ctx.headers["x-user"];
+      const identity = user === undefined ? {} : { identity: { id: `u-${user}`, claims: { username: user, roles: [user] } } };
+      const status = ctx.headers["x-status"];
+      const payload = status === undefined ? ctx.payload : { ...ctx.payload, status };
+      return ok({ ...ctx, ...identity, payload, transferJob: { mode: "migration" as const, report: (line: TransferReportLine) => void reported.push(line) } });
+    },
+  }),
+  describe: () => ({ migration: { summary: "marks the run as one of a migration job, acting for the x-user header when it is set and putting the x-status header into the payload past the input schema", reads: [], writes: ["transferJob", "identity?", "payload?"] } }),
+});
+
 const PAGES = {
   kind: "multi" as const,
   fields: { title: { type: "text" as const, required: true, localized: true }, status: { type: "enum" as const, options: ["draft", "published"], localized: true } },
@@ -75,28 +98,36 @@ const PIPELINES: PipelineDefinition[] = [
   definePipeline({ name: "pageWorkflowHistory", steps: [...SIGNED, "authz.require:pages.manage", "workflow.history:pages"] }),
 ];
 
+const MIGRATION: PipelineDefinition[] = [
+  definePipeline({ name: "migratePage", steps: ["test.migration", { atomic: ["workflow.guard:pages?origin=import", "content.createWithId:pages"] }] }),
+  definePipeline({ name: "migrateUpdatePage", steps: ["test.migration", { atomic: ["workflow.guard:pages?origin=import", "content.update:pages"] }] }),
+];
+
 interface Extras {
+  authz?: boolean;
   events?: boolean;
   triggers?: ({ event: string; pipeline: string } | { http: string; pipeline: string })[];
 }
 
 async function boot(pipelines: PipelineDefinition[] = PIPELINES, collections: Record<string, unknown> = { pages: "default" }, extras: Extras = {}): Promise<Kestrel> {
   const events = extras.events === true;
+  const authz = extras.authz !== false;
   return bootKestrel({
     config: {
       modules: [
         { use: "@michaelthielemann/kestrel-persistence-sqlite", config: { file: ":memory:" } },
         { use: "@michaelthielemann/kestrel-content-default", config: { locales: ["de", "en"], defaultLocale: "de", types: { pages: PAGES } } },
-        { use: "@michaelthielemann/kestrel-authz-roles", config: { roles: ROLES } },
+        ...(authz ? [{ use: "@michaelthielemann/kestrel-authz-roles", config: { roles: ROLES } }] : []),
         { use: "./authn.ts", config: {} },
         { use: "./restore.ts", config: {} },
+        { use: "./job.ts", config: {} },
         { use: "@michaelthielemann/kestrel-workflow-default", config: { collections } },
         ...(events ? [{ use: "@michaelthielemann/kestrel-events-inmemory", config: {} }, { use: "@michaelthielemann/kestrel-events-direct", config: {} }, { use: "@michaelthielemann/kestrel-revisions-default", config: {} }] : []),
       ],
       triggers: extras.triggers ?? [],
       http: null,
     },
-    modules: [persistenceModule, contentModule, authzModule, testAuthn, testRestore, module, ...(events ? [eventsModule, eventsDirect, revisionsModule] : [])],
+    modules: [persistenceModule, contentModule, ...(authz ? [authzModule] : []), testAuthn, testRestore, testJob, module, ...(events ? [eventsModule, eventsDirect, revisionsModule] : [])],
     pipelines,
     logger: silentLogger,
   });
@@ -191,6 +222,76 @@ describe("workflow/default in a booted instance", () => {
   });
 });
 
+describe("workflow/default in a migration job", () => {
+  const ID = "0b6f3c1e-6a43-4c55-9d1e-2f7a8b9c0d11";
+  const migrate = (user: string | null, status: string, kestrel: Kestrel) =>
+    kestrel.run("migratePage", { trigger, headers: user === null ? {} : as(user), params: { id: ID }, body: { title: "Moved", status } });
+
+  afterEach(() => {
+    reported.length = 0;
+  });
+
+  it("keeps the file's state for a creator who holds the permission of a transition into it", async () => {
+    const kestrel = await boot([...PIPELINES, ...MIGRATION]);
+    const run = await migrate("publisher", "published", kestrel);
+    expect(run.status).toBe(200);
+    expect(doc(run.result).status).toBe("published");
+    expect(reported).toEqual([]);
+    const history = await kestrel.run("pageWorkflowHistory", { trigger, headers: as("editor"), params: { id: ID } });
+    expect(boundaryCast<{ total: number }>(history.result, "json").total).toBe(0);
+  });
+
+  it("starts the document in the initial state and reports the state for a creator without that permission", async () => {
+    const kestrel = await boot([...PIPELINES, ...MIGRATION]);
+    const run = await migrate("editor", "published", kestrel);
+    expect(doc(run.result).status).toBe("draft");
+    expect(reported).toEqual([{ reason: "state-not-kept", document: ID, locale: "de", field: "status", value: "published", written: "draft" }]);
+  });
+
+  it("keeps the initial state without a report line, whoever creates it", async () => {
+    const kestrel = await boot([...PIPELINES, ...MIGRATION]);
+    expect(doc((await migrate(null, "draft", kestrel)).result).status).toBe("draft");
+    expect(reported).toEqual([]);
+  });
+
+  it("starts the document in the initial state and reports a state the workflow does not know", async () => {
+    const kestrel = await boot([...PIPELINES, ...MIGRATION]);
+    const run = await kestrel.run("migratePage", { trigger, headers: { ...as("publisher"), "x-status": "archived" }, params: { id: ID }, body: { title: "Moved" } });
+    expect(doc(run.result).status).toBe("draft");
+    expect(reported).toEqual([expect.objectContaining({ document: ID, locale: "de", value: "archived", written: "draft" })]);
+    const inBody = await kestrel.run("migratePage", { trigger, headers: as("publisher"), params: { id: "0b6f3c1e-6a43-4c55-9d1e-2f7a8b9c0d12" }, body: { title: "Moved", status: "archived" } });
+    expect(inBody.status).toBe(400);
+    expect(inBody.step).toBe("content.createWithId:pages");
+  });
+
+  it("starts the document in the initial state and reports the state without an identity or without an authz@1 provider", async () => {
+    const kestrel = await boot([...PIPELINES, ...MIGRATION]);
+    expect(doc((await migrate(null, "published", kestrel)).result).status).toBe("draft");
+    const bare = await boot(MIGRATION, { pages: "default" }, { authz: false });
+    expect(doc((await migrate("publisher", "published", bare)).result).status).toBe("draft");
+    expect(reported).toEqual([expect.objectContaining({ value: "published", written: "draft" }), expect.objectContaining({ value: "published", written: "draft" })]);
+  });
+
+  it("keeps the stored state of a document the migration writes onto, and reports the file's state", async () => {
+    const kestrel = await boot([...PIPELINES, ...MIGRATION]);
+    const page = await createDraft(kestrel);
+    expect((await kestrel.run("transitionPagePublish", { trigger, headers: as("publisher"), params: { id: page.id } })).status).toBe(200);
+    const run = await kestrel.run("migrateUpdatePage", { trigger, headers: as("publisher"), params: { id: page.id }, body: { title: "Moved", status: "draft" } });
+    expect(doc(run.result).status).toBe("published");
+    expect(reported).toEqual([{ reason: "state-not-kept", document: page.id, locale: "de", field: "status", value: "draft", written: "published" }]);
+  });
+
+  it("ignores a migration job on the context of a write without origin=import", async () => {
+    const pipelines = [...PIPELINES, definePipeline({ name: "jobUpdatePage", steps: ["test.migration", { atomic: ["workflow.guard:pages", "content.update:pages"] }] })];
+    const kestrel = await boot(pipelines);
+    const page = await createDraft(kestrel);
+    const refused = await kestrel.run("jobUpdatePage", { trigger, headers: as("publisher"), params: { id: page.id }, body: { status: "published" } });
+    expect(refused.status).toBe(409);
+    expect(refused.details).toMatchObject({ reason: "transition-required" });
+    expect(reported).toEqual([]);
+  });
+});
+
 describe("workflow/default boot checks", () => {
   const without = (name: string, steps: PipelineDefinition["steps"]): PipelineDefinition[] => [...PIPELINES.filter((p) => p.name !== name), definePipeline({ name, steps })];
 
@@ -232,12 +333,15 @@ describe("workflow/default describe()", () => {
     const kestrel = await boot();
     const steps = kestrel.describe().steps.filter((step) => step.module === "workflow/default");
     expect(steps.length).toBeGreaterThan(0);
+    const importGuard = kestrel.describe().pipelines.find((pipeline) => pipeline.name === "importPage");
+    expect(JSON.stringify(importGuard)).toContain("transferJob?");
     for (const step of steps) {
       const declared: WorkflowStepAccess | undefined = WORKFLOW_STEP_ACCESS[boundaryCast<WorkflowStepName>(step.name, "host")];
       expect(declared, step.name).toBeDefined();
       const description: StepDescription = step.description;
       const bare = (keys: readonly string[]) => keys.map((key) => key.replace(/\?$/, "")).sort();
-      expect([...description.reads], step.name).toEqual([...declared.reads]);
+      const reads = step.name === "workflow.guard" ? declared.reads.filter((read) => read !== "identity?" && read !== "transferJob?") : declared.reads;
+      expect([...description.reads], step.name).toEqual([...reads]);
       expect([...description.writes], step.name).toEqual([...declared.writes]);
       expect(Object.keys(description.query ?? {}).sort(), step.name).toEqual(bare(declared.query));
       const input = boundaryCast<{ properties?: Record<string, unknown>; required?: string[] } | undefined>(description.input, "host");

@@ -37,6 +37,7 @@ const blobstore = defineModule({
 const LOCKED = new Set<string>();
 const FLAKY = new Set<string>();
 const BROKEN = new Set<string>();
+const NOTED = new Map<string, number>();
 const titleOf = (ctx: Context): unknown => (typeof ctx.body === "object" && ctx.body !== null && "title" in ctx.body ? ctx.body.title : undefined);
 
 const signIn = defineModule({
@@ -53,6 +54,15 @@ const signIn = defineModule({
       const title = titleOf(ctx);
       return typeof title === "string" && LOCKED.has(title) ? ctx.fail(failure("CONFLICT", "the page is locked", { details: { reason: "locked" } })) : ok(ctx);
     },
+    note: async (ctx: Context) => {
+      const title = titleOf(ctx);
+      const seen = typeof title === "string" ? NOTED.get(title) : undefined;
+      if (typeof title === "string" && seen !== undefined && ctx.transferJob !== undefined) {
+        NOTED.set(title, seen + 1);
+        ctx.transferJob.report({ reason: "noted", document: ctx.params.id ?? "", value: ctx.transferJob.mode, written: String(seen + 1) });
+      }
+      return ok(ctx);
+    },
     flaky: async (ctx: Context) => {
       const title = titleOf(ctx);
       if (typeof title === "string" && FLAKY.delete(title)) return ctx.fail(failure("TRANSIENT", "the answer was lost"));
@@ -63,6 +73,7 @@ const signIn = defineModule({
   describe: () => ({
     as: { summary: "the caller named by the x-user-id header", reads: [], writes: ["identity"] },
     lock: { summary: "refuses a page whose title is locked", reads: ["body"], writes: [] },
+    note: { summary: "adds a line to the job report for a page whose title is noted, counting the runs that saw it", reads: ["body", "params.id?", "transferJob?"], writes: [] },
     flaky: { summary: "fails once, after the write, for a page whose title is flaky or broken", reads: ["body"], writes: [] },
   }),
 });
@@ -70,7 +81,7 @@ const signIn = defineModule({
 const PAGES = { kind: "multi" as const, fields: { title: { type: "text" as const, required: true, localized: true }, parent: { type: "ref" as const, to: "pages" }, related: { type: "ref" as const, to: "pages" } } };
 
 const SAVE: PipelineDefinition[] = [
-  definePipeline({ name: "createPage", steps: ["authn.requireUser", "authz.requireRole", "authz.require:pages.write", "test.lock", { atomic: ["references.check:pages", "content.create:pages", "references.index:pages"] }, "test.flaky"] }),
+  definePipeline({ name: "createPage", steps: ["authn.requireUser", "authz.requireRole", "authz.require:pages.write", "test.note", "test.lock", { atomic: ["references.check:pages", "content.create:pages", "references.index:pages"] }, "test.flaky"] }),
   definePipeline({ name: "updatePage", steps: ["authn.requireUser", "authz.requireRole", "authz.require:pages.write", { atomic: ["references.check:pages", "content.update:pages", "references.index:pages"] }] }),
   definePipeline({ name: "createUser", steps: ["authn.requireUser", "authz.requireRole", "authz.require:users.manage", "authn.requireRecentAuth:300", "authn.createUser"] }),
   definePipeline({ name: "updateUser", steps: ["authn.requireUser", "authz.requireRole", "authz.require:users.manage", "authn.requireRecentAuth:300", { atomic: ["authn.updateUser"] }] }),
@@ -110,6 +121,7 @@ afterEach(async () => {
   LOCKED.clear();
   FLAKY.clear();
   BROKEN.clear();
+  NOTED.clear();
   for (const kestrel of booted.splice(0)) await kestrel.stop();
 });
 
@@ -345,6 +357,18 @@ describe("transfer/default import", () => {
     const { entries } = await run(kestrel, admin, transferFile([]), "migration");
     expect(entries.find((entry) => entry.area === "content" && entry.sourceId === C)).toMatchObject({ outcome: "created", reason: "exists-possibly-written-by-this-job", failure: null });
     expect(await page(kestrel, C)).toMatchObject({ title: "Kontakt", parent: B });
+  });
+
+  it("keeps the report lines of the run that settles an entry, and drops those of a run that failed", async () => {
+    const kestrel = await boot("queue");
+    const admin = await seedAdmin(kestrel);
+    NOTED.set("Start", 0).set("Kontakt", 0);
+    FLAKY.add("Kontakt");
+    const { entries } = await run(kestrel, admin, transferFile([]), "migration");
+    const notes = (source: string) => entries.find((entry) => entry.area === "content" && entry.sourceId === source && entry.locale === "de")?.notes;
+    expect(notes(A)).toEqual([{ reason: "noted", document: A, value: "migration", written: "1" }]);
+    expect(notes(C)).toEqual([{ reason: "noted", document: C, value: "migration", written: "2" }]);
+    expect(notes(B)).toEqual([]);
   });
 
   it("still knows on retry that the job wrote an entry before, though retry starts its attempts anew", async () => {
