@@ -25,6 +25,7 @@ export interface ModuleManifest {
   steps: string[];
   eventHook: boolean;
   atomicScope: boolean;
+  /** The events the module raises on its own: its static `emits` plus the names its `emitsFromConfig` computed from the parsed config. */
   emits: string[];
 }
 
@@ -76,6 +77,8 @@ export interface ManifestInput {
   rawConfigs: ReadonlyMap<ModuleDefinition, unknown>;
   /** The same configs after their schema parsed them; absent outside a boot, where only the raw entries and the declared defaults are known. */
   parsedConfigs?: ReadonlyMap<ModuleDefinition, unknown>;
+  /** The event names each module's `emitsFromConfig` computed from its parsed config; absent outside a boot, where only the static `emits` are known. */
+  computedEmits?: ReadonlyMap<ModuleDefinition, readonly string[]>;
   /** The host-supplied defaults of each module entry that declares them; their paths report `source`. */
   configDefaults?: ReadonlyMap<ModuleDefinition, ConfigDefaults>;
   contracts: readonly string[];
@@ -139,7 +142,7 @@ export function buildManifest(input: ManifestInput): Manifest {
       steps: registered.filter((s) => s.owner === mod.name).map((s) => s.name),
       eventHook: mod.triggers?.event !== undefined,
       atomicScope: mod.atomicScope !== undefined,
-      emits: [...(mod.emits ?? [])],
+      emits: [...new Set([...(mod.emits ?? []), ...(input.computedEmits?.get(mod) ?? [])])],
     };
   });
   const steps = registered.map((s): StepManifest => ({ name: s.name, module: s.owner, factory: s.factory, description: typeof s.describe === "function" ? s.describe(PLACEHOLDER_ARG) : s.describe }));

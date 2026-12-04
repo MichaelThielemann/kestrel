@@ -7,7 +7,8 @@ export default defineModule({
   name: "things/local",
   provides: [],
   requires: [],
-  configSchema: z.object({}).strict(),
+  configSchema: z.object({ kinds: z.array(z.string()).default([]) }).strict(),
+  emitsFromConfig: (config) => config.kinds.map((kind) => `thing.${kind}.ready`),
   async setup() {
     return {};
   },

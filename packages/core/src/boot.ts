@@ -7,7 +7,8 @@ import { missingMethods, type Contract } from "./defineContract.ts";
 import { checkDataflow, checkDataflowCollecting } from "./dataflow.ts";
 import { configSchema, type KestrelConfig, type KestrelConfigInput } from "./defineConfig.ts";
 import { stepPrefix, type ContractLookup, type Deps, type EventEntry, type InstanceHealth, type Introspection, type ModuleDefinition, type ModuleHealth, type StepDescription, type StepDescriptions } from "./defineModule.ts";
-import { moduleWarningChannel, warnUnsupportedSchemaKeywords, type BootWarning, type UnemittedEventWarning, type UnwrittenOptionalReadWarning } from "./bootWarning.ts";
+import { moduleWarningChannel, warnUnsupportedSchemaKeywords, type BootWarning, type UnwrittenOptionalReadWarning } from "./bootWarning.ts";
+import { eventsFromConfig, warnUnemittedEvents } from "./emits.ts";
 import { buildManifest, type Manifest } from "./describe.ts";
 import { pipelineSteps, type PipelineDefinition } from "./definePipeline.ts";
 import { resolveEntries } from "./resolveEntries.ts";
@@ -93,7 +94,6 @@ export interface BootCheck {
 const CORE = "kestrel";
 const SVG = "image/svg+xml";
 const SANITIZE_SVG = "sanitize.svg";
-const EVENTS_EMIT = "events.emit";
 const BARREL = new Set(["module", "index", "src", "dist"]);
 
 const DUMMY_STEP: ResolvedStep = { name: "", fn: async (ctx) => ok(ctx), description: { summary: "", reads: [], writes: [] } };
@@ -118,32 +118,6 @@ function entryNamesModule(use: string, moduleName: string): boolean {
   const wanted = moduleName.split("/");
   if (tokens.length < wanted.length) return wanted.includes(last);
   return wanted.every((w, i) => tokens[tokens.length - wanted.length + i] === w);
-}
-
-function emittedEvent(spec: string): string | undefined {
-  if (!spec.startsWith(`${EVENTS_EMIT}:`)) return undefined;
-  const arg = spec.slice(EVENTS_EMIT.length + 1);
-  const query = arg.indexOf("?");
-  return query === -1 ? arg : arg.slice(0, query);
-}
-
-function warnUnemittedEvents(modules: readonly ModuleDefinition[], definitions: ReadonlyMap<string, PipelineDefinition>, events: readonly EventEntry[], logger: Logger): UnemittedEventWarning[] {
-  const emitted = new Set<string>();
-  for (const def of definitions.values()) {
-    for (const step of pipelineSteps(def.steps)) {
-      const event = emittedEvent(step);
-      if (event !== undefined) emitted.add(event);
-    }
-  }
-  for (const mod of modules) for (const event of mod.emits ?? []) emitted.add(event);
-  const warnings: UnemittedEventWarning[] = [];
-  for (const entry of events) {
-    if (emitted.has(entry.event)) continue;
-    const message = "event trigger listens to an event no pipeline emits via events.emit and no module declares in emits";
-    logWarn(logger, message, { event: entry.event, pipeline: entry.pipeline });
-    warnings.push({ code: "unemitted-event", message, pipeline: entry.pipeline, event: entry.event });
-  }
-  return warnings;
 }
 
 function solelyOptionalResultWrite(description: StepDescription): boolean {
@@ -444,6 +418,7 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
   const deps: Deps = { ...contracts, eventTriggers };
   const instances = state.instances;
   const parsedByModule = new Map<ModuleDefinition, unknown>();
+  const computedEmits = new Map<ModuleDefinition, readonly string[]>();
 
   for (const mod of ordered) {
     if (notSetUp.has(mod)) continue;
@@ -463,6 +438,15 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
       continue;
     }
     parsedByModule.set(mod, cfg.data);
+    if (mod.emitsFromConfig !== undefined) {
+      const computed = eventsFromConfig(mod, cfg.data);
+      if (typeof computed === "string") {
+        sink.fail("invalid-module-config", mod.name, computed);
+        markNotSetUp(notSetUp, mod, "emitsFromConfig() failed");
+        continue;
+      }
+      computedEmits.set(mod, computed);
+    }
 
     const unmetRequire = mod.requires.find((c) => {
       const provider = ordered.find((candidate) => candidate.provides.some((p) => p.name === c.name));
@@ -655,12 +639,12 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
   checkUndeclaredRequired(sink, pipelines);
   checkOutputFold(sink, pipelines);
   checkTerminalOutputPlacement(sink, pipelines);
-  const warnings: BootWarning[] = [...warnUnemittedEvents(ordered, definitions, events, logger), ...warnUnwrittenOptionalReads(pipelines, steps, logger), ...warnUnsupportedSchemaKeywords(pipelines, logger)];
+  const warnings: BootWarning[] = [...warnUnemittedEvents(ordered, computedEmits, definitions, events, logger), ...warnUnwrittenOptionalReads(pipelines, steps, logger), ...warnUnsupportedSchemaKeywords(pipelines, logger)];
 
   const hub = createObserverHub(logger);
   let manifest: Manifest | undefined;
   const describe = (): Manifest => {
-    manifest ??= buildManifest({ root, modules: input.modules, uses: config.modules.map((m) => m.use), rawConfigs: configByModule, parsedConfigs: parsedByModule, configDefaults: defaultsByModule, contracts: contracts.names(), steps, pipelines, triggers: { http: routes, events, crons }, warnings });
+    manifest ??= buildManifest({ root, modules: input.modules, uses: config.modules.map((m) => m.use), rawConfigs: configByModule, parsedConfigs: parsedByModule, computedEmits, configDefaults: defaultsByModule, contracts: contracts.names(), steps, pipelines, triggers: { http: routes, events, crons }, warnings });
     return manifest;
   };
   const healthThrew = new Set<ModuleDefinition>();

@@ -91,6 +91,23 @@ describe("module setup order", () => {
     expect(order.at(-1)).toBe("consumer/fake");
   });
 
+  it("rule 4: a module computing its events from config is set up after the event hook module, even with an empty emits", () => {
+    const persistence = mod("persistence/sqlite", { provides: ["persistence@1"] });
+    const bus = mod("events/inmemory", { provides: ["events@1"] });
+    const queue = mod("events/queue", { requires: ["persistence@1", "events@1"], hook: true });
+    const importer = defineModule({
+      name: "importer/default",
+      provides: [],
+      requires: [c("persistence@1"), c("events@1")],
+      emits: [],
+      emitsFromConfig: (config: { kinds: string[] }) => config.kinds.map((k) => `importer.${k}.due`),
+      configSchema: z.object({ kinds: z.array(z.string()) }),
+      setup: async () => ({}),
+    });
+    const order = sortModules([importer, queue, bus, persistence]).ordered.map((m) => m.name);
+    expect(order.indexOf("events/queue")).toBeLessThan(order.indexOf("importer/default"));
+  });
+
   it("rule 5: otherwise the listed order is kept", () => {
     const a = mod("a/one");
     const b = mod("b/two");

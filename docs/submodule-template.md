@@ -132,6 +132,12 @@ A module that emits an event from a contract method instead of an `events.emit` 
 plus every module's `emits`; an event trigger on a name in neither set is logged as a warning
 (`pipelines.md` § Triggers). The declaration shows up in the manifest as `ModuleManifest.emits`.
 
+When the names depend on the module's config (one event per configured collection, say), the module adds
+`emitsFromConfig: (config) => [...]` beside `emits`. Boot calls it once with the parsed config; its names count
+like `emits` for the warning, appear in `ModuleManifest.emits` and in `kestrel explain`, and the module is set up
+after the event trigger hook even when `emits` is empty. A throw or anything but an array of non-empty strings
+fails boot with `invalid-module-config`.
+
 `emits` also decides setup order: `sortModules` sets up a module that declares `emits` after the
 module providing the event trigger hook (unless it already depends on it), so the hook is already
 subscribed once the module's own `setup()` raises its event. Skipping the declaration is not just a

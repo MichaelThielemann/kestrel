@@ -93,7 +93,7 @@ export function sortModules(modules: readonly ModuleDefinition[], sink: Sink = t
     collect(hook);
     for (const m of modules) {
       if (needed.has(m)) continue;
-      if ((m.emits ?? []).length === 0) continue;
+      if ((m.emits ?? []).length === 0 && m.emitsFromConfig === undefined) continue;
       dependsOn.get(m)?.push(hook);
     }
   }

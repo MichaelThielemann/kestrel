@@ -665,6 +665,9 @@ declaring it in `emits`. The default answer lists the names found. The answer `n
 that only a pipeline step raises, closes the question without changing `emits`.
 An answer that names only some of the events leaves the others reported by name until they are declared
 or the module's `emits` is completed by hand; `kestrel upgrade` offers no switch to `events-queue` meanwhile.
+A module that computes event names from its config through `emitsFromConfig` is only partly checked: the names
+it returns for the project's config count as declared, an answer never adds one of them to `emits`, and an info
+finding says that names built at run time (a template literal rather than a string) are not seen by this check.
 
 #### modules-delivery-media
 `delivery-static`'s `media` option (URL rewriting, copying media into the output prefix, reading

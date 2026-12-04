@@ -611,12 +611,12 @@ export function createPipelineFile(file: string, options: NewPipelineFileOptions
   return { file, start: 0, end: 0, text: newPipelineFileContent(options), create: true };
 }
 
-/** Adds `events` to a local module's `emits: [...]`, creating the property when it has none; already-listed events are skipped. `undefined` when there is nothing left to add, or no `defineModule({...})` call is found. */
-export function addModuleEmits(file: string, source: string, events: readonly string[]): Edit | undefined {
-  const root = parseTs(source);
-  const calls = findCalls(root, "defineModule");
-  const arg = calls[0] && firstArgument(calls[0]);
-  if (arg === undefined || arg.type !== "ObjectExpression") return undefined;
+/** Adds `events` to a local module's `emits: [...]`, creating the property when it has none; already-listed events and the names in `computed` (those the module's `emitsFromConfig` returns) are skipped. `undefined` when there is nothing left to add, or no `defineModule({...})` call is found. */
+export function addModuleEmits(file: string, source: string, requested: readonly string[], computed: ReadonlySet<string> = new Set()): Edit | undefined {
+  const events = requested.filter((e) => !computed.has(e));
+  const call = findCalls(parseTs(source), "defineModule")[0];
+  const arg = call && firstArgument(call);
+  if (events.length === 0 || arg === undefined || arg.type !== "ObjectExpression") return undefined;
   const existing = objectProperty(arg, "emits");
   if (existing !== undefined && isArray(existing)) {
     const already = new Set(elements(existing).flatMap((e) => (stringValue(e) !== undefined ? [stringValue(e)!] : [])));

@@ -1,8 +1,9 @@
+import { effectiveModuleConfig, type ModuleDefinition } from "@michaelthielemann/kestrel";
 import { addModuleEmits, allDescribedSteps } from "./edits.ts";
 import { objectProperty, objectPropertyNodes, propertyKeyName, type AstNode } from "./ast.ts";
-import type { Rule } from "./plugin.ts";
+import type { Rule, RuleContext } from "./plugin.ts";
 import type { AskFix, Edit, Finding } from "./report.ts";
-import { finding, localModuleFiles, pipelinesTriggeredBy, upgradingDocs } from "./ruleHelpers.ts";
+import { finding, infoFinding, localModuleFiles, pipelinesTriggeredBy, upgradingDocs } from "./ruleHelpers.ts";
 
 const EMIT_CALL = /\.emit\(\s*(['"])([^'"]+)\1/g;
 
@@ -16,29 +17,47 @@ function questionId(moduleName: string): string {
   return `emits:${moduleName}`;
 }
 
+function computedEvents(ctx: RuleContext, mod: ModuleDefinition): string[] | undefined {
+  const entry = ctx.project.input.config.modules[ctx.project.input.modules.indexOf(mod)];
+  const parsed = mod.configSchema.safeParse(effectiveModuleConfig({ config: entry?.config, defaults: entry?.defaults }));
+  if (!parsed.success) return undefined;
+  try {
+    const names: unknown = mod.emitsFromConfig?.(parsed.data);
+    return Array.isArray(names) ? names.filter((n): n is string => typeof n === "string") : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** A module raising an event from inside its own `setup()` (not a pipeline step) must declare it in `emits`, or `sortModules` may set it up after the event delivery hook is already gone — heuristic: any `.emit("...")` call anywhere in the file. */
 export const emitsRule: Rule = {
   id: "modules/emits",
   check(ctx) {
     const findings: Finding[] = [];
+    const local = new Set(localModuleFiles(ctx).map(([, file]) => file));
     for (const [moduleName, file] of ctx.project.moduleFiles) {
       const source = ctx.readFile(file);
       if (source === undefined) continue;
+      const mod = ctx.project.input.modules.find((m) => m.name === moduleName);
+      const where = { module: moduleName, file };
+      const computed = new Set(mod?.emitsFromConfig === undefined ? [] : (computedEvents(ctx, mod) ?? []));
+      if (mod?.emitsFromConfig !== undefined && local.has(file)) {
+        const names = computed.size === 0 ? "none could be computed from its config here" : `from its config here: ${[...computed].join(", ")}`;
+        findings.push(infoFinding(`modules/emits:${moduleName}:computed`, "modules/emits", `module "${moduleName}" is partly checked: it computes event names with emitsFromConfig (${names}); only the literal names its source raises are checked against its emits`, "make sure every name the module raises at run time is either in emits or returned by emitsFromConfig", where, upgradingDocs("modules-emits")));
+      }
       const emitted = emittedEventsIn(source);
       if (emitted.length === 0) continue;
-      const mod = ctx.project.input.modules.find((m) => m.name === moduleName);
-      const declared = new Set(mod?.emits ?? []);
+      const declared = new Set([...(mod?.emits ?? []), ...computed]);
       const missing = emitted.filter((e) => !declared.has(e));
       if (missing.length === 0) continue;
 
       const id = `modules/emits:${moduleName}`;
-      const where = { module: moduleName, file };
       const answer = ctx.answers.get(questionId(moduleName));
       if (answer === "none") continue;
-      const events = answer === undefined ? [] : answer.split(",").map((s) => s.trim()).filter((s) => s !== "");
+      const events = answer === undefined ? [] : answer.split(",").map((s) => s.trim()).filter((s) => s !== "" && !computed.has(s));
       if (events.length > 0) {
         const edits: Edit[] = [];
-        const edit = addModuleEmits(file, source, events);
+        const edit = addModuleEmits(file, source, events, computed);
         if (edit) edits.push(edit);
         const list = `[${events.map((e) => `"${e}"`).join(", ")}]`;
         const unnamed = missing.filter((e) => !events.includes(e));

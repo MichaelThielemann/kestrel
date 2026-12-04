@@ -661,6 +661,13 @@ describe("addModuleEmits", () => {
     expect(text).toContain('emits: ["a.one", "a.two"]');
   });
 
+  it("skips the names the module computes through emitsFromConfig", () => {
+    const source = `export default defineModule({ name: "m/one", provides: [], requires: [], configSchema, setup });\n`;
+    const edit = addModuleEmits("module.ts", source, ["m.pages.due", "m.finished"], new Set(["m.pages.due"]));
+    expect(applyEdits(source, [edit!]).text).toContain('emits: ["m.finished"]');
+    expect(addModuleEmits("module.ts", source, ["m.pages.due"], new Set(["m.pages.due"]))).toBeUndefined();
+  });
+
   it("returns undefined once every event is already listed", () => {
     const source = `export default defineModule({ name: "m/one", emits: ["a.one"], provides: [], requires: [], configSchema, setup });\n`;
     expect(addModuleEmits("module.ts", source, ["a.one"])).toBeUndefined();

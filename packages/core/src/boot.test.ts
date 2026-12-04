@@ -1171,6 +1171,49 @@ describe("boot", () => {
     expect(kestrel.warnings).toEqual([]);
   });
 
+  it("stays quiet for an event a module computes from its parsed config, and still warns for one it does not", async () => {
+    const warnings: string[] = [];
+    const logger = { ...silentLogger, warn: (message: string) => warnings.push(message) };
+    const importer = defineModule({
+      name: "importer/fake",
+      provides: [],
+      requires: [],
+      configSchema: z.object({ kinds: z.array(z.string()).default(["pages"]) }).strict(),
+      emitsFromConfig: (config) => config.kinds.map((k) => `importer.${k}.due`),
+      async setup(): Promise<null> {
+        return null;
+      },
+    });
+    const triggers = [
+      { event: "importer.pages.due", pipeline: "onCreated" },
+      { event: "importer.news.due", pipeline: "onCreated" },
+      { event: "importer.posts.due", pipeline: "onCreated" },
+    ];
+    const config = { ...baseConfig, modules: [...baseConfig.modules, { use: "./importer", config: { kinds: ["pages", "news"] } }], triggers };
+    kestrel = await boot({ config, modules: [...modules, importer], pipelines, logger });
+    expect(kestrel.warnings.map((w) => ("event" in w ? w.event : undefined))).toEqual(["importer.posts.due"]);
+    expect(warnings).toHaveLength(1);
+  });
+
+  it("fails boot when a module's emitsFromConfig throws or returns something other than event names", async () => {
+    const throwing = defineModule({
+      name: "importer/fake",
+      provides: [],
+      requires: [],
+      configSchema: z.object({}).strict(),
+      emitsFromConfig: (): readonly string[] => {
+        throw new Error("no kinds configured");
+      },
+      async setup(): Promise<null> {
+        return null;
+      },
+    });
+    const config = { ...baseConfig, modules: [...baseConfig.modules, { use: "./importer", config: {} }] };
+    await expect(boot({ config, modules: [...modules, throwing], pipelines, logger: silentLogger })).rejects.toThrow(/emitsFromConfig\(\) threw: no kinds configured/);
+    const empty = defineModule({ ...throwing, emitsFromConfig: () => [""] });
+    await expect(boot({ config, modules: [...modules, empty], pipelines, logger: silentLogger })).rejects.toThrow(/emitsFromConfig\(\) must return an array of non-empty event names/);
+  });
+
   it("http: null keeps the routes for adapters but serves nothing", async () => {
     kestrel = await boot({ config: { ...baseConfig, http: null }, modules, pipelines, logger: silentLogger });
     expect(kestrel.triggers.http.map((r) => r.pipeline)).toEqual(["createPage", "readPage", "whoami", "upload", "download"]);

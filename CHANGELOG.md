@@ -9,6 +9,11 @@ against the rule reference.
 
 ### Added
 
+- Core: a module may declare event names that depend on its config with the optional `emitsFromConfig(config)` beside
+  `emits`. Boot evaluates it with the parsed config: its names silence the unemitted-event warning, are listed in the
+  manifest's `emits` and by `kestrel explain`, and the module is set up after the event trigger hook. `kestrel upgrade`'s
+  `modules/emits` rule counts the computed names as declared, never adds one to `emits`, and reports such a module as
+  partly checked.
 - `examples/minimal` has a `news` collection under the `default` workflow of `workflow-default`, wired by hand: one
   pipeline per transition, `transitionNewsPublish` and `transitionNewsUnpublish` on `POST /admin/news/:id/transitions/:T`
   (permission `news.publish`, which editors lack), `scheduleTransitionNews<T>` and `unscheduleTransitionNews<T>` on

@@ -146,6 +146,19 @@ describe("kestrel explain", { timeout: 60_000 }, () => {
     expect(event?.listeners.map((l) => l.pipeline)).toEqual(["onA", "onB"]);
   });
 
+  it("lists a module as the sender of an event it computes from its config, and prints it under the pipelines using its steps", async () => {
+    const root = withConfig("computed-emits", (source) =>
+      source.replace(`{ use: "./modules/things.ts", config: {} }`, `{ use: "./modules/things.ts", config: { kinds: ["big"] } }`).replace(`triggers: [`, `triggers: [\n    { event: "thing.big.ready", pipeline: "onA" },`),
+    );
+    const graph = await explainJson(root, ["--event", "thing.big.ready"]);
+    const event = graph.events.find((e) => e.name === "thing.big.ready");
+    expect(event?.emittedBy).toEqual([{ module: "things/local" }]);
+    expect(event?.listeners.map((l) => l.pipeline)).toEqual(["onA"]);
+    const text = await runCli(["explain", "makeThing", "--root", root, ...CONSENT]);
+    expect(text.code).toBe(0);
+    expect(text.stdout).toContain("may emit (things/local): thing.big.ready");
+  });
+
   it("exits 2 for an unknown pipeline and names close matches", async () => {
     const result = await runCli(["explain", "makeThin", "--root", FIXTURE, ...CONSENT]);
     expect(result.code).toBe(2);

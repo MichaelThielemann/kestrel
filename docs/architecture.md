@@ -93,7 +93,7 @@ In both cases: only pipelines with a trigger are reachable from outside.
    failure of a contract method has already produced the fact (a `fail` would end the pipeline
    before an `events.emit` step), or when one step produces a number of facts a single
    `events.emit` step cannot express. Such an event is the module's own fact, declared in its
-   `emits`; an event name has exactly one producer, so a module never raises an event that belongs
+   `emits`, or through `emitsFromConfig` when its name depends on the module's config; an event name has exactly one producer, so a module never raises an event that belongs
    to another module or to a pipeline. The event table of `pipelines.md` is the one list of these
    events: each has a row there naming the module that raises it and why.
 4. **Business logic lives in pipelines.** A pipeline file shows the complete flow.
@@ -129,7 +129,7 @@ In both cases: only pipelines with a trigger are reachable from outside.
 6. Check and register triggers (HTTP server, event bus, cron). Event triggers need a module with
    `triggers.event` — the core ships none and therefore knows no contract name for it. An event
    trigger whose event no pipeline emits (`events.emit:<name>`) and no module declares in
-   `emits` is logged as a warning, not a boot error.
+   `emits` or `emitsFromConfig` is logged as a warning, not a boot error.
 7. Call every module's `attach(instance, { describe, observe, health, warn })` with the read-only
    view of the booted instance: `describe()` is the static manifest (`kestrel.describe()`),
    `observe()` registers a run observer that sees every run and step start and end

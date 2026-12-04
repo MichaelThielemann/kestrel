@@ -269,7 +269,8 @@ aborts. Boot also warns (once per trigger, never aborting) when an event trigger
 event that no pipeline emits through an `events.emit:<name>` step and no module declares in
 its `emits` — the symptom of a typo like `auth.logedIn`, whose listener pipeline would
 otherwise never run; an event emitted from a contract method instead of a pipeline
-(`migrations.applied`) is covered by the module's `emits`. An endpoint has no logic of its
+(`migrations.applied`) is covered by the module's `emits`, and a name the module builds from its config by the
+names its `emitsFromConfig` returns for the parsed config. An endpoint has no logic of its
 own, it only starts a pipeline with the query parameters and the body as `payload` (a body
 member wins over a query parameter of the same name; [Payload Validation](#payload-validation)
 refuses a query parameter that names a member of a step's body schema) and the route parameters

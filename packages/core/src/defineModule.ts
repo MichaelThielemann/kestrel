@@ -197,7 +197,14 @@ export interface ModuleDefinition<N extends string = string, T extends StepMap =
   setup(config: unknown, deps: Deps): Promise<unknown>;
   steps?(instance: unknown): T;
   describe?(instance: unknown): StepDescriptions<T>;
+  /** Events the module raises on its own through `events@1`, outside any `events.emit` step. */
   emits?: readonly string[];
+  /**
+   * Events the module raises on its own whose names depend on its config, computed from the parsed config. Boot,
+   * the manifest and the event-trigger warning count them together with `emits`; a module declaring this is set up
+   * after the event delivery hook, like one with a non-empty `emits`.
+   */
+  emitsFromConfig?(config: unknown): readonly string[];
   triggers?: ModuleTriggers<unknown>;
   /** Runs once at the end of boot, after every module is set up and every pipeline resolved; a returned function runs on `stop()`. */
   attach?(instance: unknown, kestrel: AttachContext): Detach | void;
@@ -227,6 +234,7 @@ export type ModuleInput<N extends string, S extends ZodTypeAny, P, T extends Ste
   configSchema: S;
   setup(config: output<S>, deps: Deps): Promise<P>;
   emits?: readonly string[];
+  emitsFromConfig?(config: output<S>): readonly string[];
   triggers?: ModuleTriggers<P>;
   attach?(instance: P, kestrel: AttachContext): Detach | void;
   quiesce?(instance: P): void;

@@ -83,6 +83,22 @@ describe("kestrel.describe()", () => {
     await kestrel.stop();
   });
 
+  it("lists a module's static emits together with the names it computes from its parsed config", async () => {
+    const importer = defineModule({
+      name: "importer/fake",
+      provides: [],
+      requires: [],
+      configSchema: z.object({ kinds: z.array(z.string()) }).strict(),
+      emits: ["importer.finished"],
+      emitsFromConfig: (cfg) => [...cfg.kinds.map((k) => `importer.${k}.due`), "importer.finished"],
+      async setup() {
+        return {};
+      },
+    });
+    const kestrel = await boot({ config: { ...config, modules: [...config.modules, { use: "./importer.ts", config: { kinds: ["pages", "news"] } }] }, modules: [store, bus, importer], pipelines, logger: silentLogger });
+    expect(kestrel.describe().modules.find((m) => m.name === "importer/fake")?.emits).toEqual(["importer.finished", "importer.pages.due", "importer.news.due"]);
+  });
+
   it("shows the effective config value but never a secret one", async () => {
     const kestrel = await booted();
     const text = JSON.stringify(kestrel.describe());

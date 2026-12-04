@@ -46,8 +46,8 @@ Setup order follows these rules, applied in order:
 1. a module is set up after the provider of every contract in its `requires`;
 2. and after the provider of every contract in its `optional` that is active;
 3. and before the provider of every contract in its `before`;
-4. and, if it declares `emits`, after the module providing the event trigger hook, unless that
-   module depends on it, so an event raised during setup can already be delivered;
+4. and, if it declares a non-empty `emits` or has `emitsFromConfig`, after the module providing the event
+   trigger hook, unless that module depends on it, so an event raised during setup can already be delivered;
 5. otherwise, the listed order is kept.
 
 A module that declares `before: [C]` is set up before the provider of `C`, regardless of where

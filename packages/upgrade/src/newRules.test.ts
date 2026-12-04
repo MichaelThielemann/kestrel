@@ -731,6 +731,35 @@ describe("modules/emits", () => {
     expect(findings[0]?.suggestion).not.toContain("could not edit");
   });
 
+  const importerSource = 'export default defineModule({ name: "importer/default", emitsFromConfig: (c) => c.kinds.map((k) => `importer.${k}.due`), async setup(config, deps) { await deps.get(EVENTS).emit("importer.pages.due", {}); await deps.get(EVENTS).emit("importer.finished", {}); return {}; } });\n';
+  const importer: ModuleDefinition = { ...fakeModule("importer/default"), configSchema: z.object({ kinds: z.array(z.string()) }), emitsFromConfig: (c) => z.object({ kinds: z.array(z.string()) }).parse(c).kinds.map((k) => `importer.${k}.due`) };
+
+  it("counts the names a module computes from the project's config as declared and reports the module as partly checked", async () => {
+    const file = join(dir, "importer.ts");
+    await writeFile(file, importerSource);
+    const p = await project({ configModules: [{ use: "./importer.ts", config: { kinds: ["pages", "news"] } }], modules: [importer], moduleFiles: { "importer/default": file } });
+    const findings = await emitsRule.check(contextFor(p));
+    expect(findings.map((f) => [f.severity, f.fix.kind])).toEqual([
+      ["info", "none"],
+      ["warning", "ask"],
+    ]);
+    expect(findings[0]?.message).toContain("partly checked");
+    expect(findings[0]?.message).toContain("importer.pages.due, importer.news.due");
+    expect(findings[1]?.message).toContain("importer.finished");
+    expect(findings[1]?.message).not.toContain("importer.pages.due");
+  });
+
+  it("never adds a computed name to emits, even when the answer names it", async () => {
+    const file = join(dir, "importer.ts");
+    await writeFile(file, importerSource);
+    const p = await project({ configModules: [{ use: "./importer.ts", config: { kinds: ["pages"] } }], modules: [importer], moduleFiles: { "importer/default": file } });
+    const findings = await emitsRule.check(contextFor(p, { answers: new Map([["emits:importer/default", "importer.pages.due, importer.finished"]]) }));
+    const answered = findings.find((f) => f.severity === "warning");
+    expect(answered?.fix.kind).toBe("auto");
+    const edits = answered?.fix.kind === "auto" ? answered.fix.edits : [];
+    expect(applyEdits(importerSource, edits).text).toContain('emits: ["importer.finished"]');
+  });
+
   it("does not fire once the event is already declared", async () => {
     const file = join(dir, "migrations.ts");
     await writeFile(file, 'export default defineModule({ async setup(config, deps) { await deps.get(EVENTS).emit("migrations.applied", {}); return {}; } });\n');
