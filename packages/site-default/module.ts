@@ -11,7 +11,8 @@ import { first, stepFactory, type Context } from "@michaelthielemann/kestrel/con
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { createSiteDefault, type SiteDefault } from "./impl.ts";
-import { createSitePaths, type RebuildPlan, type SitePaths } from "./paths.ts";
+import { createSitePaths, type PathPreview, type RebuildPlan, type SitePaths } from "./paths.ts";
+import type { ImportPathCheck } from "@michaelthielemann/kestrel-contracts/transferContext";
 import { PATHS_MOVED, routesConfig, splitTail, type RoutesConfig } from "./routes.ts";
 import { COLLECTIONS, reachablePath } from "./table.ts";
 import { checkPathWiring, checkRoutedModel } from "./wiring.ts";
@@ -52,6 +53,13 @@ function siteRules(fixed: Record<string, unknown>): SiteRules {
   if (typeof fixed.home === "string") rules.home = fixed.home;
   if (typeof fixed.slugField === "string") rules.slugField = fixed.slugField;
   return rules;
+}
+
+function importPathOf(preview: PathPreview): ImportPathCheck {
+  if (preview.reasonDetail?.code === "parentWithoutSlug") return { path: null, conflict: null };
+  if (preview.conflict !== null) return { path: preview.path, conflict: { reason: "taken", id: preview.conflict.id } };
+  const code = preview.reasonDetail?.code;
+  return { path: preview.path, conflict: code === "reserved" || code === "locale" ? { reason: code } : null };
 }
 
 function routedPaths(site: SiteDefault, step: string, type?: string): SitePaths {
@@ -174,6 +182,14 @@ function describeSite(site: SiteDefault) {
         required: ["path", "reachable", "reason", "conflict", "shadows", "exposesParentSlug"],
       },
       errors: { 400: "slug is missing", 503: "the store is unavailable" },
+    }),
+    planImport: (arg: string) => ({
+      summary: `The public path a ${arg} entry to import would get, from its slug, parent and locale as site.previewPath computes it, and what blocks it, written to importCheck.path; a taken, reserved or locale path also sets importCheck.status to conflict (reason path). Writes nothing else`,
+      reads: ["params.id?", "importCheck?"],
+      writes: ["importCheck"],
+      input: { type: "object", additionalProperties: true },
+      errors: { 503: "the store is unavailable" },
+      atomicSafe: true,
     }),
     attachPaths: (arg: string) => ({
       summary: `Add _paths (locale → path) to the ${typeOf(arg)} result${arg.includes("reachable") ? ", reachable paths only" : ", every valid path including drafts"}`,
@@ -312,6 +328,23 @@ export default defineModule({
         const preview = await paths.preview(type, { slug, ...(typeof id === "string" && id !== "" ? { id } : {}), ...(typeof locale === "string" && locale !== "" ? { locale } : {}), ...(parent === null || (typeof parent === "string" && parent !== "") ? { parent } : {}) });
         if (isErr(preview)) return ctx.fail(preview.error);
         return ok({ ...ctx, result: preview.value });
+      };
+    }),
+    planImport: stepFactory((type: string) => {
+      const paths = routedPaths(site, "site.planImport", type);
+      const route = paths.route(type);
+      return async (ctx: Context) => {
+        const slug = route === undefined ? undefined : first(ctx.payload[route.slugField]);
+        const locale = first(ctx.payload.locale);
+        const parent: unknown = route?.parentField ? ctx.payload[route.parentField] : undefined;
+        const id = ctx.params.id;
+        const check = ctx.importCheck ?? { status: "new" };
+        if (typeof slug !== "string" || slug === "") return ok({ ...ctx, importCheck: { ...check, path: { path: null, conflict: null } } });
+        const preview = await paths.preview(type, { slug, ...(id ? { id } : {}), ...(typeof locale === "string" && locale !== "" ? { locale } : {}), ...(parent === null || (typeof parent === "string" && parent !== "") ? { parent } : {}) });
+        if (isErr(preview)) return ctx.fail(preview.error);
+        const path = importPathOf(preview.value);
+        const blocked = path.conflict !== null && check.status !== "conflict";
+        return ok({ ...ctx, importCheck: { ...check, ...(blocked ? { status: "conflict", reason: "path" } : {}), path } });
       };
     }),
     attachPaths: stepFactory((arg: string) => {

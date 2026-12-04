@@ -28,6 +28,7 @@ export const OBJECT_BINDING_REGISTRY: Record<string, ObjectBindingDisposition> =
   [key("content/default", "planImport")]: { kind: "waiver", reason: "params.id names the only document compared with, and the step writes nothing but importCheck." },
   [key("media/default", "uploadWithId")]: { kind: "waiver", reason: "params.id is the id the new item is stored under, not an existing object; an id holding another file is refused with CONFLICT." },
   [key("media/default", "planImport")]: { kind: "waiver", reason: "params.id names the only item compared with, and the step writes nothing but importCheck." },
+  [key("site/default", "planImport")]: { kind: "waiver", reason: "params.id only keeps the entry's own path from counting as taken; the step reads the path table and writes nothing but importCheck." },
   [key("authn/multi", "deleteUser")]: { kind: "test", file: "authn-multi/module.test.ts", title: "deleteUser keeps the user when the reassign target is unknown, inactive, themselves or not an id" },
 
   [key("content/default", "get")]: { kind: "waiver", reason: "the only request-controlled value beside params.id is the query locale, not an object id." },

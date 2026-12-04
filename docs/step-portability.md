@@ -121,6 +121,7 @@ prefix).
 | `site.readTree` | none |
 | `site.route` | none |
 | `site.previewPath` | none |
+| `site.planImport` | none |
 | `site.attachPaths` | none |
 | `references.check` | none |
 | `references.remap` | none |

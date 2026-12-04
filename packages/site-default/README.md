@@ -174,6 +174,13 @@ with `code` one of `taken`, `reserved`, `locale` and `parentWithoutSlug` and the
 next to a `null` reason; neither names the document that holds the path. `reachable` is `true` only when, in addition, the stored document passes its
 route's `liveWhen` in the locale, so it is `false` for a document not saved yet and does not follow a status
 the caller has not saved; a form that knows its own status decides from `reason`.
+`site.planImport:<t>` computes the same for an entry to import, from the route's slug field, its parent field,
+`locale` and `params.id`, and writes `{ path, conflict }` to `importCheck.path` (starting a `{ status: "new" }`
+verdict when no earlier step wrote one). `conflict` is `{ reason: "taken", id }` for a path another document
+holds, `{ reason: "reserved" }` or `{ reason: "locale" }` for an invalid one, and `null` otherwise; a conflict
+also sets `importCheck.status` to `conflict` with `reason: "path"` unless it already is one. `path` is `null`
+when it cannot be computed yet: no slug, or a page above without a slug, which includes a parent the store does
+not hold yet. The step writes nothing else.
 
 **Rebuilding.** The table is stored in `site_docs`, `site_paths`, `site_runs` and `site_meta`. Setup
 rebuilds it when the routes, the locales, `prefixPrimary`, `reservedPaths` or a routed slug field
@@ -234,6 +241,7 @@ persistence settings:
 | `site.readTree:<arg>` | Every <arg> with its parent, label, valid paths and live state per locale | – | `result` | – | object[] | 503 the store is unavailable | – | no |
 | `site.route:<arg>` | End the run with { route: { type } } when params.path is reachable and belongs to a routed collection other than <arg>; pass through otherwise | `params.path` | `result?` | – | – (ends: { route: object }) | – | – | no |
 | `site.previewPath:<arg>` | The public path a <arg> would get for payload { id?, locale?, slug, parent? }, whether it is reachable and what keeps the path from being served; writes nothing | – | `result` | { id?: string, locale?: string, slug: string, parent?: string \| null, … } | { path: string, reachable: boolean, reason: string \| null, reasonDetail?: object \| null, conflict: object \| null, shadows: object[], exposesParentSlug: object \| null, … } | 400 slug is missing; 503 the store is unavailable | – | no |
+| `site.planImport:<arg>` | The public path a <arg> entry to import would get, from its slug, parent and locale as site.previewPath computes it, and what blocks it, written to importCheck.path; a taken, reserved or locale path also sets importCheck.status to conflict (reason path). Writes nothing else | `params.id?`, `importCheck?` | `importCheck` | object | – | 503 the store is unavailable | – | yes |
 | `site.attachPaths:<arg>` | Add _paths (locale → path) to the <arg> result, every valid path including drafts | `result` | `result` | – | { _paths: object, … } | – | – | no |
 
 Used by 15 of 133 pipelines in `examples/minimal`.

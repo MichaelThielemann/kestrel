@@ -2212,6 +2212,7 @@
         "site.readTree",
         "site.route",
         "site.previewPath",
+        "site.planImport",
         "site.attachPaths"
       ],
       "eventHook": false,
@@ -11775,6 +11776,29 @@
           "400": "slug is missing",
           "503": "the store is unavailable"
         }
+      }
+    },
+    {
+      "name": "site.planImport",
+      "module": "site/default",
+      "factory": true,
+      "description": {
+        "summary": "The public path a <arg> entry to import would get, from its slug, parent and locale as site.previewPath computes it, and what blocks it, written to importCheck.path; a taken, reserved or locale path also sets importCheck.status to conflict (reason path). Writes nothing else",
+        "reads": [
+          "params.id?",
+          "importCheck?"
+        ],
+        "writes": [
+          "importCheck"
+        ],
+        "input": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "errors": {
+          "503": "the store is unavailable"
+        },
+        "atomicSafe": true
       }
     },
     {

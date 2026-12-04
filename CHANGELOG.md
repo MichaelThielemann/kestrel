@@ -30,6 +30,11 @@ against the rule reference.
   under another id stay a `409` on `location`; an upload under the id still under way is `503` (`TRANSIENT`).
   `media.planImport` applies the same checks, provenance included, and writes what such an upload would meet to
   `importCheck` without storing anything. Both count as uploads for the `sanitize.svg` rule.
+- `site-default`: `site.planImport:<type>` computes the public path an entry to import would get, as
+  `site.previewPath` does from the route's slug and parent fields, and writes it with what blocks it (a taken,
+  reserved or locale path) to `importCheck.path`; a blocked path also sets `importCheck.status` to `conflict`. It
+  answers no path when it cannot be computed yet, for instance under a parent the store does not hold, and writes
+  nothing else.
 - `references-default`: the config switch `richtextLinks` (default `false`) indexes `kestrel:<type>:<id>` links in
   `richtext` fields as `"body"` references. With it on, `references.guard` refuses (`CONFLICT`) to delete a
   document that a `richtext` link names, `references.report` lists such links once `references.scan` finds their
