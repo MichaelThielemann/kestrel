@@ -53,6 +53,7 @@
     "@michaelthielemann/kestrel-media-default": "workspace:*",
     "@michaelthielemann/kestrel-persistence-sqlite": "workspace:*",
     "@michaelthielemann/kestrel-references-default": "workspace:*",
+    "@michaelthielemann/kestrel-workflow-default": "workspace:*",
     "vitest": "^4.1.12"
   },
   "repository": {

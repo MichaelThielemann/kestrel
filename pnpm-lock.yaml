@@ -915,6 +915,9 @@ importers:
       '@michaelthielemann/kestrel-references-default':
         specifier: workspace:*
         version: link:../references-default
+      '@michaelthielemann/kestrel-workflow-default':
+        specifier: workspace:*
+        version: link:../workflow-default
       vitest:
         specifier: ^4.1.12
         version: 4.1.12(@types/node@22.20.1)(jsdom@30.1.3)(vite@8.4.0(@types/node@22.20.1)(yaml@2.9.1))

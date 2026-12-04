@@ -328,13 +328,20 @@ describe("workflow/default boot checks", () => {
   });
 });
 
+function stepIn(node: unknown, spec: string): { description: StepDescription } | undefined {
+  if (Array.isArray(node)) return node.map((item) => stepIn(item, spec)).find((found) => found !== undefined);
+  if (typeof node !== "object" || node === null) return undefined;
+  if ("spec" in node && node.spec === spec && "description" in node) return boundaryCast<{ description: StepDescription }>(node, "host");
+  return stepIn(Object.values(node), spec);
+}
+
 describe("workflow/default describe()", () => {
   it("declares exactly the reads, writes, query and input of WORKFLOW_STEP_ACCESS for every step it registers", async () => {
     const kestrel = await boot();
     const steps = kestrel.describe().steps.filter((step) => step.module === "workflow/default");
     expect(steps.length).toBeGreaterThan(0);
-    const importGuard = kestrel.describe().pipelines.find((pipeline) => pipeline.name === "importPage");
-    expect(JSON.stringify(importGuard)).toContain("transferJob?");
+    const importGuard = stepIn(kestrel.describe().pipelines.find((pipeline) => pipeline.name === "importPage"), "workflow.guard:pages?origin=import");
+    expect(importGuard?.description.reads).toEqual([...WORKFLOW_STEP_ACCESS["workflow.guard"].reads]);
     for (const step of steps) {
       const declared: WorkflowStepAccess | undefined = WORKFLOW_STEP_ACCESS[boundaryCast<WorkflowStepName>(step.name, "host")];
       expect(declared, step.name).toBeDefined();
