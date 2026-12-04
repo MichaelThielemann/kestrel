@@ -309,8 +309,9 @@ describe("transfer/default import", () => {
     expect(answers.every((answer) => answer.status === 200)).toBe(true);
     const rows = expectOk(await kestrel.contracts.get(PERSISTENCE).findMany<EntryRow>(ENTRIES, { jobId: id, route: "importCreatePage" })).items;
     const claims = rows.reduce((sum, row) => sum + row.claims, 0);
+    expect(rows).toHaveLength(3);
     expect(rows.every((row) => row.claims === 1)).toBe(true);
-    expect(answers.length * 2 - claims).toBe(3);
+    expect(claims).toBe(3);
     expect(entries.filter((entry) => entry.area === "content" && entry.outcome === "created").every((entry) => entry.failure === null)).toBe(true);
     expect(entries.filter((entry) => entry.area === "content" && entry.outcome === "created")).toHaveLength(3);
   });
