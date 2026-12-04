@@ -381,7 +381,9 @@ Two origins are indexed, distinguished by the `via` field of each index row: `"f
 `ref` fields, `"body"` for internal references **inside the block tree** — every
 `kestrel:<type>:<id>` and every `{ type: "internal", collection, id }` inside a `json` field
 (all languages), i.e. exactly what `site.resolveLinks` later rewrites into paths. A `<type>`
-that is not a configured target is ignored. `references.referrers`/`referrersMany`/`report`
+that is not a configured target is ignored. Only `ref` fields are checked on save (`DANGLING_REF`); a body
+reference to a target that does not exist is stored as written, while deleting the target is refused for as long
+as a body references it. `references.referrers`/`referrersMany`/`report`
 include `via` in their output; a row without `via` reads as `"field"`.
 
 A bare id inside a `json` field — a block's image field holding `"a1b2"` or `["a1b2", "c3d4"]` —

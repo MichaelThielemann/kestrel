@@ -5,6 +5,13 @@ Referential integrity for internal references of `content@1`, backed by its own 
 for `kestrel:<type>:<id>` strings and `{ type: "internal", collection, id }` objects anywhere inside
 a `json` field (every locale; a type that is not a configured target is ignored). Rows written
 before `via` existed read as `"field"`.
+Only `ref` fields are checked when a document is saved: `references.check` answers `DANGLING_REF` (400) for a
+`ref` field whose target does not exist. References inside a `json` field are soft: a media id in a block, a
+`kestrel:<type>:<id>` link in rich text and an internal link object are indexed, but an unknown id is stored
+without an error. The rich-text link is later served as `href="#" data-kestrel-broken="<type>:<id>"`, a link
+object as `broken: true`, and a missing media id shows as a missing file. Deleting is guarded either way: the
+index holds every body reference, so `references.guard` refuses (CONFLICT) to delete a target that a body still
+references, and `references.scan` lists a body reference whose target has gone as `broken`.
 A bare id inside a `json` field is indexed (as `"body"`) when `schemas` gives that field a JSON
 Schema: `schemas: { "pages.body": "schemas/pages.body.json" }` (a path relative to the project root,
 or an inline schema). Every non-empty string at a position marked `"x-kestrel-ref": "<target>"` is an
