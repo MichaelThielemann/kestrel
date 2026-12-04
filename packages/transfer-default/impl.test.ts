@@ -1,6 +1,4 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { appendFileSync, mkdirSync } from "node:fs";
-import { dirname, join } from "node:path";
 import { zipSync, type Zippable } from "fflate";
 import { describe, expect, it } from "vitest";
 import { createFakeBlobstore } from "@michaelthielemann/kestrel-contracts/testing/fakeBlobstore";
@@ -10,13 +8,7 @@ import { configSchema } from "./config.ts";
 import { createTransferDefault } from "./impl.ts";
 import { STAGED_CHUNK_BYTES } from "./staging.ts";
 import { ENTRIES, JOBS, type EntryRow, type JobRow } from "./store.ts";
-
-const OBJECT_BINDING_PROOF_FILE = join(process.cwd(), "node_modules", ".cache", "kestrel-object-binding-proofs.ndjson");
-
-function provesObjectBinding(moduleName: string, step: string): void {
-  mkdirSync(dirname(OBJECT_BINDING_PROOF_FILE), { recursive: true });
-  appendFileSync(OBJECT_BINDING_PROOF_FILE, `${moduleName}#${step}\n`);
-}
+import { provesObjectBinding } from "../../scripts/objectBinding.globalSetup.ts";
 
 const ANNA = "user-anna";
 const BEN = "user-ben";

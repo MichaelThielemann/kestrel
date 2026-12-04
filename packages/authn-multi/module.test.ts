@@ -1,6 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { appendFileSync, mkdirSync } from "node:fs";
-import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { AUTHN_STEP_KEYS, authnStepsContractTests, writesByStepOf } from "@michaelthielemann/kestrel-contracts/authn.steps.contract.test";
 import { AUTHZ, type Authz } from "@michaelthielemann/kestrel-contracts/authz";
@@ -16,13 +14,7 @@ import { ok } from "@michaelthielemann/kestrel/result";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import { hashPassword, type AuthnMulti } from "./impl.ts";
 import module, { configSchema } from "./module.ts";
-
-const OBJECT_BINDING_PROOF_FILE = join(process.cwd(), "node_modules", ".cache", "kestrel-object-binding-proofs.ndjson");
-
-function provesObjectBinding(moduleName: string, step: string): void {
-  mkdirSync(dirname(OBJECT_BINDING_PROOF_FILE), { recursive: true });
-  appendFileSync(OBJECT_BINDING_PROOF_FILE, `${moduleName}#${step}\n`);
-}
+import { provesObjectBinding } from "../../scripts/objectBinding.globalSetup.ts";
 
 authnStepsContractTests(async () => {
   const { instance } = await boot();

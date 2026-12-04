@@ -1,5 +1,3 @@
-import { appendFileSync, mkdirSync } from "node:fs";
-import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import contentModule from "@michaelthielemann/kestrel-content-default";
 import { createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
@@ -17,13 +15,7 @@ import { ok } from "@michaelthielemann/kestrel/result";
 import type { RunResult } from "@michaelthielemann/kestrel/runner";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import module, { configSchema } from "./module.ts";
-
-const OBJECT_BINDING_PROOF_FILE = join(process.cwd(), "node_modules", ".cache", "kestrel-object-binding-proofs.ndjson");
-
-function provesObjectBinding(moduleName: string, step: string): void {
-  mkdirSync(dirname(OBJECT_BINDING_PROOF_FILE), { recursive: true });
-  appendFileSync(OBJECT_BINDING_PROOF_FILE, `${moduleName}#${step}\n`);
-}
+import { provesObjectBinding } from "../../scripts/objectBinding.globalSetup.ts";
 
 const model: ContentModel = { locales: ["de", "en"], defaultLocale: "de", types: { pages: { kind: "multi", fields: { title: "text", status: "enum" } } } };
 

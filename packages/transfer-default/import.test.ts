@@ -1,6 +1,4 @@
 import { createHash, randomUUID } from "node:crypto";
-import { appendFileSync, mkdirSync } from "node:fs";
-import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { boot as bootKestrel, defineModule, type Kestrel } from "@michaelthielemann/kestrel";
@@ -28,13 +26,7 @@ import { deriveTransferPipelines, moduleOfSteps, scheduledEvent, type TransferRo
 import type { ReportEntry } from "./control.ts";
 import module from "./module.ts";
 import { ENTRIES, type EntryRow } from "./store.ts";
-
-const OBJECT_BINDING_PROOF_FILE = join(process.cwd(), "node_modules", ".cache", "kestrel-object-binding-proofs.ndjson");
-
-function provesObjectBinding(moduleName: string, step: string): void {
-  mkdirSync(dirname(OBJECT_BINDING_PROOF_FILE), { recursive: true });
-  appendFileSync(OBJECT_BINDING_PROOF_FILE, `${moduleName}#${step}\n`);
-}
+import { provesObjectBinding } from "../../scripts/objectBinding.globalSetup.ts";
 
 const blobstore = defineModule({
   name: "blobstore/test",

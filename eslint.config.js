@@ -85,7 +85,7 @@ export default tseslint.config(
     files: ["packages/*/**/*.test.ts", "packages/*/__fixtures__/**/*.ts"],
     ignores: ["packages/core/**", "packages/contracts/**", "packages/cli/**"],
     rules: {
-      "no-restricted-imports": ["error", { patterns: [{ group: ["../*"], message: "A module may only import the core, the contracts, its own files, Node and its package dependencies." }] }],
+      "no-restricted-imports": ["error", { patterns: [{ regex: "^\\.\\./(?!\\.\\./scripts/objectBinding\\.globalSetup\\.ts$)", message: "A module may only import the core, the contracts, its own files, Node and its package dependencies." }] }],
     },
   },
   {

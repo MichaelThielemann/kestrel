@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { rmSync } from "node:fs";
+import { closeSync, rmSync } from "node:fs";
 import { open, rename, rm, type FileHandle } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 
@@ -38,6 +38,14 @@ export interface PendingFile {
   discard(): Promise<void>;
 }
 
+function attempt(action: () => void): void {
+  try {
+    action();
+  } catch {
+    return;
+  }
+}
+
 const SIGNALS = ["SIGINT", "SIGTERM"] as const;
 
 /**
@@ -51,7 +59,8 @@ export async function pendingFile(target: string): Promise<PendingFile> {
   let size = 0;
   let closed = false;
   const onSignal = (signal: NodeJS.Signals): void => {
-    rmSync(temp, { force: true });
+    attempt(() => closeSync(handle.fd));
+    attempt(() => rmSync(temp, { force: true }));
     release();
     process.kill(process.pid, signal);
   };
@@ -62,7 +71,6 @@ export async function pendingFile(target: string): Promise<PendingFile> {
   const close = async (): Promise<void> => {
     if (closed) return;
     closed = true;
-    release();
     await handle.close();
   };
   return {
@@ -76,12 +84,20 @@ export async function pendingFile(target: string): Promise<PendingFile> {
     },
     digest: () => hash.digest("hex"),
     async commit() {
-      await close();
-      await rename(temp, target);
+      try {
+        await close();
+        await rename(temp, target);
+      } finally {
+        release();
+      }
     },
     async discard() {
-      await close();
-      await rm(temp, { force: true });
+      try {
+        await close();
+        await rm(temp, { force: true });
+      } finally {
+        release();
+      }
     },
   };
 }
