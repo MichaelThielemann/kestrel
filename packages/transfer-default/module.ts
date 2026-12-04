@@ -333,7 +333,7 @@ export default defineModule({
       return async (ctx: Context) => {
         const loaded = await transfer.scheduler.load(route, ctx.trigger, ctx.payload, ctx.runId);
         if (isErr(loaded)) return ctx.fail(loaded.error);
-        if ("skipped" in loaded.value) return { ...ctx, actor: { userId: "" }, transferJob: { mode: "import" as const, report: () => undefined }, remap: { ids: {} } }.done({ skipped: loaded.value.skipped });
+        if ("skipped" in loaded.value) return { ...ctx, actor: { userId: "" }, transferJob: { mode: "import" as const, report: () => undefined }, remap: { ids: {} } }.done({});
         return ok({ ...ctx, ...loaded.value });
       };
     }),
@@ -428,11 +428,11 @@ export default defineModule({
       output: { type: "object", properties: { jobs: { type: "integer" } }, required: ["jobs"] },
     },
     loadEntry: (route: string) => ({
-      summary: `Load the entry the event of import route ${route} names (data jobId, entry, pass, nonce, generation) into body, payload, query, params and files as a request would carry it, claim it for this run, and write the job's creator to actor, the job's mode and its report to transferJob and the ids to rewrite to remap. Refuses any trigger but the route's own events; ends the run at once (skipped) for a cancelled job, a settled entry, a claim another run holds and a change to the importing account itself`,
+      summary: `Load the entry the event of import route ${route} names (data jobId, entry, pass, nonce, generation) into body, payload, query, params and files as a request would carry it, claim it for this run, and write the job's creator to actor, the job's mode and its report to transferJob and the ids to rewrite to remap. Refuses any trigger but the route's own events; ends the run at once with an empty answer, which any field grant covers, for a cancelled job, a settled entry, a claim another run holds and a change to the importing account itself; the job's entries and report tell why`,
       reads: ["payload"],
       writes: ROUTE_WRITES,
       input: { type: "object", properties: { jobId: { type: "string" }, entry: { type: "integer" }, pass: { type: "string" }, nonce: { type: "string" }, generation: { type: "integer" } }, additionalProperties: true },
-      terminalOutput: { type: "object", properties: { skipped: { type: "string" } }, required: ["skipped"] },
+      terminalOutput: { type: "object", properties: {}, required: [], additionalProperties: false },
       errors: { 403: "not an event of this route, an unknown job or entry, a wrong nonce, or an entry not scheduled for this pass" },
     }),
     startExport: {

@@ -14,7 +14,9 @@ import contentModule from "@michaelthielemann/kestrel-content-default";
 import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
+import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
 import { createFakeBlobstore } from "@michaelthielemann/kestrel-contracts/testing/fakeBlobstore";
+import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import eventsDirect from "@michaelthielemann/kestrel-events-direct";
 import eventsInmemory from "@michaelthielemann/kestrel-events-inmemory";
 import eventsQueue from "@michaelthielemann/kestrel-events-queue";
@@ -23,6 +25,7 @@ import referencesModule from "@michaelthielemann/kestrel-references-default";
 import { deriveTransferPipelines, moduleOfSteps, scheduledEvent, type TransferRoute } from "./derive.ts";
 import type { ReportEntry } from "./control.ts";
 import module from "./module.ts";
+import { ENTRIES, type EntryRow } from "./store.ts";
 
 const blobstore = defineModule({
   name: "blobstore/test",
@@ -300,13 +303,14 @@ describe("transfer/default import", () => {
       });
     });
     const admin = await seedAdmin(kestrel);
-    const { entries } = await run(kestrel, admin, transferFile([]), "migration");
+    const { id, entries } = await run(kestrel, admin, transferFile([]), "migration");
     const answers = await Promise.all(duplicates);
-    expect(answers.length).toBeGreaterThan(0);
+    expect(answers).toHaveLength(3);
     expect(answers.every((answer) => answer.status === 200)).toBe(true);
-    const written = answers.filter((answer) => typeof record(answer.result).skipped !== "string").length;
-    const skipped = answers.filter((answer) => typeof record(answer.result).skipped === "string").length;
-    expect(written + skipped).toBe(3);
+    const rows = expectOk(await kestrel.contracts.get(PERSISTENCE).findMany<EntryRow>(ENTRIES, { jobId: id, route: "importCreatePage" })).items;
+    const claims = rows.reduce((sum, row) => sum + row.claims, 0);
+    expect(rows.every((row) => row.claims === 1)).toBe(true);
+    expect(answers.length * 2 - claims).toBe(3);
     expect(entries.filter((entry) => entry.area === "content" && entry.outcome === "created").every((entry) => entry.failure === null)).toBe(true);
     expect(entries.filter((entry) => entry.area === "content" && entry.outcome === "created")).toHaveLength(3);
   });
