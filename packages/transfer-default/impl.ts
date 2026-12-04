@@ -82,17 +82,23 @@ export async function createTransferDefault(config: TransferConfig, deps: { db: 
     return null;
   };
 
-  const removeStaged = async (jobId: string): Promise<KestrelError | null> => {
-    const listed = await blobs.list(stagedPrefix(config.prefix, jobId));
+  const removePrefix = async (prefix: string): Promise<KestrelError | null> => {
+    const listed = await blobs.list(prefix);
     if (isErr(listed)) return listed.error;
-    const removed = await removeKeys(listed.value.map((blob) => blob.key));
+    return removeKeys(listed.value.map((blob) => blob.key));
+  };
+
+  const removeParts = (jobId: string): Promise<KestrelError | null> => removePrefix(`${config.prefix}uploads/${jobId}/`);
+
+  const removeStaged = async (jobId: string): Promise<KestrelError | null> => {
+    const removed = await removePrefix(stagedPrefix(config.prefix, jobId));
     if (removed !== null) return removed;
     const rows = await db.deleteMany(ENTRIES, { jobId });
     return isErr(rows) ? rows.error : null;
   };
 
   const fail = async (row: JobRow, refusal: Refusal): Promise<KestrelError | null> => {
-    const removed = await removeKeys(row.parts.map((part) => part.key));
+    const removed = await removeParts(row.id);
     if (removed !== null) return removed;
     const updated = await db.updateOne<JobRow>(JOBS, row.id, { phase: "failed", parts: [], failure: refusal, updatedAt: now() });
     return isErr(updated) ? updated.error : null;
@@ -131,6 +137,7 @@ export async function createTransferDefault(config: TransferConfig, deps: { db: 
       if (row.phase !== "uploading") return err(failure("CONFLICT", "transfer/default: the upload takes no more parts", { details: { reason: "phase", phase: row.phase } }));
       if (index !== row.parts.length) return err(failure("CONFLICT", `transfer/default: part ${index} is out of order; the upload expects part ${row.parts.length}`, { details: { reason: "order", expected: row.parts.length } }));
       if (data.length === 0) return err(failure("VALIDATION", "transfer/default: an empty part"));
+      if (index >= config.maxParts) return err(refused({ reason: "limit", message: `an upload may be sent in at most ${config.maxParts} parts`, limit: "maxParts" }, "PAYLOAD_TOO_LARGE"));
       if (row.received + data.length > row.size) return err(refused({ reason: "size", message: `the part goes past the declared size of ${row.size} bytes` }, "PAYLOAD_TOO_LARGE"));
       const key = `${config.prefix}uploads/${jobId}/${index}-${randomUUID()}`;
       const stored = await blobs.put(key, data);
@@ -169,7 +176,7 @@ export async function createTransferDefault(config: TransferConfig, deps: { db: 
       else if (ZIP_MAGIC.every((byte, at) => head.bytes[at] === byte)) outcome = await stageArchive({ db, blobs, jobId, config }, source);
       else outcome = await stageJson({ db, blobs, jobId, config }, source);
       if ("ok" in outcome) {
-        const removed = await removeKeys(row.parts.map((part) => part.key));
+        const removed = await removeParts(jobId);
         if (removed !== null) return err(removed);
         const at = now();
         const staged = await db.updateOne<JobRow>(JOBS, jobId, { phase: "staged", parts: [], manifest: withoutMembers(outcome.manifest), counts: outcome.counts, updatedAt: at, expiresAt: at + config.jobRetentionDays * DAY_MS });
@@ -197,7 +204,7 @@ export async function createTransferDefault(config: TransferConfig, deps: { db: 
       if (isErr(expired)) return expired;
       let removed = 0;
       for (const row of expired.value.items) {
-        const parts = await removeKeys(row.parts.map((part) => part.key));
+        const parts = await removeParts(row.id);
         if (parts !== null) return err(parts);
         const staged = await removeStaged(row.id);
         if (staged !== null) return err(staged);

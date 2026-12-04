@@ -48,6 +48,7 @@ declared size or a ratio of 100, JSON nested deeper than 64 levels, and the keys
 | `maxImportEntries` | integer | no | `100000` |
 | `maxEntryBytes` | integer | no | `8388608` |
 | `maxJsonBytes` | integer | no | `67108864` |
+| `maxParts` | integer | no | `10000` |
 | `maxOpenUploads` | integer | no | `2` |
 | `uploadTtlSeconds` | integer | no | `86400` |
 | `exportTtlSeconds` | integer | no | `86400` |

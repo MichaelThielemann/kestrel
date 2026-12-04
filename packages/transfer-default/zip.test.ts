@@ -209,6 +209,19 @@ describe("reading a ZIP archive", () => {
     expect(refusedText(await inflateAll(archive, { ...LIMITS, maxUncompressedBytes: 5000 }))).toContain("maxUncompressedBytes");
   });
 
+  it("refuses a central directory larger than its entries can need before reading it, and long names or extra fields", async () => {
+    const archive = rawZip([{ name: "a", data: text("x") }]);
+    const copy = archive.slice();
+    const view = new DataView(copy.buffer);
+    const eocd = copy.length - 22;
+    view.setUint32(eocd + 12, 100_000, true);
+    view.setUint32(eocd + 16, eocd, true);
+    const padded = Uint8Array.from([...new Uint8Array(100_000), ...copy]);
+    expect(await refusalOf(padded)).toContain("central directory is larger");
+    expect(await refusalOf(rawZip([{ name: "n".repeat(256), data: text("x") }]))).toContain("longer than 255");
+    expect(await refusalOf(rawZip([{ name: "a", data: text("x"), extra: new Uint8Array(300) }]))).toContain("extra fields");
+  });
+
   it("refuses a member whose CRC32 differs and one shorter than declared", async () => {
     expect(refusedText(await inflateAll(rawZip([{ name: "a", data: text("hello"), crc: 1 }])))).toContain("CRC32");
     expect(refusedText(await inflateAll(rawZip([{ name: "a", data: text("hello"), method: 8, size: 6 }])))).toContain("shorter");

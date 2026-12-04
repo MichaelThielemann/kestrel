@@ -314,6 +314,14 @@ describe("uploads in parts", () => {
     expectOk(await transfer.createUpload(BEN, 10, sha(encode("x"))));
   });
 
+  it("refuses a part beyond maxParts", async () => {
+    const { transfer } = await harness({ maxParts: 2 });
+    const job = expectOk(await transfer.createUpload(ANNA, 3, sha(encode("abc"))));
+    expectOk(await transfer.appendPart(job.id, ANNA, 0, encode("a")));
+    expectOk(await transfer.appendPart(job.id, ANNA, 1, encode("b")));
+    expect(expectErr(await transfer.appendPart(job.id, ANNA, 2, encode("c")), "PAYLOAD_TOO_LARGE").details).toMatchObject({ limit: "maxParts" });
+  });
+
   it("stages a file only once", async () => {
     const { transfer, upload } = await harness();
     const jobId = await upload(archive(members()));
@@ -323,6 +331,19 @@ describe("uploads in parts", () => {
 });
 
 describe("transfer sweep", () => {
+  it("removes part blobs that no job row records, after a failed checksum and on expiry", async () => {
+    const { transfer, blobs, keys, advance } = await harness({ uploadTtlSeconds: 60 });
+    const failing = expectOk(await transfer.createUpload(ANNA, 4, sha(encode("abcd"))));
+    expectOk(await blobs.put(`transfer/uploads/${failing.id}/0-orphan`, encode("lost")));
+    expectErr(await transfer.appendPart(failing.id, ANNA, 0, encode("abce")), "VALIDATION");
+    expect(await keys(`transfer/uploads/${failing.id}/`)).toEqual([]);
+    const open = expectOk(await transfer.createUpload(ANNA, 10, sha(encode("x"))));
+    expectOk(await blobs.put(`transfer/uploads/${open.id}/0-orphan`, encode("lost")));
+    advance(61_000);
+    expectOk(await transfer.sweep());
+    expect(await keys("transfer/")).toEqual([]);
+  });
+
   it("removes uploads past uploadTtlSeconds and staged jobs past jobRetentionDays, with their files", async () => {
     const { transfer, upload, keys, db, advance } = await harness({ uploadTtlSeconds: 60 });
     const open = expectOk(await transfer.createUpload(ANNA, 10, sha(encode("x"))));

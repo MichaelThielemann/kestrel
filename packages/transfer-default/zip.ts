@@ -31,11 +31,14 @@ const EOCD64_LOCATOR = 0x07064b50;
 const CENTRAL = 0x02014b50;
 const LOCAL = 0x04034b50;
 const MAX_RATIO = 100;
-const CHUNK = 64 * 1024;
+const CHUNK = 16 * 1024;
 const ZIP64_EXTRA = 0x0001;
 const S_IFMT = 0o170000;
 const S_IFLNK = 0o120000;
 const UNIX = 3;
+const MAX_NAME_BYTES = 255;
+const MAX_HEADER_EXTRA_BYTES = 256;
+const MAX_CENTRAL_RECORD_BYTES = 46 + MAX_NAME_BYTES + MAX_HEADER_EXTRA_BYTES;
 
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -135,6 +138,8 @@ function parseCentral(bytes: Uint8Array, entries: number, limits: ArchiveLimits)
     const commentLength = data.getUint16(at + 32, true);
     const external = data.getUint32(at + 38, true);
     const localOffset = data.getUint32(at + 42, true);
+    if (nameLength > MAX_NAME_BYTES) return refused(`a member name is longer than ${MAX_NAME_BYTES} bytes`);
+    if (extraLength + commentLength > MAX_HEADER_EXTRA_BYTES) return refused(`a member carries more than ${MAX_HEADER_EXTRA_BYTES} bytes of extra fields and comment`);
     const end = at + 46 + nameLength + extraLength + commentLength;
     if (end > bytes.length) return refused("the central directory is damaged");
     const nameBytes = bytes.subarray(at + 46, at + 46 + nameLength);
@@ -175,6 +180,7 @@ export async function openArchive(source: ByteSource, limits: ArchiveLimits): Pr
   const tail = await readTail(source);
   if (!("ok" in tail)) return tail;
   if (tail.entries > limits.maxEntries) return refused(`the archive has ${tail.entries} members; at most ${limits.maxEntries} are allowed`, "maxEntries");
+  if (tail.centralSize > tail.entries * MAX_CENTRAL_RECORD_BYTES) return refused(`the central directory is larger than ${tail.entries} entries need; names of at most ${MAX_NAME_BYTES} bytes and ${MAX_HEADER_EXTRA_BYTES} bytes of extra fields and comment per member are allowed`);
   const central = await source.read(tail.centralOffset, tail.centralSize);
   if (!central.ok) return { error: central.error };
   const parsed = parseCentral(central.bytes, tail.entries, limits);
@@ -190,6 +196,7 @@ export async function openArchive(source: ByteSource, limits: ArchiveLimits): Pr
     const method = data.getUint16(8, true);
     const nameLength = data.getUint16(26, true);
     const extraLength = data.getUint16(28, true);
+    if (nameLength > MAX_NAME_BYTES || extraLength > MAX_HEADER_EXTRA_BYTES) return refused(`the local header of "${member.name}" disagrees with the central directory`);
     const rest = await source.read(member.localOffset + 30, nameLength + extraLength);
     if (!rest.ok) return { error: rest.error };
     const nameBytes = rest.bytes.subarray(0, nameLength);

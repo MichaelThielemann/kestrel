@@ -1,5 +1,21 @@
 {
-  "additive": [],
+  "additive": [
+    {
+      "collection": "authn_recoveries",
+      "note": "new, empty until a recovery applies; a release before it neither reads nor needs it"
+    },
+    {
+      "collection": "events_queue",
+      "fields": [
+        "startedAt"
+      ],
+      "note": "nullable; rows stored before read as null and are reclaimed uncounted; 6.0.x ignores the column"
+    },
+    {
+      "collection": "mfa_recoveries",
+      "note": "new, empty until a recovery applies; a release before it neither reads nor needs it"
+    }
+  ],
   "collections": {
     "audit_entries": {
       "columns": {
@@ -68,32 +84,6 @@
       },
       "unique": {
         "sqlite_autoindex_audit_entries_1": [
-          "id"
-        ]
-      }
-    },
-    "authn_recoveries": {
-      "columns": {
-        "appliedAt": {
-          "notNull": false,
-          "primaryKey": false,
-          "type": "REAL"
-        },
-        "id": {
-          "notNull": false,
-          "primaryKey": true,
-          "type": "TEXT"
-        }
-      },
-      "package": "authn-multi",
-      "schema": {
-        "appliedAt": {
-          "type": "number",
-          "unique": false
-        }
-      },
-      "unique": {
-        "sqlite_autoindex_authn_recoveries_1": [
           "id"
         ]
       }
@@ -782,11 +772,6 @@
           "primaryKey": false,
           "type": "TEXT"
         },
-        "startedAt": {
-          "notNull": false,
-          "primaryKey": false,
-          "type": "REAL"
-        },
         "state": {
           "notNull": false,
           "primaryKey": false,
@@ -849,10 +834,6 @@
         },
         "runId": {
           "type": "string",
-          "unique": false
-        },
-        "startedAt": {
-          "type": "number",
           "unique": false
         },
         "state": {
@@ -2088,32 +2069,6 @@
           "userId"
         ],
         "sqlite_autoindex_mfa_factors_1": [
-          "id"
-        ]
-      }
-    },
-    "mfa_recoveries": {
-      "columns": {
-        "appliedAt": {
-          "notNull": false,
-          "primaryKey": false,
-          "type": "REAL"
-        },
-        "id": {
-          "notNull": false,
-          "primaryKey": true,
-          "type": "TEXT"
-        }
-      },
-      "package": "mfa-totp",
-      "schema": {
-        "appliedAt": {
-          "type": "number",
-          "unique": false
-        }
-      },
-      "unique": {
-        "sqlite_autoindex_mfa_recoveries_1": [
           "id"
         ]
       }

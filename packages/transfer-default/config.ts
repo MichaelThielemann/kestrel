@@ -13,6 +13,7 @@ export const configSchema = z
     maxImportEntries: z.number().int().positive().default(100_000).describe("The most entries all JSON Lines members of a file may hold together"),
     maxEntryBytes: z.number().int().positive().default(8 * MIB).describe("The longest line of a JSON Lines member"),
     maxJsonBytes: z.number().int().positive().default(64 * MIB).describe("The largest file in the JSON shape, which is parsed whole"),
+    maxParts: z.number().int().positive().default(10_000).describe("The most parts one upload may be sent in"),
     maxOpenUploads: z.number().int().positive().default(2).describe("The most uploads one user may have open, not yet staged"),
     uploadTtlSeconds: z.number().int().positive().default(86_400).describe("How long an upload and its parts are kept before transfer.sweep removes them"),
     exportTtlSeconds: z.number().int().positive().default(86_400).describe("How long a finished export is kept before transfer.sweep removes it"),
