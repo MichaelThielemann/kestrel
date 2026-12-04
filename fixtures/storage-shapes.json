@@ -3484,6 +3484,11 @@
           "primaryKey": false,
           "type": "REAL"
         },
+        "exportLock": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
         "failure": {
           "notNull": false,
           "primaryKey": false,
@@ -3620,6 +3625,10 @@
           "type": "number",
           "unique": false
         },
+        "exportLock": {
+          "type": "string",
+          "unique": true
+        },
         "failure": {
           "type": "json",
           "unique": false
@@ -3704,6 +3713,9 @@
       "unique": {
         "sqlite_autoindex_transfer_jobs_1": [
           "id"
+        ],
+        "transfer_jobs_exportLock_unique": [
+          "exportLock"
         ]
       }
     },

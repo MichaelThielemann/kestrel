@@ -81,4 +81,20 @@ describe("transfer/default export races", () => {
     expect(appended).toMatchObject({ ok: false, error: { code: "CONFLICT" } });
     expect(expectOk(await base.count(ENTRIES, { jobId: exported.id }))).toBe(0);
   });
+
+  it("lets a user start one export at a time, whatever the clocks of the instances that start them say", async () => {
+    const db = await store();
+    const blobs = createFakeBlobstore();
+    const early = createExporter(config, { db, blobs, events, now: () => 1_000_000 }, info);
+    const late = createExporter(config, { db, blobs, events, now: () => 9_000_000 }, info);
+    const [a, b] = await Promise.all([late.start("u", { users: true }), early.start("u", { users: true })]);
+    const answers = [a, b];
+    expect(answers.filter((answer) => answer.ok)).toHaveLength(1);
+    expect(answers.find((answer) => !answer.ok)).toMatchObject({ ok: false, error: { code: "CONFLICT", details: { reason: "limit" } } });
+    expect(expectOk(await db.count(JOBS, { userId: "u" }))).toBe(1);
+    expectOk(await early.start("v", { users: true }));
+    const running = expectOk(await db.findOne<JobRow>(JOBS, { userId: "u" }));
+    expectOk(await db.updateMany<JobRow>(JOBS, { id: running?.id ?? "" }, { phase: "cancelled", exportLock: null }));
+    expect(expectOk(await late.start("u", { users: true })).exportLock).toBe("u");
+  });
 });

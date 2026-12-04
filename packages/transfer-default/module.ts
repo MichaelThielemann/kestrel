@@ -8,6 +8,7 @@ import "@michaelthielemann/kestrel-contracts/transferContext";
 import { binaryResult, first, stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule, type JsonSchema } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
+import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { configSchema } from "./config.ts";
 import { checkPipelineOf, compareWithManifest, scheduledEvent } from "./derive.ts";
 import type { ExportRequest } from "./exports.ts";
@@ -125,16 +126,17 @@ function chunkSizes(manifest: Manifest, pipelines: readonly string[]): Map<strin
   return sizes;
 }
 
+function declaresPage(schema: unknown): boolean {
+  if (!isRecord(schema)) return false;
+  const branches = [schema.oneOf, schema.anyOf, schema.allOf].flatMap((union): unknown[] => (Array.isArray(union) ? union : []));
+  if (branches.some(declaresPage)) return true;
+  return isRecord(schema.properties) && "items" in schema.properties && "total" in schema.properties;
+}
+
 function unlimitedPages(manifest: Manifest, pipelines: readonly string[], chunks: ReadonlyMap<string, number>): string[] {
   return manifest.pipelines
     .filter((pipeline) => pipelines.includes(pipeline.name) && !chunks.has(pipeline.name))
-    .filter((pipeline) =>
-      pipeline.steps.some((step) => {
-        const output: unknown = step.description?.output;
-        const properties: unknown = typeof output === "object" && output !== null && "properties" in output ? output.properties : undefined;
-        return typeof properties === "object" && properties !== null && "items" in properties && "total" in properties;
-      }),
-    )
+    .filter((pipeline) => pipeline.steps.some((step) => declaresPage(step.description?.output) || declaresPage(step.description?.extendsOutput)))
     .map((pipeline) => pipeline.name);
 }
 

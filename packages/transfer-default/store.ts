@@ -37,6 +37,7 @@ export const JOBS_SCHEMA: Schema = {
   runId: "string",
   claimedAt: "number",
   attempts: "number",
+  exportLock: { type: "string", unique: true },
 };
 
 /** The schema of {@link ENTRIES} this release reads and writes. */
@@ -199,6 +200,8 @@ export interface JobRow extends Document {
   runId: string | null;
   claimedAt: number | null;
   attempts: number;
+  /** The creator's id while the export runs, `null` otherwise; unique, so that a user has one running export at a time. */
+  exportLock: string | null;
 }
 
 /**
@@ -262,4 +265,4 @@ export const UNSCHEDULED = {
 } as const satisfies Partial<EntryRow>;
 
 /** The members of a new job that only the check pass and the import set. */
-export const UNCHECKED = { mode: null, conflictMode: null, includeBroken: false, nonce: null, generation: 0, wave: null, planned: false, busyAt: 0, summary: null, finishedAt: null, kind: "import", plan: null, runId: null, claimedAt: null, attempts: 0 } as const satisfies Partial<JobRow>;
+export const UNCHECKED = { mode: null, conflictMode: null, includeBroken: false, nonce: null, generation: 0, wave: null, planned: false, busyAt: 0, summary: null, finishedAt: null, kind: "import", plan: null, runId: null, claimedAt: null, attempts: 0, exportLock: null } as const satisfies Partial<JobRow>;

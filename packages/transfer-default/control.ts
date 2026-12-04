@@ -83,7 +83,7 @@ export function createControl(config: TransferConfig, deps: { db: Persistence; n
       if (job.value === null) return err(failure("NOT_FOUND", "transfer/default: no such job"));
       const phase = job.value.phase;
       if (phase !== "staged" && phase !== "checking" && phase !== "checked" && phase !== "importing" && phase !== "relinking" && phase !== "exporting" && phase !== "packing") return err(failure("CONFLICT", "transfer/default: the job cannot be cancelled now", { details: { reason: "phase", phase } }));
-      const updated = await db.updateMany<JobRow>(JOBS, { id: jobId, phase }, { phase: "cancelled", finishedAt: now(), updatedAt: now(), ...(job.value.kind === "export" ? { expiresAt: now(), runId: null } : {}) });
+      const updated = await db.updateMany<JobRow>(JOBS, { id: jobId, phase }, { phase: "cancelled", finishedAt: now(), updatedAt: now(), ...(job.value.kind === "export" ? { expiresAt: now(), runId: null, exportLock: null } : {}) });
       if (isErr(updated)) return updated;
       if (updated.value !== 1) return err(failure("CONFLICT", "transfer/default: the job changed meanwhile", { details: { reason: "phase" } }));
       if (phase === "importing" || phase === "relinking") {

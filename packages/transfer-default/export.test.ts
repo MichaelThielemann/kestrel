@@ -45,10 +45,16 @@ const signIn = defineModule({
   steps: () => ({
     as: async (ctx: Context) => ok({ ...ctx, identity: { id: ctx.headers["x-user-id"] ?? "", claims: { roles: [ctx.headers["x-role"] ?? "admin"] } } }),
     page: async (ctx: Context) => ok({ ...ctx, result: { items: [], total: 0 } }),
+    pageOrNothing: async (ctx: Context) => ok({ ...ctx, result: { items: [], total: 0 } }),
+    thing: async (ctx: Context) => ok({ ...ctx, result: {} }),
+    pageOnTop: async (ctx: Context) => ok({ ...ctx, result: { items: [], total: 0 } }),
   }),
   describe: () => ({
     as: { summary: "the caller named by the x-user-id header, in the role of x-role", reads: [], writes: ["identity"] },
     page: { summary: "an empty page of a list that takes no limit", reads: [], writes: ["result"], output: { type: "object", properties: { items: { type: "array", items: { type: "object" } }, total: { type: "integer" } }, required: ["items", "total"] } },
+    pageOrNothing: { summary: "an empty page, declared as one branch of a union", reads: [], writes: ["result"], output: { oneOf: [{ type: "null" }, { type: "object", properties: { items: { type: "array", items: { type: "object" } }, total: { type: "integer" } }, required: ["items", "total"] }] } },
+    thing: { summary: "an empty answer", reads: [], writes: ["result"], output: { type: "object", properties: {}, required: [] } },
+    pageOnTop: { summary: "an empty page, declared as an extension of the answer before it", reads: [], writes: ["result"], extendsOutput: { type: "object", properties: { items: { type: "array", items: { type: "object" } }, total: { type: "integer" } }, required: ["items", "total"] } },
   }),
 });
 
@@ -317,6 +323,13 @@ describe("transfer/default export", () => {
     await expect(boot({ read, exports: [{ pipeline: "exportUsers", read: "listThings", area: "users" }] })).rejects.toThrow(/exportUsers answer pages/);
   });
 
+  it("refuses at boot an export whose read declares its page as a branch of a union or as an extension of an earlier answer", async () => {
+    for (const steps of [["test.pageOrNothing"], ["test.thing", "test.pageOnTop"]]) {
+      const read = [definePipeline({ name: "listThings", steps: [...signedIn, "authz.require:users.manage", ...steps] })];
+      await expect(boot({ read, exports: [{ pipeline: "exportUsers", read: "listThings", area: "users" }] }), steps.join()).rejects.toThrow(/exportUsers answer pages/);
+    }
+  });
+
   it("starts one export per user when two starts race", async () => {
     const source = await boot();
     const headers = { "x-user-id": await user(source, "admin", ["admin"]) };
@@ -341,6 +354,7 @@ describe("transfer/default export", () => {
     const again = await source.run("startExport", { trigger: http, headers, body: { users: true } });
     expect(again).toMatchObject({ status: 409, details: { reason: "limit" } });
     expect((await run(source, "cancelTransfer", { headers: { "x-user-id": other }, params: { id: String(started.id) } })).phase).toBe("cancelled");
+    expect((await source.run("startExport", { trigger: http, headers, body: { users: true } })).status).toBe(200);
     await new Promise((resolve) => setTimeout(resolve, 5));
     const swept = await run(source, "sweepTransfers", { trigger: { kind: "cron", name: "test" } });
     expect(swept.removed).toBe(1);

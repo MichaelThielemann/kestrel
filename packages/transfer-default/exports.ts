@@ -120,7 +120,7 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
 
   const fail = async (job: JobRow, refusal: Refusal, held: Partial<Pick<JobRow, "busyAt">> = {}): Promise<KestrelError | null> => {
     const at = now();
-    const failed = await db.updateMany<JobRow>(JOBS, { id: job.id, phase: { in: RUNNING }, ...held }, { phase: "failed", failure: refusal, runId: null, claimedAt: null, finishedAt: at, expiresAt: at + config.exportTtlSeconds * 1000, busyAt: 0, updatedAt: at });
+    const failed = await db.updateMany<JobRow>(JOBS, { id: job.id, phase: { in: RUNNING }, ...held }, { phase: "failed", failure: refusal, runId: null, claimedAt: null, exportLock: null, finishedAt: at, expiresAt: at + config.exportTtlSeconds * 1000, busyAt: 0, updatedAt: at });
     if (isErr(failed)) return failed.error;
     if (failed.value !== 1) return null;
     const parts = await removePrefix(archivePrefix(job.id));
@@ -178,7 +178,7 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
     const { archive, manifest, counts } = packed.value;
     const at = now();
     const shown = { format: manifest.format, formatVersion: manifest.formatVersion, kestrelVersion: manifest.kestrelVersion, createdAt: manifest.createdAt, areas: manifest.areas };
-    const done = await db.updateMany<JobRow>(JOBS, { id: job.id, phase: "packing", busyAt: token }, { phase: "finished", parts: archive.parts, size: archive.size, received: archive.size, sha256: archive.sha256, manifest: shown, counts, finishedAt: at, expiresAt: at + config.exportTtlSeconds * 1000, busyAt: 0, updatedAt: at });
+    const done = await db.updateMany<JobRow>(JOBS, { id: job.id, phase: "packing", busyAt: token }, { phase: "finished", exportLock: null, parts: archive.parts, size: archive.size, received: archive.size, sha256: archive.sha256, manifest: shown, counts, finishedAt: at, expiresAt: at + config.exportTtlSeconds * 1000, busyAt: 0, updatedAt: at });
     if (isErr(done)) return done.error;
     if (done.value !== 1) return removePrefix(own);
     const others = await removeOthers(job.id, own);
@@ -363,9 +363,6 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
       if (outside !== undefined) return invalid(`the locale "${outside}" is not one of the site's locales`);
       const locales = request.locales === undefined ? known : [...new Set(request.locales)];
       if (collections.length > 0 && locales.length === 0) return invalid("content is exported per locale, and no locale is chosen or configured");
-      const open = await db.count(JOBS, { userId, kind: "export", phase: { in: RUNNING } });
-      if (isErr(open)) return open;
-      if (open.value > 0) return err(failure("CONFLICT", "transfer/default: an export of the caller is still running; wait for it or cancel it", { details: { reason: "limit" } }));
       const tasks: ExportTask[] = [];
       for (const collection of collections) for (const locale of locales) tasks.push({ pipeline: byArea("content", collection)?.pipeline ?? "", area: "content", collection, locale });
       const media = byArea("media");
@@ -373,15 +370,8 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
       const users = byArea("users");
       if (request.users === true && users !== undefined) tasks.push({ pipeline: users.pipeline, area: "users", collection: null, locale: null });
       const at = now();
-      const created = await db.createOne<JobRow>(JOBS, { id: randomUUID(), userId, phase: "exporting", size: 0, sha256: "", received: 0, parts: [], createdAt: at, updatedAt: at, expiresAt: at + config.jobRetentionDays * DAY_MS, failure: null, manifest: null, counts: null, ...UNCHECKED, kind: "export", nonce: randomUUID(), plan: { tasks, task: 0, offset: 0, scheduledAt: null, rows: 0 } });
-      if (isErr(created)) return created;
-      const first = await db.findMany<JobRow>(JOBS, { userId, kind: "export", phase: { in: RUNNING } }, { sort: { createdAt: "asc", id: "asc" }, limit: 1, withTotal: false });
-      if (isErr(first)) return first;
-      if (first.value.items[0]?.id !== created.value.id) {
-        const removed = await db.deleteOne(JOBS, created.value.id);
-        if (isErr(removed)) return removed;
-        return err(failure("CONFLICT", "transfer/default: an export of the caller is still running; wait for it or cancel it", { details: { reason: "limit" } }));
-      }
+      const created = await db.createOne<JobRow>(JOBS, { id: randomUUID(), userId, phase: "exporting", size: 0, sha256: "", received: 0, parts: [], createdAt: at, updatedAt: at, expiresAt: at + config.jobRetentionDays * DAY_MS, failure: null, manifest: null, counts: null, ...UNCHECKED, kind: "export", nonce: randomUUID(), plan: { tasks, task: 0, offset: 0, scheduledAt: null, rows: 0 }, exportLock: userId });
+      if (isErr(created)) return created.error.code === "CONFLICT" && created.error.details?.field === "exportLock" ? err(failure("CONFLICT", "transfer/default: an export of the caller is still running; wait for it or cancel it", { details: { reason: "limit" } })) : created;
       nudge();
       return created;
     },
