@@ -16,7 +16,7 @@
       "fields": [
         "textOrigin"
       ],
-      "note": "nullable JSON; rows stored before read as no recorded origin for any text; 6.0.x ignores the column"
+      "note": "nullable JSON; rows stored before read as no recorded origin for any text; 6.0.x ignores the column, and an origin whose text fingerprint no longer matches reads as none"
     },
     {
       "collection": "mfa_recoveries",

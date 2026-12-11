@@ -680,7 +680,7 @@ export async function createMediaDefault(config: Config, blobs: Blobstore, db: P
     return ok(locale);
   };
   const resolveWith = (row: Record<string, unknown>, key: string): MediaItem => {
-    const item: Record<string, unknown> = { ...row, provenance: row.provenance ?? { origin: "unknown" }, updatedAt: row.updatedAt ?? row.createdAt, width: row.width ?? null, height: row.height ?? null, checksum: row.checksum ?? null, sourceChecksum: row.sourceChecksum ?? null, svgSanitized: row.svgSanitized === true, trashedAt: row.trashedAt ?? null, trashVersion: row.trashVersion ?? null, textOrigin: textOriginsIn(row.textOrigin, TEXT_FIELDS, key) };
+    const item: Record<string, unknown> = { ...row, provenance: row.provenance ?? { origin: "unknown" }, updatedAt: row.updatedAt ?? row.createdAt, width: row.width ?? null, height: row.height ?? null, checksum: row.checksum ?? null, sourceChecksum: row.sourceChecksum ?? null, svgSanitized: row.svgSanitized === true, trashedAt: row.trashedAt ?? null, trashVersion: row.trashVersion ?? null, textOrigin: textOriginsIn(row, TEXT_FIELDS, key) };
     for (const field of TEXT_FIELDS) {
       const texts = boundaryCast<Texts | null | undefined>(row[field], "host");
       item[field] = texts?.[key] ?? null;
@@ -1176,8 +1176,8 @@ export async function createMediaDefault(config: Config, blobs: Blobstore, db: P
       }
       const origins = parseTextOriginPatch(patch.textOrigin, TEXT_FIELDS, Object.fromEntries(TEXT_FIELDS.map((field) => [field, patch[field]])));
       if (isErr(origins)) return origins;
-      const changed = TEXT_FIELDS.filter((field) => patch[field] !== undefined);
-      if (changed.length > 0) fields.textOrigin = nextTextOrigins(existing.textOrigin, key.value, changed, origins.value);
+      const changed = Object.fromEntries(TEXT_FIELDS.flatMap((field) => { const value = patch[field]; return value === undefined ? [] : [[field, value]]; }));
+      if (Object.keys(changed).length > 0) fields.textOrigin = nextTextOrigins(existing.textOrigin, key.value, changed, origins.value);
       if (patch.filename !== undefined || patch.folder !== undefined) {
         const nextFolder = boundaryCast<string | undefined>(fields.folder, "host") ?? boundaryCast<string>(existing.folder, "host");
         const nextName = boundaryCast<string | undefined>(fields.filename, "host") ?? boundaryCast<string>(existing.filename, "host");

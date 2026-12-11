@@ -608,7 +608,9 @@ against the rule reference.
   an origin loses the stored one. Every item answer carries `textOrigin: { alt, title, description }` for its
   locale (`null` where none is recorded), cut by `authz.fields:media` like any other member: a grant names
   `textOrigin` or `textOrigin.<field>`. New nullable column `textOrigin` in `media_items`; rows stored before read
-  as no origin. The `media@1` contract is unchanged.
+  as no origin. Each origin is stored with the SHA-256 of its text, and an origin whose text changed without it
+  reads as none. A text edited after a downgrade to a release before this one keeps its origin in the row, and that
+  origin reads as none after the upgrade back. The `media@1` contract is unchanged.
 - `transfer-default`: a media entry's texts of a locale may carry `textOrigin` with an origin per text it holds;
   the export writes it from the read pipeline's answer and the import hands it to `media.update`. The format
   version stays 1.

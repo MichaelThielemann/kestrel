@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { boot as bootKestrel, defineModule, type Kestrel } from "@michaelthielemann/kestrel";
@@ -8,7 +9,7 @@ import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { ok } from "@michaelthielemann/kestrel/result";
 import authzModule from "@michaelthielemann/kestrel-authz-roles";
 import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
-import type { Document } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
 import { createFakeBlobstore } from "@michaelthielemann/kestrel-contracts/testing/fakeBlobstore";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
@@ -102,6 +103,60 @@ describe("media/default text origins", () => {
     expect(row?.alt).toEqual({});
     expect(row?.title).toEqual({});
     expect(expectOk(await media.get(id, "en"))?.textOrigin).toEqual(NONE);
+  });
+
+  it("stores the fingerprint of the text with its origin and never answers it", async () => {
+    const { media, db, id } = await seeded();
+    const updated = expectOk(await media.update(id, { alt: "A lake at dawn", textOrigin: { alt: SUGGESTED } }, "en"));
+    const row = expectOk(await db.findOne<Document>(COLLECTION, { id }));
+    expect(row?.textOrigin).toEqual({ alt: { en: { ...SUGGESTED, textSha256: createHash("sha256").update("A lake at dawn").digest("hex") } } });
+    expect(JSON.stringify(updated)).not.toContain("textSha256");
+    expect(JSON.stringify(expectOk(await media.list({ locale: "en" })))).not.toContain("textSha256");
+  });
+
+  it("reads an origin as none once its text changed underneath it, as a release that keeps no origins writes it", async () => {
+    const { media, db, id } = await seeded();
+    expectOk(await media.update(id, { alt: "A lake at dawn", title: "Lake", textOrigin: { alt: SUGGESTED, title: SUGGESTED } }, "en"));
+    expectOk(await db.updateOne(COLLECTION, id, { alt: { en: "A lake at noon" } }));
+    expect(expectOk(await media.get(id, "en"))?.textOrigin).toEqual({ alt: null, title: SUGGESTED, description: null });
+    expectOk(await db.updateOne(COLLECTION, id, { title: {} }));
+    expect(expectOk(await media.get(id, "en"))?.textOrigin).toEqual(NONE);
+  });
+
+  it("does not bring back an origin a concurrent text change cleared", async () => {
+    const db = createFakePersistence();
+    let hold: { reached: () => void; release: Promise<void> } | null = null;
+    const pausing: Persistence = {
+      ...db,
+      async findOne<T extends Document>(collection: string, filter: Parameters<Persistence["findOne"]>[1]) {
+        const found = await db.findOne<T>(collection, filter);
+        const paused = hold;
+        if (paused !== null) {
+          hold = null;
+          paused.reached();
+          await paused.release;
+        }
+        return found;
+      },
+    };
+    const first = await createMediaDefault(CONFIG, createFakeBlobstore(), db, quiet, () => 7);
+    const second = await createMediaDefault(CONFIG, createFakeBlobstore(), pausing, quiet, () => 7);
+    const id = expectOk(await first.upload(PNG)).item.id;
+    expectOk(await first.update(id, { alt: "A lake at dawn", textOrigin: { alt: SUGGESTED } }, "en"));
+
+    let release = (): void => {};
+    const reached = new Promise<void>((resolve) => {
+      hold = { reached: resolve, release: new Promise<void>((done) => (release = done)) };
+    });
+    const titled = second.update(id, { title: "Lake" }, "en");
+    await reached;
+    expectOk(await first.update(id, { alt: "A lake at noon" }, "en"));
+    release();
+    expectOk(await titled);
+
+    const row = expectOk(await db.findOne<Document>(COLLECTION, { id }));
+    expect(row?.textOrigin).toMatchObject({ alt: { en: SUGGESTED } });
+    expect(expectOk(await first.get(id, "en"))).toMatchObject({ alt: "A lake at noon", title: "Lake", textOrigin: NONE });
   });
 
   it("reads a row stored without origins as no origin for any text", async () => {

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 
 /** `ai`: the text was generated and taken over unchanged; `mixed`: a generated text an editor changed afterwards. */
@@ -14,8 +15,13 @@ export interface TextOrigin {
   model: string;
 }
 
+/** A stored origin: the origin and the hex sha256 digest of the exact text it was recorded for. */
+export interface StoredTextOrigin extends TextOrigin {
+  textSha256: string;
+}
+
 /** The stored origins of an item: per text field, per locale. A text without an entry has no recorded origin. */
-export type StoredTextOrigins = Record<string, Record<string, TextOrigin>>;
+export type StoredTextOrigins = Record<string, Record<string, StoredTextOrigin>>;
 
 // eslint-disable-next-line no-control-regex
 const CONTROL_CHARS = /[\u0000-\u001F\u007F]/;
@@ -73,35 +79,51 @@ export function parseTextOriginPatch(value: unknown, fields: readonly string[], 
   return ok(out);
 }
 
+function fingerprintOf(text: string): string {
+  return createHash("sha256").update(text).digest("hex");
+}
+
 function storedOf(value: unknown): StoredTextOrigins {
   if (!isPlainRecord(value)) return {};
   const out: StoredTextOrigins = {};
   for (const [field, byLocale] of Object.entries(value)) {
     if (!isPlainRecord(byLocale)) continue;
-    const kept: Record<string, TextOrigin> = {};
-    for (const [locale, origin] of Object.entries(byLocale)) {
-      const parsed = parseTextOrigin(field, origin);
-      if (!isErr(parsed)) kept[locale] = parsed.value;
+    const kept: Record<string, StoredTextOrigin> = {};
+    for (const [locale, stored] of Object.entries(byLocale)) {
+      if (!isPlainRecord(stored) || typeof stored.textSha256 !== "string") continue;
+      const parsed = parseTextOrigin(field, { kind: stored.kind, tool: stored.tool, model: stored.model });
+      if (!isErr(parsed)) kept[locale] = { ...parsed.value, textSha256: stored.textSha256 };
     }
     out[field] = kept;
   }
   return out;
 }
 
-/** The origin of each of `fields` in `locale`, read from a stored row value; a row without the value reads as no origin anywhere. */
-export function textOriginsIn(stored: unknown, fields: readonly string[], locale: string): Record<string, TextOrigin | null> {
-  const all = storedOf(stored);
-  return Object.fromEntries(fields.map((field) => [field, all[field]?.[locale] ?? null]));
+/**
+ * The origin of each of `fields` in `locale` of a stored row: `null` where none is recorded, and where the recorded one
+ * was taken for another text than the one the row holds now. A row without origins reads as no origin anywhere.
+ */
+export function textOriginsIn(row: Readonly<Record<string, unknown>>, fields: readonly string[], locale: string): Record<string, TextOrigin | null> {
+  const all = storedOf(row.textOrigin);
+  return Object.fromEntries(
+    fields.map((field) => {
+      const stored = all[field]?.[locale];
+      const texts = row[field];
+      const text = isPlainRecord(texts) ? texts[locale] : undefined;
+      if (stored === undefined || typeof text !== "string" || fingerprintOf(text) !== stored.textSha256) return [field, null];
+      return [field, { kind: stored.kind, tool: stored.tool, model: stored.model }];
+    }),
+  );
 }
 
-/** The stored origins after a text change in `locale`: every field `changed` names takes its origin from `origins`, and loses the one it had when `origins` holds none for it. */
-export function nextTextOrigins(stored: unknown, locale: string, changed: readonly string[], origins: Readonly<Record<string, TextOrigin | null>>): StoredTextOrigins {
+/** The stored origins after a text change in `locale`: every field `changed` names, with its new text, takes its origin from `origins` together with the fingerprint of that text, and loses the one it had when `origins` holds none for it. */
+export function nextTextOrigins(stored: unknown, locale: string, changed: Readonly<Record<string, string | null>>, origins: Readonly<Record<string, TextOrigin | null>>): StoredTextOrigins {
   const next = storedOf(stored);
-  for (const field of changed) {
+  for (const [field, text] of Object.entries(changed)) {
     const byLocale = { ...(next[field] ?? {}) };
     const origin = origins[field] ?? null;
-    if (origin === null) delete byLocale[locale];
-    else byLocale[locale] = origin;
+    if (origin === null || text === null || text === "") delete byLocale[locale];
+    else byLocale[locale] = { ...origin, textSha256: fingerprintOf(text) };
     next[field] = byLocale;
   }
   return next;

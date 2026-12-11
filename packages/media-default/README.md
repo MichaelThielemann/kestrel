@@ -218,6 +218,11 @@ this module stores what it is sent and does not look at the text.
   that is not empty; anything else is refused with `VALIDATION` and nothing of the request is stored.
 - A text changed without an origin loses the origin stored for it in that locale; a cleared text
   loses it as well. A rename, a move, a provenance change and a change of another locale leave it.
+- Each stored origin keeps the SHA-256 of the exact text it was recorded for; an origin whose
+  fingerprint does not match the text stored now reads as `null`. The fingerprint never leaves the
+  module: answers and transfer files carry only `kind`, `tool` and `model`.
+- A release before this one keeps the column but does not touch it, so a text edited after a
+  downgrade keeps a stale origin in the row; after the upgrade back that origin reads as `null`.
 - Every item answer carries `textOrigin: { alt, title, description }` for the answer's locale,
   `null` for a text without a recorded origin: `media.get`, `media.list`, `media.update`,
   `media.upload` and `media.listTrash`. Rows stored before the field read as no origin anywhere.
