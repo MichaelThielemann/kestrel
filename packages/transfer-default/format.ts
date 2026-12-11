@@ -58,9 +58,30 @@ const rect = z.object({ x: z.number(), y: z.number(), w: z.number(), h: z.number
 /** The framing of an image as `images-default` stores it: a focus rectangle or `null`, and manual crops keyed by ratio. */
 export const framingSchema = z.object({ focus: rect.nullable(), crops: z.record(z.string().min(1).max(16), rect) }).strict();
 
-const texts = z.object({ alt: z.string().nullable().optional(), title: z.string().nullable().optional(), description: z.string().nullable().optional() }).strict();
+// eslint-disable-next-line no-control-regex
+const ONE_LINE = /^[^\u0000-\u001F\u007F]+$/;
+const originName = z.string().max(200).regex(ONE_LINE, "must be one line of text").refine((value) => value.trim() !== "", { message: "must not be blank" });
 
-/** One media item: its file member, where and under which name it is filed, its texts per locale and its optional framing. */
+/** Where one text came from, as `media-default` records it per text field and locale. */
+export const textOriginSchema = z.object({ kind: z.enum(["ai", "mixed"]), tool: originName, model: originName }).strict();
+
+const TEXT_FIELDS = ["alt", "title", "description"] as const;
+const texts = z
+  .object({
+    alt: z.string().nullable().optional(),
+    title: z.string().nullable().optional(),
+    description: z.string().nullable().optional(),
+    textOrigin: z.object({ alt: textOriginSchema.optional(), title: textOriginSchema.optional(), description: textOriginSchema.optional() }).strict().optional(),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    for (const field of TEXT_FIELDS) {
+      const text = value[field];
+      if (value.textOrigin?.[field] !== undefined && (typeof text !== "string" || text === "")) ctx.addIssue({ code: "custom", path: ["textOrigin", field], message: `an origin needs the ${field} text in the same locale` });
+    }
+  });
+
+/** One media item: its file member, where and under which name it is filed, its texts per locale with their optional origins, and its optional framing. */
 export const mediaEntrySchema = z
   .object({
     id: uuid,

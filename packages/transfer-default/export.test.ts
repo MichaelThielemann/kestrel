@@ -300,6 +300,27 @@ describe("transfer/default export", () => {
     expect(users.find((entry) => entry.username === "clara")).toMatchObject({ id: site.clara, roles: ["editor"] });
   });
 
+  it("carries the origin of a media text through an export and a migration, in its locale only", async () => {
+    const source = await boot();
+    const admin = await user(source, "admin", ["admin"]);
+    const site = await seed(source, admin);
+    const origin = { kind: "ai", tool: "Caption helper", model: "vision-small-2" };
+    const texts = { alt: "Ein Garten im Licht", textOrigin: { alt: origin } };
+    await run(source, "seedMediaTexts", { params: { id: site.image }, body: texts, payload: { ...texts, locale: "de" } });
+    const headers = { "x-user-id": admin };
+    const { id, job } = await exported(source, headers, { media: true });
+    expect(job).toMatchObject({ phase: "finished", counts: { media: 1 } });
+    const file = await download(source, headers, id, Number(job.parts));
+    expect(lines(unzipSync(file), "media.jsonl")[0]?.locales).toEqual({ de: { alt: "Ein Garten im Licht", textOrigin: { alt: origin } }, en: { alt: "Garden" } });
+
+    const target = await boot();
+    const owner = { "x-user-id": await user(target, "owner", ["admin"]) };
+    const report = await migrate(target, owner, file);
+    expect(report.filter((entry) => entry.outcome === "failed")).toEqual([]);
+    expect(await run(target, "readFramed", { params: { id: site.image }, payload: { locale: "de" } })).toMatchObject({ alt: "Ein Garten im Licht", textOrigin: { alt: origin, title: null, description: null } });
+    expect(await run(target, "readFramed", { params: { id: site.image }, payload: { locale: "en" } })).toMatchObject({ alt: "Garden", textOrigin: { alt: null, title: null, description: null } });
+  });
+
   it("applies the rights and the field cut of the read pipelines to the user who started the export", async () => {
     const source = await boot();
     const admin = await user(source, "admin", ["admin"]);

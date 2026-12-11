@@ -602,6 +602,16 @@ against the rule reference.
 - `upgrade`: `@michaelthielemann/kestrel-upgrade/codemods` exports `scriptValues` and `ScriptValue`, which read the
   `scripts` block of a `package.json` with the position of each command, so a plugin's rule edits scripts without its
   own scanner. `scripts/kestrel-binaries` uses the same function.
+- `media-default`: an origin per text and locale, `{ kind: "ai" | "mixed", tool, model }`, kept apart from
+  `provenance`. `media.update` takes `textOrigin: { alt?, title?, description? }` with the texts of the request's
+  locale and refuses an origin of another shape or one without its text in the same request; a text changed without
+  an origin loses the stored one. Every item answer carries `textOrigin: { alt, title, description }` for its
+  locale (`null` where none is recorded), cut by `authz.fields:media` like any other member: a grant names
+  `textOrigin` or `textOrigin.<field>`. New nullable column `textOrigin` in `media_items`; rows stored before read
+  as no origin. The `media@1` contract is unchanged.
+- `transfer-default`: a media entry's texts of a locale may carry `textOrigin` with an origin per text it holds;
+  the export writes it from the read pipeline's answer and the import hands it to `media.update`. The format
+  version stays 1.
 
 ### Changed
 

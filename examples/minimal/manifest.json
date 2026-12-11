@@ -5147,6 +5147,126 @@
                     "string",
                     "null"
                   ]
+                },
+                "textOrigin": {
+                  "type": "object",
+                  "properties": {
+                    "alt": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "ai",
+                                "mixed"
+                              ],
+                              "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                            },
+                            "tool": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "model": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "tool",
+                            "model"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "title": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "ai",
+                                "mixed"
+                              ],
+                              "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                            },
+                            "tool": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "model": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "tool",
+                            "model"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "description": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "ai",
+                                "mixed"
+                              ],
+                              "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                            },
+                            "tool": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "model": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "tool",
+                            "model"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "alt",
+                    "title",
+                    "description"
+                  ],
+                  "additionalProperties": false,
+                  "description": "the origin of each text in the answer's locale; null for a text without a recorded origin. Separate from provenance, which describes the file"
                 }
               },
               "required": [
@@ -5163,7 +5283,8 @@
                 "height",
                 "alt",
                 "title",
-                "description"
+                "description",
+                "textOrigin"
               ],
               "additionalProperties": false
             },
@@ -5256,6 +5377,126 @@
                           "string",
                           "null"
                         ]
+                      },
+                      "textOrigin": {
+                        "type": "object",
+                        "properties": {
+                          "alt": {
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "ai",
+                                      "mixed"
+                                    ],
+                                    "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                                  },
+                                  "tool": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 200
+                                  },
+                                  "model": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 200
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "tool",
+                                  "model"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "title": {
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "ai",
+                                      "mixed"
+                                    ],
+                                    "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                                  },
+                                  "tool": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 200
+                                  },
+                                  "model": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 200
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "tool",
+                                  "model"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "description": {
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "ai",
+                                      "mixed"
+                                    ],
+                                    "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                                  },
+                                  "tool": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 200
+                                  },
+                                  "model": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 200
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "tool",
+                                  "model"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "alt",
+                          "title",
+                          "description"
+                        ],
+                        "additionalProperties": false,
+                        "description": "the origin of each text in the answer's locale; null for a text without a recorded origin. Separate from provenance, which describes the file"
                       }
                     },
                     "required": [
@@ -5272,7 +5513,8 @@
                       "height",
                       "alt",
                       "title",
-                      "description"
+                      "description",
+                      "textOrigin"
                     ],
                     "additionalProperties": false
                   }
@@ -5405,6 +5647,126 @@
                     "string",
                     "null"
                   ]
+                },
+                "textOrigin": {
+                  "type": "object",
+                  "properties": {
+                    "alt": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "ai",
+                                "mixed"
+                              ],
+                              "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                            },
+                            "tool": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "model": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "tool",
+                            "model"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "title": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "ai",
+                                "mixed"
+                              ],
+                              "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                            },
+                            "tool": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "model": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "tool",
+                            "model"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "description": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "ai",
+                                "mixed"
+                              ],
+                              "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                            },
+                            "tool": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "model": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "tool",
+                            "model"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "alt",
+                    "title",
+                    "description"
+                  ],
+                  "additionalProperties": false,
+                  "description": "the origin of each text in the answer's locale; null for a text without a recorded origin. Separate from provenance, which describes the file"
                 }
               },
               "required": [
@@ -5421,7 +5783,8 @@
                 "height",
                 "alt",
                 "title",
-                "description"
+                "description",
+                "textOrigin"
               ],
               "additionalProperties": false
             },
@@ -5514,6 +5877,126 @@
                           "string",
                           "null"
                         ]
+                      },
+                      "textOrigin": {
+                        "type": "object",
+                        "properties": {
+                          "alt": {
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "ai",
+                                      "mixed"
+                                    ],
+                                    "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                                  },
+                                  "tool": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 200
+                                  },
+                                  "model": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 200
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "tool",
+                                  "model"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "title": {
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "ai",
+                                      "mixed"
+                                    ],
+                                    "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                                  },
+                                  "tool": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 200
+                                  },
+                                  "model": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 200
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "tool",
+                                  "model"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "description": {
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "ai",
+                                      "mixed"
+                                    ],
+                                    "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                                  },
+                                  "tool": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 200
+                                  },
+                                  "model": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 200
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "tool",
+                                  "model"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "alt",
+                          "title",
+                          "description"
+                        ],
+                        "additionalProperties": false,
+                        "description": "the origin of each text in the answer's locale; null for a text without a recorded origin. Separate from provenance, which describes the file"
                       }
                     },
                     "required": [
@@ -5530,7 +6013,8 @@
                       "height",
                       "alt",
                       "title",
-                      "description"
+                      "description",
+                      "textOrigin"
                     ],
                     "additionalProperties": false
                   }
@@ -5696,6 +6180,126 @@
                 "string",
                 "null"
               ]
+            },
+            "textOrigin": {
+              "type": "object",
+              "properties": {
+                "alt": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "ai",
+                            "mixed"
+                          ],
+                          "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                        },
+                        "tool": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "model": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "tool",
+                        "model"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "title": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "ai",
+                            "mixed"
+                          ],
+                          "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                        },
+                        "tool": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "model": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "tool",
+                        "model"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "description": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "ai",
+                            "mixed"
+                          ],
+                          "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                        },
+                        "tool": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "model": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "tool",
+                        "model"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "alt",
+                "title",
+                "description"
+              ],
+              "additionalProperties": false,
+              "description": "the origin of each text in the answer's locale; null for a text without a recorded origin. Separate from provenance, which describes the file"
             }
           },
           "required": [
@@ -5712,7 +6316,8 @@
             "height",
             "alt",
             "title",
-            "description"
+            "description",
+            "textOrigin"
           ],
           "additionalProperties": false
         },
@@ -5800,6 +6405,126 @@
                 "string",
                 "null"
               ]
+            },
+            "textOrigin": {
+              "type": "object",
+              "properties": {
+                "alt": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "ai",
+                            "mixed"
+                          ],
+                          "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                        },
+                        "tool": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "model": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "tool",
+                        "model"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "title": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "ai",
+                            "mixed"
+                          ],
+                          "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                        },
+                        "tool": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "model": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "tool",
+                        "model"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "description": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "ai",
+                            "mixed"
+                          ],
+                          "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                        },
+                        "tool": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "model": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "tool",
+                        "model"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "alt",
+                "title",
+                "description"
+              ],
+              "additionalProperties": false,
+              "description": "the origin of each text in the answer's locale; null for a text without a recorded origin. Separate from provenance, which describes the file"
             }
           },
           "required": [
@@ -5816,7 +6541,8 @@
             "height",
             "alt",
             "title",
-            "description"
+            "description",
+            "textOrigin"
           ],
           "additionalProperties": false
         },
@@ -5869,7 +6595,7 @@
       "module": "media/default",
       "factory": false,
       "description": {
-        "summary": "Rename, move, set provenance or texts (alt/title/description per locale); the file's key and path never change",
+        "summary": "Rename, move, set provenance or texts (alt/title/description per locale) with their origin; a text changed without an origin loses the stored one; the file's key and path never change",
         "reads": [
           "params.id"
         ],
@@ -5932,6 +6658,121 @@
                 "string",
                 "null"
               ]
+            },
+            "textOrigin": {
+              "type": "object",
+              "properties": {
+                "alt": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "ai",
+                            "mixed"
+                          ],
+                          "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                        },
+                        "tool": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "model": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "tool",
+                        "model"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "title": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "ai",
+                            "mixed"
+                          ],
+                          "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                        },
+                        "tool": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "model": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "tool",
+                        "model"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "description": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "ai",
+                            "mixed"
+                          ],
+                          "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                        },
+                        "tool": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "model": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "tool",
+                        "model"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": false,
+              "description": "the origin of a text sent in the same change, for locale; a text changed without one loses its stored origin"
             }
           },
           "additionalProperties": false
@@ -6025,6 +6866,126 @@
                 "string",
                 "null"
               ]
+            },
+            "textOrigin": {
+              "type": "object",
+              "properties": {
+                "alt": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "ai",
+                            "mixed"
+                          ],
+                          "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                        },
+                        "tool": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "model": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "tool",
+                        "model"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "title": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "ai",
+                            "mixed"
+                          ],
+                          "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                        },
+                        "tool": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "model": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "tool",
+                        "model"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "description": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "ai",
+                            "mixed"
+                          ],
+                          "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                        },
+                        "tool": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "model": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "tool",
+                        "model"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "alt",
+                "title",
+                "description"
+              ],
+              "additionalProperties": false,
+              "description": "the origin of each text in the answer's locale; null for a text without a recorded origin. Separate from provenance, which describes the file"
             }
           },
           "required": [
@@ -6041,12 +7002,13 @@
             "height",
             "alt",
             "title",
-            "description"
+            "description",
+            "textOrigin"
           ],
           "additionalProperties": false
         },
         "errors": {
-          "400": "invalid name, folder or text (texts are plain text, max 2000 chars)",
+          "400": "invalid name, folder, text (texts are plain text, max 2000 chars) or text origin (kind ai or mixed, tool and model of 1 to 200 characters, only for a text sent in the same change)",
           "404": "not found",
           "409": "the folder already has a file with that name, `details.field: \"location\"`"
         }
@@ -6153,6 +7115,126 @@
                 "string",
                 "null"
               ]
+            },
+            "textOrigin": {
+              "type": "object",
+              "properties": {
+                "alt": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "ai",
+                            "mixed"
+                          ],
+                          "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                        },
+                        "tool": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "model": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "tool",
+                        "model"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "title": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "ai",
+                            "mixed"
+                          ],
+                          "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                        },
+                        "tool": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "model": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "tool",
+                        "model"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "description": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "ai",
+                            "mixed"
+                          ],
+                          "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                        },
+                        "tool": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "model": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "tool",
+                        "model"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "alt",
+                "title",
+                "description"
+              ],
+              "additionalProperties": false,
+              "description": "the origin of each text in the answer's locale; null for a text without a recorded origin. Separate from provenance, which describes the file"
             }
           },
           "required": [
@@ -6169,7 +7251,8 @@
             "height",
             "alt",
             "title",
-            "description"
+            "description",
+            "textOrigin"
           ],
           "additionalProperties": false
         },
@@ -6321,6 +7404,126 @@
                       "string",
                       "null"
                     ]
+                  },
+                  "textOrigin": {
+                    "type": "object",
+                    "properties": {
+                      "alt": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "ai",
+                                  "mixed"
+                                ],
+                                "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                              },
+                              "tool": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200
+                              },
+                              "model": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "tool",
+                              "model"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "title": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "ai",
+                                  "mixed"
+                                ],
+                                "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                              },
+                              "tool": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200
+                              },
+                              "model": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "tool",
+                              "model"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "description": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "ai",
+                                  "mixed"
+                                ],
+                                "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                              },
+                              "tool": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200
+                              },
+                              "model": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "tool",
+                              "model"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "alt",
+                      "title",
+                      "description"
+                    ],
+                    "additionalProperties": false,
+                    "description": "the origin of each text in the answer's locale; null for a text without a recorded origin. Separate from provenance, which describes the file"
                   }
                 },
                 "required": [
@@ -6337,7 +7540,8 @@
                   "height",
                   "alt",
                   "title",
-                  "description"
+                  "description",
+                  "textOrigin"
                 ],
                 "additionalProperties": false
               }
@@ -7111,6 +8315,126 @@
                       "null"
                     ]
                   },
+                  "textOrigin": {
+                    "type": "object",
+                    "properties": {
+                      "alt": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "ai",
+                                  "mixed"
+                                ],
+                                "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                              },
+                              "tool": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200
+                              },
+                              "model": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "tool",
+                              "model"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "title": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "ai",
+                                  "mixed"
+                                ],
+                                "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                              },
+                              "tool": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200
+                              },
+                              "model": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "tool",
+                              "model"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "description": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "ai",
+                                  "mixed"
+                                ],
+                                "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                              },
+                              "tool": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200
+                              },
+                              "model": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "tool",
+                              "model"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "alt",
+                      "title",
+                      "description"
+                    ],
+                    "additionalProperties": false,
+                    "description": "the origin of each text in the answer's locale; null for a text without a recorded origin. Separate from provenance, which describes the file"
+                  },
                   "trashedAt": {
                     "type": "number"
                   },
@@ -7134,6 +8458,7 @@
                   "alt",
                   "title",
                   "description",
+                  "textOrigin",
                   "trashedAt",
                   "expiresAt"
                 ],
@@ -22124,6 +23449,126 @@
                     "string",
                     "null"
                   ]
+                },
+                "textOrigin": {
+                  "type": "object",
+                  "properties": {
+                    "alt": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "ai",
+                                "mixed"
+                              ],
+                              "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                            },
+                            "tool": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "model": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "tool",
+                            "model"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "title": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "ai",
+                                "mixed"
+                              ],
+                              "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                            },
+                            "tool": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "model": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "tool",
+                            "model"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "description": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "ai",
+                                "mixed"
+                              ],
+                              "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                            },
+                            "tool": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "model": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "tool",
+                            "model"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "alt",
+                    "title",
+                    "description"
+                  ],
+                  "additionalProperties": false,
+                  "description": "the origin of each text in the answer's locale; null for a text without a recorded origin. Separate from provenance, which describes the file"
                 }
               },
               "required": [
@@ -22140,7 +23585,8 @@
                 "height",
                 "alt",
                 "title",
-                "description"
+                "description",
+                "textOrigin"
               ],
               "additionalProperties": false
             },
@@ -25081,6 +26527,126 @@
                           "string",
                           "null"
                         ]
+                      },
+                      "textOrigin": {
+                        "type": "object",
+                        "properties": {
+                          "alt": {
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "ai",
+                                      "mixed"
+                                    ],
+                                    "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                                  },
+                                  "tool": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 200
+                                  },
+                                  "model": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 200
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "tool",
+                                  "model"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "title": {
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "ai",
+                                      "mixed"
+                                    ],
+                                    "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                                  },
+                                  "tool": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 200
+                                  },
+                                  "model": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 200
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "tool",
+                                  "model"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "description": {
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "ai",
+                                      "mixed"
+                                    ],
+                                    "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                                  },
+                                  "tool": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 200
+                                  },
+                                  "model": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 200
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "tool",
+                                  "model"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "alt",
+                          "title",
+                          "description"
+                        ],
+                        "additionalProperties": false,
+                        "description": "the origin of each text in the answer's locale; null for a text without a recorded origin. Separate from provenance, which describes the file"
                       }
                     },
                     "required": [
@@ -25097,7 +26663,8 @@
                       "height",
                       "alt",
                       "title",
-                      "description"
+                      "description",
+                      "textOrigin"
                     ],
                     "additionalProperties": false
                   }
@@ -25770,6 +27337,126 @@
                           "null"
                         ]
                       },
+                      "textOrigin": {
+                        "type": "object",
+                        "properties": {
+                          "alt": {
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "ai",
+                                      "mixed"
+                                    ],
+                                    "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                                  },
+                                  "tool": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 200
+                                  },
+                                  "model": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 200
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "tool",
+                                  "model"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "title": {
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "ai",
+                                      "mixed"
+                                    ],
+                                    "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                                  },
+                                  "tool": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 200
+                                  },
+                                  "model": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 200
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "tool",
+                                  "model"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "description": {
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "ai",
+                                      "mixed"
+                                    ],
+                                    "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                                  },
+                                  "tool": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 200
+                                  },
+                                  "model": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 200
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "tool",
+                                  "model"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "alt",
+                          "title",
+                          "description"
+                        ],
+                        "additionalProperties": false,
+                        "description": "the origin of each text in the answer's locale; null for a text without a recorded origin. Separate from provenance, which describes the file"
+                      },
                       "trashedAt": {
                         "type": "number"
                       },
@@ -25793,6 +27480,7 @@
                       "alt",
                       "title",
                       "description",
+                      "textOrigin",
                       "trashedAt",
                       "expiresAt"
                     ],
@@ -36354,6 +38042,126 @@
                     "string",
                     "null"
                   ]
+                },
+                "textOrigin": {
+                  "type": "object",
+                  "properties": {
+                    "alt": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "ai",
+                                "mixed"
+                              ],
+                              "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                            },
+                            "tool": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "model": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "tool",
+                            "model"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "title": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "ai",
+                                "mixed"
+                              ],
+                              "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                            },
+                            "tool": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "model": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "tool",
+                            "model"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "description": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "ai",
+                                "mixed"
+                              ],
+                              "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                            },
+                            "tool": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "model": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "tool",
+                            "model"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "alt",
+                    "title",
+                    "description"
+                  ],
+                  "additionalProperties": false,
+                  "description": "the origin of each text in the answer's locale; null for a text without a recorded origin. Separate from provenance, which describes the file"
                 }
               },
               "required": [
@@ -36370,7 +38178,8 @@
                 "height",
                 "alt",
                 "title",
-                "description"
+                "description",
+                "textOrigin"
               ],
               "additionalProperties": false
             },
@@ -39472,7 +41281,7 @@
           "name": "media.update",
           "module": "media/default",
           "description": {
-            "summary": "Rename, move, set provenance or texts (alt/title/description per locale); the file's key and path never change",
+            "summary": "Rename, move, set provenance or texts (alt/title/description per locale) with their origin; a text changed without an origin loses the stored one; the file's key and path never change",
             "reads": [
               "params.id"
             ],
@@ -39535,6 +41344,121 @@
                     "string",
                     "null"
                   ]
+                },
+                "textOrigin": {
+                  "type": "object",
+                  "properties": {
+                    "alt": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "ai",
+                                "mixed"
+                              ],
+                              "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                            },
+                            "tool": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "model": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "tool",
+                            "model"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "title": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "ai",
+                                "mixed"
+                              ],
+                              "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                            },
+                            "tool": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "model": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "tool",
+                            "model"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "description": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "ai",
+                                "mixed"
+                              ],
+                              "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                            },
+                            "tool": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "model": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "tool",
+                            "model"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "the origin of a text sent in the same change, for locale; a text changed without one loses its stored origin"
                 }
               },
               "additionalProperties": false
@@ -39628,6 +41552,126 @@
                     "string",
                     "null"
                   ]
+                },
+                "textOrigin": {
+                  "type": "object",
+                  "properties": {
+                    "alt": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "ai",
+                                "mixed"
+                              ],
+                              "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                            },
+                            "tool": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "model": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "tool",
+                            "model"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "title": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "ai",
+                                "mixed"
+                              ],
+                              "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                            },
+                            "tool": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "model": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "tool",
+                            "model"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "description": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "ai",
+                                "mixed"
+                              ],
+                              "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                            },
+                            "tool": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "model": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "tool",
+                            "model"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "alt",
+                    "title",
+                    "description"
+                  ],
+                  "additionalProperties": false,
+                  "description": "the origin of each text in the answer's locale; null for a text without a recorded origin. Separate from provenance, which describes the file"
                 }
               },
               "required": [
@@ -39644,12 +41688,13 @@
                 "height",
                 "alt",
                 "title",
-                "description"
+                "description",
+                "textOrigin"
               ],
               "additionalProperties": false
             },
             "errors": {
-              "400": "invalid name, folder or text (texts are plain text, max 2000 chars)",
+              "400": "invalid name, folder, text (texts are plain text, max 2000 chars) or text origin (kind ai or mixed, tool and model of 1 to 200 characters, only for a text sent in the same change)",
               "404": "not found",
               "409": "the folder already has a file with that name, `details.field: \"location\"`"
             }
@@ -41063,6 +43108,126 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "textOrigin": {
+                      "type": "object",
+                      "properties": {
+                        "alt": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "ai",
+                                    "mixed"
+                                  ],
+                                  "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                                },
+                                "tool": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200
+                                },
+                                "model": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "tool",
+                                "model"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "title": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "ai",
+                                    "mixed"
+                                  ],
+                                  "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                                },
+                                "tool": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200
+                                },
+                                "model": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "tool",
+                                "model"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "description": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "ai",
+                                    "mixed"
+                                  ],
+                                  "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                                },
+                                "tool": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200
+                                },
+                                "model": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "tool",
+                                "model"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "alt",
+                        "title",
+                        "description"
+                      ],
+                      "additionalProperties": false,
+                      "description": "the origin of each text in the answer's locale; null for a text without a recorded origin. Separate from provenance, which describes the file"
                     }
                   },
                   "required": [
@@ -41079,7 +43244,8 @@
                     "height",
                     "alt",
                     "title",
-                    "description"
+                    "description",
+                    "textOrigin"
                   ],
                   "additionalProperties": false
                 },
@@ -41172,6 +43338,126 @@
                               "string",
                               "null"
                             ]
+                          },
+                          "textOrigin": {
+                            "type": "object",
+                            "properties": {
+                              "alt": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "enum": [
+                                          "ai",
+                                          "mixed"
+                                        ],
+                                        "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                                      },
+                                      "tool": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 200
+                                      },
+                                      "model": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 200
+                                      }
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "tool",
+                                      "model"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "title": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "enum": [
+                                          "ai",
+                                          "mixed"
+                                        ],
+                                        "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                                      },
+                                      "tool": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 200
+                                      },
+                                      "model": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 200
+                                      }
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "tool",
+                                      "model"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "description": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "enum": [
+                                          "ai",
+                                          "mixed"
+                                        ],
+                                        "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                                      },
+                                      "tool": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 200
+                                      },
+                                      "model": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 200
+                                      }
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "tool",
+                                      "model"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "alt",
+                              "title",
+                              "description"
+                            ],
+                            "additionalProperties": false,
+                            "description": "the origin of each text in the answer's locale; null for a text without a recorded origin. Separate from provenance, which describes the file"
                           }
                         },
                         "required": [
@@ -41188,7 +43474,8 @@
                           "height",
                           "alt",
                           "title",
-                          "description"
+                          "description",
+                          "textOrigin"
                         ],
                         "additionalProperties": false
                       }
@@ -41321,6 +43608,126 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "textOrigin": {
+                      "type": "object",
+                      "properties": {
+                        "alt": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "ai",
+                                    "mixed"
+                                  ],
+                                  "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                                },
+                                "tool": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200
+                                },
+                                "model": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "tool",
+                                "model"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "title": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "ai",
+                                    "mixed"
+                                  ],
+                                  "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                                },
+                                "tool": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200
+                                },
+                                "model": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "tool",
+                                "model"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "description": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "ai",
+                                    "mixed"
+                                  ],
+                                  "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                                },
+                                "tool": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200
+                                },
+                                "model": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "tool",
+                                "model"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "alt",
+                        "title",
+                        "description"
+                      ],
+                      "additionalProperties": false,
+                      "description": "the origin of each text in the answer's locale; null for a text without a recorded origin. Separate from provenance, which describes the file"
                     }
                   },
                   "required": [
@@ -41337,7 +43744,8 @@
                     "height",
                     "alt",
                     "title",
-                    "description"
+                    "description",
+                    "textOrigin"
                   ],
                   "additionalProperties": false
                 },
@@ -41430,6 +43838,126 @@
                               "string",
                               "null"
                             ]
+                          },
+                          "textOrigin": {
+                            "type": "object",
+                            "properties": {
+                              "alt": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "enum": [
+                                          "ai",
+                                          "mixed"
+                                        ],
+                                        "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                                      },
+                                      "tool": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 200
+                                      },
+                                      "model": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 200
+                                      }
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "tool",
+                                      "model"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "title": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "enum": [
+                                          "ai",
+                                          "mixed"
+                                        ],
+                                        "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                                      },
+                                      "tool": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 200
+                                      },
+                                      "model": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 200
+                                      }
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "tool",
+                                      "model"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "description": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "enum": [
+                                          "ai",
+                                          "mixed"
+                                        ],
+                                        "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                                      },
+                                      "tool": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 200
+                                      },
+                                      "model": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 200
+                                      }
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "tool",
+                                      "model"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "alt",
+                              "title",
+                              "description"
+                            ],
+                            "additionalProperties": false,
+                            "description": "the origin of each text in the answer's locale; null for a text without a recorded origin. Separate from provenance, which describes the file"
                           }
                         },
                         "required": [
@@ -41446,7 +43974,8 @@
                           "height",
                           "alt",
                           "title",
-                          "description"
+                          "description",
+                          "textOrigin"
                         ],
                         "additionalProperties": false
                       }

@@ -49,6 +49,7 @@
   },
   "devDependencies": {
     "@michaelthielemann/kestrel": "workspace:*",
+    "@michaelthielemann/kestrel-authz-roles": "workspace:*",
     "@michaelthielemann/kestrel-blobstore-filesystem": "workspace:*",
     "@michaelthielemann/kestrel-contracts": "workspace:*",
     "@michaelthielemann/kestrel-persistence-sqlite": "workspace:*",

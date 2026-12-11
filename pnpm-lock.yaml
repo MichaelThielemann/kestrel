@@ -577,6 +577,9 @@ importers:
       '@michaelthielemann/kestrel':
         specifier: workspace:*
         version: link:../core
+      '@michaelthielemann/kestrel-authz-roles':
+        specifier: workspace:*
+        version: link:../authz-roles
       '@michaelthielemann/kestrel-blobstore-filesystem':
         specifier: workspace:*
         version: link:../blobstore-filesystem

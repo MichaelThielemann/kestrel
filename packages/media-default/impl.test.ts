@@ -116,7 +116,7 @@ describe("media/default", () => {
     const { media } = await make();
     const item = expectOk(await media.upload(png)).item;
     const pub = media.toPublicItem(item);
-    expect(pub).toEqual({ id: item.id, path: `/media/${item.id}/evil-name.png`, filename: "evil-name.png", folder: "", contentType: "image/png", size: 3, createdAt: 7, updatedAt: 7, provenance: { origin: "unknown" }, width: null, height: null, alt: null, title: null, description: null });
+    expect(pub).toEqual({ id: item.id, path: `/media/${item.id}/evil-name.png`, filename: "evil-name.png", folder: "", contentType: "image/png", size: 3, createdAt: 7, updatedAt: 7, provenance: { origin: "unknown" }, width: null, height: null, alt: null, title: null, description: null, textOrigin: { alt: null, title: null, description: null } });
     expect(Object.keys(pub)).not.toEqual(expect.arrayContaining(["key", "checksum", "status", "location"]));
   });
 

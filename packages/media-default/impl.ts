@@ -16,6 +16,8 @@ import { noteRead } from "@michaelthielemann/kestrel/reads";
 import { imageSize } from "./imageSize.ts";
 import { searchMatches } from "./searchTexts.ts";
 import { stripImageMetadata, type StripResult } from "./stripMetadata.ts";
+import { nextTextOrigins, parseTextOriginPatch, textOriginsIn, type TextOrigin } from "./textOrigin.ts";
+export { MAX_ORIGIN_CHARS, TEXT_ORIGIN_KINDS, type TextOrigin, type TextOriginKind } from "./textOrigin.ts";
 export { suffixedName, safeName, nameFor, publishedFileOf, urlNameOf, canonicalIdOf, publicTreeOf, publicUrlOf } from "./names.ts";
 import { suffixedName, safeName, nameFor, publishedFileOf, canonicalIdOf, isCanonicalKey, publicTreeOf, publicUrlOf, copyKeyOf } from "./names.ts";
 
@@ -27,7 +29,7 @@ export const LEGACY_KEYS = "media_legacy_keys";
 /** The schema of {@link COLLECTION} this release reads and writes. */
 export const ITEMS_SCHEMA: Schema = {
   filename: "string", folder: "string", location: { type: "string", unique: true }, contentType: "string", size: "number", key: { type: "string", unique: true }, checksum: "string", sourceChecksum: "string", status: "string", createdAt: "number", updatedAt: "number",
-  provenance: "json", width: "number", height: "number", alt: "json", title: "json", description: "json", svgSanitized: "boolean", trashedAt: "number", trashVersion: "number",
+  provenance: "json", width: "number", height: "number", alt: "json", title: "json", description: "json", svgSanitized: "boolean", trashedAt: "number", trashVersion: "number", textOrigin: "json",
 };
 
 /** The schema of {@link LEGACY_KEYS}: the old key, the item it belonged to (`null` for a blob no row named) and when it was recorded. */
@@ -73,6 +75,8 @@ export interface MediaItem extends Document {
   alt: string | null;
   title: string | null;
   description: string | null;
+  /** The origin of `alt`, `title` and `description` in the item's locale; `null` for a text without a recorded origin. */
+  textOrigin: TextOrigins;
   /** Whether the stored bytes of this SVG passed `sanitize.svg` before `media.upload` stored them; only then is it published as `image/svg+xml`. `false` for every other type, and for a row that does not carry the field. */
   svgSanitized: boolean;
   /** The time of the move to the trash; `null` unless the item is trashed. */
@@ -97,10 +101,13 @@ export interface PublicMediaItem {
   alt: string | null;
   title: string | null;
   description: string | null;
+  textOrigin: TextOrigins;
 }
 
 export const TEXT_FIELDS = ["alt", "title", "description"] as const;
 export type TextField = (typeof TEXT_FIELDS)[number];
+/** The origin of each text field in one locale; `null` where none is recorded. */
+export type TextOrigins = Record<TextField, TextOrigin | null>;
 
 export interface TextPatch {
   alt?: string | null;
@@ -335,7 +342,7 @@ export interface Media extends MediaFiles {
   list(options?: ListOptions & { locale?: string }): Promise<Result<{ items: MediaItem[]; total: number }, MediaError>>;
   byIds(ids: string[], locale?: string): Promise<Result<MediaItem[], MediaError>>;
   folders(): Promise<Result<Array<{ folder: string; count: number }>, MediaError>>;
-  update(id: string, patch: { filename?: string; folder?: string; provenance?: unknown } & TextPatch, locale?: string): Promise<Result<MediaItem | null, MediaError>>;
+  update(id: string, patch: { filename?: string; folder?: string; provenance?: unknown; textOrigin?: unknown } & TextPatch, locale?: string): Promise<Result<MediaItem | null, MediaError>>;
   read(id: string): Promise<Result<{ item: MediaItem; data: Uint8Array } | null, MediaError>>;
   serveFile(id: string, name: string): Promise<Result<{ item: MediaItem; data: Uint8Array } | null, MediaError>>;
   remove(id: string): Promise<Result<void, MediaError>>;
@@ -673,7 +680,7 @@ export async function createMediaDefault(config: Config, blobs: Blobstore, db: P
     return ok(locale);
   };
   const resolveWith = (row: Record<string, unknown>, key: string): MediaItem => {
-    const item: Record<string, unknown> = { ...row, provenance: row.provenance ?? { origin: "unknown" }, updatedAt: row.updatedAt ?? row.createdAt, width: row.width ?? null, height: row.height ?? null, checksum: row.checksum ?? null, sourceChecksum: row.sourceChecksum ?? null, svgSanitized: row.svgSanitized === true, trashedAt: row.trashedAt ?? null, trashVersion: row.trashVersion ?? null };
+    const item: Record<string, unknown> = { ...row, provenance: row.provenance ?? { origin: "unknown" }, updatedAt: row.updatedAt ?? row.createdAt, width: row.width ?? null, height: row.height ?? null, checksum: row.checksum ?? null, sourceChecksum: row.sourceChecksum ?? null, svgSanitized: row.svgSanitized === true, trashedAt: row.trashedAt ?? null, trashVersion: row.trashVersion ?? null, textOrigin: textOriginsIn(row.textOrigin, TEXT_FIELDS, key) };
     for (const field of TEXT_FIELDS) {
       const texts = boundaryCast<Texts | null | undefined>(row[field], "host");
       item[field] = texts?.[key] ?? null;
@@ -986,7 +993,7 @@ export async function createMediaDefault(config: Config, blobs: Blobstore, db: P
     const created = await db.createOne<Document>(COLLECTION, {
       id, filename: name, folder: prepared.folder, location, contentType, size: data.byteLength, key,
       checksum, sourceChecksum: sent === checksum ? null : sent, status: "uploading", createdAt: at, updatedAt: at,
-      provenance: parsedProvenance.value, width: size?.width ?? null, height: size?.height ?? null, alt: {}, title: {}, description: {}, svgSanitized: sanitized,
+      provenance: parsedProvenance.value, width: size?.width ?? null, height: size?.height ?? null, alt: {}, title: {}, description: {}, textOrigin: {}, svgSanitized: sanitized,
     });
     if (isErr(created)) return created.error.code !== "CONFLICT" ? created : givenId !== undefined && created.error.details?.field !== "location" ? err(idTaken(givenId)) : err(locationConflict(location));
     const stored = await blobs.put(key, data, { contentType });
@@ -1167,6 +1174,10 @@ export async function createMediaDefault(config: Config, blobs: Blobstore, db: P
         else texts[key.value] = value;
         fields[field] = texts;
       }
+      const origins = parseTextOriginPatch(patch.textOrigin, TEXT_FIELDS, Object.fromEntries(TEXT_FIELDS.map((field) => [field, patch[field]])));
+      if (isErr(origins)) return origins;
+      const changed = TEXT_FIELDS.filter((field) => patch[field] !== undefined);
+      if (changed.length > 0) fields.textOrigin = nextTextOrigins(existing.textOrigin, key.value, changed, origins.value);
       if (patch.filename !== undefined || patch.folder !== undefined) {
         const nextFolder = boundaryCast<string | undefined>(fields.folder, "host") ?? boundaryCast<string>(existing.folder, "host");
         const nextName = boundaryCast<string | undefined>(fields.filename, "host") ?? boundaryCast<string>(existing.filename, "host");
@@ -1723,6 +1734,7 @@ export async function createMediaDefault(config: Config, blobs: Blobstore, db: P
         alt: item.alt,
         title: item.title,
         description: item.description,
+        textOrigin: item.textOrigin,
       };
     },
     publicCopyEnabled() {

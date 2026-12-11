@@ -53,6 +53,7 @@ const DAY_MS = 86_400_000;
 const RUNNING = ["exporting", "packing"];
 const TEXTS = ["alt", "title", "description"] as const;
 const PROVENANCE = ["origin", "tool", "model", "at"] as const;
+const TEXT_ORIGIN = ["kind", "tool", "model"] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -82,6 +83,13 @@ function framingOf(item: Record<string, unknown>): Record<string, unknown> | und
   const crops = isRecord(framing.crops) ? framing.crops : {};
   const focus = framing.focus ?? null;
   return focus === null && Object.keys(crops).length === 0 ? undefined : { focus, crops };
+}
+
+function mediaTexts(item: Record<string, unknown>): Record<string, unknown> {
+  const texts: Record<string, unknown> = Object.fromEntries(TEXTS.filter((field) => typeof item[field] === "string").map((field) => [field, item[field]]));
+  const origins = isRecord(item.textOrigin) ? item.textOrigin : {};
+  const textOrigin = Object.fromEntries(Object.keys(texts).filter((field) => isRecord(origins[field])).map((field) => [field, pick(origins[field], TEXT_ORIGIN)]));
+  return Object.keys(textOrigin).length === 0 ? texts : { ...texts, textOrigin };
 }
 
 function eventData(value: Record<string, unknown>): { jobId: string; nonce: string; generation: number } | null {
@@ -299,7 +307,7 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
       const locales = isRecord(row?.data.locales) ? row.data.locales : {};
       let texts: Record<string, unknown> | null = null;
       if (task.area === "content") texts = contentFields(task, item);
-      if (task.area === "media") texts = Object.fromEntries(TEXTS.filter((field) => typeof item[field] === "string").map((field) => [field, item[field]]));
+      if (task.area === "media") texts = mediaTexts(item);
       const withLocale = task.locale !== null && texts !== null && Object.keys(texts).length > 0 ? { ...locales, [task.locale]: texts } : locales;
       if (row !== undefined) {
         const updated = await db.updateOne<EntryRow>(ENTRIES, row.id, { data: { ...row.data, locales: withLocale }, updatedAt: now() });

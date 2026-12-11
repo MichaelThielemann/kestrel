@@ -532,7 +532,7 @@ builds a media URL from an id; it always reads `path` from the response.
 | GET | `/media/:id/file` | – | raw bytes by id, with the `Content-Type` the file is published with (its stored `type/subtype` when listed, else `application/octet-stream`, see below), always `Cache-Control: no-store`; images (incl. sanitized SVG)/audio/video `inline`, otherwise `attachment`; header `X-Content-Provenance: ai|mixed|unknown` when `provenance.origin` ≠ `human` (`media.read`, `identifyUser`) |
 | GET | `/media/:id/:name` | – | the file at its one public URL; `:name` must be the exact name it was uploaded under, else 404; `Cache-Control: public, max-age=31536000, immutable`; anonymous (`media.read`, `identifyUser`), and so open to every signed-in caller as well |
 | GET | `/media/:id/variants/:file` | – | image variant, `:file` = `<size>.<ext>` (e.g. `thumb.webp`), see [Image variants](#image-variants); anonymous, like `/media/:id/:name` |
-| PATCH | `/media/:id` | `{ filename?, folder?, provenance?, locale?, alt?, title?, description? }` | metadata (`media.write`); a metadata-only change: renaming or moving never touches the blob or `path`, 409 on a name clash within the folder (`details.field: "location"`); text fields apply to `locale` (body or query, default `de`), `null` or `""` clears that language's text; `updatedAt` advances on every PATCH |
+| PATCH | `/media/:id` | `{ filename?, folder?, provenance?, locale?, alt?, title?, description?, textOrigin? }` | metadata (`media.write`); a metadata-only change: renaming or moving never touches the blob or `path`, 409 on a name clash within the folder (`details.field: "location"`); text fields apply to `locale` (body or query, default `de`), `null` or `""` clears that language's text; `textOrigin` gives the origin of a text sent in the same request (see below); `updatedAt` advances on every PATCH |
 | PUT | `/media/:id/framing` | `{ focus?, crops? }` | the media item like `GET /media/:id`, with its new `focus` and `framing`; replaces the item's focus and manual crops, see [Focus and crop](#focus-and-crop) (`media.write`); 400 for an invalid focus or crop, 404 for an unknown or trashed item and for one without variants (not an image, SVG, GIF) |
 | DELETE | `/media/:id` | – | `{ ok: true }`; deletes for good, also a trashed item; removes the public copy (if configured), then the blob, then the row, then sweeps the item's files once more, so a retry after a partial failure completes; a failed blob delete now fails the request instead of only logging it; 409 if a page references it — via a `ref` field (`hero`) or via an internal link in a `json` field (a block tree, e.g. `body`), e.g. `media/<id> is referenced by pages/<id2> (hero)` (`media.delete`); also deletes every image variant of that item |
 
@@ -544,7 +544,7 @@ for a multi-file upload), an optional `folder`, and an optional `provenance` (`h
 answers 413 before any file is stored, so a bulk upload is split over several requests.
 
 A single file returns `{ id, path, filename, folder, contentType, size, createdAt, updatedAt,
-provenance, width, height, alt, title, description }` (needs `media.write`) — no internal field
+provenance, width, height, alt, title, description, textOrigin }` (needs `media.write`) — no internal field
 (`key`, `checksum`, `status`, the folder+filename uniqueness column) ever leaves the API. Several
 files return `{ items: [...same shape...], errors: [{ filename, status, message }], ids }` — each
 file is checked independently (type, size, a 409 on a name conflict), and one failed file doesn't
@@ -613,6 +613,11 @@ sanitizer would corrupt legitimate text such as `5 < 6`; the frontend escapes on
 visibly flag `ai`/`mixed` (EU AI Act Art. 50) and send the origin with every upload. Without one,
 `{ origin: "unknown" }` is stored: a missing value is not proof that a human created the file. Rows
 predating the field also read as `unknown`.
+`textOrigin` is separate from `provenance` and describes the texts, not the file:
+`{ alt, title, description }` for the answer's language, each `{ kind: "ai" | "mixed", tool, model }` or `null`.
+A PATCH sends `textOrigin: { alt?: {...} }` with the text it describes (`tool` and `model` 1 to 200 characters of
+one line, otherwise 400); a text sent without one loses the origin stored for it in that language. An anonymous
+caller receives it only where the field grant names `textOrigin` or `textOrigin.<field>`.
 
 With `publicCopy` configured, `media-default` also keeps a copy of every ready original under
 `<publicCopy.prefix><publicPath without its leading "/">/<id>/<name>` (e.g. `site/media/<id>/photo.jpg`

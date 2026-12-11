@@ -13,7 +13,7 @@ import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { guardStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import { SEARCHED_TEXT_FIELDS } from "./searchTexts.ts";
 import { storage } from "./storage.ts";
-import { createMediaDefault, MEDIA_KINDS, publishedFileOf, SORTABLE, type ListOptions, type Media, type MediaItem, type MediaKind, type SortField, type TrashListOptions } from "./impl.ts";
+import { createMediaDefault, MAX_ORIGIN_CHARS, MEDIA_KINDS, publishedFileOf, SORTABLE, TEXT_ORIGIN_KINDS, type ListOptions, type Media, type MediaItem, type MediaKind, type SortField, type TrashListOptions } from "./impl.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
 const LARGE_FILE_THRESHOLD = 32 * 1024 * 1024;
@@ -154,6 +154,10 @@ async function listRefusal(media: Instance, ctx: Context): Promise<StepResult | 
 const ANONYMOUS_LIST_MESSAGE = "media/default: anonymous callers read media by id only – sign in to list the library";
 
 const PROVENANCE = { type: "object", properties: { origin: { type: "string", enum: ["human", "ai", "mixed", "unknown"] }, tool: { type: "string" }, model: { type: "string" }, at: { type: "number" } }, required: ["origin"], description: "who made the file; anything but human is flagged on download (X-Content-Provenance); an upload without provenance is recorded as unknown" };
+const TEXT_ORIGIN = { type: "object", properties: { kind: { type: "string", enum: [...TEXT_ORIGIN_KINDS], description: "ai: generated and taken over unchanged; mixed: generated, then edited" }, tool: { type: "string", minLength: 1, maxLength: MAX_ORIGIN_CHARS }, model: { type: "string", minLength: 1, maxLength: MAX_ORIGIN_CHARS } }, required: ["kind", "tool", "model"], additionalProperties: false };
+const NULLABLE_TEXT_ORIGIN = { oneOf: [TEXT_ORIGIN, { type: "null" }] };
+const TEXT_ORIGINS = { type: "object", properties: { alt: NULLABLE_TEXT_ORIGIN, title: NULLABLE_TEXT_ORIGIN, description: NULLABLE_TEXT_ORIGIN }, required: ["alt", "title", "description"], additionalProperties: false, description: "the origin of each text in the answer's locale; null for a text without a recorded origin. Separate from provenance, which describes the file" };
+const TEXT_ORIGIN_INPUT = { type: "object", properties: { alt: NULLABLE_TEXT_ORIGIN, title: NULLABLE_TEXT_ORIGIN, description: NULLABLE_TEXT_ORIGIN }, additionalProperties: false, description: "the origin of a text sent in the same change, for locale; a text changed without one loses its stored origin" };
 const MEDIA_ITEM_SCHEMA = {
   type: "object",
   properties: {
@@ -171,8 +175,9 @@ const MEDIA_ITEM_SCHEMA = {
     alt: { type: ["string", "null"] },
     title: { type: ["string", "null"] },
     description: { type: ["string", "null"] },
+    textOrigin: TEXT_ORIGINS,
   },
-  required: ["id", "path", "filename", "folder", "contentType", "size", "createdAt", "updatedAt", "provenance", "width", "height", "alt", "title", "description"],
+  required: ["id", "path", "filename", "folder", "contentType", "size", "createdAt", "updatedAt", "provenance", "width", "height", "alt", "title", "description", "textOrigin"],
   additionalProperties: false,
 };
 const RECONCILE_SCHEMA = { type: "object", properties: { blobsWithoutRow: { type: "array", items: { type: "string" } }, rowsWithoutBlob: { type: "array", items: { type: "string" } }, legacyKeys: { type: "array", items: { type: "string" }, description: "blobs in the 5.x key layout that media-default:id-key-layout recorded; never deleted" } }, required: ["blobsWithoutRow", "rowsWithoutBlob", "legacyKeys"] };
@@ -299,12 +304,13 @@ export default defineModule({
     },
     update: async (ctx: Context): Promise<StepResult> => {
       if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
-      const patch: { filename?: string; folder?: string; provenance?: unknown; alt?: string | null; title?: string | null; description?: string | null } = {};
+      const patch: { filename?: string; folder?: string; provenance?: unknown; textOrigin?: unknown; alt?: string | null; title?: string | null; description?: string | null } = {};
       const filename = first(ctx.payload.filename);
       if (filename !== undefined) patch.filename = filename;
       const folder = first(ctx.payload.folder);
       if (folder !== undefined) patch.folder = folder;
       if (ctx.payload.provenance !== undefined) patch.provenance = ctx.payload.provenance;
+      if (ctx.payload.textOrigin !== undefined) patch.textOrigin = ctx.payload.textOrigin;
       for (const field of ["alt", "title", "description"] as const) {
         const value = ctx.payload[field];
         if (value === null || typeof value === "string") patch[field] = value;
@@ -532,7 +538,7 @@ export default defineModule({
           errors: SERVE_ERRORS,
         },
     listFolders: { summary: "Folders (persistent and implied) with item counts; anonymous callers are refused", reads: ["identity?"], writes: ["result"], output: { type: "array", items: { type: "object", properties: { folder: { type: "string" }, count: { type: "number" } }, required: ["folder", "count"] } }, errors: { 401: "no identity (unless anonymousList is \"all\")", 403: "with an authz module, no listPermission" } },
-    update: { summary: "Rename, move, set provenance or texts (alt/title/description per locale); the file's key and path never change", reads: ["params.id"], writes: ["result"], input: { type: "object", properties: { filename: { type: "string" }, folder: { type: "string" }, provenance: PROVENANCE, locale: { type: "string" }, alt: { type: ["string", "null"] }, title: { type: ["string", "null"] }, description: { type: ["string", "null"] } }, additionalProperties: false }, query: { locale: { type: "string" } }, output: MEDIA_ITEM_SCHEMA, errors: { 400: "invalid name, folder or text (texts are plain text, max 2000 chars)", 404: "not found", 409: "the folder already has a file with that name, `details.field: \"location\"`" } },
+    update: { summary: "Rename, move, set provenance or texts (alt/title/description per locale) with their origin; a text changed without an origin loses the stored one; the file's key and path never change", reads: ["params.id"], writes: ["result"], input: { type: "object", properties: { filename: { type: "string" }, folder: { type: "string" }, provenance: PROVENANCE, locale: { type: "string" }, alt: { type: ["string", "null"] }, title: { type: ["string", "null"] }, description: { type: ["string", "null"] }, textOrigin: TEXT_ORIGIN_INPUT }, additionalProperties: false }, query: { locale: { type: "string" } }, output: MEDIA_ITEM_SCHEMA, errors: { 400: `invalid name, folder, text (texts are plain text, max 2000 chars) or text origin (kind ai or mixed, tool and model of 1 to ${MAX_ORIGIN_CHARS} characters, only for a text sent in the same change)`, 404: "not found", 409: "the folder already has a file with that name, `details.field: \"location\"`" } },
     remove: { summary: "Delete file and metadata: end the item's readiness, then remove copy, blob and row, then a final sweep", reads: ["params.id"], writes: ["result"], output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] }, errors: { 400: "missing id" } },
     reconcile: { summary: "Compare the blobs under the media prefix with the media_items rows; with `delete` also removes blobs that no row points at (rows are never deleted, nor the 5.x-layout blobs listed in legacyKeys)", reads: [], writes: ["result"], input: { type: "object", properties: { delete: { type: "boolean" } }, additionalProperties: false }, output: RECONCILE_SCHEMA },
     reconcileDelete: { summary: "Like media.reconcile, but always deletes the orphan blobs – the deletion is in the pipeline, not in the request", reads: [], writes: ["result"], output: RECONCILE_SCHEMA },

@@ -15,7 +15,9 @@ The manifest names the format (`"kestrel-transfer"`), its version, the Kestrel v
 and per collection its kind, locales, fields and count; in the archive shape also the SHA-256 and size of every
 member. A document is `{ id, locales: { "<locale>": { <fields> } } }` (a single type has no `id`); a media item
 is `{ id, file, filename, folder, contentType, checksum, provenance, locales, framing? }`, where `framing` holds
-`{ focus, crops }` as `images-default` stores it; a user is `{ id, username, roles, active }` and never carries a
+`{ focus, crops }` as `images-default` stores it and each locale holds `{ alt?, title?, description?, textOrigin? }`;
+`textOrigin` names, per text of that locale, its origin `{ kind: "ai" | "mixed", tool, model }` as `media-default`
+records it, and is refused for a text the locale does not hold; a user is `{ id, username, roles, active }` and never carries a
 password, hash, secret, session or token. Every id and every `ref` value is a lower-case UUID, and every object
 admits only the members named here.
 
