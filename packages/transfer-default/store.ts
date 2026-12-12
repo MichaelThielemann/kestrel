@@ -153,8 +153,8 @@ export interface EntryCheck {
   cycle?: string[];
   /** Optional `ref` fields written empty on import and set by the relink pass, because a cycle is cut there. */
   defer?: string[];
-  /** For an entry of a collection the file marks as lacking hidden blocks: the marked fields of the stored document that hold hidden blocks, with how many. */
-  hiddenBlocks?: Array<{ field: string; count: number }>;
+  /** For an entry of a collection the file marks as lacking hidden blocks: the marked fields of the stored document that hold hidden blocks, with how many, or `null` for each marked field when the document could not be read. */
+  hiddenBlocks?: Array<{ field: string; count: number | null }>;
 }
 
 /** Per area, how many entries the check pass or the import counted per status or outcome. */

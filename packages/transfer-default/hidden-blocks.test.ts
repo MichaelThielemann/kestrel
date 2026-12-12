@@ -7,19 +7,24 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { definePipeline, type PipelineDefinition } from "@michaelthielemann/kestrel/definePipeline";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
-import { ok } from "@michaelthielemann/kestrel/result";
+import { failure } from "@michaelthielemann/kestrel/errors";
+import { err, ok } from "@michaelthielemann/kestrel/result";
 import authnModule from "@michaelthielemann/kestrel-authn-multi";
 import authzModule from "@michaelthielemann/kestrel-authz-roles";
 import contentModule from "@michaelthielemann/kestrel-content-default";
 import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
-import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
+import { CONTENT, type Content } from "@michaelthielemann/kestrel-contracts/content";
 import { hiddenBlockArgument, omitHiddenBlocksIn } from "@michaelthielemann/kestrel-contracts/helpers/blocks";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { createFakeBlobstore } from "@michaelthielemann/kestrel-contracts/testing/fakeBlobstore";
 import eventsInmemory from "@michaelthielemann/kestrel-events-inmemory";
 import eventsQueue from "@michaelthielemann/kestrel-events-queue";
 import persistenceModule from "@michaelthielemann/kestrel-persistence-sqlite";
+import referencesModule from "@michaelthielemann/kestrel-references-default";
 import { configSchema } from "./config.ts";
+import { storedHiddenBlocks } from "./hidden-blocks.ts";
+import { planImport } from "./plan.ts";
+import type { CompactRow } from "./rows.ts";
 import type { ReportEntry } from "./control.ts";
 import { deriveTransferPipelines, moduleOfSteps, type ExportRoute, type TransferRoute } from "./derive.ts";
 import module from "./module.ts";
@@ -65,13 +70,13 @@ const siteStub = defineModule({
   describe: () => ({ omitHiddenBlocks: () => ({ summary: "leaves the hidden blocks of the named fields out of the answer", reads: ["result"], writes: ["result"], extendsItems: { type: "object", properties: {}, required: [] } }) }),
 });
 
-const PAGES = { kind: "multi" as const, fields: { title: { type: "text" as const, required: true, localized: true }, body: { type: "json" as const, localized: true } } };
+const PAGES = { kind: "multi" as const, fields: { title: { type: "text" as const, required: true, localized: true }, slug: { type: "text" as const, unique: true }, body: { type: "json" as const, localized: true } } };
 const SETTINGS = { kind: "single" as const, fields: { name: { type: "text" as const, localized: true }, footer: { type: "json" as const } } };
 
 const signedIn = ["authn.requireUser", "authz.requireRole"];
 const SAVE: PipelineDefinition[] = [
-  definePipeline({ name: "createPage", steps: [...signedIn, "authz.require:pages.write", "content.create:pages"] }),
-  definePipeline({ name: "updatePage", steps: [...signedIn, "authz.require:pages.write", "content.update:pages"] }),
+  definePipeline({ name: "createPage", steps: [...signedIn, "authz.require:pages.write", { atomic: ["references.check:pages", "content.create:pages", "references.index:pages"] }] }),
+  definePipeline({ name: "updatePage", steps: [...signedIn, "authz.require:pages.write", { atomic: ["references.check:pages", "content.update:pages", "references.index:pages"] }] }),
   definePipeline({ name: "setSettings", steps: [...signedIn, "authz.require:settings.write", "content.set:settings"] }),
 ];
 const READ: PipelineDefinition[] = [
@@ -114,6 +119,7 @@ async function boot(exports: ExportRoute[] = EXPORTS): Promise<Kestrel> {
         { use: "@michaelthielemann/kestrel-persistence-sqlite", config: { file: ":memory:" } },
         { use: "./blobstore.ts", config: {} },
         { use: "@michaelthielemann/kestrel-content-default", config: { locales: ["de", "en"], defaultLocale: "de", maxLimit: 2, types: { pages: PAGES, settings: SETTINGS } } },
+        { use: "@michaelthielemann/kestrel-references-default", config: { targets: { pages: { content: "pages" } } } },
         { use: "@michaelthielemann/kestrel-authz-roles", config: { roles: { admin: ["pages.*", "settings.*"] } } },
         { use: "@michaelthielemann/kestrel-authn-multi", config: {} },
         { use: "./signIn.ts", config: {} },
@@ -125,7 +131,7 @@ async function boot(exports: ExportRoute[] = EXPORTS): Promise<Kestrel> {
       triggers: derived.triggers,
       http: null,
     },
-    modules: [persistenceModule, blobstore, contentModule, authzModule, authnModule, signIn, siteStub, eventsInmemory, eventsQueue, module],
+    modules: [persistenceModule, blobstore, contentModule, referencesModule, authzModule, authnModule, signIn, siteStub, eventsInmemory, eventsQueue, module],
     pipelines: [...SAVE, ...READ, ...derived.pipelines, ...TOOLS],
     logger: silentLogger,
   });
@@ -169,7 +175,7 @@ interface Site {
 
 async function seed(kestrel: Kestrel): Promise<Site> {
   const admin = { "x-user-id": String((await call(kestrel, "seedUser", { body: { username: "admin", password: "a long enough password", roles: ["admin"] } })).id) };
-  const home = String((await call(kestrel, "seedPage", { body: { title: "Start", body: BODY }, payload: { locale: "de" } })).id);
+  const home = String((await call(kestrel, "seedPage", { body: { title: "Start", slug: "start", body: BODY }, payload: { locale: "de" } })).id);
   await call(kestrel, "seedPageUpdate", { params: { id: home }, body: { title: "Home", body: BODY_EN }, payload: { locale: "en" } });
   const about = String((await call(kestrel, "seedPage", { body: { title: "Über uns", body: [text("plain")] }, payload: { locale: "de" } })).id);
   await call(kestrel, "seedSettings", { body: { name: "Seite", footer: FOOTER }, payload: { locale: "de" } });
@@ -194,12 +200,16 @@ const lines = (archive: Record<string, Uint8Array>, member: string): Record<stri
 const manifestOf = (archive: Record<string, Uint8Array>): Record<string, unknown> => record(JSON.parse(strFromU8(archive["manifest.json"] ?? new Uint8Array())));
 const collectionsOf = (manifest: unknown): Record<string, Record<string, unknown>> => boundaryCast<Record<string, Record<string, unknown>>>(record(record(manifest).areas).content, "json");
 
-async function importFile(kestrel: Kestrel, headers: Record<string, string>, file: Uint8Array, confirm: Record<string, unknown>): Promise<{ checked: Record<string, unknown>; report: ReportEntry[] }> {
+async function checkFile(kestrel: Kestrel, headers: Record<string, string>, file: Uint8Array, mode: "migration" | "import"): Promise<{ id: string; checked: Record<string, unknown> }> {
   const id = String((await call(kestrel, "t.createUpload", { headers, body: { size: file.length, sha256: sha(file) } })).id);
   await call(kestrel, "t.uploadPart", { headers, params: { id }, payload: { part: "0" }, files: [{ field: "file", filename: "site.zip", contentType: "application/zip", data: file }] });
   await call(kestrel, "t.stage", { headers, params: { id } });
-  await call(kestrel, "t.check", { headers, params: { id }, body: { mode: "migration" } });
-  const checked = await until(kestrel, headers, id, ["checked"]);
+  await call(kestrel, "t.check", { headers, params: { id }, body: { mode } });
+  return { id, checked: await until(kestrel, headers, id, ["checked"]) };
+}
+
+async function importFile(kestrel: Kestrel, headers: Record<string, string>, file: Uint8Array, confirm: Record<string, unknown>, mode: "migration" | "import" = "migration"): Promise<{ checked: Record<string, unknown>; report: ReportEntry[] }> {
+  const { id, checked } = await checkFile(kestrel, headers, file, mode);
   await call(kestrel, "t.confirm", { headers, params: { id }, body: confirm });
   await until(kestrel, headers, id, ["finished"]);
   const report = boundaryCast<{ items: ReportEntry[] }>(await call(kestrel, "t.report", { headers, params: { id }, query: { limit: "500" }, payload: { limit: "500" } }), "json").items;
@@ -222,7 +232,7 @@ describe("transfer/default: hidden blocks in an export", () => {
     const plainSite = await seed(plain);
     const unconfigured = await exportFile(plain, plainSite.admin, { content: ["pages", "settings"] });
     for (const file of [off, explicit]) {
-      expect(lines(file.archive, "content/pages.jsonl").find((entry) => entry.id === site.home)).toEqual({ id: site.home, locales: { de: { title: "Start", body: BODY }, en: { title: "Home", body: BODY_EN } } });
+      expect(lines(file.archive, "content/pages.jsonl").find((entry) => entry.id === site.home)).toEqual({ id: site.home, locales: { de: { title: "Start", slug: "start", body: BODY }, en: { title: "Home", slug: "start", body: BODY_EN } } });
       expect(lines(file.archive, "content/settings.jsonl")).toEqual([{ locales: { de: { name: "Seite", footer: FOOTER }, en: { name: "Site", footer: FOOTER } } }]);
       for (const declared of Object.values(collectionsOf(manifestOf(file.archive)))) expect(declared).not.toHaveProperty("hiddenBlocksOmitted");
       expect(file.archive["content/settings.jsonl"]).toEqual(unconfigured.archive["content/settings.jsonl"]);
@@ -235,7 +245,7 @@ describe("transfer/default: hidden blocks in an export", () => {
     const source = await boot();
     const site = await seed(source);
     const { job, file, archive } = await exportFile(source, site.admin, { content: ["pages", "settings"], omitHiddenBlocks: true });
-    expect(lines(archive, "content/pages.jsonl").find((entry) => entry.id === site.home)).toEqual({ id: site.home, locales: { de: { title: "Start", body: VISIBLE }, en: { title: "Home", body: [text("hello")] } } });
+    expect(lines(archive, "content/pages.jsonl").find((entry) => entry.id === site.home)).toEqual({ id: site.home, locales: { de: { title: "Start", slug: "start", body: VISIBLE }, en: { title: "Home", slug: "start", body: [text("hello")] } } });
     expect(lines(archive, "content/settings.jsonl")).toEqual([{ locales: { de: { name: "Seite", footer: [text("contact")] }, en: { name: "Site", footer: [text("contact")] } } }]);
     expect(collectionsOf(manifestOf(archive))).toMatchObject({ pages: { hiddenBlocksOmitted: ["body"] }, settings: { hiddenBlocksOmitted: ["footer"] } });
     expect(collectionsOf(job.manifest)).toMatchObject({ pages: { hiddenBlocksOmitted: ["body"] }, settings: { hiddenBlocksOmitted: ["footer"] } });
@@ -305,6 +315,7 @@ describe("transfer/default: importing a file that lacks hidden blocks", () => {
     expect(entry("pages", "de", site.home)).toMatchObject({ outcome: "skipped", reason: "hidden-blocks", problems: { hiddenBlocks: [{ field: "body", count: 3 }] } });
     expect(entry("pages", "en", site.home)).toMatchObject({ outcome: "skipped", reason: "hidden-blocks", problems: { hiddenBlocks: [{ field: "body", count: 1 }] } });
     expect(entry("settings", "de", null)).toMatchObject({ outcome: "skipped", reason: "hidden-blocks", problems: { hiddenBlocks: [{ field: "footer", count: 1 }] } });
+    expect(entry("settings", "en", null)).toMatchObject({ outcome: "skipped", reason: "hidden-blocks", problems: { hiddenBlocks: [{ field: "footer", count: 1 }] } });
     expect(entry("pages", "de", site.about)).toMatchObject({ outcome: "updated" });
     expect(entry("pages", "de", site.about)?.problems).not.toHaveProperty("hiddenBlocks");
     expect(await stored(target, "pages", site.home, "de")).toMatchObject({ body: BODY });
@@ -331,5 +342,56 @@ describe("transfer/default: importing a file that lacks hidden blocks", () => {
     const skipped = await importFile(target, site.admin, marked, {});
     expect(skipped.report.find((line) => line.sourceId === site.home && line.locale === "de")).toMatchObject({ outcome: "skipped", reason: "changed", problems: { hiddenBlocks: [{ field: "body", count: 3 }] } });
     expect((await target.run("t.confirm", { trigger: http, headers: site.admin, params: { id: "x" }, body: { removeHiddenBlocks: "yes" } })).status).toBe(400);
+  });
+
+  it("leaves the stop mode as it is and refuses the consent outside the overwrite mode", async () => {
+    const { target, site, marked } = await prepared();
+    const { id, checked } = await checkFile(target, site.admin, marked, "migration");
+    expect(checked.hiddenBlocks).toEqual({ pages: 2, settings: 2 });
+    const confirm = (body: Record<string, unknown>) => target.run("t.confirm", { trigger: http, headers: site.admin, params: { id }, body });
+    expect(await confirm({ conflictMode: "stop" })).toMatchObject({ status: 409, details: { reason: "stop" } });
+    for (const conflictMode of ["stop", "skip"]) {
+      const refused = await confirm({ conflictMode, removeHiddenBlocks: true });
+      expect(refused, conflictMode).toMatchObject({ status: 400, details: { reason: "remove-hidden-blocks" } });
+      expect(JSON.stringify(refused)).toContain(`removeHiddenBlocks takes effect only with conflictMode overwrite; ${conflictMode} never writes over a stored document`);
+    }
+    expect((await call(target, "t.job", { headers: site.admin, params: { id } })).phase).toBe("checked");
+    expect(await stored(target, "pages", site.home, "de")).toMatchObject({ body: BODY });
+  });
+
+  it("counts the hidden blocks of a stored document that an import matches by its unique value, and skips it without consent", async () => {
+    const { target, site, marked } = await prepared();
+    const { checked, report } = await importFile(target, site.admin, marked, { conflictMode: "overwrite" }, "import");
+    expect(checked.hiddenBlocks).toMatchObject({ pages: 2 });
+    const home = report.filter((line) => line.collection === "pages" && line.sourceId === site.home);
+    expect(home.map((line) => [line.locale, line.check, line.outcome, line.reason, line.problems.hiddenBlocks])).toEqual([
+      ["de", "changed", "skipped", "hidden-blocks", [{ field: "body", count: 3 }]],
+      ["en", "changed", "skipped", "hidden-blocks", [{ field: "body", count: 1 }]],
+    ]);
+    expect(await stored(target, "pages", site.home, "de")).toMatchObject({ body: BODY });
+  });
+});
+
+describe("transfer/default: a stored document the check cannot read", () => {
+  const model = { types: { pages: PAGES, settings: SETTINGS }, locales: ["de", "en"], defaultLocale: "de" };
+  const row = (n: number, existingId: string | undefined, status: "changed" | "invalid" = "changed"): CompactRow => ({ id: `row-${n}`, n, area: "content", collection: "pages", locale: "de", sourceId: `source-${n}`, outcome: null, check: { status, ...(existingId === undefined ? {} : { existingId }) } });
+  const failing = (retryable: boolean): Pick<Content, "model" | "get"> => ({
+    model: () => model,
+    get: async () => err(failure(retryable ? "TRANSIENT" : "VALIDATION", "the document cannot be read")),
+  });
+
+  it("names every marked field with an unknown count, so the entry needs the same consent as one with hidden blocks", async () => {
+    const rows = [row(0, "11111111-1111-4111-8111-111111111111"), row(1, undefined), row(2, "22222222-2222-4222-8222-222222222222", "invalid")];
+    const found = await storedHiddenBlocks(failing(false), rows, (entry) => entry.check, new Map([["pages", ["body", "body"]]]));
+    expect(found).toEqual(ok(new Map([[0, [{ field: "body", count: null }]]])));
+    const checks = new Map((found.ok ? [...found.value] : []).map(([n, hiddenBlocks]) => [n, { ...rows[n]?.check, status: "changed" as const, existingId: "11111111-1111-4111-8111-111111111111", hiddenBlocks }]));
+    const planned = (removeHiddenBlocks: boolean) => planImport(rows.slice(0, 1).map((entry) => ({ ...entry, check: checks.get(entry.n) ?? entry.check })), ROUTES, { conflictMode: "overwrite", includeBroken: false, removeHiddenBlocks }).decisions.get(0);
+    expect(planned(false)).toEqual({ run: false, outcome: "skipped", reason: "hidden-blocks" });
+    expect(planned(true)).toMatchObject({ run: true, route: "importUpdatePage" });
+  });
+
+  it("answers a transient failure as it is, so the check pass tries again", async () => {
+    const found = await storedHiddenBlocks(failing(true), [row(0, "11111111-1111-4111-8111-111111111111")], (entry) => entry.check, new Map([["pages", ["body"]]]));
+    expect(found).toMatchObject({ ok: false, error: { code: "TRANSIENT" } });
   });
 });

@@ -30,8 +30,9 @@ against the rule reference.
     `blockFields`. An export whose read pipeline carries `site.omitHiddenBlocks` sets the same marker for the fields
     the step names and warns at boot (check `export-omits-hidden-blocks`). The check pass of a marked file counts the
     hidden blocks of each stored document it would overwrite (`problems.hiddenBlocks: [{ field, count }]` in the
-    report, `hiddenBlocks` per collection in the job), and `overwrite` skips such an entry with reason `hidden-blocks`
-    unless `transfer.confirm` carries `removeHiddenBlocks: true`. A marked file cannot update a document's visible
+    report, `count: null` for a document that cannot be read, `hiddenBlocks` per collection in the job), and
+    `overwrite` skips such an entry with reason `hidden-blocks` unless `transfer.confirm` carries
+    `removeHiddenBlocks: true`, which `skip` and `stop` refuse. A marked file cannot update a document's visible
     blocks and keep its hidden ones; media used only by hidden blocks stay in the file.
   - `cli`: `kestrel transfer import --remove-hidden-blocks` (only with `--conflict overwrite`) passes that consent;
     without it the command says how many entries an overwrite leaves alone for their hidden blocks.

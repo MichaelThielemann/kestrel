@@ -71,7 +71,7 @@ const JOB: JsonSchema = {
   required: ["id", "kind", "phase", "size", "received", "parts", "createdAt", "expiresAt", "failure", "manifest", "counts", "mode", "conflictMode", "includeBroken", "removeHiddenBlocks", "hiddenBlocks", "wave", "summary", "finishedAt", "notChecked"],
 };
 
-const HIDDEN_BLOCKS: JsonSchema = { type: "array", items: { type: "object", properties: { field: { type: "string" }, count: { type: "integer" } }, required: ["field", "count"] } };
+const HIDDEN_BLOCKS: JsonSchema = { type: "array", items: { type: "object", properties: { field: { type: "string" }, count: { type: ["integer", "null"] } }, required: ["field", "count"] } };
 
 const MISSING: JsonSchema = { type: "array", items: { type: "object", properties: { field: { type: "string" }, target: { type: "string" }, id: { type: "string" }, via: { type: "string", enum: ["field", "body"] } }, required: ["field", "target", "id", "via"] } };
 
@@ -409,12 +409,12 @@ export default defineModule({
       errors: { 400: "missing id or mode", 404: "no job params.id of the caller", 409: "the job is neither staged nor checked" },
     },
     confirm: {
-      summary: "Start the import of the checked job params.id; only the user who created the job may. conflictMode skip (default) leaves changed and conflicting entries alone, overwrite writes over them, stop refuses to start while the check found any; includeBroken imports entries whose links or media ids point at nothing; removeHiddenBlocks lets overwrite write over stored documents whose hidden blocks the file lacks, which it otherwise skips (reason hidden-blocks)",
+      summary: "Start the import of the checked job params.id; only the user who created the job may. conflictMode skip (default) leaves changed and conflicting entries alone, overwrite writes over them, stop refuses to start while the check found any; includeBroken imports entries whose links or media ids point at nothing; removeHiddenBlocks, only with overwrite, lets it write over stored documents whose hidden blocks the file lacks, which it otherwise skips (reason hidden-blocks)",
       reads: ["params.id", "identity", "body"],
       writes: ["result"],
       input: { type: "object", properties: { conflictMode: { type: "string", enum: CONFLICT_MODES }, includeBroken: { type: "boolean" }, removeHiddenBlocks: { type: "boolean" } }, additionalProperties: false },
       output: JOB,
-      errors: { 400: "missing id, or an invalid conflictMode, includeBroken or removeHiddenBlocks", 403: "the caller did not create the job (`details.reason` `creator`)", 404: "no such job", 409: "the job is not checked, or stop mode and the check found conflicting, changed or invalid entries (`details.reason` `stop`)" },
+      errors: { 400: "missing id, an invalid conflictMode, includeBroken or removeHiddenBlocks, or removeHiddenBlocks with a conflictMode other than overwrite", 403: "the caller did not create the job (`details.reason` `creator`)", 404: "no such job", 409: "the job is not checked, or stop mode and the check found conflicting, changed or invalid entries (`details.reason` `stop`)" },
     },
     cancel: {
       summary: "Cancel the job params.id in its check pass or import: no further entry runs; what was written stays",

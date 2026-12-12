@@ -18,14 +18,21 @@ export function markedCollections(manifest: unknown): Map<string, string[]> {
   return marked;
 }
 
+/** A marked field of a stored document with how many hidden blocks it holds; `count` is `null` when the document could not be read. */
+export interface HiddenBlockFinding {
+  field: string;
+  count: number | null;
+}
+
 /**
  * The hidden blocks each entry of a marked collection would remove: for every entry whose verdict names a stored
  * document and is not `invalid`, the stored document in the entry's locale is read through `content@1` and its
  * marked fields counted. Only entries with at least one hidden block are answered. A read that fails for good
- * counts nothing; a transient failure is answered as it is.
+ * answers every marked field with `count: null`, so the entry needs the same consent as one with hidden blocks; a
+ * transient failure is answered as it is.
  */
-export async function storedHiddenBlocks(content: Content | undefined, rows: readonly CompactRow[], checkOf: (row: CompactRow) => EntryCheck | null, marked: ReadonlyMap<string, readonly string[]>): Promise<Result<Map<number, Array<{ field: string; count: number }>>, KestrelError>> {
-  const found = new Map<number, Array<{ field: string; count: number }>>();
+export async function storedHiddenBlocks(content: Pick<Content, "model" | "get"> | undefined, rows: readonly CompactRow[], checkOf: (row: CompactRow) => EntryCheck | null, marked: ReadonlyMap<string, readonly string[]>): Promise<Result<Map<number, HiddenBlockFinding[]>, KestrelError>> {
+  const found = new Map<number, HiddenBlockFinding[]>();
   if (content === undefined || marked.size === 0) return ok(found);
   const types = content.model().types;
   for (const row of rows) {
@@ -36,6 +43,7 @@ export async function storedHiddenBlocks(content: Content | undefined, rows: rea
     const stored = await content.get(row.collection, single ? undefined : check.existingId, row.locale === null ? {} : { locale: row.locale });
     if (isErr(stored)) {
       if (stored.error.retryable) return err(stored.error);
+      found.set(row.n, [...new Set(fields)].map((field) => ({ field, count: null })));
       continue;
     }
     if (stored.value === null) continue;

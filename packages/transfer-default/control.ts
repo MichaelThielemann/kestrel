@@ -60,6 +60,7 @@ export function createControl(config: TransferConfig, deps: { db: Persistence; n
 
     /** Confirms a checked job of `userId` and starts its import; `stop` refuses while the check found a conflict or an invalid entry. */
     async confirm(jobId: string, userId: string, conflictMode: ConflictMode, includeBroken: boolean, removeHiddenBlocks = false): Promise<Result<JobRow, KestrelError>> {
+      if (removeHiddenBlocks && conflictMode !== "overwrite") return err(failure("VALIDATION", `transfer/default: removeHiddenBlocks takes effect only with conflictMode overwrite; ${conflictMode} never writes over a stored document`, { details: { reason: "remove-hidden-blocks" } }));
       const job = await db.findOne<JobRow>(JOBS, { id: jobId });
       if (isErr(job)) return job;
       if (job.value === null) return err(failure("NOT_FOUND", "transfer/default: no such job"));
