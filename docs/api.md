@@ -121,6 +121,7 @@ without Nuxt: [`../examples/h3`](../examples/h3).
   |---|---|---|
   | `VALIDATION` | 400 | invalid input (field name in the text or in `details.fields`; schema violations in `details.problems`) |
   | `DANGLING_REF` | 400 | a `ref` field points to a target that doesn't exist (`details.fields`, `details.refs`); ids inside a `json` field are not checked on save, see [references](../packages/references-default/README.md) |
+  | `MEDIA_TYPE_NOT_ACCEPTED` | 400 | a referenced media file has a type its field does not accept (`details.fields`, `details.refs`), see [references](../packages/references-default/README.md) |
   | `UNAUTHENTICATED` | 401 | not logged in or the token is invalid |
   | `FORBIDDEN` | 403 | missing permission |
   | `NOT_FOUND` | 404 | not found |

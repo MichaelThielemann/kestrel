@@ -1,7 +1,14 @@
 import { declaresType, isSchemaNode, resolveSchema, typeTag, type SchemaNode } from "@michaelthielemann/kestrel-contracts/helpers/json-schema";
+import { mediaTypeEssence } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
 
 /** The JSON Schema keyword that marks a string position as holding an id of a references target. */
 export const REF_KEYWORD = "x-kestrel-ref";
+
+/**
+ * The JSON Schema keyword that, next to an `x-kestrel-ref` naming a media target, lists the media type patterns
+ * (`"video/*"`, `"video/mp4"`) a file referenced at that position may have, matched as `mediaTypeMatches` does.
+ */
+export const ACCEPT_KEYWORD = "x-kestrel-accept";
 
 /** An id found at a marked position of a json field, with the target the schema names for it. */
 export interface SchemaRef {
@@ -15,6 +22,17 @@ export type ValuePath = ReadonlyArray<string | number>;
 /** A marked id and the position it was found at. */
 export interface SchemaRefAt extends SchemaRef {
   path: ValuePath;
+  /** The patterns `x-kestrel-accept` lists next to the marker; absent without the keyword, empty when it lists none. */
+  accept?: readonly string[];
+}
+
+/** Whether `pattern` is a media type pattern `mediaTypeMatches` can match anything with: `*`, `type/subtype`, `type/*` or `type/*+suffix`. */
+export function isAcceptPattern(pattern: string): boolean {
+  return pattern.trim() === "*" || mediaTypeEssence(pattern) !== null;
+}
+
+function acceptList(value: unknown): readonly string[] {
+  return Array.isArray(value) ? value.filter((pattern): pattern is string => typeof pattern === "string") : [];
 }
 
 const WALKED_KEYWORDS = new Set(["$ref", "$defs", "definitions", "oneOf", "anyOf", "allOf", "properties", "additionalProperties", "items", "type", "const", REF_KEYWORD]);
@@ -45,7 +63,9 @@ function walk(root: SchemaNode, schema: unknown, value: unknown, path: ValuePath
   if (seen.has(s) && s !== schema) return;
   seen.add(s);
   const target = s[REF_KEYWORD];
-  if (typeof value === "string" && typeof target === "string" && target !== "" && value !== "") out.push({ target, id: value, path });
+  if (typeof value === "string" && typeof target === "string" && target !== "" && value !== "") {
+    out.push(Object.hasOwn(s, ACCEPT_KEYWORD) ? { target, id: value, path, accept: acceptList(s[ACCEPT_KEYWORD]) } : { target, id: value, path });
+  }
   for (const member of list(s.allOf)) walk(root, member, value, path, out, seen);
   for (const union of [s.oneOf, s.anyOf]) {
     for (const branch of branches(root, list(union), value)) walk(root, branch, value, path, out, seen);
@@ -91,5 +111,44 @@ export function walkedProjection(schema: unknown): unknown {
     if (!WALKED_KEYWORDS.has(key)) continue;
     out[key] = NAME_MAPS.has(key) && isSchemaNode(value) ? Object.fromEntries(Object.entries(value).map(([name, child]) => [name, walkedProjection(child)])) : walkedProjection(value);
   }
+  return out;
+}
+
+function pointerPart(key: string): string {
+  return key.replaceAll("~", "~0").replaceAll("/", "~1");
+}
+
+function scanAccept(root: SchemaNode, node: unknown, pointer: string, mediaTarget: (target: string) => boolean | undefined, out: string[], seen: Set<unknown>): void {
+  if (!isSchemaNode(node) || seen.has(node)) return;
+  seen.add(node);
+  if (Object.hasOwn(node, ACCEPT_KEYWORD)) {
+    const patterns = node[ACCEPT_KEYWORD];
+    const target = (resolveSchema(root, node) ?? node)[REF_KEYWORD];
+    const where = `${ACCEPT_KEYWORD} at ${pointer}`;
+    if (!Array.isArray(patterns) || patterns.length === 0 || !patterns.every((pattern) => typeof pattern === "string" && isAcceptPattern(pattern))) {
+      out.push(`${where} must be a non-empty list of media type patterns such as "video/*" or "video/mp4"`);
+    } else if (typeof target !== "string" || target === "") {
+      out.push(`${where} needs ${REF_KEYWORD} next to it`);
+    } else if (mediaTarget(target) === false) {
+      out.push(`${where} sits next to ${REF_KEYWORD} "${target}", which is not a media target`);
+    }
+  }
+  for (const key of NAME_MAPS) {
+    const map = node[key];
+    if (isSchemaNode(map)) for (const [name, child] of Object.entries(map)) scanAccept(root, child, `${pointer}/${key}/${pointerPart(name)}`, mediaTarget, out, seen);
+  }
+  for (const key of ["allOf", "oneOf", "anyOf"]) for (const [index, child] of list(node[key]).entries()) scanAccept(root, child, `${pointer}/${key}/${index}`, mediaTarget, out, seen);
+  for (const key of ["items", "additionalProperties"]) scanAccept(root, node[key], `${pointer}/${key}`, mediaTarget, out, seen);
+}
+
+/**
+ * Every `x-kestrel-accept` in `schema`, under a keyword the walk follows, that cannot work: one that is not a
+ * non-empty list of {@link isAcceptPattern} patterns, one without an `x-kestrel-ref` next to it (after `$ref`s),
+ * and one whose marker names a target `mediaTarget` answers `false` for. A target it answers `undefined` for is
+ * not configured, and its marker is ignored like the ids it marks.
+ */
+export function acceptProblems(schema: Record<string, unknown>, mediaTarget: (target: string) => boolean | undefined): string[] {
+  const out: string[] = [];
+  scanAccept(schema, schema, "#", mediaTarget, out, new Set());
   return out;
 }

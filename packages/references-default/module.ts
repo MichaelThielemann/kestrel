@@ -10,7 +10,8 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { first, stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
-import { createReferencesDefault, readSchemaFile, type IndexEntry, type References, type Referrer, type SchemaSource } from "./impl.ts";
+import { customFailure } from "@michaelthielemann/kestrel/errors";
+import { createReferencesDefault, MEDIA_TYPE_NOT_ACCEPTED, MEDIA_TYPE_NOT_ACCEPTED_STATUS, readSchemaFile, type IndexEntry, type References, type Referrer, type Refused, type SchemaSource } from "./impl.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
 export const configSchema = z
@@ -24,8 +25,16 @@ export const configSchema = z
       .regex(/^[A-Za-z0-9_-]+$/)
       .optional()
       .describe("With it, references.report keeps only the rows whose collection the caller may <fromType>.<reportVerb> under the loaded authz module"),
+    accept: z
+      .record(z.string(), z.array(z.string().min(1)).min(1))
+      .optional()
+      .describe('Media type patterns ("video/*", "video/mp4") a ref field to a media target accepts, keyed "<type>.<field>"; references.check refuses a file of any other type'),
   })
   .strict();
+
+function refusalReason(refused: Refused): string {
+  return `${refused.path.length === 0 ? "" : `${refused.path.join(".")} `}accepts only ${refused.accept.join(", ")}; the chosen file is ${refused.contentType}`;
+}
 
 type Instance = References & { reportAccess?: (identity: Identity, type: string) => Promise<Result<boolean, AuthzError>> };
 
@@ -57,7 +66,13 @@ export default defineModule({
     for (const [key, source] of Object.entries(config.schemas ?? {})) {
       schemas[key] = typeof source === "string" ? await readSchemaFile(key, resolve(deps.root, source)) : { schema: source };
     }
-    const refs = createReferencesDefault({ targets: config.targets, schemas, watch: config.watch, richtextLinks: config.richtextLinks }, deps.get(CONTENT), deps.get(PERSISTENCE), Date.now, deps.find(MEDIA));
+    const refs = createReferencesDefault(
+      { targets: config.targets, schemas, watch: config.watch, richtextLinks: config.richtextLinks, ...(config.accept === undefined ? {} : { accept: config.accept }) },
+      deps.get(CONTENT),
+      deps.get(PERSISTENCE),
+      Date.now,
+      deps.find(MEDIA),
+    );
     const reconciled = await refs.reconcile();
     if (isErr(reconciled)) throw new Error(`references/default: the reference index could not be rebuilt: ${reconciled.error.message}`);
     if (reconciled.value.rebuilt) deps.logger.info("references/default: index rebuilt", { documents: reconciled.value.documents, entries: reconciled.value.entries });
@@ -74,6 +89,18 @@ export default defineModule({
           fields: missing.value.map((m) => ({ field: m.field, message: `references ${m.to}/${m.id} which does not exist` })),
           refs: missing.value.map((m) => ({ field: m.field, to: m.to, id: m.id })),
         });
+      }
+      const refused = await refs.refused(type, ctx.payload);
+      if (isErr(refused)) return ctx.fail(refused.error);
+      if (refused.value.length > 0) {
+        return ctx.fail(
+          customFailure(MEDIA_TYPE_NOT_ACCEPTED, MEDIA_TYPE_NOT_ACCEPTED_STATUS, `${type}: ${refused.value.map((r) => `${r.field} ${refusalReason(r)}`).join("; ")}`, {
+            details: {
+              fields: refused.value.map((r) => ({ field: r.field, message: refusalReason(r) })),
+              refs: refused.value.map((r) => ({ field: r.field, path: r.path, to: r.to, id: r.id, contentType: r.contentType, accept: r.accept })),
+            },
+          }),
+        );
       }
       return ok(ctx);
     }),
@@ -173,7 +200,14 @@ export default defineModule({
   }),
 
   describe: (refs) => ({
-    check: (type: string) => ({ summary: `Referenced ids of ${type} must exist`, reads: [], writes: [], input: { type: "object", additionalProperties: true }, errors: { 400: "a referenced document does not exist" }, atomicSafe: true }),
+    check: (type: string) => ({
+      summary: `Referenced ids of ${type} must exist, and a referenced media file must have a type its field accepts`,
+      reads: [],
+      writes: [],
+      input: { type: "object", additionalProperties: true },
+      errors: { 400: `a referenced document does not exist (DANGLING_REF), or a referenced media file has a type its field does not accept (${MEDIA_TYPE_NOT_ACCEPTED})` },
+      atomicSafe: true,
+    }),
     remap: (type: string) => ({
       summary: `Rewrite every reference of a ${type} entry in body and payload to the id remap.ids gives for <target>:<old id>, at the positions references.index indexes; write every reference found before the rewrite to foundRefs, and each field remap.defer names that the entry holds as null`,
       reads: ["remap?", "body", "payload"],

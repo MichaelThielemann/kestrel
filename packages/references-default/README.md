@@ -9,7 +9,7 @@ before `via` existed read as `"field"`.
 `false`), as `"body"` references of that field; `references.report`, `references.guard`, `references.scan`
 and `references.remap` then see them too. The switch is part of the extraction config, so the first boot
 after turning it on or off rebuilds the index. The default becomes `true` in the next major.
-Only `ref` fields are checked when a document is saved: `references.check` answers `DANGLING_REF` (400) for a
+Only `ref` fields are checked for existence when a document is saved: `references.check` answers `DANGLING_REF` (400) for a
 `ref` field whose target does not exist. References inside a `json` field are soft: a media id in a block, a
 `kestrel:<type>:<id>` link in rich text and an internal link object are indexed, but an unknown id is stored
 without an error. The rich-text link is later served as `href="#" data-kestrel-broken="<type>:<id>"`, a link
@@ -24,7 +24,8 @@ member, every `oneOf`/`anyOf` branch that fits the value (by its `type` const, e
 branch without `type` fits any value), `properties`, `additionalProperties` and `items`; it errs
 towards finding an id. A key that does not name a `json` field of the model, or a file that cannot be
 read, fails setup. A file is read once at setup; with `watch: true` it is read again when its
-modification time changes, and a failed re-read keeps the last good schema.
+modification time changes, and a failed re-read keeps the last good schema, as does a re-read whose
+`x-kestrel-accept` setup would refuse.
 The index rebuilds itself at boot whenever its extraction config changes: setup hashes the targets,
 the `ref` and `json` fields, the locales and the keywords the walk reads of each schema, compares the
 hash with the one stored in `references_meta`, and on a difference (or no stored hash) rebuilds the
@@ -41,12 +42,34 @@ whose storage is that module's alone. A media target counts a file as existing e
 reference for `references.check` and `references.scan`, while a file in `media-default`'s trash,
 which `media@1` still reports as ready, is not; `media@1` is an optional dependency, and
 setup fails, naming the target, when a media target is configured and no module provides it.
+A media reference can also be held to the types its field accepts. For a `ref` field to a media target the
+`accept` config lists the patterns, keyed like `schemas`: `accept: { "pages.hero": ["video/*"] }`. For an id
+inside a `json` field the schema lists them in `"x-kestrel-accept"` next to the marker (or next to a `$ref` to it):
+`{ "type": "string", "x-kestrel-ref": "media", "x-kestrel-accept": ["video/mp4", "video/webm"] }`. A pattern is
+read as `mediaTypeMatches` from `@michaelthielemann/kestrel-contracts/helpers/mediaType` reads it: `*` and `*/*`
+match every type, `video/*` every video type, `image/*+xml` every image type with that suffix, and `video/mp4`
+that one type; case and parameters are ignored. On save, `references.check` loads the files of every such
+reference with one `files` call to `media@1` and answers `MEDIA_TYPE_NOT_ACCEPTED` (400) when a file's type
+matches none of its field's patterns. `details.fields` holds one `{ field, message }` per refused reference,
+with a message such as `accepts only video/*; the chosen file is image/png` (for an id inside a `json` field
+prefixed with its path, such as `0.props.video`), and `details.refs` the same references as
+`{ field, path, to, id, contentType, accept }`. A file `media@1` does not report as ready is not refused here:
+for a `ref` field `DANGLING_REF` answers first, and an id inside a `json` field is stored as written, as
+before. Code and status are exported as `MEDIA_TYPE_NOT_ACCEPTED` and `MEDIA_TYPE_NOT_ACCEPTED_STATUS`, the
+keyword as `ACCEPT_KEYWORD` next to `REF_KEYWORD`, all from `@michaelthielemann/kestrel-references-default/impl`.
+Setup fails for an `accept` key that is not a `ref` field to a media target, for a pattern that is not one
+of these forms, and for a schema whose `x-kestrel-accept` is not a non-empty list of them, has no
+`x-kestrel-ref` next to it, or sits next to a configured target that is not a media target. The patterns
+need `media@1`, which every media target needs already: without a module that provides it no media target can
+be configured, so setup fails for an `accept` key, and an `x-kestrel-accept` next to a target that is not
+configured is ignored like the ids that target marks. The patterns are not part of the extraction config;
+changing them never rebuilds the index.
 Every method returns a `Result`: a failure is an `Err(KestrelError)`, never an exception. Only
 wiring bugs throw (unknown type, unknown target).
 
 | Step | reads | writes | codes |
 |---|---|---|---|
-| `references.check:<type>` | – | – | DANGLING_REF (`details.fields`, `details.refs`), TRANSIENT |
+| `references.check:<type>` | – | – | DANGLING_REF (`details.fields`, `details.refs`), MEDIA_TYPE_NOT_ACCEPTED (`details.fields`, `details.refs`), TRANSIENT |
 | `references.remap:<type>` | `remap?`, `body`, `payload` | `body`, `payload`, `foundRefs` | VALIDATION (`remap.defer` names a field that is not an optional `ref` field) |
 | `references.index:<type>` | `result.id` | – | TRANSIENT |
 | `references.unindex:<type>` | `params.id` | – | VALIDATION (missing id), TRANSIENT |
@@ -60,7 +83,7 @@ wiring bugs throw (unknown type, unknown target).
 | `references.rebuild` | – | `result` | TRANSIENT |
 
 `references.check:<type>` runs before `content.create/update` (DANGLING_REF when a referenced id
-does not exist); `references.index:<type>` after `content.create/update` and
+does not exist, MEDIA_TYPE_NOT_ACCEPTED when a referenced media file has a type its field does not accept); `references.index:<type>` after `content.create/update` and
 `references.unindex:<type>` after `content.remove` keep the index current; `references.guard:<target>`
 before a delete (CONFLICT when the index still holds referrers); `references.scan` (cron) re-checks
 every entry and marks `broken`; `references.report` lists broken entries (optional `target` in the
@@ -109,10 +132,11 @@ the error `can` answers. With `reportVerb` set and no module providing `authz@1`
 | `watch` | boolean | no | `false` |
 | `richtextLinks` | boolean | no | `false` |
 | `reportVerb` | string | no | – |
+| `accept` | record | no | – |
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|
-| `references.check:<arg>` | Referenced ids of <arg> must exist | – | – | object | – | 400 a referenced document does not exist | – | yes |
+| `references.check:<arg>` | Referenced ids of <arg> must exist, and a referenced media file must have a type its field accepts | – | – | object | – | 400 a referenced document does not exist (DANGLING_REF), or a referenced media file has a type its field does not accept (MEDIA_TYPE_NOT_ACCEPTED) | – | yes |
 | `references.remap:<arg>` | Rewrite every reference of a <arg> entry in body and payload to the id remap.ids gives for <target>:<old id>, at the positions references.index indexes; write every reference found before the rewrite to foundRefs, and each field remap.defer names that the entry holds as null | `remap?`, `body`, `payload` | `body`, `payload`, `foundRefs` | object | – | 400 remap.defer names a field that is not an optional ref field, or a new id in remap.ids is not a lower-case UUID | – | yes |
 | `references.index:<arg>` | Index the references of a <arg> document | `result.id` | – | – | – | – | – | yes |
 | `references.unindex:<arg>` | Drop indexed references of a <arg> document | `params.id` | – | – | – | 400 missing id | – | yes |

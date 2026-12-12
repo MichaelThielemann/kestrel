@@ -7,12 +7,19 @@ import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
 import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
 import type { FoundRef } from "@michaelthielemann/kestrel-contracts/transferContext";
 import { isGeneratedId } from "@michaelthielemann/kestrel-contracts/helpers/transfer";
-import { walkedProjection } from "./schema-refs.ts";
+import { mediaTypeMatches } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
+import { acceptProblems, isAcceptPattern, schemaRefPositions, walkedProjection, type ValuePath } from "./schema-refs.ts";
 import { fieldWalk, type FieldRef } from "./walk.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 
-export { REF_KEYWORD } from "./schema-refs.ts";
+export { ACCEPT_KEYWORD, REF_KEYWORD, type ValuePath } from "./schema-refs.ts";
+
+/** The code `references.check` answers with when a referenced media file has a type its field does not accept. */
+export const MEDIA_TYPE_NOT_ACCEPTED = "MEDIA_TYPE_NOT_ACCEPTED";
+
+/** The status of {@link MEDIA_TYPE_NOT_ACCEPTED}. */
+export const MEDIA_TYPE_NOT_ACCEPTED_STATUS = 400;
 
 export const INDEX = "references_index";
 export const META = "references_meta";
@@ -34,6 +41,11 @@ export interface Config {
   watch?: boolean;
   /** Also index and rewrite `kestrel:<type>:<id>` links in `richtext` fields, as references found `"body"`. */
   richtextLinks?: boolean;
+  /**
+   * The media type patterns a `ref` field to a media target accepts, keyed `"<type>.<field>"`, matched as
+   * `mediaTypeMatches` does (`"video/*"`, `"video/mp4"`). The counterpart of `x-kestrel-accept` in a schema.
+   */
+  accept?: Record<string, readonly string[]>;
 }
 
 /** A schema of a `json` field, and the file it was read from when it came from one. */
@@ -46,6 +58,18 @@ export interface Missing {
   field: string;
   to: string;
   id: string;
+}
+
+/** A reference to a ready media file whose type matches none of the patterns its field accepts. */
+export interface Refused {
+  field: string;
+  /** Where the id sits inside a `json` field's value; empty for a `ref` field. */
+  path: ValuePath;
+  to: string;
+  id: string;
+  /** The file's stored type. */
+  contentType: string;
+  accept: readonly string[];
 }
 
 export interface Referrer {
@@ -71,6 +95,13 @@ export type ReferencesError = KestrelError<"VALIDATION" | "NOT_FOUND" | "CONFLIC
 
 export interface References {
   missing(type: string, data: Record<string, unknown>): Promise<Result<Missing[], ReferencesError>>;
+  /**
+   * The media references in `data` whose file `media@1` reports as ready and whose type matches none of the
+   * patterns the field accepts: the `accept` config for a `ref` field, `x-kestrel-accept` next to the marker for
+   * an id inside a `json` field. An id of a file that is not ready is left to `missing`. Asks `media@1` once,
+   * with `files`, and not at all when nothing in `data` has patterns.
+   */
+  refused(type: string, data: Record<string, unknown>): Promise<Result<Refused[], ReferencesError>>;
   index(type: string, id: string): Promise<Result<number, ReferencesError>>;
   /**
    * `data` with each reference at an indexed position replaced by the id `ids` gives for `<target>:<id>`, and the
@@ -106,14 +137,16 @@ export async function readSchemaFile(key: string, path: string): Promise<SchemaS
   return { schema: parsed, file: { path, mtimeMs } };
 }
 
-function schemaReader(key: string, source: SchemaSource, watch: boolean): SchemaReader {
+function schemaReader(key: string, source: SchemaSource, watch: boolean, problems: (schema: Record<string, unknown>) => string[]): SchemaReader {
   let cached = { schema: structuredClone(source.schema), mtimeMs: source.file?.mtimeMs };
   const file = source.file;
   if (!watch || file === undefined) return async () => cached.schema;
   return async () => {
     try {
       const { mtimeMs } = await stat(file.path);
-      if (cached.mtimeMs !== mtimeMs) cached = { schema: (await readSchemaFile(key, file.path)).schema, mtimeMs };
+      if (cached.mtimeMs === mtimeMs) return cached.schema;
+      const next = (await readSchemaFile(key, file.path)).schema;
+      if (problems(next).length === 0) cached = { schema: next, mtimeMs };
     } catch {
       return cached.schema;
     }
@@ -157,15 +190,34 @@ export function createReferencesDefault(config: Config, content: Content, db: Pe
       if (def.to === undefined || !(def.to in config.targets)) throw new Error(`references/default: "${type}.${field}" points to "${def.to ?? ""}" which is not a configured target`);
     }
   }
-  const schemas = new Map<string, SchemaReader>();
-  for (const [key, source] of Object.entries(config.schemas ?? {})) {
+  const fieldAt = (key: string): FieldDefinition | undefined => {
     const at = key.indexOf(".");
     const raw = at < 0 ? undefined : model.types[key.slice(0, at)]?.fields[key.slice(at + 1)];
-    if (raw === undefined || contentFieldDefinition(raw).type !== "json") throw new Error(`references/default: schema "${key}" must name a json field of the content model`);
-    schemas.set(key, schemaReader(key, source, config.watch === true));
+    return raw === undefined ? undefined : contentFieldDefinition(raw);
+  };
+  const mediaTarget = (name: string): boolean | undefined => {
+    const target = Object.hasOwn(config.targets, name) ? config.targets[name] : undefined;
+    return target === undefined ? undefined : "media" in target;
+  };
+  const schemaProblems = (schema: Record<string, unknown>): string[] => acceptProblems(schema, mediaTarget);
+  const schemas = new Map<string, SchemaReader>();
+  for (const [key, source] of Object.entries(config.schemas ?? {})) {
+    if (fieldAt(key)?.type !== "json") throw new Error(`references/default: schema "${key}" must name a json field of the content model`);
+    const problems = schemaProblems(source.schema);
+    if (problems.length > 0) throw new Error(`references/default: schema "${key}": ${problems.join("; ")}`);
+    schemas.set(key, schemaReader(key, source, config.watch === true, schemaProblems));
   }
   for (const [name, target] of Object.entries(config.targets)) {
     if ("media" in target && media === undefined) throw new Error(`references/default: target "${name}" reads media@1, but no module provides it`);
+  }
+  const accepted = new Map<string, readonly string[]>();
+  for (const [key, patterns] of Object.entries(config.accept ?? {})) {
+    const def = fieldAt(key);
+    if (def?.type !== "ref") throw new Error(`references/default: accept "${key}" must name a ref field of the content model`);
+    if (mediaTarget(def.to ?? "") !== true) throw new Error(`references/default: accept "${key}" needs a ref field to a media target, and "${def.to ?? ""}" is not one`);
+    const bad = patterns.filter((pattern) => !isAcceptPattern(pattern));
+    if (patterns.length === 0 || bad.length > 0) throw new Error(`references/default: accept "${key}" must list media type patterns such as "video/*" or "video/mp4"${bad.length > 0 ? `, not ${bad.map((pattern) => JSON.stringify(pattern)).join(", ")}` : ""}`);
+    accepted.set(key, [...patterns]);
   }
   const knownType = (type: string): void => {
     if (!(type in model.types)) throw new Error(`references/default: unknown type "${type}"`);
@@ -279,6 +331,35 @@ export function createReferencesDefault(config: Config, content: Content, db: Pe
         const found = await exists(knownTarget(to), id);
         if (isErr(found)) return found;
         if (!found.value) out.push({ field, to, id });
+      }
+      return ok(out);
+    },
+    async refused(type, data) {
+      knownType(type);
+      const wanted = new Map<string, Omit<Refused, "contentType">>();
+      const want = (ref: Omit<Refused, "contentType">): void => {
+        const key = JSON.stringify([ref.field, ref.path, ref.id, ref.accept]);
+        if (!wanted.has(key)) wanted.set(key, ref);
+      };
+      for (const [field, def] of refFields(type)) {
+        const accept = accepted.get(`${type}.${field}`);
+        const id = data[field];
+        if (accept !== undefined && typeof id === "string" && id !== "") want({ field, path: [], to: def.to ?? "", id, accept });
+      }
+      for (const [field] of fieldsOfType(type, "json")) {
+        if (!Object.hasOwn(data, field)) continue;
+        const schema = await schemaOf(type, field);
+        if (schema === undefined) continue;
+        for (const { target, id, path, accept } of schemaRefPositions(schema, data[field])) if (accept !== undefined && mediaTarget(target) === true) want({ field, path, to: target, id, accept });
+      }
+      if (wanted.size === 0 || media === undefined) return ok([]);
+      const files = await media.files([...new Set([...wanted.values()].map((ref) => ref.id))]);
+      if (isErr(files)) return files;
+      const typeOf = new Map(files.value.map((file) => [file.id, file.contentType]));
+      const out: Refused[] = [];
+      for (const ref of wanted.values()) {
+        const contentType = typeOf.get(ref.id);
+        if (contentType !== undefined && !ref.accept.some((pattern) => mediaTypeMatches(pattern, contentType))) out.push({ ...ref, contentType });
       }
       return ok(out);
     },

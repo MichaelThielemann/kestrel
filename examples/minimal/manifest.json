@@ -2327,6 +2327,18 @@
               "type": "string",
               "pattern": "^[A-Za-z0-9_-]+$",
               "description": "With it, references.report keeps only the rows whose collection the caller may <fromType>.<reportVerb> under the loaded authz module"
+            },
+            "accept": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "minItems": 1
+              },
+              "description": "Media type patterns (\"video/*\", \"video/mp4\") a ref field to a media target accepts, keyed \"<type>.<field>\"; references.check refuses a file of any other type"
             }
           },
           "required": [
@@ -2387,6 +2399,16 @@
           {
             "path": "reportVerb",
             "type": "string",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "missing",
+            "value": null,
+            "redacted": false
+          },
+          {
+            "path": "accept",
+            "type": "record",
             "required": false,
             "secret": false,
             "set": false,
@@ -13223,7 +13245,7 @@
       "module": "references/default",
       "factory": true,
       "description": {
-        "summary": "Referenced ids of <arg> must exist",
+        "summary": "Referenced ids of <arg> must exist, and a referenced media file must have a type its field accepts",
         "reads": [],
         "writes": [],
         "input": {
@@ -13231,7 +13253,7 @@
           "additionalProperties": true
         },
         "errors": {
-          "400": "a referenced document does not exist"
+          "400": "a referenced document does not exist (DANGLING_REF), or a referenced media file has a type its field does not accept (MEDIA_TYPE_NOT_ACCEPTED)"
         },
         "atomicSafe": true
       }
@@ -19590,7 +19612,7 @@
           "name": "references.check",
           "module": "references/default",
           "description": {
-            "summary": "Referenced ids of pages must exist",
+            "summary": "Referenced ids of pages must exist, and a referenced media file must have a type its field accepts",
             "reads": [],
             "writes": [],
             "input": {
@@ -19598,7 +19620,7 @@
               "additionalProperties": true
             },
             "errors": {
-              "400": "a referenced document does not exist"
+              "400": "a referenced document does not exist (DANGLING_REF), or a referenced media file has a type its field does not accept (MEDIA_TYPE_NOT_ACCEPTED)"
             },
             "atomicSafe": true
           },
@@ -35193,7 +35215,7 @@
           "name": "references.check",
           "module": "references/default",
           "description": {
-            "summary": "Referenced ids of pages must exist",
+            "summary": "Referenced ids of pages must exist, and a referenced media file must have a type its field accepts",
             "reads": [],
             "writes": [],
             "input": {
@@ -35201,7 +35223,7 @@
               "additionalProperties": true
             },
             "errors": {
-              "400": "a referenced document does not exist"
+              "400": "a referenced document does not exist (DANGLING_REF), or a referenced media file has a type its field does not accept (MEDIA_TYPE_NOT_ACCEPTED)"
             },
             "atomicSafe": true
           },
@@ -42250,7 +42272,7 @@
           "name": "references.check",
           "module": "references/default",
           "description": {
-            "summary": "Referenced ids of pages must exist",
+            "summary": "Referenced ids of pages must exist, and a referenced media file must have a type its field accepts",
             "reads": [],
             "writes": [],
             "input": {
@@ -42258,7 +42280,7 @@
               "additionalProperties": true
             },
             "errors": {
-              "400": "a referenced document does not exist"
+              "400": "a referenced document does not exist (DANGLING_REF), or a referenced media file has a type its field does not accept (MEDIA_TYPE_NOT_ACCEPTED)"
             },
             "atomicSafe": true
           },

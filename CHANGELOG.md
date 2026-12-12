@@ -9,6 +9,15 @@ against the rule reference.
 
 ### Added
 
+- `references-default`: a media reference can be held to the media types its field accepts. New config `accept`
+  (`{ "<type>.<field>": ["video/*"] }`) for a `ref` field to a media target, and the schema keyword
+  `x-kestrel-accept` next to `x-kestrel-ref` for an id inside a `json` field, exported as `ACCEPT_KEYWORD`.
+  Patterns match as `mediaTypeMatches` does. `references.check` loads the referenced files with one
+  `media@1` `files` call and answers the new code `MEDIA_TYPE_NOT_ACCEPTED` (400, exported with
+  `MEDIA_TYPE_NOT_ACCEPTED_STATUS`) with `details.fields` messages that name the accepted types and the file's
+  type, and `details.refs`. A file that is not ready is left to the existence check as before. Setup fails for
+  an `accept` key that is no `ref` field to a media target, for a pattern of no known form, and for a misplaced
+  or malformed `x-kestrel-accept`. New method `refused` on the instance.
 - `cli`: `kestrel transfer export` and `kestrel transfer import`, an HTTP client of a running server with
   `transfer-default`. They sign in with an existing account, find the operations in the server's API description
   by the `authn.login` and `transfer.*` steps their pipelines run (or take them from `--path`), download an export
