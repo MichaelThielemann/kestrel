@@ -9,8 +9,9 @@ Each step receives a `Context` and returns a `Result<Context, KestrelError>`
 (details: [Errors as Values](#errors-as-values)). The context is shallow-frozen: fields of
 the input object cannot be overwritten (a `TypeError` in strict mode); on success a step
 returns either the input object unchanged (`ok(ctx)`) or a copy with changes
-(`ok({ ...ctx, result })`). The contents of `payload`, `params`, `headers`, `files`, `result`
-are not frozen.
+(`ok({ ...ctx, result })`). The contents of `payload`, `params`, `headers` and `files` are not
+frozen; neither is `result`, except the answer `authz.fields` cuts, which is frozen so that later
+steps and in-process callers of `kestrel.run` can read it but not change it.
 
 ```ts
 // @michaelthielemann/kestrel/context
