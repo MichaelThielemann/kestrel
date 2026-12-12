@@ -7,6 +7,8 @@ against the rule reference.
 
 ## Unreleased
 
+## 6.1.0 – 2026-12-12
+
 ### Added
 
 - Hidden blocks: a node of the page builder's block tree may carry `hidden: true`; it stays stored and is left out

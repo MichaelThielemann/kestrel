@@ -1,44 +1,5 @@
 {
-  "additive": [
-    {
-      "collection": "authn_recoveries",
-      "note": "new, empty until a recovery applies; a release before it neither reads nor needs it"
-    },
-    {
-      "collection": "events_queue",
-      "fields": [
-        "startedAt"
-      ],
-      "note": "nullable; rows stored before read as null and are reclaimed uncounted; 6.0.x ignores the column"
-    },
-    {
-      "collection": "media_items",
-      "fields": [
-        "textOrigin"
-      ],
-      "note": "nullable JSON; rows stored before read as no recorded origin for any text; 6.0.x ignores the column, and an origin whose text fingerprint no longer matches reads as none"
-    },
-    {
-      "collection": "mfa_recoveries",
-      "note": "new, empty until a recovery applies; a release before it neither reads nor needs it"
-    },
-    {
-      "collection": "authn_sessions",
-      "fields": [
-        "lastSeenAt"
-      ],
-      "note": "nullable and written only with idleTimeoutSeconds; a row stored before reads as null and starts its idle clock at its next request; 6.0.x ignores the column; its schema drift check warns while the column holds values and the start continues"
-    },
-    {
-      "collection": "transfer_jobs",
-      "fields": [
-        "hiddenBlocks",
-        "removeHiddenBlocks",
-        "omitHiddenBlockFields"
-      ],
-      "note": "nullable; transfer-default is in no release yet, so no earlier release reads transfer_jobs; a job an unreleased build stored before reads as one without hidden-block findings whose creator did not agree to remove hidden blocks and that keeps the hidden blocks of its file"
-    }
-  ],
+  "additive": [],
   "collections": {
     "audit_entries": {
       "columns": {
@@ -111,6 +72,32 @@
         ]
       }
     },
+    "authn_recoveries": {
+      "columns": {
+        "appliedAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "id": {
+          "notNull": false,
+          "primaryKey": true,
+          "type": "TEXT"
+        }
+      },
+      "package": "authn-multi",
+      "schema": {
+        "appliedAt": {
+          "type": "number",
+          "unique": false
+        }
+      },
+      "unique": {
+        "sqlite_autoindex_authn_recoveries_1": [
+          "id"
+        ]
+      }
+    },
     "authn_sessions": {
       "columns": {
         "authTime": {
@@ -128,6 +115,11 @@
           "primaryKey": true,
           "type": "TEXT"
         },
+        "lastSeenAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
         "userId": {
           "notNull": false,
           "primaryKey": false,
@@ -141,6 +133,10 @@
           "unique": false
         },
         "expiresAt": {
+          "type": "number",
+          "unique": false
+        },
+        "lastSeenAt": {
           "type": "number",
           "unique": false
         },
@@ -795,6 +791,11 @@
           "primaryKey": false,
           "type": "TEXT"
         },
+        "startedAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
         "state": {
           "notNull": false,
           "primaryKey": false,
@@ -857,6 +858,10 @@
         },
         "runId": {
           "type": "string",
+          "unique": false
+        },
+        "startedAt": {
+          "type": "number",
           "unique": false
         },
         "state": {
@@ -1773,6 +1778,11 @@
           "primaryKey": false,
           "type": "INTEGER"
         },
+        "textOrigin": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
         "title": {
           "notNull": false,
           "primaryKey": false,
@@ -1859,6 +1869,10 @@
         },
         "svgSanitized": {
           "type": "boolean",
+          "unique": false
+        },
+        "textOrigin": {
+          "type": "json",
           "unique": false
         },
         "title": {
@@ -2092,6 +2106,32 @@
           "userId"
         ],
         "sqlite_autoindex_mfa_factors_1": [
+          "id"
+        ]
+      }
+    },
+    "mfa_recoveries": {
+      "columns": {
+        "appliedAt": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "REAL"
+        },
+        "id": {
+          "notNull": false,
+          "primaryKey": true,
+          "type": "TEXT"
+        }
+      },
+      "package": "mfa-totp",
+      "schema": {
+        "appliedAt": {
+          "type": "number",
+          "unique": false
+        }
+      },
+      "unique": {
+        "sqlite_autoindex_mfa_recoveries_1": [
           "id"
         ]
       }
@@ -3527,6 +3567,11 @@
           "primaryKey": false,
           "type": "REAL"
         },
+        "hiddenBlocks": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
         "id": {
           "notNull": false,
           "primaryKey": true,
@@ -3557,6 +3602,11 @@
           "primaryKey": false,
           "type": "TEXT"
         },
+        "omitHiddenBlockFields": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "TEXT"
+        },
         "parts": {
           "notNull": false,
           "primaryKey": false,
@@ -3581,6 +3631,11 @@
           "notNull": false,
           "primaryKey": false,
           "type": "REAL"
+        },
+        "removeHiddenBlocks": {
+          "notNull": false,
+          "primaryKey": false,
+          "type": "INTEGER"
         },
         "runId": {
           "notNull": false,
@@ -3664,6 +3719,10 @@
           "type": "number",
           "unique": false
         },
+        "hiddenBlocks": {
+          "type": "json",
+          "unique": false
+        },
         "includeBroken": {
           "type": "boolean",
           "unique": false
@@ -3684,6 +3743,10 @@
           "type": "string",
           "unique": false
         },
+        "omitHiddenBlockFields": {
+          "type": "json",
+          "unique": false
+        },
         "parts": {
           "type": "json",
           "unique": false
@@ -3702,6 +3765,10 @@
         },
         "received": {
           "type": "number",
+          "unique": false
+        },
+        "removeHiddenBlocks": {
+          "type": "boolean",
           "unique": false
         },
         "runId": {
@@ -3985,5 +4052,5 @@
     }
   },
   "migrated": [],
-  "version": "6.0.1"
+  "version": "6.1.0"
 }

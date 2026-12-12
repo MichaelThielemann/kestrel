@@ -123,7 +123,7 @@
     },
     "searchedFields.ts": {
       "hash": "e7fb7d49003e16af0b3ea5205bed530c7f3617e032e4edf1891281dced89fc39",
-      "addedIn": "Unreleased"
+      "addedIn": "6.1.0"
     },
     "site.contract.test.ts": {
       "hash": "76a7a344d786519cc06ec5a3616a8de7929f79b23b1a44d2872090455f3e83d4",
@@ -139,7 +139,7 @@
     },
     "transferContext.ts": {
       "hash": "44913b16352190c051eba206f867a692ae96dc7c2be677ffafc01ddd4c4c0a0b",
-      "addedIn": "Unreleased"
+      "addedIn": "6.1.0"
     },
     "validate.contract.test.ts": {
       "hash": "bf8d31c54440918b682dc05f355ade52c94a3ef80aaa015ab0accc2d08ebab75",
@@ -155,15 +155,15 @@
     },
     "workflow.contract.test.ts": {
       "hash": "61372a468555f606efb9afb9edbb8dad37bbccc78c7adeba434b93072b0d7170",
-      "addedIn": "Unreleased"
+      "addedIn": "6.1.0"
     },
     "workflow.steps.ts": {
       "hash": "26188be17e8dec86e8d0d61e94f8c1fed0a290dce8c5ea0575d504399a8068dc",
-      "addedIn": "Unreleased"
+      "addedIn": "6.1.0"
     },
     "workflow.ts": {
       "hash": "1bd57bee4fa4e330ed66378b85c103db134253d4e553821395069d1a19001c24",
-      "addedIn": "Unreleased"
+      "addedIn": "6.1.0"
     }
   }
 }
