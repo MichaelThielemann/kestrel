@@ -4,6 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFile
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { gunzipSync } from "node:zlib";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { createBlobstoreFilesystem } from "../packages/blobstore-filesystem/impl.ts";
@@ -52,6 +53,8 @@ interface Expectations {
   backupVersions: number;
   replica: { segments: number; lineages: number };
   duplicatedVariant: boolean;
+  areas: string[];
+  maxBytes: number;
 }
 
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
@@ -82,6 +85,8 @@ const EXPECTATIONS: Record<string, Expectations> = {
     backupVersions: 2,
     replica: { segments: 3, lineages: 2 },
     duplicatedVariant: true,
+    areas: ["media", "media-variants", "site", "replica", "backups"],
+    maxBytes: 2_000_000,
   },
   "6.0.1": {
     keyOf: (row) => `media/${row.id}/${row.filename}`,
@@ -109,6 +114,46 @@ const EXPECTATIONS: Record<string, Expectations> = {
     backupVersions: 1,
     replica: { segments: 2, lineages: 1 },
     duplicatedVariant: false,
+    areas: ["media", "media-variants", "site", "replica", "backups"],
+    maxBytes: 2_000_000,
+  },
+  "6.1.0": {
+    keyOf: (row) => `media/${row.id}/${row.filename}`,
+    families: [
+      ["original", new RegExp(`^media/${UUID}/[^/]+\\.(?:png|pdf|svg)$`)],
+      ["variant", new RegExp(`^media-variants/${UUID}/(?:thumb|small)\\.webp$`)],
+      ["variant in the original format", new RegExp(`^media-variants/${UUID}/wide\\.png$`)],
+      ["public copy of an original", new RegExp(`^site/media/${UUID}/[^/]+\\.(?:png|pdf|svg)$`)],
+      ["public copy of a variant", new RegExp(`^site/media/${UUID}/variants/(?:thumb|small)\\.webp$`)],
+      ["public copy of a variant in the original format", new RegExp(`^site/media/${UUID}/variants/wide\\.png$`)],
+      ["rendered page", /^site\/(?:[a-z-]+\/)?index\.html$/],
+      ["rendered child page", /^site\/about\/geschichte\/index\.html$/],
+      ["rendered page, second language", /^site\/en\/index\.html$/],
+      ["precompressed page", /^site\/(?:[a-z-]+\/)*index\.html\.gz$/],
+      ["llms.txt", /^site\/llms\.txt$/],
+      ["llms-full.txt", /^site\/llms-full\.txt$/],
+      ["precompressed llms-full.txt", /^site\/llms-full\.txt\.gz$/],
+      ["sitemap.xml", /^site\/sitemap\.xml$/],
+      ["precompressed sitemap.xml", /^site\/sitemap\.xml\.gz$/],
+      ["robots.txt", /^site\/robots\.txt$/],
+      ["redirect rules", /^site\/redirects\.json$/],
+      ["backup", /^backups\/kestrel\.db$/],
+      ["backup version", BACKUP_VERSION],
+      ["backup checksum", /^backups\/kestrel\.db-sha256$/],
+      ["backup version checksum", /^backups\/kestrel\.db-sha256\.[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}-[0-9]{3}Z$/],
+      ["replica snapshot", /^replica\/gen\/[0-9]{8}T[0-9]{6}Z-[0-9a-f]+\/snapshot\.db$/],
+      ["replica snapshot checksum", /^replica\/gen\/[0-9]{8}T[0-9]{6}Z-[0-9a-f]+\/snapshot\.db\.sha256$/],
+      ["replica segment", /^replica\/gen\/[0-9]{8}T[0-9]{6}Z-[0-9a-f]+\/wal\/[0-9]{6}-[0-9]{6}-[0-9]{8}T[0-9]{6}Z\.wal$/],
+      ["replica segment checksum", /^replica\/gen\/[0-9]{8}T[0-9]{6}Z-[0-9a-f]+\/wal\/[0-9]{6}-[0-9]{6}-[0-9]{8}T[0-9]{6}Z\.wal\.sha256$/],
+      ["sealed replica generation", /^replica\/gen\/[0-9]{8}T[0-9]{6}Z-[0-9a-f]+\/sealed\.json$/],
+      ["part of a finished transfer export", new RegExp(`^transfer/uploads/${UUID}/${UUID}/0-${UUID}$`)],
+      ["media file staged by a transfer import", new RegExp(`^transfer/jobs/${UUID}/files/[0-9]+/0$`)],
+    ],
+    backupVersions: 1,
+    replica: { segments: 2, lineages: 1 },
+    duplicatedVariant: false,
+    areas: ["media", "media-variants", "site", "replica", "backups", "transfer"],
+    maxBytes: 2_500_000,
   },
 };
 
@@ -161,7 +206,7 @@ describe("the upgrade fixture generator", () => {
     scratch.push(sandbox);
     const run = spawnSync(process.execPath, [GENERATOR, "--version", "4.0.0", "--out", join(sandbox, "out")], { env: { ...process.env, TMPDIR: sandbox }, encoding: "utf8" });
     expect(run.status).toBe(1);
-    expect(run.stderr).toContain("no seed for version 4.0.0; known: 5.8.1, 6.0.1");
+    expect(run.stderr).toContain("no seed for version 4.0.0; known: 5.8.1, 6.0.1, 6.1.0");
     expect(readdirSync(sandbox)).toEqual([]);
   });
 
@@ -219,7 +264,7 @@ describe.each(VERSIONS)("the %s upgrade fixture", (version) => {
       const files = tree(FIXTURE);
       expect(files.filter((file) => file.startsWith("blobs/")).map((file) => file.slice("blobs/".length)).sort()).toEqual([...manifest.blobs].sort());
       const bytes = files.reduce((sum, file) => sum + statSync(join(FIXTURE, file)).size, 0);
-      expect(bytes).toBeLessThan(2_000_000);
+      expect(bytes).toBeLessThan(expected.maxBytes);
       for (const file of files.filter((name) => name.startsWith("blobs/media/") && /\.(png|pdf|svg)$/.test(name))) expect(statSync(join(FIXTURE, file)).size).toBeLessThan(64 * 1024);
     });
 
@@ -316,7 +361,7 @@ describe.each(VERSIONS)("the %s upgrade fixture", (version) => {
     });
 
     it("holds no other key family", () => {
-      for (const key of keys("")) expect(/^(?:media|media-variants|site|replica|backups)\//.test(key), key).toBe(true);
+      for (const key of keys("")) expect(expected.areas.includes(key.split("/")[0] ?? ""), key).toBe(true);
     });
 
     it("holds a backup of the database and the versions the generator recorded", () => {
@@ -359,6 +404,7 @@ describe.each(VERSIONS)("the %s upgrade fixture", (version) => {
 
   if (version === "5.8.1") describeStaticExportCopies(rows, keys, BLOBS);
   else describePublicCopies(rows, keys, BLOBS);
+  if (version === "6.1.0") describeStorageOf610(rows, keys, BLOBS, manifest);
 });
 
 type Rows = <T>(sql: string, ...params: Array<string | number>) => T[];
@@ -429,6 +475,87 @@ function describePublicCopies(rows: Rows, keys: Keys, blobs: string): void {
       const urls = keys("site/").filter((name) => name.endsWith(".html")).flatMap((key) => [...text(key).matchAll(/["'](\/media\/[^"'\s?#\\]+)/g)].map((m) => m[1] ?? ""));
       expect(urls.some((url) => url.includes("/variants/"))).toBe(true);
       for (const url of urls) expect(keys(`site${url}`), url).toEqual([`site${url}`]);
+    });
+  });
+}
+
+function describeStorageOf610(rows: Rows, keys: Keys, blobs: string, manifest: Manifest): void {
+  const text = (key: string): string => readFileSync(join(blobs, key), "utf8");
+  const parsed = (value: unknown): unknown => JSON.parse(String(value));
+
+  describe("storage written by 6.1", () => {
+    it("stores every password hash in the scrypt2 format and the idle clock of the open session", () => {
+      expect(rows<{ passwordHash: string }>("select passwordHash from authn_users").map((row) => row.passwordHash.split("$")[0])).toEqual(["scrypt2", "scrypt2"]);
+      const sessions = rows<{ lastSeenAt: number | null }>("select lastSeenAt from authn_sessions");
+      expect(sessions.length).toBeGreaterThan(0);
+      for (const session of sessions) expect(typeof session.lastSeenAt).toBe("number");
+    });
+
+    it("records one applied account recovery and one second-factor recovery that left an empty factor", () => {
+      expect(rows("select * from authn_recoveries")).toHaveLength(1);
+      expect(rows("select * from mfa_recoveries")).toHaveLength(1);
+      expect(rows<{ secret: string; confirmed: number }>("select secret, confirmed from mfa_factors")).toEqual([{ secret: "", confirmed: 0 }]);
+    });
+
+    it("keeps the origin of a generated alt text with the checksum of that text", () => {
+      const origins = rows<{ textOrigin: string }>("select textOrigin from media_items where textOrigin like '%fixture-describer%'");
+      expect(origins).toHaveLength(1);
+      const origin = boundaryCast<{ alt: { de: { kind: string; tool: string; model: string; textSha256: string } } }>(parsed(origins[0]?.textOrigin), "json").alt.de;
+      expect(origin).toMatchObject({ kind: "ai", tool: "fixture-describer", model: "fixture-model-1" });
+      expect(origin.textSha256).toMatch(/^[0-9a-f]{64}$/);
+    });
+
+    it("stores a hidden block that the rendered page and its precompressed copy leave out", () => {
+      const about = rows<{ body: string }>("select body__de as body from pages where id = ?", manifest.pages["about"] ?? "");
+      expect(boundaryCast<Array<{ hidden?: boolean }>>(parsed(about[0]?.body), "json").filter((block) => block.hidden === true)).toHaveLength(1);
+      expect(text("site/about/index.html")).not.toContain("verborgener");
+      expect(text("site/about/index.html")).toContain("Das Team, erweitert.");
+    });
+
+    it("holds a gzip copy of every rendered text file, equal to its source", () => {
+      const copies = keys("site/").filter((key) => key.endsWith(".gz"));
+      expect(copies.length).toBeGreaterThanOrEqual(9);
+      for (const key of copies) expect(gunzipSync(readFileSync(join(blobs, key))).equals(readFileSync(join(blobs, key.slice(0, -3)))), key).toBe(true);
+      expect(rows("select id from delivery_state where id = 'precompress'")).toHaveLength(1);
+    });
+
+    it("has a workflow history with a planned transition that ran and two planned ones still pending", () => {
+      const history = rows<{ transition: string; actorName: string; scheduledByName: string | null }>("select transition, actorName, scheduledByName from workflow_history order by at");
+      expect(history).toContainEqual({ transition: "unpublish", actorName: "schedule", scheduledByName: "admin" });
+      expect(history.filter((row) => row.transition === "publish")).toHaveLength(2);
+      expect(rows<{ transition: string; state: string }>("select transition, state from workflow_schedules order by transition")).toEqual([
+        { transition: "publish", state: "pending" },
+        { transition: "unpublish", state: "pending" },
+      ]);
+      expect(rows("select id from revisions_entries where authorName = 'schedule' and authorId is null")).toHaveLength(1);
+    });
+
+    it("keeps a finished export and a finished migration that skipped the page whose hidden blocks the file lacks", () => {
+      const jobs = rows<{ kind: string; phase: string; mode: string | null; summary: string | null }>("select kind, phase, mode, summary from transfer_jobs order by kind");
+      expect(jobs.map((job) => [job.kind, job.phase, job.mode])).toEqual([
+        ["export", "finished", null],
+        ["import", "finished", "migration"],
+      ]);
+      expect(parsed(jobs[1]?.summary)).toMatchObject({ "content.pages": { skipped: 1 }, "content.news": { unchanged: 3 }, media: { unchanged: 7 }, users: { unchanged: 2 } });
+      const entries = rows<{ state: string; outcome: string; reason: string | null; check: string }>('select state, outcome, reason, "check" from transfer_entries');
+      expect(entries.every((entry) => entry.state === "settled")).toBe(true);
+      const skipped = entries.filter((entry) => entry.outcome === "skipped");
+      expect(skipped).toHaveLength(1);
+      expect(parsed(skipped[0]?.check)).toMatchObject({ hiddenBlocks: [{ field: "body", count: 1 }] });
+    });
+
+    it("names its release in the sealed replica generation and keeps a checksum next to every backup and replica object", () => {
+      const sealed = keys("replica/").filter((key) => key.endsWith("/sealed.json"));
+      expect(sealed).toHaveLength(1);
+      expect(parsed(text(sealed[0] ?? ""))).toMatchObject({ kestrelVersion: "6.1.0" });
+      const checksums = keys("").filter((key) => key.endsWith(".sha256") || /-sha256(?:\.|$)/.test(key));
+      expect(checksums.length).toBeGreaterThanOrEqual(5);
+      for (const key of checksums) {
+        const object = key.endsWith(".sha256") ? key.slice(0, -".sha256".length) : key.replace("-sha256", "");
+        const recorded = boundaryCast<{ sha256: string; size: number }>(parsed(text(key)), "json");
+        const bytes = readFileSync(join(blobs, object));
+        expect({ sha256: createHash("sha256").update(bytes).digest("hex"), size: bytes.length }, key).toEqual(recorded);
+      }
     });
   });
 }

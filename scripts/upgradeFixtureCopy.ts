@@ -13,8 +13,8 @@ export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const PROJECT = join(ROOT, "examples", "minimal");
 export const trigger = { kind: "http", name: "test" } as const;
 
-/** The fixtures `upgradeFromFixtures` reads: the last release of the previous major and the last published release of the current one. */
-export const FIXTURE_VERSIONS = ["5.8.1", "6.0.1"] as const;
+/** The fixtures `upgradeFromFixtures` reads: the last release of the previous major and published releases of the current one. */
+export const FIXTURE_VERSIONS = ["5.8.1", "6.0.1", "6.1.0"] as const;
 export type FixtureVersion = (typeof FIXTURE_VERSIONS)[number];
 
 /** The answer `kestrel upgrade migrate` needs for the item of the 5.8.1 fixture whose original is missing. */
@@ -27,7 +27,8 @@ export interface FixtureManifest {
   missingOriginal: string;
   duplicatedVariant?: { mediaId: string; size: string; rows: number };
   imageSizes: string[];
-  config: { images: { sizes: unknown[] } };
+  /** The image sizes the instance booted with and, from 6.1 on, the module options it booted with beyond the reference configuration of its release, keyed by package name without the scope. */
+  config: { images: { sizes: unknown[] }; modules?: Record<string, Record<string, unknown>> };
   collections: Record<string, number>;
   backup: { key: string; versions: string[] };
 }

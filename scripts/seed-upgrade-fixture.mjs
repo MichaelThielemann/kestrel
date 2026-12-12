@@ -5,7 +5,8 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { deflateSync, crc32 } from "node:zlib";
+import { createHash } from "node:crypto";
+import { deflateSync, crc32, gunzipSync } from "node:zlib";
 
 export const DEFAULT_VERSION = "5.8.1";
 export const DEMO_PASSWORD = "kestrel-demo";
@@ -78,7 +79,7 @@ function prepareProject(work, version) {
   const manifest = JSON.parse(readFileSync(join(project, "package.json"), "utf8"));
   const dependencies = {};
   for (const name of Object.keys(manifest.dependencies)) dependencies[name] = version;
-  dependencies[`${SCOPE}/kestrel-backup-blobstore`] = version;
+  for (const name of ["kestrel-backup-blobstore", ...(SEEDS[version].packages ?? [])]) dependencies[`${SCOPE}/${name}`] = version;
   writeFileSync(join(project, "package.json"), `${JSON.stringify({ name: "upgrade-fixture-project", private: true, type: "module", dependencies }, null, 2)}\n`);
   return project;
 }
@@ -268,7 +269,7 @@ async function fill581({ kestrel, call, until, root, isErr }) {
   };
 }
 
-async function fill601({ kestrel, call, until, root, isErr }) {
+async function fillIdKeyLayout({ kestrel, call, until, root, isErr }, options = {}) {
   const persistence = kestrel.contracts.get({ name: "persistence@1" });
   const rowsOf = async (collection, filter = {}) => {
     const found = await persistence.findMany(collection, filter, { limit: 500 });
@@ -301,6 +302,7 @@ async function fill601({ kestrel, call, until, root, isErr }) {
   const create = (token, body) => call("createPage", { body }, token);
   const home = await create(admin, { locale: "de", ...page("home", "Startseite", [{ id: "h1", type: "hero", props: { heading: "Willkommen", image: media.logo.path } }, prose('Eine erfundene Startseite. <a href="https://example.com/info">Mehr</a>')], { hero: media.logo.id }) });
   await call("updatePage", { params: { id: home.id }, body: { locale: "en", ...page("home", "Home", [{ id: "h1", type: "hero", props: { heading: "Welcome", image: media.logo.path } }, prose("An invented start page."), homeEnMedia], { hero: media.logo.id }) } }, admin);
+  const hidden = options.hiddenBlocks ? [{ ...markup("p-hidden", `<p>${HIDDEN_TEXT}</p>`), hidden: true }] : [];
   const about = await create(admin, { locale: "de", ...page("about", "Über uns", [prose("Das Team."), imageBlock("teamPhoto")], { hero: media.teamPhoto.id }) });
   const history = await create(admin, { locale: "de", ...page("geschichte", "Geschichte", [prose("Eine erfundene Chronik.")], { parent: about.id }) });
   const gallery = await create(admin, { locale: "de", ...page("gallery", "Galerie", [imageBlock("galleryPhoto"), imageBlock("beach"), galleryMedia], { hero: media.beach.id }) });
@@ -310,7 +312,7 @@ async function fill601({ kestrel, call, until, root, isErr }) {
 
   await call("updatePage", { params: { id: home.id }, body: { locale: "de", title: "Startseite (neu)", hero: media.galleryPhoto.id } }, admin);
   await labelFirstRevision(call, admin, home.id);
-  await call("updatePage", { params: { id: about.id }, body: { locale: "de", body: [prose("Das Team, erweitert."), imageBlock("teamPhoto"), imageBlock("logo"), aboutMedia] } }, admin);
+  await call("updatePage", { params: { id: about.id }, body: { locale: "de", body: [prose("Das Team, erweitert."), ...hidden, imageBlock("teamPhoto"), imageBlock("logo"), aboutMedia] } }, admin);
   await call("updatePage", { params: { id: gallery.id }, body: { locale: "de", hero: media.lost.id } }, admin);
   await call("rebuildReferences", {}, admin);
   await call("rebuildLinks", {}, admin);
@@ -319,12 +321,19 @@ async function fill601({ kestrel, call, until, root, isErr }) {
   await call("syncPublicMedia", {});
 
   const blobs = join(root, "data", "blobs");
-  const exported = ["site/index.html", "site/en/index.html", "site/about/index.html", "site/about/geschichte/index.html", "site/gallery/index.html", "site/llms.txt", "site/llms-full.txt", "site/sitemap.xml", "site/robots.txt", "site/redirects.json"];
+  const rendered = ["site/index.html", "site/en/index.html", "site/about/index.html", "site/about/geschichte/index.html", "site/gallery/index.html", "site/llms.txt", "site/llms-full.txt", "site/sitemap.xml", "site/robots.txt"];
+  const exported = [...rendered, ...(options.precompressed ? rendered.map((key) => `${key}.gz`) : []), "site/redirects.json"];
+  const llmsFull = (key) => {
+    const bytes = readFileSync(join(blobs, ...key.split("/")));
+    return (key.endsWith(".gz") ? gunzipSync(bytes) : bytes).toString("utf8");
+  };
   await until("the static export", async () => {
     const busy = (await rowsOf("delivery_publish_status")).filter((row) => row.staleAt != null || row.claimedBy != null);
     if (busy.length > 0 || !exported.every((key) => existsSync(join(blobs, key)))) return false;
-    return readFileSync(join(blobs, "site", "llms-full.txt"), "utf8").includes("Startseite (neu)");
+    return exported.filter((key) => key.startsWith("site/llms-full.txt")).every((key) => llmsFull(key).includes("Startseite (neu)"));
   });
+
+  const extra = options.beforeSnapshot ? await options.beforeSnapshot({ kestrel, call, until, root, isErr, admin, editor, media, rowsOf }) : {};
 
   await call("replicationSnapshot", {}, admin);
   await call("updatePage", { params: { id: draft.id }, body: { locale: "de", title: "Entwurf 2" } }, editor);
@@ -337,12 +346,160 @@ async function fill601({ kestrel, call, until, root, isErr }) {
     media: Object.fromEntries(Object.entries(media).map(([name, item]) => [name, { id: item.id, key: keys.get(item.id), folder: item.folder, filename: item.filename, path: item.path }])),
     missingOriginal: media.lost.id,
     pages: { home: home.id, about: about.id, history: history.id, gallery: gallery.id, draft: draft.id },
+    ...extra,
   };
+}
+
+function fill601(context) {
+  return fillIdKeyLayout(context);
+}
+
+export const HIDDEN_TEXT = "Ein verborgener Hinweis.";
+const MFA_SECRET_KEY = "Zml4dHVyZS1zZWNvbmQtZmFjdG9yLWtleS0zMi1ieXQ";
+const AI_ORIGIN = { kind: "ai", tool: "fixture-describer", model: "fixture-model-1" };
+const CHECK_MODULES = { authz: "authz/roles", validate: "validate/jsonschema", sanitize: "sanitize/svg" };
+const TRANSFER_ROUTES = [
+  { pipeline: "importTransferPageCreate", save: "createPage", kind: "create", collection: "pages" },
+  { pipeline: "importTransferPageUpdate", save: "updatePage", kind: "update", collection: "pages" },
+  { pipeline: "importTransferNewsCreate", save: "createNews", kind: "create", collection: "news" },
+  { pipeline: "importTransferNewsUpdate", save: "updateNews", kind: "update", collection: "news" },
+  { pipeline: "importTransferMediaUpload", save: "uploadMedia", kind: "upload" },
+  { pipeline: "importTransferMediaDetails", save: "updateMedia", kind: "details" },
+  { pipeline: "importTransferMediaFraming", save: "setMediaFraming", kind: "framing" },
+  { pipeline: "importTransferUser", save: "createUser", kind: "user" },
+];
+const TRANSFER_EXPORTS = [
+  { pipeline: "exportTransferPages", read: "listAllPages", area: "content", collection: "pages", blockFields: ["body"] },
+  { pipeline: "exportTransferNews", read: "listNews", area: "content", collection: "news" },
+  { pipeline: "exportTransferMedia", read: "listMedia", area: "media" },
+  { pipeline: "exportTransferUsers", read: "listUsers", area: "users" },
+];
+const TRANSFER_OPERATIONS = {
+  startTransferExport: "transfer.startExport",
+  transferExportPart: "transfer.exportPart",
+  createTransferUpload: "transfer.createUpload",
+  uploadTransferPart: "transfer.uploadPart",
+  stageTransfer: "transfer.stage",
+  checkTransfer: "transfer.check",
+  confirmTransfer: "transfer.confirm",
+  readTransferJob: "transfer.job",
+};
+
+async function configure610({ config, pipelines }) {
+  const { definePipeline } = await import("@michaelthielemann/kestrel/definePipeline");
+  const { deriveTransferPipelines } = await import(`${SCOPE}/kestrel-transfer-default`);
+  const moduleOf = (name) => CHECK_MODULES[name.split(".")[0]];
+  const derived = deriveTransferPipelines(pipelines, TRANSFER_ROUTES, { moduleOf }, TRANSFER_EXPORTS);
+  if (derived.refused.length > 0) throw new Error(`cannot derive the transfer pipelines: ${JSON.stringify(derived.refused)}`);
+
+  const authn = config.modules.find((entry) => entry.use.endsWith("/kestrel-authn-multi"));
+  const recovery = { username: "admin", passwordHash: authn.config.bootstrap.passwordHash };
+  const changes = {
+    "kestrel-authn-multi": { idleTimeoutSeconds: 3600, hashFormat: "scrypt2", recovery },
+    "kestrel-delivery-static": { precompress: true },
+  };
+  for (const entry of config.modules) {
+    const change = changes[entry.use.slice(SCOPE.length + 1)];
+    if (change !== undefined) entry.config = { ...entry.config, ...change };
+  }
+  const added = {
+    "kestrel-mfa-totp": { secretKey: MFA_SECRET_KEY, enforce: "none", recovery },
+    "kestrel-transfer-default": { routes: TRANSFER_ROUTES, exports: TRANSFER_EXPORTS },
+  };
+  for (const [name, moduleConfig] of Object.entries(added)) config.modules.push({ use: `${SCOPE}/${name}`, config: moduleConfig });
+  config.triggers.push(...derived.triggers);
+
+  const gate = ["authn.requireUser", "authz.requireRole", "authz.require:users.manage"];
+  const own = [
+    ...Object.entries(TRANSFER_OPERATIONS).map(([name, step]) => definePipeline({ name, steps: [...gate, step] })),
+    definePipeline({ name: "advanceTransfers", steps: ["transfer.advance"] }),
+  ];
+  return {
+    pipelines: [...pipelines, ...derived.pipelines, ...own],
+    recorded: {
+      modules: {
+        ...changes,
+        ...added,
+      },
+    },
+  };
+}
+
+async function news610({ kestrel, call, until, rowsOf, admin, editor }) {
+  const cron = { trigger: { kind: "cron", name: "seed" } };
+  const transition = (id, name) => call(`transitionNews${name}`, { params: { id }, query: { locale: "de" }, body: {}, payload: { locale: "de" } }, admin);
+  const schedule = (id, name, at) => call(`scheduleTransitionNews${name}`, { params: { id }, query: { locale: "de" }, body: { at }, payload: { locale: "de", at } }, admin);
+  const create = async (token, title) => (await call("createNews", { body: { locale: "de", title, status: "draft" } }, token)).id;
+
+  const hours = await create(editor, "Öffnungszeiten");
+  await transition(hours, "Publish");
+  await schedule(hours, "Unpublish", Date.now() + 30 * 86_400_000);
+  const upcoming = await create(editor, "Herbstfest");
+  await schedule(upcoming, "Publish", Date.now() + 60 * 86_400_000);
+  const pause = await create(admin, "Sommerpause");
+  await transition(pause, "Publish");
+  const due = Date.now() + 1_500;
+  await schedule(pause, "Unpublish", due);
+  await until("the planned unpublish to fall due", async () => Date.now() > due + 100);
+  const emitted = await kestrel.run("emitDueTransitions", cron);
+  if (emitted.status >= 400) throw new Error(`emitDueTransitions: ${emitted.status} ${emitted.error ?? ""}`);
+  await until("the planned unpublish to run", async () => !(await rowsOf("workflow_schedules")).some((row) => row.documentId === pause));
+  return { hours, upcoming, pause };
+}
+
+async function transfer610({ kestrel, call, until }, admin) {
+  const cron = { trigger: { kind: "cron", name: "seed" } };
+  const advanceUntil = async (label, id, phase) => {
+    let job;
+    await until(label, async () => {
+      const advanced = await kestrel.run("advanceTransfers", cron);
+      if (advanced.status >= 400) throw new Error(`advanceTransfers: ${advanced.status} ${advanced.error ?? ""}`);
+      job = await call("readTransferJob", { params: { id } }, admin);
+      if (job.phase === "failed") throw new Error(`transfer job ${id} failed: ${JSON.stringify(job.failure)}`);
+      return job.phase === phase;
+    });
+    return job;
+  };
+
+  const started = await call("startTransferExport", { body: { content: ["pages", "news"], media: true, users: true, omitHiddenBlocks: true } }, admin);
+  const exported = await advanceUntil("the transfer export", started.id, "finished");
+  const parts = [];
+  for (let part = 0; part < exported.parts; part++) {
+    const read = await call("transferExportPart", { params: { id: exported.id }, query: { part: String(part) }, payload: { part: String(part) } }, admin);
+    parts.push(Buffer.from(read.data));
+  }
+  const file = Buffer.concat(parts);
+  const sha256 = createHash("sha256").update(file).digest("hex");
+  if (sha256 !== exported.sha256) throw new Error("the downloaded export does not match its checksum");
+
+  const upload = await call("createTransferUpload", { body: { size: file.length, sha256 } }, admin);
+  await call("uploadTransferPart", { params: { id: upload.id }, body: { part: "0" }, payload: { part: "0" }, files: [{ field: "file", filename: "site.zip", contentType: "application/zip", data: file }] }, admin);
+  await call("stageTransfer", { params: { id: upload.id } }, admin);
+  await call("checkTransfer", { params: { id: upload.id }, body: { mode: "migration" } }, admin);
+  await advanceUntil("the transfer check", upload.id, "checked");
+  await call("confirmTransfer", { params: { id: upload.id }, body: { conflictMode: "skip" } }, admin);
+  const imported = await advanceUntil("the transfer import", upload.id, "finished");
+  return { export: exported.id, import: imported.id };
+}
+
+async function fill610(context) {
+  return fillIdKeyLayout(context, {
+    hiddenBlocks: true,
+    precompressed: true,
+    beforeSnapshot: async (ctx) => {
+      const { call, admin, media } = ctx;
+      await call("updateMedia", { params: { id: media.galleryPhoto.id }, body: { locale: "de", alt: "Ein Galeriefoto", textOrigin: { alt: AI_ORIGIN } } }, admin);
+      const news = await news610(ctx);
+      const transfer = await transfer610(ctx, admin);
+      return { news, transfer };
+    },
+  });
 }
 
 const SEEDS = {
   "5.8.1": { fill: fill581, backups: 2 },
   "6.0.1": { fill: fill601, backups: 1 },
+  "6.1.0": { fill: fill610, backups: 1, packages: ["kestrel-transfer-default", "kestrel-mfa-totp"], configure: configure610 },
 };
 
 /** The release versions this generator has a seed for. */
@@ -361,8 +518,9 @@ async function seed(version) {
   const images = config.modules.find((entry) => entry.use.includes("images-default"));
   images.config = { ...images.config, sizes: IMAGE_SIZES };
 
+  const loaded = await loadPipelines(root, config.pipelinesDir ?? "./pipelines");
+  const { pipelines, recorded } = SEEDS[version].configure ? await SEEDS[version].configure({ config, pipelines: loaded }) : { pipelines: loaded, recorded: {} };
   const modules = await loadModules(root, config);
-  const pipelines = await loadPipelines(root, config.pipelinesDir ?? "./pipelines");
   const quiet = new Proxy({}, { get: (_target, level) => (level === "warn" || level === "error" ? (...args) => console.error(level, ...args) : () => {}) });
   const kestrel = await boot({ config, modules, pipelines, logger: quiet, root });
   await kestrel.start();
@@ -407,7 +565,7 @@ async function seed(version) {
   const summary = {
     ...filled,
     imageSizes: IMAGE_SIZES.map((size) => size.name),
-    config: { images: { sizes: IMAGE_SIZES }, httpTriggers: false, triggers: "event-only" },
+    config: { images: { sizes: IMAGE_SIZES }, httpTriggers: false, triggers: "event-only", ...recorded },
     collections: counts,
     backup: { key: BACKUP_KEY, versions: backedUp.value.versions },
   };

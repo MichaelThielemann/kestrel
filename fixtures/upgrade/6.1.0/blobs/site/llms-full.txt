@@ -1,0 +1,252 @@
+# Beispielseite
+
+> Erfundene Inhalte
+
+## Pages
+
+### Startseite (neu)
+
+Source: http://127.0.0.1:4000/
+
+#### Startseite (neu)
+
+{
+  "id": "ff837de7-0525-42cb-bf76-095221237f21",
+  "createdAt": 1797101276839,
+  "updatedAt": 1797101276894,
+  "slug": "home",
+  "title": "Startseite (neu)",
+  "body": \[
+    {
+      "id": "h1",
+      "type": "hero",
+      "props": {
+        "heading": "Willkommen",
+        "image": "/media/b9006eeb-972f-4db8-b2e4-ee51d2da0340/logo.png"
+      }
+    },
+    {
+      "id": "p-70",
+      "type": "prose",
+      "props": {
+        "body": "<p>Eine erfundene Startseite. <a href=\\"https://example.com/info\\">Mehr</a></p>"
+      }
+    }
+  \],
+  "status": "published",
+  "hero": "4af08a7c-2fd9-42d4-9435-ca5aa90645ca",
+  "seo": null,
+  "parent": null,
+  "\_locales": {
+    "slug": "de",
+    "title": "de",
+    "body": "de",
+    "status": "de"
+  },
+  "\_translations": {
+    "de": true,
+    "en": true
+  }
+}
+
+### Über uns
+
+Source: http://127.0.0.1:4000/about
+
+#### Über uns
+
+{
+  "id": "51c26071-a863-48eb-a163-957c1be4f777",
+  "createdAt": 1797101276872,
+  "updatedAt": 1797101276901,
+  "slug": "about",
+  "title": "Über uns",
+  "body": \[
+    {
+      "id": "p-20",
+      "type": "prose",
+      "props": {
+        "body": "<p>Das Team, erweitert.</p>"
+      }
+    },
+    {
+      "id": "i-a22fa431",
+      "type": "image",
+      "props": {
+        "image": "/media/a22fa431-107e-4ace-95e2-e2a69854aa2a/photo.png",
+        "alt": "Fixture image"
+      }
+    },
+    {
+      "id": "i-b9006eeb",
+      "type": "image",
+      "props": {
+        "image": "/media/b9006eeb-972f-4db8-b2e4-ee51d2da0340/logo.png",
+        "alt": "Fixture image"
+      }
+    },
+    {
+      "id": "m-about",
+      "type": "prose",
+      "props": {
+        "body": "<p><img src=\\"/media/a22fa431-107e-4ace-95e2-e2a69854aa2a/photo.png\\" alt=\\"Team\\" /> <img src=\\"/media/4af08a7c-2fd9-42d4-9435-ca5aa90645ca/photo.png\\" alt=\\"Gallery\\" /></p><p><img src=\\"/media/a22fa431-107e-4ace-95e2-e2a69854aa2a/variants/thumb.webp\\" alt=\\"Team thumbnail\\" /> <img src=\\"/media/4af08a7c-2fd9-42d4-9435-ca5aa90645ca/variants/thumb.webp\\" alt=\\"Gallery thumbnail\\" /></p><p><img src=\\"/media/e362335f-979b-4553-9b48-066fbaed27e5/variants/small.webp\\" alt=\\"Beach\\" /> <img src=\\"/media/e362335f-979b-4553-9b48-066fbaed27e5/variants/wide.png\\" alt=\\"Beach, wide\\" /></p><p><img src=\\"/media/e362335f-979b-4553-9b48-066fbaed27e5/beach.png\\" alt=\\"Beach original\\" /> <img src=\\"/media/2ed4aef3-97e2-41a7-a396-c734522da2ab/mark.svg\\" alt=\\"Mark\\" /> <a href=\\"/media/9319926d-75e9-4437-9e77-434d9eb053ed/guide.pdf\\">Guide</a></p>"
+      }
+    }
+  \],
+  "status": "published",
+  "hero": "a22fa431-107e-4ace-95e2-e2a69854aa2a",
+  "seo": null,
+  "parent": null,
+  "\_locales": {
+    "slug": "de",
+    "title": "de",
+    "body": "de",
+    "status": "de"
+  },
+  "\_translations": {
+    "de": true,
+    "en": false
+  }
+}
+
+### Geschichte
+
+Source: http://127.0.0.1:4000/about/geschichte
+
+#### Geschichte
+
+{
+  "id": "a7291fab-ec6b-4877-b45f-1451e2420fd2",
+  "createdAt": 1797101276879,
+  "updatedAt": 1797101276879,
+  "slug": "geschichte",
+  "title": "Geschichte",
+  "body": \[
+    {
+      "id": "p-23",
+      "type": "prose",
+      "props": {
+        "body": "<p>Eine erfundene Chronik.</p>"
+      }
+    }
+  \],
+  "status": "published",
+  "hero": null,
+  "seo": null,
+  "parent": "51c26071-a863-48eb-a163-957c1be4f777",
+  "\_locales": {
+    "slug": "de",
+    "title": "de",
+    "body": "de",
+    "status": "de"
+  },
+  "\_translations": {
+    "de": true,
+    "en": false
+  }
+}
+
+### Home
+
+Source: http://127.0.0.1:4000/en
+
+#### Home
+
+{
+  "id": "ff837de7-0525-42cb-bf76-095221237f21",
+  "createdAt": 1797101276839,
+  "updatedAt": 1797101276894,
+  "slug": "home",
+  "title": "Home",
+  "body": \[
+    {
+      "id": "h1",
+      "type": "hero",
+      "props": {
+        "heading": "Welcome",
+        "image": "/media/b9006eeb-972f-4db8-b2e4-ee51d2da0340/logo.png"
+      }
+    },
+    {
+      "id": "p-23",
+      "type": "prose",
+      "props": {
+        "body": "<p>An invented start page.</p>"
+      }
+    },
+    {
+      "id": "m-home-en",
+      "type": "prose",
+      "props": {
+        "body": "<p><img src=\\"/media/b9006eeb-972f-4db8-b2e4-ee51d2da0340/logo.png\\" alt=\\"Logo\\" /> <img src=\\"/media/b9006eeb-972f-4db8-b2e4-ee51d2da0340/variants/small.webp\\" alt=\\"Logo, small\\" /></p>"
+      }
+    }
+  \],
+  "status": "published",
+  "hero": "4af08a7c-2fd9-42d4-9435-ca5aa90645ca",
+  "seo": null,
+  "parent": null,
+  "\_locales": {
+    "slug": "en",
+    "title": "en",
+    "body": "en",
+    "status": "en"
+  },
+  "\_translations": {
+    "de": true,
+    "en": true
+  }
+}
+
+### Galerie
+
+Source: http://127.0.0.1:4000/gallery
+
+#### Galerie
+
+{
+  "id": "b57ad32f-e5dc-4218-86c0-2e6e01eac8d5",
+  "createdAt": 1797101276884,
+  "updatedAt": 1797101276904,
+  "slug": "gallery",
+  "title": "Galerie",
+  "body": \[
+    {
+      "id": "i-4af08a7c",
+      "type": "image",
+      "props": {
+        "image": "/media/4af08a7c-2fd9-42d4-9435-ca5aa90645ca/photo.png",
+        "alt": "Fixture image"
+      }
+    },
+    {
+      "id": "i-e362335f",
+      "type": "image",
+      "props": {
+        "image": "/media/e362335f-979b-4553-9b48-066fbaed27e5/beach.png",
+        "alt": "Fixture image"
+      }
+    },
+    {
+      "id": "m-gallery",
+      "type": "prose",
+      "props": {
+        "body": "<p><img src=\\"/media/3717b44e-79eb-48af-b674-d5e342ba8bda/variants/thumb.webp\\" alt=\\"Missing original\\" /> <img src=\\"/media/4af08a7c-2fd9-42d4-9435-ca5aa90645ca/variants/wide.png\\" alt=\\"Gallery, wide\\" /></p>"
+      }
+    }
+  \],
+  "status": "published",
+  "hero": "3717b44e-79eb-48af-b674-d5e342ba8bda",
+  "seo": null,
+  "parent": null,
+  "\_locales": {
+    "slug": "de",
+    "title": "de",
+    "body": "de",
+    "status": "de"
+  },
+  "\_translations": {
+    "de": true,
+    "en": false
+  }
+}
