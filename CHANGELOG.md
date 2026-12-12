@@ -14,6 +14,10 @@ against the rule reference.
   `transfer.job`, `transfer.report` or `transfer.cancel` on a job of its kind and answers a job of the other kind with
   the same `404` as an unknown id, leaving it as it is; boot fails for a missing argument or any other kind.
   `transfer.job`, `transfer.report` and `transfer.cancel` serve jobs of either kind as before.
+- `cli`: `kestrel transfer export` and `import` find the job and report operations of a server that wires the
+  kind-scoped steps: an operation running `transfer.readJob:<kind>` or `transfer.readReport:<kind>` of the command's
+  kind comes first, one running `transfer.job` or `transfer.report` otherwise. `--path transfer.job=…` and
+  `--path transfer.report=…` give either.
 
 ### Fixed
 

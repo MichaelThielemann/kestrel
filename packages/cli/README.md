@@ -103,8 +103,12 @@ kestrel help [<command>] | kestrel --help | kestrel --version
   command needs (`authn.login`, `transfer.startExport`, `transfer.exportPart`, `transfer.job` for an export;
   `authn.login`, `transfer.createUpload`, `transfer.uploadPart`, `transfer.stage`, `transfer.check`,
   `transfer.confirm`, `transfer.job`, `transfer.report` for an import) the one operation whose pipeline runs it.
+  For `transfer.job` and `transfer.report` an operation running the kind-scoped step of the command comes first:
+  `transfer.readJob:export` for an export, `transfer.readJob:import` and `transfer.readReport:import` for an import;
+  the unscoped step is used when the description names none.
   `--path "transfer.job=GET /transfer/jobs/{id}"` gives an operation directly, for a server that serves no
-  description or runs a step in more than one operation. An export waits until the server has packed the
+  description or runs a step in more than one operation; it names the unscoped step for a kind-scoped operation as
+  well. An export waits until the server has packed the
   archive, downloads it in parts into a temporary file next to `--out`, checks it against the size and sha256 the
   job names and only then renames it; an existing file is replaced only with `--force`, or after asking on a
   terminal. `--omit-hidden-blocks` sends `omitHiddenBlocks`: the server leaves the hidden blocks out of the block

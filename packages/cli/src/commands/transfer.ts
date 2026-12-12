@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { parseStrict, type StrictArgs } from "../args.ts";
 import { secretReader } from "../password.ts";
-import { parsePathOption, resolveOperations, TransferClient, TransferError, type Operation, type TransferStep } from "../transfer/client.ts";
+import { parsePathOption, resolveOperations, TransferClient, TransferError, type Operation, type TransferKind, type TransferStep } from "../transfer/client.ts";
 import { runExport } from "../transfer/export.ts";
 import { noteLines, runImport, type ConfirmLoss, type ImportChoice } from "../transfer/import.ts";
 import type { Reporter } from "../transfer/jobs.ts";
@@ -113,10 +113,10 @@ function serverBase(args: StrictArgs): string {
   return `${url.origin}${url.pathname}`.replace(/\/+$/, "");
 }
 
-async function signIn(args: StrictArgs, steps: readonly TransferStep[]): Promise<TransferClient> {
+async function signIn(args: StrictArgs, kind: TransferKind, steps: readonly TransferStep[]): Promise<TransferClient> {
   const base = serverBase(args);
   const credentials = credentialsField(args);
-  const operations = await resolveOperations(base, steps, givenPaths(args), args.strings.get("openapi"), ["authn.logout"]);
+  const operations = await resolveOperations(base, steps, givenPaths(args), args.strings.get("openapi"), { optional: ["authn.logout"], kind });
   const secret = secretReader(process.stdin, process.stderr);
   const password = await secret("Password: ");
   const client = new TransferClient(base, operations);
@@ -130,8 +130,8 @@ async function signIn(args: StrictArgs, steps: readonly TransferStep[]): Promise
   return client;
 }
 
-async function signedIn<T>(args: StrictArgs, steps: readonly TransferStep[], work: (client: TransferClient) => Promise<T>): Promise<T> {
-  const client = await signIn(args, steps);
+async function signedIn<T>(args: StrictArgs, kind: TransferKind, steps: readonly TransferStep[], work: (client: TransferClient) => Promise<T>): Promise<T> {
+  const client = await signIn(args, kind, steps);
   try {
     return await work(client);
   } finally {
@@ -145,7 +145,7 @@ async function exportCommand(args: StrictArgs, reporter: Reporter): Promise<numb
   const out = args.strings.get("out");
   const given = out === undefined ? undefined : await allowWrite(args, resolve(out));
   const target = async (id: string): Promise<string> => given ?? allowWrite(args, resolve(`kestrel-export-${id}.zip`));
-  const result = await signedIn(args, EXPORT_STEPS, (client) => runExport(client, choice, target, reporter));
+  const result = await signedIn(args, "export", EXPORT_STEPS, (client) => runExport(client, choice, target, reporter));
   if (args.booleans.has("json")) process.stdout.write(`${JSON.stringify({ file: result.file, size: result.size, sha256: result.sha256, counts: result.job.counts ?? null })}\n`);
   else process.stdout.write(`wrote ${result.file} (${result.size} bytes, sha256 ${result.sha256})\n`);
   return 0;
@@ -164,7 +164,7 @@ async function importCommand(args: StrictArgs, file: string | undefined, reporte
   if (choice.removeHiddenBlocks && choice.conflictMode !== "overwrite") throw new UsageError("--remove-hidden-blocks takes effect only with --conflict overwrite");
   const path = resolve(file);
   if (!existsSync(path)) throw new UsageError(`${file} does not exist`);
-  const result = await signedIn(args, IMPORT_STEPS, (client) => runImport(client, path, choice, confirmer(args), reporter));
+  const result = await signedIn(args, "import", IMPORT_STEPS, (client) => runImport(client, path, choice, confirmer(args), reporter));
   const failed = result.report.filter((line) => isRecord(line) && line.outcome === "failed").length;
   const reportFile = args.strings.get("report");
   if (reportFile !== undefined) writeFileSync(resolve(reportFile), `${JSON.stringify(result.report, null, 2)}\n`);

@@ -21,6 +21,11 @@ export type TransferStep =
   | "transfer.report"
   | "authn.logout";
 
+/** Whether a command moves a file in or out: it picks the kind-scoped job and report steps of that kind. */
+export type TransferKind = "import" | "export";
+
+const SCOPED: Partial<Record<TransferStep, string>> = { "transfer.job": "transfer.readJob", "transfer.report": "transfer.readReport" };
+
 /** A failed request or a missing operation, with the message the command prints and the server's error code. */
 export class TransferError extends Error {
   readonly code: string | undefined;
@@ -51,6 +56,19 @@ export function operationsOf(description: unknown, step: string): Operation[] {
   return found;
 }
 
+/**
+ * The operations that serve `step` for a command of `kind`: those running the kind-scoped step (`transfer.readJob:<kind>`
+ * for `transfer.job`, `transfer.readReport:<kind>` for `transfer.report`) when the description names any, else those
+ * running `step` itself; `names` is what a message about them names.
+ */
+export function operationsFor(description: unknown, step: TransferStep, kind?: TransferKind): { found: Operation[]; names: string } {
+  const scoped = kind === undefined ? undefined : SCOPED[step];
+  if (scoped === undefined) return { found: operationsOf(description, step), names: step };
+  const named = `${scoped}:${kind}`;
+  const found = operationsOf(description, named);
+  return found.length > 0 ? { found, names: named } : { found: operationsOf(description, step), names: `${step} or ${named}` };
+}
+
 /** Parses a `--path` value, `<step>=<METHOD> <path>`. */
 export function parsePathOption(value: string): { step: string; operation: Operation } | undefined {
   const match = /^([a-z][\w-]*\.[\w-]+)=(GET|POST|PUT|PATCH|DELETE)\s+(\/\S*)$/i.exec(value.trim());
@@ -68,10 +86,12 @@ async function readDescription(base: string, source: string | undefined): Promis
 
 /**
  * Finds the operation of every step in `needed`: a `--path` given for it, else the one operation of the API
- * description that runs it. The description is read only when a step has no `--path`. A step in `optional` is
- * taken from the same sources when it is found there and left out otherwise.
+ * description that runs it, for `transfer.job` and `transfer.report` the one running the kind-scoped step of `kind`
+ * when the description names one (see {@link operationsFor}). The description is read only when a step has no
+ * `--path`. A step in `optional` is taken from the same sources when it is found there and left out otherwise.
  */
-export async function resolveOperations(base: string, needed: readonly TransferStep[], given: ReadonlyMap<string, Operation>, source: string | undefined, optional: readonly TransferStep[] = []): Promise<Map<TransferStep, Operation>> {
+export async function resolveOperations(base: string, needed: readonly TransferStep[], given: ReadonlyMap<string, Operation>, source: string | undefined, options: { optional?: readonly TransferStep[]; kind?: TransferKind } = {}): Promise<Map<TransferStep, Operation>> {
+  const optional = options.optional ?? [];
   const resolved = new Map<TransferStep, Operation>();
   const open = needed.filter((step) => !given.has(step));
   for (const step of [...needed, ...optional]) {
@@ -87,9 +107,9 @@ export async function resolveOperations(base: string, needed: readonly TransferS
     throw new TransferError(`cannot read the API description (${reason}); give the operations of ${open.join(", ")} with --path <step>=<METHOD> <path>`);
   }
   for (const step of open) {
-    const found = operationsOf(description, step);
-    if (found.length === 0) throw new TransferError(`no operation of the API description runs ${step}; give it with --path ${step}=<METHOD> <path>`);
-    if (found.length > 1) throw new TransferError(`several operations run ${step} (${found.map((op) => `${op.method} ${op.path}`).join(", ")}); choose one with --path ${step}=<METHOD> <path>`);
+    const { found, names } = operationsFor(description, step, options.kind);
+    if (found.length === 0) throw new TransferError(`no operation of the API description runs ${names}; give it with --path ${step}=<METHOD> <path>`);
+    if (found.length > 1) throw new TransferError(`several operations run ${names} (${found.map((op) => `${op.method} ${op.path}`).join(", ")}); choose one with --path ${step}=<METHOD> <path>`);
     resolved.set(step, found[0]!);
   }
   for (const step of optional) {

@@ -26,7 +26,7 @@ import { base32Decode, totp } from "@michaelthielemann/kestrel-mfa-totp/impl";
 import persistenceModule from "@michaelthielemann/kestrel-persistence-sqlite";
 import referencesModule from "@michaelthielemann/kestrel-references-default";
 import transferModule, { deriveTransferPipelines, moduleOfSteps, type ExportRoute, type TransferRoute } from "@michaelthielemann/kestrel-transfer-default";
-import { TransferClient, TransferError, type TransferStep } from "../src/transfer/client.ts";
+import { operationsFor, TransferClient, TransferError, type TransferStep } from "../src/transfer/client.ts";
 import { runExport } from "../src/transfer/export.ts";
 import { removeDir, runWithInput, tempDir } from "./harness.ts";
 
@@ -66,6 +66,15 @@ const OPERATIONS: Array<[string, string, string]> = [
   ["GET /transfer/jobs/:id/report", "readReport", "transfer.report"],
 ];
 
+const SCOPED_OPERATIONS: Array<[string, string, string]> = [
+  ["GET /transfer/imports/:id", "readImportJob", "transfer.readJob:import"],
+  ["GET /transfer/imports/:id/report", "readImportReport", "transfer.readReport:import"],
+  ["GET /transfer/exports/:id", "readExportJob", "transfer.readJob:export"],
+  ["GET /transfer/exports/:id/report", "readExportReport", "transfer.readReport:export"],
+];
+const UNSCOPED_JOB_STEPS = ["transfer.job", "transfer.report"];
+type JobSteps = "unscoped" | "scoped" | "both";
+
 const PASSWORD = "a long enough password";
 const SECRET_KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const running: Array<{ kestrel: Kestrel; timer: NodeJS.Timeout }> = [];
@@ -89,10 +98,13 @@ async function describeApi(kestrel: Kestrel): Promise<string> {
   return `http://127.0.0.1:${boundaryCast<AddressInfo>(host.address(), "host").port}/api.json`;
 }
 
-async function server(options: { mfa?: boolean; blockFields?: string[] } = {}): Promise<{ kestrel: Kestrel; url: string; description: string }> {
+async function server(options: { mfa?: boolean; blockFields?: string[]; jobSteps?: JobSteps } = {}): Promise<{ kestrel: Kestrel; url: string; description: string }> {
   const exports = EXPORTS.map((route) => (options.blockFields === undefined ? route : { ...route, blockFields: options.blockFields }));
   const derived = deriveTransferPipelines([...SAVE, ...READ], ROUTES, { moduleOf: moduleOfSteps([{ name: "authz/roles", steps: ["authz.requireRole", "authz.require"] }]) }, exports);
-  const http = OPERATIONS.map(([route, pipeline]) => ({ http: route, pipeline }));
+  const jobSteps = options.jobSteps ?? "unscoped";
+  const operations = [...OPERATIONS.filter(([, , step]) => jobSteps !== "scoped" || !UNSCOPED_JOB_STEPS.includes(step)), ...(jobSteps === "unscoped" ? [] : SCOPED_OPERATIONS)];
+  const permission = (step: string): string => (jobSteps === "both" && UNSCOPED_JOB_STEPS.includes(step) ? "authz.require:transfer.unscoped" : "authz.require:pages.manage");
+  const http = operations.map(([route, pipeline]) => ({ http: route, pipeline }));
   const kestrel = await boot({
     config: {
       modules: [
@@ -119,7 +131,7 @@ async function server(options: { mfa?: boolean; blockFields?: string[] } = {}): 
       ...(options.mfa === true ? [definePipeline({ name: "setupSecondFactor", steps: ["mfa.startSetup"] })] : []),
       definePipeline({ name: "whoami", steps: gate }),
       definePipeline({ name: "logout", steps: ["authn.requireUser", "authn.logout"] }),
-      ...OPERATIONS.slice(1).map(([, name, step]) => definePipeline({ name, steps: [...gate, "authz.require:pages.manage", step] })),
+      ...operations.slice(1).map(([, name, step]) => definePipeline({ name, steps: [...gate, permission(step), step] })),
       definePipeline({ name: "seedUser", steps: ["authn.createUser"] }),
       definePipeline({ name: "seedPage", steps: ["content.create:pages"] }),
       definePipeline({ name: "advanceTransfers", steps: ["transfer.advance"] }),
@@ -419,6 +431,23 @@ describe("kestrel transfer", () => {
     expect(await body()).toEqual([visible]);
   });
 
+  it.each([
+    ["only the kind-scoped job and report steps", "scoped"],
+    ["only the unscoped job and report steps", "unscoped"],
+    ["both, through the kind-scoped ones while the unscoped ones refuse the caller", "both"],
+  ] as const)("exports and imports through the API description of a server that wires %s", async (_wiring, jobSteps) => {
+    const site = await server({ jobSteps });
+    await site.kestrel.run("seedPage", { trigger: { kind: "http", name: "test" }, payload: { title: "Start" } });
+    const dir = tempDir(`transfer-${jobSteps}`);
+    dirs.push(dir);
+    const file = join(dir, "site.zip");
+    const exported = await runWithInput(["transfer", "export", "--url", site.url, "--user", "ada", "--content", "pages", "--locale", "de", "--out", file, "--openapi", site.description, "--poll", "20"], `${PASSWORD}\n`, dir);
+    expect(exported.code, exported.stderr).toBe(0);
+    const imported = await runWithInput(["transfer", "import", file, "--url", site.url, "--user", "ada", "--mode", "import", "--openapi", site.description, "--poll", "20"], `${PASSWORD}\n`, dir);
+    expect(imported.code, imported.stderr).toBe(0);
+    expect(imported.stdout).toContain("imported 1 of 1 entries");
+  });
+
   it("refuses plain http to a server that is not this machine", async () => {
     const result = await runWithInput(["transfer", "export", "--url", "http://example.org", "--user", "ada", "--users"], "", process.cwd());
     expect(result.code).toBe(2);
@@ -428,5 +457,52 @@ describe("kestrel transfer", () => {
   it("refuses an export without a choice and an import without a mode as usage errors", async () => {
     expect((await runWithInput(["transfer", "export", "--url", "http://127.0.0.1:1", "--user", "ada"], "", process.cwd())).code).toBe(2);
     expect((await runWithInput(["transfer", "import", "site.zip", "--url", "http://127.0.0.1:1", "--user", "ada"], "", process.cwd())).code).toBe(2);
+  });
+});
+
+describe("kestrel transfer: finding the job and report operations", () => {
+  const description = (operations: Array<[string, string, string]>) => ({
+    paths: Object.fromEntries(operations.map(([path, method, step]) => [path, { [method]: { "x-kestrel-steps": ["authn.requireUser", step] } }])),
+  });
+  const UNSCOPED: Array<[string, string, string]> = [
+    ["/transfer/jobs/{id}", "get", "transfer.job"],
+    ["/transfer/jobs/{id}/report", "get", "transfer.report"],
+  ];
+  const SCOPED: Array<[string, string, string]> = [
+    ["/transfer/imports/{id}", "get", "transfer.readJob:import"],
+    ["/transfer/imports/{id}/report", "get", "transfer.readReport:import"],
+    ["/transfer/exports/{id}", "get", "transfer.readJob:export"],
+    ["/transfer/exports/{id}/report", "get", "transfer.readReport:export"],
+  ];
+  const paths = (api: unknown, step: TransferStep, kind?: "import" | "export") => operationsFor(api, step, kind).found.map((op) => `${op.method} ${op.path}`);
+
+  it("takes the kind-scoped operation of the command's kind when only those are wired", () => {
+    const api = description(SCOPED);
+    expect(paths(api, "transfer.job", "import")).toEqual(["GET /transfer/imports/{id}"]);
+    expect(paths(api, "transfer.report", "import")).toEqual(["GET /transfer/imports/{id}/report"]);
+    expect(paths(api, "transfer.job", "export")).toEqual(["GET /transfer/exports/{id}"]);
+    expect(paths(api, "transfer.report", "export")).toEqual(["GET /transfer/exports/{id}/report"]);
+  });
+
+  it("takes the unscoped operations when only those are wired", () => {
+    const api = description(UNSCOPED);
+    expect(paths(api, "transfer.job", "import")).toEqual(["GET /transfer/jobs/{id}"]);
+    expect(paths(api, "transfer.job", "export")).toEqual(["GET /transfer/jobs/{id}"]);
+    expect(paths(api, "transfer.report", "import")).toEqual(["GET /transfer/jobs/{id}/report"]);
+    expect(paths(api, "transfer.job")).toEqual(["GET /transfer/jobs/{id}"]);
+  });
+
+  it("prefers the kind-scoped operation of the command's kind when both are wired", () => {
+    const api = description([...UNSCOPED, ...SCOPED]);
+    expect(paths(api, "transfer.job", "import")).toEqual(["GET /transfer/imports/{id}"]);
+    expect(paths(api, "transfer.job", "export")).toEqual(["GET /transfer/exports/{id}"]);
+    expect(paths(api, "transfer.report", "import")).toEqual(["GET /transfer/imports/{id}/report"]);
+    expect(paths(api, "transfer.job")).toEqual(["GET /transfer/jobs/{id}"]);
+  });
+
+  it("names both steps when neither is wired, and only the unscoped one for a step without a scoped form", () => {
+    const api = description(SCOPED.filter(([, , step]) => step.endsWith(":export")));
+    expect(operationsFor(api, "transfer.job", "import")).toEqual({ found: [], names: "transfer.job or transfer.readJob:import" });
+    expect(operationsFor(api, "transfer.check", "import")).toEqual({ found: [], names: "transfer.check" });
   });
 });
