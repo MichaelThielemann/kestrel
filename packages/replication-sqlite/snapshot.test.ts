@@ -1046,7 +1046,7 @@ describe("replication/sqlite WAL before the first generation", () => {
     expect(await restored(l.blobs, l.dir)).toMatchObject({ ...fingerprint(l.app), check: "ok" });
   }, 60_000);
 
-  it("keeps the WAL bounded before the first generation while another thread with its own checkpoints turned off commits more often than a checkpoint takes", async () => {
+  it("restarts the WAL before the first generation at every check that finds another thread with its own checkpoints turned off between two commits", async () => {
     const l = live();
     const gate = new Int32Array(new SharedArrayBuffer(12));
     const restarts = restartsBetweenCommits(gate);

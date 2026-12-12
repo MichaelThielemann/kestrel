@@ -72,6 +72,50 @@ function insertEach(db: DatabaseSync, n: number, width: number, from = 0): void 
   for (let i = 0; i < n; i++) stmt.run(`${from + i}-`.padEnd(width, "g"));
 }
 
+function copiesDuring<T>(imageBytes: number, inputs: Uint8Array[], task: () => T): { value: T; copiedBytes: number; allocations: number } {
+  let copiedBytes = 0;
+  let allocations = 0;
+  const seen = new WeakSet<ArrayBufferLike>(inputs.map((input) => input.buffer));
+  const note = (made: Uint8Array): void => {
+    if (made.buffer.byteLength < imageBytes || seen.has(made.buffer)) return;
+    seen.add(made.buffer);
+    allocations += 1;
+  };
+  // eslint-disable-next-line @typescript-eslint/unbound-method -- called only through apply, with the array as this
+  const set = Uint8Array.prototype.set;
+  // eslint-disable-next-line @typescript-eslint/unbound-method -- called only through apply, with the array as this
+  const slice = Uint8Array.prototype.slice;
+  vi.spyOn(Uint8Array.prototype, "set").mockImplementation(function (this: Uint8Array, ...args: Parameters<typeof set>) {
+    copiedBytes += args[0].length;
+    set.apply(this, args);
+  });
+  vi.spyOn(Uint8Array.prototype, "slice").mockImplementation(function (this: Uint8Array, ...args: Parameters<typeof slice>) {
+    const made = slice.apply(this, args);
+    note(made);
+    return made;
+  });
+  const buffers = (["from", "alloc", "allocUnsafe", "allocUnsafeSlow", "concat"] as const).map((name) => vi.spyOn(Buffer, name));
+  vi.stubGlobal(
+    "Uint8Array",
+    new Proxy(Uint8Array, {
+      construct(target, args, newTarget) {
+        const made: unknown = Reflect.construct(target, args, newTarget);
+        if (!(made instanceof target)) throw new Error("not a Uint8Array");
+        note(made);
+        return made;
+      },
+    }),
+  );
+  try {
+    const value = task();
+    for (const spy of buffers) for (const result of spy.mock.results) if (result.type === "return" && result.value instanceof Uint8Array) note(result.value);
+    return { value, copiedBytes, allocations };
+  } finally {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  }
+}
+
 describe("applySegment", () => {
   it("applies every committed frame as a plain per-commit rebuild does, through growth, shrink and regrowth", () => {
     const { base, wal, rows } = capturedWal({
@@ -135,21 +179,10 @@ describe("applySegment", () => {
     });
     expect(commitsOf(wal).length).toBeGreaterThanOrEqual(3000);
     expect(base.byteLength).toBeGreaterThan(30 * 1024 * 1024);
-    let copiedBytes = 0;
-    // eslint-disable-next-line @typescript-eslint/unbound-method -- called only through apply, with the array as this
-    const set = Uint8Array.prototype.set;
-    const counted = vi.spyOn(Uint8Array.prototype, "set").mockImplementation(function (this: Uint8Array, ...args: Parameters<typeof set>) {
-      copiedBytes += args[0].length;
-      set.apply(this, args);
-    });
-    let applied: Uint8Array;
-    try {
-      applied = applySegment(base, wal);
-    } finally {
-      counted.mockRestore();
-    }
+    const { value: applied, copiedBytes, allocations } = copiesDuring(base.byteLength, [base, wal], () => applySegment(base, wal));
     expect(copiedBytes).toBeGreaterThan(0);
     expect(copiedBytes).toBeLessThanOrEqual(base.byteLength + wal.byteLength);
+    expect(allocations).toBe(1);
     expect(opened(applied)).toEqual({ check: "ok", rows });
   }, 20_000);
 });
