@@ -31,6 +31,7 @@ interface Manifest {
   missingOriginal: string;
   duplicatedVariant?: { mediaId: string; size: string; rows: number };
   pages: Record<string, string>;
+  movedPage?: string;
   imageSizes: string[];
   config: { images: { sizes: Array<{ name: string; width: number; height: number; fit: string; format: string; quality: number }> }; httpTriggers: boolean; triggers: string };
   collections: Record<string, number>;
@@ -465,7 +466,29 @@ function describeStorageOf610(rows: Rows, keys: Keys, blobs: string, manifest: M
     it("records one applied account recovery and one second-factor recovery that left an empty factor", () => {
       expect(rows("select * from authn_recoveries")).toHaveLength(1);
       expect(rows("select * from mfa_recoveries")).toHaveLength(1);
-      expect(rows<{ secret: string; confirmed: number }>("select secret, confirmed from mfa_factors")).toEqual([{ secret: "", confirmed: 0 }]);
+      const admin = rows<{ id: string }>("select id from authn_users where username = 'admin'")[0]?.id ?? "";
+      expect(rows<{ secret: string; confirmed: number }>("select secret, confirmed from mfa_factors where userId = ?", admin)).toEqual([{ secret: "", confirmed: 0 }]);
+    });
+
+    it("keeps a confirmed factor with a known device, its wrong codes and a lock of the known devices' path", () => {
+      const factors = rows<{ devices: string; knownFailures: number; knownLocks: number; knownLockedUntil: number; failures: number }>("select devices, knownFailures, knownLocks, knownLockedUntil, failures from mfa_factors where confirmed = 1");
+      expect(factors).toHaveLength(1);
+      const [factor] = factors;
+      expect(boundaryCast<string[]>(parsed(factor?.devices), "json")).toHaveLength(1);
+      expect(factor?.knownFailures).toBeGreaterThan(0);
+      expect(factor?.knownLocks).toBeGreaterThanOrEqual(1);
+      expect(factor?.knownLockedUntil).toBeGreaterThan(0);
+      expect(factor?.failures).toBe(0);
+    });
+
+    it("keeps the files a moved page left at its old path as pending removal, and the files themselves", () => {
+      const pending = rows<{ path: string; pendingRemoval: string }>("select path, pendingRemoval from delivery_publish_status where pendingRemoval is not null");
+      expect(pending.map((row) => row.path)).toEqual(["/umgezogen"]);
+      expect(rows("select id from delivery_publish_status where pendingRemoval is not null and docId = ?", manifest.movedPage ?? "")).toHaveLength(1);
+      const entries = boundaryCast<Array<{ path: string; keys: string[]; own: boolean }>>(parsed(pending[0]?.pendingRemoval), "json");
+      expect(entries).toEqual([{ path: "/umzug", keys: ["site/umzug/index.html", "site/umzug/index.html.gz"], own: false }]);
+      for (const key of entries[0]?.keys ?? []) expect(keys(key), key).toContain(key);
+      expect(keys("site/umgezogen/")).toEqual(["site/umgezogen/index.html", "site/umgezogen/index.html.gz"]);
     });
 
     it("keeps the origin of a generated alt text with the checksum of that text", () => {

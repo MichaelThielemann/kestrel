@@ -11,9 +11,9 @@ Source: http://127.0.0.1:4000/
 #### Startseite (neu)
 
 {
-  "id": "ff837de7-0525-42cb-bf76-095221237f21",
-  "createdAt": 1797101276839,
-  "updatedAt": 1797101276894,
+  "id": "c1389ce8-5290-4ed1-a234-ec09a1db926d",
+  "createdAt": 1797101919851,
+  "updatedAt": 1797101919906,
   "slug": "home",
   "title": "Startseite (neu)",
   "body": \[
@@ -22,7 +22,7 @@ Source: http://127.0.0.1:4000/
       "type": "hero",
       "props": {
         "heading": "Willkommen",
-        "image": "/media/b9006eeb-972f-4db8-b2e4-ee51d2da0340/logo.png"
+        "image": "/media/f6921eb4-c825-41d3-9bac-5afae19a0f3f/logo.png"
       }
     },
     {
@@ -34,7 +34,7 @@ Source: http://127.0.0.1:4000/
     }
   \],
   "status": "published",
-  "hero": "4af08a7c-2fd9-42d4-9435-ca5aa90645ca",
+  "hero": "d7afe485-4ec8-4f00-96a3-2f2cb9b75a0b",
   "seo": null,
   "parent": null,
   "\_locales": {
@@ -56,9 +56,9 @@ Source: http://127.0.0.1:4000/about
 #### Über uns
 
 {
-  "id": "51c26071-a863-48eb-a163-957c1be4f777",
-  "createdAt": 1797101276872,
-  "updatedAt": 1797101276901,
+  "id": "11ad7c90-88b6-49d3-b097-ef99d76bc228",
+  "createdAt": 1797101919883,
+  "updatedAt": 1797101919913,
   "slug": "about",
   "title": "Über uns",
   "body": \[
@@ -70,18 +70,18 @@ Source: http://127.0.0.1:4000/about
       }
     },
     {
-      "id": "i-a22fa431",
+      "id": "i-61c5afd8",
       "type": "image",
       "props": {
-        "image": "/media/a22fa431-107e-4ace-95e2-e2a69854aa2a/photo.png",
+        "image": "/media/61c5afd8-4bcd-4371-9693-f0297ba6055b/photo.png",
         "alt": "Fixture image"
       }
     },
     {
-      "id": "i-b9006eeb",
+      "id": "i-f6921eb4",
       "type": "image",
       "props": {
-        "image": "/media/b9006eeb-972f-4db8-b2e4-ee51d2da0340/logo.png",
+        "image": "/media/f6921eb4-c825-41d3-9bac-5afae19a0f3f/logo.png",
         "alt": "Fixture image"
       }
     },
@@ -89,12 +89,12 @@ Source: http://127.0.0.1:4000/about
       "id": "m-about",
       "type": "prose",
       "props": {
-        "body": "<p><img src=\\"/media/a22fa431-107e-4ace-95e2-e2a69854aa2a/photo.png\\" alt=\\"Team\\" /> <img src=\\"/media/4af08a7c-2fd9-42d4-9435-ca5aa90645ca/photo.png\\" alt=\\"Gallery\\" /></p><p><img src=\\"/media/a22fa431-107e-4ace-95e2-e2a69854aa2a/variants/thumb.webp\\" alt=\\"Team thumbnail\\" /> <img src=\\"/media/4af08a7c-2fd9-42d4-9435-ca5aa90645ca/variants/thumb.webp\\" alt=\\"Gallery thumbnail\\" /></p><p><img src=\\"/media/e362335f-979b-4553-9b48-066fbaed27e5/variants/small.webp\\" alt=\\"Beach\\" /> <img src=\\"/media/e362335f-979b-4553-9b48-066fbaed27e5/variants/wide.png\\" alt=\\"Beach, wide\\" /></p><p><img src=\\"/media/e362335f-979b-4553-9b48-066fbaed27e5/beach.png\\" alt=\\"Beach original\\" /> <img src=\\"/media/2ed4aef3-97e2-41a7-a396-c734522da2ab/mark.svg\\" alt=\\"Mark\\" /> <a href=\\"/media/9319926d-75e9-4437-9e77-434d9eb053ed/guide.pdf\\">Guide</a></p>"
+        "body": "<p><img src=\\"/media/61c5afd8-4bcd-4371-9693-f0297ba6055b/photo.png\\" alt=\\"Team\\" /> <img src=\\"/media/d7afe485-4ec8-4f00-96a3-2f2cb9b75a0b/photo.png\\" alt=\\"Gallery\\" /></p><p><img src=\\"/media/61c5afd8-4bcd-4371-9693-f0297ba6055b/variants/thumb.webp\\" alt=\\"Team thumbnail\\" /> <img src=\\"/media/d7afe485-4ec8-4f00-96a3-2f2cb9b75a0b/variants/thumb.webp\\" alt=\\"Gallery thumbnail\\" /></p><p><img src=\\"/media/cf3b57f9-430b-437b-9bd1-8e42e8cee4f3/variants/small.webp\\" alt=\\"Beach\\" /> <img src=\\"/media/cf3b57f9-430b-437b-9bd1-8e42e8cee4f3/variants/wide.png\\" alt=\\"Beach, wide\\" /></p><p><img src=\\"/media/cf3b57f9-430b-437b-9bd1-8e42e8cee4f3/beach.png\\" alt=\\"Beach original\\" /> <img src=\\"/media/bb46d48c-fdd7-4e87-9266-db1bc8460b68/mark.svg\\" alt=\\"Mark\\" /> <a href=\\"/media/00dbe3b9-c68e-4d18-8dc2-5a2bc30ab92b/guide.pdf\\">Guide</a></p>"
       }
     }
   \],
   "status": "published",
-  "hero": "a22fa431-107e-4ace-95e2-e2a69854aa2a",
+  "hero": "61c5afd8-4bcd-4371-9693-f0297ba6055b",
   "seo": null,
   "parent": null,
   "\_locales": {
@@ -116,9 +116,9 @@ Source: http://127.0.0.1:4000/about/geschichte
 #### Geschichte
 
 {
-  "id": "a7291fab-ec6b-4877-b45f-1451e2420fd2",
-  "createdAt": 1797101276879,
-  "updatedAt": 1797101276879,
+  "id": "691c7b64-9d0a-43a5-a967-d4b1ed129606",
+  "createdAt": 1797101919889,
+  "updatedAt": 1797101919889,
   "slug": "geschichte",
   "title": "Geschichte",
   "body": \[
@@ -133,7 +133,7 @@ Source: http://127.0.0.1:4000/about/geschichte
   "status": "published",
   "hero": null,
   "seo": null,
-  "parent": "51c26071-a863-48eb-a163-957c1be4f777",
+  "parent": "11ad7c90-88b6-49d3-b097-ef99d76bc228",
   "\_locales": {
     "slug": "de",
     "title": "de",
@@ -153,9 +153,9 @@ Source: http://127.0.0.1:4000/en
 #### Home
 
 {
-  "id": "ff837de7-0525-42cb-bf76-095221237f21",
-  "createdAt": 1797101276839,
-  "updatedAt": 1797101276894,
+  "id": "c1389ce8-5290-4ed1-a234-ec09a1db926d",
+  "createdAt": 1797101919851,
+  "updatedAt": 1797101919906,
   "slug": "home",
   "title": "Home",
   "body": \[
@@ -164,7 +164,7 @@ Source: http://127.0.0.1:4000/en
       "type": "hero",
       "props": {
         "heading": "Welcome",
-        "image": "/media/b9006eeb-972f-4db8-b2e4-ee51d2da0340/logo.png"
+        "image": "/media/f6921eb4-c825-41d3-9bac-5afae19a0f3f/logo.png"
       }
     },
     {
@@ -178,12 +178,12 @@ Source: http://127.0.0.1:4000/en
       "id": "m-home-en",
       "type": "prose",
       "props": {
-        "body": "<p><img src=\\"/media/b9006eeb-972f-4db8-b2e4-ee51d2da0340/logo.png\\" alt=\\"Logo\\" /> <img src=\\"/media/b9006eeb-972f-4db8-b2e4-ee51d2da0340/variants/small.webp\\" alt=\\"Logo, small\\" /></p>"
+        "body": "<p><img src=\\"/media/f6921eb4-c825-41d3-9bac-5afae19a0f3f/logo.png\\" alt=\\"Logo\\" /> <img src=\\"/media/f6921eb4-c825-41d3-9bac-5afae19a0f3f/variants/small.webp\\" alt=\\"Logo, small\\" /></p>"
       }
     }
   \],
   "status": "published",
-  "hero": "4af08a7c-2fd9-42d4-9435-ca5aa90645ca",
+  "hero": "d7afe485-4ec8-4f00-96a3-2f2cb9b75a0b",
   "seo": null,
   "parent": null,
   "\_locales": {
@@ -205,25 +205,25 @@ Source: http://127.0.0.1:4000/gallery
 #### Galerie
 
 {
-  "id": "b57ad32f-e5dc-4218-86c0-2e6e01eac8d5",
-  "createdAt": 1797101276884,
-  "updatedAt": 1797101276904,
+  "id": "646f6978-4c8f-4c09-8bf1-c3805f82bce9",
+  "createdAt": 1797101919894,
+  "updatedAt": 1797101919916,
   "slug": "gallery",
   "title": "Galerie",
   "body": \[
     {
-      "id": "i-4af08a7c",
+      "id": "i-d7afe485",
       "type": "image",
       "props": {
-        "image": "/media/4af08a7c-2fd9-42d4-9435-ca5aa90645ca/photo.png",
+        "image": "/media/d7afe485-4ec8-4f00-96a3-2f2cb9b75a0b/photo.png",
         "alt": "Fixture image"
       }
     },
     {
-      "id": "i-e362335f",
+      "id": "i-cf3b57f9",
       "type": "image",
       "props": {
-        "image": "/media/e362335f-979b-4553-9b48-066fbaed27e5/beach.png",
+        "image": "/media/cf3b57f9-430b-437b-9bd1-8e42e8cee4f3/beach.png",
         "alt": "Fixture image"
       }
     },
@@ -231,12 +231,49 @@ Source: http://127.0.0.1:4000/gallery
       "id": "m-gallery",
       "type": "prose",
       "props": {
-        "body": "<p><img src=\\"/media/3717b44e-79eb-48af-b674-d5e342ba8bda/variants/thumb.webp\\" alt=\\"Missing original\\" /> <img src=\\"/media/4af08a7c-2fd9-42d4-9435-ca5aa90645ca/variants/wide.png\\" alt=\\"Gallery, wide\\" /></p>"
+        "body": "<p><img src=\\"/media/4c39e8d7-235f-4473-b503-d541ee16b1c3/variants/thumb.webp\\" alt=\\"Missing original\\" /> <img src=\\"/media/d7afe485-4ec8-4f00-96a3-2f2cb9b75a0b/variants/wide.png\\" alt=\\"Gallery, wide\\" /></p>"
       }
     }
   \],
   "status": "published",
-  "hero": "3717b44e-79eb-48af-b674-d5e342ba8bda",
+  "hero": "4c39e8d7-235f-4473-b503-d541ee16b1c3",
+  "seo": null,
+  "parent": null,
+  "\_locales": {
+    "slug": "de",
+    "title": "de",
+    "body": "de",
+    "status": "de"
+  },
+  "\_translations": {
+    "de": true,
+    "en": false
+  }
+}
+
+### Umzug
+
+Source: http://127.0.0.1:4000/umgezogen
+
+#### Umzug
+
+{
+  "id": "8b4e3f87-5b8e-4a1f-8664-329f12661fee",
+  "createdAt": 1797101920909,
+  "updatedAt": 1797101920915,
+  "slug": "umgezogen",
+  "title": "Umzug",
+  "body": \[
+    {
+      "id": "p-21",
+      "type": "prose",
+      "props": {
+        "body": "<p>Diese Seite zieht um.</p>"
+      }
+    }
+  \],
+  "status": "published",
+  "hero": null,
   "seo": null,
   "parent": null,
   "\_locales": {

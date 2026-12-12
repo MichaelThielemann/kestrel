@@ -96,14 +96,21 @@ export async function projectModuleConfigs(): Promise<Map<string, unknown>> {
   return new Map(input.modules.map((m) => [m.use, m.config ?? {}]));
 }
 
+/** The config of the reference module `use` with the options the fixture's instance booted with laid over it. */
+export function bootedConfig(manifest: FixtureManifest, use: string, config: unknown): Record<string, unknown> {
+  const own = boundaryCast<Record<string, unknown>>(config ?? {}, "host");
+  return { ...own, ...(manifest.config.modules?.[use.replace("@michaelthielemann/", "")] ?? {}) };
+}
+
 /**
- * Boots the reference instance of this release on a fixture copy with the image sizes the fixture recorded, without
+ * Boots the reference instance of this release on a fixture copy with the image sizes and the module options the fixture recorded, without
  * cron triggers, with `reconcileForUpgradeCheck` (`media.reconcile`) added and its HTTP server on a free port.
  */
 export async function bootCurrent(copy: FixtureCopy, manifest: FixtureManifest): Promise<{ kestrel: Kestrel; base: string }> {
   const input = await loadConfig(join(PROJECT, "kestrel.config.ts"));
-  const modules = input.modules.map((m) => {
-    const config = boundaryCast<Record<string, unknown>>(m.config ?? {}, "host");
+  const modules = input.modules.map((entry) => {
+    const config = bootedConfig(manifest, entry.use, entry.config);
+    const m = { ...entry, config };
     if (m.use === "@michaelthielemann/kestrel-blobstore-filesystem") return { ...m, config: { ...config, root: copy.blobs } };
     if (m.use === "@michaelthielemann/kestrel-persistence-sqlite" || m.use === "@michaelthielemann/kestrel-replication-sqlite") return { ...m, config: { ...config, file: copy.db } };
     if (m.use === "@michaelthielemann/kestrel-images-default") return { ...m, config: { ...config, sizes: manifest.config.images.sizes } };

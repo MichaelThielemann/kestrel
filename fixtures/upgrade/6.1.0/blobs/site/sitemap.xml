@@ -2,28 +2,32 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
   <url>
     <loc>http://127.0.0.1:4000/</loc>
-    <lastmod>2026-12-12T18:47:56.894Z</lastmod>
+    <lastmod>2026-12-12T18:58:39.906Z</lastmod>
     <xhtml:link rel="alternate" hreflang="de" href="http://127.0.0.1:4000/"/>
     <xhtml:link rel="alternate" hreflang="en" href="http://127.0.0.1:4000/en"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="http://127.0.0.1:4000/"/>
   </url>
   <url>
     <loc>http://127.0.0.1:4000/about</loc>
-    <lastmod>2026-12-12T18:47:56.901Z</lastmod>
+    <lastmod>2026-12-12T18:58:39.913Z</lastmod>
   </url>
   <url>
     <loc>http://127.0.0.1:4000/about/geschichte</loc>
-    <lastmod>2026-12-12T18:47:56.879Z</lastmod>
+    <lastmod>2026-12-12T18:58:39.889Z</lastmod>
   </url>
   <url>
     <loc>http://127.0.0.1:4000/en</loc>
-    <lastmod>2026-12-12T18:47:56.894Z</lastmod>
+    <lastmod>2026-12-12T18:58:39.906Z</lastmod>
     <xhtml:link rel="alternate" hreflang="de" href="http://127.0.0.1:4000/"/>
     <xhtml:link rel="alternate" hreflang="en" href="http://127.0.0.1:4000/en"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="http://127.0.0.1:4000/"/>
   </url>
   <url>
     <loc>http://127.0.0.1:4000/gallery</loc>
-    <lastmod>2026-12-12T18:47:56.904Z</lastmod>
+    <lastmod>2026-12-12T18:58:39.916Z</lastmod>
+  </url>
+  <url>
+    <loc>http://127.0.0.1:4000/umgezogen</loc>
+    <lastmod>2026-12-12T18:58:40.915Z</lastmod>
   </url>
 </urlset>

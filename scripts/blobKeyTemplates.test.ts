@@ -11,7 +11,7 @@ import { blobKeyTemplates as mediaTemplates } from "../packages/media-default/bl
 import { blobKeyTemplates as redirectsTemplates } from "../packages/redirects-default/blobKeys.ts";
 import { configSchema as replicationConfig } from "../packages/replication-sqlite/module.ts";
 import { configSchema as transferConfig } from "../packages/transfer-default/config.ts";
-import { bootCurrent, cli, copyFixture, exportSettled, FIXTURE_VERSIONS, hashes, MISSING_ORIGINAL_ANSWERS, PROJECT, projectModuleConfigs, query, readManifest, ROOT, trigger } from "./upgradeFixtureCopy.ts";
+import { bootCurrent, bootedConfig, cli, copyFixture, exportSettled, FIXTURE_VERSIONS, hashes, MISSING_ORIGINAL_ANSWERS, PROJECT, projectModuleConfigs, query, readManifest, ROOT, trigger } from "./upgradeFixtureCopy.ts";
 
 async function freshPng(): Promise<Uint8Array> {
   const generator = boundaryCast<{ png: (width: number, height: number, seed: number) => Uint8Array }>(await import(pathToFileURL(join(ROOT, "scripts", "seed-upgrade-fixture.mjs")).href), "host");
@@ -69,7 +69,7 @@ describe.each(FIXTURE_VERSIONS)("the blob key templates of the modules, on the %
   let legacyKeys: string[] = [];
   let exportCopies5x = new Set<string>();
   let transport: (key: string) => boolean = () => false;
-  let bootedOnly: (key: string) => boolean = () => false;
+  let transferArea: (key: string) => boolean = () => false;
   let fresh = { id: "", keys: [] as string[] };
 
   beforeAll(async () => {
@@ -91,17 +91,12 @@ describe.each(FIXTURE_VERSIONS)("the blob key templates of the modules, on the %
     if (migrated.code !== 0) throw new Error(`kestrel upgrade migrate failed: ${migrated.errors}`);
 
     const configs = await projectModuleConfigs();
-    templates = MODULES.flatMap(([module, of]) => of(configs.get(module) ?? {}).map((template) => ({ ...template, module, matcher: /$^/ })));
+    templates = MODULES.flatMap(([module, of]) => of(bootedConfig(manifest, module, configs.get(module))).map((template) => ({ ...template, module, matcher: /$^/ })));
     const replicaPrefix = replicationConfig.parse(configs.get("@michaelthielemann/kestrel-replication-sqlite") ?? {}).prefix;
     transport = (key) => key.startsWith(replicaPrefix) || key === manifest.backup.key || key.startsWith(`${manifest.backup.key}.`) || key.startsWith(checksumKey(manifest.backup.key, manifest.backup.key));
-    const bootedWith = manifest.config.modules ?? {};
-    const bootedTemplates = MODULES.flatMap(([module, of]) => {
-      const options = bootedWith[module.replace("@michaelthielemann/", "")];
-      return options === undefined ? [] : of({ ...boundaryCast<Record<string, unknown>>(configs.get(module) ?? {}, "host"), ...options }).map((template) => matcherOf(template, [], []));
-    });
-    const transferOptions = bootedWith["kestrel-transfer-default"];
+    const transferOptions = manifest.config.modules?.["kestrel-transfer-default"];
     const transferPrefix = transferOptions === undefined ? null : transferConfig.parse(transferOptions).prefix;
-    bootedOnly = (key) => bootedTemplates.some((matcher) => matcher.test(key)) || (transferPrefix !== null && key.startsWith(transferPrefix));
+    transferArea = (key) => transferPrefix !== null && key.startsWith(transferPrefix);
 
     const { kestrel } = await bootCurrent(copy, manifest);
     try {
@@ -129,7 +124,9 @@ describe.each(FIXTURE_VERSIONS)("the blob key templates of the modules, on the %
     rmSync(work, { recursive: true, force: true });
   });
 
-  it("describes every kind of key the four modules write with the reference configuration", () => {
+  it("describes every kind of key the four modules write with the reference configuration and the options the fixture booted with", () => {
+    const precompressed = bootedConfig(manifest, "@michaelthielemann/kestrel-delivery-static", {}).precompress === true;
+    const copies = precompressed ? ["gzip copy of a rendered output", "sitemap.xml.gz", "robots.txt.gz", "llms.txt.gz", "llms-full.txt.gz"].map((name) => `delivery-static: ${name}`) : [];
     expect(templates.map((t) => `${t.module.replace("@michaelthielemann/kestrel-", "")}: ${t.name}`)).toEqual([
       "media-default: original",
       "media-default: public copy",
@@ -140,6 +137,7 @@ describe.each(FIXTURE_VERSIONS)("the blob key templates of the modules, on the %
       "delivery-static: robots.txt",
       "delivery-static: llms.txt",
       "delivery-static: llms-full.txt",
+      ...copies,
       "redirects-default: redirect list",
     ]);
   });
@@ -161,13 +159,13 @@ describe.each(FIXTURE_VERSIONS)("the blob key templates of the modules, on the %
     for (const template of templates) expect(keys.filter((key) => template.matcher.test(key)).length, `${template.module}: ${template.name}`).toBeGreaterThan(0);
   });
 
-  it("matches every key of the blob directory with a template, apart from transport, the 5.x keys media.reconcile names, the 5.x export copies and the keys of options the fixture booted with beyond the reference configuration", () => {
+  it("matches every key of the blob directory with a template, apart from transport, the 5.x keys media.reconcile names, the 5.x export copies and the transfer area", () => {
     const unmatched = keys.filter((key) => !templates.some((template) => template.matcher.test(key)));
-    const excluded = { transport: unmatched.filter(transport), legacyKeys: unmatched.filter((key) => legacyKeys.includes(key)), exportCopies5x: unmatched.filter((key) => exportCopies5x.has(key)), bootedOnly: unmatched.filter(bootedOnly) };
-    const left = unmatched.filter((key) => !transport(key) && !legacyKeys.includes(key) && !exportCopies5x.has(key) && !bootedOnly(key));
+    const excluded = { transport: unmatched.filter(transport), legacyKeys: unmatched.filter((key) => legacyKeys.includes(key)), exportCopies5x: unmatched.filter((key) => exportCopies5x.has(key)), transferArea: unmatched.filter(transferArea) };
+    const left = unmatched.filter((key) => !transport(key) && !legacyKeys.includes(key) && !exportCopies5x.has(key) && !transferArea(key));
     expect(left).toEqual([]);
     expect(excluded.transport.length).toBeGreaterThan(0);
-    expect(excluded.bootedOnly.length > 0, "keys written by options beyond the reference configuration").toBe(manifest.config.modules !== undefined);
+    expect(excluded.transferArea.length > 0, "keys of the transfer area").toBe(manifest.config.modules?.["kestrel-transfer-default"] !== undefined);
     if (version.startsWith("5.")) {
       expect(excluded.legacyKeys.sort()).toEqual([...legacyKeys].sort());
       expect(excluded.legacyKeys.length).toBeGreaterThan(0);

@@ -352,6 +352,9 @@ async function fillIdKeyLayout({ kestrel, call, until, root, isErr }, options = 
 
 
 export const HIDDEN_TEXT = "Ein verborgener Hinweis.";
+const DEVICE_COOKIE_KEY = "Zml4dHVyZS1kZXZpY2UtY29va2llLWtleS0zMi1ieXQ";
+const DEVICE_BUCKET = "deviceLogin";
+const MOVED_PAGE = { from: "umzug", to: "umgezogen" };
 const MFA_SECRET_KEY = "Zml4dHVyZS1zZWNvbmQtZmFjdG9yLWtleS0zMi1ieXQ";
 const AI_ORIGIN = { kind: "ai", tool: "fixture-describer", model: "fixture-model-1" };
 const CHECK_MODULES = { authz: "authz/roles", validate: "validate/jsonschema", sanitize: "sanitize/svg" };
@@ -395,12 +398,17 @@ async function configure610({ config, pipelines }) {
     "kestrel-authn-multi": { idleTimeoutSeconds: 3600, hashFormat: "scrypt2", recovery },
     "kestrel-delivery-static": { precompress: true },
   };
+  const ratelimit = config.modules.find((entry) => entry.use.endsWith("/kestrel-ratelimit-memory"));
+  changes["kestrel-ratelimit-memory"] = {
+    buckets: { ...ratelimit.config.buckets, [DEVICE_BUCKET]: { limit: 20, windowSeconds: 60, key: "username", counts: "failures", knownDevices: { limit: 20, windowSeconds: 60 } } },
+    deviceCookies: { secretKey: DEVICE_COOKIE_KEY, secure: false },
+  };
   for (const entry of config.modules) {
     const change = changes[entry.use.slice(SCOPE.length + 1)];
     if (change !== undefined) entry.config = { ...entry.config, ...change };
   }
   const added = {
-    "kestrel-mfa-totp": { secretKey: MFA_SECRET_KEY, enforce: "none", recovery },
+    "kestrel-mfa-totp": { secretKey: MFA_SECRET_KEY, enforce: "none", recovery, knownDeviceMaxFailures: 3, knownDeviceLockSeconds: 1 },
     "kestrel-transfer-default": { routes: TRANSFER_ROUTES, exports: TRANSFER_EXPORTS },
   };
   for (const [name, moduleConfig] of Object.entries(added)) config.modules.push({ use: `${SCOPE}/${name}`, config: moduleConfig });
@@ -410,6 +418,8 @@ async function configure610({ config, pipelines }) {
   const own = [
     ...Object.entries(TRANSFER_OPERATIONS).map(([name, step]) => definePipeline({ name, steps: [...gate, step] })),
     definePipeline({ name: "advanceTransfers", steps: ["transfer.advance"] }),
+    definePipeline({ name: "setupSecondFactor", steps: ["mfa.startSetup"] }),
+    definePipeline({ name: "signInWithSecondFactor", steps: [`ratelimit.check:${DEVICE_BUCKET}`, "authn.login", "mfa.check", `ratelimit.rememberDevice:${DEVICE_BUCKET}`] }),
   ];
   return {
     pipelines: [...pipelines, ...derived.pipelines, ...own],
@@ -479,6 +489,77 @@ async function transfer610({ kestrel, call, until }, admin) {
   return { export: exported.id, import: imported.id };
 }
 
+const refusedRemovals = { prefix: null, count: 0 };
+
+function refusingRemovals(definition, failure, err) {
+  const setup = definition.setup;
+  return {
+    ...definition,
+    async setup(...args) {
+      const blobs = await setup.apply(definition, args);
+      return new Proxy(blobs, {
+        get(target, name) {
+          const value = Reflect.get(target, name, target);
+          if (name !== "remove") return typeof value === "function" ? value.bind(target) : value;
+          return async (key, ...rest) => {
+            if (refusedRemovals.prefix !== null && key.startsWith(refusedRemovals.prefix)) {
+              refusedRemovals.count += 1;
+              return err(failure("TRANSIENT", `the blobstore refused to remove ${key}`));
+            }
+            return value.call(target, key, ...rest);
+          };
+        },
+      });
+    },
+  };
+}
+
+async function wrap610({ config, modules }) {
+  const { failure } = await import("@michaelthielemann/kestrel/errors");
+  const { err } = await import("@michaelthielemann/kestrel/result");
+  return modules.map((definition, index) => (config.modules[index].use.endsWith("/kestrel-blobstore-filesystem") ? refusingRemovals(definition, failure, err) : definition));
+}
+
+async function moved610({ call, until, rowsOf, root, admin }) {
+  const blobs = join(root, "data", "blobs");
+  const created = await call("createPage", { body: { locale: "de", ...page(MOVED_PAGE.from, "Umzug", [prose("Diese Seite zieht um.")]) } }, admin);
+  const settled = async () => (await rowsOf("delivery_publish_status", { docId: { eq: created.id } })).filter((row) => row.state === "live" && row.staleAt == null && row.claimedBy == null);
+  await until("the page that moves to be exported", async () => (await settled()).length === 1 && existsSync(join(blobs, "site", MOVED_PAGE.from, "index.html.gz")));
+  refusedRemovals.prefix = `site/${MOVED_PAGE.from}/`;
+  await call("updatePage", { params: { id: created.id }, body: { locale: "de", slug: MOVED_PAGE.to } }, admin);
+  await until("the moved page to leave its old files pending removal", async () => {
+    const rows = await settled();
+    return rows.length === 1 && rows[0].path === `/${MOVED_PAGE.to}` && Array.isArray(rows[0].pendingRemoval) && rows[0].pendingRemoval.length > 0 && existsSync(join(blobs, "site", MOVED_PAGE.to, "index.html.gz"));
+  });
+  return created.id;
+}
+
+async function devices610({ kestrel, call, until, rowsOf }) {
+  const { base32Decode, totp } = await import(`${SCOPE}/kestrel-mfa-totp/impl`);
+  const trigger = { kind: "http", name: "seed" };
+  const credentials = { username: "fixture-editor", password: EDITOR_PASSWORD };
+  const signIn = (code, cookie) => kestrel.run("signInWithSecondFactor", { trigger, body: { ...credentials, code }, payload: { ...credentials, code }, headers: cookie === undefined ? {} : { cookie } });
+  const setup = await call("setupSecondFactor", { body: credentials, payload: credentials });
+  const confirmed = await signIn(totp(base32Decode(setup.secret), Math.floor(Date.now() / 30_000)));
+  if (confirmed.status >= 400) throw new Error(`signInWithSecondFactor: ${confirmed.status} ${confirmed.error ?? ""}`);
+  const cookie = (confirmed.cookies ?? []).map((line) => line.split(";")[0]).find((pair) => pair.includes("=")) ?? fail("no device cookie was issued");
+  const known = await signIn(confirmed.result.recoveryCodes[0], cookie);
+  if (known.status >= 400) throw new Error(`signInWithSecondFactor with a recovery code: ${known.status} ${known.error ?? ""}`);
+  for (const result of [confirmed, known]) await call("logout", {}, result.result.token);
+
+  const factor = async () => (await rowsOf("mfa_factors")).find((row) => row.confirmed);
+  const wrong = async () => {
+    const refused = await signIn("000000", cookie);
+    if (refused.status < 400) throw new Error("a wrong code from the known device was accepted");
+  };
+  for (let i = 0; i < 3; i++) await wrong();
+  const locked = await factor();
+  if (!(locked.knownLocks >= 1)) throw new Error("three wrong codes from the known device did not lock its path");
+  await until("the lock of the known devices to end", async () => Date.now() > locked.knownLockedUntil + 50);
+  await wrong();
+  if (!((await factor()).knownFailures > 0)) throw new Error("a wrong code after the lock was not counted");
+}
+
 async function fill610(context) {
   return fillIdKeyLayout(context, {
     hiddenBlocks: true,
@@ -486,16 +567,18 @@ async function fill610(context) {
     beforeSnapshot: async (ctx) => {
       const { call, admin, media } = ctx;
       await call("updateMedia", { params: { id: media.galleryPhoto.id }, body: { locale: "de", alt: "Ein Galeriefoto", textOrigin: { alt: AI_ORIGIN } } }, admin);
+      const moved = await moved610(ctx);
+      await devices610(ctx);
       const news = await news610(ctx);
       const transfer = await transfer610(ctx, admin);
-      return { news, transfer };
+      return { news, transfer, movedPage: moved };
     },
   });
 }
 
 const SEEDS = {
   "5.8.1": { fill: fill581, backups: 2 },
-  "6.1.0": { fill: fill610, backups: 1, packages: ["kestrel-transfer-default", "kestrel-mfa-totp"], configure: configure610 },
+  "6.1.0": { fill: fill610, backups: 1, packages: ["kestrel-transfer-default", "kestrel-mfa-totp"], configure: configure610, wrap: wrap610 },
 };
 
 /** The release versions this generator has a seed for. */
@@ -516,7 +599,8 @@ async function seed(version) {
 
   const loaded = await loadPipelines(root, config.pipelinesDir ?? "./pipelines");
   const { pipelines, recorded } = SEEDS[version].configure ? await SEEDS[version].configure({ config, pipelines: loaded }) : { pipelines: loaded, recorded: {} };
-  const modules = await loadModules(root, config);
+  const loadedModules = await loadModules(root, config);
+  const modules = SEEDS[version].wrap ? await SEEDS[version].wrap({ config, modules: loadedModules }) : loadedModules;
   const quiet = new Proxy({}, { get: (_target, level) => (level === "warn" || level === "error" ? (...args) => console.error(level, ...args) : () => {}) });
   const kestrel = await boot({ config, modules, pipelines, logger: quiet, root });
   await kestrel.start();

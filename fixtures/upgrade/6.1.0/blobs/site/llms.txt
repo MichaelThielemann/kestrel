@@ -9,3 +9,4 @@
 - [Geschichte](http://127.0.0.1:4000/about/geschichte)
 - [Home](http://127.0.0.1:4000/en)
 - [Galerie](http://127.0.0.1:4000/gallery)
+- [Umzug](http://127.0.0.1:4000/umgezogen)
