@@ -360,7 +360,7 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
     const fields = model.types[type]?.fields;
     if (!fields) throw new Error(`delivery/static: unknown content type "${type}"`);
     for (const f of [tc.slugField, tc.statusField]) if (!(f in fields)) throw new Error(`delivery/static: field "${f}" does not exist on "${type}"`);
-    for (const f of tc.omitHiddenBlocks ?? []) if (blockFieldProblem(model, type, f) !== null) throw new Error(`delivery/static: types.${type}.omitHiddenBlocks names "${f}", which is not a json field of "${type}"`);
+    for (const f of tc.omitHiddenBlocks ?? []) { const problem = blockFieldProblem(model, type, f); if (problem !== null) throw new Error(`delivery/static: types.${type}.omitHiddenBlocks: ${problem}`); }
   }
   const supported = new Set(renderer.formats());
   for (const f of config.formats) if (!supported.has(f)) throw new Error(`delivery/static: renderer does not support format "${f}" (has ${[...supported].join(", ") || "none"})`);

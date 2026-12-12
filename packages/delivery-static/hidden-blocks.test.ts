@@ -103,8 +103,8 @@ describe("delivery/static: omitHiddenBlocks", () => {
   it("refuses a field that does not exist or is not json, and an empty list", async () => {
     const content = await createContentDefault(model, createFakePersistence());
     const deps = { content, site: createSiteDefault(content), renderer: documentDump(), blobs: memoryBlobs(), db: createFakePersistence(), logger: silentLogger };
-    await expect(createDeliveryStatic(configSchema.parse({ types: { pages: { omitHiddenBlocks: ["blocks"] } } }), deps)).rejects.toThrow(/types\.pages\.omitHiddenBlocks names "blocks", which is not a json field of "pages"/);
-    await expect(createDeliveryStatic(configSchema.parse({ types: { pages: { omitHiddenBlocks: ["title"] } } }), deps)).rejects.toThrow(/names "title", which is not a json field/);
+    await expect(createDeliveryStatic(configSchema.parse({ types: { pages: { omitHiddenBlocks: ["blocks"] } } }), deps)).rejects.toThrow(/types\.pages\.omitHiddenBlocks: "pages" has no field "blocks"/);
+    await expect(createDeliveryStatic(configSchema.parse({ types: { pages: { omitHiddenBlocks: ["title"] } } }), deps)).rejects.toThrow(/types\.pages\.omitHiddenBlocks: "pages\.title" is not a json field/);
     expect(configSchema.safeParse({ types: { pages: { omitHiddenBlocks: [] } } }).success).toBe(false);
   });
 });
