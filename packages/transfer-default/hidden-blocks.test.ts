@@ -1,4 +1,7 @@
 import { createHash } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { strFromU8, unzipSync } from "fflate";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -71,6 +74,7 @@ const siteStub = defineModule({
 });
 
 const PAGES = { kind: "multi" as const, fields: { title: { type: "text" as const, required: true, localized: true }, slug: { type: "text" as const, unique: true }, body: { type: "json" as const, localized: true } } };
+const NOTES = { kind: "multi" as const, fields: { title: { type: "text" as const, required: true }, body: { type: "json" as const }, related: { type: "ref" as const, to: "notes" } } };
 const SETTINGS = { kind: "single" as const, fields: { name: { type: "text" as const, localized: true }, footer: { type: "json" as const } } };
 
 const signedIn = ["authn.requireUser", "authz.requireRole"];
@@ -78,16 +82,21 @@ const SAVE: PipelineDefinition[] = [
   definePipeline({ name: "createPage", steps: [...signedIn, "authz.require:pages.write", { atomic: ["references.check:pages", "content.create:pages", "references.index:pages"] }] }),
   definePipeline({ name: "updatePage", steps: [...signedIn, "authz.require:pages.write", { atomic: ["references.check:pages", "content.update:pages", "references.index:pages"] }] }),
   definePipeline({ name: "setSettings", steps: [...signedIn, "authz.require:settings.write", "content.set:settings"] }),
+  definePipeline({ name: "createNote", steps: [...signedIn, "authz.require:notes.write", { atomic: ["references.check:notes", "content.create:notes", "references.index:notes"] }] }),
+  definePipeline({ name: "updateNote", steps: [...signedIn, "authz.require:notes.write", { atomic: ["references.check:notes", "content.update:notes", "references.index:notes"] }] }),
 ];
 const READ: PipelineDefinition[] = [
   definePipeline({ name: "listAllPages", steps: [...signedIn, "authz.require:pages.manage", "content.list:pages"] }),
   definePipeline({ name: "listPublicPages", steps: [...signedIn, "authz.require:pages.manage", "content.list:pages", "site.omitHiddenBlocks:pages?field=body"] }),
+  definePipeline({ name: "listAllNotes", steps: [...signedIn, "authz.require:notes.manage", "content.list:notes"] }),
   definePipeline({ name: "getAnySettings", steps: [...signedIn, "authz.require:settings.manage", "content.get:settings"] }),
 ];
 const ROUTES: TransferRoute[] = [
   { pipeline: "importCreatePage", save: "createPage", kind: "create", collection: "pages" },
   { pipeline: "importUpdatePage", save: "updatePage", kind: "update", collection: "pages" },
   { pipeline: "importSetSettings", save: "setSettings", kind: "set", collection: "settings" },
+  { pipeline: "importCreateNote", save: "createNote", kind: "create", collection: "notes" },
+  { pipeline: "importUpdateNote", save: "updateNote", kind: "update", collection: "notes" },
 ];
 const EXPORTS: ExportRoute[] = [
   { pipeline: "exportPages", read: "listAllPages", area: "content", collection: "pages", blockFields: ["body"] },
@@ -111,16 +120,16 @@ afterEach(async () => {
   for (const kestrel of booted.splice(0)) await kestrel.stop();
 });
 
-async function boot(exports: ExportRoute[] = EXPORTS): Promise<Kestrel> {
+async function boot(exports: ExportRoute[] = EXPORTS, file = ":memory:"): Promise<Kestrel> {
   const derived = deriveTransferPipelines([...SAVE, ...READ], ROUTES, { moduleOf: moduleOfSteps([{ name: "authz/roles", steps: ["authz.requireRole", "authz.require"] }]) }, exports);
   const kestrel = await bootKestrel({
     config: {
       modules: [
-        { use: "@michaelthielemann/kestrel-persistence-sqlite", config: { file: ":memory:" } },
+        { use: "@michaelthielemann/kestrel-persistence-sqlite", config: { file } },
         { use: "./blobstore.ts", config: {} },
-        { use: "@michaelthielemann/kestrel-content-default", config: { locales: ["de", "en"], defaultLocale: "de", maxLimit: 2, types: { pages: PAGES, settings: SETTINGS } } },
-        { use: "@michaelthielemann/kestrel-references-default", config: { targets: { pages: { content: "pages" } } } },
-        { use: "@michaelthielemann/kestrel-authz-roles", config: { roles: { admin: ["pages.*", "settings.*"] } } },
+        { use: "@michaelthielemann/kestrel-content-default", config: { locales: ["de", "en"], defaultLocale: "de", maxLimit: 2, types: { pages: PAGES, settings: SETTINGS, notes: NOTES } } },
+        { use: "@michaelthielemann/kestrel-references-default", config: { targets: { pages: { content: "pages" }, notes: { content: "notes" } } } },
+        { use: "@michaelthielemann/kestrel-authz-roles", config: { roles: { admin: ["pages.*", "settings.*", "notes.*"] } } },
         { use: "@michaelthielemann/kestrel-authn-multi", config: {} },
         { use: "./signIn.ts", config: {} },
         { use: "./site/stub.ts", config: {} },
@@ -455,12 +464,67 @@ describe("transfer/default: an import that drops the hidden blocks of a complete
     expect((await call(target, "t.job", { headers: owner, params: { id } })).phase).toBe("staged");
   });
 
+  it("keeps the fields resolved at the check when the export routes change before the import", async () => {
+    const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-transfer-hidden-"));
+    try {
+      const source = await boot();
+      const site = await seed(source);
+      const full = (await exportFile(source, site.admin, { content: ["pages", "settings"] })).file;
+      const file = join(dir, "site.sqlite");
+      const before = await boot([EXPORTS[0], PLAIN[1]].filter((route): route is ExportRoute => route !== undefined), file);
+      const owner = { "x-user-id": String((await call(before, "seedUser", { body: { username: "owner", password: "a long enough password", roles: ["admin"] } })).id) };
+      await importFile(before, owner, full, {});
+      await call(before, "seedPageUpdate", { params: { id: site.home }, body: { title: "Anfang" }, payload: { locale: "de" } });
+      await call(before, "seedSettings", { body: { name: "Andere" }, payload: { locale: "de" } });
+      const { id, checked } = await checkFile(before, owner, full, "migration", OMIT);
+      expect(checked).toMatchObject({ omitHiddenBlocks: true, hiddenBlocks: { pages: 2 } });
+      await booted.splice(booted.indexOf(before), 1)[0]?.stop();
+
+      const after = await boot(EXPORTS, file);
+      await call(after, "t.confirm", { headers: owner, params: { id }, body: { conflictMode: "overwrite", removeHiddenBlocks: true } });
+      await until(after, owner, id, ["finished"]);
+      expect(await stored(after, "pages", site.home, "de")).toMatchObject({ title: "Start", body: VISIBLE });
+      expect(await stored(after, "settings", undefined, "de")).toMatchObject({ name: "Seite", footer: FOOTER });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps the hidden blocks when the job is checked again without the option", async () => {
+    const { target, site, full } = await prepared();
+    await call(target, "seedPageUpdate", { params: { id: site.home }, body: { title: "Anfang" }, payload: { locale: "de" } });
+    const { id, checked } = await checkFile(target, site.admin, full, "migration", OMIT);
+    expect(checked).toMatchObject({ omitHiddenBlocks: true, hiddenBlocks: { pages: 2 } });
+    await call(target, "t.check", { headers: site.admin, params: { id }, body: { mode: "migration" } });
+    expect(await until(target, site.admin, id, ["checked"])).toMatchObject({ omitHiddenBlocks: false, hiddenBlocks: null });
+    await call(target, "t.confirm", { headers: site.admin, params: { id }, body: { conflictMode: "overwrite" } });
+    await until(target, site.admin, id, ["finished"]);
+    expect(await stored(target, "pages", site.home, "de")).toMatchObject({ title: "Start", body: BODY });
+  });
+
+  it("drops the hidden blocks in the relink pass of a cut reference cycle as well", async () => {
+    const first = "11111111-1111-4111-8111-111111111111";
+    const second = "22222222-2222-4222-8222-222222222222";
+    const notes = { kind: "multi", locales: ["de"], fields: { title: "text", body: "json", related: "ref" }, count: 2 };
+    const manifest = { format: "kestrel-transfer", formatVersion: 1, kestrelVersion: "6.1.0", createdAt: new Date().toISOString(), areas: { content: { notes } } };
+    const entries = [
+      { id: first, locales: { de: { title: "Eins", body: BODY, related: second } } },
+      { id: second, locales: { de: { title: "Zwei", body: BODY, related: first } } },
+    ];
+    const file = new TextEncoder().encode(JSON.stringify({ manifest, content: { notes: entries } }));
+    const target = await boot([...EXPORTS, { pipeline: "exportNotes", read: "listAllNotes", area: "content", collection: "notes", blockFields: ["body"] }]);
+    const owner = { "x-user-id": String((await call(target, "seedUser", { body: { username: "owner", password: "a long enough password", roles: ["admin"] } })).id) };
+    const { report } = await importFile(target, owner, file, {}, "migration", OMIT);
+    expect(report.some((entry) => entry.passes.includes("relink"))).toBe(true);
+    for (const [id, other] of [[first, second], [second, first]] as const) expect(await stored(target, "notes", id, "de")).toMatchObject({ body: VISIBLE, related: other });
+  });
+
   it("adds the chosen block fields to the fields a manifest marks, and only json fields the file declares", () => {
     const manifest = { areas: { content: { pages: { fields: { body: "json", title: "text" }, hiddenBlocksOmitted: ["body"] }, settings: { fields: { footer: "text" } } } } };
     expect(chosenBlockFields(manifest, EXPORTS)).toEqual(new Map([["pages", ["body"]]]));
-    expect(omittedFields(manifest, EXPORTS, false)).toEqual(new Map([["pages", ["body"]]]));
-    expect(omittedFields({ areas: { content: { pages: { fields: { body: "json" } }, settings: { fields: { footer: "json" } } } } }, EXPORTS, true)).toEqual(new Map([["pages", ["body"]], ["settings", ["footer"]]]));
-    expect(omittedFields({ areas: { content: { pages: { fields: { body: "json" } } } } }, PLAIN, true)).toEqual(new Map());
+    expect(omittedFields(manifest, null)).toEqual(new Map([["pages", ["body"]]]));
+    expect(omittedFields(manifest, { pages: ["body"], settings: ["footer"] })).toEqual(new Map([["pages", ["body"]], ["settings", ["footer"]]]));
+    expect(chosenBlockFields({ areas: { content: { pages: { fields: { body: "json" } } } } }, PLAIN)).toEqual(new Map());
   });
 });
 

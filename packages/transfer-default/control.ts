@@ -48,7 +48,8 @@ export function createControl(config: TransferConfig, deps: { db: Persistence; n
       if (isErr(job)) return job;
       if (job.value === null || job.value.userId !== userId) return err(failure("NOT_FOUND", "transfer/default: no such job of the caller"));
       if (job.value.phase !== "staged" && job.value.phase !== "checked") return err(failure("CONFLICT", "transfer/default: only a staged or checked job can be checked", { details: { reason: "phase", phase: job.value.phase } }));
-      if (omitHiddenBlocks && chosenBlockFields(job.value.manifest, config.exports).size === 0) {
+      const chosen = omitHiddenBlocks ? chosenBlockFields(job.value.manifest, config.exports) : null;
+      if (chosen !== null && chosen.size === 0) {
         const content = isRecord(job.value.manifest) && isRecord(job.value.manifest.areas) && isRecord(job.value.manifest.areas.content) ? Object.keys(job.value.manifest.areas.content) : [];
         return err(failure("VALIDATION", `transfer/default: omitHiddenBlocks needs a collection of the file whose export route names its block fields (blockFields) as json fields of the file, and ${content.length === 0 ? "the file holds no collection" : `none of ${content.map((collection) => `"${collection}"`).join(", ")} does`}`, { details: { reason: "omit-hidden-blocks" } }));
       }
@@ -57,7 +58,7 @@ export function createControl(config: TransferConfig, deps: { db: Persistence; n
       const removed = await db.deleteMany(ENTRIES, { jobId, area: { in: ["details", "flag"] } });
       if (isErr(removed)) return removed;
       const at = now();
-      const updated = await db.updateMany<JobRow>(JOBS, { id: jobId, phase: job.value.phase }, { phase: "checking", mode, nonce: randomUUID(), generation: job.value.generation + 1, summary: null, hiddenBlocks: null, planned: false, wave: null, conflictMode: null, removeHiddenBlocks: false, omitHiddenBlocks, busyAt: 0, updatedAt: at, expiresAt: at + config.jobRetentionDays * DAY_MS });
+      const updated = await db.updateMany<JobRow>(JOBS, { id: jobId, phase: job.value.phase }, { phase: "checking", mode, nonce: randomUUID(), generation: job.value.generation + 1, summary: null, hiddenBlocks: null, planned: false, wave: null, conflictMode: null, removeHiddenBlocks: false, omitHiddenBlockFields: chosen === null ? null : Object.fromEntries(chosen), busyAt: 0, updatedAt: at, expiresAt: at + config.jobRetentionDays * DAY_MS });
       if (isErr(updated)) return updated;
       if (updated.value !== 1) return err(failure("CONFLICT", "transfer/default: the job changed meanwhile", { details: { reason: "phase" } }));
       const after = await db.findOne<JobRow>(JOBS, { id: jobId });

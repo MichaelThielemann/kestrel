@@ -110,8 +110,10 @@ or replaces the field whole.
 A file without the marker can be imported the same way: `transfer.check` takes `omitHiddenBlocks` (default `false`),
 which drops the hidden blocks of the incoming documents, with their subtrees, from the `blockFields` that the content
 export route of each collection names, where the file declares them as `json` fields (`omitHiddenBlocksIn` again).
-Every run of the check and of the import reads the entries that way, and the stored hidden blocks are counted and
-protected exactly as for a marked file. When no collection of the file has such a route, the check answers `400`
+The fields are resolved when the check pass starts and kept on the job, so a later change of `exports` does not
+change what a checked job drops; checking the job again resolves them anew. Every run of the check, the import and the
+relink pass reads the entries that way, and the stored hidden blocks are counted and protected exactly as for a marked
+file. When no collection of the file has such a route, the check answers `400`
 (`details.reason` `omit-hidden-blocks`) and the job stays as it was. The job shows the choice as `omitHiddenBlocks`;
 for an export it shows whether `transfer.startExport` was given the option.
 

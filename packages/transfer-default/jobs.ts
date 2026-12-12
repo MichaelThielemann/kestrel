@@ -189,7 +189,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     if (isErr(stored)) return stored.error;
     const canRelink = (collection: string): boolean => routeOf("update", collection) !== undefined || routeOf("set", collection) !== undefined;
     const changed = completeChecks(rows.value, stored.value, canRelink);
-    const marked = omittedFields(job.manifest, config.exports, job.omitHiddenBlocks === true);
+    const marked = omittedFields(job.manifest, job.omitHiddenBlockFields ?? null);
     const hidden = await storedHiddenBlocks(deps.content, rows.value, (row) => changed.get(row.n) ?? row.check, marked);
     if (isErr(hidden)) return hidden.error;
     const hiddenBlocks: Record<string, number> | null = marked.size === 0 ? null : Object.fromEntries([...marked.keys()].map((collection) => [collection, 0]));
@@ -561,7 +561,8 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
         const own = await settle(row, { state: "settled", outcome: "skipped", reason: "own-account" });
         return own === null ? ok({ skipped: "own-account" }) : err(own);
       }
-      const dropped = row.area === "content" && row.collection !== null && job.value.omitHiddenBlocks === true ? omittedFields(job.value.manifest, config.exports, true).get(row.collection) : undefined;
+      const snapshot = job.value.omitHiddenBlockFields ?? null;
+      const dropped = row.area === "content" && row.collection !== null && snapshot !== null && Object.hasOwn(snapshot, row.collection) ? snapshot[row.collection] : undefined;
       const request = await requestOf(blobs, route, dropped === undefined ? row : { ...row, data: omitHiddenBlocksIn(row.data, dropped) }, target.value);
       if (isErr(request)) return request;
       let ids: Record<string, string> = {};

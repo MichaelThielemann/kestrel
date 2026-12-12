@@ -12,7 +12,7 @@ export interface ImportChoice {
   /** Let an overwrite remove the hidden blocks of stored documents that the file lacks; without it such entries are skipped. */
   removeHiddenBlocks: boolean;
   /** Drop the hidden blocks of the file's documents from the block fields the server's export routes name, as if the file were marked; the server refuses it when no collection of the file names any. */
-  omitHiddenBlocks?: boolean;
+  omitHiddenBlocks: boolean;
   partBytes: number;
 }
 
@@ -92,7 +92,7 @@ async function readReport(client: TransferClient, id: string): Promise<unknown[]
 export async function runImport(client: TransferClient, file: string, choice: ImportChoice, confirmLoss: ConfirmLoss, reporter: Reporter): Promise<ImportResult> {
   const id = await upload(client, file, choice.partBytes, reporter);
   await client.call("transfer.stage", { params: { id } });
-  await client.call("transfer.check", { params: { id }, json: { mode: choice.mode, ...(choice.omitHiddenBlocks === true ? { omitHiddenBlocks: true } : {}) } });
+  await client.call("transfer.check", { params: { id }, json: { mode: choice.mode, ...(choice.omitHiddenBlocks ? { omitHiddenBlocks: true } : {}) } });
   const checked = await waitFor(client, id, ["checked"], reporter);
   const out = reporter.progress;
   out.write(["check:", ...overview(checked.summary), ""].join("\n"));
@@ -104,7 +104,8 @@ export async function runImport(client: TransferClient, file: string, choice: Im
   }
   if (differing > 0 && choice.conflictMode === "skip") notices.push(`${differing} changed or conflicting entries are left as they are.`);
   const hidden = isRecord(checked.hiddenBlocks) ? Object.values(checked.hiddenBlocks).reduce<number>((sum, n) => sum + (typeof n === "number" ? n : 0), 0) : 0;
-  if (hidden > 0 && choice.conflictMode === "overwrite" && !choice.removeHiddenBlocks) notices.push(`${hidden} entries are left as they are because the file lacks the hidden blocks their stored documents have; --remove-hidden-blocks replaces them as well.`);
+  const lacking = choice.omitHiddenBlocks ? "the import leaves out the hidden blocks" : "the file lacks the hidden blocks";
+  if (hidden > 0 && choice.conflictMode === "overwrite" && !choice.removeHiddenBlocks) notices.push(`${hidden} entries are left as they are because ${lacking} their stored documents have; --remove-hidden-blocks replaces them as well.`);
   out.write(`${notices.join("\n")}\n`);
   if (choice.includeBroken) {
     const broken = brokenLines(await readReport(client, id));
@@ -112,7 +113,7 @@ export async function runImport(client: TransferClient, file: string, choice: Im
   }
   if (differing > 0 && choice.conflictMode === "overwrite") {
     const risk = [`${differing} existing entries will be replaced. Their current content is lost unless the site's version history keeps it.`, "Saves by editors to the same entries while the import runs can be replaced as well."];
-    if (hidden > 0 && choice.removeHiddenBlocks) risk.push(`${hidden} of them lose the hidden blocks of their stored documents, which the file does not carry.`);
+    if (hidden > 0 && choice.removeHiddenBlocks) risk.push(`${hidden} of them lose the hidden blocks of their stored documents, which ${choice.omitHiddenBlocks ? "the import leaves out" : "the file does not carry"}.`);
     if (!(await confirmLoss(risk))) throw new TransferError(`nothing was imported; the checked job ${id} stays until the server removes it`);
   }
   await client.call("transfer.confirm", { params: { id }, json: { conflictMode: choice.conflictMode, ...(choice.includeBroken ? { includeBroken: true } : {}), ...(choice.removeHiddenBlocks ? { removeHiddenBlocks: true } : {}) } });

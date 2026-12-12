@@ -34,7 +34,7 @@
       "fields": [
         "hiddenBlocks",
         "removeHiddenBlocks",
-        "omitHiddenBlocks"
+        "omitHiddenBlockFields"
       ],
       "note": "nullable; transfer-default is in no release yet, so no earlier release reads transfer_jobs; a job an unreleased build stored before reads as one without hidden-block findings whose creator did not agree to remove hidden blocks and that keeps the hidden blocks of its file"
     }

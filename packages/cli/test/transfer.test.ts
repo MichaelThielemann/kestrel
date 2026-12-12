@@ -410,10 +410,12 @@ describe("kestrel transfer", () => {
     const body = async (): Promise<unknown> => expectOk(await target.kestrel.contracts.get(CONTENT).get("pages", id, { locale: "de" }))?.body;
     const kept = await runWithInput(importArgs(target.url, target.description, ["--conflict", "overwrite"]), `${PASSWORD}\n`, dir);
     expect(kept.code, kept.stderr).toBe(0);
-    expect(kept.stderr).toContain("1 entries are left as they are because the file lacks the hidden blocks their stored documents have");
+    expect(kept.stderr).toContain("1 entries are left as they are because the import leaves out the hidden blocks their stored documents have; --remove-hidden-blocks replaces them as well.");
+    expect(kept.stderr).not.toContain("the file lacks");
     expect(await body()).toEqual(stored);
     const removed = await runWithInput(importArgs(target.url, target.description, ["--conflict", "overwrite", "--remove-hidden-blocks"]), `${PASSWORD}\n`, dir);
     expect(removed.code, removed.stderr).toBe(0);
+    expect(removed.stderr).toContain("1 of them lose the hidden blocks of their stored documents, which the import leaves out.");
     expect(await body()).toEqual([visible]);
   });
 

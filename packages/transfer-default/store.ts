@@ -26,7 +26,7 @@ export const JOBS_SCHEMA: Schema = {
   conflictMode: "string",
   includeBroken: "boolean",
   removeHiddenBlocks: "boolean",
-  omitHiddenBlocks: "boolean",
+  omitHiddenBlockFields: "json",
   hiddenBlocks: "json",
   nonce: "string",
   generation: "number",
@@ -196,8 +196,8 @@ export interface JobRow extends Document {
   includeBroken: boolean;
   /** Whether an overwrite may remove stored hidden blocks the file lacks. */
   removeHiddenBlocks: boolean;
-  /** Whether the import drops the hidden blocks of the incoming documents from the block fields their export routes name; chosen with the check pass. */
-  omitHiddenBlocks: boolean;
+  /** Per collection, the fields the import drops the hidden blocks of the incoming documents from, resolved when the check pass started with `omitHiddenBlocks`; `null` without the option. */
+  omitHiddenBlockFields: Record<string, string[]> | null;
   /** Per marked collection, how many entries the check found overwriting stored hidden blocks; `null` before the check pass. */
   hiddenBlocks: Record<string, number> | null;
   nonce: string | null;
@@ -278,4 +278,4 @@ export const UNSCHEDULED = {
 } as const satisfies Partial<EntryRow>;
 
 /** The members of a new job that only the check pass and the import set. */
-export const UNCHECKED = { mode: null, conflictMode: null, includeBroken: false, removeHiddenBlocks: false, omitHiddenBlocks: false, hiddenBlocks: null, nonce: null, generation: 0, wave: null, planned: false, busyAt: 0, summary: null, finishedAt: null, kind: "import", plan: null, runId: null, claimedAt: null, attempts: 0, exportLock: null } as const satisfies Partial<JobRow>;
+export const UNCHECKED = { mode: null, conflictMode: null, includeBroken: false, removeHiddenBlocks: false, omitHiddenBlockFields: null, hiddenBlocks: null, nonce: null, generation: 0, wave: null, planned: false, busyAt: 0, summary: null, finishedAt: null, kind: "import", plan: null, runId: null, claimedAt: null, attempts: 0, exportLock: null } as const satisfies Partial<JobRow>;

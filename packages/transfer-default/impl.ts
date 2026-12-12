@@ -116,7 +116,7 @@ function viewOf(row: JobRow, notChecked: NotChecked[] = []): JobView {
     includeBroken: row.includeBroken,
     removeHiddenBlocks: row.removeHiddenBlocks === true,
     hiddenBlocks: row.hiddenBlocks ?? null,
-    omitHiddenBlocks: row.omitHiddenBlocks === true || row.plan?.omitHiddenBlocks === true,
+    omitHiddenBlocks: (row.omitHiddenBlockFields ?? null) !== null || row.plan?.omitHiddenBlocks === true,
     wave: row.wave,
     summary: row.summary,
     finishedAt: row.finishedAt,

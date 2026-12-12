@@ -38,13 +38,12 @@ export function chosenBlockFields(manifest: unknown, exports: readonly ExportRou
 }
 
 /**
- * Per collection, the fields whose hidden blocks the incoming documents of a job lack: those the manifest marks and,
- * when the job was checked with `omitHiddenBlocks`, the {@link chosenBlockFields} the import drops them from.
+ * Per collection, the fields whose hidden blocks the incoming documents of a job lack: those the manifest marks and
+ * those the import drops them from (`dropped`, the {@link chosenBlockFields} resolved when the check pass started).
  */
-export function omittedFields(manifest: unknown, exports: readonly ExportRoute[], omitHiddenBlocks: boolean): Map<string, string[]> {
+export function omittedFields(manifest: unknown, dropped: Readonly<Record<string, readonly string[]>> | null): Map<string, string[]> {
   const omitted = markedCollections(manifest);
-  if (!omitHiddenBlocks) return omitted;
-  for (const [collection, fields] of chosenBlockFields(manifest, exports)) omitted.set(collection, [...new Set([...(omitted.get(collection) ?? []), ...fields])]);
+  for (const [collection, fields] of Object.entries(dropped ?? {})) omitted.set(collection, [...new Set([...(omitted.get(collection) ?? []), ...fields])]);
   return omitted;
 }
 
