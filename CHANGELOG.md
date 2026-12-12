@@ -20,12 +20,16 @@ against the rule reference.
   characters), numbers, booleans or plain objects of counts (JSON of at most 4096 characters); nested records and
   arrays are left out. `audit.recordModuleEvent:userId` on `transfer.finished` records who ran an import or export,
   with `jobId`, `kind` and `counts`. Data with an event envelope answers `400`; boot fails for an argument that is not
-  a plain member name and for the step on an event no module declares in its `emits`. `audit.anonymize` also drops a
-  param that carries the user's id as a JSON string, such as a key of a JSON param.
+  a plain member name and for the step on an event no module declares in its `emits`.
 - `cli`: `kestrel transfer export` and `import` find the job and report operations of a server that wires the
   kind-scoped steps: an operation running `transfer.readJob:<kind>` or `transfer.readReport:<kind>` of the command's
   kind comes first, one running `transfer.job` or `transfer.report` otherwise. `--path transfer.job=…` and
   `--path transfer.report=…` give either.
+
+### Changed
+
+- `audit-persistence`: `audit.anonymize` also drops a stored param that carries the user's id as a JSON string, such
+  as a key of a JSON param, so it removes more from entries already stored than before.
 
 ### Fixed
 
