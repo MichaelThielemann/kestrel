@@ -41,7 +41,7 @@ function conjuncts(expression: string): string[] {
 /** Returns why a package's license is not allowed, or `null` when it is. */
 export function licenseProblem(name: string, license: string | undefined): string | null {
   if (license === undefined || license.trim() === "") return "declares no license";
-  if (ALLOWED.has(license)) return null;
+  if (conjuncts(license).every((part) => ALLOWED.has(part))) return null;
   if (DUAL_LICENSED[name] === license) return null;
   if (name.startsWith(COPYLEFT_BINARY_NAMESPACE) && conjuncts(license).every((part) => ALLOWED.has(part) || COPYLEFT_BINARIES.has(part))) {
     return null;

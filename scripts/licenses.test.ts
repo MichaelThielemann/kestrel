@@ -85,7 +85,11 @@ describe("licenseProblem", () => {
     expect(licenseProblem("any", license)).toBeNull();
   });
 
-  it.each(["GPL-3.0", "AGPL-3.0-only", "LGPL-3.0-or-later", "MPL-2.0", "(MIT OR GPL-3.0)", "UNLICENSED", "SEE LICENSE IN LICENSE"])("rejects %s", (license) => {
+  it.each(["(BSD-2-Clause AND MIT)", "MIT AND ISC"])("allows the conjunction %s of allowed licenses", (license) => {
+    expect(licenseProblem("any", license)).toBeNull();
+  });
+
+  it.each(["GPL-3.0", "AGPL-3.0-only", "LGPL-3.0-or-later", "MPL-2.0", "(MIT OR GPL-3.0)", "(MIT AND GPL-3.0)", "(MIT AND (ISC OR GPL-3.0))", "UNLICENSED", "SEE LICENSE IN LICENSE"])("rejects %s", (license) => {
     expect(licenseProblem("any", license)).not.toBeNull();
   });
 
