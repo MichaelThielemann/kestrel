@@ -33,6 +33,8 @@ against the rule reference.
     report, `hiddenBlocks` per collection in the job), and `overwrite` skips such an entry with reason `hidden-blocks`
     unless `transfer.confirm` carries `removeHiddenBlocks: true`. A marked file cannot update a document's visible
     blocks and keep its hidden ones; media used only by hidden blocks stay in the file.
+  - `cli`: `kestrel transfer import --remove-hidden-blocks` (only with `--conflict overwrite`) passes that consent;
+    without it the command says how many entries an overwrite leaves alone for their hidden blocks.
   - `migrations-default`: `Block` gains the optional `hidden`.
   - The example instance declares `hidden` in its block schema and leaves hidden blocks out of `resolvePage`,
     `listPages`, `readPage` and its static pages.

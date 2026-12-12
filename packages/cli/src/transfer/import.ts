@@ -9,6 +9,8 @@ export interface ImportChoice {
   mode: "migration" | "import";
   conflictMode: "skip" | "overwrite" | "stop";
   includeBroken: boolean;
+  /** Let an overwrite remove the hidden blocks of stored documents that the file lacks; without it such entries are skipped. */
+  removeHiddenBlocks: boolean;
   partBytes: number;
 }
 
@@ -99,6 +101,8 @@ export async function runImport(client: TransferClient, file: string, choice: Im
     notices.push("With a workflow, a new document keeps the state of the file only where it is the initial state or your account may make a transition into it; otherwise it starts in the initial state and the report names it. A stored document keeps its stored state.");
   }
   if (differing > 0 && choice.conflictMode === "skip") notices.push(`${differing} changed or conflicting entries are left as they are.`);
+  const hidden = isRecord(checked.hiddenBlocks) ? Object.values(checked.hiddenBlocks).reduce<number>((sum, n) => sum + (typeof n === "number" ? n : 0), 0) : 0;
+  if (hidden > 0 && choice.conflictMode === "overwrite" && !choice.removeHiddenBlocks) notices.push(`${hidden} entries are left as they are because the file lacks the hidden blocks their stored documents have; --remove-hidden-blocks replaces them as well.`);
   out.write(`${notices.join("\n")}\n`);
   if (choice.includeBroken) {
     const broken = brokenLines(await readReport(client, id));
@@ -106,9 +110,10 @@ export async function runImport(client: TransferClient, file: string, choice: Im
   }
   if (differing > 0 && choice.conflictMode === "overwrite") {
     const risk = [`${differing} existing entries will be replaced. Their current content is lost unless the site's version history keeps it.`, "Saves by editors to the same entries while the import runs can be replaced as well."];
+    if (hidden > 0 && choice.removeHiddenBlocks) risk.push(`${hidden} of them lose the hidden blocks of their stored documents, which the file does not carry.`);
     if (!(await confirmLoss(risk))) throw new TransferError(`nothing was imported; the checked job ${id} stays until the server removes it`);
   }
-  await client.call("transfer.confirm", { params: { id }, json: { conflictMode: choice.conflictMode, ...(choice.includeBroken ? { includeBroken: true } : {}) } });
+  await client.call("transfer.confirm", { params: { id }, json: { conflictMode: choice.conflictMode, ...(choice.includeBroken ? { includeBroken: true } : {}), ...(choice.removeHiddenBlocks ? { removeHiddenBlocks: true } : {}) } });
   const job = await waitFor(client, id, ["finished"], reporter);
   out.write(["import:", ...overview(job.summary), ""].join("\n"));
   return { job, report: await readReport(client, id) };

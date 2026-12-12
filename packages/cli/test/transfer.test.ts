@@ -39,7 +39,7 @@ const blobstore = defineModule({
   },
 });
 
-const PAGES = { kind: "multi" as const, fields: { title: { type: "text" as const, required: true, localized: true }, related: { type: "ref" as const, to: "pages" } } };
+const PAGES = { kind: "multi" as const, fields: { title: { type: "text" as const, required: true, localized: true }, related: { type: "ref" as const, to: "pages" }, body: { type: "json" as const } } };
 const gate = ["authn.requireUser", "authz.requireRole"];
 const SAVE: PipelineDefinition[] = [
   definePipeline({ name: "createPage", steps: [...gate, "authz.require:pages.write", { atomic: ["references.check:pages", "content.create:pages", "references.index:pages"] }] }),
@@ -328,6 +328,34 @@ describe("kestrel transfer", () => {
     expect(listed.code, listed.stderr).toBe(0);
     expect(listed.stderr).toContain("1 entries are imported although they point at something neither the file nor the site holds");
     expect(listed.stderr).toContain("content.pages Linking (de): related");
+  });
+
+  it("leaves entries whose stored hidden blocks the file lacks alone on overwrite, and replaces them with --remove-hidden-blocks", async () => {
+    const source = await server();
+    const trigger = { kind: "http" as const, name: "test" };
+    const visible = { id: "intro", type: "text", props: { text: "Welcome" } };
+    const stored = [visible, { id: "draft", type: "text", props: { text: "Draft" }, hidden: true }];
+    const id = boundaryCast<{ id: string }>((await source.kestrel.run("seedPage", { trigger, payload: { title: "Start", body: stored } })).result, "json").id;
+    const body = async (): Promise<unknown> => expectOk(await source.kestrel.contracts.get(CONTENT).get("pages", id, { locale: "de" }))?.body;
+    const dir = tempDir("transfer-hidden");
+    dirs.push(dir);
+    const file = join(dir, "site.json");
+    const pages = { kind: "multi", locales: ["de"], fields: { title: "text", related: "ref", body: "json" }, count: 1, hiddenBlocksOmitted: ["body"] };
+    const manifest = { format: "kestrel-transfer", formatVersion: 1, kestrelVersion: "6.1.0", createdAt: new Date().toISOString(), areas: { content: { pages } } };
+    writeFileSync(file, JSON.stringify({ manifest, content: { pages: [{ id, locales: { de: { title: "Start", related: null, body: [visible] } } }] } }));
+    const args = ["transfer", "import", file, "--url", source.url, "--user", "ada", "--mode", "migration", "--conflict", "overwrite", "--yes", "--openapi", source.description, "--poll", "20"];
+
+    const kept = await runWithInput(args, `${PASSWORD}\n`, dir);
+    expect(kept.code, kept.stderr).toBe(0);
+    expect(kept.stderr).toContain("1 entries are left as they are because the file lacks the hidden blocks their stored documents have; --remove-hidden-blocks replaces them as well.");
+    expect(await body()).toEqual(stored);
+
+    const removed = await runWithInput([...args, "--remove-hidden-blocks"], `${PASSWORD}\n`, dir);
+    expect(removed.code, removed.stderr).toBe(0);
+    expect(removed.stderr).toContain("1 of them lose the hidden blocks of their stored documents");
+    expect(await body()).toEqual([visible]);
+
+    expect((await runWithInput(["transfer", "import", file, "--url", source.url, "--user", "ada", "--mode", "migration", "--remove-hidden-blocks"], "", dir)).code).toBe(2);
   });
 
   it("refuses plain http to a server that is not this machine", async () => {

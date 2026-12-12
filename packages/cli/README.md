@@ -39,7 +39,7 @@ kestrel user     set-password <name> [--root <dir>]
 kestrel transfer export --url <server> (--user <name> | --email <address>)
                  (--content <collection>... | --media | --users) [--locale <locale>]... [--out <file>] [--force]
 kestrel transfer import <file> --url <server> (--user <name> | --email <address>) --mode migration|import
-                 [--conflict skip|overwrite|stop] [--include-broken] [--part-bytes <n>] [--report <file>] [--yes]
+                 [--conflict skip|overwrite|stop] [--include-broken] [--remove-hidden-blocks] [--part-bytes <n>] [--report <file>] [--yes]
                  (both: [--code <code>] [--openapi <url or file>] [--path <step>=<METHOD> <path>]... [--poll <ms>] [--json])
 kestrel help [<command>] | kestrel --help | kestrel --version
 ```
@@ -111,7 +111,10 @@ kestrel help [<command>] | kestrel --help | kestrel --version
   prints the check's overview per area and what the import will do (with `--include-broken`, the entries
   whose references point at nothing first), and starts it with `--conflict` (default
   `skip`). Before it replaces stored entries (`--conflict overwrite` with changed or conflicting entries) it
-  says how many and asks; without a terminal it needs `--yes` and otherwise imports nothing. The server's
+  says how many and asks; without a terminal it needs `--yes` and otherwise imports nothing. When the file lacks the
+  hidden blocks of a collection (`hiddenBlocksOmitted` in its manifest), an overwrite leaves each entry whose stored
+  document has hidden blocks as it is and says how many; `--remove-hidden-blocks` (only with `--conflict overwrite`)
+  replaces them too, and the question before the import names how many lose hidden blocks. The server's
   `transfer.advance` moves the jobs on; the command only reads their progress, every `--poll` milliseconds
   (default 1000), and prints it to standard error. The summary lists the notes of the report, such as a
   workflow state a migration did not keep, with document and locale. `--report` writes the import's report as JSON; `--json` prints
