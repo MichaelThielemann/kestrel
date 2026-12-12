@@ -3,6 +3,7 @@ import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Content } from "@michaelthielemann/kestrel-contracts/content";
 import { hiddenBlockCounts } from "@michaelthielemann/kestrel-contracts/helpers/blocks";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import type { ExportRoute } from "./derive.ts";
 import type { CompactRow } from "./rows.ts";
 import type { EntryCheck } from "./store.ts";
 
@@ -16,6 +17,35 @@ export function markedCollections(manifest: unknown): Map<string, string[]> {
     if (Array.isArray(fields) && fields.length > 0) marked.set(collection, fields.filter((field): field is string => typeof field === "string"));
   }
   return marked;
+}
+
+/**
+ * Per collection of a staged manifest whose content export route names `blockFields`, those of the fields the
+ * manifest declares as `json` fields of the collection: the fields an import with `omitHiddenBlocks` drops the
+ * hidden blocks of.
+ */
+export function chosenBlockFields(manifest: unknown, exports: readonly ExportRoute[]): Map<string, string[]> {
+  const chosen = new Map<string, string[]>();
+  const content = isRecord(manifest) && isRecord(manifest.areas) ? manifest.areas.content : undefined;
+  if (!isRecord(content)) return chosen;
+  for (const [collection, declared] of Object.entries(content)) {
+    const types = isRecord(declared) && isRecord(declared.fields) ? declared.fields : {};
+    const named = exports.find((route) => route.area === "content" && route.collection === collection)?.blockFields ?? [];
+    const fields = named.filter((field) => Object.hasOwn(types, field) && types[field] === "json");
+    if (fields.length > 0) chosen.set(collection, fields);
+  }
+  return chosen;
+}
+
+/**
+ * Per collection, the fields whose hidden blocks the incoming documents of a job lack: those the manifest marks and,
+ * when the job was checked with `omitHiddenBlocks`, the {@link chosenBlockFields} the import drops them from.
+ */
+export function omittedFields(manifest: unknown, exports: readonly ExportRoute[], omitHiddenBlocks: boolean): Map<string, string[]> {
+  const omitted = markedCollections(manifest);
+  if (!omitHiddenBlocks) return omitted;
+  for (const [collection, fields] of chosenBlockFields(manifest, exports)) omitted.set(collection, [...new Set([...(omitted.get(collection) ?? []), ...fields])]);
+  return omitted;
 }
 
 /** A marked field of a stored document with how many hidden blocks it holds; `count` is `null` when the document could not be read. */

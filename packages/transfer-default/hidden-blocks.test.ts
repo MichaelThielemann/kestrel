@@ -22,7 +22,7 @@ import eventsQueue from "@michaelthielemann/kestrel-events-queue";
 import persistenceModule from "@michaelthielemann/kestrel-persistence-sqlite";
 import referencesModule from "@michaelthielemann/kestrel-references-default";
 import { configSchema } from "./config.ts";
-import { storedHiddenBlocks } from "./hidden-blocks.ts";
+import { chosenBlockFields, omittedFields, storedHiddenBlocks } from "./hidden-blocks.ts";
 import { planImport } from "./plan.ts";
 import type { CompactRow } from "./rows.ts";
 import type { ReportEntry } from "./control.ts";
@@ -200,16 +200,21 @@ const lines = (archive: Record<string, Uint8Array>, member: string): Record<stri
 const manifestOf = (archive: Record<string, Uint8Array>): Record<string, unknown> => record(JSON.parse(strFromU8(archive["manifest.json"] ?? new Uint8Array())));
 const collectionsOf = (manifest: unknown): Record<string, Record<string, unknown>> => boundaryCast<Record<string, Record<string, unknown>>>(record(record(manifest).areas).content, "json");
 
-async function checkFile(kestrel: Kestrel, headers: Record<string, string>, file: Uint8Array, mode: "migration" | "import"): Promise<{ id: string; checked: Record<string, unknown> }> {
+async function stageFile(kestrel: Kestrel, headers: Record<string, string>, file: Uint8Array): Promise<string> {
   const id = String((await call(kestrel, "t.createUpload", { headers, body: { size: file.length, sha256: sha(file) } })).id);
   await call(kestrel, "t.uploadPart", { headers, params: { id }, payload: { part: "0" }, files: [{ field: "file", filename: "site.zip", contentType: "application/zip", data: file }] });
   await call(kestrel, "t.stage", { headers, params: { id } });
-  await call(kestrel, "t.check", { headers, params: { id }, body: { mode } });
+  return id;
+}
+
+async function checkFile(kestrel: Kestrel, headers: Record<string, string>, file: Uint8Array, mode: "migration" | "import", options: Record<string, unknown> = {}): Promise<{ id: string; checked: Record<string, unknown> }> {
+  const id = await stageFile(kestrel, headers, file);
+  await call(kestrel, "t.check", { headers, params: { id }, body: { mode, ...options } });
   return { id, checked: await until(kestrel, headers, id, ["checked"]) };
 }
 
-async function importFile(kestrel: Kestrel, headers: Record<string, string>, file: Uint8Array, confirm: Record<string, unknown>, mode: "migration" | "import" = "migration"): Promise<{ checked: Record<string, unknown>; report: ReportEntry[] }> {
-  const { id, checked } = await checkFile(kestrel, headers, file, mode);
+async function importFile(kestrel: Kestrel, headers: Record<string, string>, file: Uint8Array, confirm: Record<string, unknown>, mode: "migration" | "import" = "migration", options: Record<string, unknown> = {}): Promise<{ checked: Record<string, unknown>; report: ReportEntry[] }> {
+  const { id, checked } = await checkFile(kestrel, headers, file, mode, options);
   await call(kestrel, "t.confirm", { headers, params: { id }, body: confirm });
   await until(kestrel, headers, id, ["finished"]);
   const report = boundaryCast<{ items: ReportEntry[] }>(await call(kestrel, "t.report", { headers, params: { id }, query: { limit: "500" }, payload: { limit: "500" } }), "json").items;
@@ -369,6 +374,93 @@ describe("transfer/default: importing a file that lacks hidden blocks", () => {
       ["en", "changed", "skipped", "hidden-blocks", [{ field: "body", count: 1 }]],
     ]);
     expect(await stored(target, "pages", site.home, "de")).toMatchObject({ body: BODY });
+  });
+});
+
+describe("transfer/default: an import that drops the hidden blocks of a complete file", () => {
+  const OMIT = { omitHiddenBlocks: true };
+
+  async function prepared(): Promise<{ target: Kestrel; site: Site; full: Uint8Array }> {
+    const source = await boot();
+    const site = await seed(source);
+    const full = (await exportFile(source, site.admin, { content: ["pages", "settings"] })).file;
+    const target = await boot();
+    const owner = { "x-user-id": String((await call(target, "seedUser", { body: { username: "owner", password: "a long enough password", roles: ["admin"] } })).id) };
+    await importFile(target, owner, full, {});
+    await call(target, "seedPageUpdate", { params: { id: site.about }, body: { title: "Wir" }, payload: { locale: "de" } });
+    return { target, site: { ...site, admin: owner }, full };
+  }
+
+  it("writes new documents without the hidden blocks of the block fields, and the job shows the choice", async () => {
+    const source = await boot();
+    const site = await seed(source);
+    const { file, archive } = await exportFile(source, site.admin, { content: ["pages", "settings"] });
+    for (const declared of Object.values(collectionsOf(manifestOf(archive)))) expect(declared).not.toHaveProperty("hiddenBlocksOmitted");
+    const target = await boot();
+    const owner = { "x-user-id": String((await call(target, "seedUser", { body: { username: "owner", password: "a long enough password", roles: ["admin"] } })).id) };
+    const { checked, report } = await importFile(target, owner, file, {}, "migration", OMIT);
+    expect(checked).toMatchObject({ omitHiddenBlocks: true, hiddenBlocks: { pages: 0, settings: 0 } });
+    expect(report.filter((entry) => entry.outcome !== "created" && entry.outcome !== "updated")).toEqual([]);
+    expect(await stored(target, "pages", site.home, "de")).toMatchObject({ title: "Start", body: VISIBLE });
+    expect(await stored(target, "pages", site.home, "en")).toMatchObject({ body: [text("hello")] });
+    expect(await stored(target, "settings", undefined, "de")).toMatchObject({ footer: [text("contact")] });
+    expect(await stored(target, "pages", site.about, "de")).toMatchObject({ body: [text("plain")] });
+  });
+
+  it("keeps every hidden block without the option, and the job shows that the option was not chosen", async () => {
+    const source = await boot();
+    const site = await seed(source);
+    const { file } = await exportFile(source, site.admin, { content: ["pages"] });
+    const target = await boot();
+    const owner = { "x-user-id": String((await call(target, "seedUser", { body: { username: "owner", password: "a long enough password", roles: ["admin"] } })).id) };
+    const { checked } = await importFile(target, owner, file, {}, "migration", { omitHiddenBlocks: false });
+    expect(checked).toMatchObject({ omitHiddenBlocks: false, hiddenBlocks: null });
+    expect(await stored(target, "pages", site.home, "de")).toMatchObject({ body: BODY });
+  });
+
+  it("counts the stored hidden blocks, and an overwrite without consent skips those entries and keeps them", async () => {
+    const { target, site, full } = await prepared();
+    const { checked, report } = await importFile(target, site.admin, full, { conflictMode: "overwrite" }, "migration", OMIT);
+    expect(checked).toMatchObject({ omitHiddenBlocks: true, hiddenBlocks: { pages: 2, settings: 2 }, removeHiddenBlocks: false });
+    const entry = (collection: string, locale: string, sourceId: string | null) => report.find((line) => line.collection === collection && line.locale === locale && line.sourceId === sourceId);
+    expect(entry("pages", "de", site.home)).toMatchObject({ check: "changed", outcome: "skipped", reason: "hidden-blocks", problems: { hiddenBlocks: [{ field: "body", count: 3 }] } });
+    expect(entry("pages", "en", site.home)).toMatchObject({ outcome: "skipped", reason: "hidden-blocks", problems: { hiddenBlocks: [{ field: "body", count: 1 }] } });
+    expect(entry("settings", "de", null)).toMatchObject({ outcome: "skipped", reason: "hidden-blocks", problems: { hiddenBlocks: [{ field: "footer", count: 1 }] } });
+    expect(entry("pages", "de", site.about)).toMatchObject({ outcome: "updated" });
+    expect(await stored(target, "pages", site.home, "de")).toMatchObject({ body: BODY });
+    expect(await stored(target, "settings", undefined, "en")).toMatchObject({ footer: FOOTER });
+    expect(await stored(target, "pages", site.about, "de")).toMatchObject({ title: "Über uns" });
+  });
+
+  it("removes the stored hidden blocks on overwrite when the creator agrees", async () => {
+    const { target, site, full } = await prepared();
+    const { report } = await importFile(target, site.admin, full, { conflictMode: "overwrite", removeHiddenBlocks: true }, "migration", OMIT);
+    expect(report.filter((line) => line.outcome !== "updated").map((line) => [line.collection, line.locale, line.outcome, line.reason])).toEqual([]);
+    expect(await stored(target, "pages", site.home, "de")).toMatchObject({ body: VISIBLE });
+    expect(await stored(target, "pages", site.home, "en")).toMatchObject({ body: [text("hello")] });
+    expect(await stored(target, "settings", undefined, "de")).toMatchObject({ footer: [text("contact")] });
+  });
+
+  it("refuses the option when no collection of the file has an export route that names block fields, and an option that is not a boolean", async () => {
+    const source = await boot();
+    const site = await seed(source);
+    const { file } = await exportFile(source, site.admin, { content: ["pages", "settings"] });
+    const target = await boot(PLAIN);
+    const owner = { "x-user-id": String((await call(target, "seedUser", { body: { username: "owner", password: "a long enough password", roles: ["admin"] } })).id) };
+    const id = await stageFile(target, owner, file);
+    const refused = await target.run("t.check", { trigger: http, headers: owner, params: { id }, body: { mode: "migration", omitHiddenBlocks: true } });
+    expect(refused).toMatchObject({ status: 400, details: { reason: "omit-hidden-blocks" } });
+    expect(JSON.stringify(refused)).toContain('omitHiddenBlocks needs a collection of the file whose export route names its block fields (blockFields) as json fields of the file, and none of \\"pages\\", \\"settings\\" does');
+    expect((await target.run("t.check", { trigger: http, headers: owner, params: { id }, body: { mode: "migration", omitHiddenBlocks: "yes" } })).status).toBe(400);
+    expect((await call(target, "t.job", { headers: owner, params: { id } })).phase).toBe("staged");
+  });
+
+  it("adds the chosen block fields to the fields a manifest marks, and only json fields the file declares", () => {
+    const manifest = { areas: { content: { pages: { fields: { body: "json", title: "text" }, hiddenBlocksOmitted: ["body"] }, settings: { fields: { footer: "text" } } } } };
+    expect(chosenBlockFields(manifest, EXPORTS)).toEqual(new Map([["pages", ["body"]]]));
+    expect(omittedFields(manifest, EXPORTS, false)).toEqual(new Map([["pages", ["body"]]]));
+    expect(omittedFields({ areas: { content: { pages: { fields: { body: "json" } }, settings: { fields: { footer: "json" } } } } }, EXPORTS, true)).toEqual(new Map([["pages", ["body"]], ["settings", ["footer"]]]));
+    expect(omittedFields({ areas: { content: { pages: { fields: { body: "json" } } } } }, PLAIN, true)).toEqual(new Map());
   });
 });
 

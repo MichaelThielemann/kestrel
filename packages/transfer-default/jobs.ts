@@ -9,10 +9,11 @@ import type { Content } from "@michaelthielemann/kestrel-contracts/content";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
+import { omitHiddenBlocksIn } from "@michaelthielemann/kestrel-contracts/helpers/blocks";
 import type { FoundRef, ImportCheck, TransferReportLine } from "@michaelthielemann/kestrel-contracts/transferContext";
 import type { TransferConfig } from "./config.ts";
 import { checkPipelineOf, CONTENT_KINDS, scheduledEvent, type RouteKind, type TransferRoute } from "./derive.ts";
-import { markedCollections, storedHiddenBlocks } from "./hidden-blocks.ts";
+import { omittedFields, storedHiddenBlocks } from "./hidden-blocks.ts";
 import { completeChecks, outsideRefs, planImport, summarize, targetKey, type Decision } from "./plan.ts";
 import { compactRows, requestOf, storedKeys, type LoadedEntry } from "./rows.ts";
 
@@ -188,7 +189,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     if (isErr(stored)) return stored.error;
     const canRelink = (collection: string): boolean => routeOf("update", collection) !== undefined || routeOf("set", collection) !== undefined;
     const changed = completeChecks(rows.value, stored.value, canRelink);
-    const marked = markedCollections(job.manifest);
+    const marked = omittedFields(job.manifest, config.exports, job.omitHiddenBlocks === true);
     const hidden = await storedHiddenBlocks(deps.content, rows.value, (row) => changed.get(row.n) ?? row.check, marked);
     if (isErr(hidden)) return hidden.error;
     const hiddenBlocks: Record<string, number> | null = marked.size === 0 ? null : Object.fromEntries([...marked.keys()].map((collection) => [collection, 0]));
@@ -560,7 +561,8 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
         const own = await settle(row, { state: "settled", outcome: "skipped", reason: "own-account" });
         return own === null ? ok({ skipped: "own-account" }) : err(own);
       }
-      const request = await requestOf(blobs, route, row, target.value);
+      const dropped = row.area === "content" && row.collection !== null && job.value.omitHiddenBlocks === true ? omittedFields(job.value.manifest, config.exports, true).get(row.collection) : undefined;
+      const request = await requestOf(blobs, route, dropped === undefined ? row : { ...row, data: omitHiddenBlocksIn(row.data, dropped) }, target.value);
       if (isErr(request)) return request;
       let ids: Record<string, string> = {};
       if (event.pass !== "check" && CONTENT_KINDS.includes(route.kind)) {

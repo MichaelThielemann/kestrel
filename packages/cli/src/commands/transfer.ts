@@ -158,6 +158,7 @@ async function importCommand(args: StrictArgs, file: string | undefined, reporte
     conflictMode: oneOf(args, "conflict", ["skip", "overwrite", "stop"], "skip"),
     includeBroken: args.booleans.has("include-broken"),
     removeHiddenBlocks: args.booleans.has("remove-hidden-blocks"),
+    omitHiddenBlocks: args.booleans.has("omit-hidden-blocks"),
     partBytes: positiveInt(args, "part-bytes", DEFAULT_PART_BYTES),
   };
   if (choice.removeHiddenBlocks && choice.conflictMode !== "overwrite") throw new UsageError("--remove-hidden-blocks takes effect only with --conflict overwrite");

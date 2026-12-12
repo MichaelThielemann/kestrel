@@ -443,7 +443,10 @@ node is left out with its whole subtree, whatever its children carry.
   `site.omitHiddenBlocks` always leaves them out of the fields that step names, sets the same marker and warns at boot
   (`module-warning`, check `export-omits-hidden-blocks`). Importing a marked file counts, per entry, the hidden blocks
   of the stored document in the marked fields (`problems.hiddenBlocks`); an overwrite skips such an entry with reason
-  `hidden-blocks` unless `transfer.confirm` carries `removeHiddenBlocks: true`. A marked file cannot update a
+  `hidden-blocks` unless `transfer.confirm` carries `removeHiddenBlocks: true`. `transfer.check` with
+  `omitHiddenBlocks: true` treats a file without the marker the same way: it drops the hidden blocks of the incoming
+  documents from the `blockFields` of each collection's export route and protects the stored ones as for a marked
+  file, and answers `400` when no collection of the file names `blockFields`. A marked file cannot update a
   document's visible blocks and keep its hidden ones, and media used only by hidden blocks stay in the file.
 
 Hidden means not delivered, not confidential. A medium used only in a hidden block keeps its public URL and stays

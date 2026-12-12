@@ -35,6 +35,8 @@ export interface JobView {
   removeHiddenBlocks: boolean;
   /** After the check pass of a file that marks collections as lacking hidden blocks: per such collection, how many entries would overwrite a stored document that has hidden blocks in a marked field. */
   hiddenBlocks: Record<string, number> | null;
+  /** Whether the job leaves hidden blocks out of the block fields its routes name: an export started with `omitHiddenBlocks`, or an import whose check pass was started with it. */
+  omitHiddenBlocks: boolean;
   wave: number | null;
   /** Per area, the entries per check status (after the check pass) or per outcome (once finished). */
   summary: Summary | null;
@@ -72,8 +74,8 @@ export interface TransferDefault {
   job(jobId: string): Promise<Result<JobView | null, KestrelError>>;
   /** Removes uploads past `uploadTtlSeconds`, exports past `exportTtlSeconds` and jobs past `jobRetentionDays`, with their parts and staged files. */
   sweep(): Promise<Result<{ removed: number }, KestrelError>>;
-  /** Starts the check pass of the caller's staged or checked job in `mode`. */
-  check(jobId: string, userId: string, mode: Mode): Promise<Result<JobView, KestrelError>>;
+  /** Starts the check pass of the caller's staged or checked job in `mode`; `omitHiddenBlocks` drops the hidden blocks of the incoming documents from the block fields their export routes name. */
+  check(jobId: string, userId: string, mode: Mode, omitHiddenBlocks?: boolean): Promise<Result<JobView, KestrelError>>;
   /** Confirms the caller's checked job and starts its import; `removeHiddenBlocks` lets an overwrite remove stored hidden blocks the file lacks. */
   confirm(jobId: string, userId: string, conflictMode: ConflictMode, includeBroken: boolean, removeHiddenBlocks?: boolean): Promise<Result<JobView, KestrelError>>;
   /** Cancels a job; entries already written stay. */
@@ -114,6 +116,7 @@ function viewOf(row: JobRow, notChecked: NotChecked[] = []): JobView {
     includeBroken: row.includeBroken,
     removeHiddenBlocks: row.removeHiddenBlocks === true,
     hiddenBlocks: row.hiddenBlocks ?? null,
+    omitHiddenBlocks: row.omitHiddenBlocks === true || row.plan?.omitHiddenBlocks === true,
     wave: row.wave,
     summary: row.summary,
     finishedAt: row.finishedAt,
@@ -199,7 +202,7 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
     control,
     exporter,
     attached,
-    check: async (jobId, userId, mode) => view(await control.check(jobId, userId, mode)),
+    check: async (jobId, userId, mode, omitHiddenBlocks = false) => view(await control.check(jobId, userId, mode, omitHiddenBlocks)),
     confirm: async (jobId, userId, conflictMode, includeBroken, removeHiddenBlocks = false) => view(await control.confirm(jobId, userId, conflictMode, includeBroken, removeHiddenBlocks)),
     cancel: async (jobId) => view(await control.cancel(jobId)),
     retry: async (jobId, userId) => view(await control.retry(jobId, userId)),

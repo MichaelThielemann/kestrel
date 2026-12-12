@@ -60,6 +60,7 @@ const JOB: JsonSchema = {
     conflictMode: { type: ["string", "null"], enum: [...CONFLICT_MODES, null] },
     includeBroken: { type: "boolean" },
     removeHiddenBlocks: { type: "boolean" },
+    omitHiddenBlocks: { type: "boolean" },
     hiddenBlocks: { type: ["object", "null"], additionalProperties: { type: "integer" } },
     wave: { type: ["integer", "null"] },
     summary: SUMMARY,
@@ -68,7 +69,7 @@ const JOB: JsonSchema = {
     progress: { type: "object", properties: { total: { type: "integer" }, settled: { type: "integer" } }, required: ["total", "settled"] },
     notChecked: { type: "array", items: { type: "object", properties: { pipeline: { type: "string" }, step: { type: "string" } }, required: ["pipeline", "step"] } },
   },
-  required: ["id", "kind", "phase", "size", "received", "parts", "createdAt", "expiresAt", "failure", "manifest", "counts", "mode", "conflictMode", "includeBroken", "removeHiddenBlocks", "hiddenBlocks", "wave", "summary", "finishedAt", "notChecked"],
+  required: ["id", "kind", "phase", "size", "received", "parts", "createdAt", "expiresAt", "failure", "manifest", "counts", "mode", "conflictMode", "includeBroken", "removeHiddenBlocks", "omitHiddenBlocks", "hiddenBlocks", "wave", "summary", "finishedAt", "notChecked"],
 };
 
 const HIDDEN_BLOCKS: JsonSchema = { type: "array", items: { type: "object", properties: { field: { type: "string" }, count: { type: ["integer", "null"] } }, required: ["field", "count"] } };
@@ -255,8 +256,9 @@ export default defineModule({
     check: async (ctx: Context) => {
       if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
       const mode = ctx.body.mode;
-      if (mode !== "migration" && mode !== "import") return ctx.fail("VALIDATION", "transfer.check: mode must be migration or import");
-      const checked = await transfer.check(ctx.params.id, userOf(ctx, "check"), mode);
+      const omitHiddenBlocks = ctx.body.omitHiddenBlocks ?? false;
+      if ((mode !== "migration" && mode !== "import") || typeof omitHiddenBlocks !== "boolean") return ctx.fail("VALIDATION", "transfer.check: mode must be migration or import, and omitHiddenBlocks a boolean");
+      const checked = await transfer.check(ctx.params.id, userOf(ctx, "check"), mode, omitHiddenBlocks);
       if (isErr(checked)) return ctx.fail(checked.error);
       return ok({ ...ctx, result: checked.value });
     },
@@ -401,12 +403,12 @@ export default defineModule({
       output: { type: "object", properties: { removed: { type: "integer" } }, required: ["removed"] },
     },
     check: {
-      summary: "Start the check pass of the caller's staged (or already checked) job params.id: mode migration keeps the file's ids, import gives new ones. Every entry runs its check pipeline once, as the caller, and writes nothing; transfer.advance raises the entries. For a collection the file marks as lacking hidden blocks, it counts the hidden blocks each stored document holds in the marked fields",
+      summary: "Start the check pass of the caller's staged (or already checked) job params.id: mode migration keeps the file's ids, import gives new ones. Every entry runs its check pipeline once, as the caller, and writes nothing; transfer.advance raises the entries. omitHiddenBlocks (default false) drops the hidden blocks of the incoming documents from the blockFields each collection's export route names, as if the file were marked. For a collection the file marks as lacking hidden blocks, or whose hidden blocks omitHiddenBlocks drops, it counts the hidden blocks each stored document holds in those fields",
       reads: ["params.id", "identity", "body"],
       writes: ["result"],
-      input: { type: "object", properties: { mode: { type: "string", enum: MODES } }, required: ["mode"], additionalProperties: false },
+      input: { type: "object", properties: { mode: { type: "string", enum: MODES }, omitHiddenBlocks: { type: "boolean" } }, required: ["mode"], additionalProperties: false },
       output: JOB,
-      errors: { 400: "missing id or mode", 404: "no job params.id of the caller", 409: "the job is neither staged nor checked" },
+      errors: { 400: "missing id or mode, an omitHiddenBlocks that is not a boolean, or omitHiddenBlocks when no collection of the file has an export route that names blockFields (`details.reason` `omit-hidden-blocks`)", 404: "no job params.id of the caller", 409: "the job is neither staged nor checked" },
     },
     confirm: {
       summary: "Start the import of the checked job params.id; only the user who created the job may. conflictMode skip (default) leaves changed and conflicting entries alone, overwrite writes over them, stop refuses to start while the check found any; includeBroken imports entries whose links or media ids point at nothing; removeHiddenBlocks, only with overwrite, lets it write over stored documents whose hidden blocks the file lacks, which it otherwise skips (reason hidden-blocks)",

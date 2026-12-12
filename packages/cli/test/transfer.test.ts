@@ -381,6 +381,42 @@ describe("kestrel transfer", () => {
     expect(jobs.items.map((job) => job.manifest)).toMatchObject([{ areas: { content: { pages: { count: 1, hiddenBlocksOmitted: ["body"] } } } }]);
   });
 
+  it("drops the hidden blocks of an unmarked file with import --omit-hidden-blocks, and prints the server's reason when no collection names its block fields", async () => {
+    const trigger = { kind: "http" as const, name: "test" };
+    const visible = { id: "intro", type: "text", props: { text: "Welcome" } };
+    const stored = [visible, { id: "draft", type: "text", props: { text: "Draft" }, hidden: true }];
+    const dir = tempDir("transfer-import-omit");
+    dirs.push(dir);
+    const file = join(dir, "site.json");
+    const pages = { kind: "multi", locales: ["de"], fields: { title: "text", related: "ref", body: "json" }, count: 1 };
+    const manifest = { format: "kestrel-transfer", formatVersion: 1, kestrelVersion: "6.1.0", createdAt: new Date().toISOString(), areas: { content: { pages } } };
+    const write = (id: string) => writeFileSync(file, JSON.stringify({ manifest, content: { pages: [{ id, locales: { de: { title: "Start", related: null, body: stored } } }] } }));
+    const importArgs = (url: string, description: string, extra: string[]) => ["transfer", "import", file, "--url", url, "--user", "ada", "--mode", "migration", "--omit-hidden-blocks", ...extra, "--yes", "--openapi", description, "--poll", "20"];
+
+    const plain = await server();
+    write("11111111-1111-4111-8111-111111111111");
+    const refused = await runWithInput(importArgs(plain.url, plain.description, []), `${PASSWORD}\n`, dir);
+    expect(refused.code).toBe(1);
+    expect(refused.stderr).toContain('omitHiddenBlocks needs a collection of the file whose export route names its block fields (blockFields) as json fields of the file, and none of "pages" does');
+
+    const fresh = await server({ blockFields: ["body"] });
+    const created = await runWithInput(importArgs(fresh.url, fresh.description, []), `${PASSWORD}\n`, dir);
+    expect(created.code, created.stderr).toBe(0);
+    expect(expectOk(await fresh.kestrel.contracts.get(CONTENT).get("pages", "11111111-1111-4111-8111-111111111111", { locale: "de" }))?.body).toEqual([visible]);
+
+    const target = await server({ blockFields: ["body"] });
+    const id = boundaryCast<{ id: string }>((await target.kestrel.run("seedPage", { trigger, payload: { title: "Alt", body: stored } })).result, "json").id;
+    write(id);
+    const body = async (): Promise<unknown> => expectOk(await target.kestrel.contracts.get(CONTENT).get("pages", id, { locale: "de" }))?.body;
+    const kept = await runWithInput(importArgs(target.url, target.description, ["--conflict", "overwrite"]), `${PASSWORD}\n`, dir);
+    expect(kept.code, kept.stderr).toBe(0);
+    expect(kept.stderr).toContain("1 entries are left as they are because the file lacks the hidden blocks their stored documents have");
+    expect(await body()).toEqual(stored);
+    const removed = await runWithInput(importArgs(target.url, target.description, ["--conflict", "overwrite", "--remove-hidden-blocks"]), `${PASSWORD}\n`, dir);
+    expect(removed.code, removed.stderr).toBe(0);
+    expect(await body()).toEqual([visible]);
+  });
+
   it("refuses plain http to a server that is not this machine", async () => {
     const result = await runWithInput(["transfer", "export", "--url", "http://example.org", "--user", "ada", "--users"], "", process.cwd());
     expect(result.code).toBe(2);

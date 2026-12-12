@@ -32,12 +32,17 @@ against the rule reference.
     hidden blocks of each stored document it would overwrite (`problems.hiddenBlocks: [{ field, count }]` in the
     report, `count: null` for a document that cannot be read, `hiddenBlocks` per collection in the job), and
     `overwrite` skips such an entry with reason `hidden-blocks` unless `transfer.confirm` carries
-    `removeHiddenBlocks: true`, which `skip` and `stop` refuse. A marked file cannot update a document's visible
+    `removeHiddenBlocks: true`, which `skip` and `stop` refuse. `transfer.check` takes `omitHiddenBlocks` (default
+    `false`): the import drops the hidden blocks of a file without the marker from the `blockFields` of each
+    collection's export route, counts and protects the stored ones in the same way, shows the choice as
+    `omitHiddenBlocks` in the job, and answers `400` (`details.reason` `omit-hidden-blocks`) when no collection of the
+    file names `blockFields`. A marked file cannot update a document's visible
     blocks and keep its hidden ones; media used only by hidden blocks stay in the file.
   - `cli`: `kestrel transfer import --remove-hidden-blocks` (only with `--conflict overwrite`) passes that consent;
     without it the command says how many entries an overwrite leaves alone for their hidden blocks.
     `kestrel transfer export --omit-hidden-blocks` sends `omitHiddenBlocks`; the server's refusal when no chosen
-    collection names `blockFields` is printed as its reason.
+    collection names `blockFields` is printed as its reason. `kestrel transfer import --omit-hidden-blocks` sends
+    `omitHiddenBlocks` with the check.
   - `migrations-default`: `Block` gains the optional `hidden`.
   - The example instance declares `hidden` in its block schema and leaves hidden blocks out of `resolvePage`,
     `listPages`, `readPage` and its static pages.

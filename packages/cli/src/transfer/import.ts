@@ -11,6 +11,8 @@ export interface ImportChoice {
   includeBroken: boolean;
   /** Let an overwrite remove the hidden blocks of stored documents that the file lacks; without it such entries are skipped. */
   removeHiddenBlocks: boolean;
+  /** Drop the hidden blocks of the file's documents from the block fields the server's export routes name, as if the file were marked; the server refuses it when no collection of the file names any. */
+  omitHiddenBlocks?: boolean;
   partBytes: number;
 }
 
@@ -90,7 +92,7 @@ async function readReport(client: TransferClient, id: string): Promise<unknown[]
 export async function runImport(client: TransferClient, file: string, choice: ImportChoice, confirmLoss: ConfirmLoss, reporter: Reporter): Promise<ImportResult> {
   const id = await upload(client, file, choice.partBytes, reporter);
   await client.call("transfer.stage", { params: { id } });
-  await client.call("transfer.check", { params: { id }, json: { mode: choice.mode } });
+  await client.call("transfer.check", { params: { id }, json: { mode: choice.mode, ...(choice.omitHiddenBlocks === true ? { omitHiddenBlocks: true } : {}) } });
   const checked = await waitFor(client, id, ["checked"], reporter);
   const out = reporter.progress;
   out.write(["check:", ...overview(checked.summary), ""].join("\n"));
