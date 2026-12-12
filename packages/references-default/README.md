@@ -25,7 +25,8 @@ branch without `type` fits any value), `properties`, `additionalProperties` and 
 towards finding an id. A key that does not name a `json` field of the model, or a file that cannot be
 read, fails setup. A file is read once at setup; with `watch: true` it is read again when its
 modification time changes, and a failed re-read keeps the last good schema, as does a re-read whose
-`x-kestrel-accept` setup would refuse.
+`x-kestrel-accept` setup would refuse; such a file is logged as a warning once and not read again until
+its modification time changes.
 The index rebuilds itself at boot whenever its extraction config changes: setup hashes the targets,
 the `ref` and `json` fields, the locales and the keywords the walk reads of each schema, compares the
 hash with the one stored in `references_meta`, and on a difference (or no stored hash) rebuilds the
@@ -58,7 +59,7 @@ for a `ref` field `DANGLING_REF` answers first, and an id inside a `json` field 
 before. Code and status are exported as `MEDIA_TYPE_NOT_ACCEPTED` and `MEDIA_TYPE_NOT_ACCEPTED_STATUS`, the
 keyword as `ACCEPT_KEYWORD` next to `REF_KEYWORD`, all from `@michaelthielemann/kestrel-references-default/impl`.
 Setup fails for an `accept` key that is not a `ref` field to a media target, for a pattern that is not one
-of these forms, and for a schema whose `x-kestrel-accept` is not a non-empty list of them, has no
+of these forms (as `isMediaTypePattern` from the same helper decides, so `*/png` or `video/*mp4` fails), and for a schema whose `x-kestrel-accept` is not a non-empty list of them, has no
 `x-kestrel-ref` next to it, or sits next to a configured target that is not a media target. The patterns
 need `media@1`, which every media target needs already: without a module that provides it no media target can
 be configured, so setup fails for an `accept` key, and an `x-kestrel-accept` next to a target that is not

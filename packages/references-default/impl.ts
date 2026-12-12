@@ -7,8 +7,8 @@ import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
 import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
 import type { FoundRef } from "@michaelthielemann/kestrel-contracts/transferContext";
 import { isGeneratedId } from "@michaelthielemann/kestrel-contracts/helpers/transfer";
-import { mediaTypeMatches } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
-import { acceptProblems, isAcceptPattern, schemaRefPositions, walkedProjection, type ValuePath } from "./schema-refs.ts";
+import { isMediaTypePattern, mediaTypeMatches } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
+import { acceptProblems, carriesAccept, schemaRefPositions, walkedProjection, type ValuePath } from "./schema-refs.ts";
 import { fieldWalk, type FieldRef } from "./walk.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
@@ -123,6 +123,9 @@ const PAGE = 100;
 
 type SchemaReader = () => Promise<Record<string, unknown>>;
 
+/** Where `createReferencesDefault` reports a problem it keeps working through, such as a watched schema file it refuses. */
+export type Warn = (message: string, data?: Record<string, unknown>) => void;
+
 /** Reads a JSON Schema file, throwing with the field and path when it is missing or not a JSON object. */
 export async function readSchemaFile(key: string, path: string): Promise<SchemaSource> {
   let parsed: unknown;
@@ -137,16 +140,23 @@ export async function readSchemaFile(key: string, path: string): Promise<SchemaS
   return { schema: parsed, file: { path, mtimeMs } };
 }
 
-function schemaReader(key: string, source: SchemaSource, watch: boolean, problems: (schema: Record<string, unknown>) => string[]): SchemaReader {
+function schemaReader(key: string, source: SchemaSource, watch: boolean, problems: (schema: Record<string, unknown>) => string[], warn: Warn): SchemaReader {
   let cached = { schema: structuredClone(source.schema), mtimeMs: source.file?.mtimeMs };
+  let refusedMtimeMs: number | undefined;
   const file = source.file;
   if (!watch || file === undefined) return async () => cached.schema;
   return async () => {
     try {
       const { mtimeMs } = await stat(file.path);
-      if (cached.mtimeMs === mtimeMs) return cached.schema;
+      if (cached.mtimeMs === mtimeMs || refusedMtimeMs === mtimeMs) return cached.schema;
       const next = (await readSchemaFile(key, file.path)).schema;
-      if (problems(next).length === 0) cached = { schema: next, mtimeMs };
+      const found = problems(next);
+      if (found.length === 0) {
+        cached = { schema: next, mtimeMs };
+      } else {
+        refusedMtimeMs = mtimeMs;
+        warn(`references/default: schema "${key}" keeps its last good version: ${found.join("; ")}`, { schema: key, path: file.path });
+      }
     } catch {
       return cached.schema;
     }
@@ -175,7 +185,7 @@ export function extractionHash(config: Config, model: ContentModel): string {
   return createHash("sha256").update(JSON.stringify(canonical(input))).digest("hex");
 }
 
-export function createReferencesDefault(config: Config, content: Content, db: Persistence, now: () => number = Date.now, media?: MediaFiles): References {
+export function createReferencesDefault(config: Config, content: Content, db: Persistence, now: () => number = Date.now, media?: MediaFiles, warn: Warn = () => {}): References {
   const model = content.model();
   const locales = model.locales ?? [];
   const fieldsOfType = (type: string, kind: FieldType): Array<[string, FieldDefinition]> =>
@@ -205,7 +215,7 @@ export function createReferencesDefault(config: Config, content: Content, db: Pe
     if (fieldAt(key)?.type !== "json") throw new Error(`references/default: schema "${key}" must name a json field of the content model`);
     const problems = schemaProblems(source.schema);
     if (problems.length > 0) throw new Error(`references/default: schema "${key}": ${problems.join("; ")}`);
-    schemas.set(key, schemaReader(key, source, config.watch === true, schemaProblems));
+    schemas.set(key, schemaReader(key, source, config.watch === true, schemaProblems, warn));
   }
   for (const [name, target] of Object.entries(config.targets)) {
     if ("media" in target && media === undefined) throw new Error(`references/default: target "${name}" reads media@1, but no module provides it`);
@@ -215,7 +225,7 @@ export function createReferencesDefault(config: Config, content: Content, db: Pe
     const def = fieldAt(key);
     if (def?.type !== "ref") throw new Error(`references/default: accept "${key}" must name a ref field of the content model`);
     if (mediaTarget(def.to ?? "") !== true) throw new Error(`references/default: accept "${key}" needs a ref field to a media target, and "${def.to ?? ""}" is not one`);
-    const bad = patterns.filter((pattern) => !isAcceptPattern(pattern));
+    const bad = patterns.filter((pattern) => !isMediaTypePattern(pattern));
     if (patterns.length === 0 || bad.length > 0) throw new Error(`references/default: accept "${key}" must list media type patterns such as "video/*" or "video/mp4"${bad.length > 0 ? `, not ${bad.map((pattern) => JSON.stringify(pattern)).join(", ")}` : ""}`);
     accepted.set(key, [...patterns]);
   }
@@ -244,6 +254,15 @@ export function createReferencesDefault(config: Config, content: Content, db: Pe
     return ok(row.value !== null);
   };
 
+  const acceptCarriers = new WeakMap<Record<string, unknown>, boolean>();
+  const acceptIn = (schema: Record<string, unknown>): boolean => {
+    let carries = acceptCarriers.get(schema);
+    if (carries === undefined) {
+      carries = carriesAccept(schema);
+      acceptCarriers.set(schema, carries);
+    }
+    return carries;
+  };
   const schemaOf = async (type: string, field: string): Promise<Record<string, unknown> | undefined> => {
     const reader = schemas.get(`${type}.${field}`);
     return reader === undefined ? undefined : reader();
@@ -349,7 +368,7 @@ export function createReferencesDefault(config: Config, content: Content, db: Pe
       for (const [field] of fieldsOfType(type, "json")) {
         if (!Object.hasOwn(data, field)) continue;
         const schema = await schemaOf(type, field);
-        if (schema === undefined) continue;
+        if (schema === undefined || !acceptIn(schema)) continue;
         for (const { target, id, path, accept } of schemaRefPositions(schema, data[field])) if (accept !== undefined && mediaTarget(target) === true) want({ field, path, to: target, id, accept });
       }
       if (wanted.size === 0 || media === undefined) return ok([]);

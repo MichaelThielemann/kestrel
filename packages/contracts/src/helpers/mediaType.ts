@@ -132,6 +132,26 @@ export function mediaTypeMatches(pattern: string, mediaType: string): boolean {
   return wanted === type;
 }
 
+/**
+ * Whether `pattern` has a form {@link mediaTypeMatches} gives a wildcard meaning or names one type with: `*`,
+ * `type/subtype`, `type/*` and `type/*+suffix`, plus `*` as the type when the subtype is `*` or `*+suffix`; case
+ * and parameters are ignored. Every such pattern matches at least one media type. `false` for anything else, such
+ * as `video`, `video/*mp4`, `video/*+` or `*` as the type next to any other subtype: there `mediaTypeMatches` reads
+ * the `*` as a literal character, so the pattern matches no type whose name has no `*`.
+ */
+export function isMediaTypePattern(pattern: string): boolean {
+  if (pattern.trim() === "*") return true;
+  const essence = mediaTypeEssence(pattern);
+  if (essence === null) return false;
+  const slash = essence.indexOf("/");
+  const type = essence.slice(0, slash);
+  const subtype = essence.slice(slash + 1);
+  const suffixed = subtype.startsWith(SUFFIX_WILDCARD) && subtype.length > SUFFIX_WILDCARD.length && !subtype.slice(SUFFIX_WILDCARD.length).includes("*");
+  if (type === "*") return subtype === "*" || suffixed;
+  if (type.includes("*")) return false;
+  return subtype === "*" || suffixed || !subtype.includes("*");
+}
+
 /** Whether a media type matches at least one `allowed` pattern and no `denied` pattern, each as {@link mediaTypeMatches} decides, including the `type/*+suffix` form. */
 export function mediaTypeAllowed(allowed: readonly string[], denied: readonly string[], mediaType: string): boolean {
   return allowed.some((pattern) => mediaTypeMatches(pattern, mediaType)) && !denied.some((pattern) => mediaTypeMatches(pattern, mediaType));

@@ -17,7 +17,11 @@ against the rule reference.
   `MEDIA_TYPE_NOT_ACCEPTED_STATUS`) with `details.fields` messages that name the accepted types and the file's
   type, and `details.refs`. A file that is not ready is left to the existence check as before. Setup fails for
   an `accept` key that is no `ref` field to a media target, for a pattern of no known form, and for a misplaced
-  or malformed `x-kestrel-accept`. New method `refused` on the instance.
+  or malformed `x-kestrel-accept`. New method `refused` on the instance. A watched schema file whose
+  `x-kestrel-accept` setup would refuse is logged as a warning once and not read again until it changes.
+- `contracts`: `isMediaTypePattern(pattern)` in `helpers/mediaType` tells whether a pattern has a form
+  `mediaTypeMatches` knows (`*`, `type/subtype`, `type/*`, `type/*+suffix`, and `*/*` or `*/*+suffix`); a pattern
+  with a `*` anywhere else, such as `*/png` or `video/*mp4`, matches no type whose name has no `*`.
 - `cli`: `kestrel transfer export` and `kestrel transfer import`, an HTTP client of a running server with
   `transfer-default`. They sign in with an existing account, find the operations in the server's API description
   by the `authn.login` and `transfer.*` steps their pipelines run (or take them from `--path`), download an export

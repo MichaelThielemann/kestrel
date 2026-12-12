@@ -1,5 +1,5 @@
 import { declaresType, isSchemaNode, resolveSchema, typeTag, type SchemaNode } from "@michaelthielemann/kestrel-contracts/helpers/json-schema";
-import { mediaTypeEssence } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
+import { isMediaTypePattern } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
 
 /** The JSON Schema keyword that marks a string position as holding an id of a references target. */
 export const REF_KEYWORD = "x-kestrel-ref";
@@ -24,11 +24,6 @@ export interface SchemaRefAt extends SchemaRef {
   path: ValuePath;
   /** The patterns `x-kestrel-accept` lists next to the marker; absent without the keyword, empty when it lists none. */
   accept?: readonly string[];
-}
-
-/** Whether `pattern` is a media type pattern `mediaTypeMatches` can match anything with: `*`, `type/subtype`, `type/*` or `type/*+suffix`. */
-export function isAcceptPattern(pattern: string): boolean {
-  return pattern.trim() === "*" || mediaTypeEssence(pattern) !== null;
 }
 
 function acceptList(value: unknown): readonly string[] {
@@ -118,37 +113,56 @@ function pointerPart(key: string): string {
   return key.replaceAll("~", "~0").replaceAll("/", "~1");
 }
 
-function scanAccept(root: SchemaNode, node: unknown, pointer: string, mediaTarget: (target: string) => boolean | undefined, out: string[], seen: Set<unknown>): void {
+function eachAccept(node: unknown, pointer: string, visit: (node: SchemaNode, pointer: string) => void, seen: Set<unknown>): void {
   if (!isSchemaNode(node) || seen.has(node)) return;
   seen.add(node);
-  if (Object.hasOwn(node, ACCEPT_KEYWORD)) {
-    const patterns = node[ACCEPT_KEYWORD];
-    const target = (resolveSchema(root, node) ?? node)[REF_KEYWORD];
-    const where = `${ACCEPT_KEYWORD} at ${pointer}`;
-    if (!Array.isArray(patterns) || patterns.length === 0 || !patterns.every((pattern) => typeof pattern === "string" && isAcceptPattern(pattern))) {
-      out.push(`${where} must be a non-empty list of media type patterns such as "video/*" or "video/mp4"`);
-    } else if (typeof target !== "string" || target === "") {
-      out.push(`${where} needs ${REF_KEYWORD} next to it`);
-    } else if (mediaTarget(target) === false) {
-      out.push(`${where} sits next to ${REF_KEYWORD} "${target}", which is not a media target`);
-    }
-  }
+  if (Object.hasOwn(node, ACCEPT_KEYWORD)) visit(node, pointer);
   for (const key of NAME_MAPS) {
     const map = node[key];
-    if (isSchemaNode(map)) for (const [name, child] of Object.entries(map)) scanAccept(root, child, `${pointer}/${key}/${pointerPart(name)}`, mediaTarget, out, seen);
+    if (isSchemaNode(map)) for (const [name, child] of Object.entries(map)) eachAccept(child, `${pointer}/${key}/${pointerPart(name)}`, visit, seen);
   }
-  for (const key of ["allOf", "oneOf", "anyOf"]) for (const [index, child] of list(node[key]).entries()) scanAccept(root, child, `${pointer}/${key}/${index}`, mediaTarget, out, seen);
-  for (const key of ["items", "additionalProperties"]) scanAccept(root, node[key], `${pointer}/${key}`, mediaTarget, out, seen);
+  for (const key of ["allOf", "oneOf", "anyOf"]) for (const [index, child] of list(node[key]).entries()) eachAccept(child, `${pointer}/${key}/${index}`, visit, seen);
+  for (const key of ["items", "additionalProperties"]) eachAccept(node[key], `${pointer}/${key}`, visit, seen);
 }
 
 /**
  * Every `x-kestrel-accept` in `schema`, under a keyword the walk follows, that cannot work: one that is not a
- * non-empty list of {@link isAcceptPattern} patterns, one without an `x-kestrel-ref` next to it (after `$ref`s),
+ * non-empty list of `isMediaTypePattern` patterns, one without an `x-kestrel-ref` next to it (after `$ref`s),
  * and one whose marker names a target `mediaTarget` answers `false` for. A target it answers `undefined` for is
  * not configured, and its marker is ignored like the ids it marks.
  */
 export function acceptProblems(schema: Record<string, unknown>, mediaTarget: (target: string) => boolean | undefined): string[] {
   const out: string[] = [];
-  scanAccept(schema, schema, "#", mediaTarget, out, new Set());
+  eachAccept(
+    schema,
+    "#",
+    (node, pointer) => {
+      const patterns = node[ACCEPT_KEYWORD];
+      const target = (resolveSchema(schema, node) ?? node)[REF_KEYWORD];
+      const where = `${ACCEPT_KEYWORD} at ${pointer}`;
+      if (!Array.isArray(patterns) || patterns.length === 0 || !patterns.every((pattern) => typeof pattern === "string" && isMediaTypePattern(pattern))) {
+        out.push(`${where} must be a non-empty list of media type patterns such as "video/*" or "video/mp4"`);
+      } else if (typeof target !== "string" || target === "") {
+        out.push(`${where} needs ${REF_KEYWORD} next to it`);
+      } else if (mediaTarget(target) === false) {
+        out.push(`${where} sits next to ${REF_KEYWORD} "${target}", which is not a media target`);
+      }
+    },
+    new Set(),
+  );
   return out;
+}
+
+/** Whether `schema` has an `x-kestrel-accept` under a keyword the walk follows, the ones {@link acceptProblems} checks. */
+export function carriesAccept(schema: Record<string, unknown>): boolean {
+  let found = false;
+  eachAccept(
+    schema,
+    "#",
+    () => {
+      found = true;
+    },
+    new Set(),
+  );
+  return found;
 }

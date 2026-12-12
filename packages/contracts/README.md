@@ -101,6 +101,8 @@ since a published name keeps its extension. `mediaTypeMatches` and `mediaTypeAll
 `allowedTypes`/`deniedTypes` pattern rule: `*` and `*/*` match every type, `type/*` a top-level type,
 `type/*+suffix` every subtype of a top-level type that ends in `+suffix` (with `*` as the type, of
 every top-level type), any other pattern one type, with case and parameters ignored on both sides.
+`isMediaTypePattern` tells whether a pattern has one of these forms; with a `*` anywhere else, such as
+`*/png` or `video/*mp4`, it matches no type whose name has no `*`.
 `media@1`'s `MediaFilter` uses the same rule.
 `sniffMediaType` names the type a file's leading bytes identify (PNG, JPEG, GIF, WebP, AVIF, HEIC/HEIF,
 TIFF, BMP, ICO, JPEG XL, PDF, SVG, other XML, HTML) or `null`; `verifiedMediaType` answers the type an
@@ -202,7 +204,7 @@ filter on, and the `raw` strings; a key given twice keeps its last entry), `help
 `helpers/paging` (`eachPage` — visits the rows of a collection page by page in `id` order, with an optional
 first `id` and an early end when the visitor answers `"stop"`; a page's error and the visitor's come back unchanged),
 `helpers/mediaType` (`parseMediaType`, `mediaTypeEssence`, `canonicalMediaType`, `publicFormOf`,
-`mediaTypeMatches`, `mediaTypeAllowed`, `sniffMediaType`, `verifiedMediaType`, `contentMatchesMediaType`,
+`mediaTypeMatches`, `mediaTypeAllowed`, `isMediaTypePattern`, `sniffMediaType`, `verifiedMediaType`, `contentMatchesMediaType`,
 `EXTENSION_BY_TYPE`, `NEUTRAL_TYPE`, `NEUTRAL_EXTENSION`),
 `helpers/persistence` (`fieldDefinition`), `helpers/renderer` (`renderFailed`),
 `helpers/migrations` (`migrationFailed`) and `helpers/shape-migrations` (`runShapeMigrations`,

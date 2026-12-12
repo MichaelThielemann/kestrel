@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { EXTENSION_BY_TYPE, NEUTRAL_EXTENSION, NEUTRAL_TYPE, canonicalMediaType, contentMatchesMediaType, mediaTypeAllowed, mediaTypeEssence, mediaTypeMatches, parseMediaType, publicFormOf, sniffMediaType, verifiedMediaType } from "./mediaType.ts";
+import { EXTENSION_BY_TYPE, NEUTRAL_EXTENSION, NEUTRAL_TYPE, canonicalMediaType, contentMatchesMediaType, isMediaTypePattern, mediaTypeAllowed, mediaTypeEssence, mediaTypeMatches, parseMediaType, publicFormOf, sniffMediaType, verifiedMediaType } from "./mediaType.ts";
 
 const neutral = { contentType: NEUTRAL_TYPE, extension: NEUTRAL_EXTENSION };
 
@@ -104,6 +104,41 @@ describe("mediaTypeMatches", () => {
       expect(mediaTypeMatches(pattern, mediaType)).toBe(matches);
     });
   }
+});
+
+describe("isMediaTypePattern", () => {
+  it("accepts *, type/subtype, type/*, type/*+suffix and their */* forms, in any case and with parameters", () => {
+    for (const pattern of ["*", " * ", "*/*", "*/*; q=1", "video/*", "VIDEO/*", "video/mp4", "Video/MP4; codecs=avc1", "image/svg+xml", "image/*+xml", "*/*+json", "image/*++", "image/*+a+b"]) {
+      expect(isMediaTypePattern(pattern), pattern).toBe(true);
+    }
+  });
+
+  it("refuses a pattern whose * mediaTypeMatches would read as a literal character, and anything that is no media type", () => {
+    for (const pattern of ["*/png", "video/*mp4", "video/*+", "video/mp*4", "vid*o/*", "**/*", "*/*+x*l", "video/**", "**", "*; q=1", "video", "", "video/mp4, image/png", "image/*, text/*", "video/ mp4"]) {
+      expect(isMediaTypePattern(pattern), pattern).toBe(false);
+    }
+  });
+
+  it("accepts exactly the patterns that match at least one media type without a * in its name", () => {
+    const patternTypes = ["video", "image", "*", "v*", "*v", "**", ""];
+    const patternSubtypes = ["mp4", "*", "**", "*+xml", "*+", "*++", "*+x*l", "*mp4", "mp*4", "svg+xml", "+xml", "x++", "*+a+b"];
+    const patterns = [
+      ...patternTypes.flatMap((type) => patternSubtypes.flatMap((subtype) => [`${type}/${subtype}`, `${type.toUpperCase()}/${subtype.toUpperCase()}; x=1`])),
+      "*",
+      " * ",
+      "*; q=1",
+      "video",
+      "",
+      "video/mp4, image/png",
+    ];
+    const types = ["video", "image", "application", "v"];
+    const subtypes = ["mp4", "svg+xml", "x+xml", "+xml", "x++", "a++", "x+a+b", "mp4x", "xmp4", "x"];
+    const mediaTypes = types.flatMap((type) => subtypes.map((subtype) => `${type}/${subtype}`));
+    for (const pattern of patterns) {
+      const matchesOne = mediaTypes.some((mediaType) => mediaTypeMatches(pattern, mediaType));
+      expect(isMediaTypePattern(pattern), JSON.stringify(pattern)).toBe(matchesOne);
+    }
+  });
 });
 
 describe("mediaTypeAllowed", () => {

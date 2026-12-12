@@ -161,6 +161,24 @@ describe("references/default: the media types a field accepts", () => {
     expect(media.calls).toHaveLength(1);
   });
 
+  it("does not walk a json field whose schema has no x-kestrel-accept", async () => {
+    let reads = 0;
+    const counted = (): Record<string, unknown> => ({
+      get blocks() {
+        reads += 1;
+        return [{ file: "i1" }];
+      },
+    });
+    const plain = { type: "object", properties: { blocks: { type: "array", items: { type: "object", properties: { file: { type: "string", [REF_KEYWORD]: "media" } } } } } };
+    expect(expectOk(await setup({ schemas: { "pages.body": { schema: plain } } }).refused("pages", { body: counted() }))).toEqual([]);
+    expect(expectOk(await setup({ schemas: { "pages.body": { schema: plain } }, accept: { "pages.hero": ["video/*"] } }).refused("pages", { hero: "v1", body: counted() }))).toEqual([]);
+    expect(reads).toBe(0);
+    const accepting = structuredClone(plain);
+    Object.assign(accepting.properties.blocks.items.properties.file, { [ACCEPT_KEYWORD]: ["video/*"] });
+    expect(expectOk(await setup({ schemas: { "pages.body": { schema: accepting } } }).refused("pages", { body: counted() }))).toHaveLength(1);
+    expect(reads).toBe(1);
+  });
+
   it("ignores x-kestrel-accept next to a marker whose target is not configured, as it ignores the marked id", async () => {
     const schema = { type: "object", properties: { tag: { type: "string", [REF_KEYWORD]: "tags", [ACCEPT_KEYWORD]: ["video/*"] } } };
     const refs = setup({ schemas: { "pages.body": { schema } } });
@@ -188,6 +206,14 @@ describe("references/default: setup checks the accepted types it is given", () =
     expect(() => setup({ accept: { "pages.parent": ["video/*"] } })).toThrow('accept "pages.parent" needs a ref field to a media target, and "pages" is not one');
     expect(() => setup({ accept: { "pages.hero": ["video", "video/*"] } })).toThrow('accept "pages.hero" must list media type patterns such as "video/*" or "video/mp4", not "video"');
     expect(() => setup({ accept: { "pages.hero": [] } })).toThrow('accept "pages.hero" must list media type patterns');
+  });
+
+  it("refuses a pattern with a * that mediaTypeMatches would read as a literal character", () => {
+    for (const pattern of ["*/png", "video/*mp4", "video/*+"]) {
+      expect(() => setup({ accept: { "pages.hero": [pattern] } }), pattern).toThrow(`not ${JSON.stringify(pattern)}`);
+      const schema = { type: "object", properties: { clip: { type: "string", [REF_KEYWORD]: "media", [ACCEPT_KEYWORD]: [pattern] } } };
+      expect(() => setup({ schemas: { "pages.body": { schema } } }), pattern).toThrow("x-kestrel-accept at #/properties/clip must be a non-empty list of media type patterns");
+    }
   });
 
   it("refuses a schema whose x-kestrel-accept is no list of patterns, has no marker next to it, or sits next to a target that is not media", () => {
@@ -224,6 +250,45 @@ describe("references/default: setup checks the accepted types it is given", () =
       rewrite(videoOnly("video/*"));
       expect(expectOk(await refs.refused("pages", { body: { clip: "i1" } }))).toEqual([]);
       expect(expectOk(await refs.refused("pages", { body: { clip: "v1" } }))).toHaveLength(1);
+    });
+
+    it("warns once about a refused file and reads it again only after its modification time changes", async () => {
+      const dir = mkdtempSync(join(tmpdir(), "references-accept-"));
+      dirs.push(dir);
+      const file = join(dir, "body.json");
+      const accepting = (accept: unknown) => ({ type: "object", properties: { clip: { type: "string", [REF_KEYWORD]: "media", [ACCEPT_KEYWORD]: accept } } });
+      const base = Math.floor(Date.now() / 1000) * 1000;
+      const writeAt = (schema: unknown, seconds: number): void => {
+        writeFileSync(file, JSON.stringify(schema));
+        const at = new Date(base + seconds * 1000);
+        utimesSync(file, at, at);
+      };
+      writeFileSync(file, JSON.stringify(accepting(["video/*"])));
+      const warnings: Array<{ message: string; data?: Record<string, unknown> }> = [];
+      const refs = createReferencesDefault(
+        { targets: TARGETS, schemas: { "pages.body": await readSchemaFile("pages.body", file) }, watch: true },
+        fakeContent(),
+        createFakePersistence(),
+        Date.now,
+        filledMedia(),
+        (message, data) => warnings.push({ message, ...(data === undefined ? {} : { data }) }),
+      );
+      writeAt(accepting(["*/png"]), 10);
+      for (let save = 0; save < 3; save++) expect(expectOk(await refs.refused("pages", { body: { clip: "i1" } }))).toHaveLength(1);
+      expect(warnings).toEqual([
+        {
+          message: 'references/default: schema "pages.body" keeps its last good version: x-kestrel-accept at #/properties/clip must be a non-empty list of media type patterns such as "video/*" or "video/mp4"',
+          data: { schema: "pages.body", path: file },
+        },
+      ]);
+      writeAt(accepting(["image/*"]), 10);
+      expect(expectOk(await refs.refused("pages", { body: { clip: "i1" } }))).toHaveLength(1);
+      expect(warnings).toHaveLength(1);
+      writeAt(accepting(["image/*"]), 20);
+      expect(expectOk(await refs.refused("pages", { body: { clip: "i1" } }))).toEqual([]);
+      writeAt(accepting("image/*"), 30);
+      expectOk(await refs.refused("pages", { body: { clip: "i1" } }));
+      expect(warnings).toHaveLength(2);
     });
   });
 });
