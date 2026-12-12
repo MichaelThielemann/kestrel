@@ -217,6 +217,15 @@ export function deriveTransferPipelines(saved: readonly PipelineDefinition[], ro
   return derived;
 }
 
+/**
+ * Every export route whose read pipeline runs `site.omitHiddenBlocks`: its file leaves hidden blocks out, so an import
+ * that overwrites with that file removes them from the stored documents.
+ */
+export function exportsOmittingHiddenBlocks(read: readonly PipelineDefinition[], exports: readonly ExportRoute[]): ExportRoute[] {
+  const byName = new Map(read.map((pipeline) => [pipeline.name, pipeline]));
+  return exports.filter((route) => flat(byName.get(route.read)?.steps ?? []).some((spec) => nameOf(spec) === "site.omitHiddenBlocks"));
+}
+
 /** The pipelines of a booted manifest as definitions, with their atomic groups. */
 export function manifestPipelines(manifest: Manifest): PipelineDefinition[] {
   return manifest.pipelines.map((pipeline) => {

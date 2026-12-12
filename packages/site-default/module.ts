@@ -17,6 +17,7 @@ import { PATHS_MOVED, routesConfig, splitTail, type RoutesConfig } from "./route
 import { COLLECTIONS, reachablePath } from "./table.ts";
 import { checkPathWiring, checkRoutedModel } from "./wiring.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import { checkHiddenBlockOrder, hiddenBlockFields, omitHiddenBlocksFromResult } from "./hidden-blocks.ts";
 
 const routeSchema = z
   .object({
@@ -191,6 +192,12 @@ function describeSite(site: SiteDefault) {
       errors: { 503: "the store is unavailable" },
       atomicSafe: true,
     }),
+    omitHiddenBlocks: (arg: string) => ({
+      summary: `Leave every hidden block (hidden: true) and its subtree out of ${parseStepArgument(arg).raw.field ?? "the named fields"} of the ${typeOf(arg)} result, one document or each item of a list; everything else passes through`,
+      reads: ["result"],
+      writes: ["result"],
+      extendsItems: { type: "object", properties: {}, required: [] },
+    }),
     attachPaths: (arg: string) => ({
       summary: `Add _paths (locale → path) to the ${typeOf(arg)} result${arg.includes("reachable") ? ", reachable paths only" : ", every valid path including drafts"}`,
       reads: ["result"],
@@ -230,7 +237,9 @@ export default defineModule({
   },
 
   attach: (site, kestrel) => {
-    if (site.paths) checkPathWiring(kestrel.describe(), site.paths.config);
+    const manifest = kestrel.describe();
+    checkHiddenBlockOrder(manifest);
+    if (site.paths) checkPathWiring(manifest, site.paths.config);
   },
 
   steps: (site) => ({
@@ -346,6 +355,10 @@ export default defineModule({
         const blocked = path.conflict !== null && check.status !== "conflict";
         return ok({ ...ctx, importCheck: { ...check, ...(blocked ? { status: "conflict", reason: "path" } : {}), path } });
       };
+    }),
+    omitHiddenBlocks: stepFactory((arg: string) => {
+      const fields = hiddenBlockFields(site.model(), arg);
+      return async (ctx: Context) => ok({ ...ctx, result: omitHiddenBlocksFromResult(ctx.result, fields) });
     }),
     attachPaths: stepFactory((arg: string) => {
       const { target: type, fixed } = parseStepArgument(arg);

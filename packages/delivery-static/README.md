@@ -18,6 +18,10 @@ path) removes its previous output instead — that content is no longer
 publishable, so it does not stay public.
 `delivery.unpublish:<type>` after remove, `delivery.readStatus:<type>`
 for the editor's second lamp, `delivery.publishAll:<type>` to re-render everything.
+A type's `omitHiddenBlocks` (`types: { pages: { omitHiddenBlocks: ["body"] } }`) names `json` fields that hold a block tree: the
+renderer gets the document without the blocks marked `hidden: true` there, filtered before the links are resolved, so
+neither the page nor `_links` names what only a hidden block holds. Without it every block is passed on. Setup fails for
+a named field that is not a `json` field of the type.
 `delivery.publish` takes the document id from `result.id` when present, else from the event
 payload's `id`, so it also runs as the first step of a pipeline an event triggers; it merges
 `_delivery` into the result instead of replacing it. `delivery.unpublish` does the same with

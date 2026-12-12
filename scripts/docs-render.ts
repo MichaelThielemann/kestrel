@@ -32,8 +32,9 @@ export function brief(schema: JsonSchema | undefined, depth = 0): string {
     const properties = schema.properties as Record<string, JsonSchema> | undefined;
     if (!properties || depth > 0) return "object";
     const required = new Set((schema.required as string[] | undefined) ?? []);
-    const open = schema.additionalProperties !== false ? ", …" : "";
-    return `{ ${Object.entries(properties).map(([k, v]) => `${k}${required.has(k) ? "" : "?"}: ${brief(v, depth + 1)}`).join(", ")}${open} }`;
+    const members = Object.entries(properties).map(([k, v]) => `${k}${required.has(k) ? "" : "?"}: ${brief(v, depth + 1)}`);
+    if (schema.additionalProperties !== false) members.push("…");
+    return `{ ${members.join(", ")} }`;
   }
   return type ?? "any";
 }

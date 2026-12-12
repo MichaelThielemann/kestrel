@@ -2229,6 +2229,7 @@
         "site.route",
         "site.previewPath",
         "site.planImport",
+        "site.omitHiddenBlocks",
         "site.attachPaths"
       ],
       "eventHook": false,
@@ -3057,6 +3058,14 @@
                   },
                   "home": {
                     "type": "string"
+                  },
+                  "omitHiddenBlocks": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "minItems": 1
                   }
                 },
                 "additionalProperties": false
@@ -13206,6 +13215,25 @@
           "503": "the store is unavailable"
         },
         "atomicSafe": true
+      }
+    },
+    {
+      "name": "site.omitHiddenBlocks",
+      "module": "site/default",
+      "factory": true,
+      "description": {
+        "summary": "Leave every hidden block (hidden: true) and its subtree out of the named fields of the <arg> result, one document or each item of a list; everything else passes through",
+        "reads": [
+          "result"
+        ],
+        "writes": [
+          "result"
+        ],
+        "extendsItems": {
+          "type": "object",
+          "properties": {},
+          "required": []
+        }
       }
     },
     {

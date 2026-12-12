@@ -39,7 +39,15 @@ export const configSchema = z
   .object({
     types: z.record(
       z.string(),
-      z.object({ slugField: z.string().default("slug"), statusField: z.string().default("status"), publishedValue: z.string().default("published"), home: z.string().optional() }).strict(),
+      z
+        .object({
+          slugField: z.string().default("slug"),
+          statusField: z.string().default("status"),
+          publishedValue: z.string().default("published"),
+          home: z.string().optional(),
+          omitHiddenBlocks: z.array(z.string().min(1)).min(1).optional(),
+        })
+        .strict(),
     ),
     formats: z.array(z.string().min(1)).min(1).default(["html"]),
     prefix: z.string().default(""),

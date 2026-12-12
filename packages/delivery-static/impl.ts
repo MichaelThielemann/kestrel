@@ -4,6 +4,8 @@ import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Content } from "@michaelthielemann/kestrel-contracts/content";
 import { eachPage } from "@michaelthielemann/kestrel-contracts/helpers/paging";
 import { publishedLocale } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
+import { omitHiddenBlocksIn } from "@michaelthielemann/kestrel-contracts/helpers/blocks";
+import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
@@ -359,6 +361,10 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
     const fields = model.types[type]?.fields;
     if (!fields) throw new Error(`delivery/static: unknown content type "${type}"`);
     for (const f of [tc.slugField, tc.statusField]) if (!(f in fields)) throw new Error(`delivery/static: field "${f}" does not exist on "${type}"`);
+    for (const f of tc.omitHiddenBlocks ?? []) {
+      const definition = Object.hasOwn(fields, f) ? fields[f] : undefined;
+      if (definition === undefined || contentFieldDefinition(definition).type !== "json") throw new Error(`delivery/static: types.${type}.omitHiddenBlocks names "${f}", which is not a json field of "${type}"`);
+    }
   }
   const supported = new Set(renderer.formats());
   for (const f of config.formats) if (!supported.has(f)) throw new Error(`delivery/static: renderer does not support format "${f}" (has ${[...supported].join(", ") || "none"})`);
@@ -1004,7 +1010,7 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
     const statusFilter = { [tc.statusField]: tc.publishedValue };
     const viewResult = await publishedLocale(content, type, id, locale, statusFilter, { fallback: config.fallback });
     if (isErr(viewResult)) return err(transientOnly(viewResult.error, "content@1"));
-    const view = viewResult.value;
+    const view = viewResult.value === null || tc.omitHiddenBlocks === undefined ? viewResult.value : omitHiddenBlocksIn(viewResult.value, tc.omitHiddenBlocks);
     if (!view) {
       if (before?.state === "deleted") return ok({ status: null, failure: null });
       return commit(flight, output, before, renderId, { state: "draft", path: null, error: null }, { renderPath: null, written: {}, set: { kind: "none" }, failure: null });

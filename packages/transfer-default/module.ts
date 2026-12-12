@@ -10,7 +10,7 @@ import { defineModule, type JsonSchema } from "@michaelthielemann/kestrel/define
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { configSchema } from "./config.ts";
-import { checkPipelineOf, compareWithManifest, scheduledEvent } from "./derive.ts";
+import { checkPipelineOf, compareWithManifest, exportsOmittingHiddenBlocks, manifestPipelines, scheduledEvent } from "./derive.ts";
 import type { ExportRequest } from "./exports.ts";
 import { createTransferDefault, type TransferDefault } from "./impl.ts";
 import type { Manifest } from "@michaelthielemann/kestrel";
@@ -171,6 +171,9 @@ export default defineModule({
     transfer.attached.chunks = chunkSizes(manifest, exportPipelines);
     const unlimited = unlimitedPages(manifest, exportPipelines, transfer.attached.chunks);
     if (unlimited.length > 0) throw new Error(`transfer/default: the export pipelines ${unlimited.join(", ")} answer pages ({ items, total }) but no read step declares a maximum for query.limit, so an export cannot read them in chunks`);
+    for (const route of exportsOmittingHiddenBlocks(manifestPipelines(manifest), transfer.config.exports)) {
+      kestrel.warn?.({ check: "export-omits-hidden-blocks", pipeline: route.pipeline, message: `the export pipeline ${route.pipeline} mirrors ${route.read}, which runs site.omitHiddenBlocks: its file leaves hidden blocks out, and an import that overwrites with it removes them; export from a read that does not omit them` });
+    }
     transfer.attached.kestrelVersion = manifest.core.version;
     const unobserve = kestrel.observe({
       runEnd: (event) => {

@@ -59,6 +59,9 @@ export is kept for `exportTtlSeconds`; a cancelled one goes at the next `transfe
 a second start answers `409` (`details.reason` `limit`). A media entry takes its name, folder and type only from the
 answer as cut; when the cut withholds a member the format requires, the export fails with `invalid-entry` and names it. A
 read pipeline that answers pages must declare the most it answers at once (`query.limit` maximum), or boot fails.
+An export whose read pipeline carries `site.omitHiddenBlocks` boots with a warning (check `export-omits-hidden-blocks`):
+its file leaves the hidden blocks out, and an import that overwrites the stored documents with it removes them. Export
+through the editors' reads, which carry no such step.
 
 **Importing.** `transfer.check` starts the check pass of a staged file in one of two modes: a *migration* keeps the
 file's ids, an *import* gives every entry a new id and rewrites the references between them (an entry that matches a

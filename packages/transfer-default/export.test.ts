@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { boot as bootKestrel, defineModule, type Kestrel } from "@michaelthielemann/kestrel";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
-import type { Context } from "@michaelthielemann/kestrel/context";
+import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { definePipeline, type PipelineDefinition } from "@michaelthielemann/kestrel/definePipeline";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import { ok } from "@michaelthielemann/kestrel/result";
@@ -57,6 +57,18 @@ const signIn = defineModule({
     thing: { summary: "an empty answer", reads: [], writes: ["result"], output: { type: "object", properties: {}, required: [] } },
     pageOnTop: { summary: "an empty page, declared as an extension of the answer before it", reads: [], writes: ["result"], extendsOutput: { type: "object", properties: { items: { type: "array", items: { type: "object" } }, total: { type: "integer" } }, required: ["items", "total"] } },
   }),
+});
+
+const siteStub = defineModule({
+  name: "site/stub",
+  provides: [],
+  requires: [],
+  configSchema: z.object({}).strict(),
+  async setup() {
+    return {};
+  },
+  steps: () => ({ omitHiddenBlocks: stepFactory(() => async (ctx: Context) => ok({ ...ctx, result: ctx.result })) }),
+  describe: () => ({ omitHiddenBlocks: () => ({ summary: "leaves the answer as it is", reads: ["result"], writes: ["result"], extendsItems: { type: "object", properties: {}, required: [] } }) }),
 });
 
 const PAGES = { kind: "multi" as const, fields: { title: { type: "text" as const, required: true, localized: true }, parent: { type: "ref" as const, to: "pages" }, related: { type: "ref" as const, to: "pages" } } };
@@ -152,6 +164,7 @@ async function boot(options: { partBytes?: number; exports?: ExportRoute[]; read
         { use: "@michaelthielemann/kestrel-authz-roles", config: { roles: { admin: ["pages.*", "site.*", "media.*", "users.*"], editor: ["pages.*", "media.*"] }, fields: { editor: { pages: ["id", "title", "parent"], media: ["id", "path"] } } } },
         { use: "@michaelthielemann/kestrel-authn-multi", config: {} },
         { use: "./signIn.ts", config: {} },
+        { use: "./site/stub.ts", config: {} },
         { use: "@michaelthielemann/kestrel-events-inmemory", config: {} },
         { use: "@michaelthielemann/kestrel-events-queue", config: { pollMs: 5, relayMs: 0, backoffSeconds: [0] } },
         { use: "@michaelthielemann/kestrel-transfer-default", config: { routes: ROUTES, exports, stuckAfterSeconds: 60, ...(options.partBytes === undefined ? {} : { exportPartBytes: options.partBytes }) } },
@@ -159,7 +172,7 @@ async function boot(options: { partBytes?: number; exports?: ExportRoute[]; read
       triggers: derived.triggers,
       http: null,
     },
-    modules: [persistenceModule, blobstore, contentModule, referencesModule, mediaModule, imagesModule, authzModule, authnModule, signIn, eventsInmemory, eventsQueue, module],
+    modules: [persistenceModule, blobstore, contentModule, referencesModule, mediaModule, imagesModule, authzModule, authnModule, signIn, siteStub, eventsInmemory, eventsQueue, module],
     pipelines: [...SAVE, ...read, ...derived.pipelines, ...TOOLS],
     logger: silentLogger,
   });
@@ -350,6 +363,15 @@ describe("transfer/default export", () => {
       const read = [definePipeline({ name: "listThings", steps: [...signedIn, "authz.require:users.manage", ...steps] })];
       await expect(boot({ read, exports: [{ pipeline: "exportUsers", read: "listThings", area: "users" }] }), steps.join()).rejects.toThrow(/exportUsers answer pages/);
     }
+  });
+
+  it("warns at boot about an export whose read leaves hidden blocks out, since an import that overwrites with its file removes them", async () => {
+    expect((await boot()).warnings.filter((warning) => warning.code === "module-warning")).toEqual([]);
+    const read = [definePipeline({ name: "listPublicPages", steps: [...signedIn, "authz.require:pages.manage", "content.list:pages", "site.omitHiddenBlocks:pages?field=body", "authz.fields:pages?shape=list"] })];
+    const exports = EXPORTS.map((route) => (route.pipeline === "exportPages" ? { ...route, read: "listPublicPages" } : route));
+    const kestrel = await boot({ read, exports });
+    expect(kestrel.warnings).toEqual([expect.objectContaining({ code: "module-warning", module: "transfer/default", check: "export-omits-hidden-blocks", pipeline: "exportPages" })]);
+    expect(kestrel.describe().warnings).toEqual(kestrel.warnings);
   });
 
   it("starts one export per user when two starts race", async () => {

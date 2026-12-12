@@ -1,0 +1,141 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { boot, type Kestrel } from "@michaelthielemann/kestrel";
+import contentModule from "@michaelthielemann/kestrel-content-default";
+import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content";
+import persistenceSqlite from "@michaelthielemann/kestrel-persistence-sqlite";
+import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import { definePipeline, type PipelineDefinition } from "@michaelthielemann/kestrel/definePipeline";
+import { silentLogger } from "@michaelthielemann/kestrel/logger";
+import siteModule from "./module.ts";
+
+const MODEL: ContentModel = {
+  types: {
+    pages: {
+      kind: "multi",
+      fields: {
+        slug: { type: "slug", required: true },
+        title: { type: "text", required: true },
+        status: { type: "enum", options: ["draft", "published"] },
+        body: "json",
+        aside: { type: "json" },
+      },
+    },
+    settings: { kind: "single", fields: { title: "text", footer: "json" } },
+  },
+};
+
+const PUBLISHED = "home=home&status=published";
+const READS: PipelineDefinition[] = [
+  definePipeline({ name: "createPage", steps: ["content.create:pages"] }),
+  definePipeline({ name: "setSettings", steps: ["content.set:settings"] }),
+  definePipeline({ name: "resolvePage", steps: [`site.resolve:pages?${PUBLISHED}`, "site.omitHiddenBlocks:pages?field=body,aside", `site.resolveLinks:pages?${PUBLISHED}`] }),
+  definePipeline({ name: "listPages", steps: ["content.list:pages?status=published", "site.omitHiddenBlocks:pages?field=body"] }),
+  definePipeline({ name: "readPage", steps: ["content.get:pages", "site.omitHiddenBlocks:pages?field=body"] }),
+  definePipeline({ name: "getSettings", steps: ["content.get:settings", "site.omitHiddenBlocks:settings?field=footer"] }),
+  definePipeline({ name: "readAnyPage", steps: ["content.get:pages"] }),
+];
+
+let running: Kestrel | undefined;
+afterEach(async () => {
+  await running?.stop();
+  running = undefined;
+});
+
+async function bootWith(pipelines: PipelineDefinition[]): Promise<Kestrel> {
+  const kestrel = await boot({
+    config: {
+      modules: [
+        { use: "persistence", config: { file: ":memory:" } },
+        { use: "content", config: MODEL },
+        { use: "site", config: {} },
+      ],
+      triggers: [],
+      http: null,
+    },
+    modules: [persistenceSqlite, contentModule, siteModule],
+    pipelines,
+    logger: silentLogger,
+    validateOutput: true,
+  });
+  running = kestrel;
+  return kestrel;
+}
+
+const http = { kind: "http" as const, name: "test" };
+const text = (id: string, extra: Record<string, unknown> = {}) => ({ id, type: "text", props: { text: id }, ...extra });
+
+async function run(kestrel: Kestrel, pipeline: string, input: { payload?: Record<string, unknown>; params?: Record<string, string> } = {}) {
+  const answer = await kestrel.run(pipeline, { trigger: http, ...input });
+  expect(answer.status).toBe(200);
+  return boundaryCast<Record<string, unknown>>(answer.result, "json");
+}
+
+describe("site/default: site.omitHiddenBlocks", () => {
+  it("leaves hidden blocks out of a resolved page, before its links are resolved", async () => {
+    const kestrel = await bootWith(READS);
+    const target = await run(kestrel, "createPage", { payload: { slug: "ziel", title: "Ziel", status: "published" } });
+    const shown = await run(kestrel, "createPage", { payload: { slug: "kontakt", title: "Kontakt", status: "published" } });
+    const body = [
+      text("intro"),
+      { id: "teaser", type: "link", props: { href: `kestrel:pages:${String(target.id)}` }, hidden: true },
+      { id: "cols", type: "columns", slots: { left: [text("left", { hidden: true })], right: [{ id: "more", type: "link", props: { href: `kestrel:pages:${String(shown.id)}` } }] } },
+    ];
+    await run(kestrel, "createPage", { payload: { slug: "start", title: "Start", status: "published", body, aside: [text("note", { hidden: true })] } });
+
+    const page = await run(kestrel, "resolvePage", { params: { path: "start" } });
+    expect(page.body).toEqual([text("intro"), { id: "cols", type: "columns", slots: { left: [], right: [{ id: "more", type: "link", props: { href: "/kontakt" } }] } }]);
+    expect(page.aside).toEqual([]);
+    expect(page._links).toEqual({ [String(shown.id)]: { path: "/kontakt", locale: "" } });
+    expect(page.title).toBe("Start");
+  });
+
+  it("filters every item of a list and a single document, and leaves the stored body as it is", async () => {
+    const kestrel = await bootWith(READS);
+    const created = await run(kestrel, "createPage", { payload: { slug: "a", title: "A", status: "published", body: [text("x", { hidden: true }), text("y", { hidden: false })] } });
+    await run(kestrel, "createPage", { payload: { slug: "b", title: "B", status: "published", body: [text("z")] } });
+    await run(kestrel, "setSettings", { payload: { title: "Site", footer: [text("legal"), text("draft", { hidden: true })] } });
+
+    const list = await run(kestrel, "listPages");
+    const items = boundaryCast<Array<Record<string, unknown>>>(list.items, "json");
+    expect(items.map((item) => item.body)).toEqual([[text("y", { hidden: false })], [text("z")]]);
+    expect(list.total).toBe(2);
+    expect((await run(kestrel, "readPage", { params: { id: String(created.id) } })).body).toEqual([text("y", { hidden: false })]);
+    expect((await run(kestrel, "getSettings")).footer).toEqual([text("legal")]);
+    expect((await run(kestrel, "readAnyPage", { params: { id: String(created.id) } })).body).toEqual([text("x", { hidden: true }), text("y", { hidden: false })]);
+  });
+
+  it("passes a document through whose field holds no array", async () => {
+    const kestrel = await bootWith(READS);
+    const created = await run(kestrel, "createPage", { payload: { slug: "a", title: "A", status: "published", body: { hidden: true } } });
+    expect((await run(kestrel, "readPage", { params: { id: String(created.id) } })).body).toEqual({ hidden: true });
+  });
+});
+
+describe("site/default: site.omitHiddenBlocks wiring", () => {
+  const wiring = (step: string) => bootWith([definePipeline({ name: "readPage", steps: ["content.get:pages", step] })]);
+
+  it("accepts one json field or several, separated by commas", async () => {
+    await (await wiring("site.omitHiddenBlocks:pages?field=body")).stop();
+    await (await wiring("site.omitHiddenBlocks:pages?field=body,aside")).stop();
+  });
+
+  it("refuses an unknown argument key", async () => {
+    await expect(wiring("site.omitHiddenBlocks:pages?field=body&fields=aside")).rejects.toThrow(/site\.omitHiddenBlocks:pages\?field=body&fields=aside: unknown argument "fields"; the step takes only field/);
+    await expect(wiring("site.omitHiddenBlocks:pages?field=body&status=published")).rejects.toThrow(/unknown argument "status"/);
+  });
+
+  it("refuses a missing or empty field", async () => {
+    for (const step of ["site.omitHiddenBlocks:pages", "site.omitHiddenBlocks:pages?field=", "site.omitHiddenBlocks:pages?field=body,"]) await expect(wiring(step)).rejects.toThrow(/field must name one or more json fields of "pages"/);
+  });
+
+  it("refuses an unknown type, an unknown field and a field that is not json", async () => {
+    await expect(wiring("site.omitHiddenBlocks:posts?field=body")).rejects.toThrow(/the content model has no type "posts"/);
+    await expect(wiring("site.omitHiddenBlocks:pages?field=content")).rejects.toThrow(/"pages" has no field "content"/);
+    await expect(wiring("site.omitHiddenBlocks:pages?field=title")).rejects.toThrow(/"pages\.title" is not a json field/);
+  });
+
+  it("refuses a pipeline where it runs after site.resolveLinks", async () => {
+    const late = definePipeline({ name: "resolvePage", steps: [`site.resolve:pages?${PUBLISHED}`, `site.resolveLinks:pages?${PUBLISHED}`, "site.omitHiddenBlocks:pages?field=body"] });
+    await expect(bootWith([late])).rejects.toThrow(/pipeline "resolvePage": site\.omitHiddenBlocks:pages\?field=body must run before site\.resolveLinks:pages\?home=home&status=published/);
+  });
+});

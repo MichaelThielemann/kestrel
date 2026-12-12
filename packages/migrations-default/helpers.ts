@@ -6,6 +6,8 @@ export interface Block {
   type: string;
   props?: Record<string, unknown>;
   slots?: Record<string, Block[]>;
+  /** Present, and `true`, only on a block that is kept out of every delivery; see `helpers/blocks` in the contracts package. */
+  hidden?: true;
 }
 
 export function defineMigration(m: Migration): Migration {

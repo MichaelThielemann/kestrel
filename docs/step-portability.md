@@ -123,6 +123,7 @@ prefix).
 | `site.route` | none |
 | `site.previewPath` | none |
 | `site.planImport` | none |
+| `site.omitHiddenBlocks` | none |
 | `site.attachPaths` | none |
 | `references.check` | none |
 | `references.remap` | none |

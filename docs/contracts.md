@@ -311,7 +311,7 @@ Not every file under `packages/contracts/src/` is a contract plus its test. The 
 - **`links.ts`** declares the frozen `content@1` underpinning (`INTERNAL_REF`, `InternalRef`,
   `LinkTarget`) at the package's top level; **`helpers/links.ts`**'s `collectInternalRefs` is its
   runtime counterpart and may change independently. **`helpers/persistence.owned`,
-  `helpers/mediaType`, `helpers/content-schema`, `helpers/guards`, `helpers/content-locale`, `helpers/step-argument`, `helpers/json-schema`, `helpers/html-allowlist`, `helpers/process-lock` and `helpers/restore-sidecar`**, documented in
+  `helpers/mediaType`, `helpers/blocks`, `helpers/content-schema`, `helpers/guards`, `helpers/content-locale`, `helpers/step-argument`, `helpers/json-schema`, `helpers/html-allowlist`, `helpers/process-lock` and `helpers/restore-sidecar`**, documented in
   `packages/contracts/README.md`, are pure helpers shared by modules — not contracts either.
 
 ## Reads a render can see
@@ -406,6 +406,42 @@ file is read at setup, and with `watch: true` again whenever its modification ti
 index rebuilds itself at boot whenever the extraction config — targets, `ref` and `json` fields,
 locales, the walked part of each schema — differs from the one it was built with, so documents
 written before a schema was configured are indexed without a manual `references.rebuild`.
+
+**Hidden blocks.** A node of the block tree may carry `hidden: true` next to `id`, `type`, `props` and `slots`. The
+block stays in the stored body, in its revisions, in the references index and in a transfer file that mirrors an
+editor's read; it is left out wherever the tree is delivered. `true` is the only stored form: a block that is shown
+again loses the key rather than storing `false`, and `false`, `"true"` or any other value counts as visible. A hidden
+node is left out with its whole subtree, whatever its children carry.
+
+- `@michaelthielemann/kestrel-contracts/helpers/blocks` is the shared rule, with no dependencies: `HIDDEN_BLOCK_KEY`
+  (`"hidden"`), `HIDDEN_BLOCK_SCHEMA` (`{ "const": true }`, the fragment a node schema declares for the key),
+  `isHiddenBlock(node)`, `omitHiddenBlocks(nodes)` (the tree without hidden nodes, at any depth of `slots`) and
+  `omitHiddenBlocksIn(document, fields)` (the same for each named field of a document that holds an array). Neither
+  function changes its input. A handler that forwards pages outside the site, such as to an external search, uses
+  them as well.
+- `site.omitHiddenBlocks:<type>?field=<name>[,<name>…]` in `site-default` applies the rule to the `result` of a read:
+  one document, or each item of a `{ items }` list. It takes only `field`, which names one or more `json` fields of
+  the type; an unknown type, field or argument key, and a field that is not `json`, fail the boot. It runs with or
+  without `routes`. A public read carries it right after the step that reads the document (`site.resolve`,
+  `content.get`, `content.list`), before `site.resolveLinks` — boot fails when it comes later, since `_links` would
+  then name targets that only hidden blocks link to — and before `site.attachPaths` and the field cut
+  (`authz.fields`). No pipeline carries it by default, and a read an editor loads a document from to save it must
+  never carry it: the save would drop the hidden blocks. A signed-in visitor of the public site gets the same answer
+  as anyone else.
+- `delivery-static` gives the renderer the document without hidden blocks for each type that names its block fields
+  in `omitHiddenBlocks` (`types: { pages: { omitHiddenBlocks: ["body"] } }`); a type without it passes every block on. The
+  filter runs before `site.resolveLinks`, so it covers `renderer-plain`, which writes the whole document into the
+  page, and any other renderer that reads `input.document`.
+- `transfer-default` warns at boot (`module-warning`, check `export-omits-hidden-blocks`) for each export pipeline
+  whose read pipeline carries `site.omitHiddenBlocks`: its file leaves hidden blocks out, and an import that
+  overwrites the stored documents with it removes them for good.
+
+Hidden means not delivered, not confidential. A medium used only in a hidden block keeps its public URL and stays
+readable by id; revisions keep the block's text for every account that may read them; an event handler receives the
+document as saved, hidden blocks included; and a read pipeline without the step serves them to whoever may call it.
+
+A slot can arrive empty: when every child of a slot is hidden, the delivered node keeps the slot as an empty array.
+A block that renders a slot handles an empty one, as it would a slot the editor left empty.
 
 **i18n** is part of the model, not a module: `localized` fields are stored per language,
 `required`/`unique` apply per language. Reading with `locale` is **strict** — a missing

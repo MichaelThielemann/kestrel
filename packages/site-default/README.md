@@ -27,6 +27,12 @@ never cached or reused across these calls; that correctness is preferred over th
 Steps: `site.resolve:<t>?home=home&status=published&fallback=true` (`NOT_FOUND` otherwise) and
 `site.resolveLinks:<t>?…` with the same arguments. With config `{}` every type resolves as described
 above and the module stores nothing.
+`site.omitHiddenBlocks:<t>?field=body[,<field>…]` leaves every block marked `hidden: true` out of the named `json`
+fields of the result, with its subtree, using `omitHiddenBlocks` from `@michaelthielemann/kestrel-contracts/helpers/blocks`;
+it reads one document or each item of a `{ items }` list and changes nothing else. `field` is its only argument; an
+unknown key, type or field, and a field that is not `json`, fail the boot, and so does the step when it runs after
+`site.resolveLinks` in a pipeline. It needs no `routes`. Put it in public reads only, never in a read an editor saves
+from; hidden means not delivered, not confidential (see `docs/contracts.md`).
 Not included: rendering, redirects (see delivery-static, redirects-default).
 
 ## Routed mode
@@ -244,6 +250,7 @@ persistence settings:
 | `site.route:<arg>` | End the run with { route: { type } } when params.path is reachable and belongs to a routed collection other than <arg>; pass through otherwise | `params.path` | `result?` | – | – (ends: { route: object }) | – | – | no |
 | `site.previewPath:<arg>` | The public path a <arg> would get for payload { id?, locale?, slug, parent? }, whether it is reachable and what keeps the path from being served; writes nothing | – | `result` | { id?: string, locale?: string, slug: string, parent?: string \| null, … } | { path: string, reachable: boolean, reason: string \| null, reasonDetail?: object \| null, conflict: object \| null, shadows: object[], exposesParentSlug: object \| null, … } | 400 slug is missing; 503 the store is unavailable | – | no |
 | `site.planImport:<arg>` | The public path a <arg> entry to import would get, from its slug, parent and locale as site.previewPath computes it, and what blocks it, written to importCheck.path; a taken, reserved or locale path also sets importCheck.status to conflict (reason path). Writes nothing else | `params.id?`, `importCheck?` | `importCheck` | object | – | 503 the store is unavailable | – | yes |
+| `site.omitHiddenBlocks:<arg>` | Leave every hidden block (hidden: true) and its subtree out of the named fields of the <arg> result, one document or each item of a list; everything else passes through | `result` | `result` | – | { … } | – | – | no |
 | `site.attachPaths:<arg>` | Add _paths (locale → path) to the <arg> result, every valid path including drafts | `result` | `result` | – | { _paths: object, … } | – | – | no |
 
 Used by 15 of 133 pipelines in `examples/minimal`.
