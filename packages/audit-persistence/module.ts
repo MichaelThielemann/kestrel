@@ -4,7 +4,7 @@ import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
-import { createAuditPersistence, DEFAULT_FAILED_STEPS, entryFromEventData, securityThrottle, securityEntry, type Audit, type AuditEntry, type AuditQuery } from "./impl.ts";
+import { createAuditPersistence, DEFAULT_FAILED_STEPS, entryFromEventData, entryFromModuleEvent, securityThrottle, securityEntry, type Audit, type AuditEntry, type AuditQuery } from "./impl.ts";
 
 export const configSchema = z
   .object({
@@ -23,6 +23,8 @@ function userIdOf(ctx: Context): string | null {
   if (ctx.params.id !== undefined) return ctx.params.id;
   return typeof ctx.payload.id === "string" ? ctx.payload.id : null;
 }
+
+const MEMBER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 const SECURITY_PREFIXES = ["auth.", "access.", "user."];
 
@@ -151,6 +153,17 @@ export default defineModule({
       if (isErr(recorded)) return ctx.fail(recorded.error);
       return ok(ctx);
     },
+    recordModuleEvent: stepFactory((userMember: string) => {
+      if (!MEMBER.test(userMember)) throw new Error(`audit.recordModuleEvent: the argument names the member of the event data that holds the acting user's id, e.g. userId, not "${userMember}"`);
+      return async (ctx: Context) => {
+        if (ctx.trigger.kind !== "event") return ctx.fail("VALIDATION", "audit.recordModuleEvent: records only in a run an event started");
+        const entry = entryFromModuleEvent(ctx.trigger.name, ctx.payload, userMember, Date.now());
+        if (typeof entry === "string") return ctx.fail("VALIDATION", `audit.recordModuleEvent: ${entry}`);
+        const recorded = await recordAndLog(audit, entry);
+        if (isErr(recorded)) return ctx.fail(recorded.error);
+        return ok(ctx);
+      };
+    }),
     anonymize: async (ctx: Context) => {
       const id = userIdOf(ctx);
       if (id === null) return ctx.fail("VALIDATION", "audit.anonymize: no user id in params.id or the event payload");
@@ -178,6 +191,13 @@ export default defineModule({
     record: { summary: "Persist an audit log entry for an emitted event; its log line's category is security for an event named auth.*, access.* or user.*, change for every other", reads: ["payload"], writes: [], input: { type: "object", additionalProperties: true } },
     recordAs: (category: string) => ({ summary: `Persist an audit log entry for an emitted event, as audit.record does, with the log line's category ${category} (security or change)`, reads: ["payload"], writes: [], input: { type: "object", additionalProperties: true } }),
     recordActor: { summary: "Persist an audit log entry for an emitted event with its caller and address but without its params and id, so it names no one the event was about", reads: ["payload"], writes: [], input: { type: "object", additionalProperties: true } },
+    recordModuleEvent: (userMember: string) => ({
+      summary: `Persist an audit log entry for an event a module emitted with its own data and no event envelope, such as transfer.finished: the event named by the trigger, the time of recording, the acting user from ${userMember} and every other member of the data as a param (objects and arrays as JSON); its log line's category is that of audit.record`,
+      reads: ["payload"],
+      writes: [],
+      input: { type: "object", additionalProperties: true },
+      errors: { 400: `a run no event started, or event data without a user id in ${userMember}` },
+    }),
     anonymize: {
       summary: "Strip the user in `params.id` or the event payload's `id` from every audit entry: their identity id, every param holding it and their id in `params.ids` go, and in a run started by an event also the login name in `payload.result.username` from sign-in entries; the event, its time and the other params stay",
       reads: ["params.id", "payload"],

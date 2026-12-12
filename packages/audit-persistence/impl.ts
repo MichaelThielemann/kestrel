@@ -196,6 +196,23 @@ export function entryFromEventData(data: Record<string, unknown>): AuditEntry {
   return { eventId: typeof eventId === "string" ? eventId : null, event, at, identityId, ip: typeof ip === "string" ? ip : null, params: merged };
 }
 
+/**
+ * Builds the entry for an event a module emitted with its own data and no event envelope: `event` is the name the
+ * run was started by, `at` the time it is recorded, the string in `data[userMember]` the acting identity, and every
+ * other member of `data` a param, a string as it is, a number or boolean as text, an object or array as JSON.
+ * Answers why it cannot when `data[userMember]` is no non-empty string.
+ */
+export function entryFromModuleEvent(event: string, data: Record<string, unknown>, userMember: string, at: number): AuditEntry | string {
+  const identityId = data[userMember];
+  if (typeof identityId !== "string" || identityId === "") return `the event data carries no user id in ${userMember}`;
+  const params: Record<string, string> = {};
+  for (const [key, value] of Object.entries(data)) {
+    if (key === userMember || value === undefined || value === null) continue;
+    params[key] = typeof value === "string" ? value : typeof value === "number" || typeof value === "boolean" ? String(value) : JSON.stringify(value);
+  }
+  return { eventId: null, event, at, identityId, ip: null, params };
+}
+
 const LOGGED_TEXT_LENGTH = 256;
 
 function loggable(text: string): string {

@@ -185,6 +185,7 @@ prefix).
 | `audit.record` | none |
 | `audit.recordAs` | none |
 | `audit.recordActor` | none |
+| `audit.recordModuleEvent` | none |
 | `audit.anonymize` | none |
 | `audit.list` | none |
 | `audit.prune` | none |

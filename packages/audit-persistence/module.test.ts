@@ -517,3 +517,57 @@ describe("audit/persistence retention warning", () => {
     expect(await warned({ retentionDays: 90 })).toEqual([]);
   });
 });
+
+describe("audit/persistence recordModuleEvent", () => {
+  const FINISHED = { jobId: "8d2f4c6a-1b3e-4f5a-9c7d-0e1f2a3b4c5d", userId: USER, kind: "import", counts: { content: { pages: { created: 2, failed: 0 } } } };
+  const finished = { kind: "event" as const, name: "transfer.finished" };
+  const recordModuleEvent = definePipeline({ name: "auditTransfer", steps: ["audit.recordModuleEvent:userId"] });
+
+  it("records an event without envelope under the trigger's name, with the named user and the rest of its data as params", async () => {
+    const { instance, db, logger } = await bootLogged();
+    const before = Date.now();
+    const res = await runPipeline(recordModuleEvent, { trigger: finished, payload: FINISHED }, { modules: [{ module, instance }] });
+    expect(res.status).toBe(200);
+    const [entry] = expectOk(await db.findMany<{ id: string; eventId: string | null; event: string; at: number; identityId: string | null; ip: string | null; params: Record<string, string> }>(COLLECTION, {})).items;
+    expect(entry).toMatchObject({ eventId: null, event: "transfer.finished", identityId: USER, ip: null, params: { jobId: FINISHED.jobId, kind: "import", counts: JSON.stringify(FINISHED.counts) } });
+    expect(entry?.params).not.toHaveProperty("userId");
+    expect(entry?.at).toBeGreaterThanOrEqual(before);
+    expect(entry?.at).toBeLessThanOrEqual(Date.now());
+    expect(logger.lines.filter((line) => line.message === "audit").map((line) => [line.data.event, line.data.category, line.data.identityId])).toEqual([["transfer.finished", "change", USER]]);
+    const lists = await runPipeline(definePipeline({ name: "list", steps: ["audit.list"] }), { payload: { event: "transfer.finished", identityId: USER } }, { modules: [{ module, instance }] });
+    expect(lists.result).toMatchObject({ total: 1 });
+  });
+
+  it("lets audit.anonymize remove the user it recorded", async () => {
+    const { instance, db } = await boot();
+    await runPipeline(recordModuleEvent, { trigger: finished, payload: FINISHED }, { modules: [{ module, instance }] });
+    expect((await runPipeline(anonymizePipeline, { params: { id: USER } }, { modules: [{ module, instance }] })).result).toEqual({ entries: 1 });
+    expect(expectOk(await db.findOne<{ id: string; identityId: string | null; params: Record<string, string> }>(COLLECTION, { event: "transfer.finished" }))).toMatchObject({ identityId: null, params: { jobId: FINISHED.jobId, kind: "import" } });
+  });
+
+  it("records nothing for the same data through audit.record, which needs the event envelope", async () => {
+    const { instance, db } = await boot();
+    const res = await runPipeline(recordPipeline, { trigger: finished, payload: FINISHED }, { modules: [{ module, instance }] });
+    expect(res.status).toBe(500);
+    expect(res.error).toContain("payload is not event data");
+    expect(expectOk(await db.count(COLLECTION, {}))).toBe(0);
+  });
+
+  it("answers 400 and records nothing without a user id in the named member or outside an event run", async () => {
+    const { instance, db } = await boot();
+    const withoutUser = await runPipeline(recordModuleEvent, { trigger: finished, payload: { ...FINISHED, userId: undefined } }, { modules: [{ module, instance }] });
+    expect(withoutUser).toMatchObject({ status: 400, code: "VALIDATION" });
+    expect(withoutUser.error).toContain("no user id in userId");
+    const fromHttp = await runPipeline(recordModuleEvent, { payload: FINISHED }, { modules: [{ module, instance }] });
+    expect(fromHttp).toMatchObject({ status: 400, code: "VALIDATION" });
+    expect(expectOk(await db.count(COLLECTION, {}))).toBe(0);
+  });
+
+  it("refuses to boot without a member name or with one that is no plain name", async () => {
+    const { instance } = await boot();
+    expect(() => runPipeline(definePipeline({ name: "bare", steps: ["audit.recordModuleEvent"] }), {}, { modules: [{ module, instance }] })).toThrow('step "audit.recordModuleEvent" requires an argument');
+    for (const member of ["user.id", "user id", "1user"]) {
+      expect(() => runPipeline(definePipeline({ name: "bad", steps: [`audit.recordModuleEvent:${member}`] }), {}, { modules: [{ module, instance }] })).toThrow(`not "${member}"`);
+    }
+  });
+});
