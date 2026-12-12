@@ -32,6 +32,8 @@ describe.each(FIXTURE_VERSIONS)("upgrading the data of %s to this release", (ver
   let typesBefore: Map<string, string>;
   let referencesBefore: Array<Record<string, unknown>>;
   let svgsBefore: Map<string, string>;
+  let adminHashBefore: string;
+  let recoveriesBefore: Array<Record<string, unknown>> | null;
 
   beforeAll(() => {
     fixtureBefore = hashes(FIXTURE);
@@ -41,6 +43,8 @@ describe.each(FIXTURE_VERSIONS)("upgrading the data of %s to this release", (ver
     typesBefore = new Map(query(db, "SELECT id, contentType FROM media_items").map((r) => [String(r.id), String(r.contentType)]));
     referencesBefore = query(db, "SELECT * FROM references_index ORDER BY id");
     svgsBefore = new Map(query(db, "SELECT id, key FROM media_items WHERE contentType = 'image/svg+xml'").map((r) => [String(r.id), readFileSync(join(blobs, String(r.key)), "utf8")]));
+    adminHashBefore = String(query(db, "SELECT passwordHash FROM authn_users WHERE username = 'admin'")[0]?.passwordHash);
+    recoveriesBefore = query(db, "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'authn_recoveries'").length === 0 ? null : query(db, "SELECT * FROM authn_recoveries ORDER BY id");
     writeFileSync(sidecar, leftoverLock);
   });
 
@@ -183,6 +187,10 @@ describe.each(FIXTURE_VERSIONS)("upgrading the data of %s to this release", (ver
     } finally {
       await kestrel.stop();
     }
+    const adminHash = String(query(db, "SELECT passwordHash FROM authn_users WHERE username = 'admin'")[0]?.passwordHash);
+    expect(adminHash.split("$")[0], "the admin signed in with the stored hash, in its stored format").toBe(adminHashBefore.split("$")[0]);
+    if (manifest.config.modules?.["kestrel-authn-multi"]?.hashFormat === "scrypt2") expect(adminHash).toMatch(/^scrypt2\$/);
+    if (recoveriesBefore !== null) expect(query(db, "SELECT * FROM authn_recoveries ORDER BY id")).toEqual(recoveriesBefore);
   }, 60_000);
 
   it("names as site media leftovers only the 5.x export copies media.syncPublic left next to its own copies", async () => {

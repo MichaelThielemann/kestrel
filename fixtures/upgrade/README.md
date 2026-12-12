@@ -107,7 +107,8 @@ sizes (`config.images.sizes`, the same specs `images_variants.spec` holds) repla
 `images-default`, and only the event triggers are registered: no HTTP triggers and no cron triggers (`config.httpTriggers`,
 `config.triggers`). A cron run would change the data of the copy, for example by expiring the admin session. With the default sizes
 every `thumb` and `small` variant counts as outdated and every `wide` variant as an orphaned size. The options under `config.modules` are laid over the
-reference configuration of the modules the reference instance runs, for example `precompress` of `delivery-static`.
+reference configuration of the modules the reference instance runs, for example `precompress` of `delivery-static`;
+`recovery`, which applies once at a start, is left out, so the boot signs the admin in with the stored hash.
 
 Open a copy of `kestrel.db`, never the file itself: SQLite creates `-wal` and `-shm` next to a
 database in write-ahead-log mode even for a read-only connection, and a stray file there fails the

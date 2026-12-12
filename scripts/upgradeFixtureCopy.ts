@@ -96,10 +96,13 @@ export async function projectModuleConfigs(): Promise<Map<string, unknown>> {
   return new Map(input.modules.map((m) => [m.use, m.config ?? {}]));
 }
 
-/** The config of the reference module `use` with the options the fixture's instance booted with laid over it. */
+const ONE_SHOT_OPTIONS = new Set(["recovery"]);
+
+/** The config of the reference module `use` with the lasting options the fixture's instance booted with laid over it; one-shot options such as `recovery` are left out. */
 export function bootedConfig(manifest: FixtureManifest, use: string, config: unknown): Record<string, unknown> {
   const own = boundaryCast<Record<string, unknown>>(config ?? {}, "host");
-  return { ...own, ...(manifest.config.modules?.[use.replace("@michaelthielemann/", "")] ?? {}) };
+  const booted = manifest.config.modules?.[use.replace("@michaelthielemann/", "")] ?? {};
+  return { ...own, ...Object.fromEntries(Object.entries(booted).filter(([option]) => !ONE_SHOT_OPTIONS.has(option))) };
 }
 
 /**
