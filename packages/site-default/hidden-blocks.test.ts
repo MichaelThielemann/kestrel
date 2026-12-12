@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { boot, type Kestrel } from "@michaelthielemann/kestrel";
 import contentModule from "@michaelthielemann/kestrel-content-default";
+import eventsDirect from "@michaelthielemann/kestrel-events-direct";
+import eventsInmemory from "@michaelthielemann/kestrel-events-inmemory";
 import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import persistenceSqlite from "@michaelthielemann/kestrel-persistence-sqlite";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -41,18 +43,20 @@ afterEach(async () => {
   running = undefined;
 });
 
-async function bootWith(pipelines: PipelineDefinition[]): Promise<Kestrel> {
+async function bootWith(pipelines: PipelineDefinition[], routes?: Record<string, unknown>): Promise<Kestrel> {
+  const routed = routes !== undefined;
   const kestrel = await boot({
     config: {
       modules: [
         { use: "persistence", config: { file: ":memory:" } },
         { use: "content", config: MODEL },
-        { use: "site", config: {} },
+        { use: "site", config: routed ? { routes } : {} },
+        ...(routed ? [{ use: "events", config: {} }, { use: "direct", config: {} }] : []),
       ],
       triggers: [],
       http: null,
     },
-    modules: [persistenceSqlite, contentModule, siteModule],
+    modules: [persistenceSqlite, contentModule, siteModule, ...(routed ? [eventsInmemory, eventsDirect] : [])],
     pipelines,
     logger: silentLogger,
     validateOutput: true,
@@ -104,6 +108,22 @@ describe("site/default: site.omitHiddenBlocks", () => {
     expect((await run(kestrel, "readAnyPage", { params: { id: String(created.id) } })).body).toEqual([text("x", { hidden: true }), text("y", { hidden: false })]);
   });
 
+  it("filters the same way on a routed site, next to the paths it attaches", async () => {
+    const kestrel = await bootWith(
+      [
+        definePipeline({ name: "createPage", steps: [{ atomic: ["content.create:pages", "site.indexPath:pages"] }, "site.announcePaths"] }),
+        definePipeline({ name: "resolvePage", steps: [`site.resolve:pages?${PUBLISHED}`, "site.omitHiddenBlocks:pages?field=body", `site.resolveLinks:pages?${PUBLISHED}`] }),
+        definePipeline({ name: "listPages", steps: ["content.list:pages?status=published", "site.omitHiddenBlocks:pages?field=body", "site.attachPaths:pages?reachable"] }),
+      ],
+      { pages: { home: "home", liveWhen: { status: "published" } } },
+    );
+    await kestrel.start();
+    await run(kestrel, "createPage", { payload: { slug: "start", title: "Start", status: "published", body: [text("a"), text("b", { hidden: true })] } });
+    expect((await run(kestrel, "resolvePage", { params: { path: "start" } })).body).toEqual([text("a")]);
+    const items = boundaryCast<Array<Record<string, unknown>>>((await run(kestrel, "listPages")).items, "json");
+    expect(items).toEqual([expect.objectContaining({ body: [text("a")], _paths: { "": "/start" } })]);
+  });
+
   it("passes a document through whose field holds no array", async () => {
     const kestrel = await bootWith(READS);
     const created = await run(kestrel, "createPage", { payload: { slug: "a", title: "A", status: "published", body: { hidden: true } } });
@@ -122,6 +142,10 @@ describe("site/default: site.omitHiddenBlocks wiring", () => {
   it("refuses an unknown argument key", async () => {
     await expect(wiring("site.omitHiddenBlocks:pages?field=body&fields=aside")).rejects.toThrow(/site\.omitHiddenBlocks:pages\?field=body&fields=aside: unknown argument "fields"; the step takes only field/);
     await expect(wiring("site.omitHiddenBlocks:pages?field=body&status=published")).rejects.toThrow(/unknown argument "status"/);
+  });
+
+  it("refuses a repeated field key instead of filtering only the last one", async () => {
+    await expect(wiring("site.omitHiddenBlocks:pages?field=body&field=aside")).rejects.toThrow(/site\.omitHiddenBlocks:pages\?field=body&field=aside: field is given more than once/);
   });
 
   it("refuses a missing or empty field", async () => {

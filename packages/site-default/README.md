@@ -29,8 +29,8 @@ Steps: `site.resolve:<t>?home=home&status=published&fallback=true` (`NOT_FOUND` 
 above and the module stores nothing.
 `site.omitHiddenBlocks:<t>?field=body[,<field>…]` leaves every block marked `hidden: true` out of the named `json`
 fields of the result, with its subtree, using `omitHiddenBlocks` from `@michaelthielemann/kestrel-contracts/helpers/blocks`;
-it reads one document or each item of a `{ items }` list and changes nothing else. `field` is its only argument; an
-unknown key, type or field, and a field that is not `json`, fail the boot, and so does the step when it runs after
+it reads one document or each item of a `{ items }` list and changes nothing else. `field` is its only argument, given once; an
+unknown key, type or field, a repeated `field` and a field that is not `json` fail the boot, and so does the step when it runs after
 `site.resolveLinks` in a pipeline. It needs no `routes`. Put it in public reads only, never in a read an editor saves
 from; hidden means not delivered, not confidential (see `docs/contracts.md`).
 Not included: rendering, redirects (see delivery-static, redirects-default).

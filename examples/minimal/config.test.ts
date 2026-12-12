@@ -48,6 +48,7 @@ describe("site wiring", { timeout: 30_000 }, () => {
       "authz.require:pages.read",
       "redirects.lookup",
       "site.resolve:pages?home=home&status=published&fallback=true",
+      "site.omitHiddenBlocks:pages?field=body",
       "site.resolveLinks:pages?home=home&status=published&fallback=true",
       "authz.fields:pages?shape=item",
     ]);
@@ -1408,6 +1409,33 @@ describe("GET /pages and GET /pages/:id never list a draft locale in _translatio
       expect(read.status).toBe(200);
       const doc = boundaryCast<{ _translations?: Record<string, boolean> }>(read.result, "json");
       expect(doc._translations).toEqual({ de: true, en: false });
+    } finally {
+      await dispose();
+    }
+  });
+});
+
+describe("hidden blocks stay stored and out of the public reads", () => {
+  it("leaves a block marked hidden out of GET /site/*path, /pages and /pages/:id, and keeps it in the admin read", async () => {
+    const { kestrel, dispose } = await bootIsolated();
+    try {
+      const admin = await login(kestrel, "admin", "kestrel-demo");
+      const shown = { id: "b1", type: "prose", props: { body: "<p>Shown</p>" } };
+      const hidden = { id: "b2", type: "prose", props: { body: "<p>Not yet</p>" }, hidden: true };
+      const columns = { id: "b3", type: "columns", props: { ratio: "1-1" }, slots: { left: [hidden], right: [shown] } };
+      const fields = { slug: "versteckt", title: "Versteckt", status: "published", body: [shown, hidden, columns] };
+      const created = await kestrel.run("createPage", { trigger, headers: bearer(admin.token), payload: fields, body: fields });
+      expect(created.status).toBe(200);
+      const { id } = boundaryCast<{ id: string }>(created.result, "json");
+      const delivered = [shown, { ...columns, slots: { left: [], right: [shown] } }];
+
+      const resolved = await kestrel.run("resolvePage", { trigger, params: { path: "versteckt" } });
+      expect(boundaryCast<{ body: unknown }>(resolved.result, "json").body).toEqual(delivered);
+      const listed = boundaryCast<{ items: { id: string; body?: unknown }[] }>((await kestrel.run("listPages", { trigger })).result, "json");
+      expect(listed.items.find((p) => p.id === id)?.body).toEqual(delivered);
+      expect(boundaryCast<{ body: unknown }>((await kestrel.run("readPage", { trigger, params: { id } })).result, "json").body).toEqual(delivered);
+      const stored = await kestrel.run("readAnyPage", { trigger, headers: bearer(admin.token), params: { id } });
+      expect(boundaryCast<{ body: unknown }>(stored.result, "json").body).toEqual(fields.body);
     } finally {
       await dispose();
     }

@@ -14,15 +14,18 @@ against the rule reference.
   event handlers keep the text.
   - `contracts`: `helpers/blocks` with `HIDDEN_BLOCK_KEY`, `HIDDEN_BLOCK_SCHEMA` (`{ "const": true }`),
     `isHiddenBlock`, `omitHiddenBlocks` (a tree without hidden nodes and their subtrees, at any depth of `slots`) and
-    `omitHiddenBlocksIn` (the same for named fields of a document); no imports, the input is never changed.
+    `omitHiddenBlocksIn` (the same for named fields of a document), and `blockFieldProblem` (why a field cannot hold a
+    block tree); no runtime imports, the input is never changed.
   - `site-default`: step `site.omitHiddenBlocks:<type>?field=<name>[,<name>…]` for one document or a `{ items }`
-    list. Boot fails for an unknown argument key, type or field, a field that is not `json`, and the step after
+    list. Boot fails for an unknown argument key, type or field, a repeated `field`, a field that is not `json`, and the step after
     `site.resolveLinks`. No pipeline carries it by default.
   - `delivery-static`: per-type config `omitHiddenBlocks` (`["body"]`) gives the renderer the document without hidden
     blocks in those fields, before links are resolved; absent, nothing is filtered.
   - `transfer-default`: a boot warning (check `export-omits-hidden-blocks`) for an export whose read pipeline carries
     `site.omitHiddenBlocks`, since an overwriting import of its file removes the hidden blocks.
   - `migrations-default`: `Block` gains the optional `hidden`.
+  - The example instance declares `hidden` in its block schema and leaves hidden blocks out of `resolvePage`,
+    `listPages`, `readPage` and its static pages.
 - `references-default`: a media reference can be held to the media types its field accepts. New config `accept`
   (`{ "<type>.<field>": ["video/*"] }`) for a `ref` field to a media target, and the schema keyword
   `x-kestrel-accept` next to `x-kestrel-ref` for an id inside a `json` field, exported as `ACCEPT_KEYWORD`.

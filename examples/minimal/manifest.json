@@ -3275,7 +3275,10 @@
               "pages": {
                 "slugField": "slug",
                 "statusField": "status",
-                "publishedValue": "published"
+                "publishedValue": "published",
+                "omitHiddenBlocks": [
+                  "body"
+                ]
               }
             },
             "redacted": false
@@ -28042,6 +28045,25 @@
           }
         },
         {
+          "spec": "site.omitHiddenBlocks:pages?field=body",
+          "name": "site.omitHiddenBlocks",
+          "module": "site/default",
+          "description": {
+            "summary": "Leave every hidden block (hidden: true) and its subtree out of body of the pages result, one document or each item of a list; everything else passes through",
+            "reads": [
+              "result"
+            ],
+            "writes": [
+              "result"
+            ],
+            "extendsItems": {
+              "type": "object",
+              "properties": {},
+              "required": []
+            }
+          }
+        },
+        {
           "spec": "site.attachPaths:pages?reachable",
           "name": "site.attachPaths",
           "module": "site/default",
@@ -32366,6 +32388,25 @@
           }
         },
         {
+          "spec": "site.omitHiddenBlocks:pages?field=body",
+          "name": "site.omitHiddenBlocks",
+          "module": "site/default",
+          "description": {
+            "summary": "Leave every hidden block (hidden: true) and its subtree out of body of the pages result, one document or each item of a list; everything else passes through",
+            "reads": [
+              "result"
+            ],
+            "writes": [
+              "result"
+            ],
+            "extendsItems": {
+              "type": "object",
+              "properties": {},
+              "required": []
+            }
+          }
+        },
+        {
           "spec": "site.attachPaths:pages?reachable",
           "name": "site.attachPaths",
           "module": "site/default",
@@ -34696,6 +34737,25 @@
             },
             "errors": {
               "404": "no page at this path"
+            }
+          }
+        },
+        {
+          "spec": "site.omitHiddenBlocks:pages?field=body",
+          "name": "site.omitHiddenBlocks",
+          "module": "site/default",
+          "description": {
+            "summary": "Leave every hidden block (hidden: true) and its subtree out of body of the pages result, one document or each item of a list; everything else passes through",
+            "reads": [
+              "result"
+            ],
+            "writes": [
+              "result"
+            ],
+            "extendsItems": {
+              "type": "object",
+              "properties": {},
+              "required": []
             }
           }
         },

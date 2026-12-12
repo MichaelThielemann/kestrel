@@ -262,8 +262,10 @@ redirects (single): rules (json, list of {from, to, status}, order = priority)
 
 `body` is checked against the JSON Schema of the block library (the example instance's is
 [`../examples/minimal/schemas/blocks.json`](../examples/minimal/schemas/blocks.json); body = an
-array of blocks `{ id, type, props, slots?, hidden? }`; `hidden: true` keeps a block out of every read that
-carries `site.omitHiddenBlocks`, see [contracts.md](contracts.md#content-is-configuration-not-modules)). A violation answers `400 pages.body: /0 must have
+array of blocks `{ id, type, props, slots?, hidden? }`). A block with `hidden: true` stays stored and in
+`/admin/pages`, but `/site/*`, `/pages`, `/pages/:id` and the static pages leave it out with its subtree
+(`site.omitHiddenBlocks:pages?field=body` in `resolvePage`, `listPages` and `readPage`, `omitHiddenBlocks: ["body"]`
+in `delivery-static`; see [contracts.md](contracts.md#content-is-configuration-not-modules)). A violation answers `400 pages.body: /0 must have
 required property 'type'` (path + message per problem); a body deeper than 32 levels or larger
 than 20,000 nodes also answers 400. If `body` is missing from the payload or is `null`,
 `validate.check` checks nothing — the step only validates a field that is present, required-field

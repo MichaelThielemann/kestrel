@@ -417,11 +417,12 @@ node is left out with its whole subtree, whatever its children carry.
   (`"hidden"`), `HIDDEN_BLOCK_SCHEMA` (`{ "const": true }`, the fragment a node schema declares for the key),
   `isHiddenBlock(node)`, `omitHiddenBlocks(nodes)` (the tree without hidden nodes, at any depth of `slots`) and
   `omitHiddenBlocksIn(document, fields)` (the same for each named field of a document that holds an array). Neither
-  function changes its input. A handler that forwards pages outside the site, such as to an external search, uses
+  function changes its input. `blockFieldProblem(model, type, field)` is the check both modules below run on the
+  fields they are given: it names a missing type or field and a field that is not `json`, else answers `null`. A handler that forwards pages outside the site, such as to an external search, uses
   them as well.
 - `site.omitHiddenBlocks:<type>?field=<name>[,<name>…]` in `site-default` applies the rule to the `result` of a read:
-  one document, or each item of a `{ items }` list. It takes only `field`, which names one or more `json` fields of
-  the type; an unknown type, field or argument key, and a field that is not `json`, fail the boot. It runs with or
+  one document, or each item of a `{ items }` list. It takes only `field`, once, which names one or more `json` fields
+  of the type; an unknown type, field or argument key, a repeated `field` and a field that is not `json` fail the boot. It runs with or
   without `routes`. A public read carries it right after the step that reads the document (`site.resolve`,
   `content.get`, `content.list`), before `site.resolveLinks` — boot fails when it comes later, since `_links` would
   then name targets that only hidden blocks link to — and before `site.attachPaths` and the field cut

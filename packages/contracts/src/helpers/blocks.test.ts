@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HIDDEN_BLOCK_KEY, HIDDEN_BLOCK_SCHEMA, isHiddenBlock, omitHiddenBlocks, omitHiddenBlocksIn } from "./blocks.ts";
+import { blockFieldProblem, HIDDEN_BLOCK_KEY, HIDDEN_BLOCK_SCHEMA, isHiddenBlock, omitHiddenBlocks, omitHiddenBlocksIn } from "./blocks.ts";
 
 const text = (id: string, extra: Record<string, unknown> = {}) => ({ id, type: "text", props: { text: id }, ...extra });
 
@@ -86,5 +86,15 @@ describe("helpers/blocks", () => {
   it("answers the same document when nothing in it is hidden", () => {
     const doc = { id: "p1", body: [text("a"), { id: "g", type: "group", slots: { body: [text("b")] } }] };
     expect(omitHiddenBlocksIn(doc, ["body"])).toBe(doc);
+  });
+
+  it("names why a field cannot hold a block tree, and nothing for a json field in either form", () => {
+    const model = { types: { pages: { kind: "multi" as const, fields: { title: "text" as const, body: "json" as const, aside: { type: "json" as const, localized: true } } } } };
+    expect(blockFieldProblem(model, "pages", "body")).toBeNull();
+    expect(blockFieldProblem(model, "pages", "aside")).toBeNull();
+    expect(blockFieldProblem(model, "pages", "title")).toBe('"pages.title" is not a json field');
+    expect(blockFieldProblem(model, "pages", "footer")).toBe('"pages" has no field "footer"');
+    expect(blockFieldProblem(model, "pages", "toString")).toBe('"pages" has no field "toString"');
+    expect(blockFieldProblem(model, "posts", "body")).toBe('the content model has no type "posts"');
   });
 });

@@ -1,3 +1,5 @@
+import type { ContentModel } from "../content.ts";
+
 /**
  * The key on a block node that marks the block as hidden: it stays in the stored tree, in revisions and in
  * transfer files, and is left out wherever the tree is delivered. A visible block has no such key.
@@ -61,4 +63,16 @@ export function omitHiddenBlocksIn<D extends Record<string, unknown>>(document: 
     next = { ...next, [field]: kept };
   }
   return next;
+}
+
+/**
+ * Why `field` of `type` cannot hold a block tree in `model`: the model has no such type, the type has no such field, or
+ * the field is not of type `json`. `null` when it is a `json` field.
+ */
+export function blockFieldProblem(model: ContentModel, type: string, field: string): string | null {
+  const fields = Object.hasOwn(model.types, type) ? model.types[type]?.fields : undefined;
+  if (fields === undefined) return `the content model has no type "${type}"`;
+  const definition = Object.hasOwn(fields, field) ? fields[field] : undefined;
+  if (definition === undefined) return `"${type}" has no field "${field}"`;
+  return (typeof definition === "string" ? definition : definition.type) === "json" ? null : `"${type}.${field}" is not a json field`;
 }
