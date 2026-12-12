@@ -35,6 +35,8 @@ against the rule reference.
     blocks and keep its hidden ones; media used only by hidden blocks stay in the file.
   - `cli`: `kestrel transfer import --remove-hidden-blocks` (only with `--conflict overwrite`) passes that consent;
     without it the command says how many entries an overwrite leaves alone for their hidden blocks.
+    `kestrel transfer export --omit-hidden-blocks` sends `omitHiddenBlocks`; the server's refusal when no chosen
+    collection names `blockFields` is printed as its reason.
   - `migrations-default`: `Block` gains the optional `hidden`.
   - The example instance declares `hidden` in its block schema and leaves hidden blocks out of `resolvePage`,
     `listPages`, `readPage` and its static pages.

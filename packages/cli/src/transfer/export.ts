@@ -8,6 +8,8 @@ export interface ExportChoice {
   media: boolean;
   users: boolean;
   locales: string[];
+  /** Leave the hidden blocks out of the block fields the server's export routes name; the server refuses it when no chosen collection names any. */
+  omitHiddenBlocks?: boolean;
 }
 
 /** What a finished export wrote: the file, its size and sha256 checksum, and its job. */
@@ -24,7 +26,7 @@ export interface ExportResult {
  * names does it replace the target; `target` refuses by throwing when the file may not be written.
  */
 export async function runExport(client: TransferClient, choice: ExportChoice, target: (id: string) => Promise<string>, reporter: Reporter): Promise<ExportResult> {
-  const body = { ...(choice.content.length > 0 ? { content: choice.content } : {}), ...(choice.media ? { media: true } : {}), ...(choice.users ? { users: true } : {}), ...(choice.locales.length > 0 ? { locales: choice.locales } : {}) };
+  const body = { ...(choice.content.length > 0 ? { content: choice.content } : {}), ...(choice.media ? { media: true } : {}), ...(choice.users ? { users: true } : {}), ...(choice.locales.length > 0 ? { locales: choice.locales } : {}), ...(choice.omitHiddenBlocks === true ? { omitHiddenBlocks: true } : {}) };
   const id = idOf(await client.call("transfer.startExport", { json: body }));
   const job = await waitFor(client, id, ["finished"], reporter);
   const file = await target(id);

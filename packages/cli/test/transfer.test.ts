@@ -15,6 +15,7 @@ import authzModule from "@michaelthielemann/kestrel-authz-roles";
 import contentModule from "@michaelthielemann/kestrel-content-default";
 import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
+import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
 import { createFakeBlobstore } from "@michaelthielemann/kestrel-contracts/testing/fakeBlobstore";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import eventsInmemory from "@michaelthielemann/kestrel-events-inmemory";
@@ -88,8 +89,9 @@ async function describeApi(kestrel: Kestrel): Promise<string> {
   return `http://127.0.0.1:${boundaryCast<AddressInfo>(host.address(), "host").port}/api.json`;
 }
 
-async function server(options: { mfa?: boolean } = {}): Promise<{ kestrel: Kestrel; url: string; description: string }> {
-  const derived = deriveTransferPipelines([...SAVE, ...READ], ROUTES, { moduleOf: moduleOfSteps([{ name: "authz/roles", steps: ["authz.requireRole", "authz.require"] }]) }, EXPORTS);
+async function server(options: { mfa?: boolean; blockFields?: string[] } = {}): Promise<{ kestrel: Kestrel; url: string; description: string }> {
+  const exports = EXPORTS.map((route) => (options.blockFields === undefined ? route : { ...route, blockFields: options.blockFields }));
+  const derived = deriveTransferPipelines([...SAVE, ...READ], ROUTES, { moduleOf: moduleOfSteps([{ name: "authz/roles", steps: ["authz.requireRole", "authz.require"] }]) }, exports);
   const http = OPERATIONS.map(([route, pipeline]) => ({ http: route, pipeline }));
   const kestrel = await boot({
     config: {
@@ -103,7 +105,7 @@ async function server(options: { mfa?: boolean } = {}): Promise<{ kestrel: Kestr
         ...(options.mfa === true ? [{ use: "mfa", config: { issuer: "Example", secretKey: SECRET_KEY } }] : []),
         { use: "events", config: {} },
         { use: "queue", config: { pollMs: 5, relayMs: 0, backoffSeconds: [0] } },
-        { use: "transfer", config: { routes: ROUTES, exports: EXPORTS, stuckAfterSeconds: 60 } },
+        { use: "transfer", config: { routes: ROUTES, exports, stuckAfterSeconds: 60 } },
       ],
       triggers: [...derived.triggers, ...http, { http: "POST /auth/logout", pipeline: "logout" }, { http: "GET /whoami", pipeline: "whoami" }],
       http: { port: 0 },
@@ -356,6 +358,27 @@ describe("kestrel transfer", () => {
     expect(await body()).toEqual([visible]);
 
     expect((await runWithInput(["transfer", "import", file, "--url", source.url, "--user", "ada", "--mode", "migration", "--remove-hidden-blocks"], "", dir)).code).toBe(2);
+  });
+
+  it("exports without hidden blocks with --omit-hidden-blocks, and prints the server's reason when no collection names its block fields", async () => {
+    const visible = { id: "intro", type: "text", props: { text: "Welcome" } };
+    const body = [visible, { id: "draft", type: "text", props: { text: "Draft" }, hidden: true }];
+    const dir = tempDir("transfer-omit");
+    dirs.push(dir);
+    const file = join(dir, "site.zip");
+    const exportArgs = (url: string, description: string) => ["transfer", "export", "--url", url, "--user", "ada", "--content", "pages", "--locale", "de", "--omit-hidden-blocks", "--out", file, "--force", "--openapi", description, "--poll", "20"];
+
+    const plain = await server();
+    const refused = await runWithInput(exportArgs(plain.url, plain.description), `${PASSWORD}\n`, dir);
+    expect(refused.code).toBe(1);
+    expect(refused.stderr).toContain('omitHiddenBlocks needs a chosen collection whose export route names its block fields (blockFields), and none of "pages" does');
+
+    const source = await server({ blockFields: ["body"] });
+    expect((await source.kestrel.run("seedPage", { trigger: { kind: "http", name: "test" }, payload: { title: "Start", body } })).status).toBe(200);
+    const exported = await runWithInput(exportArgs(source.url, source.description), `${PASSWORD}\n`, dir);
+    expect(exported.code, exported.stderr).toBe(0);
+    const jobs = expectOk(await source.kestrel.contracts.get(PERSISTENCE).findMany("transfer_jobs", { kind: "export", phase: "finished" }, { withTotal: false }));
+    expect(jobs.items.map((job) => job.manifest)).toMatchObject([{ areas: { content: { pages: { count: 1, hiddenBlocksOmitted: ["body"] } } } }]);
   });
 
   it("refuses plain http to a server that is not this machine", async () => {

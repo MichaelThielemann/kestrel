@@ -37,7 +37,7 @@ kestrel update   prepare [--full-media] | accept | rollback | status | resume | 
                  [--run <id>]
 kestrel user     set-password <name> [--root <dir>]
 kestrel transfer export --url <server> (--user <name> | --email <address>)
-                 (--content <collection>... | --media | --users) [--locale <locale>]... [--out <file>] [--force]
+                 (--content <collection>... | --media | --users) [--locale <locale>]... [--omit-hidden-blocks] [--out <file>] [--force]
 kestrel transfer import <file> --url <server> (--user <name> | --email <address>) --mode migration|import
                  [--conflict skip|overwrite|stop] [--include-broken] [--remove-hidden-blocks] [--part-bytes <n>] [--report <file>] [--yes]
                  (both: [--code <code>] [--openapi <url or file>] [--path <step>=<METHOD> <path>]... [--poll <ms>] [--json])
@@ -107,7 +107,9 @@ kestrel help [<command>] | kestrel --help | kestrel --version
   description or runs a step in more than one operation. An export waits until the server has packed the
   archive, downloads it in parts into a temporary file next to `--out`, checks it against the size and sha256 the
   job names and only then renames it; an existing file is replaced only with `--force`, or after asking on a
-  terminal. An import reads and uploads the file in parts of `--part-bytes` (default 4 MiB, below the server's body limit), stages and checks it,
+  terminal. `--omit-hidden-blocks` sends `omitHiddenBlocks`: the server leaves the hidden blocks out of the block
+  fields its export routes name (`blockFields`) and marks those collections in the manifest; when no chosen
+  collection names block fields, the server refuses and the command prints its reason. An import reads and uploads the file in parts of `--part-bytes` (default 4 MiB, below the server's body limit), stages and checks it,
   prints the check's overview per area and what the import will do (with `--include-broken`, the entries
   whose references point at nothing first), and starts it with `--conflict` (default
   `skip`). Before it replaces stored entries (`--conflict overwrite` with changed or conflicting entries) it

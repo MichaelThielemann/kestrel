@@ -28,6 +28,7 @@ const FLAGS = {
   conflict: "string",
   "include-broken": "boolean",
   "remove-hidden-blocks": "boolean",
+  "omit-hidden-blocks": "boolean",
   "part-bytes": "string",
   report: "string",
   yes: "boolean",
@@ -139,7 +140,7 @@ async function signedIn<T>(args: StrictArgs, steps: readonly TransferStep[], wor
 }
 
 async function exportCommand(args: StrictArgs, reporter: Reporter): Promise<number> {
-  const choice = { content: args.repeated.get("content") ?? [], media: args.booleans.has("media"), users: args.booleans.has("users"), locales: args.repeated.get("locale") ?? [] };
+  const choice = { content: args.repeated.get("content") ?? [], media: args.booleans.has("media"), users: args.booleans.has("users"), locales: args.repeated.get("locale") ?? [], omitHiddenBlocks: args.booleans.has("omit-hidden-blocks") };
   if (choice.content.length === 0 && !choice.media && !choice.users) throw new UsageError("choose what to export: --content <collection>, --media or --users");
   const out = args.strings.get("out");
   const given = out === undefined ? undefined : await allowWrite(args, resolve(out));
