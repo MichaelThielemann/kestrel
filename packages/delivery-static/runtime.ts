@@ -1,0 +1,123 @@
+import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
+import type { Content } from "@michaelthielemann/kestrel-contracts/content";
+import type { Events } from "@michaelthielemann/kestrel-contracts/events";
+import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Renderer } from "@michaelthielemann/kestrel-contracts/renderer";
+import type { Site } from "@michaelthielemann/kestrel-contracts/site";
+import type { Logger } from "@michaelthielemann/kestrel/logger";
+import type { createIndexFiles } from "./indexes.ts";
+import type { BackgroundLoop } from "./loop.ts";
+import type { Config } from "./types.ts";
+import { createBase } from "./base.ts";
+import { createChanges } from "./changes.ts";
+import { createCommit } from "./commit.ts";
+import { createCopies } from "./copies.ts";
+import { createDependents } from "./dependents.ts";
+import { createDepsets } from "./depsets.ts";
+import { createExportfiles } from "./exportfiles.ts";
+import { createMarking } from "./marking.ts";
+import { createOrphans } from "./orphans.ts";
+import { createRemoval } from "./removal.ts";
+import { createRender } from "./render.ts";
+import { createScheduler } from "./scheduler.ts";
+import { createUndelivered } from "./undelivered.ts";
+
+export interface RuntimeState {
+  abandoned: number;
+  stopping: boolean;
+  indexesWindowAt: number | null;
+  indexesRetryAt: number | null;
+  indexesFailures: number;
+  llmsFullRequested: boolean;
+  llmsFullRetryAt: number | null;
+  llmsFullFailures: number;
+  renderStarts: number;
+  rendersInFlight: number;
+  buildChecked: boolean;
+  orphansDone: boolean;
+  orphansSkipLogged: boolean;
+  undeliveredWaitLogged: boolean;
+  copiesRecorded: boolean;
+  loop: BackgroundLoop | undefined;
+}
+
+export function createState(): RuntimeState {
+  return {
+    abandoned: 0,
+    stopping: false,
+    indexesWindowAt: null,
+    indexesRetryAt: null,
+    indexesFailures: 0,
+    llmsFullRequested: false,
+    llmsFullRetryAt: null,
+    llmsFullFailures: 0,
+    renderStarts: 0,
+    rendersInFlight: 0,
+    buildChecked: false,
+    orphansDone: false,
+    orphansSkipLogged: false,
+    undeliveredWaitLogged: false,
+    copiesRecorded: false,
+    loop: undefined,
+  };
+}
+
+/** Everything the delivery modules share: the validated configuration, the providers and the mutable run state. */
+export interface Env {
+  config: Config;
+  content: Content;
+  site: Site;
+  renderer: Renderer;
+  blobs: Blobstore;
+  db: Persistence;
+  logger: Logger;
+  events: Events | undefined;
+  now: () => number;
+  dependencies: Config["dependencies"];
+  model: ReturnType<Content["model"]>;
+  locales: readonly string[];
+  siteUrl: string | undefined;
+  robots: Parameters<typeof createIndexFiles>[0]["robots"];
+  claimTtlMs: number;
+  deliveredTypes: string[];
+  deliveredLocales: string[];
+  uploadedAssets: Set<string>;
+  warnedUnread: Set<string>;
+  state: RuntimeState;
+}
+
+/** The delivery modules, wired to one another: a module reaches the others through `rt` when it runs, never while it is created. */
+export class Runtime {
+  readonly base: ReturnType<typeof createBase>;
+  readonly removal: ReturnType<typeof createRemoval>;
+  readonly depsets: ReturnType<typeof createDepsets>;
+  readonly changes: ReturnType<typeof createChanges>;
+  readonly marking: ReturnType<typeof createMarking>;
+  readonly commit: ReturnType<typeof createCommit>;
+  readonly render: ReturnType<typeof createRender>;
+  readonly copies: ReturnType<typeof createCopies>;
+  readonly exportfiles: ReturnType<typeof createExportfiles>;
+  readonly scheduler: ReturnType<typeof createScheduler>;
+  readonly dependents: ReturnType<typeof createDependents>;
+  readonly orphans: ReturnType<typeof createOrphans>;
+  readonly undelivered: ReturnType<typeof createUndelivered>;
+
+  readonly env: Env;
+
+  constructor(env: Env) {
+    this.env = env;
+    this.base = createBase(this);
+    this.removal = createRemoval(this);
+    this.depsets = createDepsets(this);
+    this.changes = createChanges(this);
+    this.marking = createMarking(this);
+    this.commit = createCommit(this);
+    this.copies = createCopies(this);
+    this.render = createRender(this);
+    this.exportfiles = createExportfiles(this);
+    this.scheduler = createScheduler(this);
+    this.dependents = createDependents(this);
+    this.orphans = createOrphans(this);
+    this.undelivered = createUndelivered(this);
+  }
+}

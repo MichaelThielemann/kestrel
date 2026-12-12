@@ -1,0 +1,156 @@
+import { randomUUID } from "node:crypto";
+import { err, isErr, ok } from "@michaelthielemann/kestrel-contracts/errors";
+import { canonicalJson } from "./dependencies.ts";
+import { dependencyPrefix, scan, statusIdOf } from "./keys.ts";
+import type { Delivery, DependencyRow, StatusRow } from "./types.ts";
+import { ALL_OUTPUTS, DEPENDENCIES, MARKABLE, MARK_CHUNK, PAGE, STATUS } from "./constants.ts";
+import { chunks, idExcludes, transientOnly } from "./helpers.ts";
+import type { Runtime } from "./runtime.ts";
+
+export function createDependents(rt: Runtime) {
+  const { content, site, db, now, model, locales, deliveredTypes, deliveredLocales } = rt.env;
+  const { typeConfig, dbFailure, pagedRows } = rt.base;
+
+  const markDependents: Delivery["markDependents"] = async (type, ids) => {
+    const changed = [...new Set(ids)];
+    const recorded = await rt.changes.recordChange(type, changed);
+    if (isErr(recorded)) return recorded;
+    const outputs = new Set<string>();
+    const isModelType = model.types[type] !== undefined;
+    for (const id of changed) {
+      const rows = await scan<DependencyRow>(db, DEPENDENCIES, dependencyPrefix("document", type, id));
+      if (isErr(rows)) return err(dbFailure(rows.error));
+      const pathGroups = new Map<string, { locale: string; rules: Record<string, unknown>; path: string | null; outputs: string[] }>();
+      for (const row of rows.value) {
+        if (row.kind === "document") outputs.add(row.output);
+        if (row.kind !== "path" || !isModelType) continue;
+        const key = `${row.depLocale ?? ""}\u0000${canonicalJson(row.rules)}\u0000${row.path ?? ""}`;
+        const group = pathGroups.get(key) ?? { locale: row.depLocale ?? "", rules: row.rules ?? {}, path: row.path, outputs: [] };
+        group.outputs.push(row.output);
+        pathGroups.set(key, group);
+      }
+      for (const group of pathGroups.values()) {
+        const stub = { id: "", createdAt: 0, updatedAt: 0, ref: { type: "internal", collection: type, id } };
+        const resolved = await site.resolveLinks(type, stub, { ...(group.locale === "" ? {} : { locale: group.locale }), rules: group.rules });
+        const link = isErr(resolved) ? undefined : resolved.value._links?.[id];
+        const current = link !== undefined && "path" in link && typeof link.path === "string" ? link.path : null;
+        if (isErr(resolved) || current !== group.path) for (const o of group.outputs) outputs.add(o);
+      }
+    }
+    const typeRows = await scan<DependencyRow>(db, DEPENDENCIES, dependencyPrefix("type", type, null));
+    if (isErr(typeRows)) return err(dbFailure(typeRows.error));
+    for (const row of typeRows.value) outputs.add(row.output);
+    const queryRows = await scan<DependencyRow>(db, DEPENDENCIES, dependencyPrefix("query", type, null));
+    if (isErr(queryRows)) return err(dbFailure(queryRows.error));
+    const queryGroups = new Map<string, { locale: string | null; filter: Record<string, unknown>; outputs: string[] }>();
+    for (const row of queryRows.value) {
+      const key = `${row.depLocale ?? ""}\u0000${canonicalJson(row.filter)}`;
+      const group = queryGroups.get(key) ?? { locale: row.depLocale, filter: row.filter ?? {}, outputs: [] };
+      group.outputs.push(row.output);
+      queryGroups.set(key, group);
+    }
+    for (const group of queryGroups.values()) {
+      for (const id of changed) {
+        if (idExcludes(group.filter, id)) continue;
+        let member = true;
+        try {
+          const page = await content.list(type, { ...group.filter, id }, { ...(group.locale === null ? {} : { locale: group.locale }), limit: 1 });
+          if (!isErr(page)) member = page.value.items.length > 0;
+        } catch {
+          member = true;
+        }
+        if (member) {
+          for (const o of group.outputs) outputs.add(o);
+          break;
+        }
+      }
+    }
+    const unknown = await pagedRows({ depSet: null, state: { in: MARKABLE }, type: { in: deliveredTypes }, locale: { in: deliveredLocales } }, (rows) => {
+      for (const row of rows) outputs.add(row.id);
+      return ok();
+    });
+    if (isErr(unknown)) return unknown;
+    const marked = await rt.marking.markRows([...outputs], MARKABLE);
+    if (isErr(marked)) return marked;
+    return ok({ marked: marked.value });
+  };
+
+  const markMoved: Delivery["markMoved"] = async (moves) => {
+    const byType = new Map<string, Set<string>>();
+    for (const move of moves) byType.set(move.type, (byType.get(move.type) ?? new Set<string>()).add(move.id));
+    const own: string[] = [];
+    for (const [type, ids] of byType) {
+      if (!deliveredTypes.includes(type)) continue;
+      for (const chunk of chunks([...ids], MARK_CHUNK)) {
+        const listed = await pagedRows({ type, docId: { in: chunk } }, (rows) => {
+          for (const row of rows) if (deliveredLocales.includes(row.locale)) own.push(row.id);
+          return ok();
+        });
+        if (isErr(listed)) return listed;
+      }
+    }
+    const marked = await rt.marking.markRows(own, MARKABLE);
+    if (isErr(marked)) return marked;
+    let total = marked.value;
+    for (const [type, ids] of byType) {
+      const dependents = await markDependents(type, [...ids]);
+      if (isErr(dependents)) return dependents;
+      total += dependents.value.marked;
+    }
+    return ok({ marked: total });
+  };
+
+  const markAll: Delivery["markAll"] = async (type) => {
+    typeConfig(type);
+    const token = randomUUID();
+    const at = now();
+    const mark = { staleAt: at, staleToken: token, staleRetryAt: at, staleAttempts: 0, staleError: null };
+    const existing = await db.updateMany<StatusRow>(STATUS, { type, state: { in: ALL_OUTPUTS }, locale: { in: deliveredLocales } }, mark);
+    if (isErr(existing)) return err(dbFailure(existing.error));
+    const targets = locales.length > 0 ? locales : [""];
+    for (let offset = 0; ; offset += PAGE) {
+      const page = await content.list(type, {}, { limit: PAGE, offset });
+      if (isErr(page)) return err(transientOnly(page.error, "content@1"));
+      const docIds = page.value.items.map((d) => d.id);
+      if (docIds.length > 0) {
+        const have = new Set<string>();
+        const listed = await pagedRows({ type, docId: { in: docIds }, locale: { in: targets } }, (rows) => {
+          for (const r of rows) have.add(`${r.docId}\u0000${r.locale}`);
+          return ok();
+        });
+        if (isErr(listed)) return listed;
+        for (const docId of docIds) {
+          for (const locale of targets) {
+            if (have.has(`${docId}\u0000${locale}`)) continue;
+            const created = await db.createOne<StatusRow>(STATUS, {
+              id: statusIdOf(type, docId, locale),
+              type,
+              docId,
+              locale,
+              state: "draft",
+              path: null,
+              writtenKeys: {},
+              error: null,
+              publishedAt: null,
+              updatedAt: at,
+              version: 0,
+              depSet: null,
+              depCount: null,
+              ...mark,
+              claimedBy: null,
+              claimedAt: null,
+              pendingRemoval: null,
+            });
+            if (isErr(created) && created.error.code !== "CONFLICT") return err(dbFailure(created.error));
+          }
+        }
+      }
+      if (page.value.items.length < PAGE) break;
+    }
+    const dispatched = await rt.marking.dispatchToken(token);
+    if (isErr(dispatched)) return dispatched;
+    return ok({ marked: dispatched.value });
+  };
+
+  return { markDependents, markMoved, markAll };
+}

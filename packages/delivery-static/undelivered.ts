@@ -1,0 +1,160 @@
+import { err, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
+import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
+import { logWarn } from "@michaelthielemann/kestrel/logger";
+import { statusIdOf, type OutputRef } from "./keys.ts";
+import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import type { DeliveredSet, DeliveryError, StateRow, StatusRow, UndeliveredCount } from "./types.ts";
+import { DELIVERED_CONFIG, STATE, STATUS, UNPUBLISH_TRIES } from "./constants.ts";
+import { transient } from "./helpers.ts";
+import type { Runtime } from "./runtime.ts";
+
+export function createUndelivered(rt: Runtime) {
+  const { db, logger, now, dependencies, locales, deliveredTypes, deliveredLocales, state } = rt.env;
+  const { dbFailure, readRow, pagedRows, logged, writeState } = rt.base;
+
+  const isCount = (value: unknown): value is UndeliveredCount => isRecord(value) && typeof value.type === "string" && typeof value.locale === "string" && typeof value.count === "number";
+  const isStringList = (value: unknown): value is string[] => Array.isArray(value) && value.every((v) => typeof v === "string");
+
+  const readDelivered = async (): Promise<Result<DeliveredSet | null, DeliveryError>> => {
+    const row = await db.findOne<StateRow>(STATE, { id: DELIVERED_CONFIG });
+    if (isErr(row)) return err(dbFailure(row.error));
+    const raw = row.value?.value;
+    if (raw === null || raw === undefined) return ok(null);
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (!isRecord(parsed) || !isStringList(parsed.types) || !isStringList(parsed.locales) || typeof parsed.at !== "number" || !Array.isArray(parsed.outputs)) return ok(null);
+      const struckTypes = isStringList(parsed.struckTypes) ? parsed.struckTypes : [];
+      const struckLocales = isStringList(parsed.struckLocales) ? parsed.struckLocales : [];
+      return ok({ types: parsed.types, locales: parsed.locales, struckTypes, struckLocales, at: parsed.at, outputs: parsed.outputs.filter(isCount) });
+    } catch {
+      return ok(null);
+    }
+  };
+
+  const deliveredOutputsWait = async (): Promise<Result<boolean, DeliveryError>> => {
+    if (state.rendersInFlight > 0) return ok(true);
+    const delivered = { type: { in: deliveredTypes }, locale: { in: deliveredLocales } };
+    for (const filter of [{ ...delivered, staleToken: { ne: null }, staleAttempts: { lt: dependencies.maxAttempts } }, { ...delivered, claimedBy: { ne: null } }]) {
+      const busy = await db.count(STATUS, filter);
+      if (isErr(busy)) return err(dbFailure(busy.error));
+      if (busy.value > 0) return ok(true);
+    }
+    return rt.orphans.publishedWithoutRow({ ne: "deleted" });
+  };
+
+  const sameList = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((v, i) => v === b[i]);
+  const struckSince = (recorded: readonly string[], struck: readonly string[], current: readonly string[]): string[] => [...new Set([...struck, ...recorded])].filter((v) => !current.includes(v)).sort();
+  const countKey = (count: Pick<UndeliveredCount, "type" | "locale">): string => `${count.type}\u0000${count.locale}`;
+  const addCounts = (into: Map<string, UndeliveredCount>, counts: readonly UndeliveredCount[]): void => {
+    for (const count of counts) {
+      const key = countKey(count);
+      into.set(key, { ...count, count: (into.get(key)?.count ?? 0) + count.count });
+    }
+  };
+  const sortedCounts = (counts: Map<string, UndeliveredCount>): UndeliveredCount[] => [...counts.values()].sort((a, b) => (a.type === b.type ? (a.locale < b.locale ? -1 : 1) : a.type < b.type ? -1 : 1));
+
+  const retireUndelivered = async (): Promise<Result<UndeliveredCount[], DeliveryError>> => {
+    const types = [...deliveredTypes].sort();
+    const localeList = [...deliveredLocales].sort();
+    const stored = await readDelivered();
+    if (isErr(stored)) return stored;
+    const previous = stored.value;
+    if (previous === null) {
+      const recorded = await writeState(DELIVERED_CONFIG, JSON.stringify({ types, locales: localeList, struckTypes: [], struckLocales: [], at: now(), outputs: [] } satisfies DeliveredSet));
+      return isErr(recorded) ? recorded : ok([]);
+    }
+    const same = sameList(previous.types, types) && sameList(previous.locales, localeList);
+    const struckTypes = struckSince(previous.types, previous.struckTypes, types);
+    const struckLocales = struckSince(previous.locales, previous.struckLocales, localeList);
+    const filters: Filter[] = [];
+    if (struckTypes.length > 0) filters.push({ state: { ne: "deleted" }, type: { in: struckTypes } });
+    if (struckLocales.length > 0) filters.push({ state: { ne: "deleted" }, locale: { in: struckLocales } });
+    let pending = 0;
+    for (const filter of filters) {
+      const counted = await db.count(STATUS, filter);
+      if (isErr(counted)) return err(dbFailure(counted.error));
+      pending += counted.value;
+    }
+    if (pending === 0 && same) return ok([]);
+    const waiting = pending === 0 ? ok(false) : await deliveredOutputsWait();
+    if (isErr(waiting)) return waiting;
+    if (waiting.value) {
+      if (!state.undeliveredWaitLogged) logger.info("delivery/static: unpublishing the outputs of types and locales that are no longer delivered waits while delivered outputs are marked, rendering or not rendered yet; delivery.markAll or delivery.checkBuild renders the missing ones");
+      state.undeliveredWaitLogged = true;
+      return ok([]);
+    }
+    const retired = new Map<string, UndeliveredCount>();
+    for (const filter of pending === 0 ? [] : filters) {
+      const walked = await pagedRows(filter, async (rows) => {
+        for (const row of rows) {
+          const output: OutputRef = { type: row.type, docId: row.docId, locale: row.locale };
+          const swapped = await db.updateMany<StatusRow>(STATUS, { id: row.id, version: row.version }, { state: "deleted", version: (row.version ?? 0) + 1, updatedAt: now(), depSet: null, depCount: null, staleToken: null, staleAt: null, staleRetryAt: null, staleAttempts: 0, staleError: null, claimedBy: null, claimedAt: null });
+          if (isErr(swapped) || swapped.value === 0) {
+            if (isErr(swapped)) logger.error("delivery/static: could not unpublish an output that is no longer delivered, the next recovery pass tries again", { ...output, error: swapped.error.message });
+            continue;
+          }
+          if (row.depSet !== null) logged("could not remove the dependency set of an output that is no longer delivered, the sweep removes it", output)(await rt.depsets.retireSet(row.depSet, false));
+          if (row.path !== null) addCounts(retired, [{ type: row.type, locale: row.locale, count: 1 }]);
+        }
+        return ok();
+      });
+      if (isErr(walked)) return walked;
+    }
+    const thisPass = sortedCounts(retired);
+    for (const { type, locale, count } of thisPass) logWarn(logger, `delivery/static: ${count} output(s) of ${type}${locale === "" ? "" : ` in locale ${locale}`} are no longer delivered, so they are unpublished and their files are removed`, { type, locale, count });
+    const total = new Map<string, UndeliveredCount>();
+    if (same) addCounts(total, previous.outputs);
+    addCounts(total, thisPass);
+    const at = thisPass.length === 0 && same ? previous.at : now();
+    const recorded = await writeState(DELIVERED_CONFIG, JSON.stringify({ types, locales: localeList, struckTypes, struckLocales, at, outputs: sortedCounts(total) } satisfies DeliveredSet));
+    if (isErr(recorded)) return recorded;
+    return ok(thisPass);
+  };
+
+  const unpublishOutputs = async (type: string, id: string): Promise<Result<number, DeliveryError>> => {
+    const rows = await db.findMany<StatusRow>(STATUS, { type, docId: id }, { sort: { locale: "asc" } });
+    if (isErr(rows)) return err(dbFailure(rows.error));
+    const pending = [...rows.value.items];
+    const present = new Set(pending.map((r) => r.locale));
+    for (const locale of locales.length > 0 ? locales : [""]) {
+      if (present.has(locale)) continue;
+      const blocked = await db.createOne<StatusRow>(STATUS, { id: statusIdOf(type, id, locale), type, docId: id, locale, state: "deleted", path: null, writtenKeys: {}, error: null, publishedAt: null, updatedAt: now(), version: 1, depSet: null, depCount: null, staleAt: null, staleToken: null, staleRetryAt: null, staleAttempts: 0, staleError: null, claimedBy: null, claimedAt: null, pendingRemoval: null });
+      if (!isErr(blocked)) continue;
+      if (blocked.error.code !== "CONFLICT") return err(dbFailure(blocked.error));
+      const raced = await readRow(type, id, locale);
+      if (isErr(raced)) return raced;
+      if (raced.value) pending.push(raced.value);
+    }
+    let count = 0;
+    for (const row of pending) {
+      const output: OutputRef = { type: row.type, docId: row.docId, locale: row.locale };
+      let current: StatusRow | null = row;
+      let tombstoned = false;
+      for (let tries = 0; current !== null && current.state !== "deleted"; tries++) {
+        if (tries >= UNPUBLISH_TRIES) return err(transient(`delivery/static: ${type}/${id}/${row.locale} kept changing while it was being unpublished – try again`));
+        const swapped: Result<number, KestrelError> = await db.updateMany<StatusRow>(STATUS, { id: current.id, version: current.version }, { state: "deleted", version: (current.version ?? 0) + 1, updatedAt: now(), depSet: null, depCount: null, staleToken: null, staleAt: null, staleRetryAt: null, staleAttempts: 0, staleError: null, claimedBy: null, claimedAt: null });
+        if (isErr(swapped)) return err(dbFailure(swapped.error));
+        if (swapped.value === 1) {
+          tombstoned = true;
+          break;
+        }
+        const reread: Result<StatusRow | null, KestrelError> = await db.findOne<StatusRow>(STATUS, { id: current.id });
+        if (isErr(reread)) return err(dbFailure(reread.error));
+        current = reread.value;
+      }
+      if (current === null) continue;
+      if (tombstoned) count += 1;
+      if (current.path !== null) {
+        const keys = Object.values(await rt.removal.ownedKeys(current));
+        const removed = await rt.removal.removeStaleKeys(current.path, keys);
+        if (isErr(removed)) return removed;
+        const cleared = await db.updateMany<StatusRow>(STATUS, { id: current.id, state: "deleted" }, { path: null, writtenKeys: {} });
+        if (isErr(cleared)) return err(dbFailure(cleared.error));
+      }
+      if (tombstoned && current.depSet !== null) logged("could not remove the dependency set of an unpublished output, the sweep removes it", output)(await rt.depsets.retireSet(current.depSet, false));
+    }
+    return ok(count);
+  };
+
+  return { isCount, isStringList, readDelivered, deliveredOutputsWait, sameList, struckSince, countKey, addCounts, sortedCounts, retireUndelivered, unpublishOutputs };
+}

@@ -1,0 +1,232 @@
+import type { z } from "zod";
+import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
+import type { Content } from "@michaelthielemann/kestrel-contracts/content";
+import type { KestrelError, Result } from "@michaelthielemann/kestrel-contracts/errors";
+import type { Events } from "@michaelthielemann/kestrel-contracts/events";
+import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Renderer } from "@michaelthielemann/kestrel-contracts/renderer";
+import type { Site } from "@michaelthielemann/kestrel-contracts/site";
+import type { Logger } from "@michaelthielemann/kestrel/logger";
+import type { ObservedRead } from "@michaelthielemann/kestrel/reads";
+import type { DependencyKind } from "./keys.ts";
+import type { IndexFile, IndexFileName } from "./indexes.ts";
+import type { configSchema } from "./module.ts";
+
+export type Config = z.output<typeof configSchema>;
+export type TypeConfig = Config["types"][string];
+export type DependenciesConfig = Config["dependencies"];
+
+export type State = "live" | "error" | "draft";
+export type RowState = State | "deleted";
+
+export type DeliveryError = KestrelError<"TRANSIENT">;
+
+/** A status row as stored. `version` is compared on every status write; `deleted` rows are tombstones and never leave this module. */
+export interface StatusRow extends Document {
+  type: string;
+  docId: string;
+  locale: string;
+  state: RowState;
+  path: string | null;
+  /** The blob key each format wrote for this row's live or error output; `null` when they are not recorded yet. */
+  writtenKeys: Record<string, string> | null;
+  error: string | null;
+  publishedAt: number | null;
+  updatedAt: number;
+  version: number | null;
+  depSet: string | null;
+  depCount: number | null;
+  staleAt: number | null;
+  staleToken: string | null;
+  staleRetryAt: number | null;
+  staleAttempts: number | null;
+  staleError: string | null;
+  claimedBy: string | null;
+  claimedAt: number | null;
+  /** Files this output left that are not removed yet: the keys under `path`, with `own` when the output's own row is left out of the check that no other output serves `path`; `null` when none are pending. */
+  pendingRemoval?: Array<{ path: string; keys: string[]; own: boolean }> | null;
+}
+
+export type PendingRemoval = NonNullable<StatusRow["pendingRemoval"]>[number];
+
+/** The publish status of one output (document × locale) as `readStatus` and `_delivery` report it. */
+export interface PublishStatus {
+  id: string;
+  type: string;
+  docId: string;
+  locale: string;
+  state: State;
+  path: string | null;
+  error: string | null;
+  publishedAt: number | null;
+  updatedAt: number;
+  /** Marked for a re-render because something its last render read changed. */
+  stale: boolean;
+  staleSince: number | null;
+  /** Marked, and the re-render failed `dependencies.maxAttempts` times. */
+  staleFailed: boolean;
+  staleError: string | null;
+  /** How many dependencies the last render recorded; `null` when they are unknown. */
+  dependencies: number | null;
+}
+
+/** The last run of one export: when it ended, how many entries it wrote, and its error or `null`. */
+export interface ExportOutcome {
+  at: number;
+  entries: number;
+  error: string | null;
+  /** The export wrote neither sitemap.xml nor llms.txt (or llms-full.txt), because published documents exist but none has a rendered output yet. */
+  skipped: boolean;
+}
+
+/** How many served outputs of one type and locale were unpublished because the type or the locale is no longer delivered; `locale` is `""` on a site without locales. */
+export interface UndeliveredCount {
+  type: string;
+  locale: string;
+  count: number;
+}
+
+export interface DeliveredSet {
+  types: string[];
+  locales: string[];
+  struckTypes: string[];
+  struckLocales: string[];
+  at: number;
+  outputs: UndeliveredCount[];
+}
+
+export interface StaleStatus {
+  stale: number;
+  failed: number;
+  rendering: number;
+  unknown: number;
+  oldestStaleAt: number | null;
+  abandoned: number;
+  /** The last index export (sitemap.xml, robots.txt, llms.txt) and the last llms-full.txt export; `null` before the first run. */
+  exports: { indexes: ExportOutcome | null; llmsFull: ExportOutcome | null };
+  /** The outputs unpublished since the delivered types or locales last changed, and when; `null` when that change unpublished none. */
+  undelivered: { at: number; outputs: UndeliveredCount[] } | null;
+}
+
+export interface OutputTarget {
+  type: string;
+  docId: string;
+  locale: string;
+}
+
+export interface Delivery {
+  publish(type: string, id: string): Promise<Result<PublishStatus[], DeliveryError>>;
+  unpublish(type: string, id: string): Promise<Result<number, DeliveryError>>;
+  status(type: string, id: string): Promise<Result<PublishStatus[], DeliveryError>>;
+  publishAll(type: string): Promise<Result<{ documents: number; live: number; errors: number }, DeliveryError>>;
+  /** Writes sitemap.xml, robots.txt and llms.txt from the status rows and the published documents, and records the outcome. */
+  exportIndexes(): Promise<Result<{ entries: number }, DeliveryError>>;
+  /** Writes llms-full.txt from the stored HTML when `llms.full` is set, and records the outcome. */
+  exportLlmsFull(): Promise<Result<{ entries: number }, DeliveryError>>;
+  /** Marks every `live` or `error` output whose last render read one of `ids` of `type`, a list `type`'s store now puts one of them in, a link whose path changed, or nothing known. */
+  markDependents(type: string, ids: readonly string[]): Promise<Result<{ marked: number }, DeliveryError>>;
+  /** Marks the outputs of every delivered locale of every moved document, whichever of its locales moved, since each output embeds the paths of all locales; then marks every output whose last render linked to one of them at a path that changed. A move costs one render per delivered locale of each moved document. */
+  markMoved(moves: readonly MovedPath[]): Promise<Result<{ marked: number }, DeliveryError>>;
+  /** Marks every output of a delivered type, creating a marked `draft` row for each document and locale without one. */
+  markAll(type: string): Promise<Result<{ marked: number }, DeliveryError>>;
+  /** Marks every output of every delivered type when `build` differs from the stored one or `databaseRestoredAt` names a restore not handled yet, then stores both. */
+  checkBuild(build: string, databaseRestoredAt?: number | null): Promise<Result<{ changed: boolean; restored: boolean; marked: number }, DeliveryError>>;
+  /** Renders one marked output under a claim; a failed render answers `Err` after recording the attempt on the row. */
+  republishOutput(target: OutputTarget): Promise<Result<{ rendered: boolean; state: State | null }, DeliveryError>>;
+  /** Asks for an index export and, with `llms.full`, an llms-full.txt export, without running either here. */
+  requestIndexes(): Promise<Result<void, DeliveryError>>;
+  /** The recovery pass; it also asks for an index export every time, and for llms-full.txt while its last export failed. `undelivered` lists the outputs this pass unpublished because their type or locale is no longer delivered. */
+  resumeStale(): Promise<Result<{ released: number; swept: number; dispatched: number; aged: number; orphans: number; undelivered: UndeliveredCount[] }, DeliveryError>>;
+  retryStale(): Promise<Result<{ retried: number }, DeliveryError>>;
+  readStaleStatus(): Promise<Result<StaleStatus, DeliveryError>>;
+  /** Reads one index file under the prefix as the last export stored it, `null` when none is there; it never starts an export. */
+  readIndexFile(name: IndexFileName): Promise<Result<IndexFile | null, DeliveryError>>;
+  /** Stops the background loop; exports that start afterwards answer `TRANSIENT`. */
+  close(): Promise<void>;
+}
+
+/** A document's reachable path in one locale before and after a run, as `site.pathsMoved` reports it. */
+export interface MovedPath {
+  type: string;
+  id: string;
+  locale: string;
+  from: string | null;
+  to: string | null;
+}
+
+export interface DeliveryDeps {
+  content: Content;
+  site: Site;
+  renderer: Renderer;
+  blobs: Blobstore;
+  db: Persistence;
+  logger: Logger;
+  /** Required with `dependencies.render: "events"`. */
+  events?: Events | undefined;
+  /** Picks the robots.txt policy when `robots.policy` is not set: `allow` for `production`, otherwise `disallow`. Defaults to `process.env.NODE_ENV`. */
+  nodeEnv?: string | undefined;
+}
+
+export interface DependencyRow extends Document {
+  type: string;
+  docId: string;
+  locale: string;
+  output: string;
+  kind: DependencyKind;
+  depType: string;
+  depId: string | null;
+  depLocale: string | null;
+  filter: Record<string, unknown> | null;
+  rules: Record<string, unknown> | null;
+  path: string | null;
+}
+
+export type SetState = "pending" | "current" | "retired";
+
+export interface DependencySet extends Document {
+  output: string;
+  keys: string[];
+  createdAt: number;
+  state: SetState | null;
+  replaces: string | null;
+}
+
+export interface ChangeRow extends Document {
+  type: string;
+  ids: string[];
+}
+
+export interface StateRow extends Document {
+  value: string | null;
+  seq: number | null;
+  updatedAt: number | null;
+}
+
+export interface Target {
+  state: State;
+  path: string | null;
+  error: string | null;
+}
+
+export type SetPlan = { kind: "none" } | { kind: "empty" } | { kind: "known"; reads: ObservedRead[]; rendererReads: ObservedRead[] } | { kind: "failure"; reads: ObservedRead[] };
+
+export interface Work {
+  renderPath: string | null;
+  written: Record<string, string>;
+  set: SetPlan;
+  failure: string | null;
+}
+
+export interface Change {
+  type: string;
+  ids: readonly string[];
+}
+
+export interface Flight {
+  since: number;
+}
+
+export interface RenderOutcome {
+  status: PublishStatus | null;
+  failure: string | null;
+}

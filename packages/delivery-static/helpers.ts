@@ -1,0 +1,70 @@
+import { failure, type KestrelError } from "@michaelthielemann/kestrel-contracts/errors";
+import type { ObservedRead } from "@michaelthielemann/kestrel/reads";
+import type { OutputRef } from "./keys.ts";
+import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import type { Change, DeliveryError, SetPlan } from "./types.ts";
+import { PATH_CHANGE, SEQUENCE_WIDTH } from "./constants.ts";
+
+export function isTransientError(error: KestrelError): error is DeliveryError {
+  return error.code === "TRANSIENT";
+}
+
+export function transientOnly(error: KestrelError, source: string): DeliveryError {
+  if (!isTransientError(error)) throw new Error(`delivery/static: unexpected ${source} failure ${error.code}: ${error.message}`);
+  return error;
+}
+
+export function transient(message: string): DeliveryError {
+  return failure("TRANSIENT", message);
+}
+
+export function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+export function bytes(data: Uint8Array | string): Uint8Array {
+  return typeof data === "string" ? new TextEncoder().encode(data) : data;
+}
+
+export function readsOf(plan: SetPlan): readonly ObservedRead[] {
+  return plan.kind === "known" || plan.kind === "failure" ? plan.reads : [];
+}
+
+export function sequenceId(n: number): string {
+  return String(n).padStart(SEQUENCE_WIDTH, "0");
+}
+
+export function touches(reads: readonly ObservedRead[] | null, change: Change, self: OutputRef, livePath: string | null): boolean {
+  if (change.type === PATH_CHANGE) return livePath !== null && change.ids.includes(livePath);
+  const ids = change.type === self.type ? change.ids.filter((id) => id !== self.docId) : change.ids;
+  if (change.ids.length > 0 && ids.length === 0) return false;
+  if (reads === null) return true;
+  return reads.some((read) => read.type === change.type && (read.kind === "type" || read.kind === "query" || ids.length === 0 || ids.includes(read.id)));
+}
+
+export function chunks<T>(values: readonly T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < values.length; i += size) out.push(values.slice(i, i + size));
+  return out;
+}
+
+export function keyFor(prefix: string, path: string, extension: string): string {
+  const dir = path === "/" ? "" : `${path.slice(1)}/`;
+  return `${prefix}${dir}index.${extension}`;
+}
+
+/** The reserved path `path` equals or lies under, if any. */
+export function reservedMatch(path: string, reservedPaths: readonly string[]): string | undefined {
+  return reservedPaths.find((reserved) => path === reserved || path.startsWith(`${reserved}/`));
+}
+
+export function idExcludes(filter: Record<string, unknown>, id: string): boolean {
+  const condition = filter.id;
+  if (condition === undefined) return false;
+  if (typeof condition === "string") return condition !== id;
+  if (isRecord(condition)) {
+    if (typeof condition.eq === "string") return condition.eq !== id;
+    if (Array.isArray(condition.in)) return !condition.in.includes(id);
+  }
+  return false;
+}

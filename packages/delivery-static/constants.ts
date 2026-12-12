@@ -1,0 +1,46 @@
+import { ROBOTS_KEY, SITEMAP_KEY } from "./indexes.ts";
+import { LLMS_KEY } from "./llms.ts";
+import type { RowState } from "./types.ts";
+
+export const STATUS = "delivery_publish_status";
+export const DEPENDENCIES = "delivery_dependencies";
+export const DEPENDENCY_SETS = "delivery_dependency_sets";
+export const STATE = "delivery_state";
+export const CHANGES = "delivery_changes";
+
+/** Raised through `events@1` for every marked output with `dependencies.render: "events"`; its data carries `coalesceKey`. */
+export const OUTPUT_STALE = "delivery.outputStale";
+/** Raised through `events@1` by `delivery.requestIndexes` and `delivery.resumeStale` with `dependencies.render: "events"`; its data carries `coalesceKey: "indexes"`. */
+export const INDEXES_STALE = "delivery.indexesStale";
+/** Raised through `events@1` with `dependencies.render: "events"` and `llms.full`, by `delivery.requestIndexes` and after a re-render; its data carries `coalesceKey: "llms"`. */
+export const LLMS_STALE = "delivery.llmsStale";
+
+export const PAGE = 100;
+export const MARK_CHUNK = 200;
+export const ROW_PAGE = 500;
+export const LOOP_BATCH = 5;
+export const RESUME_MIN_AGE_MS = 60_000;
+export const UNPUBLISH_TRIES = 5;
+export const LLMS_COALESCE_KEY = "llms";
+export const INDEXES_COALESCE_KEY = "indexes";
+export const BUILD = "build";
+export const ORPHANS = "orphans";
+export const COPIES = "precompress";
+export const COPY_SUFFIX = ".gz";
+export const COPY_SOURCE = /\.(?:html?|css|m?js|json|xml|svg|txt|md)$/;
+export const RESTORE = "restore";
+export const ORPHAN_CANDIDATES = "orphans:candidates";
+export const INDEXES_OUTCOME = "export:indexes";
+export const LLMS_FULL_OUTCOME = "export:llmsFull";
+export const DELIVERED_CONFIG = "delivered-config";
+export const INDEX_FILE = /^index\.([A-Za-z0-9]+)(?:\.gz)?$/;
+export const SITE_FILES = new Set([ROBOTS_KEY, SITEMAP_KEY, LLMS_KEY]);
+export const SEQUENCE = "changes";
+export const SEQUENCE_WIDTH = 16;
+export const SEQUENCE_TRIES = 100;
+export const CHANGE_PAGE = 200;
+export const CHANGE_KEEP = 10_000;
+export const CHANGE_PRUNE_EVERY = 100;
+export const PATH_CHANGE = "/";
+export const MARKABLE: RowState[] = ["live", "error"];
+export const ALL_OUTPUTS: RowState[] = ["live", "error", "draft"];
