@@ -16,8 +16,9 @@ against the rule reference.
   `media@1` `files` call and answers the new code `MEDIA_TYPE_NOT_ACCEPTED` (400, exported with
   `MEDIA_TYPE_NOT_ACCEPTED_STATUS`) with `details.fields` messages that name the accepted types and the file's
   type, and `details.refs`. A file that is not ready is left to the existence check as before. Setup fails for
-  an `accept` key that is no `ref` field to a media target, for a pattern of no known form, and for a misplaced
-  or malformed `x-kestrel-accept`. New method `refused` on the instance. A watched schema file whose
+  an `accept` key that is no `ref` field to a media target, for a pattern of no known form or with parameters
+  (`video/mp4; codecs=avc1`), and for a misplaced or malformed `x-kestrel-accept`, including one behind a local
+  `$ref`. New method `refused` on the instance. A watched schema file whose
   `x-kestrel-accept` setup would refuse is logged as a warning once and not read again until it changes.
 - `contracts`: `isMediaTypePattern(pattern)` in `helpers/mediaType` tells whether a pattern has a form
   `mediaTypeMatches` knows (`*`, `type/subtype`, `type/*`, `type/*+suffix`, and `*/*` or `*/*+suffix`); a pattern

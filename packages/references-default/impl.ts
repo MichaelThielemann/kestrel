@@ -7,8 +7,8 @@ import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
 import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
 import type { FoundRef } from "@michaelthielemann/kestrel-contracts/transferContext";
 import { isGeneratedId } from "@michaelthielemann/kestrel-contracts/helpers/transfer";
-import { isMediaTypePattern, mediaTypeMatches } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
-import { acceptProblems, carriesAccept, schemaRefPositions, walkedProjection, type ValuePath } from "./schema-refs.ts";
+import { mediaTypeMatches } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
+import { acceptProblems, carriesAccept, isAcceptPattern, schemaRefPositions, walkedProjection, type ValuePath } from "./schema-refs.ts";
 import { fieldWalk, type FieldRef } from "./walk.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
@@ -225,7 +225,7 @@ export function createReferencesDefault(config: Config, content: Content, db: Pe
     const def = fieldAt(key);
     if (def?.type !== "ref") throw new Error(`references/default: accept "${key}" must name a ref field of the content model`);
     if (mediaTarget(def.to ?? "") !== true) throw new Error(`references/default: accept "${key}" needs a ref field to a media target, and "${def.to ?? ""}" is not one`);
-    const bad = patterns.filter((pattern) => !isMediaTypePattern(pattern));
+    const bad = patterns.filter((pattern) => !isAcceptPattern(pattern));
     if (patterns.length === 0 || bad.length > 0) throw new Error(`references/default: accept "${key}" must list media type patterns such as "video/*" or "video/mp4"${bad.length > 0 ? `, not ${bad.map((pattern) => JSON.stringify(pattern)).join(", ")}` : ""}`);
     accepted.set(key, [...patterns]);
   }

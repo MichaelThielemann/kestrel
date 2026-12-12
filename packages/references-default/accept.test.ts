@@ -208,6 +208,37 @@ describe("references/default: setup checks the accepted types it is given", () =
     expect(() => setup({ accept: { "pages.hero": [] } })).toThrow('accept "pages.hero" must list media type patterns');
   });
 
+  it("refuses a pattern with parameters, which matching would ignore, and keeps case free", () => {
+    for (const pattern of ["video/mp4; codecs=avc1", "*/*; q=1", "image/*;"]) {
+      expect(() => setup({ accept: { "pages.hero": [pattern] } }), pattern).toThrow(`not ${JSON.stringify(pattern)}`);
+      const schema = { type: "object", properties: { clip: { type: "string", [REF_KEYWORD]: "media", [ACCEPT_KEYWORD]: [pattern] } } };
+      expect(() => setup({ schemas: { "pages.body": { schema } } }), pattern).toThrow("x-kestrel-accept at #/properties/clip must be a non-empty list of media type patterns");
+    }
+    expect(() => setup({ accept: { "pages.hero": [" Video/MP4 ", " * "] } })).not.toThrow();
+  });
+
+  it("finds an x-kestrel-accept behind a local $ref to any location, also along a chain of $refs", async () => {
+    const behindRef = (accept: unknown): Record<string, unknown> => ({
+      type: "object",
+      components: {
+        clip: { type: "string", [REF_KEYWORD]: "media", [ACCEPT_KEYWORD]: accept },
+        poster: { $ref: "#/components/mediaId", [ACCEPT_KEYWORD]: accept },
+        mediaId: { type: "string", [REF_KEYWORD]: "media" },
+        posterLink: { $ref: "#/components/poster" },
+      },
+      properties: { clip: { $ref: "#/components/clip" }, poster: { $ref: "#/components/posterLink" } },
+    });
+    expect(() => setup({ schemas: { "pages.body": { schema: behindRef(["*/png"]) } } })).toThrow(
+      'references/default: schema "pages.body": x-kestrel-accept at #/components/clip must be a non-empty list of media type patterns such as "video/*" or "video/mp4"; x-kestrel-accept at #/components/poster must be a non-empty list',
+    );
+    const refs = setup({ schemas: { "pages.body": { schema: behindRef(["video/*"]) } } });
+    expect(expectOk(await refs.refused("pages", { body: { clip: "v1", poster: "v2" } }))).toEqual([]);
+    expect(expectOk(await refs.refused("pages", { body: { clip: "i1", poster: "a1" } }))).toEqual([
+      { field: "body", path: ["clip"], to: "media", id: "i1", contentType: "image/png", accept: ["video/*"] },
+      { field: "body", path: ["poster"], to: "media", id: "a1", contentType: "audio/mpeg", accept: ["video/*"] },
+    ]);
+  });
+
   it("refuses a pattern with a * that mediaTypeMatches would read as a literal character", () => {
     for (const pattern of ["*/png", "video/*mp4", "video/*+"]) {
       expect(() => setup({ accept: { "pages.hero": [pattern] } }), pattern).toThrow(`not ${JSON.stringify(pattern)}`);

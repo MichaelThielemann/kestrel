@@ -49,7 +49,8 @@ inside a `json` field the schema lists them in `"x-kestrel-accept"` next to the 
 `{ "type": "string", "x-kestrel-ref": "media", "x-kestrel-accept": ["video/mp4", "video/webm"] }`. A pattern is
 read as `mediaTypeMatches` from `@michaelthielemann/kestrel-contracts/helpers/mediaType` reads it: `*` and `*/*`
 match every type, `video/*` every video type, `image/*+xml` every image type with that suffix, and `video/mp4`
-that one type; case and parameters are ignored. On save, `references.check` loads the files of every such
+that one type; case is ignored, and a pattern carries no parameters (`video/mp4; codecs=avc1` fails setup, since
+the parameter would be ignored on match). The pattern is also found behind any local `$ref` the walk follows. On save, `references.check` loads the files of every such
 reference with one `files` call to `media@1` and answers `MEDIA_TYPE_NOT_ACCEPTED` (400) when a file's type
 matches none of its field's patterns. `details.fields` holds one `{ field, message }` per refused reference,
 with a message such as `accepts only video/*; the chosen file is image/png` (for an id inside a `json` field
@@ -59,7 +60,8 @@ for a `ref` field `DANGLING_REF` answers first, and an id inside a `json` field 
 before. Code and status are exported as `MEDIA_TYPE_NOT_ACCEPTED` and `MEDIA_TYPE_NOT_ACCEPTED_STATUS`, the
 keyword as `ACCEPT_KEYWORD` next to `REF_KEYWORD`, all from `@michaelthielemann/kestrel-references-default/impl`.
 Setup fails for an `accept` key that is not a `ref` field to a media target, for a pattern that is not one
-of these forms (as `isMediaTypePattern` from the same helper decides, so `*/png` or `video/*mp4` fails), and for a schema whose `x-kestrel-accept` is not a non-empty list of them, has no
+of these forms (as `isMediaTypePattern` from the same helper decides, so `*/png` or `video/*mp4` fails) or that
+has parameters, and for a schema whose `x-kestrel-accept` is not a non-empty list of them, has no
 `x-kestrel-ref` next to it, or sits next to a configured target that is not a media target. The patterns
 need `media@1`, which every media target needs already: without a module that provides it no media target can
 be configured, so setup fails for an `accept` key, and an `x-kestrel-accept` next to a target that is not
