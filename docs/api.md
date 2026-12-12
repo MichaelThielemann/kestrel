@@ -74,6 +74,9 @@ const res = await kestrel.run("resolvePage", { trigger: { kind: "http", name: "s
 // res.status 200 → res.result is the document or { redirect: { to, status } }; 404 → res.error
 ```
 
+Treat `res.result` as read-only and copy it before changing it: the answer `authz.fields` cuts is frozen, so the
+same code that works for an administrator throws a `TypeError` for a restricted role or an anonymous caller.
+
 Notes: `node:sqlite` needs Node ≥ 22 (no edge runtime). With `http: null` the host serves its own
 health route, answered from `kestrel.health()`, and handles CORS: the h3 adapter sets no
 `access-control-*` header and answers no preflight, so an `OPTIONS` request ends as 404 `no route`

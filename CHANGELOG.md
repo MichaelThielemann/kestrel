@@ -671,8 +671,9 @@ against the rule reference.
 ### Changed
 
 - `authz-roles`: the answer `authz.fields` cuts is frozen, so a step after the cut can read it but not change it. This
-  also holds for in-process callers of `kestrel.run`: the `result` of a pipeline that ends with `authz.fields` is
-  frozen, and code that changed it in place has to copy it first. Arrays and plain objects in the answer are copies of
+  also holds for in-process callers of `kestrel.run`: when the caller's grant cuts the answer, the `result` of a
+  pipeline that ends with `authz.fields` is frozen, and code that changed it in place has to copy it first. A caller
+  whose role has no field grant for the resource receives the provider's answer as it is, unfrozen. Arrays and plain objects in the answer are copies of
   what the provider answered, so the provider's own objects, such as cached ones, stay changeable; the bytes of a file
   answer are made non-extensible, and other objects (class instances, `Date`, `Map`) are left unfrozen and shared.
 - `site-default`: the error messages and the preview `reason` no longer print the title of another document. A taken
