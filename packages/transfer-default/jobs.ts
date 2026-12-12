@@ -12,6 +12,7 @@ import type { Persistence } from "@michaelthielemann/kestrel-contracts/persisten
 import type { FoundRef, ImportCheck, TransferReportLine } from "@michaelthielemann/kestrel-contracts/transferContext";
 import type { TransferConfig } from "./config.ts";
 import { checkPipelineOf, CONTENT_KINDS, scheduledEvent, type RouteKind, type TransferRoute } from "./derive.ts";
+import { markedCollections, storedHiddenBlocks } from "./hidden-blocks.ts";
 import { completeChecks, outsideRefs, planImport, summarize, targetKey, type Decision } from "./plan.ts";
 import { compactRows, requestOf, storedKeys, type LoadedEntry } from "./rows.ts";
 
@@ -187,6 +188,17 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     if (isErr(stored)) return stored.error;
     const canRelink = (collection: string): boolean => routeOf("update", collection) !== undefined || routeOf("set", collection) !== undefined;
     const changed = completeChecks(rows.value, stored.value, canRelink);
+    const marked = markedCollections(job.manifest);
+    const hidden = await storedHiddenBlocks(deps.content, rows.value, (row) => changed.get(row.n) ?? row.check, marked);
+    if (isErr(hidden)) return hidden.error;
+    const hiddenBlocks: Record<string, number> | null = marked.size === 0 ? null : Object.fromEntries([...marked.keys()].map((collection) => [collection, 0]));
+    for (const row of rows.value) {
+      const counts = hidden.value.get(row.n);
+      const check = changed.get(row.n) ?? row.check;
+      if (counts === undefined || check === null || hiddenBlocks === null || row.collection === null) continue;
+      changed.set(row.n, { ...check, hiddenBlocks: counts });
+      hiddenBlocks[row.collection] = (hiddenBlocks[row.collection] ?? 0) + 1;
+    }
     for (const row of rows.value) {
       const check = changed.get(row.n);
       if (check === undefined) continue;
@@ -194,7 +206,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
       if (isErr(updated)) return updated.error;
     }
     const summary = summarize(rows.value.map((row) => ({ area: row.area, collection: row.collection, value: (changed.get(row.n) ?? row.check)?.status ?? "invalid" })));
-    const done = await db.updateMany<JobRow>(JOBS, { id: job.id, phase: "checking" }, { phase: "checked", summary, busyAt: 0, updatedAt: now() });
+    const done = await db.updateMany<JobRow>(JOBS, { id: job.id, phase: "checking" }, { phase: "checked", summary, hiddenBlocks, busyAt: 0, updatedAt: now() });
     return isErr(done) ? done.error : null;
   };
 
@@ -229,7 +241,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     if (isErr(removed)) return removed.error;
     const rows = await compactRows(db, job, true);
     if (isErr(rows)) return rows.error;
-    const { decisions, added } = planImport(rows.value, config.routes, { conflictMode: job.conflictMode ?? "skip", includeBroken: job.includeBroken });
+    const { decisions, added } = planImport(rows.value, config.routes, { conflictMode: job.conflictMode ?? "skip", includeBroken: job.includeBroken, removeHiddenBlocks: job.removeHiddenBlocks });
     const parents = new Map<number, number>();
     const firsts = new Map<string, number>();
     for (const row of rows.value) {

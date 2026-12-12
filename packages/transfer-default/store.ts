@@ -25,6 +25,8 @@ export const JOBS_SCHEMA: Schema = {
   mode: "string",
   conflictMode: "string",
   includeBroken: "boolean",
+  removeHiddenBlocks: "boolean",
+  hiddenBlocks: "json",
   nonce: "string",
   generation: "number",
   wave: "number",
@@ -98,6 +100,8 @@ export interface ExportPlan {
   scheduledAt: number | null;
   /** The number the next entry row of the export gets. */
   rows: number;
+  /** Whether the export leaves the hidden blocks out of the block fields its content routes name; absent means no. */
+  omitHiddenBlocks?: boolean;
 }
 
 /** How a job's ids are chosen: a migration keeps the file's ids, an import gives new ones. */
@@ -149,6 +153,8 @@ export interface EntryCheck {
   cycle?: string[];
   /** Optional `ref` fields written empty on import and set by the relink pass, because a cycle is cut there. */
   defer?: string[];
+  /** For an entry of a collection the file marks as lacking hidden blocks: the marked fields of the stored document that hold hidden blocks, with how many. */
+  hiddenBlocks?: Array<{ field: string; count: number }>;
 }
 
 /** Per area, how many entries the check pass or the import counted per status or outcome. */
@@ -187,6 +193,10 @@ export interface JobRow extends Document {
   mode: Mode | null;
   conflictMode: ConflictMode | null;
   includeBroken: boolean;
+  /** Whether an overwrite may remove stored hidden blocks the file lacks. */
+  removeHiddenBlocks: boolean;
+  /** Per marked collection, how many entries the check found overwriting stored hidden blocks; `null` before the check pass. */
+  hiddenBlocks: Record<string, number> | null;
   nonce: string | null;
   generation: number;
   wave: number | null;
@@ -265,4 +275,4 @@ export const UNSCHEDULED = {
 } as const satisfies Partial<EntryRow>;
 
 /** The members of a new job that only the check pass and the import set. */
-export const UNCHECKED = { mode: null, conflictMode: null, includeBroken: false, nonce: null, generation: 0, wave: null, planned: false, busyAt: 0, summary: null, finishedAt: null, kind: "import", plan: null, runId: null, claimedAt: null, attempts: 0, exportLock: null } as const satisfies Partial<JobRow>;
+export const UNCHECKED = { mode: null, conflictMode: null, includeBroken: false, removeHiddenBlocks: false, hiddenBlocks: null, nonce: null, generation: 0, wave: null, planned: false, busyAt: 0, summary: null, finishedAt: null, kind: "import", plan: null, runId: null, claimedAt: null, attempts: 0, exportLock: null } as const satisfies Partial<JobRow>;

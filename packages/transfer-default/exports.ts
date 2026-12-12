@@ -9,6 +9,7 @@ import type { Content } from "@michaelthielemann/kestrel-contracts/content";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
+import { omitHiddenBlocksIn } from "@michaelthielemann/kestrel-contracts/helpers/blocks";
 import type { Actor } from "@michaelthielemann/kestrel-contracts/transferContext";
 import type { TransferConfig } from "./config.ts";
 import { scheduledEvent, type ExportRoute } from "./derive.ts";
@@ -31,6 +32,8 @@ export interface ExporterDeps {
 /** What the exporter learns from the booted instance: the chunk size of each export pipeline and the Kestrel version. */
 export interface ExportInfo {
   chunkOf(pipeline: string): number | null;
+  /** The fields whose hidden blocks the read of an export pipeline leaves out through `site.omitHiddenBlocks`; absent means none. */
+  omittedByRead?(pipeline: string): readonly string[];
   kestrelVersion(): string;
 }
 
@@ -40,6 +43,8 @@ export interface ExportRequest {
   media?: boolean;
   users?: boolean;
   locales?: string[];
+  /** Leave the hidden blocks out of the block fields each chosen collection's route names; default `false`. */
+  omitHiddenBlocks?: boolean;
 }
 
 /** What `transfer.loadExportChunk` puts on the context of a run: who acts, and the chunk as a list request would ask for it. */
@@ -179,7 +184,13 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
       return ok(true);
     };
     const locales = [...new Set(plan.tasks.flatMap((task) => (task.locale === null ? [] : [task.locale])))];
-    const packed = await packExport({ db, blobs }, { id: job.id, tasks: plan.tasks, locales, createdAt: new Date(job.createdAt).toISOString(), kestrelVersion: info.kestrelVersion(), model: deps.content?.model() ?? null }, { prefix: own, partBytes: config.exportPartBytes, alive });
+    const hiddenBlocksOmitted: Record<string, string[]> = {};
+    for (const task of plan.tasks) {
+      if (task.area !== "content" || task.collection === null) continue;
+      const chosen = plan.omitHiddenBlocks === true ? (routes.get(task.pipeline)?.blockFields ?? []) : [];
+      hiddenBlocksOmitted[task.collection] = [...new Set([...(hiddenBlocksOmitted[task.collection] ?? []), ...chosen, ...(info.omittedByRead?.(task.pipeline) ?? [])])];
+    }
+    const packed = await packExport({ db, blobs }, { id: job.id, tasks: plan.tasks, locales, createdAt: new Date(job.createdAt).toISOString(), kestrelVersion: info.kestrelVersion(), model: deps.content?.model() ?? null, hiddenBlocksOmitted }, { prefix: own, partBytes: config.exportPartBytes, alive });
     if (isErr(packed)) return packed.error;
     if ("lost" in packed.value) return removePrefix(own);
     if ("refused" in packed.value) return fail(job, packed.value.refused, { busyAt: token });
@@ -307,6 +318,8 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
       const locales = isRecord(row?.data.locales) ? row.data.locales : {};
       let texts: Record<string, unknown> | null = null;
       if (task.area === "content") texts = contentFields(task, item);
+      const blockFields = routes.get(task.pipeline)?.blockFields;
+      if (texts !== null && task.area === "content" && plan.omitHiddenBlocks === true && blockFields !== undefined) texts = omitHiddenBlocksIn(texts, blockFields);
       if (task.area === "media") texts = mediaTexts(item);
       const withLocale = task.locale !== null && texts !== null && Object.keys(texts).length > 0 ? { ...locales, [task.locale]: texts } : locales;
       if (row !== undefined) {
@@ -377,6 +390,7 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
       if (request.media === true && byArea("media") === undefined) return invalid("no export pipeline reads media");
       if (request.users === true && byArea("users") === undefined) return invalid("no export pipeline reads users");
       if (collections.length === 0 && request.media !== true && request.users !== true) return invalid("choose at least one collection, media or users");
+      if (request.omitHiddenBlocks === true && !collections.some((collection) => (byArea("content", collection)?.blockFields ?? []).length > 0)) return invalid(`omitHiddenBlocks needs a chosen collection whose export route names its block fields (blockFields), and ${collections.length === 0 ? "no collection is chosen" : `none of ${collections.map((collection) => `"${collection}"`).join(", ")} does`}`);
       const known = deps.content?.model().locales ?? [];
       const outside = (request.locales ?? []).find((locale) => !known.includes(locale));
       if (outside !== undefined) return invalid(`the locale "${outside}" is not one of the site's locales`);
@@ -389,7 +403,7 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
       const users = byArea("users");
       if (request.users === true && users !== undefined) tasks.push({ pipeline: users.pipeline, area: "users", collection: null, locale: null });
       const at = now();
-      const created = await db.createOne<JobRow>(JOBS, { id: randomUUID(), userId, phase: "exporting", size: 0, sha256: "", received: 0, parts: [], createdAt: at, updatedAt: at, expiresAt: at + config.jobRetentionDays * DAY_MS, failure: null, manifest: null, counts: null, ...UNCHECKED, kind: "export", nonce: randomUUID(), plan: { tasks, task: 0, offset: 0, scheduledAt: null, rows: 0 }, exportLock: userId });
+      const created = await db.createOne<JobRow>(JOBS, { id: randomUUID(), userId, phase: "exporting", size: 0, sha256: "", received: 0, parts: [], createdAt: at, updatedAt: at, expiresAt: at + config.jobRetentionDays * DAY_MS, failure: null, manifest: null, counts: null, ...UNCHECKED, kind: "export", nonce: randomUUID(), plan: { tasks, task: 0, offset: 0, scheduledAt: null, rows: 0, omitHiddenBlocks: request.omitHiddenBlocks === true }, exportLock: userId });
       if (isErr(created)) return created.error.code === "CONFLICT" && created.error.details?.field === "exportLock" ? err(failure("CONFLICT", "transfer/default: an export of the caller is still running; wait for it or cancel it", { details: { reason: "limit" } })) : created;
       nudge();
       return created;

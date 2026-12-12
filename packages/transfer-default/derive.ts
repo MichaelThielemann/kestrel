@@ -1,6 +1,7 @@
 import type { StepDescription } from "@michaelthielemann/kestrel/defineModule";
 import { isAtomicGroup, type PipelineDefinition, type PipelineEntry } from "@michaelthielemann/kestrel/definePipeline";
 import type { Manifest } from "@michaelthielemann/kestrel";
+import { hiddenBlockArgument, OMIT_HIDDEN_BLOCKS_STEP } from "@michaelthielemann/kestrel-contracts/helpers/blocks";
 
 /** What an import pipeline writes: a document of a collection, a medium, its texts or framing, or a user. */
 export type RouteKind = "create" | "update" | "set" | "upload" | "details" | "framing" | "user" | "updateUser" | "activateUser" | "deactivateUser";
@@ -26,6 +27,8 @@ export interface ExportRoute {
   read: string;
   area: "content" | "media" | "users";
   collection?: string | undefined;
+  /** For content, the `json` fields of the collection that hold block trees: an export run with `omitHiddenBlocks` leaves their hidden blocks out. */
+  blockFields?: string[] | undefined;
 }
 
 /** A derived pipeline that cannot be built, or that differs from what the server boots. */
@@ -218,12 +221,23 @@ export function deriveTransferPipelines(saved: readonly PipelineDefinition[], ro
 }
 
 /**
- * Every export route whose read pipeline runs `site.omitHiddenBlocks`: its file leaves hidden blocks out, so an import
- * that overwrites with that file removes them from the stored documents.
+ * Every export route whose read pipeline runs `site.omitHiddenBlocks`, with the fields its steps name: the file leaves
+ * the hidden blocks of those fields out, so an import that overwrites with it removes them from the stored documents.
+ * A step whose argument cannot be read names no field.
  */
-export function exportsOmittingHiddenBlocks(read: readonly PipelineDefinition[], exports: readonly ExportRoute[]): ExportRoute[] {
+export function exportsOmittingHiddenBlocks(read: readonly PipelineDefinition[], exports: readonly ExportRoute[]): Array<{ route: ExportRoute; fields: string[] }> {
   const byName = new Map(read.map((pipeline) => [pipeline.name, pipeline]));
-  return exports.filter((route) => flat(byName.get(route.read)?.steps ?? []).some((spec) => nameOf(spec) === "site.omitHiddenBlocks"));
+  const out: Array<{ route: ExportRoute; fields: string[] }> = [];
+  for (const route of exports) {
+    const steps = flat(byName.get(route.read)?.steps ?? []).filter((spec) => nameOf(spec) === OMIT_HIDDEN_BLOCKS_STEP);
+    if (steps.length === 0) continue;
+    const fields = steps.flatMap((spec) => {
+      const parsed = hiddenBlockArgument(spec.slice(spec.indexOf(":") + 1));
+      return spec.includes(":") && parsed.ok ? parsed.fields : [];
+    });
+    out.push({ route, fields: [...new Set(fields)] });
+  }
+  return out;
 }
 
 /** The pipelines of a booted manifest as definitions, with their atomic groups. */

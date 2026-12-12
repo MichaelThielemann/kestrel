@@ -22,9 +22,12 @@ const exportRouteSchema = z
     read: z.string().min(1),
     area: z.enum(["content", "media", "users"]),
     collection: z.string().regex(/^[A-Za-z_][A-Za-z0-9_-]{0,63}$/).optional(),
+    blockFields: z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_-]{0,63}$/)).min(1).optional(),
   })
   .strict()
-  .refine((route) => (route.area === "content") === (route.collection !== undefined), { message: "a content route names its collection, and no other route does", path: ["collection"] });
+  .refine((route) => (route.area === "content") === (route.collection !== undefined), { message: "a content route names its collection, and no other route does", path: ["collection"] })
+  .refine((route) => route.blockFields === undefined || route.area === "content", { message: "only a content route names block fields", path: ["blockFields"] })
+  .refine((route) => route.blockFields === undefined || new Set(route.blockFields).size === route.blockFields.length, { message: "a block field is named twice", path: ["blockFields"] });
 
 /** The config of transfer/default: where it keeps staged data, and the limits every upload and every staged file is held to. */
 export const configSchema = z
@@ -45,7 +48,7 @@ export const configSchema = z
     stuckAfterSeconds: z.number().int().positive().default(900).describe("After how long a claimed entry without an outcome is tried again"),
     raiseBatch: z.number().int().positive().max(10_000).default(200).describe("The most entries transfer.advance raises in one call"),
     exportPartBytes: z.number().int().positive().default(8 * MIB).describe("The most bytes of a finished export one download part carries"),
-    exports: z.array(exportRouteSchema).default([]).describe("The export pipelines: per pipeline the read pipeline it mirrors, its area and, for content, the collection; the same list deriveTransferPipelines derives them from"),
+    exports: z.array(exportRouteSchema).default([]).describe("The export pipelines: per pipeline the read pipeline it mirrors, its area and, for content, the collection and the json fields that hold block trees (blockFields), which an export with omitHiddenBlocks leaves the hidden blocks out of; the same list deriveTransferPipelines derives them from"),
     routes: z.array(routeSchema).default([]).describe("The import pipelines: per pipeline the save pipeline it mirrors, what it writes and, for content, the collection; the same list deriveTransferPipelines derives them from"),
   })
   .strict()

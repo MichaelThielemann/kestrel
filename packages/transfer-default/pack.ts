@@ -69,9 +69,10 @@ async function jsonLines(db: Persistence, alive: KeepAlive, member: MemberWriter
 /**
  * Writes the rows an export read into a transfer file in the archive shape: one JSON Lines member per collection,
  * media and users, the media files, and the manifest with every member's digest last. Every entry is checked against
- * the schema the import reads it with, so an export never writes a file its own import refuses.
+ * the schema the import reads it with, so an export never writes a file its own import refuses. A collection named in
+ * `hiddenBlocksOmitted` is marked in the manifest with those of the fields that are `json` fields of it.
  */
-export async function packExport(deps: { db: Persistence; blobs: Blobstore }, job: { id: string; tasks: readonly ExportTask[]; locales: readonly string[]; createdAt: string; kestrelVersion: string; model: ContentModel | null }, archive: { prefix: string; partBytes: number; alive: KeepAlive }): Promise<Result<Packed, KestrelError>> {
+export async function packExport(deps: { db: Persistence; blobs: Blobstore }, job: { id: string; tasks: readonly ExportTask[]; locales: readonly string[]; createdAt: string; kestrelVersion: string; model: ContentModel | null; hiddenBlocksOmitted?: Readonly<Record<string, readonly string[]>> }, archive: { prefix: string; partBytes: number; alive: KeepAlive }): Promise<Result<Packed, KestrelError>> {
   const { db, blobs } = deps;
   const writer = createArchiveWriter(blobs, archive.prefix, archive.partBytes);
   const members: Record<string, { sha256: string; bytes: number }> = {};
@@ -98,7 +99,8 @@ export async function packExport(deps: { db: Persistence; blobs: Blobstore }, jo
     const closed = await close(name, member);
     if (closed !== null) return err(closed);
     counts.content[collection] = lines.value;
-    areas.content = { ...areas.content, [collection]: { ...declared, count: lines.value } };
+    const omitted = (Object.hasOwn(job.hiddenBlocksOmitted ?? {}, collection) ? (job.hiddenBlocksOmitted?.[collection] ?? []) : []).filter((field) => declared.fields[field] === "json");
+    areas.content = { ...areas.content, [collection]: { ...declared, count: lines.value, ...(omitted.length === 0 ? {} : { hiddenBlocksOmitted: [...new Set(omitted)] }) } };
   }
 
   if (job.tasks.some((task) => task.area === "media")) {

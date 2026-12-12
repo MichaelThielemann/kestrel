@@ -31,6 +31,10 @@ export interface JobView {
   mode: Mode | null;
   conflictMode: ConflictMode | null;
   includeBroken: boolean;
+  /** Whether the creator agreed that an overwrite removes the hidden blocks of stored documents that the file lacks. */
+  removeHiddenBlocks: boolean;
+  /** After the check pass of a file that marks collections as lacking hidden blocks: per such collection, how many entries would overwrite a stored document that has hidden blocks in a marked field. */
+  hiddenBlocks: Record<string, number> | null;
   wave: number | null;
   /** Per area, the entries per check status (after the check pass) or per outcome (once finished). */
   summary: Summary | null;
@@ -50,6 +54,8 @@ export interface Attached {
   notChecked: NotChecked[];
   /** Per export pipeline, the most items one call of its read steps answers; absent when none of them limits it. */
   chunks: Map<string, number>;
+  /** Per export pipeline whose read runs `site.omitHiddenBlocks`, the fields that step leaves the hidden blocks out of. */
+  omittedByRead: Map<string, string[]>;
   kestrelVersion: string;
 }
 
@@ -68,8 +74,8 @@ export interface TransferDefault {
   sweep(): Promise<Result<{ removed: number }, KestrelError>>;
   /** Starts the check pass of the caller's staged or checked job in `mode`. */
   check(jobId: string, userId: string, mode: Mode): Promise<Result<JobView, KestrelError>>;
-  /** Confirms the caller's checked job and starts its import. */
-  confirm(jobId: string, userId: string, conflictMode: ConflictMode, includeBroken: boolean): Promise<Result<JobView, KestrelError>>;
+  /** Confirms the caller's checked job and starts its import; `removeHiddenBlocks` lets an overwrite remove stored hidden blocks the file lacks. */
+  confirm(jobId: string, userId: string, conflictMode: ConflictMode, includeBroken: boolean, removeHiddenBlocks?: boolean): Promise<Result<JobView, KestrelError>>;
   /** Cancels a job; entries already written stay. */
   cancel(jobId: string): Promise<Result<JobView, KestrelError>>;
   /** Schedules the failed entries of the caller's finished job again. */
@@ -106,6 +112,8 @@ function viewOf(row: JobRow, notChecked: NotChecked[] = []): JobView {
     mode: row.mode,
     conflictMode: row.conflictMode,
     includeBroken: row.includeBroken,
+    removeHiddenBlocks: row.removeHiddenBlocks === true,
+    hiddenBlocks: row.hiddenBlocks ?? null,
     wave: row.wave,
     summary: row.summary,
     finishedAt: row.finishedAt,
@@ -127,9 +135,9 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
   const db = ownedPersistence(deps.db, "transfer/default", COLLECTIONS);
   const blobs = deps.blobs;
   const now = deps.now ?? Date.now;
-  const attached: Attached = { remapped: new Set(), notChecked: [], chunks: new Map(), kestrelVersion: "unknown" };
+  const attached: Attached = { remapped: new Set(), notChecked: [], chunks: new Map(), omittedByRead: new Map(), kestrelVersion: "unknown" };
   const scheduler = createScheduler(config, { ...deps, db, now }, { remapped: () => attached.remapped });
-  const exporter = createExporter(config, { ...deps, db, now }, { chunkOf: (pipeline) => attached.chunks.get(pipeline) ?? null, kestrelVersion: () => attached.kestrelVersion });
+  const exporter = createExporter(config, { ...deps, db, now }, { chunkOf: (pipeline) => attached.chunks.get(pipeline) ?? null, omittedByRead: (pipeline) => attached.omittedByRead.get(pipeline) ?? [], kestrelVersion: () => attached.kestrelVersion });
   const control = createControl(config, { db, now });
   const view = async (row: Result<JobRow, KestrelError>): Promise<Result<JobView, KestrelError>> => (isErr(row) ? row : ok(viewOf(row.value, attached.notChecked)));
   for (const [name, schema] of [[JOBS, JOBS_SCHEMA], [ENTRIES, ENTRIES_SCHEMA]] as const) {
@@ -192,7 +200,7 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
     exporter,
     attached,
     check: async (jobId, userId, mode) => view(await control.check(jobId, userId, mode)),
-    confirm: async (jobId, userId, conflictMode, includeBroken) => view(await control.confirm(jobId, userId, conflictMode, includeBroken)),
+    confirm: async (jobId, userId, conflictMode, includeBroken, removeHiddenBlocks = false) => view(await control.confirm(jobId, userId, conflictMode, includeBroken, removeHiddenBlocks)),
     cancel: async (jobId) => view(await control.cancel(jobId)),
     retry: async (jobId, userId) => view(await control.retry(jobId, userId)),
 

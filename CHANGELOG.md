@@ -14,15 +14,25 @@ against the rule reference.
   event handlers keep the text.
   - `contracts`: `helpers/blocks` with `HIDDEN_BLOCK_KEY`, `HIDDEN_BLOCK_SCHEMA` (`{ "const": true }`),
     `isHiddenBlock`, `omitHiddenBlocks` (a tree without hidden nodes and their subtrees, at any depth of `slots`) and
-    `omitHiddenBlocksIn` (the same for named fields of a document), and `blockFieldProblem` (why a field cannot hold a
-    block tree); no runtime imports, the input is never changed.
+    `omitHiddenBlocksIn` (the same for named fields of a document), `countHiddenBlocks` and `hiddenBlockCounts` (how
+    many hidden blocks a tree or the named fields of a document hold, a hidden block once), `blockFieldProblem` (why a
+    field cannot hold a block tree), and `OMIT_HIDDEN_BLOCKS_STEP` with `hiddenBlockArgument` (the step's argument read
+    into its type and fields); no runtime imports, the input is never changed.
   - `site-default`: step `site.omitHiddenBlocks:<type>?field=<name>[,<name>…]` for one document or a `{ items }`
     list. Boot fails for an unknown argument key, type or field, a repeated `field`, a field that is not `json`, and the step after
     `site.resolveLinks`. No pipeline carries it by default.
   - `delivery-static`: per-type config `omitHiddenBlocks` (`["body"]`) gives the renderer the document without hidden
     blocks in those fields, before links are resolved; absent, nothing is filtered.
-  - `transfer-default`: a boot warning (check `export-omits-hidden-blocks`) for an export whose read pipeline carries
-    `site.omitHiddenBlocks`, since an overwriting import of its file removes the hidden blocks.
+  - `transfer-default`: a content export route may name `blockFields`, its `json` fields that hold block trees (boot
+    fails for one that is missing or not `json`); `transfer.startExport` takes `omitHiddenBlocks` (default `false`),
+    which leaves the hidden blocks out of those fields and marks the collection in the manifest with
+    `hiddenBlocksOmitted` (a field of format version 1), and answers `400` when no chosen collection names
+    `blockFields`. An export whose read pipeline carries `site.omitHiddenBlocks` sets the same marker for the fields
+    the step names and warns at boot (check `export-omits-hidden-blocks`). The check pass of a marked file counts the
+    hidden blocks of each stored document it would overwrite (`problems.hiddenBlocks: [{ field, count }]` in the
+    report, `hiddenBlocks` per collection in the job), and `overwrite` skips such an entry with reason `hidden-blocks`
+    unless `transfer.confirm` carries `removeHiddenBlocks: true`. A marked file cannot update a document's visible
+    blocks and keep its hidden ones; media used only by hidden blocks stay in the file.
   - `migrations-default`: `Block` gains the optional `hidden`.
   - The example instance declares `hidden` in its block schema and leaves hidden blocks out of `resolvePage`,
     `listPages`, `readPage` and its static pages.

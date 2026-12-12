@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mediaEntrySchema } from "./format.ts";
+import { mediaEntrySchema, parseManifest } from "./format.ts";
 
 const ENTRY = { id: "0e0e0e0e-0000-4000-8000-00000000000e", file: "files/0", filename: "garden.png", folder: "photos", contentType: "image/png", checksum: "a".repeat(64), provenance: null };
 const ORIGIN = { kind: "ai", tool: "Caption helper", model: "vision-small-2" };
@@ -30,5 +30,36 @@ describe("transfer/default media entries", () => {
       { alt: "Garten", textOrigin: { title: ORIGIN } },
     ];
     for (const texts of refused) expect(mediaEntrySchema.safeParse(entryWith({ de: texts })).success, JSON.stringify(texts)).toBe(false);
+  });
+});
+
+describe("transfer/default manifest", () => {
+  const manifest = (pages: Record<string, unknown>): unknown => ({
+    format: "kestrel-transfer",
+    formatVersion: 1,
+    kestrelVersion: "6.1.0",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    areas: { content: { pages: { kind: "multi", locales: ["de"], fields: { title: "text", body: "json", aside: "json" }, count: 1, ...pages } } },
+  });
+
+  it("accepts a collection marked as lacking the hidden blocks of its json fields", () => {
+    const read = parseManifest(manifest({ hiddenBlocksOmitted: ["body", "aside"] }));
+    expect(read).toMatchObject({ ok: true, manifest: { areas: { content: { pages: { hiddenBlocksOmitted: ["body", "aside"] } } } } });
+    expect(parseManifest(manifest({}))).toMatchObject({ ok: true });
+  });
+
+  it("refuses a marker that is empty, names a field twice, or names a field that is unknown or not json", () => {
+    const refused: Array<[unknown, RegExp]> = [
+      [[], /hiddenBlocksOmitted/],
+      [["body", "body"], /names "body" twice/],
+      [["footer"], /hiddenBlocksOmitted\.0: must name a json field of the collection, and "footer" is not one of its fields/],
+      [["title"], /"title" is a text field/],
+      ["body", /hiddenBlocksOmitted/],
+    ];
+    for (const [marker, message] of refused) {
+      const read = parseManifest(manifest({ hiddenBlocksOmitted: marker }));
+      expect(read, JSON.stringify(marker)).toMatchObject({ ok: false, reason: "format" });
+      if (!read.ok) expect(read.message).toMatch(message);
+    }
   });
 });

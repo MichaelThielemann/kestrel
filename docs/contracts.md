@@ -417,9 +417,13 @@ node is left out with its whole subtree, whatever its children carry.
   (`"hidden"`), `HIDDEN_BLOCK_SCHEMA` (`{ "const": true }`, the fragment a node schema declares for the key),
   `isHiddenBlock(node)`, `omitHiddenBlocks(nodes)` (the tree without hidden nodes, at any depth of `slots`) and
   `omitHiddenBlocksIn(document, fields)` (the same for each named field of a document that holds an array). Neither
-  function changes its input. `blockFieldProblem(model, type, field)` is the check both modules below run on the
-  fields they are given: it names a missing type or field and a field that is not `json`, else answers `null`. A handler that forwards pages outside the site, such as to an external search, uses
-  them as well.
+  function changes its input. `countHiddenBlocks(nodes)` counts the blocks `omitHiddenBlocks` leaves out (a hidden
+  block once, not the hidden blocks inside it) and `hiddenBlockCounts(document, fields)` does so per named field.
+  `blockFieldProblem(model, type, field)` is the check the modules below run on the
+  fields they are given: it names a missing type or field and a field that is not `json`, else answers `null`.
+  `hiddenBlockArgument(arg)` reads the argument of `OMIT_HIDDEN_BLOCKS_STEP` (`"site.omitHiddenBlocks"`) into its type
+  and fields, or names what is wrong with it. A handler that forwards pages outside the site, such as to an external
+  search, uses them as well.
 - `site.omitHiddenBlocks:<type>?field=<name>[,<name>…]` in `site-default` applies the rule to the `result` of a read:
   one document, or each item of a `{ items }` list. It takes only `field`, once, which names one or more `json` fields
   of the type; an unknown type, field or argument key, a repeated `field` and a field that is not `json` fail the boot. It runs with or
@@ -433,9 +437,14 @@ node is left out with its whole subtree, whatever its children carry.
   in `omitHiddenBlocks` (`types: { pages: { omitHiddenBlocks: ["body"] } }`); a type without it passes every block on. The
   filter runs before `site.resolveLinks`, so it covers `renderer-plain`, which writes the whole document into the
   page, and any other renderer that reads `input.document`.
-- `transfer-default` warns at boot (`module-warning`, check `export-omits-hidden-blocks`) for each export pipeline
-  whose read pipeline carries `site.omitHiddenBlocks`: its file leaves hidden blocks out, and an import that
-  overwrites the stored documents with it removes them for good.
+- `transfer-default` exports hidden blocks by default. A content export route that names its block fields
+  (`blockFields: ["body"]`) lets each export leave them out with `omitHiddenBlocks: true` on `transfer.startExport`; the
+  manifest then marks the collection with `hiddenBlocksOmitted: ["body"]`. An export whose read pipeline carries
+  `site.omitHiddenBlocks` always leaves them out of the fields that step names, sets the same marker and warns at boot
+  (`module-warning`, check `export-omits-hidden-blocks`). Importing a marked file counts, per entry, the hidden blocks
+  of the stored document in the marked fields (`problems.hiddenBlocks`); an overwrite skips such an entry with reason
+  `hidden-blocks` unless `transfer.confirm` carries `removeHiddenBlocks: true`. A marked file cannot update a
+  document's visible blocks and keep its hidden ones, and media used only by hidden blocks stay in the file.
 
 Hidden means not delivered, not confidential. A medium used only in a hidden block keeps its public URL and stays
 readable by id; revisions keep the block's text for every account that may read them; an event handler receives the

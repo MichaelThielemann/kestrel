@@ -227,6 +227,8 @@ export interface AddedRow {
 export interface PlanChoices {
   conflictMode: ConflictMode;
   includeBroken: boolean;
+  /** Whether an overwrite may remove the hidden blocks of a stored document that the file lacks; without it such an entry is skipped (`hidden-blocks`). */
+  removeHiddenBlocks?: boolean;
 }
 
 function routeFor(routes: readonly TransferRoute[], kind: TransferRoute["kind"], collection?: string): string | null {
@@ -257,6 +259,7 @@ export function planImport(rows: readonly PlanRow[], routes: readonly TransferRo
     if (check.status === "unchanged") return { run: false, outcome: "unchanged" };
     if (check.status === "new") return own((route) => ({ run: true, route, wave, ...(check.defer && check.defer.length > 0 ? { defer: check.defer } : {}) }), write, row.collection ?? undefined);
     if (!overwrite || change === null || check.existingId === undefined) return skip(check.status === "changed" ? "changed" : (check.reason ?? "conflict"));
+    if ((check.hiddenBlocks ?? []).length > 0 && choices.removeHiddenBlocks !== true) return skip("hidden-blocks");
     return own((route) => ({ run: true, route, wave }), change, row.collection ?? undefined);
   };
   const isSingle = (collection: string | null): boolean => collection !== null && routeFor(routes, "set", collection) !== null;

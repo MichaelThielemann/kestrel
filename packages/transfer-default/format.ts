@@ -26,8 +26,18 @@ const collectionManifest = z
     locales: z.array(locale).min(1),
     fields: z.record(name, z.enum(FIELD_TYPES)),
     count,
+    hiddenBlocksOmitted: z.array(name).min(1).optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((value, ctx) => {
+    const seen = new Set<string>();
+    value.hiddenBlocksOmitted?.forEach((field, index) => {
+      const type = Object.hasOwn(value.fields, field) ? value.fields[field] : undefined;
+      if (type !== "json") ctx.addIssue({ code: "custom", path: ["hiddenBlocksOmitted", index], message: `must name a json field of the collection, and "${field}" is ${type === undefined ? "not one of its fields" : `a ${type} field`}` });
+      else if (seen.has(field)) ctx.addIssue({ code: "custom", path: ["hiddenBlocksOmitted", index], message: `names "${field}" twice` });
+      seen.add(field);
+    });
+  });
 
 /** The manifest of a transfer file: what it holds, in which model, and in the archive shape the checksum of every member. */
 export const manifestSchema = z

@@ -8,6 +8,7 @@ import "@michaelthielemann/kestrel-contracts/transferContext";
 import { binaryResult, first, stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule, type JsonSchema } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
+import { blockFieldProblem } from "@michaelthielemann/kestrel-contracts/helpers/blocks";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { configSchema } from "./config.ts";
 import { checkPipelineOf, compareWithManifest, exportsOmittingHiddenBlocks, manifestPipelines, scheduledEvent } from "./derive.ts";
@@ -58,6 +59,8 @@ const JOB: JsonSchema = {
     mode: { type: ["string", "null"], enum: [...MODES, null] },
     conflictMode: { type: ["string", "null"], enum: [...CONFLICT_MODES, null] },
     includeBroken: { type: "boolean" },
+    removeHiddenBlocks: { type: "boolean" },
+    hiddenBlocks: { type: ["object", "null"], additionalProperties: { type: "integer" } },
     wave: { type: ["integer", "null"] },
     summary: SUMMARY,
     finishedAt: { type: ["integer", "null"] },
@@ -65,8 +68,10 @@ const JOB: JsonSchema = {
     progress: { type: "object", properties: { total: { type: "integer" }, settled: { type: "integer" } }, required: ["total", "settled"] },
     notChecked: { type: "array", items: { type: "object", properties: { pipeline: { type: "string" }, step: { type: "string" } }, required: ["pipeline", "step"] } },
   },
-  required: ["id", "kind", "phase", "size", "received", "parts", "createdAt", "expiresAt", "failure", "manifest", "counts", "mode", "conflictMode", "includeBroken", "wave", "summary", "finishedAt", "notChecked"],
+  required: ["id", "kind", "phase", "size", "received", "parts", "createdAt", "expiresAt", "failure", "manifest", "counts", "mode", "conflictMode", "includeBroken", "removeHiddenBlocks", "hiddenBlocks", "wave", "summary", "finishedAt", "notChecked"],
 };
+
+const HIDDEN_BLOCKS: JsonSchema = { type: "array", items: { type: "object", properties: { field: { type: "string" }, count: { type: "integer" } }, required: ["field", "count"] } };
 
 const MISSING: JsonSchema = { type: "array", items: { type: "object", properties: { field: { type: "string" }, target: { type: "string" }, id: { type: "string" }, via: { type: "string", enum: ["field", "body"] } }, required: ["field", "target", "id", "via"] } };
 
@@ -92,7 +97,7 @@ const REPORT: JsonSchema = {
           attempts: { type: "integer" },
           failure: { type: ["object", "null"], properties: { code: { type: "string" }, reason: { type: "string" }, step: { type: "string" }, message: { type: "string" }, fields: {} }, required: ["code"] },
           notes: { type: "array", items: { type: "object", properties: { reason: { type: "string" }, document: { type: "string" }, locale: { type: "string" }, field: { type: "string" }, value: { type: "string" }, written: { type: "string" } }, required: ["reason", "document"] } },
-          problems: { type: "object", properties: { missing: MISSING, broken: MISSING, cycle: { type: "array", items: { type: "string" } }, defer: { type: "array", items: { type: "string" } }, path: { type: "object" } }, required: [] },
+          problems: { type: "object", properties: { missing: MISSING, broken: MISSING, cycle: { type: "array", items: { type: "string" } }, defer: { type: "array", items: { type: "string" } }, path: { type: "object" }, hiddenBlocks: HIDDEN_BLOCKS }, required: [] },
         },
         required: ["entry", "area", "collection", "locale", "sourceId", "targetId", "label", "check", "outcome", "reason", "passes", "attempts", "failure", "notes", "problems"],
       },
@@ -109,8 +114,9 @@ function exportRequest(body: Record<string, unknown>): ExportRequest | null {
   const locales = names(body.locales);
   const media = flag(body.media);
   const users = flag(body.users);
-  if (content === null || locales === null || media === null || users === null) return null;
-  return { ...(content === undefined ? {} : { content }), ...(locales === undefined ? {} : { locales }), ...(media === undefined ? {} : { media }), ...(users === undefined ? {} : { users }) };
+  const omitHiddenBlocks = flag(body.omitHiddenBlocks);
+  if (content === null || locales === null || media === null || users === null || omitHiddenBlocks === null) return null;
+  return { ...(content === undefined ? {} : { content }), ...(locales === undefined ? {} : { locales }), ...(media === undefined ? {} : { media }), ...(users === undefined ? {} : { users }), ...(omitHiddenBlocks === undefined ? {} : { omitHiddenBlocks }) };
 }
 
 function chunkSizes(manifest: Manifest, pipelines: readonly string[]): Map<string, number> {
@@ -156,6 +162,10 @@ export default defineModule({
     const media = deps.find(MEDIA);
     for (const route of config.exports) {
       if (route.area === "content" && (content === undefined || route.collection === undefined || !Object.hasOwn(content.model().types, route.collection))) throw new Error(`transfer/default: the export pipeline ${route.pipeline} reads the collection "${route.collection ?? ""}", which no content@1 provider defines`);
+      for (const field of route.blockFields ?? []) {
+        const problem = content === undefined || route.collection === undefined ? null : blockFieldProblem(content.model(), route.collection, field);
+        if (problem !== null) throw new Error(`transfer/default: the export pipeline ${route.pipeline} names "${field}" in blockFields: ${problem}`);
+      }
       if (route.area === "media" && media === undefined) throw new Error(`transfer/default: the export pipeline ${route.pipeline} reads media, and no media@1 provider loads their files`);
     }
     return createTransferDefault(config, { db: deps.get(PERSISTENCE), blobs: deps.get(BLOBSTORE), events: deps.get(EVENTS), logger: deps.logger, ...(content === undefined ? {} : { content }), ...(media === undefined ? {} : { media }) });
@@ -171,8 +181,9 @@ export default defineModule({
     transfer.attached.chunks = chunkSizes(manifest, exportPipelines);
     const unlimited = unlimitedPages(manifest, exportPipelines, transfer.attached.chunks);
     if (unlimited.length > 0) throw new Error(`transfer/default: the export pipelines ${unlimited.join(", ")} answer pages ({ items, total }) but no read step declares a maximum for query.limit, so an export cannot read them in chunks`);
-    for (const route of exportsOmittingHiddenBlocks(manifestPipelines(manifest), transfer.config.exports)) {
-      kestrel.warn?.({ check: "export-omits-hidden-blocks", pipeline: route.pipeline, message: `the export pipeline ${route.pipeline} mirrors ${route.read}, which runs site.omitHiddenBlocks: its file leaves hidden blocks out, and an import that overwrites with it removes them; export from a read that does not omit them` });
+    for (const { route, fields } of exportsOmittingHiddenBlocks(manifestPipelines(manifest), transfer.config.exports)) {
+      transfer.attached.omittedByRead.set(route.pipeline, fields);
+      kestrel.warn?.({ check: "export-omits-hidden-blocks", pipeline: route.pipeline, message: `the export pipeline ${route.pipeline} mirrors ${route.read}, which runs site.omitHiddenBlocks: every file it writes leaves the hidden blocks out, and an import that overwrites with it removes them once its creator agrees; export from a read that does not omit them, and name the block fields in blockFields so that each export chooses with omitHiddenBlocks` });
     }
     transfer.attached.kestrelVersion = manifest.core.version;
     const unobserve = kestrel.observe({
@@ -254,8 +265,9 @@ export default defineModule({
       if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
       const conflictMode = ctx.body.conflictMode ?? "skip";
       const includeBroken = ctx.body.includeBroken ?? false;
-      if ((conflictMode !== "skip" && conflictMode !== "overwrite" && conflictMode !== "stop") || typeof includeBroken !== "boolean") return ctx.fail("VALIDATION", "transfer.confirm: conflictMode must be skip, overwrite or stop, and includeBroken a boolean");
-      const confirmed = await transfer.confirm(ctx.params.id, userOf(ctx, "confirm"), conflictMode, includeBroken);
+      const removeHiddenBlocks = ctx.body.removeHiddenBlocks ?? false;
+      if ((conflictMode !== "skip" && conflictMode !== "overwrite" && conflictMode !== "stop") || typeof includeBroken !== "boolean" || typeof removeHiddenBlocks !== "boolean") return ctx.fail("VALIDATION", "transfer.confirm: conflictMode must be skip, overwrite or stop, and includeBroken and removeHiddenBlocks booleans");
+      const confirmed = await transfer.confirm(ctx.params.id, userOf(ctx, "confirm"), conflictMode, includeBroken, removeHiddenBlocks);
       if (isErr(confirmed)) return ctx.fail(confirmed.error);
       return ok({ ...ctx, result: confirmed.value });
     },
@@ -298,7 +310,7 @@ export default defineModule({
 
     startExport: async (ctx: Context) => {
       const request = exportRequest(ctx.body);
-      if (request === null) return ctx.fail("VALIDATION", "transfer.startExport: content and locales must be lists of names, media and users booleans");
+      if (request === null) return ctx.fail("VALIDATION", "transfer.startExport: content and locales must be lists of names, media, users and omitHiddenBlocks booleans");
       const started = await transfer.exporter.start(userOf(ctx, "startExport"), request);
       if (isErr(started)) return ctx.fail(started.error);
       const view = await transfer.job(started.value.id);
@@ -389,7 +401,7 @@ export default defineModule({
       output: { type: "object", properties: { removed: { type: "integer" } }, required: ["removed"] },
     },
     check: {
-      summary: "Start the check pass of the caller's staged (or already checked) job params.id: mode migration keeps the file's ids, import gives new ones. Every entry runs its check pipeline once, as the caller, and writes nothing; transfer.advance raises the entries",
+      summary: "Start the check pass of the caller's staged (or already checked) job params.id: mode migration keeps the file's ids, import gives new ones. Every entry runs its check pipeline once, as the caller, and writes nothing; transfer.advance raises the entries. For a collection the file marks as lacking hidden blocks, it counts the hidden blocks each stored document holds in the marked fields",
       reads: ["params.id", "identity", "body"],
       writes: ["result"],
       input: { type: "object", properties: { mode: { type: "string", enum: MODES } }, required: ["mode"], additionalProperties: false },
@@ -397,12 +409,12 @@ export default defineModule({
       errors: { 400: "missing id or mode", 404: "no job params.id of the caller", 409: "the job is neither staged nor checked" },
     },
     confirm: {
-      summary: "Start the import of the checked job params.id; only the user who created the job may. conflictMode skip (default) leaves changed and conflicting entries alone, overwrite writes over them, stop refuses to start while the check found any; includeBroken imports entries whose links or media ids point at nothing",
+      summary: "Start the import of the checked job params.id; only the user who created the job may. conflictMode skip (default) leaves changed and conflicting entries alone, overwrite writes over them, stop refuses to start while the check found any; includeBroken imports entries whose links or media ids point at nothing; removeHiddenBlocks lets overwrite write over stored documents whose hidden blocks the file lacks, which it otherwise skips (reason hidden-blocks)",
       reads: ["params.id", "identity", "body"],
       writes: ["result"],
-      input: { type: "object", properties: { conflictMode: { type: "string", enum: CONFLICT_MODES }, includeBroken: { type: "boolean" } }, additionalProperties: false },
+      input: { type: "object", properties: { conflictMode: { type: "string", enum: CONFLICT_MODES }, includeBroken: { type: "boolean" }, removeHiddenBlocks: { type: "boolean" } }, additionalProperties: false },
       output: JOB,
-      errors: { 400: "missing id, or an invalid conflictMode or includeBroken", 403: "the caller did not create the job (`details.reason` `creator`)", 404: "no such job", 409: "the job is not checked, or stop mode and the check found conflicting, changed or invalid entries (`details.reason` `stop`)" },
+      errors: { 400: "missing id, or an invalid conflictMode, includeBroken or removeHiddenBlocks", 403: "the caller did not create the job (`details.reason` `creator`)", 404: "no such job", 409: "the job is not checked, or stop mode and the check found conflicting, changed or invalid entries (`details.reason` `stop`)" },
     },
     cancel: {
       summary: "Cancel the job params.id in its check pass or import: no further entry runs; what was written stays",
@@ -441,12 +453,12 @@ export default defineModule({
       errors: { 403: "not an event of this route, an unknown job or entry, a wrong nonce, or an entry not scheduled for this pass" },
     }),
     startExport: {
-      summary: "Start an export for the caller: the collections named in content, media and users, in the locales named (all locales of the content model when none are). transfer.advance reads it chunk by chunk through the export pipelines, as the caller, and packs it into an archive in parts",
+      summary: "Start an export for the caller: the collections named in content, media and users, in the locales named (all locales of the content model when none are). omitHiddenBlocks (default false) leaves the hidden blocks out of the blockFields of each chosen collection that names them and marks those collections in the manifest. transfer.advance reads it chunk by chunk through the export pipelines, as the caller, and packs it into an archive in parts",
       reads: ["identity", "body"],
       writes: ["result"],
-      input: { type: "object", properties: { content: { type: "array", items: { type: "string" } }, media: { type: "boolean" }, users: { type: "boolean" }, locales: { type: "array", items: { type: "string" } } }, additionalProperties: false },
+      input: { type: "object", properties: { content: { type: "array", items: { type: "string" } }, media: { type: "boolean" }, users: { type: "boolean" }, locales: { type: "array", items: { type: "string" } }, omitHiddenBlocks: { type: "boolean" } }, additionalProperties: false },
       output: JOB,
-      errors: { 400: "nothing chosen, a collection, media or users no export pipeline reads, or a locale the site does not have", 409: "an export of the caller is still running (`details.reason` `limit`)" },
+      errors: { 400: "nothing chosen, a collection, media or users no export pipeline reads, a locale the site does not have, or omitHiddenBlocks without a chosen collection whose export route names blockFields", 409: "an export of the caller is still running (`details.reason` `limit`)" },
     },
     exportPart: {
       summary: "Part `part` (from 0, default 0) of the caller's finished export params.id as binary; the header x-kestrel-parts and the job's parts, size and sha256 tell how many parts there are and what the whole file must match",

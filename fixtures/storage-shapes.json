@@ -28,6 +28,14 @@
         "lastSeenAt"
       ],
       "note": "nullable and written only with idleTimeoutSeconds; a row stored before reads as null and starts its idle clock at its next request; 6.0.x ignores the column; its schema drift check warns while the column holds values and the start continues"
+    },
+    {
+      "collection": "transfer_jobs",
+      "fields": [
+        "hiddenBlocks",
+        "removeHiddenBlocks"
+      ],
+      "note": "nullable; a job stored before reads as one without hidden-block findings whose creator did not agree to remove hidden blocks; 6.0.x ignores the columns"
     }
   ],
   "collections": {

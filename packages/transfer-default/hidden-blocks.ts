@@ -1,0 +1,46 @@
+import type { KestrelError } from "@michaelthielemann/kestrel/errors";
+import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
+import type { Content } from "@michaelthielemann/kestrel-contracts/content";
+import { hiddenBlockCounts } from "@michaelthielemann/kestrel-contracts/helpers/blocks";
+import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import type { CompactRow } from "./rows.ts";
+import type { EntryCheck } from "./store.ts";
+
+/** Per collection a staged manifest marks with `hiddenBlocksOmitted`, the fields its file lacks the hidden blocks of. */
+export function markedCollections(manifest: unknown): Map<string, string[]> {
+  const marked = new Map<string, string[]>();
+  const content = isRecord(manifest) && isRecord(manifest.areas) ? manifest.areas.content : undefined;
+  if (!isRecord(content)) return marked;
+  for (const [collection, declared] of Object.entries(content)) {
+    const fields = isRecord(declared) ? declared.hiddenBlocksOmitted : undefined;
+    if (Array.isArray(fields) && fields.length > 0) marked.set(collection, fields.filter((field): field is string => typeof field === "string"));
+  }
+  return marked;
+}
+
+/**
+ * The hidden blocks each entry of a marked collection would remove: for every entry whose verdict names a stored
+ * document and is not `invalid`, the stored document in the entry's locale is read through `content@1` and its
+ * marked fields counted. Only entries with at least one hidden block are answered. A read that fails for good
+ * counts nothing; a transient failure is answered as it is.
+ */
+export async function storedHiddenBlocks(content: Content | undefined, rows: readonly CompactRow[], checkOf: (row: CompactRow) => EntryCheck | null, marked: ReadonlyMap<string, readonly string[]>): Promise<Result<Map<number, Array<{ field: string; count: number }>>, KestrelError>> {
+  const found = new Map<number, Array<{ field: string; count: number }>>();
+  if (content === undefined || marked.size === 0) return ok(found);
+  const types = content.model().types;
+  for (const row of rows) {
+    const fields = row.area === "content" && row.collection !== null ? marked.get(row.collection) : undefined;
+    const check = checkOf(row);
+    if (fields === undefined || row.collection === null || check === null || check.status === "invalid" || check.existingId === undefined) continue;
+    const single = Object.hasOwn(types, row.collection) && types[row.collection]?.kind === "single";
+    const stored = await content.get(row.collection, single ? undefined : check.existingId, row.locale === null ? {} : { locale: row.locale });
+    if (isErr(stored)) {
+      if (stored.error.retryable) return err(stored.error);
+      continue;
+    }
+    if (stored.value === null) continue;
+    const counts = hiddenBlockCounts(stored.value, fields);
+    if (counts.length > 0) found.set(row.n, counts);
+  }
+  return ok(found);
+}

@@ -25,7 +25,7 @@ export interface ReportEntry {
   failure: EntryFailure | null;
   /** What the steps of the entry's runs did not take from the file, e.g. a workflow state they did not keep. */
   notes: TransferReportLine[];
-  problems: Pick<EntryCheck, "missing" | "broken" | "cycle" | "defer" | "path">;
+  problems: Pick<EntryCheck, "missing" | "broken" | "cycle" | "defer" | "path" | "hiddenBlocks">;
 }
 
 function labelOf(row: EntryRow): string | null {
@@ -51,7 +51,7 @@ export function createControl(config: TransferConfig, deps: { db: Persistence; n
       const removed = await db.deleteMany(ENTRIES, { jobId, area: { in: ["details", "flag"] } });
       if (isErr(removed)) return removed;
       const at = now();
-      const updated = await db.updateMany<JobRow>(JOBS, { id: jobId, phase: job.value.phase }, { phase: "checking", mode, nonce: randomUUID(), generation: job.value.generation + 1, summary: null, planned: false, wave: null, conflictMode: null, busyAt: 0, updatedAt: at, expiresAt: at + config.jobRetentionDays * DAY_MS });
+      const updated = await db.updateMany<JobRow>(JOBS, { id: jobId, phase: job.value.phase }, { phase: "checking", mode, nonce: randomUUID(), generation: job.value.generation + 1, summary: null, hiddenBlocks: null, planned: false, wave: null, conflictMode: null, removeHiddenBlocks: false, busyAt: 0, updatedAt: at, expiresAt: at + config.jobRetentionDays * DAY_MS });
       if (isErr(updated)) return updated;
       if (updated.value !== 1) return err(failure("CONFLICT", "transfer/default: the job changed meanwhile", { details: { reason: "phase" } }));
       const after = await db.findOne<JobRow>(JOBS, { id: jobId });
@@ -59,7 +59,7 @@ export function createControl(config: TransferConfig, deps: { db: Persistence; n
     },
 
     /** Confirms a checked job of `userId` and starts its import; `stop` refuses while the check found a conflict or an invalid entry. */
-    async confirm(jobId: string, userId: string, conflictMode: ConflictMode, includeBroken: boolean): Promise<Result<JobRow, KestrelError>> {
+    async confirm(jobId: string, userId: string, conflictMode: ConflictMode, includeBroken: boolean, removeHiddenBlocks = false): Promise<Result<JobRow, KestrelError>> {
       const job = await db.findOne<JobRow>(JOBS, { id: jobId });
       if (isErr(job)) return job;
       if (job.value === null) return err(failure("NOT_FOUND", "transfer/default: no such job"));
@@ -69,7 +69,7 @@ export function createControl(config: TransferConfig, deps: { db: Persistence; n
         const blocking = Object.values(job.value.summary ?? {}).reduce((sum, counts) => sum + (counts.invalid ?? 0) + (counts.conflict ?? 0) + (counts.changed ?? 0), 0);
         if (blocking > 0) return err(failure("CONFLICT", `transfer/default: the check found ${blocking} conflicting, changed or invalid entries; the stop mode does not start`, { details: { reason: "stop", count: blocking } }));
       }
-      const updated = await db.updateMany<JobRow>(JOBS, { id: jobId, phase: "checked" }, { phase: "importing", conflictMode, includeBroken, planned: false, wave: null, busyAt: 0, updatedAt: now() });
+      const updated = await db.updateMany<JobRow>(JOBS, { id: jobId, phase: "checked" }, { phase: "importing", conflictMode, includeBroken, removeHiddenBlocks, planned: false, wave: null, busyAt: 0, updatedAt: now() });
       if (isErr(updated)) return updated;
       if (updated.value !== 1) return err(failure("CONFLICT", "transfer/default: the job changed meanwhile", { details: { reason: "phase" } }));
       const after = await db.findOne<JobRow>(JOBS, { id: jobId });
@@ -138,6 +138,7 @@ export function createControl(config: TransferConfig, deps: { db: Persistence; n
         if (check?.cycle) problems.cycle = check.cycle;
         if (row.defer) problems.defer = row.defer;
         if (check?.path) problems.path = check.path;
+        if (check?.hiddenBlocks) problems.hiddenBlocks = check.hiddenBlocks;
         return { entry: row.n, area: row.area, collection: row.collection, locale: row.locale, sourceId: row.sourceId, targetId: row.targetId ?? check?.existingId ?? null, label: labelOf(row), check: check?.status ?? null, outcome: row.outcome, reason: row.reason ?? check?.reason ?? null, passes: row.passes, attempts: row.attempts, failure: row.failure ?? check?.failure ?? null, notes: row.notes ?? [], problems };
       });
       return ok({ items, total: page.value.total });
