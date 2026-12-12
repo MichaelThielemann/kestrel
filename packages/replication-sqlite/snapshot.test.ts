@@ -261,7 +261,7 @@ function copiedBackOnThisThread(file: string): { frames: () => number; largest: 
   return { frames: () => frames, largest: () => largest, stop: () => spy.mockRestore() };
 }
 
-function threadWriter(file: string, options: { ms: number; rowsPerCommit: number; pauseMs: number }): Promise<number> {
+function threadWriter(file: string, options: { ms: number; rowsPerCommit: number; pauseMs: number; gate?: Int32Array }): Promise<number> {
   const source = `
     const { DatabaseSync } = require("node:sqlite");
     const { workerData, parentPort } = require("node:worker_threads");
@@ -270,15 +270,27 @@ function threadWriter(file: string, options: { ms: number; rowsPerCommit: number
     const insert = db.prepare("INSERT INTO t (v) VALUES (?)");
     const bump = db.prepare("UPDATE counter SET n = n + 1 WHERE k = 'other'");
     const pause = new Int32Array(new SharedArrayBuffer(4));
+    const gate = workerData.gate;
     const until = Date.now() + workerData.ms;
     let i = 0;
     while (Date.now() < until) {
+      if (gate && Atomics.load(gate, 0) === 1) {
+        Atomics.store(gate, 1, 1);
+        Atomics.notify(gate, 1);
+        while (Atomics.load(gate, 0) === 1) Atomics.wait(gate, 0, 1, 100);
+        Atomics.store(gate, 1, 0);
+      }
       db.exec("BEGIN IMMEDIATE");
       for (let row = 0; row < workerData.rowsPerCommit; row++) insert.run("other-".padEnd(3800, "o"));
       bump.run();
       db.exec("COMMIT");
       i++;
       Atomics.wait(pause, 0, 0, workerData.pauseMs);
+    }
+    if (gate) {
+      Atomics.store(gate, 2, 1);
+      Atomics.store(gate, 1, 1);
+      Atomics.notify(gate, 1);
     }
     db.close();
     parentPort.postMessage(i);
@@ -289,6 +301,29 @@ function threadWriter(file: string, options: { ms: number; rowsPerCommit: number
     worker.once("message", (n: number) => resolve(n));
     worker.once("error", reject);
   });
+}
+
+function restartsBetweenCommits(gate: Int32Array): { busy: number[]; stop: () => void } {
+  // eslint-disable-next-line @typescript-eslint/unbound-method -- called only through apply, with the statement as this
+  const original = StatementSync.prototype.get;
+  const busy: number[] = [];
+  const spy = vi.spyOn(StatementSync.prototype, "get").mockImplementation(function (this: StatementSync, ...args: Parameters<typeof original>) {
+    if (!this.sourceSQL.includes("wal_checkpoint(RESTART)")) return original.apply(this, args);
+    if (Atomics.load(gate, 2) === 0) {
+      Atomics.store(gate, 1, 0);
+      Atomics.store(gate, 0, 1);
+      Atomics.wait(gate, 1, 0, 1_000);
+    }
+    try {
+      const row = original.apply(this, args);
+      busy.push(boundaryCast<{ busy: number } | undefined>(row, "host")?.busy ?? -1);
+      return row;
+    } finally {
+      Atomics.store(gate, 0, 0);
+      Atomics.notify(gate, 0);
+    }
+  });
+  return { busy, stop: () => spy.mockRestore() };
 }
 
 function checkpointWaitingOnAnotherThread(file: string, busyMs: number): { started: Promise<void>; done: Promise<void> } {
@@ -1013,9 +1048,11 @@ describe("replication/sqlite WAL before the first generation", () => {
 
   it("keeps the WAL bounded before the first generation while another thread with its own checkpoints turned off commits more often than a checkpoint takes", async () => {
     const l = live();
+    const gate = new Int32Array(new SharedArrayBuffer(12));
+    const restarts = restartsBetweenCommits(gate);
     const repl = l.start({ checkpointBytes: MB }, { checkIntervalMs: 200 });
     let writing = true;
-    const writer = threadWriter(l.file, { ms: 2_500, rowsPerCommit: 4, pauseMs: 1 }).finally(() => {
+    const writer = threadWriter(l.file, { ms: 2_500, rowsPerCommit: 4, pauseMs: 1, gate }).finally(() => {
       writing = false;
     });
     let maxWal = 0;
@@ -1024,6 +1061,9 @@ describe("replication/sqlite WAL before the first generation", () => {
       await sleep(5);
     }
     await writer;
+    restarts.stop();
+    expect(restarts.busy.length).toBeGreaterThanOrEqual(5);
+    expect(restarts.busy.every((busy) => busy === 0)).toBe(true);
     const page = boundaryCast<{ page_count: number; page_size: number }>(l.app.prepare("SELECT page_count, page_size FROM pragma_page_count(), pragma_page_size()").get(), "host");
     const databaseBytes = page.page_count * page.page_size;
     reportMeasurement("WAL before the first generation beside a writer without checkpoints", { maxWalMb: maxWal / MB, databaseMb: databaseBytes / MB });

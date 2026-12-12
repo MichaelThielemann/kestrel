@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -125,13 +125,33 @@ describe("applySegment", () => {
   });
 
   it("applies a segment whose commits grow the database thousands of times without copying the image for each of them", () => {
-    const { base, wal, rows } = capturedWal({ seed: (db) => insertEach(db, 8000, 3800), write: (db) => insertEach(db, 3000, 3800, 100_000) });
+    const { base, wal, rows } = capturedWal({
+      seed: (db) => {
+        db.exec("PRAGMA synchronous = OFF; BEGIN");
+        insertEach(db, 8000, 3800);
+        db.exec("COMMIT");
+      },
+      write: (db) => insertEach(db, 3000, 3800, 100_000),
+    });
     expect(commitsOf(wal).length).toBeGreaterThanOrEqual(3000);
-    const started = performance.now();
-    const applied = applySegment(base, wal);
-    expect(performance.now() - started).toBeLessThan(2000);
+    expect(base.byteLength).toBeGreaterThan(30 * 1024 * 1024);
+    let copiedBytes = 0;
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- called only through apply, with the array as this
+    const set = Uint8Array.prototype.set;
+    const counted = vi.spyOn(Uint8Array.prototype, "set").mockImplementation(function (this: Uint8Array, ...args: Parameters<typeof set>) {
+      copiedBytes += args[0].length;
+      set.apply(this, args);
+    });
+    let applied: Uint8Array;
+    try {
+      applied = applySegment(base, wal);
+    } finally {
+      counted.mockRestore();
+    }
+    expect(copiedBytes).toBeGreaterThan(0);
+    expect(copiedBytes).toBeLessThanOrEqual(base.byteLength + wal.byteLength);
     expect(opened(applied)).toEqual({ check: "ok", rows });
-  });
+  }, 20_000);
 });
 
 function memoryBlobs(): Blobstore & { blobs: Map<string, Uint8Array> } {
