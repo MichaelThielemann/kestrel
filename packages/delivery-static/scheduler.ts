@@ -186,7 +186,9 @@ export function createScheduler(rt: Runtime) {
     return { busy: false, sleepMs: Math.max(0, Math.min(...wakeAts) - now()) };
   };
 
-  if (dependencies.render === "background") state.loop = createBackgroundLoop(pass, logger, "delivery/static");
+  const start = (): void => {
+    if (dependencies.render === "background" && state.loop === undefined) state.loop = createBackgroundLoop(pass, logger, "delivery/static");
+  };
 
-  return { claim, release, recordFailure, renderMarked, raise, requestIndexFiles, requestLlmsFull, requestIndexesNow, entryPath, requestAfterRender, releaseExpiredClaims, unwrap, exportBackoffMs, attempt, indexesDueAt, indexesDue, runIndexesWindow, runDueIndexes, runLlmsFull, pass };
+  return { start, claim, release, recordFailure, renderMarked, raise, requestIndexFiles, requestLlmsFull, requestIndexesNow, entryPath, requestAfterRender, releaseExpiredClaims, unwrap, exportBackoffMs, attempt, indexesDueAt, indexesDue, runIndexesWindow, runDueIndexes, runLlmsFull, pass };
 }

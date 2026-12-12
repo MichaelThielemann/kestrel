@@ -15,6 +15,7 @@ export type { Config, DependenciesConfig, Delivery, DeliveryDeps, DeliveryError,
 
 export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, now: () => number = Date.now): Promise<Delivery> {
   const rt = new Runtime(await prepareEnv(config, deps, now));
+  rt.scheduler.start();
   const { content, blobs, db, logger, dependencies, claimTtlMs, uploadedAssets, deliveredTypes, state } = rt.env;
   const { typeConfig, dbFailure, toPublic, readRow, pagedRows, logged, writeState } = rt.base;
 
