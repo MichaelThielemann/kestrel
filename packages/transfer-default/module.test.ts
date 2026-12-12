@@ -5,8 +5,9 @@ import { createFakeBlobstore } from "@michaelthielemann/kestrel-contracts/testin
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import type { Step } from "@michaelthielemann/kestrel/context";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
-import { ok } from "@michaelthielemann/kestrel/result";
+import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import { createTransferDefault } from "./impl.ts";
 import module, { configSchema } from "./module.ts";
@@ -22,12 +23,37 @@ function transferFile(): Uint8Array {
 }
 
 async function boot() {
-  const instance = await createTransferDefault(configSchema.parse({}), { db: createFakePersistence(), blobs: createFakeBlobstore(), events: { emit: async () => {}, on: () => () => {} } });
+  const instance = await createTransferDefault(configSchema.parse({ exports: [{ pipeline: "exportUsers", read: "listUsers", area: "users" }] }), { db: createFakePersistence(), blobs: createFakeBlobstore(), events: { emit: async () => {}, on: () => () => {} } });
   const signIn = (id: string): Step => async (ctx) => ok({ ...ctx, identity: { id, claims: {} } });
   const run = (step: string, input: Parameters<typeof runPipeline>[1], user = "user-anna") =>
     runPipeline(definePipeline({ name: "transfer", steps: ["test.signIn", step] }), input, { modules: [{ module, instance }], steps: { "test.signIn": signIn(user) }, writes: { "test.signIn": ["identity"] } });
-  return { run };
+  return { run, instance };
 }
+
+async function stagedImport(run: Awaited<ReturnType<typeof boot>>["run"]): Promise<string> {
+  const file = transferFile();
+  const opened = await run("transfer.createUpload", { body: { size: file.length, sha256: sha(file) } });
+  const id = boundaryCast<{ id: string }>(opened.result, "host").id;
+  await run("transfer.uploadPart", { params: { id }, payload: { part: "0" }, files: [{ field: "file", filename: "part", contentType: "application/octet-stream", data: file }] });
+  expect((await run("transfer.stage", { params: { id } })).status).toBe(200);
+  return id;
+}
+
+async function runningExport(instance: Awaited<ReturnType<typeof boot>>["instance"]): Promise<string> {
+  const started = await instance.exporter.start("user-anna", { users: true });
+  instance.exporter.stop();
+  if (!started.ok) throw new Error(started.error.message);
+  return started.value.id;
+}
+
+const phaseOf = async (instance: Awaited<ReturnType<typeof boot>>["instance"], id: string): Promise<string | undefined> => {
+  const found = await instance.job(id);
+  return isErr(found) ? undefined : found.value?.phase;
+};
+
+const refusal = (answer: { status: number; code?: string; error?: string }) => ({ status: answer.status, code: answer.code, error: answer.error });
+
+const UNKNOWN_ID = "0b6f1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d";
 
 describe("transfer/default steps", () => {
   it("open an upload, take its parts and stage it", async () => {
@@ -66,5 +92,67 @@ describe("transfer/default steps", () => {
     const staged = await run("transfer.stage", { params: { id } });
     expect(staged.status).toBe(400);
     expect(staged.details).toMatchObject({ reason: "format-version" });
+  });
+});
+
+describe("transfer/default kind-scoped steps", () => {
+  it("answer a job of the other kind exactly as an unknown id", async () => {
+    const { run, instance } = await boot();
+    const imported = await stagedImport(run);
+    const exported = await runningExport(instance);
+    for (const step of ["readJob", "cancelJob", "readReport"]) {
+      const unknown = refusal(await run(`transfer.${step}:import`, { params: { id: UNKNOWN_ID } }));
+      expect(unknown).toMatchObject({ status: 404, code: "NOT_FOUND" });
+      expect(refusal(await run(`transfer.${step}:import`, { params: { id: exported } }))).toEqual(unknown);
+      expect(refusal(await run(`transfer.${step}:export`, { params: { id: imported } }))).toEqual(unknown);
+    }
+  });
+
+  it("leave a job of the other kind in its phase when cancelling is refused", async () => {
+    const { run, instance } = await boot();
+    const imported = await stagedImport(run);
+    const exported = await runningExport(instance);
+    expect((await run("transfer.cancelJob:export", { params: { id: imported } })).status).toBe(404);
+    expect((await run("transfer.cancelJob:import", { params: { id: exported } })).status).toBe(404);
+    expect(await phaseOf(instance, imported)).toBe("staged");
+    expect(await phaseOf(instance, exported)).toBe("exporting");
+  });
+
+  it("read, report and cancel a job of their own kind", async () => {
+    const { run, instance } = await boot();
+    const imported = await stagedImport(run);
+    const exported = await runningExport(instance);
+    expect((await run("transfer.readJob:import", { params: { id: imported } }, "user-ben")).result).toMatchObject({ id: imported, kind: "import", phase: "staged" });
+    expect((await run("transfer.readJob:export", { params: { id: exported } }, "user-ben")).result).toMatchObject({ id: exported, kind: "export", phase: "exporting" });
+    expect((await run("transfer.readReport:import", { params: { id: imported }, query: { limit: "10" } })).result).toMatchObject({ total: 1, items: [{ area: "users", label: "clara" }] });
+    expect((await run("transfer.readReport:export", { params: { id: exported } })).result).toEqual({ items: [], total: 0 });
+    expect((await run("transfer.readReport:import", { params: { id: imported }, query: { limit: "0" } })).status).toBe(400);
+    expect((await run("transfer.cancelJob:import", { params: { id: imported } }, "user-ben")).result).toMatchObject({ id: imported, phase: "cancelled" });
+    expect((await run("transfer.cancelJob:export", { params: { id: exported } }, "user-ben")).result).toMatchObject({ id: exported, phase: "cancelled" });
+  });
+
+  it("refuse to boot without a kind or with any other argument", async () => {
+    const { run } = await boot();
+    for (const step of ["readJob", "cancelJob", "readReport"]) {
+      expect(() => run(`transfer.${step}`, {})).toThrow(KestrelBootError);
+      expect(() => run(`transfer.${step}`, {})).toThrow(`step "transfer.${step}" requires an argument`);
+      for (const kind of ["Import", "exports", "upload", "import,export"]) {
+        expect(() => run(`transfer.${step}:${kind}`, {})).toThrow(KestrelBootError);
+        expect(() => run(`transfer.${step}:${kind}`, {})).toThrow(`transfer.${step}: the kind must be import or export, not "${kind}"`);
+      }
+    }
+  });
+
+  it("leave transfer.job, transfer.report and transfer.cancel serving jobs of either kind", async () => {
+    const { run, instance } = await boot();
+    const imported = await stagedImport(run);
+    const exported = await runningExport(instance);
+    expect((await run("transfer.job", { params: { id: imported } })).result).toMatchObject({ kind: "import" });
+    expect((await run("transfer.job", { params: { id: exported } })).result).toMatchObject({ kind: "export" });
+    expect((await run("transfer.report", { params: { id: imported } })).result).toMatchObject({ total: 1 });
+    expect((await run("transfer.report", { params: { id: exported } })).result).toEqual({ items: [], total: 0 });
+    expect(refusal(await run("transfer.job", { params: { id: UNKNOWN_ID } }))).toEqual(refusal(await run("transfer.readJob:import", { params: { id: UNKNOWN_ID } })));
+    expect((await run("transfer.cancel", { params: { id: imported } })).result).toMatchObject({ phase: "cancelled" });
+    expect((await run("transfer.cancel", { params: { id: exported } })).result).toMatchObject({ phase: "cancelled" });
   });
 });

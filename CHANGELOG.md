@@ -7,6 +7,18 @@ against the rule reference.
 
 ## Unreleased
 
+### Added
+
+- `transfer-default`: steps `transfer.readJob:<kind>`, `transfer.readReport:<kind>` and `transfer.cancelJob:<kind>`,
+  the kind `import` or `export`, for a project that grants exports and imports separately. Each acts as
+  `transfer.job`, `transfer.report` or `transfer.cancel` on a job of its kind and answers a job of the other kind with
+  the same `404` as an unknown id, leaving it as it is; boot fails for a missing argument or any other kind.
+  `transfer.job`, `transfer.report` and `transfer.cancel` serve jobs of either kind as before.
+
+### Fixed
+
+- `transfer-default`: the manifest summary of `transfer.cancel` names every job it cancels, exports included.
+
 ## 6.1.0 – 2026-12-12
 
 ### Added

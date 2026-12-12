@@ -5,7 +5,7 @@ import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
 import { MEDIA } from "@michaelthielemann/kestrel-contracts/media";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
 import "@michaelthielemann/kestrel-contracts/transferContext";
-import { binaryResult, first, stepFactory, type Context } from "@michaelthielemann/kestrel/context";
+import { binaryResult, first, stepFactory, type Context, type Step } from "@michaelthielemann/kestrel/context";
 import { defineModule, type JsonSchema } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { blockFieldProblem } from "@michaelthielemann/kestrel-contracts/helpers/blocks";
@@ -14,6 +14,7 @@ import { configSchema } from "./config.ts";
 import { checkPipelineOf, compareWithManifest, exportsOmittingHiddenBlocks, manifestPipelines, scheduledEvent } from "./derive.ts";
 import type { ExportRequest } from "./exports.ts";
 import { createTransferDefault, type TransferDefault } from "./impl.ts";
+import type { JobKind } from "./store.ts";
 import type { Manifest } from "@michaelthielemann/kestrel";
 
 export { configSchema } from "./config.ts";
@@ -24,6 +25,46 @@ const CONFLICT_MODES = ["skip", "overwrite", "stop"];
 const COUNT = /^(0|[1-9][0-9]{0,6})$/;
 
 const PART = /^(0|[1-9][0-9]{0,8})$/;
+
+function kindOf(step: string, kind: string): JobKind {
+  if (kind !== "import" && kind !== "export") throw new Error(`transfer.${step}: the kind must be import or export, not "${kind}"`);
+  return kind;
+}
+
+function readJob(transfer: TransferDefault, kind?: JobKind): Step {
+  return async (ctx) => {
+    if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
+    const found = await transfer.job(ctx.params.id, kind);
+    if (isErr(found)) return ctx.fail(found.error);
+    if (found.value === null) return ctx.fail("NOT_FOUND", "transfer/default: no such job");
+    return ok({ ...ctx, result: found.value });
+  };
+}
+
+function cancelJob(transfer: TransferDefault, kind?: JobKind): Step {
+  return async (ctx) => {
+    if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
+    const cancelled = await transfer.cancel(ctx.params.id, kind);
+    if (isErr(cancelled)) return ctx.fail(cancelled.error);
+    return ok({ ...ctx, result: cancelled.value });
+  };
+}
+
+function readReport(transfer: TransferDefault, step: string, kind?: JobKind): Step {
+  return async (ctx) => {
+    if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
+    const limit = first(ctx.query.limit) ?? "100";
+    const offset = first(ctx.query.offset) ?? "0";
+    const outcome = first(ctx.query.outcome);
+    if (!COUNT.test(limit) || !COUNT.test(offset) || Number(limit) < 1 || Number(limit) > 500) return ctx.fail("VALIDATION", `transfer.${step}: limit must be 1 to 500 and offset a whole number`);
+    const found = await transfer.job(ctx.params.id, kind);
+    if (isErr(found)) return ctx.fail(found.error);
+    if (found.value === null) return ctx.fail("NOT_FOUND", "transfer/default: no such job");
+    const report = await transfer.control.report(ctx.params.id, Number(limit), Number(offset), outcome);
+    if (isErr(report)) return ctx.fail(report.error);
+    return ok({ ...ctx, result: report.value });
+  };
+}
 
 function userOf(ctx: Context, step: string): string {
   if (!ctx.identity) throw new Error(`transfer.${step}: no identity on the context (boot's dataflow check proves a preceding step sets it)`);
@@ -239,13 +280,7 @@ export default defineModule({
       return ok({ ...ctx, result: staged.value });
     },
 
-    job: async (ctx: Context) => {
-      if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
-      const found = await transfer.job(ctx.params.id);
-      if (isErr(found)) return ctx.fail(found.error);
-      if (found.value === null) return ctx.fail("NOT_FOUND", "transfer/default: no such job");
-      return ok({ ...ctx, result: found.value });
-    },
+    job: readJob(transfer),
 
     sweep: async (ctx: Context) => {
       const swept = await transfer.sweep();
@@ -274,12 +309,7 @@ export default defineModule({
       return ok({ ...ctx, result: confirmed.value });
     },
 
-    cancel: async (ctx: Context) => {
-      if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
-      const cancelled = await transfer.cancel(ctx.params.id);
-      if (isErr(cancelled)) return ctx.fail(cancelled.error);
-      return ok({ ...ctx, result: cancelled.value });
-    },
+    cancel: cancelJob(transfer),
 
     retry: async (ctx: Context) => {
       if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
@@ -288,19 +318,13 @@ export default defineModule({
       return ok({ ...ctx, result: retried.value });
     },
 
-    report: async (ctx: Context) => {
-      if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
-      const limit = first(ctx.query.limit) ?? "100";
-      const offset = first(ctx.query.offset) ?? "0";
-      const outcome = first(ctx.query.outcome);
-      if (!COUNT.test(limit) || !COUNT.test(offset) || Number(limit) < 1 || Number(limit) > 500) return ctx.fail("VALIDATION", "transfer.report: limit must be 1 to 500 and offset a whole number");
-      const found = await transfer.job(ctx.params.id);
-      if (isErr(found)) return ctx.fail(found.error);
-      if (found.value === null) return ctx.fail("NOT_FOUND", "transfer/default: no such job");
-      const report = await transfer.control.report(ctx.params.id, Number(limit), Number(offset), outcome);
-      if (isErr(report)) return ctx.fail(report.error);
-      return ok({ ...ctx, result: report.value });
-    },
+    report: readReport(transfer, "report"),
+
+    readJob: stepFactory((kind: string) => readJob(transfer, kindOf("readJob", kind))),
+
+    cancelJob: stepFactory((kind: string) => cancelJob(transfer, kindOf("cancelJob", kind))),
+
+    readReport: stepFactory((kind: string) => readReport(transfer, "readReport", kindOf("readReport", kind))),
 
     advance: async (ctx: Context) => {
       const advanced = await transfer.scheduler.advance();
@@ -419,7 +443,7 @@ export default defineModule({
       errors: { 400: "missing id, an invalid conflictMode, includeBroken or removeHiddenBlocks, or removeHiddenBlocks with a conflictMode other than overwrite", 403: "the caller did not create the job (`details.reason` `creator`)", 404: "no such job", 409: "the job is not checked, or stop mode and the check found conflicting, changed or invalid entries (`details.reason` `stop`)" },
     },
     cancel: {
-      summary: "Cancel the job params.id in its check pass or import: no further entry runs; what was written stays",
+      summary: "Cancel the job params.id, an import that is staged, checked or in its check pass or import, or an export that is reading or packing: no further entry or chunk runs; what an import wrote stays, and the export's creator may start another",
       reads: ["params.id"],
       writes: ["result"],
       output: JOB,
@@ -440,6 +464,28 @@ export default defineModule({
       output: REPORT,
       errors: { 400: "missing id, or an invalid limit or offset", 404: "no such job" },
     },
+    readJob: (kind: string) => ({
+      summary: `A transfer job of kind ${kind}: its phase, sizes, the manifest of a staged file and its counts per area, or why it failed; a job of the other kind answers like an unknown id`,
+      reads: ["params.id"],
+      writes: ["result"],
+      output: JOB,
+      errors: { 400: "missing id", 404: `no such job, or a job that is not of kind ${kind}` },
+    }),
+    cancelJob: (kind: string) => ({
+      summary: `Cancel the job params.id of kind ${kind}, as transfer.cancel does; a job of the other kind answers like an unknown id and stays as it is`,
+      reads: ["params.id"],
+      writes: ["result"],
+      output: JOB,
+      errors: { 400: "missing id", 404: `no such job, or a job that is not of kind ${kind}`, 409: "the job is past cancelling" },
+    }),
+    readReport: (kind: string) => ({
+      summary: `One page of the report of job params.id of kind ${kind}, as transfer.report answers it; a job of the other kind answers like an unknown id`,
+      reads: ["params.id", "query"],
+      writes: ["result"],
+      query: { limit: { type: "integer", minimum: 1, maximum: 500 }, offset: { type: "integer", minimum: 0 }, outcome: { type: "string" } },
+      output: REPORT,
+      errors: { 400: "missing id, or an invalid limit or offset", 404: `no such job, or a job that is not of kind ${kind}` },
+    }),
     advance: {
       summary: "Move every running job on: release entries whose run reported nothing for stuckAfterSeconds, raise up to raiseBatch entries of the current pass and wave through events@1, complete the check pass, plan the import, start the relink pass and finish jobs; raise the next chunk of every export and pack an export whose reads are done",
       reads: [],
