@@ -6,7 +6,7 @@ import type { Persistence } from "@michaelthielemann/kestrel-contracts/persisten
 import type { TransferConfig } from "./config.ts";
 import { chosenBlockFields } from "./hidden-blocks.ts";
 import type { TransferReportLine } from "@michaelthielemann/kestrel-contracts/transferContext";
-import { ENTRIES, JOBS, UNSCHEDULED, type ConflictMode, type EntryCheck, type EntryFailure, type EntryRow, type JobRow, type Mode, type Outcome, type Pass } from "./store.ts";
+import { ENTRIES, JOBS, UNSCHEDULED, type ConflictMode, type EntryCheck, type EntryFailure, type EntryRow, type JobKind, type JobRow, type Mode, type Outcome, type Pass } from "./store.ts";
 
 const DAY_MS = 86_400_000;
 
@@ -84,11 +84,11 @@ export function createControl(config: TransferConfig, deps: { db: Persistence; n
       return isErr(after) ? after : after.value === null ? err(failure("NOT_FOUND", "transfer/default: no such job")) : ok(after.value);
     },
 
-    /** Cancels a job in its check pass, import or export; what an import wrote stays, what an export read is removed by the next sweep. */
-    async cancel(jobId: string): Promise<Result<JobRow, KestrelError>> {
+    /** Cancels a job in its check pass, import or export; what an import wrote stays, what an export read is removed by the next sweep. With `kind`, a job of the other kind is not found, exactly like an unknown id. */
+    async cancel(jobId: string, kind?: JobKind): Promise<Result<JobRow, KestrelError>> {
       const job = await db.findOne<JobRow>(JOBS, { id: jobId });
       if (isErr(job)) return job;
-      if (job.value === null) return err(failure("NOT_FOUND", "transfer/default: no such job"));
+      if (job.value === null || (kind !== undefined && job.value.kind !== kind)) return err(failure("NOT_FOUND", "transfer/default: no such job"));
       const phase = job.value.phase;
       if (phase !== "staged" && phase !== "checking" && phase !== "checked" && phase !== "importing" && phase !== "relinking" && phase !== "exporting" && phase !== "packing") return err(failure("CONFLICT", "transfer/default: the job cannot be cancelled now", { details: { reason: "phase", phase } }));
       const updated = await db.updateMany<JobRow>(JOBS, { id: jobId, phase }, { phase: "cancelled", finishedAt: now(), updatedAt: now(), ...(job.value.kind === "export" ? { expiresAt: now(), runId: null, exportLock: null } : {}) });

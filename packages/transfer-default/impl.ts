@@ -70,16 +70,16 @@ export interface TransferDefault {
   appendPart(jobId: string, userId: string, index: number, data: Uint8Array): Promise<Result<JobView, KestrelError>>;
   /** Reads a received upload, refuses it or stages its entries; only the user who opened it may. */
   stage(jobId: string, userId: string): Promise<Result<JobView, KestrelError>>;
-  /** The job, or `null`. */
-  job(jobId: string): Promise<Result<JobView | null, KestrelError>>;
+  /** The job, or `null`; with `kind`, also `null` for a job of the other kind. */
+  job(jobId: string, kind?: JobKind): Promise<Result<JobView | null, KestrelError>>;
   /** Removes uploads past `uploadTtlSeconds`, exports past `exportTtlSeconds` and jobs past `jobRetentionDays`, with their parts and staged files. */
   sweep(): Promise<Result<{ removed: number }, KestrelError>>;
   /** Starts the check pass of the caller's staged or checked job in `mode`; `omitHiddenBlocks` drops the hidden blocks of the incoming documents from the block fields their export routes name. */
   check(jobId: string, userId: string, mode: Mode, omitHiddenBlocks?: boolean): Promise<Result<JobView, KestrelError>>;
   /** Confirms the caller's checked job and starts its import; `removeHiddenBlocks` lets an overwrite remove stored hidden blocks the file lacks. */
   confirm(jobId: string, userId: string, conflictMode: ConflictMode, includeBroken: boolean, removeHiddenBlocks?: boolean): Promise<Result<JobView, KestrelError>>;
-  /** Cancels a job; entries already written stay. */
-  cancel(jobId: string): Promise<Result<JobView, KestrelError>>;
+  /** Cancels a job; entries already written stay. With `kind`, a job of the other kind is not found, exactly like an unknown id. */
+  cancel(jobId: string, kind?: JobKind): Promise<Result<JobView, KestrelError>>;
   /** Schedules the failed entries of the caller's finished job again. */
   retry(jobId: string, userId: string): Promise<Result<JobView, KestrelError>>;
   /** The scheduler of the check pass, the import and the relink pass. */
@@ -204,7 +204,7 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
     attached,
     check: async (jobId, userId, mode, omitHiddenBlocks = false) => view(await control.check(jobId, userId, mode, omitHiddenBlocks)),
     confirm: async (jobId, userId, conflictMode, includeBroken, removeHiddenBlocks = false) => view(await control.confirm(jobId, userId, conflictMode, includeBroken, removeHiddenBlocks)),
-    cancel: async (jobId) => view(await control.cancel(jobId)),
+    cancel: async (jobId, kind) => view(await control.cancel(jobId, kind)),
     retry: async (jobId, userId) => view(await control.retry(jobId, userId)),
 
     async createUpload(userId, size, sha256) {
@@ -281,10 +281,10 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
       return err(failed ?? refused(outcome.refused, outcome.refused.reason === "unsupported" ? "UNSUPPORTED" : "VALIDATION"));
     },
 
-    async job(jobId) {
+    async job(jobId, kind) {
       const row = await db.findOne<JobRow>(JOBS, { id: jobId });
       if (isErr(row)) return row;
-      if (row.value === null) return ok(null);
+      if (row.value === null || (kind !== undefined && row.value.kind !== kind)) return ok(null);
       const plan = row.value.plan;
       if (row.value.kind === "export" && plan !== null) return ok({ ...viewOf(row.value, attached.notChecked), progress: { total: plan.tasks.length, settled: Math.min(plan.task, plan.tasks.length) } });
       if (row.value.counts === null) return ok(viewOf(row.value, attached.notChecked));
