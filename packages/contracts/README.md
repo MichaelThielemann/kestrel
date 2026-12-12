@@ -113,8 +113,12 @@ type.
 tree and `HIDDEN_BLOCK_SCHEMA` its schema `{ "const": true }`; `isHiddenBlock` holds only for an own `hidden` that is
 exactly `true`; `omitHiddenBlocks` answers a tree without its hidden nodes and their subtrees, at any depth of `slots`,
 leaving a slot whose children were all hidden as an empty array, and `omitHiddenBlocksIn` does the same for the named
-array fields of a document. Neither changes its input. `blockFieldProblem(model, type, field)` names why a field cannot
-hold a block tree (no such type or field, or not `json`), or answers `null`. The file has no runtime imports.
+array fields of a document. Neither changes its input. `countHiddenBlocks` counts the blocks `omitHiddenBlocks` leaves
+out, a hidden block once and not the hidden blocks inside it, and `hiddenBlockCounts` does so per named field of a
+document. `blockFieldProblem(model, type, field)` names why a field cannot
+hold a block tree (no such type or field, or not `json`), or answers `null`. `OMIT_HIDDEN_BLOCKS_STEP` names the step
+`site.omitHiddenBlocks`, and `hiddenBlockArgument(arg)` reads its argument `<type>?field=<name>[,<name>…]` into the type
+and the fields or names what is wrong with it. The file has no runtime imports.
 `helpers/html-allowlist` is not a contract either: it holds the one allowlist for HTML that is shown to
 visitors — `HTML_ALLOWED_TAGS`, `HTML_ALLOWED_ATTRIBUTES`, the URL schemes, `HTML_ID_PATTERN` — and the rules every
 sanitizer applies to an element on top of it, so that a server, a server-rendered page and a browser keep the same
@@ -212,7 +216,7 @@ first `id` and an early end when the visitor answers `"stop"`; a page's error an
 `helpers/mediaType` (`parseMediaType`, `mediaTypeEssence`, `canonicalMediaType`, `publicFormOf`,
 `mediaTypeMatches`, `mediaTypeAllowed`, `isMediaTypePattern`, `sniffMediaType`, `verifiedMediaType`, `contentMatchesMediaType`,
 `EXTENSION_BY_TYPE`, `NEUTRAL_TYPE`, `NEUTRAL_EXTENSION`),
-`helpers/blocks` (`HIDDEN_BLOCK_KEY`, `HIDDEN_BLOCK_SCHEMA`, `isHiddenBlock`, `omitHiddenBlocks`, `omitHiddenBlocksIn`, `blockFieldProblem` —
+`helpers/blocks` (`HIDDEN_BLOCK_KEY`, `HIDDEN_BLOCK_SCHEMA`, `isHiddenBlock`, `omitHiddenBlocks`, `omitHiddenBlocksIn`, `countHiddenBlocks`, `hiddenBlockCounts`, `blockFieldProblem`, `OMIT_HIDDEN_BLOCKS_STEP`, `hiddenBlockArgument` —
 the rule for block-tree nodes marked `hidden: true`, with no runtime imports),
 `helpers/persistence` (`fieldDefinition`), `helpers/renderer` (`renderFailed`),
 `helpers/migrations` (`migrationFailed`) and `helpers/shape-migrations` (`runShapeMigrations`,

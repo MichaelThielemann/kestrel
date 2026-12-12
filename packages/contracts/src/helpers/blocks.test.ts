@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blockFieldProblem, HIDDEN_BLOCK_KEY, HIDDEN_BLOCK_SCHEMA, isHiddenBlock, omitHiddenBlocks, omitHiddenBlocksIn } from "./blocks.ts";
+import { blockFieldProblem, countHiddenBlocks, HIDDEN_BLOCK_KEY, HIDDEN_BLOCK_SCHEMA, hiddenBlockArgument, hiddenBlockCounts, isHiddenBlock, OMIT_HIDDEN_BLOCKS_STEP, omitHiddenBlocks, omitHiddenBlocksIn } from "./blocks.ts";
 
 const text = (id: string, extra: Record<string, unknown> = {}) => ({ id, type: "text", props: { text: id }, ...extra });
 
@@ -96,5 +96,33 @@ describe("helpers/blocks", () => {
     expect(blockFieldProblem(model, "pages", "footer")).toBe('"pages" has no field "footer"');
     expect(blockFieldProblem(model, "pages", "toString")).toBe('"pages" has no field "toString"');
     expect(blockFieldProblem(model, "posts", "body")).toBe('the content model has no type "posts"');
+  });
+
+  it("counts the hidden blocks a tree leaves out, not the hidden nodes inside a hidden subtree", () => {
+    const tree = [
+      text("a", { hidden: true }),
+      { id: "g", type: "group", hidden: true, slots: { body: [text("inside", { hidden: true })] } },
+      { id: "c", type: "columns", slots: { left: [text("l", { hidden: true })], right: [{ id: "i", type: "group", slots: { body: [text("deep", { hidden: true }), text("kept", { hidden: false })] } }] } },
+      "loose",
+    ];
+    expect(countHiddenBlocks(tree)).toBe(4);
+    expect(countHiddenBlocks([text("a"), text("b", { hidden: "true" })])).toBe(0);
+  });
+
+  it("counts the hidden blocks per named field and leaves out a field without any", () => {
+    const doc = { body: [text("a", { hidden: true }), text("b", { hidden: true })], aside: [text("c")], intro: "text", empty: null };
+    expect(hiddenBlockCounts(doc, ["body", "aside", "intro", "empty", "missing", "body"])).toEqual([{ field: "body", count: 2 }]);
+    const inherited: Record<string, unknown> = {};
+    Object.setPrototypeOf(inherited, { body: [text("x", { hidden: true })] });
+    expect(hiddenBlockCounts(inherited, ["body"])).toEqual([]);
+  });
+
+  it("reads the field list of the step that omits hidden blocks, and names what is wrong with it", () => {
+    expect(OMIT_HIDDEN_BLOCKS_STEP).toBe("site.omitHiddenBlocks");
+    expect(hiddenBlockArgument("pages?field=body")).toEqual({ ok: true, type: "pages", fields: ["body"] });
+    expect(hiddenBlockArgument("pages?field=body, aside,body")).toEqual({ ok: true, type: "pages", fields: ["body", "aside"] });
+    expect(hiddenBlockArgument("pages?field=body&fields=aside")).toEqual({ ok: false, problem: 'unknown argument "fields"; the step takes only field' });
+    expect(hiddenBlockArgument("pages?field=body&field=aside")).toEqual({ ok: false, problem: "field is given more than once; name every field in one, separated by commas" });
+    for (const arg of ["pages", "pages?field=", "pages?field=body,"]) expect(hiddenBlockArgument(arg)).toEqual({ ok: false, problem: 'field must name one or more json fields of "pages", separated by commas' });
   });
 });

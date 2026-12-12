@@ -76,3 +76,49 @@ export function blockFieldProblem(model: ContentModel, type: string, field: stri
   if (definition === undefined) return `"${type}" has no field "${field}"`;
   return (typeof definition === "string" ? definition : definition.type) === "json" ? null : `"${type}.${field}" is not a json field`;
 }
+
+/**
+ * How many hidden blocks a block tree holds: every node {@link isHiddenBlock} answers `true` for that has no hidden
+ * ancestor, at any depth of `slots`. These are the nodes {@link omitHiddenBlocks} removes; the nodes inside a removed
+ * subtree are not counted again.
+ */
+export function countHiddenBlocks(nodes: readonly unknown[]): number {
+  let count = 0;
+  for (const node of nodes) {
+    if (isHiddenBlock(node)) count++;
+    else if (isObject(node) && isObject(node.slots)) for (const children of Object.values(node.slots)) if (Array.isArray(children)) count += countHiddenBlocks(children);
+  }
+  return count;
+}
+
+/** The named fields of a document that hold hidden blocks, in the order named, each with its {@link countHiddenBlocks}; a field without any, or that holds no array, is left out. */
+export function hiddenBlockCounts(document: Record<string, unknown>, fields: readonly string[]): Array<{ field: string; count: number }> {
+  const counts: Array<{ field: string; count: number }> = [];
+  for (const field of new Set(fields)) {
+    const value = Object.hasOwn(document, field) ? document[field] : undefined;
+    const count = Array.isArray(value) ? countHiddenBlocks(value) : 0;
+    if (count > 0) counts.push({ field, count });
+  }
+  return counts;
+}
+
+/** The name of the step that leaves hidden blocks out of a read; its argument is `<type>?field=<name>[,<name>…]`. */
+export const OMIT_HIDDEN_BLOCKS_STEP = "site.omitHiddenBlocks";
+
+/**
+ * Reads the argument of {@link OMIT_HIDDEN_BLOCKS_STEP}, `<type>?field=<name>[,<name>…]`: the type and the named fields,
+ * each once, in order. Answers why instead when a key other than `field` is given, `field` is given more than once, or
+ * a name is empty. Whether the fields exist and are `json` is {@link blockFieldProblem}'s question.
+ */
+export function hiddenBlockArgument(arg: string): { ok: true; type: string; fields: string[] } | { ok: false; problem: string } {
+  const query = arg.indexOf("?");
+  const type = query < 0 ? arg : arg.slice(0, query);
+  const params = new URLSearchParams(query < 0 ? "" : arg.slice(query + 1));
+  const unknown = [...new Set([...params.keys()].filter((key) => key !== "field"))];
+  if (unknown.length > 0) return { ok: false, problem: `unknown argument ${unknown.map((key) => `"${key}"`).join(", ")}; the step takes only field` };
+  const given = params.getAll("field");
+  if (given.length > 1) return { ok: false, problem: "field is given more than once; name every field in one, separated by commas" };
+  const named = (given[0] ?? "").split(",").map((name) => name.trim());
+  if (named.some((name) => name === "")) return { ok: false, problem: `field must name one or more json fields of "${type}", separated by commas` };
+  return { ok: true, type, fields: [...new Set(named)] };
+}
