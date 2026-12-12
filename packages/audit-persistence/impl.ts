@@ -53,7 +53,7 @@ export interface Audit {
   /** Writes the entry like `record` and reports whether a row was written: `created` is `false` when an entry with the same `eventId` is already stored. */
   recordOnce(entry: AuditEntry): Promise<Result<{ created: boolean }, PersistenceError>>;
   /**
-   * Clears the identity id and every param that holds that user's id, and removes the id from the JSON
+   * Clears the identity id and every param that holds that user's id or carries it as a JSON string (a key or a value of a JSON param), and removes the id from the JSON
    * array in `params.ids` (the param goes when nothing else is left in it), so only the event, its time and
    * the other params remain; an entry never takes on a different user. With `username`, the login name
    * the user had, a `username` param that holds that name as a sign-in entry keeps it goes as well.
@@ -94,6 +94,10 @@ function withoutUser(params: Record<string, string>, identityId: string, usernam
       continue;
     }
     const ids = key === "ids" ? idListOf(value) : undefined;
+    if (ids === undefined && value.includes(JSON.stringify(identityId))) {
+      changed = true;
+      continue;
+    }
     if (ids === undefined || !ids.includes(identityId)) {
       kept.push([key, value]);
       continue;
@@ -196,21 +200,51 @@ export function entryFromEventData(data: Record<string, unknown>): AuditEntry {
   return { eventId: typeof eventId === "string" ? eventId : null, event, at, identityId, ip: typeof ip === "string" ? ip : null, params: merged };
 }
 
+const ENVELOPE = ["eventId", "event", "at", "identity"];
+const PARAM_KEY = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+const COUNT_KEY = /^[A-Za-z0-9_.:-]{1,128}$/;
+const COUNTS_DEPTH = 2;
+
+/** The most characters of a param `audit.recordModuleEvent` stores from a plain object of counts, as JSON. */
+export const COUNTS_PARAM_LENGTH = 4096;
+
+function isCounts(value: unknown, depth: number): boolean {
+  if (typeof value === "number") return Number.isFinite(value);
+  if (depth === 0 || typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const proto: unknown = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return false;
+  return Object.entries(value).every(([key, item]) => COUNT_KEY.test(key) && isCounts(item, depth - 1));
+}
+
+function moduleEventParam(value: unknown): string | undefined {
+  if (typeof value === "string") return loggable(value);
+  if (typeof value === "boolean") return String(value);
+  if (typeof value === "number") return Number.isFinite(value) ? String(value) : undefined;
+  if (!isCounts(value, COUNTS_DEPTH)) return undefined;
+  const json = JSON.stringify(value);
+  return json.length <= COUNTS_PARAM_LENGTH ? json : undefined;
+}
+
 /**
  * Builds the entry for an event a module emitted with its own data and no event envelope: `event` is the name the
- * run was started by, `at` the time it is recorded, the string in `data[userMember]` the acting identity, and every
- * other member of `data` a param, a string as it is, a number or boolean as text, an object or array as JSON.
- * Answers why it cannot when `data[userMember]` is no non-empty string.
+ * run was started by, `at` the time it is recorded and the string in `data[userMember]` the acting identity. Of the
+ * other members only those named like an identifier are kept as params: a string cut to 256 characters with
+ * control characters replaced, a finite number or a boolean as text, and a plain object of counts (numbers, or
+ * objects of numbers, under short keys) as JSON of at most {@link COUNTS_PARAM_LENGTH} characters; every other
+ * member is left out. Answers why it cannot when the data carries an event envelope or no user id in `userMember`.
  */
 export function entryFromModuleEvent(event: string, data: Record<string, unknown>, userMember: string, at: number): AuditEntry | string {
+  const envelope = ENVELOPE.filter((key) => key in data);
+  if (envelope.length > 0) return `the event data carries the event envelope (${envelope.join(", ")}); record it with audit.record`;
   const identityId = data[userMember];
   if (typeof identityId !== "string" || identityId === "") return `the event data carries no user id in ${userMember}`;
   const params: Record<string, string> = {};
   for (const [key, value] of Object.entries(data)) {
-    if (key === userMember || value === undefined || value === null) continue;
-    params[key] = typeof value === "string" ? value : typeof value === "number" || typeof value === "boolean" ? String(value) : JSON.stringify(value);
+    if (key === userMember || !PARAM_KEY.test(key)) continue;
+    const param = moduleEventParam(value);
+    if (param !== undefined) params[key] = param;
   }
-  return { eventId: null, event, at, identityId, ip: null, params };
+  return { eventId: null, event, at, identityId: loggable(identityId), ip: null, params };
 }
 
 const LOGGED_TEXT_LENGTH = 256;

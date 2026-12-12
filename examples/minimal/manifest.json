@@ -16127,7 +16127,7 @@
       "module": "audit/persistence",
       "factory": true,
       "description": {
-        "summary": "Persist an audit log entry for an event a module emitted with its own data and no event envelope, such as transfer.finished: the event named by the trigger, the time of recording, the acting user from <arg> and every other member of the data as a param (objects and arrays as JSON); its log line's category is that of audit.record",
+        "summary": "Persist an audit log entry for an event a module declares in its emits and raises with its own data, without an event envelope: the event named by the trigger, the time of recording, the acting user from <arg>, and as params the other members that are strings (at most 256 characters), numbers, booleans or plain objects of counts (as JSON); its log line's category is that of audit.record",
         "reads": [
           "payload"
         ],
@@ -16137,7 +16137,7 @@
           "additionalProperties": true
         },
         "errors": {
-          "400": "a run no event started, or event data without a user id in <arg>"
+          "400": "a run no event started, event data with an event envelope, or without a user id in <arg>"
         }
       }
     },

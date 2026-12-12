@@ -5,7 +5,7 @@ import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Contract } from "@michaelthielemann/kestrel/defineContract";
 import type { AttachContext, Deps, Introspection, ModuleWarningInput } from "@michaelthielemann/kestrel/defineModule";
-import type { RunEndEvent, RunObserver } from "@michaelthielemann/kestrel";
+import type { Manifest, RunEndEvent, RunObserver } from "@michaelthielemann/kestrel";
 import { isStepFactory } from "@michaelthielemann/kestrel/context";
 import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
 import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
@@ -34,6 +34,8 @@ async function boot(config: Record<string, unknown> = {}): Promise<{ instance: A
 }
 
 const USER = "3f1c8a52-7d0e-4b6a-9c41-2e5f0a8b6d17";
+
+const EMPTY_MANIFEST: Manifest = { core: { version: "0.0.0" }, contracts: [], modules: [], steps: [], pipelines: [], triggers: { http: [], events: [], crons: [] }, warnings: [] };
 
 const recordPipeline = definePipeline({ name: "record", steps: ["audit.record"] });
 const recordActorPipeline = definePipeline({ name: "recordActor", steps: ["audit.recordActor"] });
@@ -121,7 +123,7 @@ describe("audit/persistence security events", () => {
   function attached(db: ReturnType<typeof createFakePersistence>, instance: Audit) {
     let observer: RunObserver | undefined;
     const kestrel: Introspection = {
-      describe: () => { throw new Error("not needed"); },
+      describe: () => EMPTY_MANIFEST,
       observe: (o) => { observer = o; return () => { observer = undefined; }; },
       health: () => ({ ok: true, restartRequired: false, modules: [] }),
     };
@@ -178,7 +180,7 @@ describe("audit/persistence security entries stay small", () => {
   function attach(db: ReturnType<typeof createFakePersistence>, instance: Audit) {
     let observer: RunObserver | undefined;
     const kestrel: Introspection = {
-      describe: () => { throw new Error("not needed"); },
+      describe: () => EMPTY_MANIFEST,
       observe: (o) => { observer = o; return () => { observer = undefined; }; },
       health: () => ({ ok: true, restartRequired: false, modules: [] }),
     };
@@ -299,7 +301,7 @@ describe("audit/persistence log lines", () => {
   function attachTo(instance: Audit) {
     let observer: RunObserver | undefined;
     const kestrel: Introspection = {
-      describe: () => { throw new Error("not needed"); },
+      describe: () => EMPTY_MANIFEST,
       observe: (o) => { observer = o; return () => { observer = undefined; }; },
       health: () => ({ ok: true, restartRequired: false, modules: [] }),
     };
@@ -498,7 +500,7 @@ describe("audit/persistence retention warning", () => {
     const reported: ModuleWarningInput[] = [];
     const instance = await module.setup(module.configSchema.parse(config), makeDeps(createFakePersistence()));
     const kestrel: AttachContext = {
-      describe: () => { throw new Error("not needed"); },
+      describe: () => EMPTY_MANIFEST,
       observe: () => () => {},
       health: () => ({ ok: true, restartRequired: false, modules: [] }),
       warn: (warning) => { reported.push(warning); },
@@ -519,7 +521,7 @@ describe("audit/persistence retention warning", () => {
 });
 
 describe("audit/persistence recordModuleEvent", () => {
-  const FINISHED = { jobId: "8d2f4c6a-1b3e-4f5a-9c7d-0e1f2a3b4c5d", userId: USER, kind: "import", counts: { content: { pages: { created: 2, failed: 0 } } } };
+  const FINISHED = { jobId: "8d2f4c6a-1b3e-4f5a-9c7d-0e1f2a3b4c5d", userId: USER, kind: "import", counts: { "content.pages": { created: 2, failed: 0 }, users: { skipped: 1 } } };
   const finished = { kind: "event" as const, name: "transfer.finished" };
   const recordModuleEvent = definePipeline({ name: "auditTransfer", steps: ["audit.recordModuleEvent:userId"] });
 
@@ -561,6 +563,75 @@ describe("audit/persistence recordModuleEvent", () => {
     const fromHttp = await runPipeline(recordModuleEvent, { payload: FINISHED }, { modules: [{ module, instance }] });
     expect(fromHttp).toMatchObject({ status: 400, code: "VALIDATION" });
     expect(expectOk(await db.count(COLLECTION, {}))).toBe(0);
+  });
+
+  it("keeps the counts of an export, whose areas are numbers or objects of numbers", async () => {
+    const { instance, db } = await boot();
+    const counts = { content: { pages: 3, news: 1 }, media: 4, framing: 0, users: 2 };
+    await runPipeline(recordModuleEvent, { trigger: finished, payload: { ...FINISHED, kind: "export", counts } }, { modules: [{ module, instance }] });
+    expect(expectOk(await db.findOne<{ id: string; params: Record<string, string> }>(COLLECTION, { event: "transfer.finished" }))?.params.counts).toBe(JSON.stringify(counts));
+  });
+
+  it("answers 400 naming audit.record for data that carries an event envelope, and records nothing", async () => {
+    const { instance, db } = await boot();
+    const envelope = { eventId: "e1", event: "user.updated", at: 1, identity: { id: "admin", claims: {} }, params: { id: USER }, userId: USER, result: { id: USER, username: "nora", roles: ["editor"] } };
+    const res = await runPipeline(recordModuleEvent, { trigger: { kind: "event", name: "user.updated" }, payload: envelope }, { modules: [{ module, instance }] });
+    expect(res).toMatchObject({ status: 400, code: "VALIDATION" });
+    expect(res.error).toContain("audit.record");
+    expect(res.error).toContain("eventId, event, at, identity");
+    expect(expectOk(await db.count(COLLECTION, {}))).toBe(0);
+  });
+
+  it("keeps only strings, numbers, booleans and plain objects of counts, each bounded, and logs what it stored", async () => {
+    const { instance, db, logger } = await bootLogged();
+    const payload = {
+      userId: USER,
+      note: `line one\nline two${"x".repeat(400)}`,
+      ratio: 0.5,
+      done: true,
+      endless: Number.POSITIVE_INFINITY,
+      record: { id: "u9", username: "nora", email: "nora@example.org" },
+      people: [{ id: "u9" }],
+      tags: ["a", "b"],
+      deep: { content: { pages: { created: 1 } } },
+      mixed: { created: 1, label: "x" },
+      wide: Object.fromEntries(Array.from({ length: 400 }, (_, index) => [`collection${index}`, index])),
+      "bad key": "x",
+      nothing: null,
+    };
+    const res = await runPipeline(recordModuleEvent, { trigger: { kind: "event", name: "things.done" }, payload }, { modules: [{ module, instance }] });
+    expect(res.status).toBe(200);
+    const params = expectOk(await db.findOne<{ id: string; params: Record<string, string> }>(COLLECTION, { event: "things.done" }))?.params;
+    expect(Object.keys(params ?? {}).sort()).toEqual(["done", "note", "ratio"]);
+    expect(params).toMatchObject({ ratio: "0.5", done: "true" });
+    expect(params?.note).toHaveLength(256);
+    expect(params?.note?.startsWith("line one line two")).toBe(true);
+    const [line] = logger.lines.filter((entry) => entry.message === "audit");
+    expect(line?.data.params).toEqual(params);
+  });
+
+  it("lets audit.anonymize remove a user id the data carries in another member or as a key of its counts", async () => {
+    const { instance, db } = await boot();
+    await runPipeline(recordModuleEvent, { trigger: { kind: "event", name: "things.done" }, payload: { userId: "admin-1", target: USER, perUser: { [USER]: 2, other: 1 }, kind: "import" } }, { modules: [{ module, instance }] });
+    const before = expectOk(await db.findOne<{ id: string; params: Record<string, string> }>(COLLECTION, { event: "things.done" }))?.params;
+    expect(Object.keys(before ?? {}).sort()).toEqual(["kind", "perUser", "target"]);
+    expect((await runPipeline(anonymizePipeline, { params: { id: USER } }, { modules: [{ module, instance }] })).result).toEqual({ entries: 1 });
+    expect(expectOk(await db.findOne<{ id: string; identityId: string | null; params: Record<string, string> }>(COLLECTION, { event: "things.done" }))).toMatchObject({ identityId: "admin-1", params: { kind: "import" } });
+    expect(JSON.stringify(expectOk(await db.findMany(COLLECTION, {})).items)).not.toContain(USER);
+  });
+
+  it("refuses at attach a pipeline that records an event no module declares in its emits", async () => {
+    const { instance } = await boot({ securityEvents: false });
+    const step = { spec: "audit.recordModuleEvent:userId", name: "audit.recordModuleEvent", module: "audit/persistence", description: { summary: "", reads: ["payload"], writes: [] } };
+    const manifest = (event: string, emits: string[]): Manifest => ({
+      ...EMPTY_MANIFEST,
+      modules: [{ name: "transfer/default", use: "transfer", version: null, provides: [], requires: [], optional: [], config: { schema: {}, variables: [] }, steps: [], eventHook: false, atomicScope: false, emits }],
+      pipelines: [{ name: "auditThings", steps: [step] }],
+      triggers: { http: [], events: [{ event, pipeline: "auditThings" }], crons: [] },
+    });
+    const attach = (described: Manifest) => module.attach?.(instance, { describe: () => described, observe: () => () => {}, health: () => ({ ok: true, restartRequired: false, modules: [] }) });
+    expect(() => attach(manifest("transfer.finished", ["transfer.finished"]))).not.toThrow();
+    expect(() => attach(manifest("page.updated", ["transfer.finished"]))).toThrow("page.updated (pipeline auditThings)");
   });
 
   it("refuses to boot without a member name or with one that is no plain name", async () => {

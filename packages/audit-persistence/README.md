@@ -6,12 +6,13 @@ carries their `ids`; they land in `params.ids` as a JSON array (`["m1","m2"]`). 
 `?with=result` only `result.roles` is kept, sorted, as a JSON array in `params.roles`, so
 `events.emit:user.updated?with=result` records the roles an account has after the change. Provides no contract, only the steps `audit.record`, `audit.recordAs`, `audit.recordActor`, `audit.recordModuleEvent`, `audit.anonymize` and
 `audit.prune`, meant for pipelines started by an event or a cron trigger, and `audit.list` to read the entries back. Results and payloads of
-the originating pipeline are never stored, apart from those roles. Requires `persistence@1`.
+the originating pipeline are never stored, apart from those roles and the plain members of a module's event that
+`audit.recordModuleEvent` keeps (see below). Requires `persistence@1`.
 
 **Personal data.** An entry names a user by id: `identityId` (who acted) and any param that
 carries a user id (who was acted upon); no token, no body. The only name is the attempted username of a
 sign-in entry (see below). `audit.anonymize` removes them for one user — `identityId` becomes `null`,
-every param holding their id is dropped and their id leaves the list in `params.ids`, and in a run started by an event the `username` param of every
+every param holding their id, or carrying it as a JSON string such as a key of a JSON param, is dropped and their id leaves the list in `params.ids`, and in a run started by an event the `username` param of every
 entry that holds the login name in `payload.result.username` goes too, as `authn.deleteUser` reports it
 in its result and `events.emit:user.deleted?with=result` carries it. The event, its time and the other
 params stay, so the log keeps telling that something happened without naming the user; the `ip` of
@@ -58,15 +59,19 @@ The `category` of a security entry is `security`. For an entry from `audit.recor
 refuses any other at boot.
 
 **Events a module emits.** `audit.record`, `audit.recordAs` and `audit.recordActor` read the envelope a
-pipeline's event carries (`eventId`, `event`, `at`, `identity`, `params`). An event a module emits with its own
-data, such as `transfer.finished` with `{ jobId, userId, kind, counts }`, has none, and those steps fail on it.
-`audit.recordModuleEvent:<member>` records such an event: the event is the name the run was started by, `at` the
-time of recording, `identityId` the user id in the data's member `<member>`, and every other member of the data
-lands in `params`, a number or boolean as text and an object or array as JSON. A pipeline on `transfer.finished`
-with `audit.recordModuleEvent:userId` records who ran an import or export with `params.jobId`, `params.kind` and
-the counts in `params.counts`. The entry has no `eventId`, so a delivery that is repeated records a second entry;
-its category is that of `audit.record`. The step answers `400` outside a run an event started and for data without
-a user id in that member, and boot fails for an argument that is not a plain member name.
+pipeline's event carries (`eventId`, `event`, `at`, `identity`, `params`). An event a module declares in its `emits`
+and raises with its own data has none, and those steps fail on it. `audit.recordModuleEvent:<member>` records such an
+event: the event is the name the run was started by, `at` the time of recording and `identityId` the user id in the
+data's member `<member>`. Of the other members only those named like an identifier become `params`: a string, cut
+to 256 characters with control characters replaced by spaces; a finite number or a boolean, as text; and a plain
+object of counts, whose values are numbers or objects of numbers, as JSON of at most 4096 characters. Every other
+member, such as a nested record, an array or a longer object of counts, is left out, and the log line carries the
+same params. A pipeline on `transfer.finished` with `audit.recordModuleEvent:userId` records who ran an import or
+export with `params.jobId`, `params.kind` and `params.counts`. The entry has no `eventId`, so a delivery that is
+repeated records a second entry; its category is that of `audit.record`. The step answers `400` outside a run an
+event started, for data that carries an event envelope (record those with `audit.record`) and for data without a
+user id in that member. Boot fails for an argument that is not a plain member name and for a pipeline with the step
+that an event no module declares in its `emits` starts.
 
 **Reading the trail.** `audit.list` answers one page of entries, newest first, as
 `{ items: [{ id, eventId, event, at, identityId, ip, params }], total }`. It reads the query `event` (one exact
@@ -103,7 +108,7 @@ unavailable; it never fails otherwise.
 | `audit.record` | Persist an audit log entry for an emitted event; its log line's category is security for an event named auth.*, access.* or user.*, change for every other | `payload` | – | object | – | – | – | no |
 | `audit.recordAs:<arg>` | Persist an audit log entry for an emitted event, as audit.record does, with the log line's category <arg> (security or change) | `payload` | – | object | – | – | – | no |
 | `audit.recordActor` | Persist an audit log entry for an emitted event with its caller and address but without its params and id, so it names no one the event was about | `payload` | – | object | – | – | – | no |
-| `audit.recordModuleEvent:<arg>` | Persist an audit log entry for an event a module emitted with its own data and no event envelope, such as transfer.finished: the event named by the trigger, the time of recording, the acting user from <arg> and every other member of the data as a param (objects and arrays as JSON); its log line's category is that of audit.record | `payload` | – | object | – | 400 a run no event started, or event data without a user id in <arg> | – | no |
+| `audit.recordModuleEvent:<arg>` | Persist an audit log entry for an event a module declares in its emits and raises with its own data, without an event envelope: the event named by the trigger, the time of recording, the acting user from <arg>, and as params the other members that are strings (at most 256 characters), numbers, booleans or plain objects of counts (as JSON); its log line's category is that of audit.record | `payload` | – | object | – | 400 a run no event started, event data with an event envelope, or without a user id in <arg> | – | no |
 | `audit.anonymize` | Strip the user in `params.id` or the event payload's `id` from every audit entry: their identity id, every param holding it and their id in `params.ids` go, and in a run started by an event also the login name in `payload.result.username` from sign-in entries; the event, its time and the other params stay | `params.id`, `payload` | `result` | object | { entries: number, … } | 400 no user id, or an id that is not a UUID | – | no |
 | `audit.list` | List audit entries newest first, filtered by the exact `event`, the acting `identityId` and the span `from`–`to` of `at` in milliseconds, both bounds included | `payload` | `result` | ?event: string, identityId: string, from: integer, to: integer, limit: integer, offset: integer | { items: object[], total: number, … } | 400 a limit outside 1–200, a negative or fractional offset, from or to that is no time in milliseconds, from after to | – | no |
 | `audit.prune` | Remove every audit entry older than the configured `retentionDays` | – | `result` | – | { removed: number, … } | 400 no `retentionDays` configured | – | no |

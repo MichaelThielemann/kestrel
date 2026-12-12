@@ -116,6 +116,11 @@ export default defineModule({
   },
 
   attach(audit, kestrel) {
+    const manifest = kestrel.describe();
+    const declared = new Set(manifest.modules.flatMap((mod) => mod.emits));
+    const recording = new Set(manifest.pipelines.filter((pipeline) => pipeline.steps.some((step) => step.name === "audit.recordModuleEvent")).map((pipeline) => pipeline.name));
+    const undeclared = manifest.triggers.events.filter((trigger) => recording.has(trigger.pipeline) && !declared.has(trigger.event));
+    if (undeclared.length > 0) throw new Error(`audit/persistence: audit.recordModuleEvent records only events a module declares in its emits, and ${undeclared.map((trigger) => `${trigger.event} (pipeline ${trigger.pipeline})`).join(", ")} is none; record a pipeline's event with audit.record`);
     if (audit.retentionDays === undefined) {
       const message = "audit/persistence: no retentionDays configured, so audit entries are kept until someone deletes them; set retentionDays to the period your policy names";
       if (kestrel.warn) kestrel.warn({ check: "retention", message });
@@ -192,11 +197,11 @@ export default defineModule({
     recordAs: (category: string) => ({ summary: `Persist an audit log entry for an emitted event, as audit.record does, with the log line's category ${category} (security or change)`, reads: ["payload"], writes: [], input: { type: "object", additionalProperties: true } }),
     recordActor: { summary: "Persist an audit log entry for an emitted event with its caller and address but without its params and id, so it names no one the event was about", reads: ["payload"], writes: [], input: { type: "object", additionalProperties: true } },
     recordModuleEvent: (userMember: string) => ({
-      summary: `Persist an audit log entry for an event a module emitted with its own data and no event envelope, such as transfer.finished: the event named by the trigger, the time of recording, the acting user from ${userMember} and every other member of the data as a param (objects and arrays as JSON); its log line's category is that of audit.record`,
+      summary: `Persist an audit log entry for an event a module declares in its emits and raises with its own data, without an event envelope: the event named by the trigger, the time of recording, the acting user from ${userMember}, and as params the other members that are strings (at most 256 characters), numbers, booleans or plain objects of counts (as JSON); its log line's category is that of audit.record`,
       reads: ["payload"],
       writes: [],
       input: { type: "object", additionalProperties: true },
-      errors: { 400: `a run no event started, or event data without a user id in ${userMember}` },
+      errors: { 400: `a run no event started, event data with an event envelope, or without a user id in ${userMember}` },
     }),
     anonymize: {
       summary: "Strip the user in `params.id` or the event payload's `id` from every audit entry: their identity id, every param holding it and their id in `params.ids` go, and in a run started by an event also the login name in `payload.result.username` from sign-in entries; the event, its time and the other params stay",

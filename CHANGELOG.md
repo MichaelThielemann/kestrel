@@ -16,9 +16,12 @@ against the rule reference.
   `transfer.job`, `transfer.report` and `transfer.cancel` serve jobs of either kind as before.
 - `audit-persistence`: step `audit.recordModuleEvent:<member>` records an event a module emits with its own data
   and no event envelope, such as `transfer.finished`: the event named by the trigger, the time of recording, the
-  acting user from the data's member `<member>` and every other member as a param, objects and arrays as JSON.
-  `audit.recordModuleEvent:userId` on `transfer.finished` records who ran an import or export, with `jobId`, `kind`
-  and `counts`. Boot fails for an argument that is not a plain member name.
+  acting user from the data's member `<member>` and, as params, the other members that are strings (at most 256
+  characters), numbers, booleans or plain objects of counts (JSON of at most 4096 characters); nested records and
+  arrays are left out. `audit.recordModuleEvent:userId` on `transfer.finished` records who ran an import or export,
+  with `jobId`, `kind` and `counts`. Data with an event envelope answers `400`; boot fails for an argument that is not
+  a plain member name and for the step on an event no module declares in its `emits`. `audit.anonymize` also drops a
+  param that carries the user's id as a JSON string, such as a key of a JSON param.
 - `cli`: `kestrel transfer export` and `import` find the job and report operations of a server that wires the
   kind-scoped steps: an operation running `transfer.readJob:<kind>` or `transfer.readReport:<kind>` of the command's
   kind comes first, one running `transfer.job` or `transfer.report` otherwise. `--path transfer.job=…` and
