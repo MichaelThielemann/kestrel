@@ -88,35 +88,6 @@ const EXPECTATIONS: Record<string, Expectations> = {
     areas: ["media", "media-variants", "site", "replica", "backups"],
     maxBytes: 2_000_000,
   },
-  "6.0.1": {
-    keyOf: (row) => `media/${row.id}/${row.filename}`,
-    families: [
-      ["original", new RegExp(`^media/${UUID}/[^/]+\\.(?:png|pdf|svg)$`)],
-      ["variant", new RegExp(`^media-variants/${UUID}/(?:thumb|small)\\.webp$`)],
-      ["variant in the original format", new RegExp(`^media-variants/${UUID}/wide\\.png$`)],
-      ["public copy of an original", new RegExp(`^site/media/${UUID}/[^/]+\\.(?:png|pdf|svg)$`)],
-      ["public copy of a variant", new RegExp(`^site/media/${UUID}/variants/(?:thumb|small)\\.webp$`)],
-      ["public copy of a variant in the original format", new RegExp(`^site/media/${UUID}/variants/wide\\.png$`)],
-      ["rendered page", /^site\/(?:[a-z-]+\/)?index\.html$/],
-      ["rendered child page", /^site\/about\/geschichte\/index\.html$/],
-      ["rendered page, second language", /^site\/en\/index\.html$/],
-      ["llms.txt", /^site\/llms\.txt$/],
-      ["llms-full.txt", /^site\/llms-full\.txt$/],
-      ["sitemap.xml", /^site\/sitemap\.xml$/],
-      ["robots.txt", /^site\/robots\.txt$/],
-      ["redirect rules", /^site\/redirects\.json$/],
-      ["backup", /^backups\/kestrel\.db$/],
-      ["backup version", BACKUP_VERSION],
-      ["replica snapshot", /^replica\/gen\/[0-9]{8}T[0-9]{6}Z-[0-9a-f]+\/snapshot\.db$/],
-      ["replica segment", /^replica\/gen\/[0-9]{8}T[0-9]{6}Z-[0-9a-f]+\/wal\/[0-9]{6}-[0-9]{6}-[0-9]{8}T[0-9]{6}Z\.wal$/],
-      ["sealed replica generation", /^replica\/gen\/[0-9]{8}T[0-9]{6}Z-[0-9a-f]+\/sealed\.json$/],
-    ],
-    backupVersions: 1,
-    replica: { segments: 2, lineages: 1 },
-    duplicatedVariant: false,
-    areas: ["media", "media-variants", "site", "replica", "backups"],
-    maxBytes: 2_000_000,
-  },
   "6.1.0": {
     keyOf: (row) => `media/${row.id}/${row.filename}`,
     families: [
@@ -206,7 +177,7 @@ describe("the upgrade fixture generator", () => {
     scratch.push(sandbox);
     const run = spawnSync(process.execPath, [GENERATOR, "--version", "4.0.0", "--out", join(sandbox, "out")], { env: { ...process.env, TMPDIR: sandbox }, encoding: "utf8" });
     expect(run.status).toBe(1);
-    expect(run.stderr).toContain("no seed for version 4.0.0; known: 5.8.1, 6.0.1, 6.1.0");
+    expect(run.stderr).toContain("no seed for version 4.0.0; known: 5.8.1, 6.1.0");
     expect(readdirSync(sandbox)).toEqual([]);
   });
 

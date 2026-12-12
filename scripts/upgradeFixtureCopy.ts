@@ -13,8 +13,8 @@ export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const PROJECT = join(ROOT, "examples", "minimal");
 export const trigger = { kind: "http", name: "test" } as const;
 
-/** The fixtures `upgradeFromFixtures` reads: the last release of the previous major and published releases of the current one. */
-export const FIXTURE_VERSIONS = ["5.8.1", "6.0.1", "6.1.0"] as const;
+/** The fixtures `upgradeFromFixtures` reads: the last release of the previous major and the last published release of the current one. */
+export const FIXTURE_VERSIONS = ["5.8.1", "6.1.0"] as const;
 export type FixtureVersion = (typeof FIXTURE_VERSIONS)[number];
 
 /** The answer `kestrel upgrade migrate` needs for the item of the 5.8.1 fixture whose original is missing. */

@@ -350,9 +350,6 @@ async function fillIdKeyLayout({ kestrel, call, until, root, isErr }, options = 
   };
 }
 
-function fill601(context) {
-  return fillIdKeyLayout(context);
-}
 
 export const HIDDEN_TEXT = "Ein verborgener Hinweis.";
 const MFA_SECRET_KEY = "Zml4dHVyZS1zZWNvbmQtZmFjdG9yLWtleS0zMi1ieXQ";
@@ -498,7 +495,6 @@ async function fill610(context) {
 
 const SEEDS = {
   "5.8.1": { fill: fill581, backups: 2 },
-  "6.0.1": { fill: fill601, backups: 1 },
   "6.1.0": { fill: fill610, backups: 1, packages: ["kestrel-transfer-default", "kestrel-mfa-totp"], configure: configure610 },
 };
 
