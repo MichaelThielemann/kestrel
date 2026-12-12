@@ -75,10 +75,14 @@ const TEARDOWN_LINE = /teardown|seal|replication/i;
 const FAILURE_WORD = /error|fail|timeout|timed out|killed/i;
 
 /** Builds a target for the app named in `raw`; see {@link CloudFoundryTarget}. */
-export async function cloudFoundryTarget(raw: Record<string, unknown>, deps: TargetDeps, options: CloudFoundryOptions = {}): Promise<CloudFoundryTarget> {
+export function cloudFoundryTarget(raw: Record<string, unknown>, deps: TargetDeps, options: CloudFoundryOptions = {}): Promise<CloudFoundryTarget> {
+  return targetOnRunner(raw, deps, options, cfRunner(options.env ?? process.env));
+}
+
+/** {@link cloudFoundryTarget} on a runner other than the `cf` executable of `PATH`; kept out of the package entry. */
+export async function targetOnRunner(raw: Record<string, unknown>, deps: TargetDeps, options: CloudFoundryOptions, run: CfRunner): Promise<CloudFoundryTarget> {
   const config = parseConfig(raw);
   const env = options.env ?? process.env;
-  const run: CfRunner = cfRunner(env);
   const pollMs = options.pollMs ?? 2000;
   const { app } = config;
   let guidOnce: Promise<string> | null = null;

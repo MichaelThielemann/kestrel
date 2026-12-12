@@ -3,6 +3,7 @@ import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import { CfUnfinished, type CfRunner } from "./cf.ts";
 import { unknownBodyError, unknownQueryError } from "./cloudControllerRules.fixture.ts";
 
 /** One app in a space of the fake. */
@@ -252,10 +253,7 @@ export class FakeCloudFoundry {
         let body = "";
         for await (const chunk of request) body += String(chunk);
         const parsed = boundaryCast<StubRequest>(JSON.parse(body), "json");
-        this.calls.push(parsed.argv);
-        this.colors.push(parsed.color);
-        this.traces.push(parsed.trace);
-        return this.handle(parsed.argv);
+        return this.dispatch(parsed);
       };
       answer()
         .catch((cause: unknown): Answer => fail(cause instanceof Error ? cause.message : String(cause)))
@@ -268,6 +266,34 @@ export class FakeCloudFoundry {
     const address = server.address();
     this.url = `http://127.0.0.1:${typeof address === "object" && address !== null ? address.port : 0}/`;
     this.server = server;
+  }
+
+  private dispatch(request: StubRequest): Promise<Answer> {
+    this.calls.push(request.argv);
+    this.colors.push(request.color);
+    this.traces.push(request.trace);
+    return this.handle(request.argv);
+  }
+
+  /**
+   * A runner that answers in the test process what the stub `cf` executable forwards over HTTP, so a call costs no
+   * process start. A call that hangs or ends by a signal ends as the real runner reports it.
+   */
+  runner(): CfRunner {
+    return async (args, options = {}) => {
+      const answer = await this.dispatch({ argv: [...args], color: "false", trace: "false" });
+      const timeoutMs = options.timeoutMs ?? 120_000;
+      if (answer.hangMs !== undefined) {
+        if (answer.hangMs > timeoutMs) {
+          await new Promise((done) => setTimeout(done, timeoutMs));
+          throw new CfUnfinished(`cf ${args[0] ?? ""} did not finish within ${Math.round(timeoutMs / 1000)} s`);
+        }
+        await new Promise((done) => setTimeout(done, answer.hangMs));
+      }
+      this.track(answer.after);
+      if (answer.signal !== undefined) throw new CfUnfinished(`cf ${args[0] ?? ""} ended by ${answer.signal}`);
+      return { code: answer.code, stdout: answer.stdout };
+    };
   }
 
   /** Resolves once every shutdown hook that was started has ended. */

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
-import { cloudFoundryTarget } from "../../../target-cloudfoundry/src/target.ts";
+import { targetOnRunner } from "../../../target-cloudfoundry/src/target.ts";
 import { FakeCloudFoundry, type FakeCfApp } from "../../../target-cloudfoundry/src/fakeCloudFoundry.fixture.ts";
 import { FakeDroplets } from "../../../target-cloudfoundry/src/fakeDroplets.fixture.ts";
 import { installStaging, type FakeStaging } from "../../../target-cloudfoundry/src/fakeStaging.fixture.ts";
@@ -351,7 +351,7 @@ export class CloudFoundryRun {
       stderr: (text) => {
         stderr += text;
       },
-      targets: { "@michaelthielemann/kestrel-target-cloudfoundry": (config, deps) => cloudFoundryTarget(config, deps, { env: this.cf.env({ PATH: process.env.PATH ?? "" }), pollMs: 20, stopTimeoutMs: 30_000, readTimeoutMs: 5000, callTimeoutMs: 30_000, retryDelaysMs: [20, 20] }) },
+      targets: { "@michaelthielemann/kestrel-target-cloudfoundry": (config, deps) => targetOnRunner(config, deps, { pollMs: 20, stopTimeoutMs: 30_000, readTimeoutMs: 5000, callTimeoutMs: 30_000, retryDelaysMs: [20, 20] }, this.cf.runner()) },
       stores: () => store,
       stateRoot: join(this.root, "state"),
       poll: { delayMs: 20, attempts: 150 },
@@ -381,7 +381,7 @@ export class CloudFoundryRun {
       stderr: (text) => {
         stderr += text;
       },
-      targets: { "@michaelthielemann/kestrel-target-cloudfoundry": (config, deps) => cloudFoundryTarget(config, deps, { env: this.cf.env({ PATH: process.env.PATH ?? "" }), pollMs: 20, stopTimeoutMs: 30_000, readTimeoutMs: 5000, callTimeoutMs: 30_000, retryDelaysMs: [20, 20] }) },
+      targets: { "@michaelthielemann/kestrel-target-cloudfoundry": (config, deps) => targetOnRunner(config, deps, { pollMs: 20, stopTimeoutMs: 30_000, readTimeoutMs: 5000, callTimeoutMs: 30_000, retryDelaysMs: [20, 20] }, this.cf.runner()) },
       stores: () => store,
       stateRoot: join(this.root, "state"),
       poll: { delayMs: 20, attempts: 150 },
