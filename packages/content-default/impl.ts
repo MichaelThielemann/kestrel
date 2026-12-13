@@ -21,6 +21,11 @@ const ISO_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const STORAGE: Record<FieldType, StorageType> = { text: "string", richtext: "string", slug: "string", enum: "string", ref: "string", number: "number", date: "number", boolean: "boolean", json: "json" };
 
+function isCalendarDay(day: string): boolean {
+  const ms = Date.parse(day);
+  return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === day;
+}
+
 function check(def: FieldDefinition, value: unknown): { ok: true; value: unknown } | { ok: false; message: string } {
   switch (def.type) {
     case "text":
@@ -38,7 +43,7 @@ function check(def: FieldDefinition, value: unknown): { ok: true; value: unknown
     case "boolean":
       return typeof value === "boolean" ? { ok: true, value } : { ok: false, message: "expected a boolean" };
     case "date": {
-      const ms = typeof value === "number" ? value : typeof value === "string" && (ISO_DATE.test(value) || ISO_DATE_TIME.test(value)) ? Date.parse(value) : Number.NaN;
+      const ms = typeof value === "number" ? value : typeof value === "string" && (ISO_DATE.test(value) || ISO_DATE_TIME.test(value)) && isCalendarDay(value.slice(0, 10)) ? Date.parse(value) : Number.NaN;
       return Number.isFinite(ms) ? { ok: true, value: ms } : { ok: false, message: "expected an ISO date with offset or milliseconds" };
     }
     case "json":

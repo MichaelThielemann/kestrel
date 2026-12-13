@@ -110,6 +110,11 @@ describe("content/default", () => {
     it("still refuses a string that is no date and a value of another type", async () => {
       for (const value of ["tomorrow", "", true, {}]) expectErr(await stored(value), "VALIDATION");
     });
+
+    it("refuses a day that does not exist on the calendar instead of rolling it into the next month", async () => {
+      for (const value of ["2024-02-30", "2023-02-29", "2024-04-31T10:00Z", "2024-13-01"]) expectErr(await stored(value), "VALIDATION");
+      expect(expectOk(await stored("2024-02-29"))).toMatchObject({ at: Date.UTC(2024, 1, 29) });
+    });
   });
 
   it("maps a unique constraint that slips past the pre-check to the same field error", async () => {
