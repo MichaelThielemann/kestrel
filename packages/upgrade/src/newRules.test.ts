@@ -374,7 +374,7 @@ describe("pipelines/public-write", () => {
     const findings = await publicWriteRule.check(contextFor(p, { check: checked(manifestOf(pipelines, true)) }));
     expect(rows(findings)).toEqual([["pipelines/public-write:public-write-rate-limit:login", "error", "boot", "manual"]]);
     expect(findings[0]?.message).toContain("put ratelimit.check:<bucket> first, or name the pipeline in unlimitedPublicWrites when something in front of the server limits it");
-    expect(findings[0]?.suggestion).toBe('put ratelimit.check:<bucket> first in "login", or name the pipeline in authz-roles\' unlimitedPublicWrites when something in front of the server limits it');
+    expect(findings[0]?.suggestion).toBe('put ratelimit.check:<bucket> first in "login", or name the pipeline in authz-roles\' unlimitedPublicWrites (it exists from 7.0 on and goes in with the update; ratelimit.check works on 6.x too) when something in front of the server limits it');
     const named = await project({ configModules: [authz({ publicWrites: ["login", "limitedLogin"], unlimitedPublicWrites: ["login"] })] });
     expect(await publicWriteRule.check(contextFor(named, { check: checked(manifestOf(pipelines, true)) }))).toEqual([]);
     expect(await publicWriteRule.check(contextFor(p, { check: checked(manifestOf(pipelines, false)) }))).toEqual([]);
