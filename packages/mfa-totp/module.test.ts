@@ -7,6 +7,7 @@ import { err, failure } from "@michaelthielemann/kestrel-contracts/errors";
 import { hashPassword } from "@michaelthielemann/kestrel-contracts/helpers/password";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { ok } from "@michaelthielemann/kestrel/result";
 import type { Contract } from "@michaelthielemann/kestrel/defineContract";
 import type { Deps } from "@michaelthielemann/kestrel/defineModule";
@@ -177,11 +178,15 @@ describe("mfa/totp at boot", () => {
     return warnings.filter((message) => message.startsWith("mfa/totp:"));
   }
 
-  it("warns at boot about a pipeline that signs in without mfa.check right after authn.login, and still boots", async () => {
-    expect(await bootWithLogin(["authn.login"])).toEqual([
-      'mfa/totp: pipeline "login" runs authn.login without mfa.check right after it – a sign-in through it opens a session with the password alone; put mfa.check directly after authn.login',
-    ]);
-    expect(await bootWithLogin(["authn.login", "authn.loadIdentity", "mfa.check"])).toHaveLength(1);
+  it("stops boot with attach-failed for a pipeline that signs in without mfa.check right after authn.login", async () => {
+    const failure = await bootWithLogin(["authn.login"]).then(
+      () => undefined,
+      (err: unknown) => err,
+    );
+    expect(failure).toBeInstanceOf(KestrelBootError);
+    expect(failure).toMatchObject({ code: "attach-failed", module: "mfa/totp" });
+    expect(String(failure)).toContain('mfa/totp: pipeline "login" runs authn.login without mfa.check right after it – a sign-in through it would open a session with the password alone; put mfa.check directly after authn.login');
+    await expect(bootWithLogin(["authn.login", "authn.loadIdentity", "mfa.check"])).rejects.toThrow(/runs authn\.login without mfa\.check right after it/);
   });
 
   it("says nothing when mfa.check follows authn.login directly", async () => {

@@ -142,7 +142,8 @@ In both cases: only pipelines with a trigger are reachable from outside.
    caller without an identity reach a step whose `effect` is `write` or missing; it warns through
    `warn()` about an HTTP pipeline that needs a signed-in caller but runs no `authz.require` step
    that its `permissionlessPipelines` does not name, and about an exception list entry that names
-   no pipeline.
+   no pipeline. `mfa/totp` refuses a pipeline that runs `authn.login` without `mfa.check` right
+   after it.
 
 If any step fails: abort with `KestrelBootError { module, reason }`.
 

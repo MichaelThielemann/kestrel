@@ -98,9 +98,8 @@ export default defineModule({
       if (kestrel.warn) kestrel.warn(warning);
       else logWarn(mfa.logger, warning.message, { check: warning.check });
     }
-    for (const pipeline of loginsWithoutCheck(kestrel.describe())) {
-      logWarn(mfa.logger, `mfa/totp: pipeline "${pipeline}" runs authn.login without mfa.check right after it – a sign-in through it opens a session with the password alone; put mfa.check directly after authn.login`, { pipeline });
-    }
+    const problems = loginsWithoutCheck(kestrel.describe()).map((pipeline) => `mfa/totp: pipeline "${pipeline}" runs authn.login without mfa.check right after it – a sign-in through it would open a session with the password alone; put mfa.check directly after authn.login`);
+    if (problems.length > 0) throw new Error(problems.join("\n"));
   },
 
   steps: (mfa) => ({

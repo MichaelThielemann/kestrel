@@ -281,6 +281,9 @@ section and later are checked against the rule reference.
   pipeline as well). In `./impl`, `publicWriteProblems` and `anonymousWrite` hold the rule, and
   `publicWriteWarnings` answers only `public-write-rate-limit`.
   Upgrade rule: `pipelines/public-write`
+- `mfa-totp`: a pipeline that runs `authn.login` without `mfa.check` as the very next step fails boot
+  (`attach-failed`, module `mfa/totp`); it was a logged warning. Put `mfa.check` directly after `authn.login`.
+  Upgrade rule: `pipelines/mfa-check`
 - `authn-single`, `authn-multi`: a three-part `scrypt$` hash that checks no password in `passwordHash` or, while
   there is no user yet, in `bootstrap.passwordHash` fails the start (`setup-failed`), naming the reason but not the
   hash; it was a warning, and `authn-multi` skipped the bootstrap user. `createAuthnSingle` takes no logger any more.

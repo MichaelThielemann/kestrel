@@ -755,6 +755,11 @@ identity reaches a step that writes before any step that requires a signed-in ca
 lacks. Gate it, or name it in `publicWrites` (a login, the second-factor setup). `pipelines/public-write` lists
 every such pipeline.
 
+### Second factor at sign-in
+
+With mfa-totp, `mfa.check` must follow `authn.login` directly, or the boot fails (`attach-failed`, module
+`mfa/totp`). `pipelines/mfa-check` inserts it.
+
 ### Password hashes
 
 A three-part `scrypt$` hash in the config that checks no password, or that has further parts, stops the start
@@ -774,6 +779,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | Rule id | Tier | Fix | What it checks |
 |---|---|---|---|
 | [`pipelines/public-write`](#pipelines-public-write) | boot | manual (error / warning) | a pipeline on a trigger other than GET, HEAD and OPTIONS that a caller without an identity reaches, not in authz-roles' `publicWrites` (error); a listed one without a registered `ratelimit.check` first; a signed-in pipeline without an `authz.require` step, not in `permissionlessPipelines`; an exception list entry naming no pipeline |
+| [`pipelines/mfa-check`](#pipelines-mfa-check) | load | auto / manual | `authn.login` without `mfa.check` right after it, with mfa-totp |
 | [`steps/effect`](#steps-effect) | source | manual (warning / error) | a step of a project module whose `describe()` entry declares no `effect`, or one other than `none`, `read` and `write` |
 | [`authn/password-hash`](#authn-password-hash) | load | manual | a three-part `scrypt$` hash in authn-single's `passwordHash` or authn-multi's `bootstrap.passwordHash` that checks no password or has further parts |
 | [`authn/hash-format`](#authn-hash-format) | load | none (info) | authn-multi without `hashFormat`, which writes `scrypt2` from 7.0.0 on |
@@ -847,6 +853,11 @@ listed in `permissionlessPipelines` as well.
 An entry of `publicWrites`, `rolelessPipelines` or `permissionlessPipelines` that names no booted pipeline is a
 boot warning of authz-roles 7.x (check `unknown-pipeline`), which the rule lists too: correct the name or remove
 the entry.
+
+#### pipelines-mfa-check
+With mfa-totp, every pipeline that runs `authn.login` must run `mfa.check` as the very next step; from 7.0.0 on
+mfa-totp refuses to boot any other, since a sign-in through it would open a session with the password alone. The
+fix inserts the step after `authn.login`; an `mfa.check` that sits further down is reported for you to move.
 
 #### steps-effect
 From 7.0.0 on every `describe()` entry carries `effect`: `"none"` for a step that touches nothing beyond the run's

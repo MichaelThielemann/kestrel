@@ -12,6 +12,7 @@ import { upgradingDocs } from "./ruleHelpers.ts";
 import { readFileOrUndefined } from "./rules.ts";
 import { busSubscriberQueueRule, ctxDoneTerminalOutputRule, deliveryDependentsRule, trustedProxiesRule } from "./ruleInfo.ts";
 import { emitsRule, eventPayloadRule } from "./ruleEmitsEvents.ts";
+import { mfaCheckRule } from "./ruleMfaCheck.ts";
 import { hashFormatRule, passwordHashRule } from "./ruleAuthnHash.ts";
 import { stepEffectRule } from "./ruleStepEffect.ts";
 import { publicWriteRule } from "./rulePublicWrite.ts";
@@ -342,6 +343,41 @@ describe("pipelines/public-write", () => {
     const p = await project({});
     const check: BootCheck = { errors: [], warnings: [warning("public-write", "x", "other/module"), warning("constructor", "x"), { code: "unemitted-event", message: "m", pipeline: "x", event: "e" }], notChecked: [] };
     expect(await publicWriteRule.check(contextFor(p, { check }))).toEqual([]);
+  });
+});
+
+describe("pipelines/mfa-check", () => {
+  const MFA = { use: "@michaelthielemann/kestrel-mfa-totp", config: { secretKey: "k" } };
+
+  it("inserts mfa.check right after authn.login, and leaves a pipeline that runs it there alone", async () => {
+    const file = join(dir, "pipelines.ts");
+    const source = ['definePipeline({ name: "login", steps: ["ratelimit.check:login", "authn.login", "events.emit:auth.loggedIn"] });', 'definePipeline({ name: "signIn", steps: ["authn.login", "mfa.check"] });', ""].join("\n");
+    await writeFile(file, source);
+    const p = await project({
+      configModules: [MFA],
+      pipelines: [
+        { name: "login", steps: ["ratelimit.check:login", "authn.login", "events.emit:auth.loggedIn"] },
+        { name: "signIn", steps: ["authn.login", "mfa.check"] },
+      ],
+      pipelineFiles: { login: file, signIn: file },
+    });
+    const findings = await mfaCheckRule.check(contextFor(p));
+    expect(findings.map((f) => [f.where.pipeline, f.severity, f.fix.kind])).toEqual([["login", "error", "auto"]]);
+    const edits = findings[0]!.fix.kind === "auto" ? findings[0]!.fix.edits : [];
+    expect(applyEdits(source, edits).text).toContain('"ratelimit.check:login", "authn.login", "mfa.check", "events.emit:auth.loggedIn"');
+    expect(findings[0]?.docs).toBe(upgradingDocs("pipelines-mfa-check"));
+  });
+
+  it("reports an mfa.check that does not follow authn.login directly as manual", async () => {
+    const p = await project({ configModules: [MFA], pipelines: [{ name: "login", steps: ["authn.login", "authn.loadIdentity", "mfa.check"] }] });
+    const findings = await mfaCheckRule.check(contextFor(p));
+    expect(findings.map((f) => [f.where.pipeline, f.fix.kind])).toEqual([["login", "manual"]]);
+    expect(findings[0]?.suggestion).toBe("move mfa.check up to directly after authn.login");
+  });
+
+  it("finds nothing without mfa-totp", async () => {
+    const p = await project({ configModules: [], pipelines: [{ name: "login", steps: ["authn.login"] }] });
+    expect(await mfaCheckRule.check(contextFor(p))).toEqual([]);
   });
 });
 
