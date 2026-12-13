@@ -1,8 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, stat, utimes, writeFile } from "node:fs/promises";
 import { dirname, relative, resolve as resolvePath, sep } from "node:path";
-import type { LoadedMediaFile, MediaFile, MediaFilter } from "@michaelthielemann/kestrel-contracts/media";
-import { eachPage } from "@michaelthielemann/kestrel-contracts/helpers/paging";
+import type { LoadedMediaFile, MediaFile } from "@michaelthielemann/kestrel-contracts/media";
 import { isGeneratedId } from "@michaelthielemann/kestrel-contracts/helpers/transfer";
 import { canonicalMediaType, mediaTypeAllowed, mediaTypeEssence, NEUTRAL_TYPE, verifiedMediaType } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
 import type { Document, Filter } from "@michaelthielemann/kestrel-contracts/persistence";
@@ -13,11 +12,11 @@ import { noteRead } from "@michaelthielemann/kestrel/reads";
 import type { Runtime } from "./runtime.ts";
 import type { Media, MediaError, MediaItem, MetadataStatus, MoveFailures, MoveOutcome, PreparedUpload, RestoreOutcome, StripStoredOutcome, Texts, TrashedItem, TrashOutcome, Upload, UploadedFile } from "./types.ts";
 import { AVAILABLE, COLLECTION, FOLDERS, IDS_CHUNK, LEGACY_KEYS, LIVE, MAX_SCAN_LIMIT, MAX_SUFFIX, MEDIA_READ_TYPE, NAMING_STEPS, READY, REMOVING, SCAN_PAGE, STRIP_STORED_PAGE, STRIPPABLE_TYPES, SVG, TEXT_FIELDS, TRASHED, UNSTRIPPABLE_TYPES } from "./constants.ts";
-import { checkPlainText, countableByStore, exportTargetPath, isAvailable, isLive, isNamingStep, isReady, isUploadStep, keyFor, matchesMediaKind, mediaFileOf, metadataStateOf, parentsOf, parseProvenance, safeFolder, sortItems, transientOnly, unsanitisedUpload, unstrippableMessage } from "./helpers.ts";
+import { checkPlainText, countableByStore, exportTargetPath, isLive, isNamingStep, isReady, isUploadStep, keyFor, matchesMediaKind, mediaFileOf, metadataStateOf, parentsOf, parseProvenance, safeFolder, sortItems, transientOnly, unsanitisedUpload, unstrippableMessage } from "./helpers.ts";
 import { imageSize } from "./imageSize.ts";
 import { searchMatches } from "./searchTexts.ts";
 import { stripImageMetadata } from "./stripMetadata.ts";
-import { nextTextOrigins, parseTextOriginPatch, textOriginsIn } from "./textOrigin.ts";
+import { nextTextOrigins, parseTextOriginPatch } from "./textOrigin.ts";
 import { canonicalIdOf, copyKeyOf, isCanonicalKey, nameFor, publicTreeOf, publicUrlOf, publishedFileOf, safeName, suffixedName } from "./names.ts";
 
 export function createEngine(rt: Runtime) {
@@ -54,7 +53,7 @@ export function createEngine(rt: Runtime) {
     const row = await db.findOne<Document>(COLLECTION, { location });
     if (isErr(row)) return row;
     if (row.value === null) return ok(null);
-    const item = resolveWith(row.value, fallbackLocale);
+    const item = rt.rows.resolveWith(row.value, fallbackLocale);
     return isReady(item) && ((item.checksum !== null && checksums.includes(item.checksum)) || item.sourceChecksum === sent) ? ok(item) : err(locationConflict(location));
   };
 
@@ -86,171 +85,6 @@ export function createEngine(rt: Runtime) {
     if (existing.value !== null) return ok();
     const created = await db.createOne(FOLDERS, { path, createdAt: now() });
     return isErr(created) ? created : ok();
-  };
-
-  const eachRow = async <T extends Document>(collection: string, filter: Record<string, unknown>, fn: (item: T) => Promise<Result<void, MediaError>>): Promise<Result<number, MediaError>> => {
-    let n = 0;
-    const walked = await eachPage<T, MediaError>(db, collection, { filter, pageSize: 500 }, async (items) => {
-      for (const item of items) {
-        const applied = await fn(item);
-        if (isErr(applied)) return applied;
-        n += 1;
-      }
-      return ok(undefined);
-    });
-    return isErr(walked) ? walked : ok(n);
-  };
-
-  const eachItem = (filter: Record<string, unknown>, fn: (item: MediaItem) => Promise<Result<void, MediaError>>): Promise<Result<number, MediaError>> => eachRow<MediaItem>(COLLECTION, filter, fn);
-
-  const unmarked = (types: readonly string[]): Filter => ({ ...READY, metadataState: { eq: null }, contentType: { in: [...types] } });
-
-  const countPending = async (): Promise<Result<number, MediaError>> => {
-    const marked = await db.count(COLLECTION, { ...READY, metadataState: "pending" });
-    if (isErr(marked)) return marked;
-    const unlooked = await db.count(COLLECTION, unmarked(STRIPPABLE_TYPES));
-    return isErr(unlooked) ? unlooked : ok(marked.value + unlooked.value);
-  };
-
-  const eachInSubtree = async <T extends Document>(collection: string, field: string, path: string, fn: (item: T) => Promise<Result<void, MediaError>>): Promise<Result<number, MediaError>> => {
-    const prefix = `${path}/`;
-    let n = 0;
-    for (let offset = 0; ; offset += 500) {
-      const page = await db.findMany<T>(collection, { [field]: { gte: prefix } }, { sort: { [field]: "asc" }, limit: 500, offset });
-      if (isErr(page)) return page;
-      for (const item of page.value.items) {
-        const value = (item as Record<string, unknown>)[field];
-        if (typeof value !== "string" || !value.startsWith(prefix)) return ok(n);
-        const applied = await fn(item);
-        if (isErr(applied)) return applied;
-        n += 1;
-      }
-      if (page.value.items.length < 500) break;
-    }
-    return ok(n);
-  };
-
-  const recursiveFolderItems = async (path: string): Promise<Result<MediaItem[], MediaError>> => {
-    const boundary = `${path}0`;
-    const descendant = `${path}/`;
-    const out: MediaItem[] = [];
-    for (let offset = 0; ; offset += 500) {
-      const page = await db.findMany<MediaItem>(COLLECTION, { folder: { gte: path }, ...READY }, { sort: { folder: "asc" }, limit: 500, offset });
-      if (isErr(page)) return page;
-      for (const item of page.value.items) {
-        if (item.folder >= boundary) return ok(out);
-        if (item.folder === path || item.folder.startsWith(descendant)) out.push(item);
-      }
-      if (page.value.items.length < 500) break;
-    }
-    return ok(out);
-  };
-
-  const scanAll = async (filter: Record<string, unknown>, sort: Record<string, "asc" | "desc">): Promise<Result<Document[], MediaError>> => {
-    const out: Document[] = [];
-    for (let offset = 0; ; offset += 500) {
-      const page = await db.findMany<Document>(COLLECTION, filter, { sort, limit: 500, offset });
-      if (isErr(page)) return page;
-      out.push(...page.value.items);
-      if (page.value.items.length < 500) break;
-    }
-    return ok(out);
-  };
-
-  const subtreeItems = async (path: string): Promise<Result<MediaItem[], MediaError>> => {
-    const out: MediaItem[] = [];
-    const direct = await eachItem({ folder: path }, async (i) => {
-      out.push(i);
-      return ok();
-    });
-    if (isErr(direct)) return direct;
-    const nested = await eachInSubtree<MediaItem>(COLLECTION, "folder", path, async (i) => {
-      out.push(i);
-      return ok();
-    });
-    if (isErr(nested)) return nested;
-    return ok(out);
-  };
-
-  const folderExists = async (path: string): Promise<Result<boolean, MediaError>> => {
-    const row = await db.findOne(FOLDERS, { path });
-    if (isErr(row)) return row;
-    if (row.value !== null) return ok(true);
-    const direct = await db.count(COLLECTION, { folder: path, ...LIVE });
-    if (isErr(direct)) return direct;
-    if (direct.value > 0) return ok(true);
-    let found = false;
-    const nestedItems = await eachInSubtree<MediaItem>(COLLECTION, "folder", path, async (item) => {
-      if (isLive(item)) found = true;
-      return ok();
-    });
-    if (isErr(nestedItems)) return nestedItems;
-    if (found) return ok(true);
-    const nestedFolders = await eachInSubtree<{ id: string; path: string }>(FOLDERS, "path", path, async () => {
-      found = true;
-      return ok();
-    });
-    if (isErr(nestedFolders)) return nestedFolders;
-    return ok(found);
-  };
-
-  const localeKey = (locale: string | undefined): Result<string, MediaError> => {
-    if (locale === undefined) return ok(fallbackLocale);
-    if (config.locales.length > 0 && !config.locales.includes(locale)) return err(failure("VALIDATION", `media/default: unknown locale "${locale}"`));
-    return ok(locale);
-  };
-
-  const resolveWith = (row: Record<string, unknown>, key: string): MediaItem => {
-    const item: Record<string, unknown> = { ...row, provenance: row.provenance ?? { origin: "unknown" }, updatedAt: row.updatedAt ?? row.createdAt, width: row.width ?? null, height: row.height ?? null, checksum: row.checksum ?? null, sourceChecksum: row.sourceChecksum ?? null, svgSanitized: row.svgSanitized === true, trashedAt: row.trashedAt ?? null, trashVersion: row.trashVersion ?? null, textOrigin: textOriginsIn(row, TEXT_FIELDS, key) };
-    for (const field of TEXT_FIELDS) {
-      const texts = boundaryCast<Texts | null | undefined>(row[field], "host");
-      item[field] = texts?.[key] ?? null;
-    }
-    return boundaryCast<MediaItem>(item, "host");
-  };
-
-  const rowIf = async (id: string, accept: (row: MediaItem) => boolean): Promise<Result<MediaItem | null, MediaError>> => {
-    const row = await db.findOne<MediaItem>(COLLECTION, { id });
-    if (isErr(row)) return row;
-    return ok(row.value !== null && accept(row.value) ? row.value : null);
-  };
-
-  const readyRow = (id: string): Promise<Result<MediaItem | null, MediaError>> => rowIf(id, isReady);
-
-  const availableRow = (id: string): Promise<Result<MediaItem | null, MediaError>> => rowIf(id, isAvailable);
-
-  const withBytes = async <T extends MediaItem>(item: T, throwWhenLost: boolean): Promise<Result<{ item: T; data: Uint8Array } | null, MediaError>> => {
-    const blob = await blobs.get(item.key);
-    if (isErr(blob)) return blob;
-    if (blob.value !== null) return ok({ item, data: blob.value });
-    const again = await availableRow(item.id);
-    if (isErr(again)) return again;
-    if (again.value === null) return ok(null);
-    if (throwWhenLost) throw new Error(`media/default: blob ${item.key} for ${item.id} is missing`);
-    logger.error(`media/default: the stored bytes of ready item ${item.id} are missing`, { id: item.id, key: item.key });
-    return ok(null);
-  };
-
-  const scanReady = async (filter: MediaFilter, after: string | null, limit: number): Promise<Result<{ items: MediaFile[]; next: string | null }, MediaError>> => {
-    const types = filter.types ?? ["*"];
-    const excluded = filter.excludeTypes ?? [];
-    if (types.length === 0) return ok({ items: [], next: null });
-    const base: Filter = filter.createdSince === undefined ? {} : { createdAt: { gte: filter.createdSince } };
-    const items: MediaFile[] = [];
-    let cursor = after;
-    let pageSize = Math.min(SCAN_PAGE, limit);
-    for (;;) {
-      const page = await db.findMany<MediaItem>(COLLECTION, cursor === null ? base : { ...base, id: { gt: cursor } }, { sort: { id: "asc" }, limit: pageSize });
-      if (isErr(page)) return page;
-      for (const row of page.value.items) {
-        if (!isAvailable(row) || !mediaTypeAllowed(types, excluded, row.contentType)) continue;
-        items.push(mediaFileOf(row));
-        if (items.length === limit) return ok({ items, next: row.id });
-      }
-      if (page.value.items.length < pageSize) return ok({ items, next: null });
-      cursor = page.value.items[page.value.items.length - 1]!.id;
-      pageSize = Math.min(SCAN_PAGE, pageSize * 2);
-    }
   };
 
   const removeItem = async (id: string): Promise<Result<void, MediaError>> => {
@@ -300,7 +134,7 @@ export function createEngine(rt: Runtime) {
     }
     let layoutViolations = 0;
     let firstViolation: { id: string; key: string } | undefined;
-    const layoutChecked = await eachItem({}, async (item) => {
+    const layoutChecked = await rt.rows.eachItem({}, async (item) => {
       if (!isCanonicalKey(item.key, item.id, config.prefix)) {
         layoutViolations += 1;
         firstViolation ??= { id: item.id, key: item.key };
@@ -314,7 +148,7 @@ export function createEngine(rt: Runtime) {
     const interrupted: string[] = [];
     const causeText = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause));
     try {
-      const listed = await eachItem({ status: REMOVING }, async (item) => {
+      const listed = await rt.rows.eachItem({ status: REMOVING }, async (item) => {
         interrupted.push(item.id);
         return ok();
       });
@@ -339,7 +173,7 @@ export function createEngine(rt: Runtime) {
 
   const writeCopy = async (id: string): Promise<Result<void, MediaError>> => {
     if (config.publicCopy === undefined) return ok();
-    const row = await readyRow(id);
+    const row = await rt.rows.readyRow(id);
     if (isErr(row) || row.value === null) return isErr(row) ? row : ok();
     const item = row.value;
     const original = await blobs.get(item.key);
@@ -351,7 +185,7 @@ export function createEngine(rt: Runtime) {
     const key = copyKey(item.id, publishedFileOf(item).name);
     const put = await blobs.put(key, original.value, { contentType: publishedTypeOf(item) });
     if (isErr(put)) return put;
-    const still = await readyRow(id);
+    const still = await rt.rows.readyRow(id);
     if (isErr(still)) return still;
     return still.value === null ? blobs.remove(key) : ok();
   };
@@ -511,7 +345,7 @@ export function createEngine(rt: Runtime) {
       const byId = await db.findOne<Document>(COLLECTION, { id: givenId });
       if (isErr(byId)) return byId;
       if (byId.value !== null) {
-        const item = resolveWith(byId.value, fallbackLocale);
+        const item = rt.rows.resolveWith(byId.value, fallbackLocale);
         if (stillUploading(item)) return err(uploadUnderWay(givenId));
         return isReady(item) && item.location === location && sameBytes(item, prepared) ? ok({ item, created: false }) : err(idTaken(givenId));
       }
@@ -566,7 +400,7 @@ export function createEngine(rt: Runtime) {
       if (isErr(droppedBlob)) logger.error(`media/default: could not delete blob ${key} of abandoned upload ${id}`, { id, key, error: droppedBlob.error.message });
       return err(failure("TRANSIENT", `media/default: the upload of ${name} took longer than uploadStaleAfterMs and was abandoned – upload it again`));
     }
-    return ok({ item: resolveWith({ ...created.value, status: "ready", updatedAt: readyAt }, fallbackLocale), created: true });
+    return ok({ item: rt.rows.resolveWith({ ...created.value, status: "ready", updatedAt: readyAt }, fallbackLocale), created: true });
   };
 
   const upload: Media["upload"] = async (file, folder = "", provenance, svgSanitized = false) => {
@@ -589,14 +423,14 @@ export function createEngine(rt: Runtime) {
     const byId = await db.findOne<Document>(COLLECTION, { id });
     if (isErr(byId)) return byId;
     if (byId.value !== null) {
-      const item = resolveWith(byId.value, fallbackLocale);
+      const item = rt.rows.resolveWith(byId.value, fallbackLocale);
       if (stillUploading(item)) return err(uploadUnderWay(id));
       return ok(isReady(item) && item.location === prepared.value.location && sameBytes(item, prepared.value) ? { status: "unchanged", existingId: id } : { status: "conflict", existingId: id, reason: "exists" });
     }
     const atLocation = await db.findOne<Document>(COLLECTION, { location: prepared.value.location });
     if (isErr(atLocation)) return atLocation;
     if (atLocation.value === null) return ok({ status: "new" });
-    const item = resolveWith(atLocation.value, fallbackLocale);
+    const item = rt.rows.resolveWith(atLocation.value, fallbackLocale);
     if (!isReady(item)) return ok({ status: "new" });
     return ok(sameBytes(item, prepared.value) ? { status: "unchanged", existingId: item.id, reason: "same-file" } : { status: "conflict", existingId: item.id, reason: "location" });
   };
@@ -606,15 +440,15 @@ export function createEngine(rt: Runtime) {
     const row = await db.findOne<Document>(COLLECTION, { id });
     if (isErr(row)) return row;
     if (row.value === null) return ok(null);
-    const key = localeKey(locale);
+    const key = rt.rows.localeKey(locale);
     if (isErr(key)) return key;
-    return ok(isReady(row.value) ? resolveWith(row.value, key.value) : null);
+    return ok(isReady(row.value) ? rt.rows.resolveWith(row.value, key.value) : null);
   };
 
   const list: Media["list"] = async (options = {}) => {
     noteRead({ kind: "type", type: MEDIA_READ_TYPE });
     const { folder, recursive, q, texts, sortBy, direction, locale, mediaKind, ...find } = options;
-    const key = localeKey(locale);
+    const key = rt.rows.localeKey(locale);
     if (isErr(key)) return key;
     const query = q?.trim() || undefined;
     const matchesKind = (contentType: unknown): boolean => mediaKind === undefined || (typeof contentType === "string" && matchesMediaKind(contentType, mediaKind));
@@ -622,13 +456,13 @@ export function createEngine(rt: Runtime) {
       const prefix = safeFolder(folder);
       if (isErr(prefix)) return prefix;
       if (prefix.value !== "") {
-        const found = await recursiveFolderItems(prefix.value);
+        const found = await rt.rows.recursiveFolderItems(prefix.value);
         if (isErr(found)) return found;
         const matched = found.value.filter((i) => (query === undefined || searchMatches(i, query, texts === true)) && matchesKind(i.contentType));
         const sorted = sortItems(matched, sortBy, direction);
         const offset = find.offset ?? 0;
         const sliced = find.limit === undefined ? sorted.slice(offset) : sorted.slice(offset, offset + find.limit);
-        return ok({ items: sliced.map((i) => resolveWith(i, key.value)), total: sorted.length });
+        return ok({ items: sliced.map((i) => rt.rows.resolveWith(i, key.value)), total: sorted.length });
       }
     }
     const filter: Record<string, unknown> = { ...READY };
@@ -641,26 +475,26 @@ export function createEngine(rt: Runtime) {
     const sort: Record<string, "asc" | "desc"> = { [sortBy ?? "createdAt"]: direction ?? (sortBy === undefined ? "desc" : "asc") };
     if (query !== undefined || mediaKind === "other") {
       if (query !== undefined && texts !== true) filter.filename = { like: `%${query}%` };
-      const scanned = await scanAll(filter, sort);
+      const scanned = await rt.rows.scanAll(filter, sort);
       if (isErr(scanned)) return scanned;
       const candidates = scanned.value.filter((i) => (query === undefined || searchMatches(i, query, texts === true)) && matchesKind(i.contentType));
       const offset = find.offset ?? 0;
       const sliced = find.limit === undefined ? candidates.slice(offset) : candidates.slice(offset, offset + find.limit);
-      return ok({ items: sliced.map((i) => resolveWith(i, key.value)), total: candidates.length });
+      return ok({ items: sliced.map((i) => rt.rows.resolveWith(i, key.value)), total: candidates.length });
     }
     const page = await db.findMany<Document>(COLLECTION, filter, { sort, ...find });
     if (isErr(page)) return page;
-    return ok({ items: page.value.items.map((i) => resolveWith(i, key.value)), total: page.value.total });
+    return ok({ items: page.value.items.map((i) => rt.rows.resolveWith(i, key.value)), total: page.value.total });
   };
 
   const byIds: Media["byIds"] = async (ids, locale) => {
     for (const id of ids) noteRead({ kind: "document", type: MEDIA_READ_TYPE, id });
     if (ids.length === 0) return ok([]);
-    const key = localeKey(locale);
+    const key = rt.rows.localeKey(locale);
     if (isErr(key)) return key;
     const page = await db.findMany<Document>(COLLECTION, { id: { in: ids }, ...READY }, { limit: ids.length });
     if (isErr(page)) return page;
-    const byId = new Map(page.value.items.map((i) => [i.id, resolveWith(i, key.value)]));
+    const byId = new Map(page.value.items.map((i) => [i.id, rt.rows.resolveWith(i, key.value)]));
     return ok(ids.map((id) => byId.get(id)).filter((i): i is MediaItem => i !== undefined));
   };
 
@@ -695,7 +529,7 @@ export function createEngine(rt: Runtime) {
       return isErr(finished) ? finished : ok(null);
     }
     if (existing.status === TRASHED) return ok(null);
-    const key = localeKey(locale);
+    const key = rt.rows.localeKey(locale);
     if (isErr(key)) return key;
     const fields: Record<string, unknown> = { updatedAt: now() };
     if (patch.filename !== undefined) fields.filename = safeName(patch.filename);
@@ -743,7 +577,7 @@ export function createEngine(rt: Runtime) {
     if (written.value === 0) return ok(null);
     const row = await db.findOne<Document>(COLLECTION, { id });
     if (isErr(row)) return row;
-    return ok(row.value === null ? null : resolveWith(row.value, key.value));
+    return ok(row.value === null ? null : rt.rows.resolveWith(row.value, key.value));
   };
 
   const read: Media["read"] = async (id) => {
@@ -751,7 +585,7 @@ export function createEngine(rt: Runtime) {
     const row = await db.findOne<Document>(COLLECTION, { id });
     if (isErr(row)) return row;
     if (row.value === null || !isReady(row.value)) return ok(null);
-    return withBytes(resolveWith(row.value, fallbackLocale), true);
+    return rt.rows.withBytes(rt.rows.resolveWith(row.value, fallbackLocale), true);
   };
 
   const serveFile: Media["serveFile"] = async (id, name) => {
@@ -759,14 +593,14 @@ export function createEngine(rt: Runtime) {
     const row = await db.findOne<Document>(COLLECTION, { id });
     if (isErr(row)) return row;
     if (row.value === null || !isReady(row.value)) return ok(null);
-    const item = resolveWith(row.value, fallbackLocale);
+    const item = rt.rows.resolveWith(row.value, fallbackLocale);
     if (publishedFileOf(item).name !== name) return ok(null);
-    return withBytes(item, true);
+    return rt.rows.withBytes(item, true);
   };
 
   const file: Media["file"] = async (id) => {
     noteRead({ kind: "document", type: MEDIA_READ_TYPE, id });
-    const row = await availableRow(id);
+    const row = await rt.rows.availableRow(id);
     if (isErr(row)) return err(transientOnly(row.error));
     return ok(row.value === null ? null : mediaFileOf(row.value));
   };
@@ -786,10 +620,10 @@ export function createEngine(rt: Runtime) {
 
   const load: Media["load"] = async (id) => {
     noteRead({ kind: "document", type: MEDIA_READ_TYPE, id });
-    const row = await availableRow(id);
+    const row = await rt.rows.availableRow(id);
     if (isErr(row)) return err(transientOnly(row.error));
     if (row.value === null) return ok(null);
-    const loaded = await withBytes(row.value, false);
+    const loaded = await rt.rows.withBytes(row.value, false);
     if (isErr(loaded)) return err(transientOnly(loaded.error));
     if (loaded.value === null) return ok(null);
     const answer: LoadedMediaFile = { file: mediaFileOf(loaded.value.item), data: loaded.value.data };
@@ -800,7 +634,7 @@ export function createEngine(rt: Runtime) {
     const { limit } = options;
     if (!Number.isInteger(limit) || limit < 1 || limit > MAX_SCAN_LIMIT) throw new Error(`media/default: scan limit must be an integer from 1 to ${MAX_SCAN_LIMIT}, got ${limit}`);
     noteRead({ kind: "type", type: MEDIA_READ_TYPE });
-    const scanned = await scanReady(filter, options.after ?? null, limit);
+    const scanned = await rt.rows.scanReady(filter, options.after ?? null, limit);
     return isErr(scanned) ? err(transientOnly(scanned.error)) : scanned;
   };
 
@@ -814,7 +648,7 @@ export function createEngine(rt: Runtime) {
     let total = 0;
     let after: string | null = null;
     for (;;) {
-      const page = await scanReady(filter, after, SCAN_PAGE);
+      const page = await rt.rows.scanReady(filter, after, SCAN_PAGE);
       if (isErr(page)) return err(transientOnly(page.error));
       total += page.value.items.length;
       if (page.value.next === null) return ok(total);
@@ -839,14 +673,14 @@ export function createEngine(rt: Runtime) {
     const target = safeFolder(to);
     if (isErr(target)) return target;
     if (source.value === "" || target.value === "") return err(failure("VALIDATION", "media/default: folder path must not be empty"));
-    const sourceExists = await folderExists(source.value);
+    const sourceExists = await rt.rows.folderExists(source.value);
     if (isErr(sourceExists)) return sourceExists;
     if (!sourceExists.value) return ok(null);
     if (target.value === source.value || target.value.startsWith(`${source.value}/`)) return err(failure("CONFLICT", `media/default: cannot move ${source.value} into itself`));
-    const targetExists = await folderExists(target.value);
+    const targetExists = await rt.rows.folderExists(target.value);
     if (isErr(targetExists)) return targetExists;
     if (targetExists.value) return err(failure("CONFLICT", `media/default: folder ${target.value} already exists`));
-    const inSubtree = await subtreeItems(source.value);
+    const inSubtree = await rt.rows.subtreeItems(source.value);
     if (isErr(inSubtree)) return inSubtree;
     const found = await finishRemoving(inSubtree.value);
     if (isErr(found)) return found;
@@ -863,7 +697,7 @@ export function createEngine(rt: Runtime) {
     const page = await db.findMany<{ id: string; path: string }>(FOLDERS, { path: source.value }, { limit: 1 });
     if (isErr(page)) return page;
     const rows = [...page.value.items];
-    const nested = await eachInSubtree<{ id: string; path: string }>(FOLDERS, "path", source.value, async (row) => {
+    const nested = await rt.rows.eachInSubtree<{ id: string; path: string }>(FOLDERS, "path", source.value, async (row) => {
       rows.push(row);
       return ok();
     });
@@ -881,14 +715,14 @@ export function createEngine(rt: Runtime) {
     const clean = safeFolder(path);
     if (isErr(clean)) return clean;
     if (clean.value === "") return ok(null);
-    const exists = await folderExists(clean.value);
+    const exists = await rt.rows.folderExists(clean.value);
     if (isErr(exists)) return exists;
     if (!exists.value) return ok(null);
-    const inSubtree = await subtreeItems(clean.value);
+    const inSubtree = await rt.rows.subtreeItems(clean.value);
     if (isErr(inSubtree)) return inSubtree;
     const found = inSubtree.value.filter(isLive);
     let subfolders = 0;
-    const nested = await eachInSubtree<{ id: string; path: string }>(FOLDERS, "path", clean.value, async () => {
+    const nested = await rt.rows.eachInSubtree<{ id: string; path: string }>(FOLDERS, "path", clean.value, async () => {
       subfolders += 1;
       return ok();
     });
@@ -901,10 +735,10 @@ export function createEngine(rt: Runtime) {
     const clean = safeFolder(path);
     if (isErr(clean)) return clean;
     if (clean.value === "") return ok(null);
-    const exists = await folderExists(clean.value);
+    const exists = await rt.rows.folderExists(clean.value);
     if (isErr(exists)) return exists;
     if (!exists.value) return ok(null);
-    const found = await subtreeItems(clean.value);
+    const found = await rt.rows.subtreeItems(clean.value);
     if (isErr(found)) return found;
     const ids: string[] = [];
     for (const item of found.value) {
@@ -914,7 +748,7 @@ export function createEngine(rt: Runtime) {
       ids.push(item.id);
     }
     const subfolderIds: string[] = [];
-    const nested = await eachInSubtree<{ id: string; path: string }>(FOLDERS, "path", clean.value, async (row) => {
+    const nested = await rt.rows.eachInSubtree<{ id: string; path: string }>(FOLDERS, "path", clean.value, async (row) => {
       subfolderIds.push(row.id);
       return ok();
     });
@@ -960,9 +794,9 @@ export function createEngine(rt: Runtime) {
     const clean = safeFolder(path);
     if (isErr(clean)) return clean;
     if (clean.value === "") return ok(null);
-    const exists = await folderExists(clean.value);
+    const exists = await rt.rows.folderExists(clean.value);
     if (isErr(exists)) return exists;
-    const inSubtree = await subtreeItems(clean.value);
+    const inSubtree = await rt.rows.subtreeItems(clean.value);
     if (isErr(inSubtree)) return inSubtree;
     const movable = inSubtree.value.filter((item) => isReady(item) || item.status === TRASHED).map((item) => item.id);
     if (!exists.value && movable.length === 0) return ok(null);
@@ -979,7 +813,7 @@ export function createEngine(rt: Runtime) {
     const removed = await db.deleteMany(FOLDERS, { path: clean.value });
     if (isErr(removed)) return removed;
     const subfolderIds: string[] = [];
-    const nested = await eachInSubtree<{ id: string; path: string }>(FOLDERS, "path", clean.value, async (row) => {
+    const nested = await rt.rows.eachInSubtree<{ id: string; path: string }>(FOLDERS, "path", clean.value, async (row) => {
       subfolderIds.push(row.id);
       return ok();
     });
@@ -1042,19 +876,19 @@ export function createEngine(rt: Runtime) {
   };
 
   const listTrash: Media["listTrash"] = async (options = {}) => {
-    const key = localeKey(options.locale);
+    const key = rt.rows.localeKey(options.locale);
     if (isErr(key)) return key;
     const filter: Record<string, unknown> = { status: TRASHED };
     const query = options.q?.trim() || undefined;
     if (query !== undefined && options.texts !== true) filter.filename = { like: `%${query}%` };
     const sort: Record<string, "asc" | "desc"> = { trashedAt: "desc", id: "asc" };
-    const scanned = await scanAll(filter, sort);
+    const scanned = await rt.rows.scanAll(filter, sort);
     if (isErr(scanned)) return scanned;
     const matched = scanned.value.filter((row) => query === undefined || searchMatches(row, query, options.texts === true));
     const offset = options.offset ?? 0;
     const sliced = options.limit === undefined ? matched.slice(offset) : matched.slice(offset, offset + options.limit);
     const items = sliced.map((row): TrashedItem => {
-      const item = resolveWith(row, key.value);
+      const item = rt.rows.resolveWith(row, key.value);
       const trashedAt = item.trashedAt ?? item.updatedAt;
       return { ...item, trashedAt, expiresAt: trashedAt + retentionMs };
     });
@@ -1065,7 +899,7 @@ export function createEngine(rt: Runtime) {
     const filter: Record<string, unknown> = { status: TRASHED };
     if (options.expired === true) filter.trashedAt = { lte: now() - retentionMs };
     const ids: string[] = [];
-    const walked = await eachItem(filter, async (item) => {
+    const walked = await rt.rows.eachItem(filter, async (item) => {
       ids.push(item.id);
       return ok();
     });
@@ -1115,7 +949,7 @@ export function createEngine(rt: Runtime) {
       const page = await db.findMany<Document>(COLLECTION, where, { sort: { id: "asc" }, limit: size });
       if (isErr(page)) return page;
       for (const row of page.value.items) {
-        const item = resolveWith(row, fallbackLocale);
+        const item = rt.rows.resolveWith(row, fallbackLocale);
         cursor = item.id;
         outcome.counts.scanned += 1;
         const stripped = await stripOne(item);
@@ -1143,7 +977,7 @@ export function createEngine(rt: Runtime) {
       if (page.value.items.length < size) break;
       if (remaining === 0) outcome.next = cursor;
     }
-    const left = await countPending();
+    const left = await rt.rows.countPending();
     if (isErr(left)) return left;
     outcome.pending = left.value;
     return ok(outcome);
@@ -1151,15 +985,15 @@ export function createEngine(rt: Runtime) {
 
   const metadataStatus: Media["metadataStatus"] = async () => {
     if (config.stripImageMetadata === false) return ok({ pending: 0, uncleanable: [] });
-    const pending = await countPending();
+    const pending = await rt.rows.countPending();
     if (isErr(pending)) return pending;
     const uncleanable: MetadataStatus["uncleanable"] = [];
     const collect = async (item: MediaItem): Promise<Result<void, MediaError>> => {
       uncleanable.push({ id: item.id, filename: item.filename, contentType: item.contentType });
       return ok();
     };
-    for (const filter of [{ ...READY, metadataState: "uncleanable" }, unmarked(UNSTRIPPABLE_TYPES)]) {
-      const walked = await eachItem(filter, collect);
+    for (const filter of [{ ...READY, metadataState: "uncleanable" }, rt.rows.unmarked(UNSTRIPPABLE_TYPES)]) {
+      const walked = await rt.rows.eachItem(filter, collect);
       if (isErr(walked)) return walked;
     }
     return ok({ pending: pending.value, uncleanable });
@@ -1169,7 +1003,7 @@ export function createEngine(rt: Runtime) {
     const storedIds = new Set<string>();
     const rowsWithoutBlob: string[] = [];
     const recorded = new Set<string>();
-    const legacyWalked = await eachRow<Document>(LEGACY_KEYS, {}, async (row) => {
+    const legacyWalked = await rt.rows.eachRow<Document>(LEGACY_KEYS, {}, async (row) => {
       if (typeof row.key === "string") recorded.add(row.key);
       return ok();
     });
@@ -1186,7 +1020,7 @@ export function createEngine(rt: Runtime) {
       const id = canonicalIdOf(info.key, config.prefix);
       if (id !== null) present.set(info.key, id);
     }
-    const walked = await eachItem({}, async (item) => {
+    const walked = await rt.rows.eachItem({}, async (item) => {
       storedIds.add(item.id);
       if (!present.has(item.key)) rowsWithoutBlob.push(item.key);
       return ok();
@@ -1227,7 +1061,7 @@ export function createEngine(rt: Runtime) {
       if (depth1.delete(key)) removed += 1;
       return blobs.remove(key);
     };
-    const processed = await eachItem({}, async (visited) => {
+    const processed = await rt.rows.eachItem({}, async (visited) => {
       let item = visited;
       let status = item.status;
       if (status === "uploading") {
@@ -1267,7 +1101,7 @@ export function createEngine(rt: Runtime) {
       const original = await blobs.get(item.key);
       if (isErr(original)) return original;
       if (original.value === null) {
-        const still = await readyRow(item.id);
+        const still = await rt.rows.readyRow(item.id);
         if (isErr(still)) return still;
         if (still.value === null) {
           expected.delete(key);
@@ -1293,12 +1127,12 @@ export function createEngine(rt: Runtime) {
     if (isErr(processed)) return processed;
     for (const [key, entry] of depth1) {
       if (protect.has(entry.id) || expected.has(key)) continue;
-      const current = await readyRow(entry.id);
+      const current = await rt.rows.readyRow(entry.id);
       if (isErr(current)) return current;
       if (current.value !== null && copyKey(entry.id, publishedFileOf(current.value).name) === key) continue;
       const dropped = await blobs.remove(key);
       if (isErr(dropped)) return dropped;
-      const after = await readyRow(entry.id);
+      const after = await rt.rows.readyRow(entry.id);
       if (isErr(after)) return after;
       if (after.value !== null && copyKey(entry.id, publishedFileOf(after.value).name) === key) {
         const rewritten = await writeCopy(entry.id);
