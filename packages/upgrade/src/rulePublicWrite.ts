@@ -12,7 +12,7 @@ type Check = "public-write" | "public-write-rate-limit" | "unknown-pipeline";
 
 const SUGGESTIONS: Readonly<Record<Check, (pipeline: string) => string>> = {
   "public-write": (pipeline) => `run authn.requireUser and authz.requireRole, followed by an authz.require:<permission> step for what the pipeline does, before "${pipeline}"'s first step that changes data, or name the pipeline in authz-roles' publicWrites when it is meant to be reachable without signing in`,
-  "public-write-rate-limit": (pipeline) => `put ratelimit.check:<bucket> first in "${pipeline}", or name the pipeline in authz-roles' unlimitedPublicWrites when something in front of the server limits it`,
+  "public-write-rate-limit": (pipeline) => `put ratelimit.check:<bucket> first in "${pipeline}", or name the pipeline in authz-roles' unlimitedPublicWrites (it exists from 7.0 on and goes in with the update; ratelimit.check works on 6.x too) when something in front of the server limits it`,
   "unknown-pipeline": (pipeline) => `correct the entry "${pipeline}" to the name of a pipeline, or remove it`,
 };
 
@@ -38,8 +38,8 @@ function authzConfig(ctx: RuleContext): Config | undefined {
   return { roles: {}, roleClaim: "roles", anonymous: strings(config.anonymous), publicWrites: strings(config.publicWrites), unlimitedPublicWrites: strings(config.unlimitedPublicWrites) };
 }
 
-function declaresEffects(manifest: Manifest): boolean {
-  return manifest.steps.some((step) => step.description.effect !== undefined);
+function isSevenOrLater(manifest: Manifest): boolean {
+  return Number.parseInt(manifest.core.version, 10) >= 7;
 }
 
 function attachLines(ctx: RuleContext): string[] {
@@ -50,7 +50,7 @@ function computedLines(ctx: RuleContext): string[] {
   const manifest = ctx.bootCheck.manifest;
   const config = authzConfig(ctx);
   if (manifest === undefined || config === undefined) return [];
-  return [...(declaresEffects(manifest) ? publicWriteProblems(config, manifest) : []), ...publicWriteRateLimitProblems(config, manifest)];
+  return [...(isSevenOrLater(manifest) ? publicWriteProblems(config, manifest) : []), ...publicWriteRateLimitProblems(config, manifest)];
 }
 
 /**
@@ -59,8 +59,8 @@ function computedLines(ctx: RuleContext): string[] {
  * `publicWrites` names it; and, while a module registers `ratelimit.check`, a pipeline in `publicWrites` that does not
  * run it before its first step outside `ratelimit.*`, unless `unlimitedPublicWrites` names it. Both are computed from
  * the checked manifest and the authz-roles config, and read from the boot error and the boot warnings of the
- * installed authz-roles; the first only on a manifest whose steps declare `effect`, since every step of one that does
- * not counts as a write. An exception list entry that names no pipeline is a warning. All are left to the author.
+ * installed authz-roles; the first only on a manifest of a 7.x core, since the steps of an earlier one declare no
+ * `effect` of their own and would all count as writes. An exception list entry that names no pipeline is a warning. All are left to the author.
  */
 export const publicWriteRule: Rule = {
   id: RULE_ID,

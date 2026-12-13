@@ -369,6 +369,8 @@ section and later are checked against the rule reference.
 - `upgrade`: a boot error whose every line a rule's finding for the same module carries as its message is no longer
   reported again as `boot/<code>`. The package depends on `@michaelthielemann/kestrel-authz-roles`, whose rules
   `pipelines/public-write` runs on the checked manifest.
+- `upgrade`: the rule `pipelines/public-write` no longer lists the `missing-permission` warning, which is not a 7.0
+  refusal; it computes the write check only on a manifest of a 7.x core.
 - `upgrade`: the `docs` link of a finding points at `docs/upgrading.md` of the release tag of the engine that
   reports it (`blob/v<version>/`) instead of `main`, so it still leads to the rule's section after a later major
   drops it. The guide on `main` keeps the anchors the 6.x CLI links to and sends them to the guide at `v6.1.0`.

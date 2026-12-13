@@ -380,13 +380,20 @@ describe("pipelines/public-write", () => {
     expect(await publicWriteRule.check(contextFor(p, { check: checked(manifestOf(pipelines, false)) }))).toEqual([]);
   });
 
-  it("computes no public-write from a manifest whose steps declare no effect, and lists the boot warnings of a 6.x authz-roles as errors", async () => {
+  it("computes no public-write on a 6.x core, whether its steps declare an effect or only some do, and lists the boot warnings of a 6.x authz-roles as errors", async () => {
     const bare = (s: PipelineStepManifest): PipelineStepManifest => ({ ...s, description: { summary: s.spec, reads: [], writes: [] } });
-    const manifest = manifestOf([
+    const sixCore = (manifest: Manifest): Manifest => ({ ...manifest, core: { version: "6.1.0" } });
+    const manifest = sixCore(manifestOf([
       ["readRecord", "GET /records/:id", [bare(identify), bare(read)]],
       ["removeRecord", "DELETE /records/:id", [bare(identify), bare(write)]],
-    ]);
+    ]));
+    const partial = sixCore(manifestOf([
+      ["readRecord", "GET /records/:id", [identify, read]],
+      ["removeRecord", "DELETE /records/:id", [bare(identify), bare(write)]],
+      ["listRecords", "GET /records", [bare(undeclared)]],
+    ]));
     const p = await project({ configModules: [authz()] });
+    expect(await publicWriteRule.check(contextFor(p, { check: checked(partial) }))).toEqual([]);
     const warnings: BootWarning[] = [
       { code: "module-warning", module: "authz/roles", check: "public-write", pipeline: "removeRecord", message: "authz/roles: removeRecord lets a caller without an identity through" },
       { code: "module-warning", module: "authz/roles", check: "public-write-rate-limit", pipeline: "login", message: "authz/roles: login skips ratelimit.check" },

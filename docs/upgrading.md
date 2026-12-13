@@ -763,7 +763,8 @@ signing in (a login, the second-factor setup). `pipelines/public-write` lists ev
 While a module registers `ratelimit.check` (`ratelimit-memory`, for example), a pipeline in `publicWrites` that does
 not run it before its first step outside `ratelimit.*` fails the boot as well; 6.x warned with
 `public-write-rate-limit`. Put `ratelimit.check:<bucket>` first, or, when something in front of the server limits
-the pipeline, name it in authz-roles' new list `unlimitedPublicWrites`. Without such a module nothing changes.
+the pipeline, name it in authz-roles' new list `unlimitedPublicWrites`, which exists from 7.0 on and goes in with the
+update (the 6.x config schema is strict); `ratelimit.check` works on 6.x too. Without such a module nothing changes.
 `pipelines/public-write` lists every such pipeline.
 
 ### Second factor at sign-in
@@ -853,11 +854,14 @@ reachable without signing in, such as a login and, with mfa-totp, its setup pipe
 While a module registers `ratelimit.check`, authz-roles also refuses to boot a pipeline in `publicWrites` that does
 not run `ratelimit.check` before its first step outside `ratelimit.*`; 6.x warned (`public-write-rate-limit`). Put
 `ratelimit.check:<bucket>` first, or name the pipeline in `unlimitedPublicWrites` when something in front of the
-server, such as a proxy, limits it. Without such a module nothing is reported.
+server, such as a proxy, limits it. `unlimitedPublicWrites` exists from 7.0 on: the config schema of authz-roles 6.x
+is strict, so add the entry together with the update, not before; `ratelimit.check` works on 6.x too and can go in
+first. Without such a module nothing is reported.
 
 The rule computes both from the checked manifest and the authz-roles config, and reads them from the boot error of
-an installed 7.x authz-roles and from the boot warnings of a 6.x one. A 6.x manifest declares no `effect`, so
-before the update the rule lists only what 6.x warned about; run it again after the update for the full list. Each
+an installed 7.x authz-roles and from the boot warnings of a 6.x one. A 6.x core takes no `effect` into account, so
+before the update the rule computes only the missing rate limit and otherwise lists what 6.x warned about, even when
+you have added `effect` to your own modules; run it again after the update for the full list. Each
 is an error, and the fix is left to you.
 
 An entry of `publicWrites`, `rolelessPipelines`, `permissionlessPipelines` or `unlimitedPublicWrites` that names no
