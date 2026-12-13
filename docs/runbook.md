@@ -52,7 +52,7 @@ Pick the newest verified backup from before the damage: a backup holds the state
 the app back to it, which discards what was written since. The restore verifies the backup, stops the app, compares the stopped state with the backup and shows what it would
 drop and bring back, takes a `pre-restore` backup of the stopped state, promotes the backup's database, copies back
 changed originals and starts the app. It asks for the `access-changes` answer in a production environment.
-A backup of another Kestrel major is refused unless the `other-major` answer accepts it.
+A backup of another Kestrel major is refused unless the `other-major` answer accepts it, and so is one taken with another value of a key the stored data depends on, such as the one that seals second factors, unless the `secrets-changed` answer accepts it.
 
 When the damage is younger than the replica's reach (`retentionSeconds` of `replication-sqlite`, 48 hours by
 default), the replica holds the state from just before it:

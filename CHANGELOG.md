@@ -191,8 +191,9 @@ section and later are checked against the rule reference.
 
   Upgrade rule: none, by hand
 - `audit-persistence`: **`retentionDays` defaults to 90 days.** Without the key, `audit.prune` removes every entry
-  older than 90 days; before, it answered `400` because no period was configured, and the module reported the boot
-  warning `retention` at every start, which is gone. A project that runs `audit.prune` from a cron trigger and has not
+  older than 90 days; before, it answered `400` because no period was configured. While `retentionDays` is not set
+  and entries older than 90 days exist, the module reports the boot warning `retention` with their count and that
+  `audit.prune` removes them at its next run; it ends once none is older. A project that runs `audit.prune` from a cron trigger and has not
   set `retentionDays` therefore starts deleting entries older than 90 days with the first run after the update. To keep
   them longer, set `retentionDays` to the period your policy names before you update; a project that wires no prune
   trigger keeps every entry as before.
@@ -203,6 +204,19 @@ section and later are checked against the rule reference.
   `ops` hook returns one of them no longer type-checks; remove the member. `kestrel update` leaves such a member out of
   `bundle.json`, so a plugin built against 6.x keeps running, and `update.localBoot.readyPath` of the environment file
   stays the readiness path of a local start.
+
+  Upgrade rule: none, by hand
+- `kestrel-ops`: **a restore stops when a key the stored data depends on differs from the backup's.** `kestrel backup
+  create` records salted fingerprints of the app's secret environment variables in the backup manifest (`secrets`) on
+  a target that reads the app's configuration, such as Cloud Foundry; `kestrel restore --backup` compares them with the
+  running configuration before it stops the app. A differing or missing variable the host names in the new
+  `storedDataSecretEnvNames` of its `ops` hook (the keys that seal second factors and known devices) ends the restore
+  with exit 1 unless the answer `secrets-changed` accepts it, which `--yes` never gives; a script that restores with
+  differing keys has to supply it in its answers file, after putting the earlier value back unless the lock-out of
+  every account's second factors is intended. Any other differing variable is a warning. A backup without
+  fingerprints, and a target that cannot compare them (`UpdateTarget.compareSecrets`), are reported as not checkable.
+  `update rollback` reports a secret it cannot put back as an error when the host names it. `backup create --json`
+  lists the names in `manifest.secretNames` and leaves the salt and the fingerprints out.
 
   Upgrade rule: none, by hand
 
@@ -229,13 +243,6 @@ section and later are checked against the rule reference.
   `unstrippableImages`.
 - `images-default`: `images.prune` also accepts a size that has only retired paths left and removes them. The new
   collection `images_pruned` records each removed path.
-- `kestrel-ops`: `kestrel backup create` records salted fingerprints of the app's secret environment variables in the
-  backup manifest (`secrets`), the same variables `kestrel update deploy` fingerprints, on a target that reads the
-  app's configuration such as Cloud Foundry. `kestrel restore --backup` compares them with the running configuration
-  before it stops the app and warns for every variable whose value differs or is gone, such as `KESTREL_MFA_KEY` or
-  `KESTREL_DEVICE_KEY` after a key change, since the restored second factors and device cookies are unreadable then.
-  A backup without fingerprints, and a target that cannot compare them (`UpdateTarget.compareSecrets`), are reported
-  as not checkable.
 - `transfer-default`: steps `transfer.readJob:<kind>`, `transfer.readReport:<kind>` and `transfer.cancelJob:<kind>`,
   the kind `import` or `export`, for a project that grants exports and imports separately. Each acts as
   `transfer.job`, `transfer.report` or `transfer.cancel` on a job of its kind and answers a job of the other kind with

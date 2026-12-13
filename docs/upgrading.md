@@ -641,7 +641,9 @@ before. A project whose routes only receive ids, slugs and file names sees no ch
 
 Before 7.0, a project without `retentionDays` kept every audit entry: `audit.prune` answered `400` and the module
 reported the boot warning `retention` at every start. From 7.0 the default is 90 days, so `audit.prune` removes
-every entry older than that, and the warning is gone. The default changes nothing for a project that wires no
+every entry older than that. The boot warning `retention` now appears only while `retentionDays` is not set and
+entries older than 90 days exist: it names their count and says the next `audit.prune` removes them, and it ends once
+none is older. The default changes nothing for a project that wires no
 `audit.prune` trigger; a project that does has deleted nothing so far and starts to with its next run.
 
 Before you update, look in `kestrel.config.ts` for the `audit-persistence` entry and for a trigger whose pipeline runs
@@ -652,8 +654,7 @@ days your own policy names, or to the number of days of entries you want to keep
 { use: "@michaelthielemann/kestrel-audit-persistence", config: { retentionDays: 365 } }
 ```
 
-`kestrel upgrade` has no rule for this yet: the value to write has no neutral choice, since the earlier state, keeping
-everything, has no number.
+`kestrel upgrade` has no rule for this yet; until it has, the boot warning is the signal.
 
 ### Host plugins: `readyPath`, `exportChecks` and `migrationSwitches` are gone
 
@@ -664,11 +665,15 @@ that still returns one at run time keeps working; `kestrel update` ignores it. T
 `update.localBoot.readyPath` of `kestrel.environments.json`. `kestrel upgrade` has no rule for this, since the plugin's
 source is not part of the project it checks.
 
-### kestrel-ops: restore checks the secret variables of a backup
+### kestrel-ops: restore asks when a key of the stored data differs from the backup's
 
 `kestrel backup create` records salted fingerprints of the app's secret environment variables in the manifest, and
 `kestrel restore --backup` warns before it stops the app when one of them differs from the running configuration, as
-after a change of `KESTREL_MFA_KEY` or `KESTREL_DEVICE_KEY`. No action is needed. Backups written before 7.0 carry no
+after a change of `KESTREL_MFA_KEY` or `KESTREL_DEVICE_KEY`. A differing key the host names in the new
+`storedDataSecretEnvNames` of its `ops` hook (the keys that seal second factors and known devices) stops the
+restore unless the answer `secrets-changed` accepts it, which `--yes` never gives: a script that restores a backup
+after such a key changed has to supply it in its answers file. A host plugin names the variables in
+`storedDataSecretEnvNames`; without it every differing key is only a warning. Backups written before 7.0 carry no
 fingerprints and are reported as not checkable.
 
 ## Rule reference
@@ -1394,7 +1399,8 @@ classification never imports a plugin.
   without secrets for a local start of the project), `blobstoreFromEnv(env)` and `databaseFile(env)` (the
   blob store entry and the database file the project builds from an environment passed as a plain map,
   never `process.env`), `secretEnvNames` (variables the tooling never prints, logs or puts on a command
-  line) and `contentMigrations` (the ids of the content migrations the project's release brings, which an
+  line), `storedDataSecretEnvNames` (those among them the stored data depends on, such as the keys that seal second
+  factors and known devices; a restore of a backup taken with another value asks before it changes anything) and `contentMigrations` (the ids of the content migrations the project's release brings, which an
   update rehearses and applies). The readiness path of a local start is `update.localBoot.readyPath` of the
   environment file.
   Every member is optional. The upgrade commands do not call it. Available from plugin API `6`.

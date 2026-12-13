@@ -41,7 +41,9 @@ deploy run of the update journal left running, or, without one, the one the targ
 major stops the restore with exit 1 unless the answer `other-major` accepts it, which `--yes` never gives. To go
 back to the release before an upgrade, run `kestrel update rollback`, which brings back the cutover state together
 with the previous release. When neither the journal nor the target
-tells the running major, or the backup names none, the restore warns and goes on. A cutover backup records the
+tells the running major, or the backup names none, the restore warns and goes on. It also compares the secret
+variables of the app with the fingerprints the backup recorded; a differing key the host names in
+`storedDataSecretEnvNames` stops the restore unless the answer `secrets-changed` accepts it, which `--yes` never gives. A cutover backup records the
 versions the run started from; any other backup records those of the project the command runs from and those the
 target reports, which for the Cloud Foundry target are the packages installed in its `dir`. The check therefore
 reads the right major only for backups taken from a checkout of the deployed release: a `backup create` run from a
