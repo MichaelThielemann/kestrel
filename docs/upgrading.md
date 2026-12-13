@@ -658,7 +658,8 @@ days your own policy names, or to the number of days of entries you want to keep
 { use: "@michaelthielemann/kestrel-audit-persistence", config: { retentionDays: 365 } }
 ```
 
-`kestrel upgrade` has no rule for this yet; until it has, the boot warning is the signal.
+[`audit/retention-days`](#audit-retention-days) finds the entry and asks for the number of days, so `kestrel upgrade fix`
+writes it for you; the boot warning stays the signal for a project that did not run it.
 
 ### Host plugins: `readyPath`, `exportChecks` and `migrationSwitches` are gone
 
@@ -830,6 +831,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`cron/syntax`](#cron-syntax) | source | manual (error) | a cron trigger in `kestrel.config.*` whose expression leaves the documented syntax, which 7.0 refuses with `invalid-trigger` |
 | [`config/locale-code`](#config-locale-code) | source | manual (error) | a locale code in `content-default`'s `locales` or `defaultLocale` outside letters, digits, `_` and `-`, which 7.0 refuses at boot also when no field is localized |
 | [`model/reserved-field-name`](#model-reserved-field-name) | source | manual (error) | a content type of `content-default` with a field named `sortable` or `filter`, which 7.0 refuses at boot |
+| [`audit/retention-days`](#audit-retention-days) | source | ask / auto (warning) | an `audit-persistence` entry of `kestrel.config.*` without `retentionDays`, whose 7.0 default of 90 days lets the next `audit.prune` delete older entries |
 | [`boot/<code>`](#boot-code) | boot | manual | any boot error no rule above claims |
 | `boot/not-checked` | boot | none (warning) | a module or pipeline `checkBoot()` could not check safely |
 | `load/failed` | source | manual | a config, module or pipeline file that failed to load |
@@ -1212,6 +1214,17 @@ those values to the new column too. The rule reads only the `config` literal of 
 under it, unlike the rest of the rule reference. A code that is not a plain string in the config literal, that a host's
 `defaults` supply, or a `content-default` config that is not written inline, is not read; the 7.0 boot refuses it and
 `boot/<code>` lists it.
+
+#### audit-retention-days
+`audit/retention-days` reads the module list of every `kestrel.config.*` and, for each `audit-persistence` entry whose
+`config` is an object literal without `retentionDays`, asks how many days audit entries are to be kept. 6.x keeps every
+entry when the key is missing; from 7.0 the default is 90 days, and the next `audit.prune` deletes every older entry,
+which for a project with a prune trigger is the first run after the update. The answer is a whole number of days; it is
+written as `retentionDays` into the entry's `config`, also when it is 90, so the default never applies unnoticed.
+`kestrel upgrade fix --yes` writes `3650`, which keeps entries for ten years and shows the value
+in the config, where you can shorten it. The question is `retention-days:<file>:<n>` in an `--answers` file, `<n>`
+counting the module's entries in that file from 0. An entry that already has `retentionDays`, one whose `config` is not
+an object literal or spreads another object, and a project without the module give no finding.
 
 #### model-reserved-field-name
 `model/reserved-field-name` reads the `content-default` entry of the module list in every `kestrel.config.*` and reports

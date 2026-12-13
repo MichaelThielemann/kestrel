@@ -122,6 +122,8 @@ export function insertModuleListEntry(file: string, source: string, options: Ins
 export interface SetModuleConfigOptions {
   use: string;
   assignments: Record<string, string>;
+  /** Which of several entries with this `use` to edit, counted from 0 in the order of the module list; the first by default. */
+  occurrence?: number;
 }
 
 /**
@@ -134,7 +136,7 @@ export interface SetModuleConfigOptions {
 export function setModuleConfigProperties(file: string, source: string, options: SetModuleConfigOptions): Edit[] | undefined {
   const array = moduleListArray(source);
   if (array === undefined) return undefined;
-  const entry = elements(array).find((e) => entryUse(e) === options.use);
+  const entry = elements(array).filter((e) => entryUse(e) === options.use)[options.occurrence ?? 0];
   if (entry === undefined) return undefined;
   const config = objectProperty(entry, "config");
   if (config === undefined || config.type !== "ObjectExpression") {

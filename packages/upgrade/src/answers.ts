@@ -64,7 +64,7 @@ export async function resolveAnswer(fix: AskFix, message: string, options: Resol
 }
 
 const KNOWN_QUESTION_IDS = new Set(["switch-to-queue", "relay-pipelines"]);
-const KNOWN_QUESTION_PREFIXES = ["idempotent:", "emits:"];
+const KNOWN_QUESTION_PREFIXES = ["idempotent:", "emits:", "retention-days:"];
 
 function isKnownQuestionFamily(id: string): boolean {
   return KNOWN_QUESTION_IDS.has(id) || KNOWN_QUESTION_PREFIXES.some((prefix) => id.startsWith(prefix));

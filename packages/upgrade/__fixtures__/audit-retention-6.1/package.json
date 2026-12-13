@@ -1,0 +1,11 @@
+{
+  "name": "upgrade-fixture-audit-retention",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@michaelthielemann/kestrel": "^6.1.0",
+    "@michaelthielemann/kestrel-audit-persistence": "^6.1.0",
+    "@michaelthielemann/kestrel-cli": "^6.1.0",
+    "@michaelthielemann/kestrel-persistence-sqlite": "^6.1.0"
+  }
+}

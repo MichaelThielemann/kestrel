@@ -196,9 +196,9 @@ section and later are checked against the rule reference.
   `audit.prune` removes them at its next run; it ends once none is older. A project that runs `audit.prune` from a cron trigger and has not
   set `retentionDays` therefore starts deleting entries older than 90 days with the first run after the update. To keep
   them longer, set `retentionDays` to the period your policy names before you update; a project that wires no prune
-  trigger keeps every entry as before.
+  trigger keeps every entry as before. `kestrel upgrade` asks for the number of days and writes it into the entry.
 
-  Upgrade rule: none, by hand
+  Upgrade rule: `audit/retention-days`
 - `kestrel-upgrade`, `kestrel-ops`: **`OpsFacts` and `HostFacts` no longer have `readyPath`, `exportChecks` and
   `migrationSwitches`.** The members were deprecated since 6.1.0 and no update step reads them. A host plugin whose
   `ops` hook returns one of them no longer type-checks; remove the member. `kestrel update` leaves such a member out of
