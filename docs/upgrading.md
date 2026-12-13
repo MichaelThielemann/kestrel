@@ -1227,7 +1227,8 @@ which for a project with a prune trigger is the first run after the update. The 
 written as `retentionDays` into the entry's `config`, also when it is 90, so the default never applies unnoticed.
 `kestrel upgrade fix --yes` writes `3650`, which keeps entries for ten years and shows the value
 in the config, where you can shorten it. The question is `retention-days:<file>:<n>` in an `--answers` file, `<n>`
-counting the module's entries in that file from 0. An entry that already has `retentionDays`, one whose `config` is not
+counting every `audit-persistence` entry of that file from 0, also one that has `retentionDays` or whose `config` the rule
+cannot read, so an entry keeps its number after another one has been written. An entry that already has `retentionDays`, one whose `config` is not
 an object literal or spreads another object, and a project without the module give no finding.
 
 #### storage-restore-checksum
