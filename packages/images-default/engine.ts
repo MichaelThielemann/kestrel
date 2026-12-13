@@ -1,24 +1,21 @@
 import { mkdir, stat, utimes, writeFile } from "node:fs/promises";
 import { dirname, extname, relative, resolve as resolvePath, sep } from "node:path";
-import { eachPage } from "@michaelthielemann/kestrel-contracts/helpers/paging";
-import { withEventIdentity } from "@michaelthielemann/kestrel-contracts/helpers/events.envelope";
-import type { MediaFile, MediaFilter, MediaScan } from "@michaelthielemann/kestrel-contracts/media";
+import type { MediaFile } from "@michaelthielemann/kestrel-contracts/media";
 import { contentMatchesMediaType } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
-import type { Document, Filter } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Filter } from "@michaelthielemann/kestrel-contracts/persistence";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Runtime } from "./runtime.ts";
-import { cropOf, errorMessage, EVENT_CHUNK, FAILURE_SAMPLE, fileOf, isEmptyFraming, NEW_ITEM_WINDOW_MS, NO_ATTEMPTS_LEFT, PAGE, parseSize, PLACEMENT_CONCURRENCY, pool, publicTreeOf, publicTypeOf, RENDERABLE, renderedCropOf, REPAIR_SAMPLE, sameRect, sizeNameOf, slotOf, takeTurns, TIMED_OUT, trashVersionOf, UNDECODABLE, VARIANTS_CHANGED, versionToken } from "./helpers.ts";
-import type { Content, CopyOutcome, FramingRow, Hidden, Images, ImagesStatus, ItemLease, Job, Lease, NewVariant, Original, Owner, Pruned, RenderSignals, Retired, Variant, VariantCounts, VariantState } from "./types.ts";
+import { cropOf, errorMessage, EVENT_CHUNK, FAILURE_SAMPLE, fileOf, NEW_ITEM_WINDOW_MS, NO_ATTEMPTS_LEFT, PAGE, parseSize, PLACEMENT_CONCURRENCY, pool, publicTreeOf, publicTypeOf, RENDERABLE, renderedCropOf, REPAIR_SAMPLE, sameRect, sizeNameOf, slotOf, takeTurns, TIMED_OUT, trashVersionOf, UNDECODABLE, versionToken } from "./helpers.ts";
+import type { Content, CopyOutcome, FramingRow, Hidden, Images, ImagesStatus, ItemLease, Job, Lease, NewVariant, Original, Pruned, RenderSignals, Retired, Variant, VariantState } from "./types.ts";
 import { FRAMING, HIDDEN, ITEMS, JOBS, PRUNED, RETIRED, VARIANTS } from "./collections.ts";
-import { type FramingView, framingView } from "./framed.ts";
-import { effectiveCrop, EMPTY_FRAMING, formatCrop, type Framing, parseCrop, parseFraming, type PixelCrop } from "./framing.ts";
+import { effectiveCrop, formatCrop, type Framing, parseCrop, parseFraming, type PixelCrop } from "./framing.ts";
 import { contentTypeOf, eligible, ELIGIBLE, type Planned, type Rendered } from "./generate.ts";
 import { orientedOriginalDimensions, plannedDimensions, plannedExt, plannedFormat } from "./plan.ts";
 import { mergeSizes, type Size, spec } from "./sizes.ts";
 
 export function createEngine(rt: Runtime) {
-  const { config, blobs, db, logger, library, renderImage, bus, now, baseSizes, baseSource, maxAttempts } = rt.env;
+  const { config, blobs, db, logger, library, renderImage, now, baseSizes, baseSource, maxAttempts } = rt.env;
   const { state } = rt;
 
   const { placingQueue, calls, itemTails, detections, waitingRenders, removing } = state;
@@ -35,159 +32,15 @@ export function createEngine(rt: Runtime) {
     return `${config.prefix}${mediaId}/${size}.${ext}`;
   }
 
-  async function currentVariants(mediaId: string): Promise<Result<Variant[], KestrelError>> {
-    const stored = await rowsOfItem(mediaId);
-    if (isErr(stored)) return stored;
-    return ok(state.effective.flatMap((size) => stored.value.get(size.name) ?? []));
-  }
-
-  function raiseVariantsChanged(ids: string[]): void {
-    if (bus === undefined || ids.length === 0) return;
-    for (let i = 0; i < ids.length; i += EVENT_CHUNK) {
-      const chunk = ids.slice(i, i + EVENT_CHUNK);
-      void bus.emit(VARIANTS_CHANGED, withEventIdentity(VARIANTS_CHANGED, { id: null, ids: chunk, identity: null, params: {} })).catch((cause: unknown) => {
-        logger.error(`images: ${VARIANTS_CHANGED} was rejected by a subscriber`, { ids: chunk, error: errorMessage(cause) });
-      });
-    }
-  }
-
-  function eachRow<T extends Document>(collection: string, filter: Filter, visit: (row: T) => Promise<Result<void, KestrelError>>): Promise<Result<void, KestrelError>> {
-    return eachPage<T, KestrelError>(db, collection, { filter, pageSize: PAGE }, async (rows) => {
-      for (const row of rows) {
-        const visited = await visit(row);
-        if (isErr(visited)) return visited;
-      }
-      return ok(undefined);
-    });
-  }
-
-  async function orphanedVariants(accounted: number): Promise<Result<{ sizes: string[]; variants: number }, KestrelError>> {
-    const total = await db.count(VARIANTS, {});
-    if (isErr(total)) return total;
-    if (total.value === accounted) return ok({ sizes: [], variants: 0 });
-    const declared = new Set(state.effective.map((size) => size.name));
-    const counts = new Map<string, number>();
-    const walked = await eachRow<Variant>(VARIANTS, {}, async (row) => {
-      if (!declared.has(row.size)) counts.set(row.size, (counts.get(row.size) ?? 0) + 1);
-      return ok(undefined);
-    });
-    if (isErr(walked)) return walked;
-    return ok({ sizes: [...counts.keys()].sort(), variants: [...counts.values()].reduce((sum, n) => sum + n, 0) });
-  }
-
-  async function readMedia(mediaId: string): Promise<Result<MediaFile | null, KestrelError>> {
-    return library.file(mediaId);
-  }
-
-  async function isHidden(mediaId: string): Promise<Result<boolean, KestrelError>> {
-    const marked = await db.count(HIDDEN, { mediaId, hidden: true });
-    return isErr(marked) ? marked : ok(marked.value > 0);
-  }
-
-  async function hiddenAmong(mediaIds: string[]): Promise<Result<Set<string>, KestrelError>> {
-    const found = new Set<string>();
-    for (let i = 0; i < mediaIds.length; i += EVENT_CHUNK) {
-      const page = await db.findMany<Hidden>(HIDDEN, { mediaId: { in: mediaIds.slice(i, i + EVENT_CHUNK) }, hidden: true }, { limit: EVENT_CHUNK });
-      if (isErr(page)) return page;
-      for (const row of page.value.items) found.add(row.mediaId);
-    }
-    return ok(found);
-  }
-
-  function storedFraming(row: FramingRow): Framing {
-    const parsed = parseFraming({ focus: row.focus, crops: row.crops });
-    if (parsed.ok) return parsed.value;
-    logger.error(`images: the stored framing of media/${row.mediaId} is invalid and is read as empty`, { mediaId: row.mediaId, error: parsed.error });
-    return EMPTY_FRAMING;
-  }
-
-  async function readFraming(mediaId: string): Promise<Result<Framing | null, KestrelError>> {
-    const found = await db.findOne<FramingRow>(FRAMING, { mediaId });
-    if (isErr(found)) return found;
-    return ok(found.value === null ? null : storedFraming(found.value));
-  }
-
-  async function writeFraming(mediaId: string, framing: Framing, width: number, height: number): Promise<Result<void, KestrelError>> {
-    if (isEmptyFraming(framing)) {
-      const removed = await db.deleteMany(FRAMING, { mediaId });
-      return isErr(removed) ? removed : ok(undefined);
-    }
-    const fields = { focus: framing.focus, crops: framing.crops, width, height, updatedAt: now() };
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      const found = await db.findOne<FramingRow>(FRAMING, { mediaId });
-      if (isErr(found)) return found;
-      if (found.value !== null) {
-        const updated = await db.updateOne<FramingRow>(FRAMING, found.value.id, fields);
-        return isErr(updated) ? updated : ok(undefined);
-      }
-      const created = await db.createOne<FramingRow>(FRAMING, { mediaId, ...fields });
-      if (!isErr(created)) return ok(undefined);
-      if (created.error.code !== "CONFLICT") return created;
-    }
-    return err(failure("TRANSIENT", `images: the framing of media/${mediaId} was written by another process at the same time – set it again`));
-  }
-
-  async function framingRowsOf(mediaIds: string[]): Promise<Result<Map<string, FramingRow>, KestrelError>> {
-    const stored = new Map<string, FramingRow>();
-    for (let i = 0; i < mediaIds.length; i += EVENT_CHUNK) {
-      const chunk = mediaIds.slice(i, i + EVENT_CHUNK);
-      const page = await db.findMany<FramingRow>(FRAMING, { mediaId: { in: chunk } }, { limit: chunk.length });
-      if (isErr(page)) return page;
-      for (const row of page.value.items) stored.set(row.mediaId, row);
-    }
-    return ok(stored);
-  }
-
-  async function framingsOf(mediaIds: string[]): Promise<Result<Map<string, FramingView>, KestrelError>> {
-    const read = await framingRowsOf(mediaIds);
-    if (isErr(read)) return read;
-    const stored = read.value;
-    const planned = await variantsOf(mediaIds.filter((id) => !stored.has(id)));
-    if (isErr(planned)) return planned;
-    const views = new Map<string, FramingView>();
-    for (const id of mediaIds) {
-      const row = stored.get(id);
-      if (row !== undefined) {
-        views.set(id, framingView(storedFraming(row), state.effective, row.width, row.height));
-        continue;
-      }
-      const sized = (planned.value.get(id) ?? []).find((variant) => (variant.originalWidth ?? 0) > 0 && (variant.originalHeight ?? 0) > 0);
-      views.set(id, framingView(EMPTY_FRAMING, state.effective, sized?.originalWidth ?? 0, sized?.originalHeight ?? 0));
-    }
-    return ok(views);
-  }
-
-  async function markHidden(mediaId: string, hidden: boolean, version: number | undefined): Promise<Result<boolean, KestrelError>> {
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      const found = await db.findOne<Hidden>(HIDDEN, { mediaId });
-      if (isErr(found)) return found;
-      const row = found.value;
-      if (row === null) {
-        if (!hidden && version === undefined) return ok(true);
-        const created = await db.createOne<Hidden>(HIDDEN, { mediaId, hidden, version: version ?? 0, updatedAt: now() });
-        if (isErr(created)) {
-          if (created.error.code === "CONFLICT") continue;
-          return created;
-        }
-        return ok(true);
-      }
-      if (version !== undefined && version < row.version) return ok(false);
-      const updated = await db.updateMany<Hidden>(HIDDEN, { id: row.id, hidden: row.hidden, version: row.version }, { hidden, version: version ?? row.version, updatedAt: now() });
-      if (isErr(updated)) return updated;
-      if (updated.value > 0) return ok(true);
-    }
-    return err(failure("TRANSIENT", `images: media/${mediaId} was hidden and shown at the same time – hide or show it again`));
-  }
-
   async function putCopy(mediaId: string, file: string, data: Uint8Array, contentType: string): Promise<Result<boolean, KestrelError>> {
     const key = copyKey(mediaId, file);
     for (let attempt = 0; attempt < 3; attempt += 1) {
-      const hidden = await isHidden(mediaId);
+      const hidden = await rt.store.isHidden(mediaId);
       if (isErr(hidden)) return hidden;
       if (hidden.value) return ok(false);
       const put = await blobs.put(key, data, { contentType });
       if (isErr(put)) return put;
-      const hiddenMeanwhile = await isHidden(mediaId);
+      const hiddenMeanwhile = await rt.store.isHidden(mediaId);
       if (isErr(hiddenMeanwhile)) return hiddenMeanwhile;
       if (!hiddenMeanwhile.value) return ok(true);
       const withdrawn = await blobs.remove(key);
@@ -213,35 +66,6 @@ export function createEngine(rt: Runtime) {
     return ok(loaded.value === null ? null : { data: loaded.value.data, publishedType: loaded.value.file.publishedType });
   }
 
-  async function eachMediaFile(filter: MediaFilter, visit: (file: MediaFile) => Promise<Result<void, KestrelError>>): Promise<Result<void, KestrelError>> {
-    let after: string | null = null;
-    for (;;) {
-      const page: Result<MediaScan, KestrelError> = await library.scan(filter, { after, limit: PAGE });
-      if (isErr(page)) return page;
-      for (const file of page.value.items) {
-        const visited = await visit(file);
-        if (isErr(visited)) return visited;
-      }
-      if (page.value.next === null) return ok(undefined);
-      after = page.value.next;
-    }
-  }
-
-  async function rowsOfItem(mediaId: string): Promise<Result<Map<string, Variant>, KestrelError>> {
-    const stored = await db.findMany<Variant>(VARIANTS, { mediaId }, { sort: { id: "asc" }, limit: state.effective.length + 50 });
-    if (isErr(stored)) return stored;
-    return ok(new Map(stored.value.items.map((row) => [row.size, row])));
-  }
-
-  async function ownerOf(mediaId: string, file: string): Promise<Result<Owner, KestrelError>> {
-    const row = await db.findOne<Variant>(VARIANTS, { slot: slotOf(mediaId, sizeNameOf(file)) });
-    if (isErr(row)) return row;
-    if (row.value !== null && fileOf(row.value) === file) return ok({ row: row.value, retired: null });
-    const retired = await db.findOne<Retired>(RETIRED, { slot: slotOf(mediaId, file) });
-    if (isErr(retired)) return retired;
-    return ok({ row: null, retired: retired.value });
-  }
-
   async function contentFor(item: MediaFile, row: Variant | null): Promise<Result<Content | null, KestrelError>> {
     if (row !== null && row.state !== "planned" && row.bytes > 0) {
       const rendered = await blobs.get(row.key);
@@ -256,9 +80,9 @@ export function createEngine(rt: Runtime) {
 
   async function keepCopyOwned(lease: Lease, file: string, wroteRow: boolean): Promise<Result<boolean, KestrelError>> {
     const mediaId = lease.mediaId;
-    const media = await readMedia(mediaId);
+    const media = await rt.store.readMedia(mediaId);
     if (isErr(media)) return media;
-    const owner = await ownerOf(mediaId, file);
+    const owner = await rt.store.ownerOf(mediaId, file);
     if (isErr(owner)) return owner;
     if (media.value !== null && owner.value.row !== null) return ok(true);
     if (media.value !== null && owner.value.retired !== null) {
@@ -283,7 +107,7 @@ export function createEngine(rt: Runtime) {
     if (!heldOther) return ok("written");
     const renewed = await rt.leases.updateAsRead(row, { renders: Math.max((row.renders ?? 0) + 1, 2) });
     if (isErr(renewed)) return renewed;
-    if (renewed.value !== null) raiseVariantsChanged([item.id]);
+    if (renewed.value !== null) rt.store.raiseVariantsChanged([item.id]);
     return ok("written");
   }
 
@@ -297,19 +121,19 @@ export function createEngine(rt: Runtime) {
     if (held.value !== null && held.value.byteLength === row.bytes) return ok(false);
     const requeued = await rt.leases.updateAsRead(row, { state: "pending", attempts: 0, error: null, renders: (row.renders ?? 0) + 1, updatedAt: now() });
     if (isErr(requeued)) return requeued;
-    if (requeued.value !== null) raiseVariantsChanged([lease.mediaId]);
+    if (requeued.value !== null) rt.store.raiseVariantsChanged([lease.mediaId]);
     return ok(requeued.value !== null);
   }
 
   async function removeRetiredRender(mediaId: string, file: string): Promise<Result<void, KestrelError>> {
-    const owner = await ownerOf(mediaId, file);
+    const owner = await rt.store.ownerOf(mediaId, file);
     if (isErr(owner)) return owner;
     if (owner.value.row !== null || owner.value.retired === null) return ok(undefined);
     return blobs.remove(`${config.prefix}${mediaId}/${file}`);
   }
 
   async function writeOwnedCopy(lease: Lease, media: MediaFile, file: string, heldSize?: number): Promise<Result<CopyOutcome, KestrelError>> {
-    const owner = await ownerOf(media.id, file);
+    const owner = await rt.store.ownerOf(media.id, file);
     if (isErr(owner)) return owner;
     if (owner.value.row !== null) return writeRowCopy(lease, media, owner.value.row, heldSize);
     if (owner.value.retired === null) return ok("skipped");
@@ -322,7 +146,7 @@ export function createEngine(rt: Runtime) {
   }
 
   async function settleWrites<T>(mediaId: string, outcome: Result<T, KestrelError>, whenGone: T): Promise<Result<T, KestrelError>> {
-    const media = await readMedia(mediaId);
+    const media = await rt.store.readMedia(mediaId);
     if (isErr(media)) return isErr(outcome) ? outcome : media;
     if (media.value !== null) return outcome;
     const removed = await removeVariants(mediaId);
@@ -341,7 +165,7 @@ export function createEngine(rt: Runtime) {
       },
       () => {
         waitingRenders.delete(mediaId);
-        return currentVariants(mediaId);
+        return rt.store.currentVariants(mediaId);
       },
     );
     waitingRenders.set(mediaId, promise);
@@ -388,7 +212,7 @@ export function createEngine(rt: Runtime) {
   }
 
   async function missingOriginal(item: MediaFile): Promise<Result<void, KestrelError>> {
-    const again = await readMedia(item.id);
+    const again = await rt.store.readMedia(item.id);
     if (isErr(again)) return again;
     if (again.value === null) return ok(undefined);
     return err(failure("INTERNAL", `images: the stored bytes of media/${item.id} are missing`));
@@ -444,7 +268,7 @@ export function createEngine(rt: Runtime) {
   }
 
   async function planItem(mediaId: string, lease: Lease): Promise<Result<{ changed: boolean }, KestrelError>> {
-    const media = await readMedia(mediaId);
+    const media = await rt.store.readMedia(mediaId);
     if (isErr(media)) return media;
     if (media.value === null || !eligible(media.value.contentType)) return ok({ changed: false });
     const item = media.value;
@@ -458,9 +282,9 @@ export function createEngine(rt: Runtime) {
   }
 
   async function placeItem(lease: Lease, item: MediaFile, touch: () => void): Promise<Result<{ changed: boolean }, KestrelError>> {
-    const stored = await rowsOfItem(item.id);
+    const stored = await rt.store.rowsOfItem(item.id);
     if (isErr(stored)) return stored;
-    const framed = await readFraming(item.id);
+    const framed = await rt.store.readFraming(item.id);
     if (isErr(framed)) return framed;
     return placeRows(lease, item, touch, stored.value, framed.value);
   }
@@ -591,17 +415,17 @@ export function createEngine(rt: Runtime) {
     for (const mediaId of mediaIds) {
       const planned = await planOne(mediaId);
       if (isErr(planned)) {
-        raiseVariantsChanged(changedIds);
+        rt.store.raiseVariantsChanged(changedIds);
         return planned;
       }
       if (planned.value.changed) changedIds.push(mediaId);
     }
-    raiseVariantsChanged(changedIds);
+    rt.store.raiseVariantsChanged(changedIds);
     return ok(undefined);
   }
 
   async function generateOnce(mediaId: string, lease: Lease): Promise<Result<Variant[], KestrelError>> {
-    const media = await readMedia(mediaId);
+    const media = await rt.store.readMedia(mediaId);
     if (isErr(media)) return media;
     if (media.value === null || !eligible(media.value.contentType)) return ok([]);
     const item = media.value;
@@ -616,7 +440,7 @@ export function createEngine(rt: Runtime) {
       },
     });
     const settled = touched ? await settleWrites(mediaId, outcome, []) : outcome;
-    if (recropped) raiseVariantsChanged([mediaId]);
+    if (recropped) rt.store.raiseVariantsChanged([mediaId]);
     return settled;
   }
 
@@ -627,7 +451,7 @@ export function createEngine(rt: Runtime) {
   async function renderItem(lease: Lease, item: MediaFile, signals: RenderSignals): Promise<Result<Variant[], KestrelError>> {
     const mediaId = item.id;
     const { touch } = signals;
-    const stored = await rowsOfItem(mediaId);
+    const stored = await rt.store.rowsOfItem(mediaId);
     if (isErr(stored)) return stored;
     const byName = stored.value;
 
@@ -642,7 +466,7 @@ export function createEngine(rt: Runtime) {
       }
       const { decodable, ow, oh } = dims.value;
       original = dims.value.original;
-      const framed = await readFraming(mediaId);
+      const framed = await rt.store.readFraming(mediaId);
       if (isErr(framed)) return framed;
       const fresh = await newRows(item, missing, decodable, ow, oh, framed.value);
       if (isErr(fresh)) return fresh;
@@ -737,7 +561,7 @@ export function createEngine(rt: Runtime) {
 
   async function dropStaleRender(item: MediaFile, row: Variant, original: Original): Promise<Result<null | "gone", KestrelError>> {
     const file = fileOf(row);
-    const owner = await ownerOf(item.id, file);
+    const owner = await rt.store.ownerOf(item.id, file);
     if (isErr(owner)) return owner;
     if (owner.value.row !== null) {
       const handed = await rt.leases.handBack(item.id, true);
@@ -832,7 +656,7 @@ export function createEngine(rt: Runtime) {
       const placed = await planOne(media.id);
       if (isErr(placed)) {
         if (placed.error.retryable) {
-          raiseVariantsChanged(changedIds);
+          rt.store.raiseVariantsChanged(changedIds);
           return placed;
         }
         logger.error(`images: sync job skipped media/${media.id}, it could not be placed`, { mediaId: media.id, error: placed.error.message });
@@ -842,7 +666,7 @@ export function createEngine(rt: Runtime) {
         const variants = await generate(media.id);
         if (isErr(variants)) {
           if (variants.error.retryable) {
-            raiseVariantsChanged(changedIds);
+            rt.store.raiseVariantsChanged(changedIds);
             return variants;
           }
           logger.error(`images: sync job skipped media/${media.id}, it could not be rendered`, { mediaId: media.id, error: variants.error.message });
@@ -856,7 +680,7 @@ export function createEngine(rt: Runtime) {
       const progressed = await db.updateOne<Job>(JOBS, job.id, { done, failed, updatedAt: now() });
       if (isErr(progressed)) return progressed;
     }
-    raiseVariantsChanged(changedIds);
+    rt.store.raiseVariantsChanged(changedIds);
     const cursor = page.value.next ?? page.value.items[page.value.items.length - 1]!.id;
     const finished = page.value.next === null;
     const advanced = await db.updateOne<Job>(JOBS, job.id, finished ? { done, failed, cursor, state: "done", finishedAt: now(), updatedAt: now() } : { done, failed, cursor, updatedAt: now() });
@@ -948,55 +772,6 @@ export function createEngine(rt: Runtime) {
     return promise;
   }
 
-  async function variantsOf(mediaIds: string[]): Promise<Result<Map<string, Variant[]>, KestrelError>> {
-    const map = new Map<string, Variant[]>();
-    for (const id of mediaIds) map.set(id, []);
-    for (let i = 0; i < mediaIds.length; i += 200) {
-      const chunk = mediaIds.slice(i, i + 200);
-      for (let offset = 0; ; offset += PAGE) {
-        const page = await db.findMany<Variant>(VARIANTS, { mediaId: { in: chunk } }, { sort: { id: "asc" }, limit: PAGE, offset });
-        if (isErr(page)) return page;
-        for (const row of page.value.items) map.get(row.mediaId)?.push(row);
-        if (page.value.items.length < PAGE) break;
-      }
-    }
-    return ok(map);
-  }
-
-  async function variantCounts(mediaIds: string[]): Promise<Result<Map<string, VariantCounts>, KestrelError>> {
-    const counts = new Map<string, VariantCounts>();
-    for (const id of mediaIds) counts.set(id, { done: 0, pending: 0, error: 0, failed: 0 });
-    if (mediaIds.length === 0) return ok(counts);
-
-    const described = await library.files(mediaIds);
-    if (isErr(described)) return described;
-    const eligibleIds = described.value.filter((file) => eligible(file.contentType)).map((file) => file.id);
-    if (eligibleIds.length === 0) return ok(counts);
-
-    const byMedia = await variantsOf(eligibleIds);
-    if (isErr(byMedia)) return byMedia;
-    const framings = await framingRowsOf(eligibleIds);
-    if (isErr(framings)) return framings;
-
-    for (const id of eligibleIds) {
-      const byName = new Map((byMedia.value.get(id) ?? []).map((row) => [row.size, row]));
-      const stored = framings.value.get(id);
-      const framing = stored === undefined ? null : storedFraming(stored);
-      const sized = stored !== undefined && stored.width > 0 && stored.height > 0;
-      const tally: VariantCounts = { done: 0, pending: 0, error: 0, failed: 0 };
-      for (const size of state.effective) {
-        const row = byName.get(size.name);
-        const cut = formatCrop(plannedCrop(size, sized, stored?.width ?? 0, stored?.height ?? 0, framing));
-        if (row !== undefined && row.state === "done" && row.spec === spec(size) && cropOf(row) === renderedCropOf(row) && renderedCropOf(row) === cut) tally.done += 1;
-        else if (row !== undefined && row.state === "error") tally.error += 1;
-        else if (row !== undefined && row.state === "failed") tally.failed += 1;
-        else tally.pending += 1;
-      }
-      counts.set(id, tally);
-    }
-    return ok(counts);
-  }
-
   async function removeVariants(mediaId: string): Promise<Result<number, KestrelError>> {
     let removed = 0;
     for (;;) {
@@ -1059,7 +834,7 @@ export function createEngine(rt: Runtime) {
 
   async function retiredPathsOf(name: string): Promise<Result<Retired[], KestrelError>> {
     const found: Retired[] = [];
-    const walked = await eachRow<Retired>(RETIRED, {}, async (row) => {
+    const walked = await rt.store.eachRow<Retired>(RETIRED, {}, async (row) => {
       if (sizeNameOf(row.file) === name) found.push(row);
       return ok(undefined);
     });
@@ -1085,7 +860,7 @@ export function createEngine(rt: Runtime) {
     const variant = found.value;
     if (variant === null) return ok(null);
     const mediaId = variant.mediaId;
-    const media = await readMedia(mediaId);
+    const media = await rt.store.readMedia(mediaId);
     if (isErr(media)) return media;
     if (media.value === null) {
       const removed = await removeVariants(mediaId);
@@ -1150,7 +925,7 @@ export function createEngine(rt: Runtime) {
 
   async function removeCopiesOfGoneItem(mediaId: string): Promise<Result<void, KestrelError>> {
     return rt.leases.exclusive(mediaId, async () => {
-      const media = await readMedia(mediaId);
+      const media = await rt.store.readMedia(mediaId);
       if (isErr(media)) return media;
       if (media.value !== null) return ok(undefined);
       const removed = await removeVariants(mediaId);
@@ -1164,17 +939,17 @@ export function createEngine(rt: Runtime) {
       ids.add(row.mediaId);
       return ok(undefined);
     };
-    const variants = await eachRow<Variant>(VARIANTS, {}, collect);
+    const variants = await rt.store.eachRow<Variant>(VARIANTS, {}, collect);
     if (isErr(variants)) return variants;
-    const retired = await eachRow<Retired>(RETIRED, {}, collect);
+    const retired = await rt.store.eachRow<Retired>(RETIRED, {}, collect);
     if (isErr(retired)) return retired;
-    const pruned = await eachRow<Pruned>(PRUNED, {}, collect);
+    const pruned = await rt.store.eachRow<Pruned>(PRUNED, {}, collect);
     if (isErr(pruned)) return pruned;
-    const marked = await eachRow<Hidden>(HIDDEN, {}, collect);
+    const marked = await rt.store.eachRow<Hidden>(HIDDEN, {}, collect);
     if (isErr(marked)) return marked;
-    const framings = await eachRow<FramingRow>(FRAMING, {}, collect);
+    const framings = await rt.store.eachRow<FramingRow>(FRAMING, {}, collect);
     if (isErr(framings)) return framings;
-    const leases = await eachRow<ItemLease>(ITEMS, {}, collect);
+    const leases = await rt.store.eachRow<ItemLease>(ITEMS, {}, collect);
     if (isErr(leases)) return leases;
     const all = [...ids];
     for (let i = 0; i < all.length && !state.closed; i += EVENT_CHUNK) {
@@ -1194,22 +969,22 @@ export function createEngine(rt: Runtime) {
 
   async function removeForeignCopy(lease: Lease, key: string, file: string): Promise<Result<boolean, KestrelError>> {
     const mediaId = lease.mediaId;
-    const hidden = await isHidden(mediaId);
+    const hidden = await rt.store.isHidden(mediaId);
     if (isErr(hidden)) return hidden;
     if (hidden.value) {
       const dropped = await blobs.remove(key);
       return isErr(dropped) ? dropped : ok(true);
     }
-    const media = await readMedia(mediaId);
+    const media = await rt.store.readMedia(mediaId);
     if (isErr(media)) return media;
     if (media.value !== null) {
-      const owner = await ownerOf(mediaId, file);
+      const owner = await rt.store.ownerOf(mediaId, file);
       if (isErr(owner)) return owner;
       if (owner.value.row !== null || owner.value.retired !== null) return ok(false);
     }
     const dropped = await blobs.remove(key);
     if (isErr(dropped)) return dropped;
-    const after = await readMedia(mediaId);
+    const after = await rt.store.readMedia(mediaId);
     if (isErr(after)) return after;
     if (after.value === null) return ok(true);
     const restored = await writeOwnedCopy(lease, after.value, file);
@@ -1218,11 +993,11 @@ export function createEngine(rt: Runtime) {
   }
 
   async function writeCopiesOf(mediaId: string, lease: Lease): Promise<Result<void, KestrelError>> {
-    const media = await readMedia(mediaId);
+    const media = await rt.store.readMedia(mediaId);
     if (isErr(media)) return media;
     if (media.value === null) return ok(undefined);
     const item = media.value;
-    const stored = await rowsOfItem(mediaId);
+    const stored = await rt.store.rowsOfItem(mediaId);
     if (isErr(stored)) return stored;
     const written = new Set<string>();
     for (const row of stored.value.values()) {
@@ -1231,7 +1006,7 @@ export function createEngine(rt: Runtime) {
       if (isErr(kept)) return kept;
       written.add(fileOf(row));
     }
-    return eachRow<Retired>(RETIRED, { mediaId }, async (row) => {
+    return rt.store.eachRow<Retired>(RETIRED, { mediaId }, async (row) => {
       if (written.has(row.file)) return ok(undefined);
       const kept = await writeOwnedCopy(lease, item, row.file);
       return isErr(kept) ? kept : ok(undefined);
@@ -1263,7 +1038,7 @@ export function createEngine(rt: Runtime) {
       respecced.push(...behind.value.items);
     }
     const unstarted: string[] = [];
-    const recent = await eachMediaFile({ ...ELIGIBLE, createdSince: at - NEW_ITEM_WINDOW_MS }, async (file) => {
+    const recent = await rt.store.eachMediaFile({ ...ELIGIBLE, createdSince: at - NEW_ITEM_WINDOW_MS }, async (file) => {
       if (unstarted.length >= REPAIR_SAMPLE) return ok(undefined);
       const has = await db.count(VARIANTS, { mediaId: file.id });
       if (isErr(has)) return has;
@@ -1324,7 +1099,7 @@ export function createEngine(rt: Runtime) {
     },
 
     async exists(mediaId) {
-      const media = await readMedia(mediaId);
+      const media = await rt.store.readMedia(mediaId);
       if (isErr(media)) return media;
       return ok(media.value !== null);
     },
@@ -1401,7 +1176,7 @@ export function createEngine(rt: Runtime) {
             affectedIds.add(variant.mediaId);
             const retired = await rt.leases.exclusive(variant.mediaId, () => deleteVariantPaths(variant.id));
             if (isErr(retired)) {
-              raiseVariantsChanged([...affectedIds]);
+              rt.store.raiseVariantsChanged([...affectedIds]);
               return retired;
             }
             if (retired.value === null) {
@@ -1420,7 +1195,7 @@ export function createEngine(rt: Runtime) {
         }
         sizesDeleted += 1;
       }
-      raiseVariantsChanged([...affectedIds]);
+      rt.store.raiseVariantsChanged([...affectedIds]);
       return ok({ sizes: sizesDeleted, variants: variantsDeleted });
     },
 
@@ -1454,7 +1229,7 @@ export function createEngine(rt: Runtime) {
         recent: recent.value.items.map((row) => ({ mediaId: row.mediaId, size: row.size, attempts: row.attempts, error: row.error, updatedAt: row.updatedAt })),
       };
       if (!state.registrySeen) return ok({ sizes: sizesOut, job: job.value, orphaned: { sizes: [], variants: 0 }, registrySeen: state.registrySeen, failed });
-      const orphaned = await orphanedVariants(declaredVariants);
+      const orphaned = await rt.store.orphanedVariants(declaredVariants);
       if (isErr(orphaned)) return orphaned;
       return ok({ sizes: sizesOut, job: job.value, orphaned: orphaned.value, registrySeen: state.registrySeen, failed });
     },
@@ -1472,17 +1247,17 @@ export function createEngine(rt: Runtime) {
       });
     },
 
-    variantsOf,
-    variantCounts,
+    variantsOf: rt.store.variantsOf,
+    variantCounts: rt.store.variantCounts,
 
     async read(mediaId, file) {
-      const hidden = await isHidden(mediaId);
+      const hidden = await rt.store.isHidden(mediaId);
       if (isErr(hidden)) return hidden;
       if (hidden.value) return ok(null);
-      const media = await readMedia(mediaId);
+      const media = await rt.store.readMedia(mediaId);
       if (isErr(media)) return media;
       if (media.value === null) return ok(null);
-      const owner = await ownerOf(mediaId, file);
+      const owner = await rt.store.ownerOf(mediaId, file);
       if (isErr(owner)) return owner;
       if (owner.value.row === null && owner.value.retired === null) return ok(null);
       const content = await contentFor(media.value, owner.value.row);
@@ -1499,14 +1274,14 @@ export function createEngine(rt: Runtime) {
       for (let offset = 0; ; offset += PAGE) {
         const page = await db.findMany<Variant>(VARIANTS, { state: "done" }, { sort: { id: "asc" }, limit: PAGE, offset });
         if (isErr(page)) return page;
-        const hidden = await hiddenAmong([...new Set(page.value.items.map((variant) => variant.mediaId))]);
+        const hidden = await rt.store.hiddenAmong([...new Set(page.value.items.map((variant) => variant.mediaId))]);
         if (isErr(hidden)) return hidden;
         for (const variant of page.value.items) {
           if (hidden.value.has(variant.mediaId)) {
             skipped += 1;
             continue;
           }
-          const media = await readMedia(variant.mediaId);
+          const media = await rt.store.readMedia(variant.mediaId);
           if (isErr(media)) return media;
           if (media.value === null) {
             skipped += 1;
@@ -1558,7 +1333,7 @@ export function createEngine(rt: Runtime) {
       let missing = 0;
 
       const ready = new Map<string, MediaFile>();
-      const snapshot = await eachMediaFile(ELIGIBLE, async (file) => {
+      const snapshot = await rt.store.eachMediaFile(ELIGIBLE, async (file) => {
         ready.set(file.id, file);
         return ok(undefined);
       });
@@ -1566,7 +1341,7 @@ export function createEngine(rt: Runtime) {
 
       const hidden = new Set<string>();
       const suspects = new Set<string>();
-      const surveyedHidden = await eachRow<Hidden>(HIDDEN, { hidden: true }, async (row) => {
+      const surveyedHidden = await rt.store.eachRow<Hidden>(HIDDEN, { hidden: true }, async (row) => {
         hidden.add(row.mediaId);
         if (!ready.has(row.mediaId)) suspects.add(row.mediaId);
         return ok(undefined);
@@ -1575,7 +1350,7 @@ export function createEngine(rt: Runtime) {
       const sizesOf = new Map<string, Set<string>>();
       const unplaced = new Set<string>();
       let renderOutstanding = false;
-      const surveyed = await eachRow<Variant>(VARIANTS, {}, async (row) => {
+      const surveyed = await rt.store.eachRow<Variant>(VARIANTS, {}, async (row) => {
         if (!ready.has(row.mediaId)) {
           suspects.add(row.mediaId);
           return ok(undefined);
@@ -1588,7 +1363,7 @@ export function createEngine(rt: Runtime) {
         return ok(undefined);
       });
       if (isErr(surveyed)) return surveyed;
-      const surveyedRetired = await eachRow<Retired>(RETIRED, {}, async (row) => {
+      const surveyedRetired = await rt.store.eachRow<Retired>(RETIRED, {}, async (row) => {
         if (!ready.has(row.mediaId)) suspects.add(row.mediaId);
         return ok(undefined);
       });
@@ -1607,7 +1382,7 @@ export function createEngine(rt: Runtime) {
         const placed = await planOne(mediaId);
         if (isErr(placed)) {
           if (placed.error.retryable) {
-            raiseVariantsChanged(changedIds);
+            rt.store.raiseVariantsChanged(changedIds);
             return placed;
           }
           logger.error(`images: public-copy sync could not place media/${mediaId}`, { mediaId, error: placed.error.message });
@@ -1620,7 +1395,7 @@ export function createEngine(rt: Runtime) {
           changedIds.push(mediaId);
         }
       }
-      raiseVariantsChanged(changedIds);
+      rt.store.raiseVariantsChanged(changedIds);
 
       const tree = publicTree();
       const listed = await blobs.list(tree);
@@ -1648,7 +1423,7 @@ export function createEngine(rt: Runtime) {
         if (kept.value === "missing") missing += 1;
         return ok(undefined);
       };
-      const copiedRows = await eachRow<Variant>(VARIANTS, {}, async (row) => {
+      const copiedRows = await rt.store.eachRow<Variant>(VARIANTS, {}, async (row) => {
         const media = ready.get(row.mediaId);
         if (media === undefined || row.state === "planned" || hidden.has(row.mediaId)) return ok(undefined);
         if (row.bytes > 0 && row.updatedAt < privateListedAt && privateSizes.get(row.key) !== row.bytes && names.includes(row.size)) {
@@ -1659,7 +1434,7 @@ export function createEngine(rt: Runtime) {
         return ensureCopy(media, fileOf(row), row.bytes > 0 ? (privateSizes.get(row.key) ?? media.size) : media.size);
       });
       if (isErr(copiedRows)) return copiedRows;
-      const copiedRetired = await eachRow<Retired>(RETIRED, {}, async (row) => {
+      const copiedRetired = await rt.store.eachRow<Retired>(RETIRED, {}, async (row) => {
         const media = ready.get(row.mediaId);
         if (media === undefined || hidden.has(row.mediaId) || owned.has(copyKey(row.mediaId, row.file))) return ok(undefined);
         if (privateSizes.has(`${config.prefix}${row.mediaId}/${row.file}`)) {
@@ -1687,20 +1462,20 @@ export function createEngine(rt: Runtime) {
     async hide(mediaIds, versions) {
       const versionOf = (mediaId: string): number | undefined => trashVersionOf(versions, mediaId);
       for (const mediaId of new Set(mediaIds)) {
-        const media = await readMedia(mediaId);
+        const media = await rt.store.readMedia(mediaId);
         if (isErr(media)) return media;
         if (media.value === null) continue;
         if (config.publicCopy === undefined) {
-          const marked = await markHidden(mediaId, true, versionOf(mediaId));
+          const marked = await rt.store.markHidden(mediaId, true, versionOf(mediaId));
           if (isErr(marked)) return marked;
           continue;
         }
         const asked = await rt.leases.askUnlessAsked(mediaId);
         if (isErr(asked)) return asked;
-        const marked = await markHidden(mediaId, true, versionOf(mediaId));
+        const marked = await rt.store.markHidden(mediaId, true, versionOf(mediaId));
         if (isErr(marked)) return marked;
         const withdraw = async (): Promise<Result<number, KestrelError>> => {
-          const still = await isHidden(mediaId);
+          const still = await rt.store.isHidden(mediaId);
           if (isErr(still)) return still;
           return still.value ? removeAllCopies(mediaId) : ok(0);
         };
@@ -1714,18 +1489,18 @@ export function createEngine(rt: Runtime) {
       const versionOf = (mediaId: string): number | undefined => trashVersionOf(versions, mediaId);
       for (const mediaId of new Set(mediaIds)) {
         if (config.publicCopy === undefined) {
-          const unmarked = await markHidden(mediaId, false, versionOf(mediaId));
+          const unmarked = await rt.store.markHidden(mediaId, false, versionOf(mediaId));
           if (isErr(unmarked)) return unmarked;
           continue;
         }
         const asked = await rt.leases.askUnlessAsked(mediaId);
         if (isErr(asked)) return asked;
-        const unmarked = await markHidden(mediaId, false, versionOf(mediaId));
+        const unmarked = await rt.store.markHidden(mediaId, false, versionOf(mediaId));
         if (isErr(unmarked)) return unmarked;
         const rewritten = await rt.leases.withItem(
           mediaId,
           async (lease): Promise<Result<void, KestrelError>> => {
-            const hidden = await isHidden(mediaId);
+            const hidden = await rt.store.isHidden(mediaId);
             if (isErr(hidden)) return hidden;
             return hidden.value ? ok(undefined) : writeCopiesOf(mediaId, lease);
           },
@@ -1737,14 +1512,14 @@ export function createEngine(rt: Runtime) {
       return ok(undefined);
     },
 
-    hidden: hiddenAmong,
+    hidden: rt.store.hiddenAmong,
 
     async setFraming(mediaId, input) {
-      const media = await readMedia(mediaId);
+      const media = await rt.store.readMedia(mediaId);
       if (isErr(media)) return media;
       const notFound = (): Result<never, KestrelError> => err(failure("NOT_FOUND", `images: media/${mediaId} not found`));
       if (media.value === null || !eligible(media.value.contentType)) return notFound();
-      const hidden = await isHidden(mediaId);
+      const hidden = await rt.store.isHidden(mediaId);
       if (isErr(hidden)) return hidden;
       if (hidden.value) return notFound();
       const dims = await originalDimensions(media.value);
@@ -1759,15 +1534,15 @@ export function createEngine(rt: Runtime) {
       const framing = parsed.value;
       let stored = false;
       const store = async (): Promise<Result<boolean, KestrelError>> => {
-        const still = await readMedia(mediaId);
+        const still = await rt.store.readMedia(mediaId);
         if (isErr(still)) return still;
         if (still.value === null) return notFound();
-        const hiddenMeanwhile = await isHidden(mediaId);
+        const hiddenMeanwhile = await rt.store.isHidden(mediaId);
         if (isErr(hiddenMeanwhile)) return hiddenMeanwhile;
         if (hiddenMeanwhile.value) return notFound();
-        const previous = await readFraming(mediaId);
+        const previous = await rt.store.readFraming(mediaId);
         if (isErr(previous)) return previous;
-        const written = await writeFraming(mediaId, framing, ow, oh);
+        const written = await rt.store.writeFraming(mediaId, framing, ow, oh);
         if (isErr(written)) return written;
         stored = true;
         return ok(!sameRect(previous.value?.focus ?? null, framing.focus));
@@ -1779,14 +1554,14 @@ export function createEngine(rt: Runtime) {
           const focusChanged = await store();
           if (isErr(focusChanged)) return focusChanged;
           const planned = await planItem(mediaId, lease);
-          if (planned.ok && planned.value.changed) raiseVariantsChanged([mediaId]);
-          else if (focusChanged.value) raiseVariantsChanged([mediaId]);
+          if (planned.ok && planned.value.changed) rt.store.raiseVariantsChanged([mediaId]);
+          else if (focusChanged.value) rt.store.raiseVariantsChanged([mediaId]);
           return isErr(planned) ? planned : ok(answer);
         },
         async () => {
           const focusChanged = await store();
           if (isErr(focusChanged)) return focusChanged;
-          if (focusChanged.value) raiseVariantsChanged([mediaId]);
+          if (focusChanged.value) rt.store.raiseVariantsChanged([mediaId]);
           return ok(answer);
         },
         { serveLater: true },
@@ -1795,7 +1570,7 @@ export function createEngine(rt: Runtime) {
       return saved;
     },
 
-    framingsOf,
+    framingsOf: rt.store.framingsOf,
 
     attach(kestrel) {
       const detecting = removeRowsOfGoneItems()
@@ -1855,5 +1630,5 @@ export function createEngine(rt: Runtime) {
     }
   }
 
-  return { raiseVariantsChanged, readMedia, isHidden, putCopy, removeAllCopies, rowsOfItem, generate, planItem, planIds, generateOnce, removeVariants, writeCopiesOf, api, settleBackground };
+  return { putCopy, removeAllCopies, generate, plannedCrop, planItem, planIds, generateOnce, removeVariants, writeCopiesOf, api, settleBackground };
 }

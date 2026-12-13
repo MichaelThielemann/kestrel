@@ -11,6 +11,7 @@ import { eligible } from "./generate.ts";
 export function createLeases(rt: Runtime) {
   const { config, db, logger, now, writerId } = rt.env;
   const { state } = rt;
+
   const { placingQueue, calls, itemTails } = state;
 
   const notifyIdle = (): void => {
@@ -215,7 +216,7 @@ export function createLeases(rt: Runtime) {
 
   async function converge(lease: Lease): Promise<Result<void, KestrelError>> {
     const mediaId = lease.mediaId;
-    const media = await rt.engine.readMedia(mediaId);
+    const media = await rt.store.readMedia(mediaId);
     if (isErr(media)) return media;
     if (media.value === null) {
       const removed = await rt.engine.removeVariants(mediaId);
@@ -223,7 +224,7 @@ export function createLeases(rt: Runtime) {
     }
     if (!eligible(media.value.contentType)) return ok(undefined);
     if (lease.redo) {
-      const stored = await rt.engine.rowsOfItem(mediaId);
+      const stored = await rt.store.rowsOfItem(mediaId);
       if (isErr(stored)) return stored;
       const written = [...stored.value.values()].filter((row) => row.error !== UNDECODABLE).map((row) => row.id);
       const requeued = written.length === 0 ? ok(0) : await db.updateMany<Variant>(VARIANTS, { id: { in: written }, state: { in: ["done", "error", "failed"] }, size: { in: state.effective.map((size) => size.name) } }, { state: "pending", attempts: 0, error: null, updatedAt: now() });
@@ -231,11 +232,11 @@ export function createLeases(rt: Runtime) {
     }
     const placed = await rt.engine.planItem(mediaId, lease);
     if (isErr(placed)) return placed;
-    if (placed.value.changed) rt.engine.raiseVariantsChanged([mediaId]);
+    if (placed.value.changed) rt.store.raiseVariantsChanged([mediaId]);
     const rendered = await rt.engine.generateOnce(mediaId, lease);
     if (isErr(rendered)) return rendered;
     if (config.publicCopy === undefined) return ok(undefined);
-    const hidden = await rt.engine.isHidden(mediaId);
+    const hidden = await rt.store.isHidden(mediaId);
     if (isErr(hidden)) return hidden;
     if (!hidden.value) return rt.engine.writeCopiesOf(mediaId, lease);
     const withdrawn = await rt.engine.removeAllCopies(mediaId);
