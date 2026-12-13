@@ -3,6 +3,7 @@ import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ok } from "@michaelthielemann/kestrel-contracts/errors";
+import { OpsError } from "../errors.ts";
 import type { ModuleStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import { createUpdateHarness, type UpdateHarness } from "./harness.fixture.ts";
 import { computePlan, pinsCutover, planHash, versionSet } from "./plan.ts";
@@ -158,6 +159,28 @@ describe("planning an update on a replica copy", () => {
     storages.list = [oldForm(3)];
     await computePlan(await h.context(), database(join(h.root, "copy.db")));
     expect(h.output.warn).toEqual([]);
+  });
+
+  const keepingSvgs = (): ModuleStorage => {
+    const base = oldForm(3);
+    return { ...base, migrations: base.migrations.map((m) => ({ ...m, plan: async () => ok({ counts: { items: 3, svgDemoted: 2 }, notes: [] }) })) };
+  };
+
+  it("refuses with exit 2 a conversion that would keep stored SVGs as downloads when the release has no SVG sanitizer", async () => {
+    const h = harness();
+    installPersistence(h.releaseDir);
+    storages.list = [keepingSvgs()];
+    const error = await computePlan(await h.context(), database(join(h.root, "copy.db"))).catch((caught: unknown) => caught);
+    expect(error instanceof OpsError ? [error.exitCode, error.message] : error).toEqual([2, "2 stored SVG(s) would be kept as downloads, because the release has no @michaelthielemann/kestrel-sanitize-svg to clean them with; install it in the project and bundle again"]);
+  });
+
+  it("plans the same conversion once the release has the SVG sanitizer installed", async () => {
+    const h = harness();
+    installPersistence(h.releaseDir);
+    symlinkSync(resolve(dirname(new URL(import.meta.url).pathname), "..", "..", "..", "sanitize-svg"), join(h.releaseDir, "node_modules", "@michaelthielemann", "kestrel-sanitize-svg"));
+    storages.list = [keepingSvgs()];
+    const found = await computePlan(await h.context(), database(join(h.root, "copy.db")));
+    expect(found.storage.map((m) => m.id)).toEqual(["media-default:key-layout"]);
   });
 
   it("finds nothing pending once the old form is gone", async () => {
