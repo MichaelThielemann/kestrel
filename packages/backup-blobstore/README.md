@@ -62,8 +62,11 @@ names a way that needs no running app: copy the newest version that matches its 
 checksum over `<key>-sha256`. On a running app the next `backup.run` writes the backup with its checksum again.
 
 With `versions: 0` there is no version to vouch for `<key>`: a `backup.run` that stops between its upload of `<key>`
-and of its checksum leaves a backup that the start refuses until the next `backup.run`, and a restore that reads
-between the two uploads is refused the same way. Setup warns when `restoreOnStart` is on with `versions: 0`. The
+and of its checksum leaves a backup that the start refuses, and a restore that reads between the two uploads is
+refused the same way. The boot error then names a repair in the store: download `<key>`, check it with SQLite's
+`integrity_check`, and write `{"sha256": <hex of the file>, "size": <bytes>}` over `<key>-sha256`, or put the file in
+place yourself. Do not start with `restoreOnStart` off and an empty database to run `backup.run`: it replaces the
+only backup. Setup warns when `restoreOnStart` is on with `versions: 0`. The
 checksum guards against a damaged or cut-off upload, not against someone who can write to the blobstore: they can
 replace the checksum along with the backup.
 

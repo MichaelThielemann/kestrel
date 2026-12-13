@@ -39,8 +39,11 @@ export function checksumKey(key: string, objectKey: string): string {
 
 type Comparison = "match" | "missing" | "unreadable" | { expected: { sha256: string; size: number }; actual: string };
 
-const startRemedy = (key: string): string =>
-  `To start, copy the newest version ${key}.<time> that matches its checksum over ${key}, and its checksum ${key}-sha256.<time> over ${key}-sha256. A backup that a release before 6.1 wrote has no checksum at all: start that project on 6.1 once and call backup.run there, or start with the file in place`;
+const startRemedy = (key: string, versions: number): string => {
+  const legacy = "A backup that a release before 6.1 wrote has no checksum at all: start that project on 6.1 once and call backup.run there, or start with the file in place";
+  if (versions > 0) return `To start, copy the newest version ${key}.<time> that matches its checksum over ${key}, and its checksum ${key}-sha256.<time> over ${key}-sha256. ${legacy}`;
+  return `With versions: 0 no version of ${key} exists to copy. If ${key} is the backup you want, download it, check it with SQLite's integrity_check, then write {"sha256": <hex of the file>, "size": <bytes>} over ${key}-sha256; or put the file in place yourself. Do not start with restoreOnStart off and an empty database to run backup.run: that replaces the only backup. ${legacy}`;
+};
 
 const sha256 = (data: Uint8Array): string => createHash("sha256").update(data).digest("hex");
 
@@ -200,7 +203,7 @@ export function createBackupBlobstore(config: Config, blobs: Blobstore, now: () 
     },
     async restoreWhenMissing(beforeCommit) {
       if (await exists(config.file)) return { restored: false, key: config.key, size: 0 };
-      const downloaded = await download(config.key, config.file, startRemedy(config.key), beforeCommit);
+      const downloaded = await download(config.key, config.file, startRemedy(config.key, config.versions), beforeCommit);
       if (isErr(downloaded)) throw new Error(downloaded.error.message, { cause: downloaded.error });
       if (downloaded.value === null) return { restored: false, key: config.key, size: 0 };
       return { restored: true, key: config.key, ...downloaded.value };

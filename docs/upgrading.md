@@ -699,8 +699,10 @@ object without a checksum, its boot error names these ways; none of them needs t
 checksum over `<key>`, and its checksum `<key>-sha256.<time>` over `<key>-sha256`.
 
 With `versions: 0`, `backup-blobstore` has no version to check `<key>` against when a `backup.run` stopped between
-its upload of `<key>` and of the checksum, and the start refuses that backup until the next `backup.run`. Setup warns
-when `restoreOnStart` is on with `versions: 0`.
+its upload of `<key>` and of the checksum, and the start refuses that backup. The boot error names a repair in the
+store: download `<key>`, check it with SQLite's `integrity_check`, and write `{"sha256": <hex>, "size": <bytes>}` over
+`<key>-sha256`. A `backup.run` from an empty database replaces the only backup. Setup warns when `restoreOnStart` is
+on with `versions: 0`.
 
 ### A field whose column has a type of the other kind stops the start
 

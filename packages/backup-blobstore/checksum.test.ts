@@ -228,6 +228,24 @@ describe("backup/blobstore checksums", () => {
     expect(staged.message).toContain("run backup.run again");
   });
 
+  it("names, without versions, a repair of the backup in the store and warns that a backup run from an empty database replaces it", async () => {
+    const dir = await workDir();
+    const blobs = store();
+    blobs.blobs.set(KEY, encode("second"));
+    blobs.blobs.set(checksumKey(KEY, KEY), encode(JSON.stringify(checksumOf(encode("first")))));
+    const restore = createBackupBlobstore({ file: join(dir, "kestrel.db"), key: KEY, restoreOnStart: true, versions: 0 }, blobs);
+    const error = await restore.restoreWhenMissing().then(
+      () => null,
+      (cause: unknown) => (cause instanceof Error ? cause.message : String(cause)),
+    );
+    expect(error).toContain("integrity_check");
+    expect(error).toContain(`over ${KEY}-sha256`);
+    expect(error).toContain("replaces the only backup");
+    expect(error).not.toContain("newest version");
+    expect(error).not.toContain("until the next");
+    expect(await exists(join(dir, "kestrel.db"))).toBe(false);
+  });
+
   it("checks the restore of a backup this release wrote", async () => {
     const dir = await workDir();
     await writeFile(join(dir, "src.db"), "hello");
@@ -306,7 +324,7 @@ describe("backup/blobstore checksums", () => {
             .then(
               async () => readFile(file, "utf8"),
               (cause: unknown) => {
-                expect(cause instanceof Error ? cause.message : "").toContain("To start, copy the newest version");
+                expect(cause instanceof Error ? cause.message : "").toContain(versions === 0 ? "With versions: 0 no version" : "To start, copy the newest version");
                 return "refused";
               },
             );
