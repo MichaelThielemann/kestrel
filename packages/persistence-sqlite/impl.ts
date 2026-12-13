@@ -63,7 +63,7 @@ const OPERATORS: Record<Op, string> = { eq: "=", ne: "!=", gt: ">", gte: ">=", l
 
 const STATEMENT_CACHE_LIMIT = 256;
 /** The SQLite column type `ensureCollection` declares for each field type. */
-export const COLUMN_TYPE: Record<FieldType, string> = { string: "TEXT", number: "REAL", boolean: "INTEGER", json: "TEXT" };
+export const COLUMN_TYPE: Readonly<Record<FieldType, string>> = { string: "TEXT", number: "REAL", boolean: "INTEGER", json: "TEXT" };
 
 function quote(identifier: string, what: string): string {
   if (!IDENTIFIER.test(identifier)) throw new Error(`persistence/sqlite: invalid ${what} "${identifier}"`);
