@@ -28,7 +28,7 @@ export const configSchema = z
     defaultLocale: z.string().regex(LOCALE_CODE, LOCALE_ISSUE).optional(),
     maxLimit: z.number().int().min(1).default(200),
     defaultLimit: z.number().int().min(1).optional(),
-    rejectNullRequired: z.boolean().default(false),
+    rejectNullRequired: z.boolean().default(true),
   })
   .strict()
   .refine((config) => config.defaultLimit === undefined || config.defaultLimit <= config.maxLimit, { message: "defaultLimit must not exceed maxLimit", path: ["defaultLimit"] });

@@ -109,6 +109,14 @@ against the rule reference.
   Rename the field in the model and move the stored values to the new column or key by hand.
 
   Upgrade rule: `boot/<code>`
+- `content-default`: **`rejectNullRequired` is `true` by default.** An update that sets a required field that is not
+  localized to an explicit `null` answers `400` `VALIDATION` (`content.update`, with `details.problems`) instead of
+  clearing the field, and the input schema of `content.update` in the manifest and in OpenAPI no longer lists `null`
+  for those fields. A client that clears a required field by sending `null` has to send a value, or the project sets
+  `rejectNullRequired: false` in the module's config to keep the old behaviour. `content@1` is unchanged and
+  `createContentDefault` still takes the option with `false` as its default.
+
+  Upgrade rule: none, by hand
 
 ### Added
 

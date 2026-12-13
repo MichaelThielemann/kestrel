@@ -1792,12 +1792,12 @@
               "type": "array",
               "items": {
                 "type": "string",
-                "minLength": 1
+                "pattern": "^[A-Za-z0-9_-]+$"
               }
             },
             "defaultLocale": {
               "type": "string",
-              "minLength": 1
+              "pattern": "^[A-Za-z0-9_-]+$"
             },
             "maxLimit": {
               "type": "integer",
@@ -1810,7 +1810,7 @@
             },
             "rejectNullRequired": {
               "type": "boolean",
-              "default": false
+              "default": true
             }
           },
           "required": [
@@ -1975,9 +1975,9 @@
             "secret": false,
             "set": false,
             "status": "default",
-            "value": false,
+            "value": true,
             "redacted": false,
-            "default": false
+            "default": true
           }
         ]
       },

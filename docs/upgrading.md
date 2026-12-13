@@ -472,6 +472,13 @@ one the route's `liveWhen` names. No rule edits this, because the right entry is
   `persistence-sqlite` collection that is a new column and an `UPDATE` that copies the old one. No rule renames
   these two names.
 
+### Writing `null` to a required field
+
+- `rejectNullRequired` of `content-default` is `true` by default: an update that sends `null` for a required field that
+  is not localized is `400`. Make the client send a value, or set `rejectNullRequired: false` in the module's config.
+  Before the switch, count the stored documents that hold `null` in such a field: this change refuses new nulls and
+  does not touch stored ones.
+
 ## Rule reference
 
 Every finding's `docs` field links to one of the anchors below.
