@@ -15,7 +15,8 @@ export const SYSTEM_FIELDS: ReadonlySet<string> = new Set(["id", "createdAt", "u
 const RESERVED = SYSTEM_FIELDS;
 /** The characters a locale code may contain: letters, digits, `_` and `-`. */
 export const LOCALE_CODE = /^[A-Za-z0-9_-]+$/;
-const RESERVED_FIELDS: ReadonlySet<string> = new Set(["sortable", "filter"]);
+/** The field names a content type may not declare: `sortable` and `filter` are step arguments of `content.list`. */
+export const RESERVED_FIELDS: ReadonlySet<string> = new Set(["sortable", "filter"]);
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const ISO_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
