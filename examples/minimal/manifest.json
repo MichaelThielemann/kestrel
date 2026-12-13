@@ -2049,7 +2049,7 @@
                   },
                   "requireTranslatedFields": {
                     "type": "boolean",
-                    "default": false
+                    "default": true
                   }
                 },
                 "additionalProperties": false
@@ -2121,7 +2121,7 @@
                 },
                 "labelField": "title",
                 "parentField": "parent",
-                "requireTranslatedFields": false
+                "requireTranslatedFields": true
               }
             },
             "redacted": false,

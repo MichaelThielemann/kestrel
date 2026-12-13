@@ -30,9 +30,9 @@ const OPTIONAL_TITLE: ContentModel = {
 };
 
 const routes = { pages: routeWith({ home: "home", liveWhen: { status: "published" }, requireTranslatedFields: true }) };
-const lenientRoutes = { pages: routeWith({ home: "home", liveWhen: { status: "published" } }) };
+const lenientRoutes = { pages: routeWith({ home: "home", liveWhen: { status: "published" }, requireTranslatedFields: false }) };
 
-describe("site/default routed paths with requireTranslatedFields: a live translation with its own slug needs its own title", () => {
+describe("site/default routed paths with requireTranslatedFields (the default): a live translation with its own slug needs its own title", () => {
   it("refuses the save with a field error on the slug field that says how to fix it, and keeps the document as it was", async () => {
     const { content } = await routedSite({ model: MODEL, routes });
     const page = expectOk(await content.create("pages", { slug: "seite", title: "Seite", status: "published" }, { locale: "de" }));
@@ -91,7 +91,7 @@ describe("site/default routed paths with requireTranslatedFields: a live transla
   });
 });
 
-describe("site/default routed paths without requireTranslatedFields", () => {
+describe("site/default routed paths with requireTranslatedFields: false", () => {
   it("saves a live translation with its own slug and no title, serves it with the default title and reports it incomplete", async () => {
     const { site, content } = await routedSite({ model: MODEL, routes: lenientRoutes });
     const page = expectOk(await content.create("pages", { slug: "seite", title: "Seite", status: "published" }, { locale: "de" }));

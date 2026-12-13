@@ -16,7 +16,7 @@ export interface Route {
   parentField: string | null;
   /** Documents of this type live under the page `mounts` assigns to the type, or at the top level without one. */
   mount: boolean;
-  /** Refuse a save that leaves a non-default locale live with a slug of its own while a required localized field, the title among them, is still empty there. */
+  /** Refuse a save that leaves a non-default locale live with a slug of its own while a required localized field, the title among them, is still empty there. Default `true`. */
   requireTranslatedFields: boolean;
 }
 
@@ -36,7 +36,7 @@ export interface RoutesConfig {
 
 /** A route with every unset option at its default. */
 export function routeWith(input: Partial<Route> = {}): Route {
-  return { slugField: input.slugField ?? "slug", home: input.home ?? null, liveWhen: input.liveWhen ?? {}, labelField: input.labelField ?? "title", parentField: input.parentField ?? null, mount: input.mount ?? false, requireTranslatedFields: input.requireTranslatedFields ?? false };
+  return { slugField: input.slugField ?? "slug", home: input.home ?? null, liveWhen: input.liveWhen ?? {}, labelField: input.labelField ?? "title", parentField: input.parentField ?? null, mount: input.mount ?? false, requireTranslatedFields: input.requireTranslatedFields ?? true };
 }
 
 /** A route configuration with every unset option at its default. */

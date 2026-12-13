@@ -27,7 +27,7 @@ const routeSchema = z
     labelField: z.string().min(1).default("title"),
     parentField: z.string().min(1).optional(),
     mount: z.literal(true).optional(),
-    requireTranslatedFields: z.boolean().default(false),
+    requireTranslatedFields: z.boolean().default(true),
   })
   .strict();
 

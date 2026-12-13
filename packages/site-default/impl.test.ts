@@ -7,6 +7,7 @@ import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/test
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { createSiteDefault, publicPath, splitPath } from "./impl.ts";
 import { routedSite } from "./__fixtures__/routed.ts";
+import { routeWith } from "./routes.ts";
 
 async function make(model: ContentModel = SITE_TEST_MODEL) {
   const content = await createContentDefault(model, createFakePersistence());
@@ -17,7 +18,7 @@ siteContractTests(() => make());
 
 describe("routed", () => {
   siteContractTests(async () => {
-    const { site, content } = await routedSite();
+    const { site, content } = await routedSite({ routes: { pages: routeWith({ home: "home", liveWhen: { status: "published" }, requireTranslatedFields: false }) } });
     return { site, content };
   });
 });

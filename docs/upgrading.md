@@ -481,6 +481,14 @@ one the route's `liveWhen` names. No rule edits this, because the right entry is
 - A `date` value written as an ISO string with a time and no offset is `400`. A client appends `Z` or the offset it
   means, or sends milliseconds; a plain date stays valid and means midnight UTC.
 
+### Publishing a translation that has a slug and no title
+
+`requireTranslatedFields` of every `site-default` route is `true` by default. A save that leaves a locale other than
+the default locale live with its own slug while a required localized field, the title among them, is empty is `400`
+on the slug field. This also hits a save in the default locale when the status is shared by all locales and another
+locale holds only a slug. Fill the field, remove the slug in that locale, or set `requireTranslatedFields: false` on
+the route to keep the 6.x behaviour. Rows stored in that state before stay as they are.
+
 ## Rule reference
 
 Every finding's `docs` field links to one of the anchors below.

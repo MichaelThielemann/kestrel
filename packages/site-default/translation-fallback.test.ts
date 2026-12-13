@@ -21,7 +21,7 @@ const MODEL: ContentModel = {
 
 describe("site/default: a published translation with its own slug and no title of its own", () => {
   it("is served with the default locale's title, while _translations reports it as incomplete", async () => {
-    const { site, content } = await routedSite({ model: MODEL, routes: { pages: routeWith({ home: "home", liveWhen: { status: "published" } }) } });
+    const { site, content } = await routedSite({ model: MODEL, routes: { pages: routeWith({ home: "home", liveWhen: { status: "published" }, requireTranslatedFields: false }) } });
     const page = expectOk(await content.create("pages", { slug: "seite", title: "Seite", status: "published" }, { locale: "de" }));
     expectOk(await content.update("pages", page.id, { slug: "page", status: "published" }, { locale: "en" }));
 

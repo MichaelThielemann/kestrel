@@ -178,9 +178,9 @@ describe("site/default routed: boot", () => {
 describe("site/default routed: requireTranslatedFields", () => {
   const save = (kestrel: Kestrel, pipeline: string, payload: Record<string, unknown>, params: Record<string, string> = {}) => kestrel.run(pipeline, { trigger: http, payload, params });
 
-  it("is a boolean route option that defaults to false", () => {
-    expect(configSchema.parse({ routes: { pages: {} } }).routes.pages?.requireTranslatedFields).toBe(false);
-    expect(configSchema.parse({ routes: { pages: { requireTranslatedFields: true } } }).routes.pages?.requireTranslatedFields).toBe(true);
+  it("is a boolean route option that defaults to true", () => {
+    expect(configSchema.parse({ routes: { pages: {} } }).routes.pages?.requireTranslatedFields).toBe(true);
+    expect(configSchema.parse({ routes: { pages: { requireTranslatedFields: false } } }).routes.pages?.requireTranslatedFields).toBe(false);
     expect(() => configSchema.parse({ routes: { pages: { requireTranslatedFields: "yes" } } })).toThrow();
   });
 
@@ -190,7 +190,7 @@ describe("site/default routed: requireTranslatedFields", () => {
     expect(routesHash(strict, MODEL)).toBe(routesHash(base, MODEL));
   });
 
-  it("refuses a title-less live translation with its own slug only when the route sets it", async () => {
+  it("refuses a title-less live translation with its own slug unless the route switches it off", async () => {
     for (const [requireTranslatedFields, accepted] of [[false, true], [true, false]] as const) {
       const { kestrel } = await bootRouted({ site: { routes: { pages: { ...ROUTES.pages, requireTranslatedFields } } } });
       const created = await save(kestrel, "createPage", { slug: "seite", title: "Seite", status: "published" });

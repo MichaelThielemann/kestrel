@@ -125,6 +125,18 @@ against the rule reference.
 
   Upgrade rule: none, by hand
 
+- `site-default`: **`requireTranslatedFields` is `true` by default on every route.** A save that leaves a locale other
+  than the default locale live with a slug of its own while its required localized fields, the title among them, are
+  still empty is refused with `VALIDATION` on the slug field; that includes publishing the default locale of a page
+  whose status is shared by all locales while another locale holds only a slug. The check adds one `content.get` per checked locale to such a save. Rows stored in that
+  state before keep working, and the default locale is never checked. Add the missing fields or remove the slug in
+  that locale, or set `requireTranslatedFields: false` on the route in the module's config to keep the previous
+  behaviour. The `site@1` contract
+  suite seeds exactly such a save, so an implementation tested against it runs the suite with the check off, as
+  `site-default` does.
+
+  Upgrade rule: none, by hand
+
 ### Added
 
 - `transfer-default`: steps `transfer.readJob:<kind>`, `transfer.readReport:<kind>` and `transfer.cancelJob:<kind>`,
