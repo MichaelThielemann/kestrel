@@ -188,9 +188,47 @@ function warningRecorder(): { logger: Logger; warnings: Warning[] } {
 }
 
 describe("persistence/sqlite: schema drift on an existing table", () => {
-  it("warns once per column whose declared type differs from the stored one, and still answers ok", async () => {
+  it("refuses a column stored as text that is declared as a number with CONFLICT, before it changes the table", async () => {
     const { logger, warnings } = warningRecorder();
     const db = createPersistenceSqlite({ file: ":memory:" }, { logger });
+    expectOk(await db.ensureCollection("docs", { views: "string", title: "string" }));
+    expectOk(await db.createOne("docs", { id: "1", views: "9", title: "a" }));
+
+    const error = expectErr(await db.ensureCollection("docs", { views: "number", title: "string", added: "string" }), "CONFLICT");
+
+    expect(error.retryable).toBe(false);
+    expect(error.message).toContain('"docs.views" is declared as REAL but stored as TEXT');
+    expect(error.message).toContain("Declare the field with its stored type again");
+    expect(error.details).toEqual({ collection: "docs", columns: [{ field: "views", stored: "TEXT", declared: "REAL" }] });
+    expect(warnings).toHaveLength(0);
+    expectOk(await db.ensureCollection("docs", { views: "string", title: "string" }));
+    expect(expectOk(await db.findOne("docs", { id: "1" }))).toEqual({ id: "1", views: "9", title: "a" });
+  });
+
+  it("refuses a column stored as a number that is declared as text, naming every such column", async () => {
+    const db = createPersistenceSqlite({ file: ":memory:" });
+    expectOk(await db.ensureCollection("docs", { views: "number", shown: "boolean", title: "string" }));
+    const error = expectErr(await db.ensureCollection("docs", { views: "string", shown: "json", title: "string" }), "CONFLICT");
+    expect(error.details).toEqual({ collection: "docs", columns: [{ field: "views", stored: "REAL", declared: "TEXT" }, { field: "shown", stored: "INTEGER", declared: "TEXT" }] });
+  });
+
+  it("warns, and answers ok, for a stored type of the same comparison class and for a column without a type", async () => {
+    const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-sqlite-"));
+    const file = join(dir, "t.db");
+    const raw = new DatabaseSync(file);
+    raw.exec('CREATE TABLE "t" ("id" TEXT PRIMARY KEY, "a" INTEGER, "b" REAL, "c", "d" VARCHAR(20))');
+    raw.close();
+    const { logger, warnings } = warningRecorder();
+    const db = createPersistenceSqlite({ file }, { logger });
+    expectOk(await db.ensureCollection("t", { a: "number", b: "boolean", c: "string", d: "json" }));
+    expect(warnings.map((w) => w.data?.field)).toEqual(["a", "b", "c", "d"]);
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("warns once per column whose declared type differs from the stored one, and still answers ok, with incompatibleColumns set to warn", async () => {
+    const { logger, warnings } = warningRecorder();
+    const db = createPersistenceSqlite({ file: ":memory:", incompatibleColumns: "warn" }, { logger });
     expectOk(await db.ensureCollection("docs", { views: "string", title: "string" }));
     expectOk(await db.createOne("docs", { id: "1", views: "9", title: "a" }));
     expect(warnings).toHaveLength(0);

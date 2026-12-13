@@ -78,7 +78,7 @@ function quickCheckOk(file: string): boolean {
 }
 
 interface PersistenceSqliteModule {
-  createPersistenceSqlite(config: { file: string }, deps?: { logger?: unknown }): Persistence & { close(): void };
+  createPersistenceSqlite(config: { file: string; incompatibleColumns?: "warn" }, deps?: { logger?: unknown }): Persistence & { close(): void };
 }
 
 async function loadProjectPersistenceSqlite(root: string): Promise<PersistenceSqliteModule | undefined> {
@@ -682,7 +682,7 @@ export async function runDataStep(dbFile: string, root: string, plugins: readonl
     }
     const mod = await loadProjectPersistenceSqlite(root);
     if (mod === undefined) return { exitCode: 2, error: "the project's own @michaelthielemann/kestrel-persistence-sqlite could not be resolved; install the project's dependencies first" };
-    const db = mod.createPersistenceSqlite({ file: copy }, { logger: silentLogger });
+    const db = mod.createPersistenceSqlite({ file: copy, incompatibleColumns: "warn" }, { logger: silentLogger });
     let queued: { findings: Finding[]; error?: string };
     let counts: Record<string, Record<string, number | null>>;
     let mediaLayout: Finding[];

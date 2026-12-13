@@ -239,6 +239,16 @@ section and later are checked against the rule reference.
   an empty disk keeps failing to start until one of the two is done.
 
   Upgrade rule: none, by hand
+- `persistence-sqlite`: `ensureCollection` answers `CONFLICT` (`details.columns`) for a field declared as a number
+  or boolean whose existing column is stored as text, or the other way round, before it changes the table, where it
+  logged a warning and answered `ok`; the module that declares the field fails to boot. A different type of the same
+  kind, such as `INTEGER` for `REAL`, a column without a type and an orphaned column with values stay warnings.
+  Look for the warning `is declared as … but stored as …` in the log of the running 6.x instance and, for each field
+  it names, declare the field with its stored type again or rename it in two phases. `createPersistenceSqlite` takes
+  `incompatibleColumns: "warn"` for a tool that reads a copy with partial schemas; `kestrel upgrade data` and
+  `migrate` pass it.
+
+  Upgrade rule: none, by hand
 
 ### Added
 

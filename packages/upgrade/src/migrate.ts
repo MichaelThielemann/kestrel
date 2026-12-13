@@ -53,7 +53,7 @@ interface ClosablePersistence extends Persistence {
 }
 
 interface PersistenceSqliteModule {
-  createPersistenceSqlite(config: { file: string }, deps?: { logger?: unknown }): ClosablePersistence;
+  createPersistenceSqlite(config: { file: string; incompatibleColumns?: "warn" }, deps?: { logger?: unknown }): ClosablePersistence;
 }
 
 interface BlobstoreFilesystemModule {
@@ -263,7 +263,7 @@ export async function runMigrateStep(options: MigrateStepOptions): Promise<Migra
   const notes: string[] = [];
   if (mediaPrefix !== undefined) notes.push(`media/default converts to the key prefix "${mediaPrefix}" from ${configFrom}`);
   if (existsSync(`${dbFile}.instance`)) notes.push(`${dbFile}.instance exists: migrate neither takes nor honours the instance lock, so make sure no process uses this copy`);
-  const opened = persistence.createPersistenceSqlite({ file: dbFile }, { logger: silentLogger });
+  const opened = persistence.createPersistenceSqlite({ file: dbFile, incompatibleColumns: "warn" }, { logger: silentLogger });
   try {
     const stores: { db: Persistence; blobs: Blobstore } = { db: opened, blobs: filesystem.createBlobstoreFilesystem({ root: blobsDir }) };
     const { db, blobs } = options.wrap === undefined ? stores : options.wrap(stores);

@@ -691,6 +691,16 @@ Before the switch to 7.0, with the project running 6.1:
 A project on 6.0 moves to 6.1 first and takes both steps there. Generations and versions written before them stay
 in the store until retention removes them; a point-in-time restore into such a generation is refused.
 
+### A field whose column has a type of the other kind stops the start
+
+`persistence-sqlite` refuses a field declared as a number or boolean whose existing column is stored as text, or a
+field declared as text or JSON whose column is stored as a number, where 6.x logged a warning at every start
+("is declared as REAL but stored as TEXT") and went on. The module that declares the field fails to boot. Before the
+switch, look for that warning in the log of the running 6.x instance. For each field it names, either declare the
+field with its stored type again, or, to keep the new type, rename it in two phases as described under
+[model-underscore-field](#model-underscore-field): add a new field with the new type, copy the values over with a
+migration, then remove the old field.
+
 ### A replica generation stamped ahead stops the start
 
 The rebuild of a missing file at the start refuses a generation whose snapshot is stamped more than five minutes
@@ -772,9 +782,11 @@ the previous release can still boot against the database and be rolled back to. 
 API or in a migration can empty a column the model no longer names, so the warning does not end by
 itself, and there is no setting that acknowledges it. The ways out are to declare the field again, or to
 empty the column directly on the database (`UPDATE "<table>" SET "<column>" = NULL` with the instance
-stopped and a backup taken), which gives up the rollback copy of those values. A column that was declared
-with another type than the stored one is reported the same way, once per start, and is not converted;
-a change between `string` and `json` is not reported, as both are `TEXT`.
+stopped and a backup taken), which gives up the rollback copy of those values. A field declared as a
+number or boolean whose column is stored as text, or the other way round, fails the start from 7.0 on (see
+[6.x → 7.0](#a-field-whose-column-has-a-type-of-the-other-kind-stops-the-start)); one stored with another
+type of the same kind, such as `INTEGER` for `REAL`, is reported the same way as the orphaned column, once
+per start, and is not converted; a change between `string` and `json` is not reported, as both are `TEXT`.
 
 #### runtime-bus-subscriber-queue
 A local module subscribes to `events@1` with `.on(...)` for an event a trigger also listens to.

@@ -11,7 +11,7 @@ import { err, failure, isErr, ok, type KestrelError, type Result } from "@michae
 import { fieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/persistence";
 import type { Document, FieldDefinition, FieldType, Filter, FindManyOptions, NewDocument, Page, PageWithoutTotal, Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence";
 
-import { warnSchemaDrift, type TableColumn } from "./schemaDrift.ts";
+import { incompatibleColumns, incompatibleError, warnSchemaDrift, type IncompatibleColumn, type TableColumn } from "./schemaDrift.ts";
 import { storageFaultOf, type StorageFault } from "./storageFault.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
@@ -21,6 +21,12 @@ export interface Config {
   acquireTimeoutMs?: number | undefined;
   scopeTimeoutMs?: number | undefined;
   reportStorageFaults?: boolean | undefined;
+  /**
+   * What `ensureCollection` does with an existing column whose stored type SQLite compares as text while the field is
+   * declared as a number or boolean, or the other way round: `"refuse"` (default) answers `CONFLICT` before it changes
+   * the table; `"warn"` logs it and goes on, for a tool that reads a copy of the database with partial schemas.
+   */
+  incompatibleColumns?: "refuse" | "warn" | undefined;
 }
 
 type FaultReporter = (cause: unknown) => void;
@@ -504,9 +510,12 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
           definitions[field] = fieldDefinition(raw);
         }
         const columns = Object.entries(definitions).map(([f, { type }]) => `${quote(f, "field")} ${COLUMN_TYPE[type]}`);
+        let refused: IncompatibleColumn[] = [];
         const created = run(() => {
           db.exec(`CREATE TABLE IF NOT EXISTS ${table} ("id" TEXT PRIMARY KEY${columns.map((c) => `, ${c}`).join("")})`);
           const existing = boundaryCast<TableColumn[]>(db.prepare(`PRAGMA table_info(${table})`).all(), "host");
+          if (config.incompatibleColumns !== "warn") refused = incompatibleColumns(definitions, existing, COLUMN_TYPE);
+          if (refused.length > 0) return;
           const existingNames = new Set(existing.map((c) => c.name));
           for (const [field, { type }] of Object.entries(definitions)) {
             if (!existingNames.has(field)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${quote(field, "field")} ${COLUMN_TYPE[type]}`);
@@ -526,6 +535,7 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
         });
         statements.clear();
         if (isErr(created)) return created;
+        if (refused.length > 0) return err(incompatibleError(name, refused));
         schemas.set(name, definitions);
         return ok();
       });

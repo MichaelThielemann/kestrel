@@ -1,10 +1,17 @@
 # persistence/sqlite
 `persistence@1` on top of Node's built-in `node:sqlite` (no native dependency). One table per
 collection, `id TEXT PRIMARY KEY`, columns from the schema (`boolean` as 0/1, `json` as text).
-`ensureCollection` adds missing columns to existing tables; it never drops or retypes them, and it
-warns about what it leaves behind: a column whose stored type differs from the declared one (collection,
-field, both types; the column is not converted) and a column the schema no longer names that still holds
-values (collection, column, count; the data stays for a rollback). The second warning repeats at every
+`ensureCollection` adds missing columns to existing tables; it never drops or retypes them. It refuses a field
+whose column is stored with a type SQLite compares as text while the field is declared as a number or boolean, or
+the other way round (`TEXT` against `REAL` or `INTEGER`, by SQLite's affinity rules): it answers `CONFLICT` naming
+the collection, each such field and both types (`details.columns`) before it changes the table, so the module that
+declared it fails to boot. Declare the field with its stored type again; to change the type, add a new field, move
+the values over with a migration and only then remove the old one. `createPersistenceSqlite` of `./impl` takes
+`incompatibleColumns: "warn"` to log such a column and go on instead, for a tool that reads a copy of the database
+with partial schemas, as `kestrel upgrade data` does. It warns about what it leaves behind: a column whose stored
+type differs from the declared one within the same comparison class, such as `INTEGER` for `REAL`, or has no type
+(collection, field, both types; the column is not converted) and a column the schema no longer names that still
+holds values (collection, column, count; the data stays for a rollback). The second warning repeats at every
 start: no call on the contract can empty a column the schema no longer names, so it ends only when the
 field is declared again or the column is emptied directly on the database; there is no acknowledgement. An
 empty orphaned column stays silent. `string` and `json` are both `TEXT` and

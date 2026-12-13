@@ -770,6 +770,23 @@ describe("runDataStep: translations published without a slug of their own", () =
     expect(findings[0]?.suggestion).not.toContain("geheimer-plan");
   });
 
+  it("reports one in a type with a localized number field, which the step reads as text from a column stored as a number", async () => {
+    const withRank = { ...contentConfig, types: { pages: { kind: "multi", fields: { ...contentConfig.types.pages.fields, rank: { type: "number", localized: true } } } } };
+    const root = await moduleProjectRoot([
+      { use: "@michaelthielemann/kestrel-content-default", config: withRank },
+      { use: "@michaelthielemann/kestrel-site-default", config: siteConfig },
+    ]);
+    const file = join(dir, "kestrel.db");
+    const db = createPersistenceSqlite({ file });
+    await db.ensureCollection("pages", { slug__de: "string", slug__en: "string", title__de: "string", title__en: "string", status__de: "string", status__en: "string", rank__de: "number", rank__en: "number" });
+    await db.createOne("pages", { id: "open", slug__de: "sommerfest", title__de: "Sommerfest", status__de: "published", title__en: "Summer party", status__en: "published", rank__de: 1, rank__en: 2 });
+    db.close();
+    const result = await runDataStep(file, root);
+    const findings = result.report?.findings.filter((f) => f.rule === "data/translation-slug") ?? [];
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.message).toContain("open (en)");
+  });
+
   it("reports a document published below a page without a slug in its locale, and a mounted one under such a page", async () => {
     const nested = {
       ...contentConfig,
