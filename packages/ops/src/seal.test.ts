@@ -190,6 +190,22 @@ describe("checksums of a rebuild", () => {
     }
   });
 
+  for (const [label, content] of [
+    ["not JSON", new TextEncoder().encode("{\"lineage\": 1, ")],
+    ["JSON that is no seal", jsonBytes({ kestrelVersion: "6.3.1" })],
+  ] as const) {
+    it(`refuses a generation whose seal is ${label} instead of rebuilding it unchecked`, async () => {
+      const r = await stoppedReplica(`unreadable-seal-${label.length}`, async (store, generation) => {
+        await store.put(`${PREFIXES.replica}gen/${generation}/sealed.json`, content);
+      });
+      try {
+        await expect(r.build()).rejects.toThrow("cannot be read as a seal");
+      } finally {
+        await r.dispose();
+      }
+    });
+  }
+
   it("still refuses an object that does not match its checksum in a generation without a seal", async () => {
     const r = await stoppedReplica("unsealed-mismatch", async (store, generation) => {
       await store.delete(`${PREFIXES.replica}gen/${generation}/sealed.json`);

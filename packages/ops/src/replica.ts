@@ -112,7 +112,7 @@ export function blobstoreOf(store: ObjectStore): Blobstore {
  * Rebuilds the database of `generation` from its snapshot and exactly the segments that listing shows into `outFile`,
  * which passes `quick_check`. A later listing that lags behind cannot drop a segment; a listing with a gap in its
  * segment numbers, a listed object that reads as missing and a database that fails `quick_check` are refused with an
- * {@link OpsError}, as is an object that does not match its checksum. A generation whose `sealed.json` names a Kestrel
+ * {@link OpsError}, as is an object that does not match its checksum and a `sealed.json` that cannot be read as a seal. A generation whose `sealed.json` names a Kestrel
  * version is rebuilt only from objects with a checksum; in any other generation, as releases before 6.1 and placements
  * wrote them, an object without a checksum is applied unchecked and counted in `unverified`. A store operation that throws, such as a timeout or an interruption, is thrown unchanged; of several, the one of the segment listed first.
  * With `at`, only the segments up to the first one stamped after it in key order are applied, and only a gap below
@@ -121,7 +121,9 @@ export function blobstoreOf(store: ObjectStore): Blobstore {
  */
 export async function buildDatabase(store: ObjectStore, prefix: string, generation: Generation, outFile: string, at?: number): Promise<{ generation: string; at: number; segments: number; unverified: number }> {
   const sealed = await store.get(markerKey(prefix, generation.name, "sealed"));
-  const strict = sealFrom(sealed === null ? null : parseJsonOrNull(sealed))?.kestrelVersion !== undefined;
+  const seal = sealed === null ? null : sealFrom(parseJsonOrNull(sealed));
+  if (sealed !== null && seal === null) throw new OpsError(`${markerKey(prefix, generation.name, "sealed")} cannot be read as a seal, so it is not known whether generation ${generation.name} must be rebuilt only from objects with a checksum; repair it, or remove it to rebuild the generation as one that no Kestrel version sealed`, 1, `${prefix}gen/${generation.name}`);
+  const strict = seal?.kestrelVersion !== undefined;
   const gap = missingSegments(generation, at === undefined ? numbered(generation) : numberedBefore(generation, at));
   if (gap.length > 0) throw new OpsError(at === undefined ? gapMessage(generation, gap) : gapUntilMessage(generation, gap, at), 1, `${prefix}gen/${generation.name}`);
   const listed = [generation.snapshot, ...generation.segments].filter((info): info is ObjectInfo => info !== null).map((info) => ({ key: info.key, size: info.size }));

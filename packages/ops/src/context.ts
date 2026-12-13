@@ -53,7 +53,7 @@ export interface UncheckedRebuild {
 }
 
 /** Reports a rebuild that applied objects without a checksum: one warning per generation and run, and an entry in {@link OpsContext.uncheckedRebuilds}. */
-export function reportUnchecked(ctx: OpsContext, built: { generation: string; unverified: number }): void {
+export function reportUnchecked(ctx: Pick<OpsContext, "out" | "uncheckedRebuilds">, built: { generation: string; unverified: number }): void {
   if (built.unverified === 0) return;
   const known = ctx.uncheckedRebuilds?.find((entry) => entry.generation === built.generation);
   if (known !== undefined) {
@@ -61,7 +61,7 @@ export function reportUnchecked(ctx: OpsContext, built: { generation: string; un
     return;
   }
   ctx.uncheckedRebuilds?.push({ generation: built.generation, count: built.unverified });
-  ctx.out.warn(`generation ${built.generation} was rebuilt with ${built.unverified} object(s) that carry no checksum, as a release before 6.1 wrote them, so they were not checked`);
+  ctx.out.warn(`generation ${built.generation} was rebuilt with at least ${built.unverified} object(s) that carry no checksum, as a release before 6.1 wrote them, so they were not checked`);
 }
 
 /** The replication runtime version a target reports, or null when it cannot tell. */

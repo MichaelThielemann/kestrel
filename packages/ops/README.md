@@ -51,7 +51,7 @@ Every rebuild of a replica generation (a backup, a restore, the plan and the los
 snapshot and segments against their checksums. A generation whose `sealed.json` names a Kestrel version is rebuilt
 only from objects with a checksum and refused otherwise; in any other generation, which a release before 6.1 or a
 placement wrote, an object without a checksum is applied unchecked, while every checksum that exists is still
-checked. Such a rebuild is reported once per generation and run on stderr (`generation <name> was rebuilt with <n>
+checked. Such a rebuild is reported once per generation and run on stderr (`generation <name> was rebuilt with at least <n>
 object(s) that carry no checksum, …`), and the `--json` document carries `uncheckedRebuilds: [{ generation, count
 }]`, `count` being the most objects one rebuild of the generation applied unchecked; the field is absent when every
 object was checked.
