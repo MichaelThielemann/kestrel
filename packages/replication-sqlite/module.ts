@@ -47,7 +47,7 @@ function unlistedSegmentsError(file: string, prefix: string, generation: string,
 
 function missingChecksumError(file: string, key: unknown, message: string): string {
   if (typeof key !== "string") return message;
-  const lastSegment = key.endsWith(".wal") ? `; when ${key} is the last segment of its generation, move it out of the replica to start from the generation without it` : "";
+  const lastSegment = key.endsWith(".wal") ? `; when ${key} is the last segment of its generation, move it out of the replica to start from the generation without it, which drops the transactions that segment committed; try kestrel restore --at of kestrel-ops first, which rebuilds the generation as far as its checksums allow` : "";
   return `replication/sqlite: refusing to restore ${file} from the replica: ${key} has no checksum ${key}.sha256: a release before 6.1 wrote it, or 6.1 stopped right after uploading it. To start, let the update of kestrel-ops (\`kestrel update prepare\` and the deploy) rebuild the replica, which promotes a generation with checksums, or start this project on 6.1 once and call replication.snapshot there${lastSegment}. See "Restores need a checksum" in the upgrade guide`;
 }
 

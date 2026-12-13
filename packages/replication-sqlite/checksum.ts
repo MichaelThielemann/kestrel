@@ -55,7 +55,7 @@ export async function verifyChecksum(blobs: Blobstore, key: string, data: Uint8A
   if (isErr(first)) return first;
   if (first.value.kind === "match") return ok(true);
   if (first.value.kind === "missing" && options.acceptMissing === true) return ok(false);
-  if (first.value.kind === "missing") return err(failure("CONFLICT", `replication/sqlite: ${key} has no checksum ${sumKey}, so it is not restored. A release before 6.1 wrote it, or the process that uploaded it stopped before it wrote the checksum. Restore another generation or point in time; a replica that a release before 6.1 wrote gets a generation with checksums from replication.snapshot under 6.1${key.endsWith(".wal") ? `; when ${key} is the last segment of its generation, moving it out of the replica restores the generation without it` : ""}`, { details: { ...details, missing: true } }));
+  if (first.value.kind === "missing") return err(failure("CONFLICT", `replication/sqlite: ${key} has no checksum ${sumKey}, so it is not restored. A release before 6.1 wrote it, or the process that uploaded it stopped before it wrote the checksum. Restore another generation or point in time; a replica that a release before 6.1 wrote gets a generation with checksums from replication.snapshot under 6.1${key.endsWith(".wal") ? `; when ${key} is the last segment of its generation, moving it out of the replica restores the generation without it and drops the transactions that segment committed; try kestrel restore --at of kestrel-ops first` : ""}`, { details: { ...details, missing: true } }));
   const again = await blobs.get(key);
   if (isErr(again)) return again;
   const second = again.value === null ? null : await compare(blobs, key, again.value);

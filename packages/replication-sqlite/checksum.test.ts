@@ -185,6 +185,8 @@ describe("replication/sqlite checksums", () => {
     const error = expectErr(await restoreFromBlobs(l.blobs, "replica/", {}, out), "CONFLICT");
     expect(error.message).toContain(`${segment} has no checksum`);
     expect(error.message).toContain(`when ${segment} is the last segment of its generation, moving it out of the replica restores the generation without it`);
+    expect(error.message).toContain("drops the transactions that segment committed");
+    expect(error.message).toContain("kestrel restore --at");
     expect(existsSync(out)).toBe(false);
     l.blobs.blobs.delete(segment);
     expectOk(await restoreFromBlobs(l.blobs, "replica/", {}, out));
@@ -357,5 +359,17 @@ describe("replication/sqlite start restore", () => {
     expect(message).toContain("let the update of kestrel-ops");
     expect(message).toContain("start this project on 6.1 once and call replication.snapshot there");
     expect(message).not.toContain("Restore another generation or point in time");
+  });
+
+  it("warns, when the start refuses the last WAL segment without a checksum, that moving it out drops its transactions", async () => {
+    const l = await replicaWithSegments();
+    const segment = l.segments.at(-1) ?? "";
+    l.blobs.blobs.delete(checksumKey(segment));
+    const message = await start(join(freshDir(), "live.db"), l.blobs).then(
+      () => "",
+      (cause: unknown) => (cause instanceof Error ? cause.message : String(cause)),
+    );
+    expect(message).toContain("drops the transactions that segment committed");
+    expect(message).toContain("kestrel restore --at");
   });
 });
