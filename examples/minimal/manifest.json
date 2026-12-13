@@ -3816,8 +3816,7 @@
             "retentionDays": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "default": 90,
-              "description": "How long an entry is kept, in days; `audit.prune` removes every older entry"
+              "description": "How long an entry is kept, in days; `audit.prune` removes every older entry. Default 90"
             },
             "securityEvents": {
               "type": "boolean",
@@ -3856,8 +3855,7 @@
             "set": true,
             "status": "set",
             "value": 365,
-            "redacted": false,
-            "default": 90
+            "redacted": false
           },
           {
             "path": "securityEvents",
