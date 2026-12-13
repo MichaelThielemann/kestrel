@@ -249,9 +249,8 @@ describe("backup and restore against an in-memory store", () => {
       failFrom = Number.POSITIVE_INFINITY;
       expect(restored.stderr).not.toContain("the app stays stopped");
       expect(restored.stderr).toContain("connection reset reading the acknowledgement");
-      expect(restored.stderr).toContain("looking for a generation of the app failed: connection reset");
       expect(restored.code).toBe(0);
-      expect(restored.json).toMatchObject({ acknowledgement: "unconfirmed", ownGeneration: null });
+      expect(restored.json).toMatchObject({ acknowledgement: "unconfirmed" });
       expect((await h.app.status()).state).toBe("started");
       expect(h.app.rows("pages")).toContainEqual({ id: "home", title: "Home", body: "Welcome" });
       const list = await h.run(["backup", "list"]);
@@ -487,27 +486,44 @@ describe("backup and restore against an in-memory store", () => {
     }
   });
 
-  it("reports the seal of a runtime before the sealing major as unsupported and refuses --yes without the unsealed-stop answer", async () => {
-    const bucket = new MemoryBucket("unsupported");
+  it("refuses a frozen backup of a runtime before 6 before the app stops, naming the 6.x CLI, whatever the answers", async () => {
+    const bucket = new MemoryBucket("before-six");
     const h = createHarness({ store: memoryStore(bucket), runtime: "5.8.1" });
     try {
       await h.app.start();
       await h.app.seed();
-      const lastSegmentAt = await shipSegmentInLaterSecond(h, bucket);
-      const refused = await h.run(["backup", "create", "--freeze", "--yes"]);
+      const refused = await h.run(["backup", "create", "--freeze", "--yes", "--answers", h.answers({ "unsealed-stop": "accept" })]);
       expect(refused.code).toBe(1);
-      expect(refused.stderr).toContain("seal unsupported (runtime 5.8.1)");
-      expect(refused.stderr).toContain(`last shipped segment ${new Date(lastSegmentAt).toISOString()},`);
+      expect(refused.stderr).toContain("the app runs 5.8.1, a release before 6");
+      expect(refused.stderr).toContain("including kestrel update cleanup, with npx @michaelthielemann/kestrel-cli@6");
+      expect(refused.stderr).not.toContain("unsealed-stop");
       expect((await h.app.status()).state).toBe("started");
-      const backup = await h.run(["backup", "create", "--freeze", "--answers", h.answers({ "unsealed-stop": "accept" }), "--json"]);
+      expect([...bucket.objects.keys()].some((key) => key.endsWith("/manifest.json"))).toBe(false);
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it("restores a backup whose manifest records the seal as unsupported, as backups of a runtime before 6 do", async () => {
+    const bucket = new MemoryBucket("unsupported-seal");
+    const h = createHarness({ store: memoryStore(bucket) });
+    try {
+      await h.app.start();
+      await h.app.seed();
+      const backup = await h.run(["backup", "create", "--freeze", "--yes", "--json"]);
       expect(backup.code).toBe(0);
-      expect(backup.json.manifest).toMatchObject({ source: { seal: "unsupported" } });
+      const id = String(backup.json.id);
+      const key = LOCATION + keys.manifest(id);
+      const fields = (value: unknown): Record<string, unknown> => (typeof value === "object" && value !== null ? Object.fromEntries(Object.entries(value)) : {});
+      const manifest = fields(parseJson(bucket.objects.get(key)?.data ?? new Uint8Array()));
+      bucket.tamper(key, new TextEncoder().encode(JSON.stringify({ ...manifest, source: { ...fields(manifest.source), seal: "unsupported" } })));
       h.app.run(`INSERT INTO pages VALUES ('later', 'Later', 'x')`);
       await h.app.sync();
-      const restored = await h.run(["restore", "--backup", String(backup.json.id), "--answers", h.answers({ confirm: "yes", "unsealed-stop": "accept", "access-changes": "accept" }), "--json"]);
-      expect(restored.code).toBe(0);
-      expect(restored.json).toMatchObject({ acknowledgement: "unconfirmed", loss: { tables: { pages: { added: 1 } } } });
-      expect(h.app.rows("pages")).toHaveLength(4);
+      expect(parseJson(bucket.objects.get(key)?.data ?? new Uint8Array())).toMatchObject({ source: { seal: "unsupported" } });
+      const restored = await h.run(["restore", "--backup", id, "--yes", "--answers", h.answers({ "access-changes": "accept" }), "--json"]);
+      expect(restored.code, restored.stderr).toBe(0);
+      expect(restored.json).toMatchObject({ backupId: id, loss: { tables: { pages: { added: 1 } } } });
+      expect(h.app.rows("pages").map((row): unknown => Reflect.get(Object(row), "id"))).not.toContain("later");
     } finally {
       await h.dispose();
     }

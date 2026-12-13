@@ -4,7 +4,7 @@ import { parseJsonOrNull } from "./layout.ts";
 import { buildable, cutWarnings, replicaPoint, type PointTarget, type ReplicaPoint } from "./point.ts";
 import { confirm } from "./questions.ts";
 import { fixedLines, fixedText, literal } from "./redact.ts";
-import { buildDatabase, majorOf, markerKey, SEALING_MAJOR, type Acknowledgement, type Generation, type Promoted } from "./replica.ts";
+import { buildDatabase, markerKey, refuseRuntimeBefore6, type Acknowledgement, type Generation, type Promoted } from "./replica.ts";
 import { placeAndStart, readCurrent, reportLoss, transportClock, whileStopped, writeSafetyBackup, type RestoreState } from "./restore.ts";
 import type { LossReport } from "./sqlite.ts";
 import { listUpdateRuns, readUpdateRun } from "./update/journal.ts";
@@ -42,8 +42,6 @@ export interface RestoreAtResult {
   sessionsDeleted: number;
   promoted: Promoted | null;
   acknowledgement: Acknowledgement | null;
-  /** The first generation the app started after a promotion; null when none appeared within the wait or nothing was promoted. */
-  ownGeneration: string | null;
 }
 
 function pointTarget(options: RestoreAtOptions): PointTarget {
@@ -122,7 +120,7 @@ function leftAsIs(until: number): string[] {
 
 /**
  * Restores the replica's state at a time, or a whole generation, over the environment: refuses a replication
- * runtime before 6, which does not render the output again after a restore, and a point that holds the data of
+ * runtime before 6 the target reports, and a point that holds the data of
  * another release than the one that runs, as the update journal's placements tell; shows what the restore leaves as it is and asks `confirm`; stops the app, rebuilds the point from
  * the replica, reports what the restore discards (with explicit consent for access changes), takes a `pre-restore`
  * backup of the stopped state, empties the login sessions of the rebuilt database, promotes it as the newest replica
@@ -132,14 +130,10 @@ function leftAsIs(until: number): string[] {
  */
 export async function restoreAt(ctx: OpsContext, options: RestoreAtOptions): Promise<RestoreAtResult> {
   const target = pointTarget(options);
-  const flag = flagOf(target);
-  const runtime = runtimeVersion(await ctx.target.describe());
-  const major = majorOf(runtime);
-  if (major !== null && major < SEALING_MAJOR) throw new OpsError(`restore ${flag} needs a replication runtime from ${SEALING_MAJOR} on, which renders the output again after a restore; the app runs ${runtime ?? ""}, whose delivery prefix would keep the output of the current state. Restore a backup with restore --backup <id>`, 1, flag);
+  refuseRuntimeBefore6(runtimeVersion(await ctx.target.describe()));
   const chosen = await replicaPoint(ctx, target);
   await refuseOtherRelease(ctx, chosen);
   const warnings = [...cutWarnings(chosen), ...leftAsIs(chosen.at ?? chosen.generation.lastFrameAt)];
-  if (major === null) warnings.push(fixedText`the target does not report its replication runtime version; a runtime before ${SEALING_MAJOR} does not render the output again after a restore, and the delivery prefix then keeps the output of the current state`);
   for (const line of warnings) ctx.out.warn(line);
   await ctx.journal.record("restore", "started", { generation: chosen.generation.name, at: chosen.at });
   const upTo = chosen.at === null ? literal("with every segment it holds") : fixedText`up to ${literal(new Date(chosen.at).toISOString())}`;
@@ -163,6 +157,6 @@ async function restoreStopped(ctx: OpsContext, target: PointTarget, confirmed: R
   const clock = await transportClock(ctx);
   const safetyBackup = await writeSafetyBackup(ctx, current, stoppedAt, state, noSafetyBackup);
   const placed = await placeAndStart(ctx, restoredDb, clock, `${built.generation}@${time}`, state);
-  await recordQuietly(ctx, "restore", "done", { generation: built.generation, at: built.at, safetyBackup, acknowledgement: placed.acknowledgement, ownGeneration: placed.ownGeneration });
+  await recordQuietly(ctx, "restore", "done", { generation: built.generation, at: built.at, safetyBackup, acknowledgement: placed.acknowledgement });
   return { point, warnings, loss, safetyBackup, ...placed };
 }

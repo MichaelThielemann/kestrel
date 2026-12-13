@@ -31,17 +31,17 @@ async function refusal(promise: Promise<unknown>): Promise<OpsError> {
 describe("restore of a backup of another Kestrel major", () => {
   it("refuses a backup the release before the upgrade wrote while the new major runs, before it stops the app, and names update rollback", async () => {
     const { s, cutover } = await upgraded();
-    expect((await readManifest(await s.h.context({ command: "restore" }), cutover))?.versions["@michaelthielemann/kestrel"]).toBe("5.8.1");
+    expect((await readManifest(await s.h.context({ command: "restore" }), cutover))?.versions["@michaelthielemann/kestrel"]).toBe("6.0.0");
     const ctx = await s.h.context({ command: "restore" });
     const error = await refusal(restoreBackup(ctx, { backupId: cutover }));
     expect(error.exitCode).toBe(1);
-    expect(error.message).toContain("Kestrel 5");
     expect(error.message).toContain("Kestrel 6");
+    expect(error.message).toContain("Kestrel 7");
     expect(error.message).toContain("kestrel update rollback --env prod");
     expect(error.message).toContain(`kestrel restore --to local <dir> --backup ${cutover}`);
     expect(error.message).toContain("other-major");
     expect((await s.h.target.status()).state).toBe("started");
-    expect(s.h.target.release.runtime).toBe("6.0.0");
+    expect(s.h.target.release.runtime).toBe("7.0.0");
     expect((await listBackups(ctx)).filter((b) => b.kind === "pre-restore")).toEqual([]);
   });
 
@@ -49,16 +49,16 @@ describe("restore of a backup of another Kestrel major", () => {
     const { s, runId } = await upgraded();
     const { ctx: rollbackCtx, run } = await continueRun(s, runId, "update rollback");
     expect(await rollbackCommand(rollbackCtx, run)).toMatchObject({ exitCode: UPDATE_EXIT.done, state: "rolled-back" });
-    expect(s.h.target.release.runtime).toBe("5.8.1");
+    expect(s.h.target.release.runtime).toBe("6.0.0");
     const ctx = await s.h.context({ command: "restore" });
     const newer = (await listBackups(ctx)).filter((b) => b.kind === "pre-restore").at(-1);
     if (newer === undefined) throw new Error("the rollback took no pre-restore backup");
-    expect((await readManifest(ctx, newer.id))?.versions["@michaelthielemann/kestrel"]).toBe("6.0.0");
+    expect((await readManifest(ctx, newer.id))?.versions["@michaelthielemann/kestrel"]).toBe("7.0.0");
     const error = await refusal(restoreBackup(ctx, { backupId: newer.id }));
     expect(error.exitCode).toBe(1);
     expect(error.message).toContain("kestrel update deploy");
     expect((await s.h.target.status()).state).toBe("started");
-    expect(s.h.target.release.runtime).toBe("5.8.1");
+    expect(s.h.target.release.runtime).toBe("6.0.0");
   });
 
   it("goes on with a backup of another major only with the answer other-major, which --yes does not give", async () => {
@@ -73,19 +73,19 @@ describe("restore of a backup of another Kestrel major", () => {
     const { s, cutover } = await upgraded();
     s.h.target.reported = {};
     const error = await refusal(restoreBackup(await s.h.context({ command: "restore" }), { backupId: cutover }));
-    expect(error.message).toContain("Kestrel 6");
+    expect(error.message).toContain("Kestrel 7");
   });
 
   it("takes the major the update journal left running over a stale report of the target", async () => {
     const { s, runId } = await upgraded();
     const { ctx: rollbackCtx, run } = await continueRun(s, runId, "update rollback");
     expect(await rollbackCommand(rollbackCtx, run)).toMatchObject({ exitCode: UPDATE_EXIT.done, state: "rolled-back" });
-    s.h.target.reported = { "@michaelthielemann/kestrel": "6.0.0", "@michaelthielemann/kestrel-replication-sqlite": "6.0.0" };
+    s.h.target.reported = { "@michaelthielemann/kestrel": "7.0.0", "@michaelthielemann/kestrel-replication-sqlite": "7.0.0" };
     const ctx = await s.h.context({ command: "restore" });
     const newer = (await listBackups(ctx)).filter((b) => b.kind === "pre-restore").at(-1);
     if (newer === undefined) throw new Error("the rollback took no pre-restore backup");
     const error = await refusal(restoreBackup(ctx, { backupId: newer.id }));
-    expect(error.message).toContain(`runs Kestrel 5 (as update run ${runId} left it)`);
+    expect(error.message).toContain(`runs Kestrel 6 (as update run ${runId} left it)`);
   });
 
   it("warns and goes on when the running major cannot be told", async () => {

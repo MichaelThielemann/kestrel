@@ -60,7 +60,7 @@ describe("update abort", () => {
       const actions = s.h.target.actions.slice(before);
       expect(actions.at(-1)).toBe("start");
       expect(actions.indexOf("restore-configuration")).toBeLessThan(actions.indexOf("start"));
-      expect(s.h.target.release.runtime).toBe("5.8.1");
+      expect(s.h.target.release.runtime).toBe("6.0.0");
       expect(violations).toEqual([]);
       expect((await newestOrigin(s.h.store))?.kind ?? "restore").toBe("restore");
       const steps = (await runOf(s, deployed.runId)).records.map((r) => `${r.step} ${r.state}`);
@@ -80,7 +80,7 @@ describe("update abort", () => {
     const outcome = await abort(ctx, run);
     expect(outcome.state).toBe("rolled-back");
     expect(violations).toEqual([]);
-    expect(s.h.target.release.runtime).toBe("5.8.1");
+    expect(s.h.target.release.runtime).toBe("6.0.0");
   });
 
   it("refuses a run that is not open", async () => {
@@ -89,7 +89,7 @@ describe("update abort", () => {
     const { ctx, run } = await continueRun(s, deployed.runId, "update abort");
     expect(run.state).toBe("verified");
     expect(await abort(ctx, run)).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "verified" });
-    expect(s.h.target.release.runtime).toBe("6.0.0");
+    expect(s.h.target.release.runtime).toBe("7.0.0");
   });
 
   it("starts the previous release of a deploy killed while it stopped the app, also after a resume of it was refused", async () => {
@@ -104,7 +104,7 @@ describe("update abort", () => {
     const outcome = await abort(ctx, run);
     expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.done, state: "aborted" });
     expect((await s.h.target.status()).state).toBe("started");
-    expect(s.h.target.release.runtime).toBe("5.8.1");
+    expect(s.h.target.release.runtime).toBe("6.0.0");
   });
 
   it("refuses with exit 1 to abort a halted run whose new release wrote since its start without the environment's name, and with it reports the loss and takes a safety backup", async () => {
@@ -122,7 +122,7 @@ describe("update abort", () => {
     const refused = await abort(first.ctx, first.run);
     expect(refused.exitCode, refused.message).toBe(UPDATE_EXIT.refused);
     expect(refused.message).toContain("rollback-accepted");
-    expect(s.h.target.release.runtime).toBe("6.0.0");
+    expect(s.h.target.release.runtime).toBe("7.0.0");
     expect((await s.h.target.status()).state).toBe("started");
     expect(JSON.stringify(rowsOf(s.h.target.app?.file ?? ""))).toContain("Written while halted");
     expect((await listBackups(first.ctx)).filter((b) => b.kind === "pre-restore")).toEqual([]);

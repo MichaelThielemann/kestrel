@@ -222,12 +222,12 @@ reports, once a listing shows every WAL segment the seal counts, and builds the 
 listing that keeps lacking one stops the backup with exit 1. A seal can also name the version of
 `@michaelthielemann/kestrel` the app ran (`kestrelVersion`, see the replica layout of kestrel-replication-sqlite);
 when the versions a backup records tell no Kestrel major, its manifest takes `major` from that field. A seal
-without the field, as older releases write it, still reads `sealed`. Without a seal the backup reads `unsealed` (the process stopped without teardown, so frames written after
-its last sync may be missing), `unsupported` for a runtime before 6, or `unknown` when nothing tells the runtime
-version. The cutover backup of a deploy whose running versions are unknown reads `unsupported` as well when the
-stored data the pending storage migrations convert was written by a release before 6, which then stands for the
-runtime. All three show the time of the last shipped segment and need the answer
-`unsealed-stop`. A newest generation reads `placed` when a restore of this environment recorded its placement,
+without the field, as 6.0 releases write it, still reads `sealed`, and its backup then records `major` 6. Without a
+seal the backup reads `unsealed` (the process stopped without teardown, so frames written after its last sync may
+be missing); it shows the time of the last shipped segment and needs the answer `unsealed-stop`. Backups that
+earlier releases of the tool wrote may read `unsupported` or `unknown`; they restore like any other. A frozen
+backup of an app whose target reports a replication runtime before 6 is refused with exit 1 before the app stops:
+such a runtime seals nothing; back it up live, or finish its update to 6 with the 6.x CLI first. A newest generation reads `placed` when a restore of this environment recorded its placement,
 it has the plain time name of a promotion, holds `origin.json` but neither a WAL segment nor `applied.json`, and
 the journal of the restore that placed it shows no start of the app after the promotion: no app started from
 it, so its snapshot is the whole database and no answer is needed. A generation the app began itself, which
@@ -320,8 +320,7 @@ again and changes nothing; the sessions stay. When it stops
 before its first write to the app's store (a copy or removal in step 4 or 5, or the promotion or placement in
 step 7), it says the store is unchanged and starts the app again; after that write, until step 7 started the app,
 the app stays stopped and the output says so, naming the `pre-restore` backup when there is one. Once the app was started, the output says
-that instead: an app that does not become ready, or one that starts a generation sorting before the promoted one
-(see the clock checks below), ends the restore with exit 1, while a check that fails once the
+that instead: an app that does not become ready ends the restore with exit 1, while a check that fails once the
 app runs again, such as reading its acknowledgement or writing a journal entry, is a warning: the restore ends
 with exit 0, `unconfirmed` when the acknowledgement could not be read.
 
@@ -329,15 +328,13 @@ Before it writes the snapshot of its promotion, a restore records the generation
 `<location>placements/<env>/`. A restore that stops between the snapshot and `origin.json` leaves an unfinished
 placement: a recorded generation with a snapshot and nothing else, which a runtime that understands
 `origin.json` refuses to start from. Only a recorded generation counts; one a runtime wrote, such as the
-generation holding only a snapshot that a 5.x runtime writes at every start and every `snapshotSeconds`, never
-does. `status` names an unfinished placement as a problem, and `backup create` refuses while it is the newest
+generation holding only a snapshot that an app wrote, never does. `status` names an unfinished placement as a problem, and `backup create` refuses while it is the newest
 generation. The next restore warns about it, reads the generation before it as the current state, never ends as
 a no-op while it is the newest, and promotes a complete generation after it. A restore that stops after
 `origin.json` but before the app started leaves a complete placement (`placed`); the next run starts the app from
 it and ends as a no-op. A no-op that starts the app from a promoted generation the app has not acknowledged (one
-with `origin.json` and no `applied.json`, such as a placement or a promotion a runtime before 6 started from)
-waits and checks the order like a promotion (see below), so it too ends with exit 1 when the app starts a
-generation that sorts before it.
+with `origin.json` and no `applied.json`, such as a placement) waits like a promotion until the store's time and
+this machine's clock have reached the second after its name (see below).
 
 ### Restore from the replica
 `restore --at <time>` rebuilds the database the replica held at that time: the newest generation whose snapshot
@@ -346,8 +343,7 @@ rebuilds a generation with every segment it holds. An unfinished placement of an
 naming one with `--generation` is refused. A time before the snapshot of the oldest generation, a name the replica
 does not hold, a segment number that stays missing in the listing among the segments up to the time (for
 `--generation`, anywhere in the generation), and a point that holds the data of another release than the one that
-runs end with exit 1 before the app stops, as does a replication runtime before 6, which does not render the output
-again after a restore. A point's release is the one the newest generation an update placed at or before it brought:
+runs end with exit 1 before the app stops, as does a replication runtime before 6, which this tool does not serve. A point's release is the one the newest generation an update placed at or before it brought:
 the `promote` of a deploy brings the release it deploys, the `re-promote` of its rollback the release it rolls back
 to, as the update journal of the backup location records them; a generation placed with `origin.json` of kind
 `upgrade` that the journal does not record brings an unknown release. When such a placement lies between the point
@@ -374,7 +370,7 @@ what the restore discards (asking `access-changes` in a `production` environment
 source `<generation>@<time of the last segment applied>` (or installs it on a target that keeps its disk) and
 starts the app. Its `kestrel-ops/restore@1` document carries `point` (`generation`, `requestedAt`, null for
 `--generation`, `lastFrameAt`, the time of the last segment applied, and `segments`), `warnings`, `loss`,
-`safetyBackup`, `sessionsDeleted`, `promoted`, `acknowledgement` and `ownGeneration`. `backupId` is absent, as are
+`safetyBackup`, `sessionsDeleted`, `promoted` and `acknowledgement`. `backupId` is absent, as are
 `noop`, `originalsRestored`, `newerOriginals` and `delivery`, which only `restore --backup` carries.
 
 ### Promotion
@@ -390,8 +386,8 @@ after the start, which a cron trigger runs up to a minute later. Once the app is
 for up to `update.syncWindowSeconds` of the environment (120 s by default, also without an `update` block) and
 reports `applied`, or `unconfirmed` with a warning that names the key to look for when it does not appear in that
 time; the runtime then reports the restore once more on its next start, which renders the output one more time.
-For a target whose runtime is before 6, which writes no `applied.json`, the tool does not wait: it reports
-`unconfirmed` at once with a warning that the app does not render its output again. The three files follow the formats `replication-sqlite` defines (its README,
+`restore --backup` and `restore --at` refuse with exit 1, before the app stops, a target that reports a
+replication runtime before 6, which writes no `applied.json`. The three files follow the formats `replication-sqlite` defines (its README,
 "Replica layout"). A runtime that ignores
 `origin.json` still restores the generation; the restored delivery prefix then stands for the rendered
 output.
@@ -406,19 +402,8 @@ command), since some stores send no usable `Date` header. It is measured at the 
 the replica lives in: in the backup location when that shares the app's store, otherwise below the replica
 prefix, outside the keys a runtime reads. `status` shows the same measurement. The generation is listed until it is the newest in
 consecutive listings, then read back, hashed and integrity-checked; the app starts once both the store's time
-and this machine's clock have reached the second after its name, since a runtime before 6 names the generation
-it starts by its own clock alone and would otherwise sort it before the promoted one. For the `local` target this
-machine's clock is the app's. A target on another machine whose clock runs further behind starts a generation
-that sorts before the promoted one; the restore then ends with exit 1, names both generations and asks to stop
-the app, correct its clock and restore again, since the app's next start would restore the promoted generation
-and drop what it wrote since. A runtime before 6 writes that generation only at its first `replication.sync`,
-which a cron trigger runs up to a minute after the start, so the restore lists the replica again until a generation
-of the app appears, for at most 90 s after the start (`generationWaitMs` of `runOps`). When none appears in that
-time, or when listing the replica fails during the wait, the restore ends with exit 0 and `ownGeneration: null`,
-and its output says that the order is unconfirmed: once the app's generation appears, it must be the newest one,
-not the promoted generation. A signal during the wait ends the restore with exit 1 and `interrupted by <signal>`,
-and its output says both that the app was started again and that the order is unconfirmed. A runtime from 6 on
-names every generation after the ones it listed, so the restore does not wait for it.
+and this machine's clock have reached the second after its name. A runtime names every generation it starts after
+the ones it listed, so the generation the app starts sorts after the promoted one.
 
 ## Update
 | Command | What it does |
@@ -523,11 +508,11 @@ at once.
 that records every write and can lag listings, ignore `copy-source-if-match` or change a key just before it is
 copied.
 
-The repository's tests run backup and restore against the upgrade fixture of 5.8.1. `pnpm test:published-runtime`
-installs the replication package of that release from the npm registry and boots the fixture with it: it restores
-the replica as the published code does at a start without a database file, a backup reports the seal as
-`unsupported`, and after a restore the published code starts from the promoted generation and names its own
-generation after it. It needs network access and runs in CI as a job of its own.
+The repository's tests run backup and restore against the upgrade fixture of 6.0.1. `pnpm test:published-runtime`
+installs the replication package of that release from the npm registry and runs the fixture on its module: it
+rebuilds the replica as the published code does at a start without a database file, a frozen backup reads the seal
+its teardown writes as `sealed`, a restore is acknowledged in `applied.json` and the published code starts from the
+promoted generation and names its own generation after it, and an update to this version rolls back onto it. It needs network access and runs in CI as a job of its own.
 
 Not included: other persistence engines than SQLite with `replication-sqlite`, more than one instance,
 backups of secret values.

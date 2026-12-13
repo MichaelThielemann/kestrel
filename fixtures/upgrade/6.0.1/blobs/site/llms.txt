@@ -1,0 +1,11 @@
+# Beispielseite
+
+> Erfundene Inhalte
+
+## Pages
+
+- [Startseite (neu)](http://127.0.0.1:4000/)
+- [Über uns](http://127.0.0.1:4000/about)
+- [Geschichte](http://127.0.0.1:4000/about/geschichte)
+- [Home](http://127.0.0.1:4000/en)
+- [Galerie](http://127.0.0.1:4000/gallery)

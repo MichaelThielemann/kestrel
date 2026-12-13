@@ -27,14 +27,14 @@ async function resumeRun(s: Scenario, runId: string): Promise<UpdateOutcome> {
 
 async function expectVerified(s: Scenario, runId: string, outcome: UpdateOutcome): Promise<void> {
   expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.done, state: "verified" });
-  expect(s.h.target.release.runtime).toBe("6.0.0");
+  expect(s.h.target.release.runtime).toBe("7.0.0");
   expect((await runOf(s, runId)).records.filter((r) => r.step === "promote" && r.state === "done")).toHaveLength(1);
 }
 
 async function expectRolledBack(s: Scenario, runId: string): Promise<void> {
   const run = await runOf(s, runId);
   expect(run.state).toBe("rolled-back");
-  expect(s.h.target.release.runtime).toBe("5.8.1");
+  expect(s.h.target.release.runtime).toBe("6.0.0");
   expect(s.h.target.current).toBe(s.previousDroplet);
   const app = s.h.target.app;
   if (app === null) throw new Error("the previous release does not run");
@@ -103,7 +103,7 @@ describe("an update with a failure injected at each point ends verified through 
       else {
         const { ctx, run } = await continueRun(s, deployed.runId, "update abort");
         expect(await abort(ctx, run)).toMatchObject({ exitCode: UPDATE_EXIT.done, state: "aborted" });
-        expect(s.h.target.release.runtime).toBe("5.8.1");
+        expect(s.h.target.release.runtime).toBe("6.0.0");
       }
       expect(violations, end).toEqual([]);
     }
@@ -133,11 +133,11 @@ describe("an update with a failure injected at each point ends verified through 
     }
   });
 
-  it("the guard on starts sees a release before 6 started on a promoted generation", async () => {
+  it("the guard on starts sees the previous release started on a generation the update promoted", async () => {
     const { s, violations } = await scenario();
     await deployUntil(s, "promote");
     await s.h.target.start();
     expect(violations).toHaveLength(1);
-    expect(violations[0]).toContain("runtime 5.8.1 started on promoted generation");
+    expect(violations[0]).toContain("runtime 6.0.0 started on promoted generation");
   });
 });

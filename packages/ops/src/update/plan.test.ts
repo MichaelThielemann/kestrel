@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ok } from "@michaelthielemann/kestrel-contracts/errors";
 import type { ModuleStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import { createUpdateHarness, type UpdateHarness } from "./harness.fixture.ts";
-import { computePlan, pinsCutover, planHash, sourceMajor, versionSet } from "./plan.ts";
+import { computePlan, pinsCutover, planHash, versionSet } from "./plan.ts";
 import type { UpdatePlan } from "./types.ts";
 import type * as Storages from "./storages.ts";
 
@@ -124,8 +124,8 @@ describe("planning an update on a replica copy", () => {
     expect(found.storage).toEqual([{ module: "media/default", id: "media-default:key-layout", kind: "auto", blobWrites: true, pending: 3, introducedIn: "6.0.0", stored: null }]);
     expect(found.questions).toEqual(["media-default:key-layout:missing"]);
     expect(found.content).toEqual(["pages-add-summary"]);
-    expect(found.versions.from?.["@michaelthielemann/kestrel"]).toBe("5.8.1");
-    expect(found.versions.to["@michaelthielemann/kestrel"]).toBe("6.0.0");
+    expect(found.versions.from?.["@michaelthielemann/kestrel"]).toBe("6.0.0");
+    expect(found.versions.to["@michaelthielemann/kestrel"]).toBe("7.0.0");
     expect((h.bucket?.writes ?? []).filter((w) => !w.key.startsWith("kestrel-backups/"))).toEqual([]);
   });
 
@@ -167,33 +167,5 @@ describe("planning an update on a replica copy", () => {
     const found = await computePlan(await h.context(), database(join(h.root, "copy.db")));
     expect(found.storage).toEqual([]);
     expect(found.content).toEqual([]);
-  });
-});
-
-describe("the major of the release that wrote the stored data", () => {
-  const storage = (convertsFrom: string, module = "media/default"): ModuleStorage => ({ ...oldForm(1), module, convertsFrom });
-  const pending = (introducedIn: string, stored: string | null, module = "media/default"): UpdatePlan["storage"][number] => ({ module, id: `${module}:${introducedIn}`, kind: "auto", blobWrites: false, pending: 1, introducedIn, stored });
-
-  it("is the major of the storage version row of a module whose oldest pending migration lies within that major or opens the next", () => {
-    expect(sourceMajor({ storage: [pending("6.1.0", "6.0.0")] }, [storage("5.0.0")])).toBe(6);
-    expect(sourceMajor({ storage: [pending("7.0.0", "6.2.0")] }, [storage("5.0.0")])).toBe(6);
-  });
-
-  it("is the major below a migration introduced in a new major when the module has no row and the release converts from it", () => {
-    expect(sourceMajor({ storage: [pending("6.0.0", null)] }, [storage("5.0.0")])).toBe(5);
-    expect(sourceMajor({ storage: [pending("6.2.0", null), pending("6.0.0", null)] }, [storage("5.0.0")])).toBe(5);
-  });
-
-  it("is unknown when the data may have been written by more than one major", () => {
-    expect(sourceMajor({ storage: [pending("6.1.0", null)] }, [storage("5.0.0")])).toBeNull();
-    expect(sourceMajor({ storage: [pending("7.1.0", "6.0.0")] }, [storage("5.0.0")])).toBeNull();
-    expect(sourceMajor({ storage: [pending("8.0.0", "6.0.0")] }, [storage("5.0.0")])).toBeNull();
-  });
-
-  it("is unknown without a pending storage migration, for a module the release does not declare, and when the modules name different majors", () => {
-    expect(sourceMajor({ storage: [] }, [storage("5.0.0")])).toBeNull();
-    expect(sourceMajor({ storage: [pending("6.0.0", null)] }, [])).toBeNull();
-    expect(sourceMajor({ storage: [pending("6.1.0", "6.0.0"), pending("6.0.0", null, "images/default")] }, [storage("5.0.0"), storage("5.0.0", "images/default")])).toBeNull();
-    expect(sourceMajor({ storage: [pending("6.1.0", "6.0.0"), pending("6.1.0", null, "images/default")] }, [storage("5.0.0"), storage("5.0.0", "images/default")])).toBeNull();
   });
 });

@@ -17,9 +17,9 @@ import type { UpdateContext, UpdateRun, UpdateSteps } from "./types.ts";
 
 /** Options of {@link createUpdateHarness}. */
 export interface UpdateHarnessOptions {
-  /** The release the app runs before the update; default runtime 5.8.1, which writes no seal. */
+  /** The release the app runs before the update; default runtime 6.0.0. */
   from?: Partial<FakeRelease>;
-  /** The release the update deploys; default runtime 6.0.0. */
+  /** The release the update deploys; default runtime 7.0.0. */
   to?: Partial<FakeRelease>;
   /** The store; default an in-memory bucket. */
   store?: ObjectStore;
@@ -64,10 +64,11 @@ export interface UpdateHarness {
 export function createUpdateHarness(options: UpdateHarnessOptions = {}): UpdateHarness {
   const root = mkdtempSync(join(tmpdir(), "kestrel-ops-update-"));
   const releaseDir = join(root, "release");
+  const toRelease = fakeRelease({ runtime: "7.0.0", ...options.to });
   mkdirSync(releaseDir, { recursive: true });
   const bucket = options.store === undefined ? new MemoryBucket("kestrel-test") : null;
   const store = options.store ?? memoryStore(bucket ?? new MemoryBucket("kestrel-test"));
-  const target = new FakeUpdateTarget({ store, dir: join(root, "app"), prefixes: PREFIXES, current: fakeRelease({ runtime: "5.8.1", ...options.from }), releases: { [releaseDir]: fakeRelease(options.to) } });
+  const target = new FakeUpdateTarget({ store, dir: join(root, "app"), prefixes: PREFIXES, current: fakeRelease(options.from), releases: { [releaseDir]: toRelease } });
   const update = { sealTimeoutSeconds: 1, syncWindowSeconds: 1, renderTimeoutSeconds: 1, readyTimeoutSeconds: 1, ...options.update };
   const environments = {
     environments: {
@@ -119,9 +120,8 @@ export function createUpdateHarness(options: UpdateHarnessOptions = {}): UpdateH
         project: { versions: {}, lockfileSha256: null },
         poll: { delayMs: 5, attempts: 200 },
         readyTimeoutMs: 1000,
-        generationWaitMs: 1000,
         update: updateSettings(env),
-        release: { dir: releaseDir, projectDir: root, versions: fakeRelease(options.to).versions, lockfileSha256: null },
+        release: { dir: releaseDir, projectDir: root, versions: toRelease.versions, lockfileSha256: null },
         host: {},
         run: { id: run.runId },
         steps: { ...defaultSteps(), ...ctxOptions.steps },

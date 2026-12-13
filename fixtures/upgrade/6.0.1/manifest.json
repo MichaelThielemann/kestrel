@@ -1,0 +1,240 @@
+{
+  "version": "6.0.1",
+  "password": {
+    "admin": "kestrel-demo",
+    "editor": "fixture-editor-pw"
+  },
+  "packages": {
+    "@michaelthielemann/kestrel": "6.0.1",
+    "@michaelthielemann/kestrel-audit-persistence": "6.0.1",
+    "@michaelthielemann/kestrel-authn-multi": "6.0.1",
+    "@michaelthielemann/kestrel-authz-roles": "6.0.1",
+    "@michaelthielemann/kestrel-backup-blobstore": "6.0.1",
+    "@michaelthielemann/kestrel-blobstore-filesystem": "6.0.1",
+    "@michaelthielemann/kestrel-cli": "6.0.1",
+    "@michaelthielemann/kestrel-content-default": "6.0.1",
+    "@michaelthielemann/kestrel-contracts": "6.0.1",
+    "@michaelthielemann/kestrel-delivery-static": "6.0.1",
+    "@michaelthielemann/kestrel-events-direct": "6.0.1",
+    "@michaelthielemann/kestrel-events-inmemory": "6.0.1",
+    "@michaelthielemann/kestrel-events-queue": "6.0.1",
+    "@michaelthielemann/kestrel-images-default": "6.0.1",
+    "@michaelthielemann/kestrel-insights": "6.0.1",
+    "@michaelthielemann/kestrel-links-default": "6.0.1",
+    "@michaelthielemann/kestrel-media-default": "6.0.1",
+    "@michaelthielemann/kestrel-migrations-default": "6.0.1",
+    "@michaelthielemann/kestrel-openapi": "6.0.1",
+    "@michaelthielemann/kestrel-persistence-sqlite": "6.0.1",
+    "@michaelthielemann/kestrel-ratelimit-memory": "6.0.1",
+    "@michaelthielemann/kestrel-redirects-default": "6.0.1",
+    "@michaelthielemann/kestrel-references-default": "6.0.1",
+    "@michaelthielemann/kestrel-renderer-plain": "6.0.1",
+    "@michaelthielemann/kestrel-replication-sqlite": "6.0.1",
+    "@michaelthielemann/kestrel-revisions-default": "6.0.1",
+    "@michaelthielemann/kestrel-sanitize-svg": "6.0.1",
+    "@michaelthielemann/kestrel-site-default": "6.0.1",
+    "@michaelthielemann/kestrel-upgrade": "6.0.1",
+    "@michaelthielemann/kestrel-validate-jsonschema": "6.0.1",
+    "sharp": "0.35.5",
+    "zod": "4.6.7"
+  },
+  "media": {
+    "logo": {
+      "id": "087d70ef-b106-4fa7-9184-c5644c28a74f",
+      "key": "media/087d70ef-b106-4fa7-9184-c5644c28a74f/logo.png",
+      "folder": "",
+      "filename": "logo.png",
+      "path": "/media/087d70ef-b106-4fa7-9184-c5644c28a74f/logo.png"
+    },
+    "galleryPhoto": {
+      "id": "fb05640c-4c6b-4e01-9b5d-6e18fbe45256",
+      "key": "media/fb05640c-4c6b-4e01-9b5d-6e18fbe45256/photo.png",
+      "folder": "gallery",
+      "filename": "photo.png",
+      "path": "/media/fb05640c-4c6b-4e01-9b5d-6e18fbe45256/photo.png"
+    },
+    "teamPhoto": {
+      "id": "60980f1c-585b-4869-aa2d-d0afa8a6d1bb",
+      "key": "media/60980f1c-585b-4869-aa2d-d0afa8a6d1bb/photo.png",
+      "folder": "team",
+      "filename": "photo.png",
+      "path": "/media/60980f1c-585b-4869-aa2d-d0afa8a6d1bb/photo.png"
+    },
+    "beach": {
+      "id": "07e123bb-f2f4-498f-bae0-f57618d7ca1f",
+      "key": "media/07e123bb-f2f4-498f-bae0-f57618d7ca1f/beach.png",
+      "folder": "gallery/2026/summer",
+      "filename": "beach.png",
+      "path": "/media/07e123bb-f2f4-498f-bae0-f57618d7ca1f/beach.png"
+    },
+    "guide": {
+      "id": "a64628b5-b70d-4e4b-b8c4-172e5add10b1",
+      "key": "media/a64628b5-b70d-4e4b-b8c4-172e5add10b1/guide.pdf",
+      "folder": "docs",
+      "filename": "guide.pdf",
+      "path": "/media/a64628b5-b70d-4e4b-b8c4-172e5add10b1/guide.pdf"
+    },
+    "mark": {
+      "id": "b40eecb7-480e-4033-9a4c-589caddd4f75",
+      "key": "media/b40eecb7-480e-4033-9a4c-589caddd4f75/mark.svg",
+      "folder": "",
+      "filename": "mark.svg",
+      "path": "/media/b40eecb7-480e-4033-9a4c-589caddd4f75/mark.svg"
+    },
+    "lost": {
+      "id": "f5683d86-fac3-42bc-a020-c44115a809eb",
+      "key": "media/f5683d86-fac3-42bc-a020-c44115a809eb/lost.png",
+      "folder": "gallery",
+      "filename": "lost.png",
+      "path": "/media/f5683d86-fac3-42bc-a020-c44115a809eb/lost.png"
+    }
+  },
+  "missingOriginal": "f5683d86-fac3-42bc-a020-c44115a809eb",
+  "pages": {
+    "home": "709be1b3-0b7d-4ace-bdb2-2766f244cec6",
+    "about": "a995fd91-bf7f-4de6-a957-f085f82d20e3",
+    "history": "5fa22f15-e1f7-4476-a09d-dfec94da1f26",
+    "gallery": "d8826e32-8603-4553-946f-3e93f660a07e",
+    "draft": "6fd897db-6513-4db4-8eac-83cfe7078430"
+  },
+  "imageSizes": [
+    "thumb",
+    "small",
+    "wide"
+  ],
+  "config": {
+    "images": {
+      "sizes": [
+        {
+          "name": "thumb",
+          "width": 32,
+          "height": 32,
+          "fit": "cover",
+          "format": "webp",
+          "quality": 80
+        },
+        {
+          "name": "small",
+          "width": 64,
+          "height": 64,
+          "fit": "inside",
+          "format": "webp",
+          "quality": 80
+        },
+        {
+          "name": "wide",
+          "width": 96,
+          "height": 48,
+          "fit": "cover",
+          "format": "original",
+          "quality": 80
+        }
+      ]
+    },
+    "httpTriggers": false,
+    "triggers": "event-only"
+  },
+  "collections": {
+    "audit_entries": 3,
+    "authn_sessions": 1,
+    "authn_users": 2,
+    "content_migrations": 1,
+    "delivery_changes": 20,
+    "delivery_dependencies": 0,
+    "delivery_dependency_sets": 5,
+    "delivery_publish_status": 10,
+    "delivery_state": 6,
+    "images_framing": 0,
+    "images_hidden": 0,
+    "images_items": 7,
+    "images_jobs": 1,
+    "images_retired": 0,
+    "images_sizes": 0,
+    "images_variants": 15,
+    "kestrel_storage_versions": 2,
+    "links_index": 1,
+    "media_folders": 6,
+    "media_items": 7,
+    "media_legacy_keys": 0,
+    "pages": 5,
+    "redirects": 1,
+    "redirects_auto_paths": 5,
+    "redirects_auto_targets": 5,
+    "references_index": 4,
+    "references_meta": 1,
+    "revisions_entries": 10,
+    "revisions_heads": 6,
+    "settings": 1,
+    "site_docs": 10,
+    "site_meta": 2,
+    "site_paths": 6,
+    "site_runs": 11
+  },
+  "backup": {
+    "key": "backups/kestrel.db",
+    "versions": [
+      "backups/kestrel.db.2026-11-28T03-59-38-985Z"
+    ]
+  },
+  "blobs": [
+    "backups/kestrel.db",
+    "backups/kestrel.db.2026-11-28T03-59-38-985Z",
+    "media-variants/07e123bb-f2f4-498f-bae0-f57618d7ca1f/small.webp",
+    "media-variants/07e123bb-f2f4-498f-bae0-f57618d7ca1f/thumb.webp",
+    "media-variants/07e123bb-f2f4-498f-bae0-f57618d7ca1f/wide.png",
+    "media-variants/087d70ef-b106-4fa7-9184-c5644c28a74f/small.webp",
+    "media-variants/087d70ef-b106-4fa7-9184-c5644c28a74f/thumb.webp",
+    "media-variants/087d70ef-b106-4fa7-9184-c5644c28a74f/wide.png",
+    "media-variants/60980f1c-585b-4869-aa2d-d0afa8a6d1bb/small.webp",
+    "media-variants/60980f1c-585b-4869-aa2d-d0afa8a6d1bb/thumb.webp",
+    "media-variants/60980f1c-585b-4869-aa2d-d0afa8a6d1bb/wide.png",
+    "media-variants/f5683d86-fac3-42bc-a020-c44115a809eb/small.webp",
+    "media-variants/f5683d86-fac3-42bc-a020-c44115a809eb/thumb.webp",
+    "media-variants/f5683d86-fac3-42bc-a020-c44115a809eb/wide.png",
+    "media-variants/fb05640c-4c6b-4e01-9b5d-6e18fbe45256/small.webp",
+    "media-variants/fb05640c-4c6b-4e01-9b5d-6e18fbe45256/thumb.webp",
+    "media-variants/fb05640c-4c6b-4e01-9b5d-6e18fbe45256/wide.png",
+    "media/07e123bb-f2f4-498f-bae0-f57618d7ca1f/beach.png",
+    "media/087d70ef-b106-4fa7-9184-c5644c28a74f/logo.png",
+    "media/60980f1c-585b-4869-aa2d-d0afa8a6d1bb/photo.png",
+    "media/a64628b5-b70d-4e4b-b8c4-172e5add10b1/guide.pdf",
+    "media/b40eecb7-480e-4033-9a4c-589caddd4f75/mark.svg",
+    "media/fb05640c-4c6b-4e01-9b5d-6e18fbe45256/photo.png",
+    "replica/gen/20261128T035938Z-01a2204f03d901a2204f03d9c4dd8cff578da285ecfa/sealed.json",
+    "replica/gen/20261128T035938Z-01a2204f03d901a2204f03d9c4dd8cff578da285ecfa/snapshot.db",
+    "replica/gen/20261128T035938Z-01a2204f03d901a2204f03d9c4dd8cff578da285ecfa/wal/000000-000000-20261128T035938Z.wal",
+    "replica/gen/20261128T035938Z-01a2204f03d901a2204f03d9c4dd8cff578da285ecfa/wal/000001-000001-20261128T035938Z.wal",
+    "site/about/geschichte/index.html",
+    "site/about/index.html",
+    "site/en/index.html",
+    "site/gallery/index.html",
+    "site/index.html",
+    "site/llms-full.txt",
+    "site/llms.txt",
+    "site/media/07e123bb-f2f4-498f-bae0-f57618d7ca1f/beach.png",
+    "site/media/07e123bb-f2f4-498f-bae0-f57618d7ca1f/variants/small.webp",
+    "site/media/07e123bb-f2f4-498f-bae0-f57618d7ca1f/variants/thumb.webp",
+    "site/media/07e123bb-f2f4-498f-bae0-f57618d7ca1f/variants/wide.png",
+    "site/media/087d70ef-b106-4fa7-9184-c5644c28a74f/logo.png",
+    "site/media/087d70ef-b106-4fa7-9184-c5644c28a74f/variants/small.webp",
+    "site/media/087d70ef-b106-4fa7-9184-c5644c28a74f/variants/thumb.webp",
+    "site/media/087d70ef-b106-4fa7-9184-c5644c28a74f/variants/wide.png",
+    "site/media/60980f1c-585b-4869-aa2d-d0afa8a6d1bb/photo.png",
+    "site/media/60980f1c-585b-4869-aa2d-d0afa8a6d1bb/variants/small.webp",
+    "site/media/60980f1c-585b-4869-aa2d-d0afa8a6d1bb/variants/thumb.webp",
+    "site/media/60980f1c-585b-4869-aa2d-d0afa8a6d1bb/variants/wide.png",
+    "site/media/a64628b5-b70d-4e4b-b8c4-172e5add10b1/guide.pdf",
+    "site/media/b40eecb7-480e-4033-9a4c-589caddd4f75/mark.svg",
+    "site/media/f5683d86-fac3-42bc-a020-c44115a809eb/lost.png",
+    "site/media/f5683d86-fac3-42bc-a020-c44115a809eb/variants/small.webp",
+    "site/media/f5683d86-fac3-42bc-a020-c44115a809eb/variants/thumb.webp",
+    "site/media/f5683d86-fac3-42bc-a020-c44115a809eb/variants/wide.png",
+    "site/media/fb05640c-4c6b-4e01-9b5d-6e18fbe45256/photo.png",
+    "site/media/fb05640c-4c6b-4e01-9b5d-6e18fbe45256/variants/small.webp",
+    "site/media/fb05640c-4c6b-4e01-9b5d-6e18fbe45256/variants/thumb.webp",
+    "site/media/fb05640c-4c6b-4e01-9b5d-6e18fbe45256/variants/wide.png",
+    "site/redirects.json",
+    "site/robots.txt",
+    "site/sitemap.xml"
+  ]
+}

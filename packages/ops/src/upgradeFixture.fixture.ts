@@ -12,8 +12,13 @@ import { runOps, type RunOptions } from "./run.ts";
 import type { ObjectStore } from "./store.ts";
 import type { Target, TargetFacts, TargetStatus } from "./target.ts";
 
+const FIXTURES = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "fixtures", "upgrade");
+
 /** The checked-in data of an instance on the published 5.8.1 packages. */
-export const FIXTURE = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "fixtures", "upgrade", "5.8.1");
+export const FIXTURE = join(FIXTURES, "5.8.1");
+
+/** The checked-in data of an instance on the published 6.0.1 packages, the previous release the published-runtime job installs. */
+export const PREVIOUS_RELEASE = join(FIXTURES, "6.0.1");
 
 /** The backup location the fixture tests write to. */
 export const FIXTURE_LOCATION = "kestrel-backups/";
@@ -30,23 +35,28 @@ export interface FixtureManifest {
   collections: Record<string, number>;
 }
 
-/** The fixture's `manifest.json`. */
-export const fixture = boundaryCast<FixtureManifest>(JSON.parse(readFileSync(join(FIXTURE, "manifest.json"), "utf8")), "json");
+const manifestOf = (dir: string): FixtureManifest => boundaryCast<FixtureManifest>(JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8")), "json");
+
+/** The `manifest.json` of {@link FIXTURE}. */
+export const fixture = manifestOf(FIXTURE);
+
+/** The `manifest.json` of {@link PREVIOUS_RELEASE}. */
+export const previousRelease = manifestOf(PREVIOUS_RELEASE);
 
 function files(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? files(join(dir, entry.name)) : [join(dir, entry.name)]));
 }
 
-/** Writes the fixture's blob tree into `bucket`, keyed as the instance wrote it. */
-export function loadFixtureBlobs(bucket: MemoryBucket): void {
-  const blobs = join(FIXTURE, "blobs");
+/** Writes the blob tree of the fixture in `dir` into `bucket`, keyed as the instance wrote it. */
+export function loadFixtureBlobs(bucket: MemoryBucket, dir: string = FIXTURE): void {
+  const blobs = join(dir, "blobs");
   for (const file of files(blobs)) bucket.write(relative(blobs, file).split("\\").join("/"), readFileSync(file), "put");
 }
 
-/** Copies the fixture database to `file`; the checked-in file itself is never opened. */
-export function copyFixtureDatabase(file: string): void {
+/** Copies the database of the fixture in `dir` to `file`; the checked-in file itself is never opened. */
+export function copyFixtureDatabase(file: string, dir: string = FIXTURE): void {
   mkdirSync(dirname(file), { recursive: true });
-  copyFileSync(join(FIXTURE, "kestrel.db"), file);
+  copyFileSync(join(dir, "kestrel.db"), file);
 }
 
 /** Every row of every table of a database, by table, in rowid order. */
@@ -144,8 +154,8 @@ export interface FixtureRun {
   json: Record<string, unknown>;
 }
 
-/** A project directory whose environment `prod` names the fixture's prefixes in `bucket` and the given target. */
-export function fixtureProject(bucket: MemoryBucket, target: () => Target): { root: string; run: (args: string[], extra?: Partial<RunOptions>) => Promise<FixtureRun>; answers: (values: Record<string, string>) => string; dispose: () => void } {
+/** A project directory whose environment `prod` names the fixture's prefixes in `bucket` and the given target; it records the packages of `manifest`. */
+export function fixtureProject(bucket: MemoryBucket, target: () => Target, manifest: FixtureManifest = fixture): { root: string; run: (args: string[], extra?: Partial<RunOptions>) => Promise<FixtureRun>; answers: (values: Record<string, string>) => string; dispose: () => void } {
   const root = mkdtempSync(join(tmpdir(), "kestrel-ops-fixture-"));
   const environments = {
     environments: {
@@ -179,7 +189,7 @@ export function fixtureProject(bucket: MemoryBucket, target: () => Target): { ro
         stateRoot: join(root, "state"),
         poll: { delayMs: 1, attempts: 20 },
         readyTimeoutMs: 100,
-        project: { versions: fixture.packages, lockfileSha256: null },
+        project: { versions: manifest.packages, lockfileSha256: null },
         ...extra,
       });
       const start = stdout.lastIndexOf('{\n  "schema"');

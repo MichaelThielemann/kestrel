@@ -150,6 +150,30 @@ section and later are checked against the rule reference.
   and `docs/upgrading.md` at the `v6.1.0` tag, then with this one.
 
   Upgrade rule: none, by hand
+- `ops`: kestrel-ops serves only apps that run a release from 6 on. When the running versions (or, for backups and
+  restores, the versions the target reports) name an earlier replication runtime, `update prepare`, the deploy's gate,
+  `update rollback`, `backup create --freeze`, `restore --backup` and `restore --at` end with exit 1 before the app
+  stops and name `npx @michaelthielemann/kestrel-cli@6`. Finish an update that started below 6, including
+  `kestrel update cleanup`, with the 6.x CLI before switching to 7.
+
+  Upgrade rule: none, by hand
+- `ops`: a replica generation without `sealed.json` reads `unsealed` whatever runtime the target reports; the states
+  `unsupported` and `unknown` are only read from older backups, which still restore. A seal without `kestrelVersion`,
+  as 6.0 writes it, counts as major 6 for the cutover backup's `major`; the deploy no longer derives that major from
+  the pending storage migrations.
+
+  Upgrade rule: none, by hand
+- `ops`: `update rollback` proves that the previous release restored the cutover state only through its
+  `applied.json`; the marker row and the table `kestrel_ops_provenance` are gone.
+
+  Upgrade rule: none, by hand
+- `ops`: removed from the API of `@michaelthielemann/kestrel-ops`: `SEALING_MAJOR`, `RunOptions.generationWaitMs`,
+  `RestoreResult.ownGeneration`, `RestoreAtResult.ownGeneration` (also from the `kestrel-ops/restore@1` JSON of
+  `restore`), and the `storedMajor` parameter of `UpdateSteps.waitForSeal`, which no longer reads the target's
+  versions. `restore` no longer waits for or checks the order of the app's own first generation. Scripts that read
+  `ownGeneration`, pass `generationWaitMs` or import `SEALING_MAJOR` drop them.
+
+  Upgrade rule: none, by hand
 
 ### Added
 

@@ -5,11 +5,11 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createReplicationSqlite, restoreFromBlobs } from "@michaelthielemann/kestrel-replication-sqlite/impl";
 import { isErr } from "@michaelthielemann/kestrel/result";
-import { keys } from "./layout.ts";
+import { keys, parseJson } from "./layout.ts";
 import { MemoryBucket, memoryStore } from "./memoryStore.ts";
 import { PUBLISHED_RUNTIME_ENV, PublishedRuntimeApp, loadPublishedReplication } from "./publishedRuntime.fixture.ts";
-import { blobstoreOf, listGenerations } from "./replica.ts";
-import { allRows, copyFixtureDatabase, fixture, FIXTURE_LOCATION, FIXTURE_REPLICA, fixtureProject, loadFixtureBlobs } from "./upgradeFixture.fixture.ts";
+import { blobstoreOf, listGenerations, markerKey } from "./replica.ts";
+import { allRows, copyFixtureDatabase, FIXTURE_LOCATION, FIXTURE_REPLICA, fixtureProject, loadFixtureBlobs, PREVIOUS_RELEASE, previousRelease } from "./upgradeFixture.fixture.ts";
 import { CloudFoundryRun, killAfterPut, type KilledStore } from "./update/cloudFoundryRun.fixture.ts";
 import { UPDATE_EXIT } from "./update/types.ts";
 
@@ -17,7 +17,7 @@ const runtimeDir = process.env[PUBLISHED_RUNTIME_ENV];
 
 const withoutSessions = (rows: Record<string, unknown[]>): Record<string, unknown[]> => Object.fromEntries(Object.entries(rows).filter(([table]) => table !== "authn_sessions"));
 
-describe.skipIf(runtimeDir === undefined)("the fixture on the published replication package of its release", () => {
+describe.skipIf(runtimeDir === undefined)("the previous-release fixture on the published replication package of its release", () => {
   let bucket: MemoryBucket;
   let app: PublishedRuntimeApp;
   let project: ReturnType<typeof fixtureProject>;
@@ -26,10 +26,10 @@ describe.skipIf(runtimeDir === undefined)("the fixture on the published replicat
 
   beforeEach(async () => {
     bucket = new MemoryBucket("published-runtime");
-    loadFixtureBlobs(bucket);
+    loadFixtureBlobs(bucket, PREVIOUS_RELEASE);
     fixtureGeneration = (await listGenerations(memoryStore(bucket), FIXTURE_REPLICA)).at(-1)?.name ?? "";
     app = new PublishedRuntimeApp(memoryStore(bucket), await loadPublishedReplication(runtimeDir ?? ""));
-    project = fixtureProject(bucket, () => app);
+    project = fixtureProject(bucket, () => app, previousRelease);
     work = mkdtempSync(join(tmpdir(), "kestrel-ops-published-"));
     await app.start();
   });
@@ -39,31 +39,32 @@ describe.skipIf(runtimeDir === undefined)("the fixture on the published replicat
     rmSync(work, { recursive: true, force: true });
   });
 
-  it("boots the fixture row for row, and a backup reports its seal as unsupported and refuses --yes without the unsealed-stop answer", async () => {
+  it("boots the fixture row for row, and a frozen backup reads the seal its teardown writes, which names no Kestrel version, as sealed", async () => {
     expect(app.restoredFrom).toBe(fixtureGeneration);
     const original = join(work, "fixture.db");
-    copyFixtureDatabase(original);
+    copyFixtureDatabase(original, PREVIOUS_RELEASE);
     expect(allRows(app.file)).toEqual(allRows(original));
 
-    const refused = await project.run(["backup", "create", "--freeze", "--yes"]);
-    expect(refused.code).toBe(1);
-    expect(refused.stderr).toContain(`seal unsupported (runtime ${fixture.version})`);
-    expect(refused.stderr).toContain("unsealed-stop");
-    expect((await app.status()).state).toBe("started");
-    expect([...bucket.objects.keys()].filter((key) => key.startsWith(FIXTURE_LOCATION) && key.endsWith("/manifest.json"))).toEqual([]);
+    const backup = await project.run(["backup", "create", "--freeze", "--yes", "--json"]);
+    expect(backup.code, backup.stderr).toBe(0);
+    expect(backup.stderr).not.toContain("unsealed");
+    const source: unknown = Reflect.get(Object(backup.json.manifest), "source");
+    expect(source).toMatchObject({ seal: "sealed" });
+    const generation = String(Reflect.get(Object(source), "generation"));
+    const seal = parseJson(bucket.objects.get(markerKey(FIXTURE_REPLICA, generation, "sealed"))?.data ?? new Uint8Array());
+    expect(typeof Reflect.get(Object(seal), "lineage")).toBe("number");
+    expect(seal).not.toHaveProperty("kestrelVersion");
   });
 
-  it("starts from a promoted generation on its next boot and names its own generation after it", async () => {
-    const accept = { "unsealed-stop": "accept", "access-changes": "accept" };
-    const backup = await project.run(["backup", "create", "--freeze", "--yes", "--answers", project.answers(accept), "--json"]);
-    expect(backup.code).toBe(0);
-    expect(backup.json.manifest).toMatchObject({ source: { seal: "unsupported" } });
+  it("starts from a promoted generation on its next boot, acknowledges it in applied.json and names its own generation after it", async () => {
+    const backup = await project.run(["backup", "create", "--freeze", "--yes", "--json"]);
+    expect(backup.code, backup.stderr).toBe(0);
     app.run(`UPDATE pages SET "title__en" = 'Renamed after the backup' WHERE rowid = (SELECT min(rowid) FROM pages)`);
     await app.sync();
 
-    const restored = await project.run(["restore", "--backup", String(backup.json.id), "--yes", "--answers", project.answers(accept), "--json"]);
-    expect(restored.code).toBe(0);
-    expect(restored.json).toMatchObject({ noop: false, acknowledgement: "unconfirmed" });
+    const restored = await project.run(["restore", "--backup", String(backup.json.id), "--yes", "--answers", project.answers({ "access-changes": "accept" }), "--json"]);
+    expect(restored.code, restored.stderr).toBe(0);
+    expect(restored.json).toMatchObject({ noop: false, acknowledgement: "applied" });
     const promoted = String(Reflect.get(Object(restored.json.promoted), "generation"));
     expect(app.restoredFrom).toBe(promoted);
     const backedUp = join(work, "backup.db");
@@ -79,7 +80,7 @@ describe.skipIf(runtimeDir === undefined)("the fixture on the published replicat
   }, 30_000);
 });
 
-describe.skipIf(runtimeDir === undefined)("an update hop from the fixture with the old release on the published replication package", () => {
+describe.skipIf(runtimeDir === undefined)("an update hop from the previous-release fixture with the old release on the published replication package", () => {
   let instances: PublishedRuntimeApp[];
   let run: CloudFoundryRun;
 
@@ -87,10 +88,10 @@ describe.skipIf(runtimeDir === undefined)("an update hop from the fixture with t
     instances = [];
     const published = await loadPublishedReplication(runtimeDir ?? "");
     const store = memoryStore(new MemoryBucket("published-update"));
-    run = await CloudFoundryRun.create(store, { version: fixture.version, runtime: fixture.version, renders: false }, {
-      fixture: true,
+    run = await CloudFoundryRun.create(store, { version: previousRelease.version, renders: false }, {
+      fixture: PREVIOUS_RELEASE,
       instance: (release) => {
-        if (release.version !== fixture.version) return null;
+        if (release.version !== previousRelease.version) return null;
         const instance = new PublishedRuntimeApp(store, published);
         instances.push(instance);
         return instance;
@@ -105,16 +106,16 @@ describe.skipIf(runtimeDir === undefined)("an update hop from the fixture with t
   const expectCutoverStateOnThePublishedRelease = async (runId: string): Promise<void> => {
     const ended = await run.run(runId);
     expect(ended.state).toBe("rolled-back");
-    expect(run.current().version).toBe(fixture.version);
+    expect(run.current().version).toBe(previousRelease.version);
     expect(run.instance).not.toBeNull();
     expect(run.liveRows()).toEqual(await run.backupRows(ended.cutoverBackup ?? ""));
-    expect(run.starts.filter((start) => start.version === fixture.version).map((start) => start.origin)).toEqual([null, "restore"]);
+    expect(run.starts.filter((start) => start.version === previousRelease.version).map((start) => start.origin)).toEqual([null, "restore"]);
     expect(run.violations).toEqual([]);
-    expect(ended.records.find((r) => r.step === "rollback-verify" && r.state === "done")?.data).toMatchObject({ provenance: "marker" });
+    expect(ended.records.find((r) => r.step === "rollback-verify" && r.state === "done")?.data).toMatchObject({ provenance: "applied" });
   };
 
-  it("rolls a failed verification back: the published release starts only on the cutover state promoted again, which its first snapshot proves", async () => {
-    run.addRelease({ version: "6.0.0", modules: true, ready: "not-ready" });
+  it("rolls a failed verification back: the published release starts only on the cutover state promoted again and acknowledges it", async () => {
+    run.addRelease({ version: "7.0.0", modules: true, ready: "not-ready" });
     expect((await run.update(["prepare"])).code).toBe(UPDATE_EXIT.done);
     const deployed = await run.update(["deploy"]);
     expect(deployed.code, deployed.stderr).toBe(UPDATE_EXIT.rolledBack);
@@ -122,7 +123,7 @@ describe.skipIf(runtimeDir === undefined)("an update hop from the fixture with t
   }, 300_000);
 
   it("aborts a deploy killed after the promotion by rolling back before the published release starts again", async () => {
-    run.addRelease({ version: "6.0.0", modules: true });
+    run.addRelease({ version: "7.0.0", modules: true });
     expect((await run.update(["prepare"])).code).toBe(UPDATE_EXIT.done);
     const seen: { killed?: KilledStore } = {};
     const deployed = await run.update(["deploy"], { store: (store) => (seen.killed = killAfterPut(store, (key) => key.endsWith("-promote-done.json"))).store });
@@ -134,7 +135,7 @@ describe.skipIf(runtimeDir === undefined)("an update hop from the fixture with t
   }, 300_000);
 });
 
-describe.skipIf(runtimeDir === undefined)("replicas between this version and the published replication package of the fixture's release", () => {
+describe.skipIf(runtimeDir === undefined)("replicas between this version and the published replication package of the previous-release fixture's release", () => {
   let work: string;
   beforeEach(() => {
     work = mkdtempSync(join(tmpdir(), "kestrel-ops-published-replica-"));
@@ -169,7 +170,7 @@ describe.skipIf(runtimeDir === undefined)("replicas between this version and the
     return { rows: allRows(out), bytes: new Uint8Array(readFileSync(out)) };
   }
 
-  it("restores with the published package, byte for byte as this version does, the snapshot and segments this version wrote, under a generation named by its time alone", async () => {
+  it("restores with the published package, byte for byte as this version does, the snapshot and segments this version wrote", async () => {
     const published = await loadPublishedReplication(runtimeDir ?? "");
     const bucket = new MemoryBucket("published-replica");
     const blobs = blobstoreOf(memoryStore(bucket));
@@ -193,13 +194,11 @@ describe.skipIf(runtimeDir === undefined)("replicas between this version and the
       if (isErr(restored)) throw new Error(restored.error.message);
     });
     const newest = (await listGenerations(memoryStore(bucket), "replica/")).at(-1)?.name ?? "";
-    for (const [key, object] of [...bucket.objects]) if (key.startsWith(`replica/gen/${newest}/`)) bucket.objects.set(key.replace(`/gen/${newest}/`, `/gen/${newest.slice(0, 16)}/`), object);
     const old = await restoredRows(async (out) => {
-      const restored = await published.restoreFromBlobs(blobs, "replica/", { generation: newest.slice(0, 16) }, out);
+      const restored = await published.restoreFromBlobs(blobs, "replica/", { generation: newest }, out);
       if (isErr(restored)) throw new Error(restored.error.message);
     });
     db.close();
-    expect(newest.length).toBeGreaterThan(16);
     expect(old.rows).toEqual(allRows(file));
     expect(Buffer.from(old.bytes).equals(Buffer.from(current.bytes))).toBe(true);
   }, 60_000);
@@ -223,9 +222,8 @@ describe.skipIf(runtimeDir === undefined)("replicas between this version and the
     if (generation === undefined || generation.snapshot === null) throw new Error("the replica holds no snapshot");
     expect(generation.segments.map((segment) => segment.size)).toEqual([32]);
     const snapshot = bucket.objects.get(generation.snapshot.key)?.data ?? new Uint8Array();
-    for (const [key, object] of [...bucket.objects]) if (key.startsWith(`replica/gen/${generation.name}/`)) bucket.objects.set(key.replace(`/gen/${generation.name}/`, `/gen/${generation.name.slice(0, 16)}/`), object);
     const old = await restoredRows(async (out) => {
-      const restored = await published.restoreFromBlobs(blobs, "replica/", { generation: generation.name.slice(0, 16) }, out);
+      const restored = await published.restoreFromBlobs(blobs, "replica/", { generation: generation.name }, out);
       if (isErr(restored)) throw new Error(restored.error.message);
     });
     db.close();

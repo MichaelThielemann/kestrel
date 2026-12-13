@@ -23,6 +23,25 @@ and `fixture-editor` / `fixture-editor-pw`.
 Pages, revisions (one of them labelled) and the reference index point at media; there are two users,
 three audit entries, a redirect rule set, settings in two languages and a link index entry.
 
+## What `6.0.1/` contains
+
+| Path | Content |
+|---|---|
+| `kestrel.db` | the database, checkpointed into one file (no `-wal` or `-shm` next to it); `kestrel_storage_versions` records `media/default` and `images/default` at the 6.0.0 storage shape |
+| `blobs/media/<id>/<name>` | originals in the id-key layout: items in nested folders, the same filename in two folders, one PDF, one SVG (sanitised on upload), one item whose original is missing |
+| `blobs/media-variants/<id>/<size>.<ext>` | variants in three sizes, one of them in the original format; one row per slot (`<id>/<size>`) |
+| `blobs/site/media/<id>/<name>` | the public copy of every original, written by `media-default` with `publicCopy`, including the one whose original is missing |
+| `blobs/site/media/<id>/variants/<size>.<ext>` | the public copy of every variant, written by `images-default` with `publicCopy` |
+| `blobs/site/…` | the static export: pages in two languages, a child page (`about/geschichte/`), `llms.txt`, `llms-full.txt`, `sitemap.xml`, `robots.txt`, `redirects.json` |
+| `blobs/backups/kestrel.db[.<time>]` | what `backup-blobstore` writes: the database and one timestamped version of it |
+| `blobs/replica/gen/<generation>/…` | one sealed generation: a snapshot and two segments; restoring them reproduces `kestrel.db` row for row; `sealed.json` names no `kestrelVersion` |
+| `manifest.json` | as for `5.8.1/`, plus the public `path` of every medium; there are no duplicated variant rows (`duplicatedVariant` is absent) |
+
+Pages reference media by their public URLs (`/media/<id>/<name>`, `/media/<id>/variants/<size>.<ext>`) and
+through the `hero` reference; the pages, the revisions (one of them labelled), the reference index, the users,
+the audit entries, the redirect rules, the settings and the link index are filled as for `5.8.1/`. No page links
+the original that is missing; one links a variant of it.
+
 ## What `6.1.0/` contains
 
 The instance boots with options and modules beyond its `examples/minimal`; `manifest.json` lists them under
@@ -63,11 +82,11 @@ The generator needs network access, `git` with the tag `v<version>` and Node 22.
 2. installs every `@michaelthielemann/kestrel*` package of it, plus `kestrel-backup-blobstore`, from the npm
    registry, pinned to exactly the release version, and refuses to continue if the install resolves anything else,
 3. boots it in-process with three image sizes, fills it through its own pipelines and writes the special cases directly
-   (page bodies reference media by URL; in 5.8.1 the export copies them, in 6.1.0 `media-default` and `images-default`
-   write the public copies and the seed waits for the background export to settle; it also installs
+   (page bodies reference media by URL; in 5.8.1 the export copies them, from 6.0.1 on `media-default` and `images-default`
+   write the public copies and the seed waits for the background export to settle; for 6.1.0 it also installs
    `kestrel-transfer-default` and `kestrel-mfa-totp`, derives the transfer pipelines from the instance's own save and read
    pipelines and runs an export and a migration through them),
-4. replicates in several steps, stops the instance, backs the database up (twice for `5.8.1`, once for `6.1.0`) and copies `data/` to the
+4. replicates in several steps, stops the instance, backs the database up (twice for `5.8.1`, once from `6.0.1` on) and copies `data/` to the
    output directory.
 
 Ids, blob paths and timestamps are new on every run, so two runs are not byte-identical; the shape of
@@ -77,14 +96,17 @@ in the manifest.
 ### A fixture for a new release
 
 `scripts/upgradeFromFixtures.test.ts` and `scripts/blobKeyTemplates.test.ts` run on the fixtures named in
-`FIXTURE_VERSIONS` (`scripts/upgradeFixtureCopy.ts`): the last release of the previous major and the last
-published release of the current one. Once a release is on the npm registry:
+`FIXTURE_VERSIONS` (`scripts/upgradeFixtureCopy.ts`): the last release of the previous major, the release the CI job
+`ops-published-runtime` installs as the previous release (`scripts/ops-published-runtime.mjs` reads its version from its
+`manifest.json`, `6.0.1/`) and the last published release of the current one. Once a release is on the npm
+registry:
 
 1. add a seed for it to `SEEDS` in `scripts/seed-upgrade-fixture.mjs`, written against the `examples/minimal` of its
    tag (start from the seed of the release before it),
 2. run `node scripts/seed-upgrade-fixture.mjs --version <x.y.z>`,
 3. add its expectations to `scripts/upgradeFixture.test.ts`, replace the release it supersedes in
-   `FIXTURE_VERSIONS` and remove that fixture directory, unless it is the last release of the previous major,
+   `FIXTURE_VERSIONS` and remove that fixture directory, unless it is the last release of the previous major or the
+   previous release of `ops-published-runtime`,
 4. run the tests.
 
 ## Booting it on its own release

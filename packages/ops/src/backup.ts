@@ -11,7 +11,7 @@ import { replicaAge, type ReplicaAge } from "./freshness.ts";
 import { BACKUP_KINDS, backupId, fromJsonl, jsonBytes, keys, parseBackupId, parseJson, parseJsonOrNull, stamp, toJsonl, type BackupKind, type BlobEntry, type DerivedEntry, type Manifest, type SiteEntry } from "./layout.ts";
 import { placedUnstarted, refuseUnfinishedPlacement } from "./placements.ts";
 import { confirm } from "./questions.ts";
-import { buildDatabase, completeGeneration, majorOf, SEALING_MAJOR, sealOf, stableGenerations, type SealReport } from "./replica.ts";
+import { buildDatabase, completeGeneration, majorOf, refuseRuntimeBefore6, sealOf, stableGenerations, type SealReport } from "./replica.ts";
 import { UPDATE_PIN_PREFIX } from "./update/layout.ts";
 import { obsoleteSavedCode } from "./update/savedCode.ts";
 import { integrityCheck, referencedBlobs, sha256, sha256File, tableCounts, vacuumInto } from "./sqlite.ts";
@@ -34,7 +34,8 @@ export interface BackupOptions {
   versions?: Record<string, string>;
   /**
    * The Kestrel major that wrote the backed-up data, recorded as given. Left out, and the versions tell no Kestrel
-   * major, the manifest records the major of the Kestrel version the seal of a stopped replica names, if any.
+   * major, the manifest records the major of the Kestrel version the seal of a stopped replica names, 6 for a seal
+   * that names none (a 6.0 runtime wrote it), and none without a seal.
    */
   major?: number;
 }
@@ -63,11 +64,7 @@ export async function acceptSeal(ctx: OpsContext, seal: SealReport, stoppedAt: n
   const evidence = (await ctx.target.stopEvidence?.()) ?? [];
   const lastFrame = new Date(seal.lastFrameAt).toISOString();
   const lines = [
-    seal.state === "unsupported"
-      ? fixedText`seal unsupported (runtime ${seal.runtime ?? fixedText`before ${SEALING_MAJOR}`}): the replica cannot prove the stop shipped every frame`
-      : seal.state === "unknown"
-        ? fixedText`seal unknown: generation ${literal(seal.generation)} has no seal and the running replication runtime version is unknown; a runtime before ${SEALING_MAJOR} writes none, a later one stopped without teardown`
-        : fixedText`unsealed: generation ${literal(seal.generation)} has no seal; the stop went without teardown`,
+    fixedText`unsealed: generation ${literal(seal.generation)} has no seal; the stop went without teardown`,
     fixedText`last shipped segment ${literal(lastFrame)}, stopped ${literal(new Date(stoppedAt).toISOString())}`,
     ...evidence,
   ];
@@ -139,9 +136,10 @@ async function putNew(store: ObjectStore, key: string, data: Uint8Array, content
   await store.put(key, data, { contentType });
 }
 
-/** Writes a backup of the environment's current state and verifies it. A frozen backup stops the app and starts it again afterwards, also when the backup fails. */
+/** Writes a backup of the environment's current state and verifies it. A frozen backup refuses a replication runtime before 6 the target reports, then stops the app and starts it again afterwards, also when the backup fails. */
 export async function createBackup(ctx: OpsContext, options: BackupOptions): Promise<BackupResult> {
   if (options.mode.kind !== "freeze") return writeBackup(ctx, options, options.mode);
+  refuseRuntimeBefore6(runtimeVersion(await ctx.target.describe()));
   const pre = await precopy(ctx, [ctx.env.app.mediaPrefix, ctx.env.app.deliveryPrefix]);
   ctx.out.info(`precopied ${pre} object(s) while the app runs`);
   const stop = await stopTarget(ctx);
@@ -236,7 +234,7 @@ async function writeBackup(ctx: OpsContext, options: BackupOptions, mode: Exclud
   await putNew(ctx.backups, ctx.location + keys.derived(id), toJsonl(derived), "application/x-ndjson");
   await recordRecent(ctx, id);
   const versions = options.versions ?? { ...ctx.project.versions, ...facts.packages };
-  const major = options.major ?? (kestrelMajorOf(versions) === null ? majorOf(seal?.seal?.kestrelVersion ?? null) : null);
+  const major = options.major ?? (kestrelMajorOf(versions) === null && seal?.seal != null ? (majorOf(seal.seal.kestrelVersion ?? null) ?? 6) : null);
   const manifest: Manifest = {
     schema: "kestrel-ops/backup@1",
     id,

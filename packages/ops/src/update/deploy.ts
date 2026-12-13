@@ -8,16 +8,15 @@ import { hex, keys, unstamp } from "../layout.ts";
 import { recordPlacement } from "../placements.ts";
 import { fixedText, literal, type Redactor } from "../redact.ts";
 import { confirm } from "../questions.ts";
-import { majorOf, MAX_SKEW_MS, promote, stableGenerations } from "../replica.ts";
+import { majorOf, MAX_SKEW_MS, promote, refuseRuntimeBefore6, stableGenerations } from "../replica.ts";
 import { appClock, checkClockForPromotion, isClockRefusal, type ServerClock } from "../serverTime.ts";
 import { sha256, sha256File } from "../sqlite.ts";
 import { releaseUpdatePin } from "./cleanup.ts";
 import { checkGate } from "./gate.ts";
 import { continueJournal, listUpdateRuns, readUpdateRun } from "./journal.ts";
 import { UPDATE_PIN_PREFIX, updateKeys } from "./layout.ts";
-import { computePlan, pinsCutover, planHash, releaseContentMigrations, replicaCopy, sameVersions, sourceMajor, versionSet } from "./plan.ts";
+import { computePlan, pinsCutover, planHash, releaseContentMigrations, replicaCopy, runtimeOf, sameVersions, versionSet } from "./plan.ts";
 import { previousReleaseStart, startedPrevious } from "./rollback.ts";
-import { releaseStorages } from "./storages.ts";
 import type { RecordedConfiguration } from "./target.ts";
 import { UPDATE_EXIT, type DeployStep, type RollbackResult, type UpdateContext, type UpdateOutcome, type UpdatePlan, type UpdateReceipt, type UpdateRecord, type UpdateRun, type VerifyResult, type VersionSet } from "./types.ts";
 import { stoppedAfterRollback } from "./status.ts";
@@ -35,7 +34,6 @@ interface Flow {
   promoted: { generation: string; nonce: string; at: number } | null;
   startedAt: number | null;
   startedBefore: boolean;
-  sourceMajor?: number | null;
 }
 
 const record = (ctx: UpdateContext, step: DeployStep, state: "started" | "done" | "failed" | "skipped", data: Record<string, unknown> = {}): Promise<void> => ctx.journal.record(step, state, { phase: "deploy", ...data });
@@ -116,12 +114,12 @@ function stopQuestion(ctx: UpdateContext, plan: UpdatePlan): string {
  * `checkClockForPromotion`, so a clock the promotion would refuse ends the run before the stop), `stage` (a staging
  * failure ends the run with exit 1 and the app was never stopped), `configuration` (recorded once into the backup
  * location; a plain variable whose value holds a secret of the tool is kept only as a fingerprint, while a start
- * command or health check endpoint that holds one ends the run with exit 2, since a rollback restores both verbatim), `precopy`. Then `stop` (after the `update-stop` answer), `seal` (waits for the seal after STOPPED, unless the running
- * versions name a replication runtime before the sealing major, or, when they are unknown, the stored data the
- * pending storage migrations convert was written by such a major ({@link sourceMajor}); the running versions are those
- * of `runningVersions`, or when it knows none, the `versions.from` of the receipt the gate matched),
- * `cutover-backup` (verified; it records the running versions, or without them the major of the Kestrel version the
- * seal names, else that major; pinned for this run until `update cleanup` when {@link pinsCutover} says so), `migrate` (on a copy of the cutover
+ * command or health check endpoint that holds one ends the run with exit 2, since a rollback restores both verbatim), `precopy`. The gate refuses
+ * running versions that name a release before 6; they are those of `runningVersions`, or when it knows none, the
+ * `versions.from` of the receipt the gate matched. Then `stop` (after the `update-stop` answer), `seal` (waits for the
+ * seal after STOPPED), `cutover-backup` (verified; it records the running versions, or without them the major of the
+ * Kestrel version the seal names, 6 for a seal that names none, and no major for a replica without a seal, with a
+ * warning; pinned for this run until `update cleanup` when {@link pinsCutover} says so), `migrate` (on a copy of the cutover
  * database), and `promote`, `swap` and `start` as one step without a question between them. `verify` decides: passed
  * runs `retire` and ends with exit 0; failed runs the automatic rollback and ends with exit 3 once it verified the
  * cutover state; unverifiable halts with exit 1 and leaves the new release running.
@@ -136,9 +134,9 @@ export async function deploy(ctx: UpdateContext): Promise<UpdateOutcome> {
     const gate = await checkGate(ctx, planned, await earlierDeploys(ctx));
     await checkClockForPromotion(ctx);
     const plan = withReceiptVersions(planned, gate.receipt);
+    refuseRuntimeBefore6(runtimeOf(plan.versions.from));
     if (gate.accepts !== null) await acceptImplicitly(ctx, gate.accepts);
-    const storedMajor = plan.storage.length > 0 ? sourceMajor(plan, await releaseStorages(ctx)) : null;
-    await record(ctx, "gate", "done", { receipt: gate.receipt === null ? null : `${gate.planHash}/${gate.receipt.runId}`, versions: plan.versions, planHash: gate.planHash, ordinary: gate.ordinary, pin: pinsCutover(plan), releaseContent: releaseContentMigrations(ctx), configuration: gate.configuration, sourceMajor: storedMajor });
+    await record(ctx, "gate", "done", { receipt: gate.receipt === null ? null : `${gate.planHash}/${gate.receipt.runId}`, versions: plan.versions, planHash: gate.planHash, ordinary: gate.ordinary, pin: pinsCutover(plan), releaseContent: releaseContentMigrations(ctx), configuration: gate.configuration });
 
     step = "stage";
     await record(ctx, "stage", "started");
@@ -204,15 +202,14 @@ async function afterStop(ctx: UpdateContext, flow: Flow, entry: Entry): Promise<
     if (at("seal")) {
       step = "seal";
       await record(ctx, "seal", "started");
-      const major = flow.from !== null ? null : flow.plan !== null && flow.plan.storage.length > 0 ? sourceMajor(flow.plan, await releaseStorages(ctx)) : (flow.sourceMajor ?? null);
-      const seal = await ctx.steps.waitForSeal(ctx, flow.stoppedAt, flow.from, major);
+      const seal = await ctx.steps.waitForSeal(ctx, flow.stoppedAt, flow.from);
       await acceptSeal(ctx, seal, flow.stoppedAt);
       await record(ctx, "seal", "done", { state: seal.state, generation: seal.generation });
       step = "cutover-backup";
       await record(ctx, "cutover-backup", "started");
       const running = { ...ctx, project: { versions: flow.from ?? {}, lockfileSha256: null } };
-      const cutoverMajor = flow.from !== null ? null : (majorOf(seal.seal?.kestrelVersion ?? null) ?? major);
-      if (flow.from === null && cutoverMajor === null) ctx.out.warn("the running versions are unknown, and neither the seal nor the pending storage migrations tell the major of the release that wrote the stored data; the cutover backup records neither, so prune cannot keep it as the newest backup of its major");
+      const cutoverMajor = flow.from !== null || seal.seal === null ? null : (majorOf(seal.seal.kestrelVersion ?? null) ?? 6);
+      if (flow.from === null && cutoverMajor === null) ctx.out.warn(fixedText`the running versions are unknown, and the stopped replica carries no seal that tells the major of the release that wrote the stored data; the cutover backup records neither, so prune cannot keep it as the newest backup of its major`);
       const backup = await createBackup(running, { kind: "cutover", mode: { kind: "stopped", seal, stoppedAt: flow.stoppedAt }, versions: flow.from ?? {}, ...(cutoverMajor === null ? {} : { major: cutoverMajor }), ...(flow.pin ? { pinFor: UPDATE_PIN_PREFIX + ctx.run.id } : {}) });
       flow.cutoverBackup = backup.id;
       await record(ctx, "cutover-backup", "done", { backupId: backup.id, pinned: flow.pin });
@@ -326,9 +323,7 @@ const startedStep = (run: UpdateRun, step: string): boolean => run.records.some(
  * process deploys another release than the run, by its versions or by the content migrations the host facts name
  * (the gate records both), or, while the swap is still ahead, by the fingerprint of the configuration it would apply
  * (`UpdateTarget.checkReleaseConfiguration`); and checks the last step's postcondition first: a plan of the cutover database that
- * differs from the receipt or from the plan the gate recorded is refused; a run whose seal is still ahead takes the
- * source major the gate recorded (`sourceMajor` of its entry, see {@link sourceMajor}) for the seal and the cutover
- * backup, and without that field neither; a migration that did not finish starts again from the cutover backup's database; a promotion whose generation
+ * differs from the receipt or from the plan the gate recorded is refused; a migration that did not finish starts again from the cutover backup's database; a promotion whose generation
  * is not the newest any more is refused; after `promote` it swaps and starts; after `start` it verifies. A run whose
  * `start` began keeps its recorded start time, so verification counts the render and every crash since that start;
  * since its new release may have served from then on, a failed verification or a failure of the start ends through the
@@ -346,8 +341,7 @@ export async function continueDeploy(ctx: UpdateContext, run: UpdateRun): Promis
   const mismatch = releaseMismatch(ctx, run, gate) ?? (doneStep(run, "swap") ? null : await configurationMismatch(ctx, gate));
   if (mismatch !== null) return outcomeOf(ctx, UPDATE_EXIT.usage, fixedText`refusing to continue update run ${literal(run.runId)}: ${mismatch}; continue it with the bundle or checkout that started it (node .kestrel-ops/run.mjs update resume --env ${literal(ctx.envName)} --run ${literal(run.runId)}), or roll it back`);
   const pin = gate?.data.pin;
-  const recordedMajor = gate?.data.sourceMajor;
-  const flow: Flow = { plan: null, from: run.versions?.from ?? null, pin: pin !== false, staged: run.stagedDroplet, stoppedAt, cutoverBackup: run.cutoverBackup, promoted: run.promoted === null ? null : { ...run.promoted, at: unstamp(run.promoted.generation) }, startedAt: typeof recordedStart === "number" ? recordedStart : null, startedBefore: startedStep(run, "start"), ...(recordedMajor === null || typeof recordedMajor === "number" ? { sourceMajor: recordedMajor } : {}) };
+  const flow: Flow = { plan: null, from: run.versions?.from ?? null, pin: pin !== false, staged: run.stagedDroplet, stoppedAt, cutoverBackup: run.cutoverBackup, promoted: run.promoted === null ? null : { ...run.promoted, at: unstamp(run.promoted.generation) }, startedAt: typeof recordedStart === "number" ? recordedStart : null, startedBefore: startedStep(run, "start") };
   if (flow.promoted !== null) {
     if (!startedStep(run, "start")) {
       const newest = (await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll)).at(-1);

@@ -6,6 +6,7 @@ import { checksumDocument, checksumKey, markerKey, restoreFromBlobs, type Applie
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok } from "@michaelthielemann/kestrel/result";
 import { OpsError } from "./errors.ts";
+import { fixedText } from "./redact.ts";
 import { hex, jsonBytes, parseJsonOrNull, stamp, unstamp, type SealState } from "./layout.ts";
 import { integrityCheck, sha256, sha256File, vacuumInto } from "./sqlite.ts";
 import type { ObjectInfo, ObjectStore } from "./store.ts";
@@ -156,19 +157,21 @@ export interface SealReport {
   listed: Generation;
 }
 
-/** The first major of the replication runtime that seals its replica at teardown. */
-export const SEALING_MAJOR = 6;
-
 /** The major of a version such as `6.0.1`, or null when there is none or it does not start with one. */
 export const majorOf = (version: string | null): number | null => {
   const m = version === null ? null : /^(\d+)\./.exec(version);
   return m ? Number(m[1]) : null;
 };
 
-/** Whether a replication runtime of this version names every generation it starts after the ones it listed; false when the version is unknown. */
-export function namesAfterListed(runtime: string | null): boolean {
-  const major = majorOf(runtime);
-  return major !== null && major >= SEALING_MAJOR;
+/**
+ * Refuses with exit 1 a replication runtime version before 6, which neither seals its replica at teardown nor
+ * acknowledges a promoted generation; an unknown version (null) passes. `version` may also be the Kestrel version of
+ * the same release.
+ */
+export function refuseRuntimeBefore6(version: string | null): void {
+  const major = majorOf(version);
+  if (major === null || major >= 6) return;
+  throw new OpsError(fixedText`the app runs ${version ?? ""}, a release before 6, which this kestrel-ops does not serve: such a release seals no replica at teardown and acknowledges no restore. Update it to 6 and finish that update, including kestrel update cleanup, with npx @michaelthielemann/kestrel-cli@6 while the project still installs kestrel-ops 6; then switch to 7`, 1, "runtime");
 }
 
 function sealFrom(value: unknown): Seal | null {
@@ -282,18 +285,15 @@ async function isPlacedOnly(store: ObjectStore, prefix: string, generation: Gene
  * shows every segment the seal counts, and refused when it does not within `poll.attempts` listings. Without a seal
  * it is placed when it has a plain time name, carries `origin.json` but neither a WAL segment nor `applied.json`, and
  * `placedUnstarted` confirms that a restore placed it and started no app afterwards, so its snapshot is the whole
- * database; without `placedUnstarted` no generation is placed. Otherwise the generation is unsealed (a sealing
- * runtime stopped without teardown), unsupported (a runtime before the sealing major) or unknown (the target cannot
- * tell the runtime version).
+ * database; without `placedUnstarted` no generation is placed. Otherwise the generation is unsealed: the runtime
+ * stopped without teardown. `runtime` is only recorded in the report.
  */
 export async function sealOf(store: ObjectStore, prefix: string, generation: Generation, runtime: string | null, poll: PollOptions = {}, placedUnstarted?: (generation: string) => Promise<boolean>): Promise<SealReport> {
   const data = await store.get(markerKey(prefix, generation.name, "sealed"));
   const seal = sealFrom(data === null ? null : parseJsonOrNull(data));
   if (seal === null) {
-    const major = majorOf(runtime);
     const listed = await completeGeneration(store, prefix, generation, poll);
-    if (await isPlacedOnly(store, prefix, listed, placedUnstarted)) return { generation: generation.name, lastFrameAt: listed.lastFrameAt, runtime, state: "placed", seal: null, listed };
-    return { generation: generation.name, lastFrameAt: listed.lastFrameAt, runtime, state: major === null ? "unknown" : major < SEALING_MAJOR ? "unsupported" : "unsealed", seal: null, listed };
+    return { generation: generation.name, lastFrameAt: listed.lastFrameAt, runtime, state: (await isPlacedOnly(store, prefix, listed, placedUnstarted)) ? "placed" : "unsealed", seal: null, listed };
   }
   const listed = await listUntilComplete(store, prefix, generation, () => seal.segments, (missing, listings) => `generation ${generation.name} is sealed with ${seal.segments} segment(s), the listing shows ${seal.segments - missing.length} after ${listings} listings`, poll);
   return { generation: generation.name, lastFrameAt: listed.lastFrameAt, runtime, state: "sealed", seal, listed };

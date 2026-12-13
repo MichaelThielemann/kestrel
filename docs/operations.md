@@ -31,7 +31,7 @@ the delivery prefix; it is verified from what the backup location holds before t
 verifies the backup again, stops the app, shows what it would drop and bring back, promotes the backup's
 database as a new replica generation, copies back changed originals, sets the delivery prefix to the backup's
 and starts the app. Once the app is ready, it waits up to `update.syncWindowSeconds` (120 s) for the
-`applied.json` a runtime from 6 on writes into the promoted generation at its first successful
+`applied.json` the app's replication writes into the promoted generation at its first successful
 `replication.sync`, and reports `applied` or `unconfirmed`; raise the window when the app's sync runs less often
 than once a minute or its first boot run takes long. Schedule `backup create --kind scheduled` and `backup prune` in the pipeline.
 
@@ -40,8 +40,7 @@ the major that wrote the backup (from the versions its manifest records) with th
 deploy run of the update journal left running, or, without one, the one the target reports. A backup of another
 major stops the restore with exit 1 unless the answer `other-major` accepts it, which `--yes` never gives. To go
 back to the release before an upgrade, run `kestrel update rollback`, which brings back the cutover state together
-with the previous release; to read a 5.x backup under 6, copy it with `kestrel restore --to local <dir> --backup
-<id> --with-media` and convert the copy with `kestrel upgrade migrate`. When neither the journal nor the target
+with the previous release. When neither the journal nor the target
 tells the running major, or the backup names none, the restore warns and goes on. A cutover backup records the
 versions the run started from; any other backup records those of the project the command runs from and those the
 target reports, which for the Cloud Foundry target are the packages installed in its `dir`. The check therefore
@@ -214,6 +213,12 @@ target reads its `dir`, `.` by default, which during an update holds the new rel
 installation of the running release, such as a checkout of the deployed state with its dependencies installed, to
 have prepare record the running versions in the receipt.
 
+This kestrel-ops serves apps that run a release from 6 on. When the running versions name an earlier release,
+`update prepare`, the gate of a deploy, `update rollback`, `backup create --freeze` and `restore` refuse with exit
+1 before the app stops. An update that started below 6 must be finished, including `kestrel update cleanup`, with
+the 6.x CLI (`npx @michaelthielemann/kestrel-cli@6`, while the project still installs kestrel-ops 6) before the
+project switches to 7.
+
 ### prepare
 
 `update prepare [--full-media]` runs from the project, with the new release installed, or from the bundle of the
@@ -280,16 +285,8 @@ the run stops at that question. `deploy-answers.json` answers the stop:
 { "update-stop": "accept" }
 ```
 
-The deploy from a release before 6 also needs `unsealed-stop`, since that release leaves no seal. When the
-running versions name that release, or, with the running versions unknown, the stored data the pending storage
-migrations convert was written by a release before 6, the deploy asks at once after the stop. Otherwise the
-deploy waits the whole `update.sealTimeoutSeconds` for a seal first, and `update prepare` already warns that the
-running runtime is unknown: pointing the target's `dir` at an installation of the running release and running
-`update prepare` again names the running versions, and a lower `sealTimeoutSeconds` for that one deploy shortens
-the wait. Give that one
-deploy a file of its own and remove it once the deploy has run: a standing answer would also accept a later stop
-of a 6.x release that went without its teardown, and its cutover backup would then lack the frames that stop did
-not ship.
+Keep no standing `unsealed-stop` answer in that file: it would accept a stop that went without the release's
+teardown and left no seal, and the cutover backup would then lack the frames that stop did not ship.
 
 ```json
 { "update-stop": "accept", "unsealed-stop": "accept" }
@@ -324,8 +321,8 @@ ends the update command with exit 2, and the error names the package, the platfo
 | `configuration` | serving | The app's configuration is recorded once: plain values verbatim, secret values only as salted fingerprints (a secret value is one whose variable name the host lists or `update.secretEnvNames` lists, or contains `SECRET`, `TOKEN`, `PASSWORD`, `KEY` or `HASH` in any case, or which the target fills from a credential source; any other variable, one set with `cf set-env` included, is recorded verbatim, so list a secret the rule misses (such as `*_PASS`, `*_CREDENTIALS`, `PRIVATE_*` or `DATABASE_URL`) in `update.secretEnvNames`; a rollback leaves a secret variable as it is, and reports it as not restorable when the release changed its value; also a plain value that contains one of the tool's own credentials of 16 or more characters, or a shorter one as a token of its own or as the user or password of a URL; a shorter credential stands as a token of its own where it is neither preceded nor followed by a letter, a digit, `_` or `-`, nor by a run of `.` and `/` with such a character beyond it, as in `minio:minioadmin`, `minioadmin.`, `minioadmin/`, `s3://minioadmin`, `Bearer <key>`, `--password <key>` or a JSON string; every other plain value is recorded verbatim, so a rollback restores it: for the access key `kestrel`, `kestrel-media`, `kestrel.example.net` and `https://kestrel.example.net/kestrel` stay verbatim, while `s3://kestrel` is a fingerprint), the health check, memory, disk, start command and instance count. A start command or health check endpoint that holds such a credential by the same rule ends the run with exit 2 before anything is recorded, since a rollback restores both verbatim and a fingerprint could not stand in for them; move the credential into an environment variable of the app. |
 | `precopy` | serving | Originals and the delivery prefix are copied into the backup location, so only the difference is copied after the stop. |
 | `stop` | **down** | After the `update-stop` answer. From here on the run is never cancelled, only resumed or aborted. When the stop itself fails after it stopped the app, the app is started again; if that fails too, the run stays open with exit 1 and `update abort` starts the previous release. A hard failure before the cutover backup is written makes the previous release current again and starts it on the unchanged replica; exit 3. A signal (SIGINT, SIGTERM) after the stop ends the process with exit 1 and a message that says what state the app is in and which command continues or ends the run; never start the app by hand while the run is open. |
-| `seal` | down | Waits until the stopped replica's newest generation shows its seal, at most `update.sealTimeoutSeconds`; a runtime before 6 writes none, which needs the `unsealed-stop` answer. When the running versions name such a runtime, or, when they are unknown, the stored data the pending storage migrations convert was written by a release before 6, nothing is awaited, the stop reads `unsupported` and the question follows at once; otherwise the whole timeout is awaited. That release is told by the module's storage version row, which every 6.x release writes at its start: data with a row comes from the row's major on, data without one from the oldest version the release converts (`convertsFrom`); either way it predates the oldest pending migration's `introducedIn`, since a release that runs keeps no data in a form its own migrations convert. A row of 6.x, or a range that reaches into 6.x, keeps the wait. Without the answer the previous release starts again; exit 3. |
-| `cutover-backup` | down | A verified backup of the stopped state. Its manifest records the running versions; when they are unknown, the major of the Kestrel version the seal names (`kestrelVersion` in `sealed.json`), else the major of the release that wrote the stored data the pending storage migrations convert, as the `seal` step tells it, so `backup prune` keeps the newest backup of that major, up to `backups.retention.maxAgeDays` when that is set; when the seal names no version and the data may come from more than one major, it records neither and warns. A deploy that changes the major of Kestrel, runs on unknown versions or has a storage migration pending pins it for this run until `update cleanup`; otherwise the retention of `cutover` backups keeps it, and with `backups.retention.maxAgeDays` only until that age, after which `update rollback` of the run is refused. |
+| `seal` | down | Waits until the stopped replica's newest generation shows its seal, at most `update.sealTimeoutSeconds`. A replica without a seal, left by a stop that went without the release's teardown, needs the `unsealed-stop` answer. Without the answer the previous release starts again; exit 3. |
+| `cutover-backup` | down | A verified backup of the stopped state. Its manifest records the running versions; when they are unknown, the major of the Kestrel version the seal names (`kestrelVersion` in `sealed.json`), or 6 for a seal that names none, as a 6.0 release writes it, so `backup prune` keeps the newest backup of that major, up to `backups.retention.maxAgeDays` when that is set; a replica without a seal records neither, with a warning. A deploy that changes the major of Kestrel, runs on unknown versions or has a storage migration pending pins it for this run until `update cleanup`; otherwise the retention of `cutover` backups keeps it, and with `backups.retention.maxAgeDays` only until that age, after which `update rollback` of the run is refused. |
 | `migrate` | down | The migration of a copy of the cutover database, see below. |
 | `promote`, `swap`, `start` | down | The migrated copy becomes the newest replica generation, the staged release becomes the app's code with its own configuration, and the app starts; one step with no question between them, so no old release starts on converted data. Without a migration, the database of the cutover backup is promoted as it was written and verified, without another `VACUUM INTO`; a migrated copy is copied with `VACUUM INTO` first. The snapshot is read back and checked either way. |
 | `verify` | serving once the start became ready | See below. The downtime ends with a start that became ready, or with a verification that passed after a start that was not ready yet. |
@@ -393,9 +390,8 @@ the release renders them again. Once the previous release runs verified, the run
 released.
 
 The seal a rollback waits for is that of the release it stops: the run's target versions once the new release was
-started, otherwise the versions the run moved from. The target's report counts only when the run knows neither, and
-an unknown runtime is awaited for the whole `update.sealTimeoutSeconds`; so a 6.x release is awaited for its seal
-even while the target still reports an older installation, and a release before 6 is not awaited.
+started, otherwise the versions the run moved from; the target's report never counts, so the seal is awaited even
+while the target still reports an older installation.
 
 The automatic rollback uses the cutover backup and the promotion the deploy knows, also when the journal's
 listing does not show them yet. A rollback of a run without a cutover backup starts the previous release on the
@@ -404,10 +400,8 @@ placed by an update and no release acknowledged it, and `update resume` rolls ba
 cutover backup.
 
 The verification after a rollback proves within `update.syncWindowSeconds` that the started release restored the
-promoted cutover state: either its `applied.json` names the generation and its nonce, or the first snapshot it wrote
-after that generation holds the marker row the rollback put into the promoted database. Both appear at the first
-sync of the release. Releases before 6 write no `applied.json`, so the
-marker row proves it for them; it stays in the table `kestrel_ops_provenance`, one row per rollback.
+promoted cutover state: its `applied.json` names the generation and its nonce, which appears at the first sync of
+the release.
 
 `kestrel update rollback` of a run whose new release started stops the app first and waits for the seal, so nothing
 is written between the report and the stop. It then compares the stopped state with the promoted generation, after
@@ -573,7 +567,7 @@ masked wherever it occurs in text that comes from elsewhere: an answer to a ques
 answer of the platform, the output of a command, or a name read from the data, such as a table, a user or the
 host that holds the lock. A credential of 16 characters or more is masked everywhere. A pipeline takes the next command from `run.next` of
 `update status --json`, which is never masked. The update questions are `update-stop` (before the
-stop; `--yes` answers it), `unsealed-stop` (after the stop of a release that leaves no seal, such as one before 6;
+stop; `--yes` answers it), `unsealed-stop` (after a stop that left no seal, one that went without the release's teardown;
 never answered by `--yes`; without an answer the previous release starts again and the deploy ends with exit 3),
 `break-lock` (with `--break-lock`; never answered by `--yes`), `rollback-accepted` (the environment's name, never
 answered by `--yes`) and `cleanup-delete` (never answered by `--yes`); `--answers <file>` answers them in a

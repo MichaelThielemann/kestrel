@@ -9,7 +9,7 @@ import { fromJsonl, hex, keys, type BlobEntry, type Manifest, type SiteEntry } f
 import { confirm } from "./questions.ts";
 import { placedUnstarted, recordPlacement, unfinishedPlacements } from "./placements.ts";
 import { buildable, cutWarnings, replicaPoint, type PointTarget } from "./point.ts";
-import { buildDatabase, checkPromotable, completeGeneration, listGenerations, majorOf, markerKey, namesAfterListed, promote, promotionName, readAcknowledgement, sealOf, SEALING_MAJOR, stableGenerations, type Acknowledgement, type Generation, type Promoted, type SealReport } from "./replica.ts";
+import { buildDatabase, checkPromotable, completeGeneration, majorOf, markerKey, promote, promotionName, readAcknowledgement, refuseRuntimeBefore6, sealOf, stableGenerations, type Acknowledgement, type Generation, type Promoted, type SealReport } from "./replica.ts";
 import { updateSettings } from "./environments.ts";
 import { appClock, type ServerClock } from "./serverTime.ts";
 import { describeLoss } from "./lossText.ts";
@@ -41,8 +41,6 @@ export interface RestoreResult {
   delivery: { written: string[]; removed: string[] };
   promoted: Promoted | null;
   acknowledgement: Acknowledgement | null;
-  /** The first generation the app started after a promotion; null when none appeared within the wait or nothing was promoted. */
-  ownGeneration: string | null;
 }
 
 async function entries<T>(ctx: OpsContext, key: string): Promise<T[]> {
@@ -184,7 +182,7 @@ async function checkMajor(ctx: OpsContext, manifest: Manifest): Promise<void> {
 }
 
 /**
- * Restores a backup over the environment: refuses a backup of another Kestrel major than the environment runs
+ * Restores a backup over the environment: refuses a replication runtime before 6 the target reports, and a backup of another Kestrel major than the environment runs
  * ({@link backupMajor}, {@link runningMajor}) unless the answer `other-major` accepts it, and warns when either major
  * is unknown; verifies the backup, stops the app, reports what the restore discards
  * (with explicit consent for access changes), takes a `pre-restore` backup of the stopped state, copies originals
@@ -198,6 +196,7 @@ export async function restoreBackup(ctx: OpsContext, options: RestoreOptions): P
   if (manifest.env !== ctx.envName) throw new OpsError(`backup ${options.backupId} belongs to environment ${manifest.env}, not ${ctx.envName}`, 1, options.backupId);
   if (manifest.db === null) throw noDatabase(manifest);
   if (manifest.site.prefix !== ctx.env.app.deliveryPrefix) throw new OpsError(`backup ${manifest.id} holds the delivery prefix ${manifest.site.prefix}, the environment names ${ctx.env.app.deliveryPrefix}; restoring it would write under the old prefix and empty the current one`, 1, "deliveryPrefix");
+  refuseRuntimeBefore6(runtimeVersion(await ctx.target.describe()));
   await checkMajor(ctx, manifest);
   const check = await verifyBackup(ctx, manifest.id);
   if (!check.ok) throw new OpsError(`backup ${manifest.id} failed verification: ${check.problems.map((p) => `${p.element}: ${p.message}`).join("; ")}`, 1, check.problems[0]?.element);
@@ -281,23 +280,18 @@ async function restoreStopped(ctx: OpsContext, manifest: Manifest, stop: { stopp
   const referenced = new Set(blobs.map((b) => b.key));
   const newerOriginals = [...(await listMap(ctx.app, ctx.env.app.mediaPrefix)).keys()].filter((k) => !referenced.has(k));
   if (newerOriginals.length > 0) ctx.out.info(`${newerOriginals.length} original(s) in the store are not in the backup and stay: ${newerOriginals.slice(0, 10).join(", ")}${newerOriginals.length > 10 ? ", …" : ""}`);
-  const base: RestoreResult = { backupId: manifest.id, noop: false, loss, safetyBackup: null, sessionsDeleted: 0, originalsRestored: originals, newerOriginals, delivery, promoted: null, acknowledgement: null, ownGeneration: null };
+  const base: RestoreResult = { backupId: manifest.id, noop: false, loss, safetyBackup: null, sessionsDeleted: 0, originalsRestored: originals, newerOriginals, delivery, promoted: null, acknowledgement: null };
   if (loss?.identical === true && unchangedStore && current.unfinished.length === 0) {
     ctx.out.info("nothing differs from the backup apart from login sessions, which stay; starting the app again");
     const from = current.kind === "readable" && ctx.target.transport === "promote" && (await isUnacknowledgedPromotion(ctx.app, ctx.env.app.replicaPrefix, current.seal.listed)) ? current.seal.listed : null;
     if (current.kind === "readable" && current.seal.state === "placed") await recordPlacement(ctx, current.seal.generation);
-    let order: OrderCheck | null = null;
-    if (from !== null) {
-      await waitUntilStartable(ctx, from.at, await appClock(ctx));
-      order = await orderCheck(ctx, from.name);
-    }
+    if (from !== null) await waitUntilStartable(ctx, from.at, await appClock(ctx));
     await ctx.journal.record("start", "started", current.kind === "readable" ? { generation: current.seal.generation } : {});
     await startTarget(ctx, () => {
       state.started = true;
     });
-    const own = order === null ? null : await ownGeneration(ctx, order, ctx.clock());
-    await recordQuietly(ctx, "restore", "done", { backupId: manifest.id, noop: true, ownGeneration: own });
-    return { ...base, noop: true, ownGeneration: own };
+    await recordQuietly(ctx, "restore", "done", { backupId: manifest.id, noop: true });
+    return { ...base, noop: true };
   }
 
   const clock = await transportClock(ctx);
@@ -310,7 +304,7 @@ async function restoreStopped(ctx: OpsContext, manifest: Manifest, stop: { stopp
   await ctx.journal.record("blobs", "done", { originals: originals.length, deliveryWritten: delivery.written.length, deliveryRemoved: delivery.removed.length });
 
   const placed = await placeAndStart(ctx, restoredDb, clock, manifest.id, state);
-  await recordQuietly(ctx, "restore", "done", { backupId: manifest.id, safetyBackup, acknowledgement: placed.acknowledgement, ownGeneration: placed.ownGeneration });
+  await recordQuietly(ctx, "restore", "done", { backupId: manifest.id, safetyBackup, acknowledgement: placed.acknowledgement });
   return { ...base, safetyBackup, ...placed };
 }
 
@@ -385,13 +379,12 @@ export interface Placed {
   sessionsDeleted: number;
   promoted: Promoted | null;
   acknowledgement: Acknowledgement | null;
-  ownGeneration: string | null;
 }
 
 /**
  * Empties the login sessions of `restoredDb`, checks its integrity, promotes it with `origin.json` of kind `restore`
  * naming `source` (with `clock`) or installs it on the target (without), starts the app and, after a promotion, waits
- * for its acknowledgement and its own first generation.
+ * for its acknowledgement.
  */
 export async function placeAndStart(ctx: OpsContext, restoredDb: string, clock: ServerClock | null, source: string, state: RestoreState): Promise<Placed> {
   const beforeWrite = (): void => {
@@ -417,27 +410,20 @@ export async function placeAndStart(ctx: OpsContext, restoredDb: string, clock: 
     await ctx.target.installDatabase(prepared);
     await ctx.journal.record("install-database", "done", {});
   }
-  const order = promoted === null ? null : await orderCheck(ctx, promoted.generation);
   await ctx.journal.record("start", "started", promoted === null ? {} : { generation: promoted.generation });
   await startTarget(ctx, () => {
     state.started = true;
   });
-  const startedAt = ctx.clock();
-  let own: string | null = null;
-  if (promoted !== null && order !== null) {
+  if (promoted !== null) {
     try {
-      ack = await awaitAcknowledgement(ctx, promoted, order.runtime);
+      ack = await awaitAcknowledgement(ctx, promoted);
     } catch (cause) {
-      if (cause instanceof Interrupted) {
-        orderUnconfirmed(ctx, order, `checking whether the app acknowledged ${promoted.generation} failed: ${messageOf(cause)}`);
-        throw cause;
-      }
+      if (cause instanceof Interrupted) throw cause;
       ack = "unconfirmed";
       ctx.out.warn(`the restore is done and the app started again, but checking whether it acknowledged ${promoted.generation} failed: ${messageOf(cause)}`);
     }
-    own = await ownGeneration(ctx, order, startedAt);
   }
-  return { sessionsDeleted, promoted, acknowledgement: ack, ownGeneration: own };
+  return { sessionsDeleted, promoted, acknowledgement: ack };
 }
 
 async function isUnacknowledgedPromotion(store: ObjectStore, prefix: string, generation: Generation): Promise<boolean> {
@@ -452,26 +438,8 @@ async function waitUntilStartable(ctx: OpsContext, at: number, clock: ServerCloc
   while (behind() > 0) await sleep(Math.min(1000, behind()));
 }
 
-interface OrderCheck {
-  promoted: string;
-  before: ReadonlySet<string>;
-  waitMs: number;
-  runtime: string | null;
-}
-
-async function orderCheck(ctx: OpsContext, promoted: string): Promise<OrderCheck> {
-  const before = new Set((await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll)).map((g) => g.name));
-  const runtime = runtimeVersion(await ctx.target.describe());
-  return { promoted, before, waitMs: namesAfterListed(runtime) ? 0 : ctx.generationWaitMs, runtime };
-}
-
-async function awaitAcknowledgement(ctx: OpsContext, promoted: Promoted, runtime: string | null): Promise<Acknowledgement> {
+async function awaitAcknowledgement(ctx: OpsContext, promoted: Promoted): Promise<Acknowledgement> {
   const prefix = ctx.env.app.replicaPrefix;
-  const major = majorOf(runtime);
-  if (major !== null && major < SEALING_MAJOR) {
-    ctx.out.warn(`the app runs replication runtime ${runtime}, which writes no applied.json: it restores ${promoted.generation} but does not render its output again by itself, so the restored delivery prefix stands for the rendered output`);
-    return "unconfirmed";
-  }
   const seconds = updateSettings(ctx.env).syncWindowSeconds;
   const deadline = ctx.clock() + seconds * 1000;
   const sleep = ctx.poll.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
@@ -483,45 +451,8 @@ async function awaitAcknowledgement(ctx: OpsContext, promoted: Promoted, runtime
     if (ctx.clock() >= deadline) break;
     await sleep(Math.min(ctx.poll.delayMs ?? 1000, Math.max(0, deadline - ctx.clock())));
   }
-  const unknown = major === null ? "the target does not report its replication runtime version, and a runtime before 6 writes no applied.json; " : "";
-  ctx.out.warn(`the app did not acknowledge ${promoted.generation} within ${seconds} s (update.syncWindowSeconds) after it became ready: ${unknown}a runtime from 6 on writes ${markerKey(prefix, promoted.generation, "applied")} at the end of its first successful replication.sync after a boot run that reported the restore, and reports the restore again at every start until it is written. Look for that key later; when it does not appear, check the app's log for a failed boot run or replication.sync`);
+  ctx.out.warn(`the app did not acknowledge ${promoted.generation} within ${seconds} s (update.syncWindowSeconds) after it became ready: a runtime writes ${markerKey(prefix, promoted.generation, "applied")} at the end of its first successful replication.sync after a boot run that reported the restore, and reports the restore again at every start until it is written. Look for that key later; when it does not appear, check the app's log for a failed boot run or replication.sync`);
   return "unconfirmed";
-}
-
-function orderUnconfirmed(ctx: OpsContext, order: OrderCheck, reason: string): void {
-  if (order.waitMs === 0) return;
-  ctx.out.warn(`${reason}: whether its first one sorts after the promoted generation ${order.promoted} is unconfirmed; a runtime before 6 writes it at its first replication.sync and names it by the app's clock, so once it appears, the newest generation under ${ctx.env.app.replicaPrefix} must be that one, not ${order.promoted}`);
-}
-
-async function ownGeneration(ctx: OpsContext, order: OrderCheck, startedAt: number): Promise<string | null> {
-  let started: string[];
-  try {
-    started = await startedGenerations(ctx, order.before, startedAt + order.waitMs, order.waitMs);
-  } catch (cause) {
-    const reason = `looking for a generation of the app failed: ${messageOf(cause)}`;
-    if (order.waitMs === 0 && !(cause instanceof Interrupted)) ctx.out.warn(reason);
-    orderUnconfirmed(ctx, order, reason);
-    if (cause instanceof Interrupted) throw cause;
-    return null;
-  }
-  const earlier = started.find((name) => name < order.promoted);
-  if (earlier !== undefined) throw new OpsError(`the app started generation ${earlier}, which sorts before the promoted generation ${order.promoted}: the app's clock runs behind the store's, and its next start would restore ${order.promoted} and drop everything written since; stop the app, correct its clock and restore again`, 1, "target");
-  if (started.length === 0 && order.waitMs > 0) orderUnconfirmed(ctx, order, `the app started no generation of its own within ${Math.ceil(order.waitMs / 1000)} s`);
-  else if (started.length === 0) ctx.out.warn("the app has not started its own generation yet");
-  return started[0] ?? null;
-}
-
-async function startedGenerations(ctx: OpsContext, before: ReadonlySet<string>, until: number, waitMs: number): Promise<string[]> {
-  const prefix = ctx.env.app.replicaPrefix;
-  const sleep = ctx.poll.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
-  const delayMs = ctx.poll.delayMs ?? 1000;
-  const fresh = (gens: readonly Generation[]): string[] => gens.map((g) => g.name).filter((name) => !before.has(name)).sort();
-  let started = fresh(await stableGenerations(ctx.app, prefix, ctx.poll));
-  for (let i = 0; started.length === 0 && i < Math.ceil(waitMs / delayMs) && ctx.clock() < until; i++) {
-    await sleep(delayMs);
-    started = fresh(await listGenerations(ctx.app, prefix));
-  }
-  return started;
 }
 
 /** Options of {@link restoreToLocal}. */

@@ -86,37 +86,37 @@ describe("the wait of a restore for the app's acknowledgement", () => {
     }
   }, 15_000);
 
-  it("names a target that does not report its runtime version, since a runtime before 6 never acknowledges", async () => {
+  it("waits the same window when the target does not report its runtime version", async () => {
     const { h } = laggingHarness("unknown-runtime", 1);
     try {
       const backupId = await backupThenChange(h);
       h.app.failNextBoot = true;
       h.app.describe = async () => ({ kind: "fake", packages: {} });
-      const restored = await h.run(["restore", "--backup", backupId, "--yes", "--answers", h.answers({ "access-changes": "accept" }), "--json"], { generationWaitMs: 300 });
+      const startedAt = Date.now();
+      const restored = await h.run(["restore", "--backup", backupId, "--yes", "--answers", h.answers({ "access-changes": "accept" }), "--json"]);
       expect(restored.code).toBe(0);
       expect(restored.json).toMatchObject({ acknowledgement: "unconfirmed" });
+      expect(Date.now() - startedAt).toBeGreaterThanOrEqual(1000);
       const promoted = promotedOf(restored.json);
       expect(restored.stderr).toContain(`the app did not acknowledge ${promoted} within 1 s`);
-      expect(restored.stderr).toContain("the target does not report its replication runtime version, and a runtime before 6 writes no applied.json");
+      expect(restored.stderr).not.toContain("before 6");
     } finally {
       await h.dispose();
     }
   }, 15_000);
 
-  it("is skipped for a runtime before 6, which writes no applied.json, and the output says so", async () => {
+  it("is never reached for a runtime before 6: the restore refuses it before the stop and names the 6.x CLI", async () => {
     const { h } = laggingHarness("runtime-before-6", 3600, "5.8.1");
     try {
       await h.app.start();
       await h.app.seed();
-      const backup = await h.run(["backup", "create", "--freeze", "--answers", h.answers({ "unsealed-stop": "accept" }), "--json"]);
+      const backup = await h.run(["backup", "create", "--json"]);
       expect(backup.code).toBe(0);
-      h.app.run(`UPDATE pages SET "title" = 'Changed' WHERE "id" = 'home'`);
-      await h.app.sync();
-      const restored = await h.run(["restore", "--backup", String(backup.json.id), "--answers", h.answers({ confirm: "yes", "unsealed-stop": "accept", "access-changes": "accept" }), "--json"], { generationWaitMs: 300 });
-      expect(restored.code).toBe(0);
-      expect(restored.json).toMatchObject({ acknowledgement: "unconfirmed" });
-      const promoted = promotedOf(restored.json);
-      expect(restored.stderr).toContain(`the app runs replication runtime 5.8.1, which writes no applied.json: it restores ${promoted} but does not render its output again by itself, so the restored delivery prefix stands for the rendered output`);
+      const restored = await h.run(["restore", "--backup", String(backup.json.id), "--yes", "--answers", h.answers({ "access-changes": "accept" }), "--json"]);
+      expect(restored.code).toBe(1);
+      expect(restored.stderr).toContain("the app runs 5.8.1, a release before 6");
+      expect(restored.stderr).toContain("npx @michaelthielemann/kestrel-cli@6");
+      expect((await h.app.status()).state).toBe("started");
     } finally {
       await h.dispose();
     }

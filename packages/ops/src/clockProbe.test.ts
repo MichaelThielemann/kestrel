@@ -104,7 +104,7 @@ describe("the clock probe of a key that may not delete it", () => {
 
   it("lets a deploy promote, start and verify the release", async () => {
     const bucket = new MemoryBucket("clock-deploy");
-    const h = createUpdateHarness({ store: refusingProbeDeletes(memoryStore(bucket)), from: { runtime: "6.0.0" } });
+    const h = createUpdateHarness({ store: refusingProbeDeletes(memoryStore(bucket)), from: { runtime: "6.0.0" }, to: { runtime: "6.0.0" } });
     harnesses.push(h);
     await h.target.start();
     await h.target.app?.seed();

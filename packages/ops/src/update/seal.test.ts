@@ -63,12 +63,20 @@ describe("waiting for the seal after a stop", () => {
     expect(Date.now() - before).toBeLessThan(4_000);
   });
 
-  it("does not wait for a runtime that writes no seal", async () => {
-    const h = await seeded("5.8.1", 0);
+  it("reads no package list, neither the target's nor the checkout's: a runtime only the run names counts", async () => {
+    const h = await seeded("6.0.0", 0, null);
+    h.target.reported = { "@michaelthielemann/kestrel": "5.8.1", "@michaelthielemann/kestrel-replication-sqlite": "5.8.1" };
     const { stoppedAt } = await h.target.stop();
-    const before = Date.now();
-    const seal = await waitForSeal(await h.context(), stoppedAt);
-    expect(seal.state).toBe("unsupported");
-    expect(Date.now() - before).toBeLessThan(2_000);
+    const ctx = await h.context();
+    ctx.release = { ...ctx.release, versions: { "@michaelthielemann/kestrel": "5.8.1", "@michaelthielemann/kestrel-replication-sqlite": "5.8.1" } };
+    let described = 0;
+    ctx.target.describe = async () => {
+      described += 1;
+      return { kind: "fake-update", packages: h.target.reported ?? {} };
+    };
+    const seal = await waitForSeal(ctx, stoppedAt);
+    expect(seal.state).toBe("sealed");
+    expect(seal.runtime).toBeNull();
+    expect(described).toBe(0);
   });
 });

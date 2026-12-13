@@ -262,18 +262,17 @@ export async function newestOrigin(store: ObjectStore): Promise<(Origin & { gene
 }
 
 /**
- * Wraps the target's `start` so every start is checked first: a release whose replication runtime is before 6 must
- * never start while the newest generation is one an update promoted (`origin.json` of kind `upgrade`). Returns the
- * violations seen.
+ * Wraps the target's `start` so every start is checked first: no release but the one the update deploys may start
+ * while the newest generation is one an update promoted (`origin.json` of kind `upgrade`). Returns the violations seen.
  */
 export function guardStarts(scenario: Scenario): string[] {
   const violations: string[] = [];
   const target = scenario.h.target;
+  const deployed = target.releases.get(scenario.h.releaseDir);
   const start = target.start.bind(target);
   target.start = async () => {
-    const major = Number(target.release.runtime.split(".")[0]);
     const origin = await newestOrigin(scenario.h.store);
-    if (major < 6 && origin?.kind === "upgrade") violations.push(`runtime ${target.release.runtime} started on promoted generation ${origin.generation}`);
+    if (origin?.kind === "upgrade" && target.release.runtime !== deployed?.runtime) violations.push(`runtime ${target.release.runtime} started on promoted generation ${origin.generation}`);
     return start();
   };
   return violations;

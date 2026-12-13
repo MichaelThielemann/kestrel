@@ -357,7 +357,7 @@ describe("restore --at", () => {
       for (const line of [["restore", "--at", iso(Date.now()), "--yes"], ["restore", "--generation", "20261127T000000Z", "--yes"]]) {
         const refused = await h.run(line);
         expect(refused.code, line.join(" ")).toBe(1);
-        expect(refused.stderr, line.join(" ")).toContain("needs a replication runtime from 6 on");
+        expect(refused.stderr, line.join(" ")).toContain("the app runs 5.8.1, a release before 6");
       }
       expect((await h.app.status()).state).toBe("started");
     } finally {
@@ -407,7 +407,7 @@ describe("restore --backup", () => {
       await h.app.sync();
       const restored = await h.run(["restore", "--backup", String(backup.json.id), ...accept(h)]);
       expect(restored.code).toBe(0);
-      expect(Object.keys(restored.json)).toEqual(["schema", "ok", "backupId", "noop", "loss", "safetyBackup", "sessionsDeleted", "originalsRestored", "newerOriginals", "delivery", "promoted", "acknowledgement", "ownGeneration"]);
+      expect(Object.keys(restored.json)).toEqual(["schema", "ok", "backupId", "noop", "loss", "safetyBackup", "sessionsDeleted", "originalsRestored", "newerOriginals", "delivery", "promoted", "acknowledgement"]);
     } finally {
       await h.dispose();
     }

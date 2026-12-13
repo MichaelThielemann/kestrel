@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -7,45 +7,86 @@ import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import { isErr, type Result } from "@michaelthielemann/kestrel/result";
-import { blobstoreOf } from "./replica.ts";
+import { blobstoreOf, listGenerations } from "./replica.ts";
 import type { ObjectStore } from "./store.ts";
 import type { Target, TargetFacts, TargetStatus } from "./target.ts";
-import { fixture, FIXTURE_REPLICA } from "./upgradeFixture.fixture.ts";
+import { FIXTURE_REPLICA, previousRelease } from "./upgradeFixture.fixture.ts";
 
-/** The environment variable naming a directory whose `node_modules` holds the published replication package of the fixture's release. */
+/** The environment variable naming a directory whose `node_modules` holds the published replication package of the previous-release fixture's release. */
 export const PUBLISHED_RUNTIME_ENV = "KESTREL_OPS_PUBLISHED_RUNTIME";
 
-/** What an app's start uses of the published replication package's `impl` export. */
-export interface PublishedReplication {
-  version: string;
-  restoreFromBlobs(blobs: Blobstore, prefix: string, target: { generation?: string; at?: number }, outFile: string): Promise<Result<{ generation: string; at: number }, KestrelError>>;
-  createReplicationSqlite(config: { file: string; prefix: string; checkpointBytes: number; checkpointSeconds: number; snapshotSeconds: number; retentionSeconds: number; restoreOnStart: boolean }, blobs: Blobstore): { sync(): Promise<Result<unknown, KestrelError>>; close(): void };
+/** The settings of a replication this fixture starts. */
+export interface ReplicationSettings {
+  file: string;
+  prefix: string;
+  checkpointBytes: number;
+  checkpointSeconds: number;
+  snapshotSeconds: number;
+  retentionSeconds: number;
+  restoreOnStart: boolean;
 }
 
-/** Loads the replication package installed under `dir` and refuses one whose version is not the fixture's. */
+/** What an app uses of a replication instance of the published package. */
+export interface PublishedInstance {
+  sync(): Promise<Result<unknown, KestrelError>>;
+  close(): void;
+}
+
+/** What an app's start and stop use of the published package's module: setup, attach and teardown, as the app host calls them. */
+export interface PublishedModule {
+  configSchema: { parse(value: unknown): unknown };
+  setup(config: unknown, deps: { get(token: unknown): unknown; logger: PublishedLogger; bootStartedAt: number }): Promise<PublishedInstance>;
+  attach?(instance: PublishedInstance, kestrel: { describe(): { pipelines: [] } }): unknown;
+  teardown(instance: PublishedInstance): Promise<void>;
+}
+
+/** The logger the published module writes to. */
+export interface PublishedLogger {
+  step(): void;
+  info(): void;
+  warn(): void;
+  error(): void;
+}
+
+/** What the tests use of the published replication package: its module and the `impl` exports a replica round trip needs. */
+export interface PublishedReplication {
+  version: string;
+  module: PublishedModule;
+  restoreFromBlobs(blobs: Blobstore, prefix: string, target: { generation?: string; at?: number }, outFile: string): Promise<Result<{ generation: string; at: number }, KestrelError>>;
+  createReplicationSqlite(config: ReplicationSettings, blobs: Blobstore): PublishedInstance;
+}
+
+const SILENT: PublishedLogger = { step: () => undefined, info: () => undefined, warn: () => undefined, error: () => undefined };
+
+/** Loads the replication package installed under `dir` and refuses one whose version is not the previous-release fixture's. */
 export async function loadPublishedReplication(dir: string): Promise<PublishedReplication> {
   const root = join(dir, "node_modules", "@michaelthielemann", "kestrel-replication-sqlite");
   const version = boundaryCast<{ version: string }>(JSON.parse(readFileSync(join(root, "package.json"), "utf8")), "json").version;
-  if (version !== fixture.version) throw new Error(`${root} holds version ${version}, the fixture was written by ${fixture.version}`);
+  if (version !== previousRelease.version) throw new Error(`${root} holds version ${version}, the fixture was written by ${previousRelease.version}`);
   const impl: unknown = await import(pathToFileURL(join(root, "dist", "impl.js")).href);
+  const loaded: unknown = await import(pathToFileURL(join(root, "dist", "module.js")).href);
   const restore: unknown = typeof impl === "object" && impl !== null ? Reflect.get(impl, "restoreFromBlobs") : null;
   const create: unknown = typeof impl === "object" && impl !== null ? Reflect.get(impl, "createReplicationSqlite") : null;
+  const replicationModule: unknown = typeof loaded === "object" && loaded !== null ? Reflect.get(loaded, "default") : null;
   if (typeof restore !== "function" || typeof create !== "function") throw new Error(`${root} exports no restoreFromBlobs and createReplicationSqlite`);
-  return { version, ...boundaryCast<Omit<PublishedReplication, "version">>({ restoreFromBlobs: restore, createReplicationSqlite: create }, "host") };
+  if (typeof replicationModule !== "object" || replicationModule === null || typeof Reflect.get(replicationModule, "setup") !== "function" || typeof Reflect.get(replicationModule, "teardown") !== "function") throw new Error(`${root} has no module with setup and teardown`);
+  return { version, ...boundaryCast<Omit<PublishedReplication, "version">>({ module: replicationModule, restoreFromBlobs: restore, createReplicationSqlite: create }, "host") };
 }
 
 /**
- * An app on the published replication package of the fixture's release on an ephemeral disk: every start restores
- * the replica as that package's boot does when the database file is missing, then replicates through it, so the
- * generation it starts is named and written by the published code.
+ * An app on the published replication package of the previous-release fixture's release on an ephemeral disk: every start
+ * runs the package's module as the app host does, so it rebuilds the missing database from the replica, reports a
+ * restore from a generation placed with `origin.json` (the app runs no boot pipeline that reports it, so the module
+ * takes it as handled at once) and acknowledges it in `applied.json` at its first sync. A stop seals the replica
+ * through the module's teardown.
  */
 export class PublishedRuntimeApp implements Target {
   readonly transport = "promote" as const;
   readonly dir = mkdtempSync(join(tmpdir(), "kestrel-ops-published-app-"));
-  readonly file = join(this.dir, "kestrel.db");
+  readonly file = join(this.dir, "disk", "kestrel.db");
   restoredFrom: string | null = null;
   private db: DatabaseSync | null = null;
-  private replication: ReturnType<PublishedReplication["createReplicationSqlite"]> | null = null;
+  private instance: PublishedInstance | null = null;
 
   constructor(
     private readonly store: ObjectStore,
@@ -53,7 +94,7 @@ export class PublishedRuntimeApp implements Target {
   ) {}
 
   async describe(): Promise<TargetFacts> {
-    return { kind: "fixture", packages: { ...fixture.packages, "@michaelthielemann/kestrel-replication-sqlite": this.published.version } };
+    return { kind: "fixture", packages: { ...previousRelease.packages, "@michaelthielemann/kestrel-replication-sqlite": this.published.version } };
   }
 
   async status(): Promise<TargetStatus> {
@@ -62,12 +103,16 @@ export class PublishedRuntimeApp implements Target {
 
   async start(): Promise<void> {
     if (this.db !== null) throw new Error("already running");
-    for (const suffix of ["", "-wal", "-shm"]) rmSync(this.file + suffix, { force: true });
+    const disk = join(this.dir, "disk");
+    rmSync(disk, { recursive: true, force: true });
+    mkdirSync(disk, { recursive: true });
     const blobs = blobstoreOf(this.store);
-    const restored = await this.published.restoreFromBlobs(blobs, FIXTURE_REPLICA, {}, this.file);
-    if (isErr(restored)) throw new Error(restored.error.message);
-    this.restoredFrom = restored.value.generation;
-    this.replication = this.published.createReplicationSqlite({ file: this.file, prefix: FIXTURE_REPLICA, checkpointBytes: 4 * 1024 * 1024, checkpointSeconds: 300, snapshotSeconds: 86400, retentionSeconds: 172800, restoreOnStart: true }, blobs);
+    const newest = (await listGenerations(this.store, FIXTURE_REPLICA)).at(-1);
+    const replication = this.published.module;
+    const config = replication.configSchema.parse({ file: this.file, prefix: FIXTURE_REPLICA, checkpointBytes: 4 * 1024 * 1024, checkpointSeconds: 300, snapshotSeconds: 86400, retentionSeconds: 172800, restoreOnStart: true, allowConcurrentProcesses: true });
+    this.instance = await replication.setup(config, { get: () => blobs, logger: SILENT, bootStartedAt: Date.now() });
+    replication.attach?.(this.instance, { describe: () => ({ pipelines: [] }) });
+    this.restoredFrom = existsSync(this.file) ? (newest?.name ?? null) : null;
     this.db = new DatabaseSync(this.file);
     this.db.exec("PRAGMA journal_mode = WAL");
     await this.sync();
@@ -78,13 +123,17 @@ export class PublishedRuntimeApp implements Target {
   }
 
   async sync(): Promise<void> {
-    const synced = await this.replication?.sync();
+    const synced = await this.instance?.sync();
     if (synced && isErr(synced)) throw new Error(synced.error.message);
   }
 
   async stop(): Promise<{ stoppedAt: number }> {
     if (this.db !== null) await this.sync();
-    this.close();
+    const instance = this.instance;
+    this.instance = null;
+    if (instance !== null) await this.published.module.teardown(instance);
+    this.db?.close();
+    this.db = null;
     return { stoppedAt: Date.now() };
   }
 
@@ -94,15 +143,11 @@ export class PublishedRuntimeApp implements Target {
     this.db.exec(sql);
   }
 
-  private close(): void {
-    this.replication?.close();
-    this.db?.close();
-    this.replication = null;
-    this.db = null;
-  }
-
   dispose(): void {
-    this.close();
+    this.instance?.close();
+    this.db?.close();
+    this.instance = null;
+    this.db = null;
     rmSync(this.dir, { recursive: true, force: true });
   }
 }

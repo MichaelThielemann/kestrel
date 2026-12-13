@@ -36,8 +36,6 @@ export interface OpsContext {
   poll: PollOptions;
   /** How long a start waits for the app's readiness check: `update.readyTimeoutSeconds` of the environment. */
   readyTimeoutMs: number;
-  /** How long after the start a restore waits for the first generation of an app whose runtime names it by its own clock. */
-  generationWaitMs: number;
 }
 
 /** The replication runtime version a target reports, or null when it cannot tell. */

@@ -146,7 +146,7 @@ describe("rolling an update back", () => {
     expect(tail).toEqual(["rollback started", "stop done", "seal done", "re-promote done", "restore-originals done", "restore-delivery done", "restore-configuration done", "restore-droplet done", "start started", "start done", "rollback-verify done", "unpin done", "rollback done"]);
     expect((await runOf(s, deployed.runId)).state).toBe("rolled-back");
     const verifyRecord = (await runOf(s, deployed.runId)).records.find((r) => r.step === "rollback-verify");
-    expect(verifyRecord?.data).toMatchObject({ provenance: "marker" });
+    expect(verifyRecord?.data).toMatchObject({ provenance: "applied" });
     for (const text of [...s.h.output.info, ...s.h.output.warn, ...s.h.output.error]) expect(text).not.toContain(OLD_SECRET);
   });
 
@@ -227,15 +227,26 @@ describe("rolling an update back", () => {
     await expectCutoverState(s, run.cutoverBackup ?? "");
   });
 
-  it("proves the provenance of a release before 6 through the marker row in its first snapshot", async () => {
+  it("proves the provenance of the previous release through the applied.json of the generation it promoted again", async () => {
     const s = await scenario();
     const deployed = await deployUntil(s, "verify");
     const run = await runOf(s, deployed.runId);
     const { ctx } = await continueRun(s, deployed.runId, "update rollback");
     await rollback(ctx, run, { kind: "requested" });
-    const record = (await runOf(s, deployed.runId)).records.find((r) => r.step === "rollback-verify");
-    const generations = await listGenerations(s.h.store, PREFIXES.replica);
-    expect(record?.data).toMatchObject({ provenance: "marker", ownGeneration: generations.at(-1)?.name });
+    const records = (await runOf(s, deployed.runId)).records;
+    const promoted = records.find((r) => r.step === "re-promote" && r.state === "done");
+    expect(records.find((r) => r.step === "rollback-verify")?.data).toMatchObject({ provenance: "applied", generation: promoted?.data.generation });
+  });
+
+  it("refuses on the cutover path, before anything stops, a run whose running versions name a release before 6, and names the 6.x CLI", async () => {
+    const s = await scenario();
+    const deployed = await deployUntil(s, "verify");
+    const run = await runOf(s, deployed.runId);
+    const old = { ...run, versions: { from: { "@michaelthielemann/kestrel": "5.8.1", "@michaelthielemann/kestrel-replication-sqlite": "5.8.1" }, to: run.versions?.to ?? {} } };
+    const { ctx } = await continueRun(s, deployed.runId, "update rollback");
+    const stops = s.h.target.actions.filter((a) => a === "stop").length;
+    await expect(rollback(ctx, old, { kind: "requested" })).rejects.toThrow("npx @michaelthielemann/kestrel-cli@6");
+    expect(s.h.target.actions.filter((a) => a === "stop").length).toBe(stops);
   });
 
   it("uploads the saved bits of a deleted previous droplet, and without bits ends with the app stopped on the cutover state", async () => {
@@ -250,7 +261,7 @@ describe("rolling an update back", () => {
     const restored = await rollback(ctxA, runA, { kind: "requested" });
     expect(restored.ended).toBe("previous-release");
     expect(withBits.h.target.actions.some((action) => action.startsWith("restore-droplet "))).toBe(true);
-    expect(withBits.h.target.release.runtime).toBe("5.8.1");
+    expect(withBits.h.target.release.runtime).toBe("6.0.0");
     await expectCutoverState(withBits, runA.cutoverBackup ?? "");
 
     const without = await scenario();
@@ -333,7 +344,7 @@ describe("update rollback", () => {
     expect(refused.message).toContain("started again");
     expect(s.h.output.info.join("\n")).toContain("pages: 1 newer row(s) dropped");
     expect((await s.h.target.status()).state).toBe("started");
-    expect(s.h.target.release.runtime).toBe("6.0.0");
+    expect(s.h.target.release.runtime).toBe("7.0.0");
     expect(JSON.stringify(rowsOf(s.h.target.app?.file ?? ""))).toContain("unsynced");
 
     const { ctx, run } = await continueRun(s, deployed.runId, "update rollback", { answers: { "rollback-accepted": "prod" }, yes: false });
@@ -358,7 +369,7 @@ describe("update rollback", () => {
     expect(refused.message).toContain("rollback-accepted");
     expect(s.h.output.info.join("\n")).toContain("pages: 1 newer row(s) dropped, 1 changed row(s) reverted");
     expect((await s.h.target.status()).state).toBe("started");
-    expect(s.h.target.release.runtime).toBe("6.0.0");
+    expect(s.h.target.release.runtime).toBe("7.0.0");
     expect((await listBackups(first.ctx)).filter((b) => b.kind === "pre-restore")).toEqual([]);
 
     const { ctx, run } = await continueRun(s, deployed.runId, "update rollback", { answers: { "rollback-accepted": "prod" }, yes: false });
@@ -402,7 +413,7 @@ describe("update rollback", () => {
       const refused = await rollbackCommand(ctx, run);
       expect(refused.exitCode, JSON.stringify(answers)).toBe(UPDATE_EXIT.refused);
       expect((await s.h.target.status()).state).toBe("started");
-      expect(s.h.target.release.runtime).toBe("6.0.0");
+      expect(s.h.target.release.runtime).toBe("7.0.0");
     }
 
     const { ctx, run } = await continueRun(s, deployed.runId, "update rollback", { answers: { "rollback-accepted": "prod" }, yes: false });
@@ -424,7 +435,7 @@ describe("update rollback", () => {
     const { ctx, run } = await continueRun(s, first.runId, "update rollback", { answers: { "unsealed-stop": "accept", "rollback-accepted": "prod" } });
     const outcome = await rollbackCommand(ctx, run);
     expect(outcome.exitCode, outcome.message).toBe(UPDATE_EXIT.done);
-    expect(s.h.target.release.runtime).toBe("5.8.1");
+    expect(s.h.target.release.runtime).toBe("6.0.0");
     expect((await runOf(s, second.runId)).state).toBe("rolled-back");
   });
 
@@ -470,7 +481,7 @@ describe("update rollback", () => {
       const outcome = await rollbackCommand(ctx, again);
       expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.done, state: "rolled-back" });
       expect((await s.h.target.status()).state).toBe("started");
-      expect(s.h.target.release.runtime).toBe("5.8.1");
+      expect(s.h.target.release.runtime).toBe("6.0.0");
     });
   }
 
@@ -544,6 +555,6 @@ describe("update rollback", () => {
     const outcome = await rollbackCommand(ctx, run);
     expect(outcome.exitCode).toBe(UPDATE_EXIT.refused);
     expect(outcome.message).toContain(second.runId);
-    expect(s.h.target.release.runtime).toBe("6.0.0");
+    expect(s.h.target.release.runtime).toBe("7.0.0");
   });
 });

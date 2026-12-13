@@ -17,7 +17,7 @@ function hide(bucket: MemoryBucket, key: string, listings: number): void {
 import { localTarget } from "./target.ts";
 
 describe("seal of a stopped replica", () => {
-  it("reads sealed.json first, whatever the target reports about the runtime", async () => {
+  it("reads sealed.json first, and a generation without one as unsealed, whatever the target reports about the runtime", async () => {
     const store = memoryStore(new MemoryBucket("seal"));
     await store.put("database/gen/20261114T120000Z/snapshot.db", new Uint8Array([1]));
     await store.put("database/gen/20261114T120000Z/sealed.json", jsonBytes({ lineage: 1, lastFrame: 4, segments: 0, at: 1 }));
@@ -25,8 +25,8 @@ describe("seal of a stopped replica", () => {
     const [withSeal, withoutSeal] = await listGenerations(store, "database/");
     if (!withSeal || !withoutSeal) throw new Error("two generations expected");
     const states = async (runtime: string | null) => [(await sealOf(store, "database/", withSeal, runtime)).state, (await sealOf(store, "database/", withoutSeal, runtime)).state];
-    expect(await states(null)).toEqual(["sealed", "unknown"]);
-    expect(await states("5.8.1")).toEqual(["sealed", "unsupported"]);
+    expect(await states(null)).toEqual(["sealed", "unsealed"]);
+    expect(await states("5.8.1")).toEqual(["sealed", "unsealed"]);
     expect(await states("6.0.0")).toEqual(["sealed", "unsealed"]);
   });
 
@@ -185,8 +185,8 @@ describe("segment numbers", () => {
     const [listed] = await listGenerations(store, "database/");
     if (!listed) throw new Error("a generation expected");
     expect(listed.segments).toHaveLength(2);
-    const report = await sealOf(store, "database/", listed, "5.8.1", fast);
-    expect(report.state).toBe("unsupported");
+    const report = await sealOf(store, "database/", listed, "6.0.0", fast);
+    expect(report.state).toBe("unsealed");
     expect(report.listed.segments.map((s) => s.key)).toEqual([segment(0), segment(1), segment(2)]);
   });
 
@@ -238,10 +238,10 @@ describe("segment numbers", () => {
   });
 
   for (const mode of [["--freeze"], []]) {
-    it(`refuses a ${mode.length > 0 ? "frozen" : "live"} backup of a 5.8.1 replica whose newest generation lacks a segment between others`, async () => {
+    it(`refuses a ${mode.length > 0 ? "frozen" : "live"} backup of a replica whose newest generation lacks a segment between others`, async () => {
       const bucket = new MemoryBucket(`gap-backup-${mode.length}`);
       const store = memoryStore(bucket);
-      const h = createHarness({ store, runtime: "5.8.1" });
+      const h = createHarness({ store });
       try {
         await h.app.start();
         await h.app.seed();
@@ -256,12 +256,12 @@ describe("segment numbers", () => {
         bucket.objects.delete(middle.key);
         const backup = await h.run(["backup", "create", ...mode, "--yes", "--answers", h.answers({ "unsealed-stop": "accept" })]);
         expect(backup.code).toBe(1);
-        expect(backup.stderr).toContain(`lacks segment ${segments.length - 2} of the ${segments.length} its listing numbers`);
+        expect(backup.stderr).toContain(mode.length > 0 ? `is sealed with ${segments.length} segment(s), the listing shows ${segments.length - 1}` : `lacks segment ${segments.length - 2} of the ${segments.length} its listing numbers`);
         expect([...bucket.objects.keys()].some((key) => key.endsWith("/manifest.json"))).toBe(false);
       } finally {
         await h.dispose();
       }
-    });
+    }, 30_000);
   }
 });
 

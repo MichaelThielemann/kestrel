@@ -67,7 +67,7 @@ describe("retiring the previous releases after an update", () => {
     expect((await target.listDroplets()).map((d) => d.guid)).toEqual([target.current]);
     expect(result.revisions.sort()).toEqual(target.revisions.filter((r) => r.droplet === older || r.droplet === s.previousDroplet).map((r) => r.guid).sort());
     expect(result.revisions).toHaveLength(2);
-    expect(JSON.parse(new TextDecoder().decode((await s.h.store.get(key)) ?? new Uint8Array()))).toMatchObject({ runtime: "5.8.1" });
+    expect(JSON.parse(new TextDecoder().decode((await s.h.store.get(key)) ?? new Uint8Array()))).toMatchObject({ runtime: "6.0.0" });
   });
 
   it("still deletes the old droplets when the target hands out no bits, and says that a later rollback cannot start them", async () => {

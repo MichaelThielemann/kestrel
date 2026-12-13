@@ -487,6 +487,17 @@ on the slug field. This also hits a save in the default locale when the status i
 locale holds only a slug. Fill the field, remove the slug in that locale, or set `requireTranslatedFields: false` on
 the route to keep the 6.x behaviour. Rows stored in that state before stay as they are.
 
+### kestrel-ops
+
+kestrel-ops 7 serves only environments whose app runs a release from 6 on: `update
+prepare`, `update deploy`, `update rollback`, `backup create --freeze` and `restore` end with exit 1
+before the app stops when the running versions name an earlier release, and point to
+`npx @michaelthielemann/kestrel-cli@6`. Before you switch the project to 7, make sure no update run
+from a release before 6 is still open: finish it with the 6.x CLI, including `kestrel update
+cleanup`. Backups taken under 6 stay restorable; a 6.0 seal that names no kestrel version counts as
+major 6. Scripts that read `ownGeneration` from the JSON of `restore`, pass `generationWaitMs` to
+`runOps` or import `SEALING_MAJOR` drop them.
+
 ### Calls to `run()` after `stop()`
 
 `kestrel.run()` once `stop()` has drained and begins tearing modules down returns `{ status: 503, code: "TRANSIENT", retryable: true }` and

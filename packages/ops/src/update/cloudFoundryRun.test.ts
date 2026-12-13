@@ -86,10 +86,10 @@ describe("the major of the cutover backup on the Cloud Foundry target", { timeou
     expect(output).not.toContain("the cutover backup records neither");
   });
 
-  it("records no major and warns when the seal of the running release names no Kestrel version", async () => {
+  it("records major 6 when the seal of the running release names no Kestrel version, as a 6.0 runtime writes it", async () => {
     const { manifest, output } = await deployed(null);
     expect(manifest.versions).toEqual({});
-    expect(manifest.major).toBeUndefined();
-    expect(output).toContain("the cutover backup records neither");
+    expect(manifest.major).toBe(6);
+    expect(output).not.toContain("the cutover backup records neither");
   });
 });

@@ -36,7 +36,7 @@ async function previousReleaseStarted(): Promise<{ s: Scenario; runId: string }>
   const first = await continueRun(s, deployed.runId, "update rollback");
   const failed = await rollbackCommand(first.ctx, first.run);
   expect(failed, failed.message).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "rolling-back" });
-  expect(s.h.target.release.runtime).toBe("5.8.1");
+  expect(s.h.target.release.runtime).toBe("6.0.0");
   expect((await s.h.target.status()).state).toBe("started");
   expect(s.h.output.error.join("\n")).toContain("update resume verifies the started previous release again");
   const app = s.h.target.app;
@@ -57,7 +57,7 @@ describe("update resume", () => {
       const { ctx, run } = await continueRun(s, deployed.runId, "update resume", { steps: { continueDeploy: scenarioContinue(s) } });
       const outcome = await resume(ctx, run);
       expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.done, state: "verified" });
-      expect(s.h.target.release.runtime).toBe("6.0.0");
+      expect(s.h.target.release.runtime).toBe("7.0.0");
       expect(violations).toEqual([]);
       const records = (await runOf(s, deployed.runId)).records;
       const resumed = records.findIndex((r) => r.step === "resume");
@@ -112,10 +112,10 @@ describe("update resume", () => {
     await deployed.ctx.journal.record("verify", "done", { phase: "deploy", verdict: "unverifiable" });
     const again = await continueRun(s, deployed.runId, "update resume", { steps: { verify: verdict("unverifiable") } });
     expect(await resume(again.ctx, again.run)).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "halted" });
-    expect(s.h.target.release.runtime).toBe("6.0.0");
+    expect(s.h.target.release.runtime).toBe("7.0.0");
     const failed = await continueRun(s, deployed.runId, "update resume", { steps: { verify: verdict("failed") } });
     expect(await resume(failed.ctx, failed.run)).toMatchObject({ exitCode: UPDATE_EXIT.rolledBack, state: "rolled-back" });
-    expect(s.h.target.release.runtime).toBe("5.8.1");
+    expect(s.h.target.release.runtime).toBe("6.0.0");
     expect(s.h.target.droplets.has(s.previousDroplet)).toBe(true);
   });
 
@@ -132,7 +132,7 @@ describe("update resume", () => {
     const outcome = await resume(failed.ctx, failed.run);
     expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "halted" });
     expect(outcome.message).toContain(`update rollback --env prod --run ${deployed.runId}`);
-    expect(s.h.target.release.runtime).toBe("6.0.0");
+    expect(s.h.target.release.runtime).toBe("7.0.0");
     expect((await s.h.target.status()).state).toBe("started");
     expect(JSON.stringify(rowsOf(s.h.target.app?.file ?? ""))).toContain("Written while halted");
     expect(nextCommand(await runOf(s, deployed.runId), "update deploy")).toBe(`kestrel update rollback --env prod --run ${deployed.runId}`);
@@ -147,7 +147,7 @@ describe("update resume", () => {
     const outcome = await resume(ctx, run);
     expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "halted" });
     expect(outcome.message).toContain(`update rollback --env prod --run ${deployed.runId}`);
-    expect(s.h.target.release.runtime).toBe("6.0.0");
+    expect(s.h.target.release.runtime).toBe("7.0.0");
     expect((await s.h.target.status()).state).toBe("started");
     expect(JSON.stringify(rowsOf(s.h.target.app?.file ?? ""))).toContain("Written by the new release");
     expect((await listBackups(ctx)).filter((b) => b.kind === "pre-restore")).toEqual([]);
@@ -164,7 +164,7 @@ describe("update resume", () => {
     const { ctx, run } = await continueRun(s, deployed.runId, "update resume", { steps: { verify: throwing } });
     const outcome = await resume(ctx, run);
     expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "halted" });
-    expect(s.h.target.release.runtime).toBe("6.0.0");
+    expect(s.h.target.release.runtime).toBe("7.0.0");
     expect(JSON.stringify(rowsOf(s.h.target.app?.file ?? ""))).toContain("Written by the new release");
   });
 
@@ -174,7 +174,7 @@ describe("update resume", () => {
     const { ctx, run } = await continueRun(s, deployed.runId, "update resume", { steps: { verify: verdict("failed") } });
     const outcome = await resume(ctx, run);
     expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.rolledBack, state: "rolled-back" });
-    expect(s.h.target.release.runtime).toBe("5.8.1");
+    expect(s.h.target.release.runtime).toBe("6.0.0");
     expect((await listBackups(ctx)).filter((b) => b.kind === "pre-restore" && b.verified)).toHaveLength(1);
   });
 
@@ -188,14 +188,14 @@ describe("update resume", () => {
     const refused = await resume(first.ctx, first.run);
     expect(refused.exitCode, refused.message).toBe(UPDATE_EXIT.refused);
     expect(refused.message).toContain("rollback-accepted");
-    expect(s.h.target.release.runtime).toBe("6.0.0");
+    expect(s.h.target.release.runtime).toBe("7.0.0");
     expect((await s.h.target.status()).state).toBe("started");
     expect(JSON.stringify(rowsOf(s.h.target.app?.file ?? ""))).toContain("Written by the new release");
     expect((await listBackups(first.ctx)).filter((b) => b.kind === "pre-restore")).toEqual([]);
 
     const { ctx, run } = await continueRun(s, deployed.runId, "update resume", { answers: { "unsealed-stop": "accept", "rollback-accepted": "prod" } });
     expect(await resume(ctx, run)).toMatchObject({ exitCode: UPDATE_EXIT.rolledBack, state: "rolled-back" });
-    expect(s.h.target.release.runtime).toBe("5.8.1");
+    expect(s.h.target.release.runtime).toBe("6.0.0");
     expect((await listBackups(ctx)).filter((b) => b.kind === "pre-restore" && b.verified)).toHaveLength(1);
   });
 
@@ -219,7 +219,7 @@ describe("update resume", () => {
     const { ctx, run } = await continueRun(s, deployed.runId, "update resume");
     const again = await resume(ctx, run);
     expect(again.exitCode, again.message).toBe(UPDATE_EXIT.refused);
-    expect(s.h.target.release.runtime).toBe("6.0.0");
+    expect(s.h.target.release.runtime).toBe("7.0.0");
     expect(JSON.stringify(rowsOf(s.h.target.app?.file ?? ""))).toContain("Written by the new release");
     expect((await listBackups(ctx)).filter((b) => b.kind === "pre-restore")).toEqual([]);
   });
@@ -231,7 +231,7 @@ describe("update resume", () => {
     const { ctx, run } = await continueRun(s, deployed.runId, "update resume");
     expect(run.state).toBe("rolling-back");
     expect(await resume(ctx, run)).toMatchObject({ exitCode: UPDATE_EXIT.rolledBack, state: "rolled-back" });
-    expect(s.h.target.release.runtime).toBe("5.8.1");
+    expect(s.h.target.release.runtime).toBe("6.0.0");
   });
 
   it("rolls back a deploy whose step after the stop failed and whose automatic rollback was cut off before it began, as its message says", async () => {
@@ -242,7 +242,7 @@ describe("update resume", () => {
     expect(run.state).toBe("down");
     const outcome = await resume(ctx, run);
     expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.rolledBack, state: "rolled-back" });
-    expect(s.h.target.release.runtime).toBe("5.8.1");
+    expect(s.h.target.release.runtime).toBe("6.0.0");
     expect((await runOf(s, deployed.runId)).records.find((r) => r.step === "rollback" && r.state === "started")?.data).toMatchObject({ reason: "automatic" });
   });
 
@@ -263,7 +263,7 @@ describe("update resume", () => {
     const { ctx, run } = await continueRun(s, deployed.runId, "update resume");
     expect(run.state).toBe("rolling-back");
     expect(await resume(ctx, run)).toMatchObject({ exitCode: UPDATE_EXIT.rolledBack, state: "rolled-back" });
-    expect(target.release.runtime).toBe("5.8.1");
+    expect(target.release.runtime).toBe("6.0.0");
     expect(violations).toEqual([]);
     const steps = (await runOf(s, deployed.runId)).records.map((r) => `${r.step} ${r.state}`);
     expect(steps.filter((x) => x === "re-promote done")).toHaveLength(2);
@@ -277,7 +277,7 @@ describe("update resume", () => {
     expect(run.state).toBe("rolling-back");
     const outcome = await resume(ctx, run);
     expect(outcome, outcome.message).toMatchObject({ exitCode: UPDATE_EXIT.done, state: "rolled-back" });
-    expect(s.h.target.release.runtime).toBe("5.8.1");
+    expect(s.h.target.release.runtime).toBe("6.0.0");
     expect((await s.h.target.status()).state).toBe("started");
     expect(JSON.stringify(rowsOf(s.h.target.app?.file ?? ""))).toContain("Written on the previous release");
     const records = (await runOf(s, runId)).records.map((r) => `${r.step} ${r.state}`);
@@ -326,7 +326,7 @@ describe("update resume", () => {
     await continueRun(s, deployed.runId, "update rollback");
     const resumed = await continueRun(s, deployed.runId, "update resume");
     expect(await resume(resumed.ctx, resumed.run)).toMatchObject({ exitCode: UPDATE_EXIT.refused });
-    expect(s.h.target.release.runtime).toBe("6.0.0");
+    expect(s.h.target.release.runtime).toBe("7.0.0");
   });
 
   it("refuses a run that needs nothing", async () => {

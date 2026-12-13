@@ -15,7 +15,7 @@ import { listGenerations, markerKey } from "../replica.ts";
 import { sha256 } from "../sqlite.ts";
 import type { ObjectInfo, ObjectStore } from "../store.ts";
 import { runOps } from "../run.ts";
-import { allRows, FIXTURE } from "../upgradeFixture.fixture.ts";
+import { allRows } from "../upgradeFixture.fixture.ts";
 import { runUpdate } from "./command.ts";
 import { readUpdateRun } from "./journal.ts";
 import type { HostFacts, UpdateRun, UpdateSteps } from "./types.ts";
@@ -25,7 +25,7 @@ const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..
 /** The backup location of the scenario's environment. */
 export const RUN_LOCATION = "kestrel-backups/";
 
-/** The prefixes of the scenario's app, those of the 5.8.1 fixture. */
+/** The prefixes of the scenario's app, those of the checked-in upgrade fixtures. */
 export const RUN_PREFIXES = { replica: "replica/", media: "media/", delivery: "site/", derived: "media-variants/" };
 
 const APP = { name: "site-api", guid: "6f0c2a8e-1b7d-4c3e-9a51-0d2e8f4b7a10" };
@@ -60,8 +60,8 @@ export interface ReleaseInstance {
 
 /** Options of {@link CloudFoundryRun.create}. */
 export interface CloudFoundryRunOptions {
-  /** Load the 5.8.1 fixture into the bucket instead of seeding content through the app. */
-  fixture?: boolean;
+  /** The directory of a checked-in upgrade fixture to load into the bucket instead of seeding content through the app. */
+  fixture?: string;
   /** Runs `release` on an instance of its own instead of the stand-in app; null keeps the stand-in app. */
   instance?: (release: StandInRelease) => ReleaseInstance | null;
 }
@@ -179,8 +179,8 @@ const versionsOf = (release: StandInRelease, dir: string): Record<string, string
  * One app on a stub Cloud Foundry platform whose bucket is `store`: every droplet is a {@link StandInRelease}, a
  * start runs the stand-in app of the current droplet's release on the bucket, and each `update` command runs in
  * process through the Cloud Foundry target, the stub `cf` and the store, as a separate process would. `starts`
- * lists every start with the newest replica generation's origin, and `violations` every start of a release before
- * 6 while an update's promoted generation was the newest.
+ * lists every start with the newest replica generation's origin, and `violations` every start of a release other
+ * than the newest one added while an update's promoted generation was the newest.
  */
 export class CloudFoundryRun {
   readonly root = mkdtempSync(join(tmpdir(), "kestrel-ops-cf-run-"));
@@ -205,7 +205,7 @@ export class CloudFoundryRun {
     this.api = this.cf.addApp({ ...APP, env: { NODE_ENV: "production", SITE_NAME: "Example" } });
   }
 
-  /** Starts the stub platform with the app running `from`; `fixture` loads the 5.8.1 fixture into the bucket first, otherwise the app seeds its own content. */
+  /** Starts the stub platform with the app running `from`; `fixture` loads that upgrade fixture into the bucket first, otherwise the app seeds its own content. */
   static async create(store: ObjectStore, from: Partial<StandInRelease> & { version: string }, options: CloudFoundryRunOptions = {}): Promise<CloudFoundryRun> {
     const run = new CloudFoundryRun(store);
     run.instanceOf = options.instance;
@@ -223,15 +223,15 @@ export class CloudFoundryRun {
     const release = run.addRelease(from);
     run.droplets.addDroplet(run.api, { current: true, bits: `release ${release.version}` });
     mkdirSync(join(run.root, "target"), { recursive: true });
-    if (options.fixture === true) {
-      const blobs = join(FIXTURE, "blobs");
+    if (options.fixture !== undefined) {
+      const blobs = join(options.fixture, "blobs");
       for (const file of files(blobs)) {
         const key = relative(blobs, file).split("\\").join("/");
         if (!key.startsWith("backups/")) await store.put(key, new Uint8Array(readFileSync(file)));
       }
     }
     await run.startApp();
-    if (options.fixture !== true) await run.app?.seed();
+    if (options.fixture === undefined) await run.app?.seed();
     return run;
   }
 
@@ -289,7 +289,7 @@ export class CloudFoundryRun {
     const release = this.current();
     const origin = await this.newestOrigin();
     this.starts.push({ version: release.version, origin });
-    if (Number(release.runtime.split(".")[0]) < 6 && origin === "upgrade") this.violations.push(`release ${release.version} started on a promoted generation`);
+    if (origin === "upgrade" && release !== [...this.releases.values()].at(-1)) this.violations.push(`release ${release.version} started on a promoted generation`);
     if (release.crashes) {
       this.staging.crashes.push({ app: APP.name, type: "audit.app.process.crash", created_at: new Date().toISOString(), data: { exit_description: "APP/PROC/WEB: Exited with status 1" } });
       setTimeout(() => Object.assign(this.api, { running: 0, ready: 0 }), 0);
@@ -356,7 +356,6 @@ export class CloudFoundryRun {
       stateRoot: join(this.root, "state"),
       poll: { delayMs: 20, attempts: 150 },
       readyTimeoutMs: 10_000,
-      generationWaitMs: 1000,
       project: { versions: versionsOf(release, join(this.root, "releases", release.version)), lockfileSha256: null },
       ...(options.host === undefined ? {} : { host: options.host }),
       ...(options.steps === undefined ? {} : { updateSteps: options.steps }),
@@ -398,14 +397,14 @@ export class CloudFoundryRun {
     return readUpdateRun({ backups: this.store, location: RUN_LOCATION, poll: { delayMs: 20, attempts: 150 } }, runId);
   }
 
-  /** Every row of the running app's database by table, without the sessions a rollback ends and the provenance rows it adds. */
+  /** Every row of the running app's database by table, without the sessions a rollback ends. */
   liveRows(): Record<string, unknown[]> {
     const file = this.app?.file ?? this.instance?.file;
     if (file === undefined) throw new Error("no release runs");
     return withoutVolatile(allRows(file));
   }
 
-  /** Every row of a backup's database by table, without the sessions and provenance rows. */
+  /** Every row of a backup's database by table, without the sessions. */
   async backupRows(backupId: string): Promise<Record<string, unknown[]>> {
     const file = join(this.root, `backup-${backupId}.db`);
     writeFileSync(file, (await this.store.get(RUN_LOCATION + keys.db(backupId))) ?? new Uint8Array());
@@ -444,5 +443,5 @@ export class CloudFoundryRun {
 }
 
 function withoutVolatile(rows: Record<string, unknown[]>): Record<string, unknown[]> {
-  return Object.fromEntries(Object.entries(rows).filter(([table]) => table !== "authn_sessions" && table !== "kestrel_ops_provenance"));
+  return Object.fromEntries(Object.entries(rows).filter(([table]) => table !== "authn_sessions"));
 }

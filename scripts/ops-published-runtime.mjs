@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repo = fileURLToPath(new URL("..", import.meta.url));
-const { version } = JSON.parse(readFileSync(join(repo, "fixtures", "upgrade", "5.8.1", "manifest.json"), "utf8"));
+const { version } = JSON.parse(readFileSync(join(repo, "fixtures", "upgrade", "6.0.1", "manifest.json"), "utf8"));
 const packages = ["kestrel-replication-sqlite", "kestrel", "kestrel-contracts"].map((name) => `@michaelthielemann/${name}`);
 const dir = mkdtempSync(join(tmpdir(), "kestrel-published-runtime-"));
 

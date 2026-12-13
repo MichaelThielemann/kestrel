@@ -52,8 +52,6 @@ export interface RunOptions {
   poll?: PollOptions;
   /** How long a start waits for the app's readiness check, in place of `update.readyTimeoutSeconds` of the environment. */
   readyTimeoutMs?: number;
-  /** How long after the start a restore waits for the first generation of a runtime before 6, which writes it at its first `replication.sync`. Default 90 000. */
-  generationWaitMs?: number;
   runCommand?: CommandRunner;
   /** Package versions and lockfile hash to record instead of reading them from the project, as a bundle does. */
   project?: { versions: Record<string, string>; lockfileSha256: string | null };
@@ -368,7 +366,6 @@ export async function openContext(options: RunOptions, request: ContextRequest):
       project: request.project,
       poll: options.poll ?? {},
       readyTimeoutMs: options.readyTimeoutMs ?? updateSettings(environment).readyTimeoutSeconds * 1000,
-      generationWaitMs: options.generationWaitMs ?? 90_000,
     };
     const opened = workspace;
     return {

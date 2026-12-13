@@ -24,11 +24,17 @@ import { rollback, rollbackCommand } from "./rollback.ts";
 import { updateKeys } from "./layout.ts";
 import { planHash, versionSet } from "./plan.ts";
 import { renderStatus, updateStatus } from "./status.ts";
-import type { MigrateInput, MigrateResult, RollbackReason, RollbackResult, UpdateContext, UpdatePlan, UpdateReceipt, UpdateRun, UpdateSteps } from "./types.ts";
+import { UPDATE_EXIT, type MigrateInput, type MigrateResult, type RollbackReason, type RollbackResult, type UpdateContext, type UpdatePlan, type UpdateReceipt, type UpdateRun, type UpdateSteps } from "./types.ts";
 import type * as Storages from "./storages.ts";
 
-const storages = vi.hoisted(() => ({ list: [] as ModuleStorage[] }));
-vi.mock("./storages.ts", async (importOriginal) => ({ ...(await importOriginal<typeof Storages>()), releaseStorages: async () => storages.list }));
+const storages = vi.hoisted(() => ({ list: [] as ModuleStorage[], reads: 0 }));
+vi.mock("./storages.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof Storages>()),
+  releaseStorages: async () => {
+    storages.reads += 1;
+    return storages.list;
+  },
+}));
 
 const vacuums = vi.hoisted(() => ({ sources: [] as string[] }));
 vi.mock("../sqlite.ts", async (importOriginal) => {
@@ -45,6 +51,7 @@ vi.mock("../sqlite.ts", async (importOriginal) => {
 const harnesses: UpdateHarness[] = [];
 afterEach(async () => {
   storages.list = [];
+  storages.reads = 0;
   vacuums.sources = [];
   for (const h of harnesses.splice(0)) await h.dispose();
 });
@@ -107,7 +114,7 @@ async function scenario(options: UpdateHarnessOptions = {}, receipt = true): Pro
 const deployRecords = (run: UpdateRun): string[] => run.records.filter((r) => r.phase === "deploy").map((r) => `${r.step}:${r.state}`);
 const afterStop = (s: Scenario): string[] => s.h.target.actions.slice(s.h.target.actions.indexOf("stop") + 1);
 
-describe("deploying 5.8.1 to 6.0 on the stand-in target", { timeout: 30_000 }, () => {
+describe("deploying 6.0 to 7.0 on the stand-in target", { timeout: 30_000 }, () => {
   it("stages before the stop, swaps and starts right after the promotion, verifies, retires and reports the downtime per step", async () => {
     const s = await scenario();
     const before = s.h.target.current;
@@ -177,7 +184,7 @@ describe("deploying 5.8.1 to 6.0 on the stand-in target", { timeout: 30_000 }, (
     const probe = s.h.target.probeReady.bind(s.h.target);
     let crashed = false;
     s.h.target.probeReady = async () => {
-      if (!crashed && s.h.target.release.runtime === "6.0.0") {
+      if (!crashed && s.h.target.release.runtime === "7.0.0") {
         crashed = true;
         s.h.target.crashes.push({ at: Date.now(), type: "audit.app.process.crash", reason: "APP/PROC/WEB: Exited with status 137 (out of memory)" });
       }
@@ -403,7 +410,7 @@ describe("deploying 5.8.1 to 6.0 on the stand-in target", { timeout: 30_000 }, (
     expect(s.steps.rollback).not.toHaveBeenCalled();
     expect(s.steps.retire).not.toHaveBeenCalled();
     expect((await s.h.target.status()).state).toBe("started");
-    expect(s.h.target.release.runtime).toBe("6.0.0");
+    expect(s.h.target.release.runtime).toBe("7.0.0");
   });
 
   it("refuses every later deploy while a halted run is open, also after the gate refused one", async () => {
@@ -464,58 +471,54 @@ describe("the versions the cutover backup records", { timeout: 30_000 }, () => {
     s.h.target.describe = async () => {
       calls += 1;
       const facts = await describe();
-      return calls === 1 ? facts : { ...facts, packages: { "@michaelthielemann/kestrel": "6.0.0", "@michaelthielemann/kestrel-replication-sqlite": "6.0.0" } };
+      return calls === 1 ? facts : { ...facts, packages: { "@michaelthielemann/kestrel": "7.0.0", "@michaelthielemann/kestrel-replication-sqlite": "7.0.0" } };
     };
     const outcome = await deploy(s.ctx);
     expect(outcome.exitCode, outcome.message).toBe(0);
-    expect((await cutoverManifest(s)).versions).toMatchObject({ "@michaelthielemann/kestrel": "5.8.1" });
+    expect((await cutoverManifest(s)).versions).toMatchObject({ "@michaelthielemann/kestrel": "6.0.0" });
   });
 
-  it("records the major the pending storage migrations convert from when the running versions are unknown", async () => {
+  it("refuses at the gate, before the stop, running versions that name a release before 6, and names the 6.x CLI", async () => {
+    const s = await scenario({ from: { runtime: "5.8.1" } });
+    const outcome = await deploy(s.ctx);
+    expect(outcome.exitCode).toBe(UPDATE_EXIT.refused);
+    expect(outcome.message).toContain("the app runs 5.8.1, a release before 6");
+    expect(outcome.message).toContain("npx @michaelthielemann/kestrel-cli@6");
+    expect(s.h.target.actions).not.toContain("stop");
+    const records = deployRecords(await readUpdateRun(s.ctx, s.ctx.run.id));
+    expect(records).toContain("gate:failed");
+    expect(records.filter((r) => r.startsWith("stop:"))).toEqual([]);
+  });
+
+  it("reads no package list of the checkout for the seal and the cutover backup when the running versions are unknown", async () => {
     storages.list = [media];
-    const s = await scenario({}, false);
+    const s = await scenario({ from: { kestrelVersion: null } }, false);
     await receiptFor(s.ctx, [{ module: "media/default", id: "media-default:key-layout", kind: "auto", blobWrites: true, pending: 2, introducedIn: "6.0.0", stored: null }]);
     const describe = s.h.target.describe.bind(s.h.target);
     s.h.target.describe = async () => ({ ...(await describe()), packages: {} });
     const scope = join(s.h.releaseDir, "node_modules", "@michaelthielemann");
     mkdirSync(scope, { recursive: true });
     symlinkSync(resolve(dirname(new URL(import.meta.url).pathname), "..", "..", "..", "persistence-sqlite"), join(scope, "kestrel-persistence-sqlite"));
+    const stop = s.h.target.stop.bind(s.h.target);
+    let readsAtStop = -1;
+    s.h.target.stop = async () => {
+      readsAtStop = storages.reads;
+      return stop();
+    };
     const outcome = await deploy(s.ctx);
     expect(outcome.exitCode, outcome.message).toBe(0);
+    expect(readsAtStop).toBeGreaterThanOrEqual(0);
+    expect(storages.reads).toBe(readsAtStop);
     const manifest = await cutoverManifest(s);
     expect(manifest.versions).toEqual({});
-    expect(manifest.major).toBe(5);
-  });
-
-  it("asks about the unsealed stop without waiting for a seal when the running versions are unknown and the pending storage migrations convert from a major before 6", async () => {
-    storages.list = [media];
-    const s = await scenario({ update: { sealTimeoutSeconds: 20 } }, false);
-    await receiptFor(s.ctx, [{ module: "media/default", id: "media-default:key-layout", kind: "auto", blobWrites: true, pending: 2, introducedIn: "6.0.0", stored: null }]);
-    const describe = s.h.target.describe.bind(s.h.target);
-    s.h.target.describe = async () => ({ ...(await describe()), packages: {} });
-    const scope = join(s.h.releaseDir, "node_modules", "@michaelthielemann");
-    mkdirSync(scope, { recursive: true });
-    symlinkSync(resolve(dirname(new URL(import.meta.url).pathname), "..", "..", "..", "persistence-sqlite"), join(scope, "kestrel-persistence-sqlite"));
-    const outcome = await deploy(s.ctx);
-    expect(outcome.exitCode, outcome.message).toBe(0);
-    const run = await readUpdateRun(s.ctx, s.ctx.run.id);
-    const seal = run.records.filter((r) => r.phase === "deploy" && r.step === "seal");
-    expect(seal.map((r) => r.state)).toEqual(["started", "done"]);
-    expect((seal[1]?.at ?? Infinity) - (seal[0]?.at ?? 0)).toBeLessThan(5_000);
-    expect(seal[1]?.data.state).toBe("unsupported");
-    expect(s.h.output.warn.join("\n")).toContain("seal unsupported (runtime before 6)");
-    expect((await cutoverManifest(s)).major).toBe(5);
+    expect(manifest.major).toBe(6);
   });
 
   async function killedBeforeCutoverBackup(): Promise<{ s: Scenario; run: UpdateRun }> {
-    storages.list = [media];
-    const s = await scenario({}, false);
-    await receiptFor(s.ctx, [{ module: "media/default", id: "media-default:key-layout", kind: "auto", blobWrites: true, pending: 2, introducedIn: "6.0.0", stored: null }]);
+    const s = await scenario({ from: { kestrelVersion: null } }, false);
+    await receiptFor(s.ctx);
     const describe = s.h.target.describe.bind(s.h.target);
     s.h.target.describe = async () => ({ ...(await describe()), packages: {} });
-    const scope = join(s.h.releaseDir, "node_modules", "@michaelthielemann");
-    mkdirSync(scope, { recursive: true });
-    symlinkSync(resolve(dirname(new URL(import.meta.url).pathname), "..", "..", "..", "persistence-sqlite"), join(scope, "kestrel-persistence-sqlite"));
     const steps = s.ctx.steps;
     s.ctx.steps = {
       ...steps,
@@ -539,19 +542,25 @@ describe("the versions the cutover backup records", { timeout: 30_000 }, () => {
     return { state: seal.at(-1)?.data.state, major: (await cutoverManifest(s)).major };
   }
 
-  it("keeps the major the gate recorded when a deploy with unknown running versions is resumed between the stop and the cutover backup", async () => {
+  it("takes the major from the seal when a deploy with unknown running versions is resumed between the stop and the cutover backup", async () => {
     const { s, run } = await killedBeforeCutoverBackup();
-    expect(run.records.find((r) => r.phase === "deploy" && r.step === "gate" && r.state === "done")?.data.sourceMajor).toBe(5);
     const resumed = await resumedSeal(s, run);
-    expect(resumed).toEqual({ state: "unsupported", major: 5 });
+    expect(resumed).toEqual({ state: "sealed", major: 6 });
     expect(s.h.output.warn.join("\n")).not.toContain("the cutover backup records neither");
   });
 
-  it("resumes a deploy whose gate entry records no major as before, with the warning that the cutover backup records neither", async () => {
-    const { s, run } = await killedBeforeCutoverBackup();
-    const old: UpdateRun = { ...run, records: run.records.map((r) => (r.phase === "deploy" && r.step === "gate" ? { ...r, data: Object.fromEntries(Object.entries(r.data).filter(([name]) => name !== "sourceMajor")) } : r)) };
-    const resumed = await resumedSeal(s, old);
-    expect(resumed.major).toBeUndefined();
+  it("records no major and warns when the running versions are unknown and the stopped replica carries no seal", async () => {
+    const s = await scenario({ update: { sealTimeoutSeconds: 1 } }, false);
+    await receiptFor(s.ctx);
+    const describe = s.h.target.describe.bind(s.h.target);
+    s.h.target.describe = async () => ({ ...(await describe()), packages: {} });
+    s.h.target.sealDelayMs = 4000;
+    const outcome = await deploy(s.ctx);
+    expect(outcome.exitCode, outcome.message).toBe(0);
+    expect((await sealRecords(s)).state).toBe("unsealed");
+    const manifest = await cutoverManifest(s);
+    expect(manifest.versions).toEqual({});
+    expect(manifest.major).toBeUndefined();
     expect(s.h.output.warn.join("\n")).toContain("the cutover backup records neither");
   });
 
@@ -581,7 +590,7 @@ describe("the versions the cutover backup records", { timeout: 30_000 }, () => {
     return { state: seal[1]?.data.state, ms: (seal[1]?.at ?? 0) - (seal[0]?.at ?? 0) };
   }
 
-  it("waits for the seal of a stopped 6.x runtime with unknown running versions when the release converts from 5 and the stored data has a 6.x version row", async () => {
+  it("waits for the seal of a stopped 6.x runtime with unknown running versions and records the major of the Kestrel version it names", async () => {
     const s = await runningSixWithUnknownVersions("6.0.0");
     const outcome = await deploy(s.ctx);
     expect(outcome.exitCode, outcome.message).toBe(0);
@@ -592,19 +601,18 @@ describe("the versions the cutover backup records", { timeout: 30_000 }, () => {
     expect((await cutoverManifest(s)).major).toBe(6);
   });
 
-  it("waits for the seal and records no major when the stored data has no version row and its oldest pending migration came within 6.x", async () => {
+  it("waits for the seal and records major 6 for a seal that names no Kestrel version, whatever the stored data and its pending migrations tell", async () => {
     const s = await runningSixWithUnknownVersions(null);
     const outcome = await deploy(s.ctx);
     expect(outcome.exitCode, outcome.message).toBe(0);
     const seal = await sealRecords(s);
     expect(seal.state).toBe("sealed");
     expect(seal.ms).toBeGreaterThanOrEqual(1_000);
-    expect(s.h.output.warn.join("\n")).not.toContain("seal unsupported");
-    expect((await cutoverManifest(s)).major).toBeUndefined();
-    expect(s.h.output.warn.join("\n")).toContain("the cutover backup records neither");
+    expect((await cutoverManifest(s)).major).toBe(6);
+    expect(s.h.output.warn.join("\n")).not.toContain("the cutover backup records neither");
   });
 
-  it("records the major of the Kestrel version the seal names when the running versions are unknown and the pending storage migrations tell no major", async () => {
+  it("records the major of the Kestrel version the seal names when the running versions are unknown and the stored data has no version row", async () => {
     const s = await runningSixWithUnknownVersions(null, "6.2.0");
     const outcome = await deploy(s.ctx);
     expect(outcome.exitCode, outcome.message).toBe(0);
@@ -615,7 +623,7 @@ describe("the versions the cutover backup records", { timeout: 30_000 }, () => {
     expect(s.h.output.warn.join("\n")).not.toContain("the cutover backup records neither");
   });
 
-  it("prefers the major of the Kestrel version the seal names over the one the pending storage migrations tell", async () => {
+  it("records the major of the Kestrel version the seal names over the one of the stored version row", async () => {
     const s = await runningSixWithUnknownVersions("6.0.0", "7.0.0");
     const outcome = await deploy(s.ctx);
     expect(outcome.exitCode, outcome.message).toBe(0);
@@ -961,7 +969,7 @@ describe("a deploy whose journal write fails once after the promotion", { timeou
     expect(outcome.exitCode, outcome.message).toBe(3);
     expect(outcome.state).toBe("rolled-back");
     expect((await h.target.status()).state).toBe("started");
-    expect(h.target.release.runtime).toBe("5.8.1");
+    expect(h.target.release.runtime).toBe("6.0.0");
     const run = await readUpdateRun(ctx, ctx.run.id);
     expect(run.records.map((r) => r.seq)).toEqual(run.records.map((_, i) => i + 1));
     expect(run.records.find((r) => r.step === "promote" && r.state === "failed")?.data.error).toBe("socket hang up");

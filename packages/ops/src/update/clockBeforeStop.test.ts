@@ -65,7 +65,7 @@ describe("the store's clock, checked before an update stops the app", { timeout:
     expect(h.target.actions).not.toContain("stop");
     expect(h.target.actions).not.toContain("stage");
     expect((await h.target.status()).state).toBe("started");
-    expect(h.target.release.runtime).toBe("5.8.1");
+    expect(h.target.release.runtime).toBe("6.0.0");
   });
 
   it("names a machine with a correct clock and update abort when the clock goes off after the stop, and abort brings the previous release back", async () => {
@@ -91,7 +91,7 @@ describe("the store's clock, checked before an update stops the app", { timeout:
     await next.journal.record("run", "started", { command: "update abort", env: "prod", phase: "abort" });
     const aborted = await abort(skewed(next, 60_000), run);
     expect(aborted, aborted.message).toMatchObject({ exitCode: UPDATE_EXIT.done, state: "aborted" });
-    expect(h.target.release.runtime).toBe("5.8.1");
+    expect(h.target.release.runtime).toBe("6.0.0");
     expect((await h.target.status()).state).toBe("started");
   });
 
@@ -104,7 +104,7 @@ describe("the store's clock, checked before an update stops the app", { timeout:
     expect(refused, refused.message).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "verified" });
     expect(refused.message).toContain("45 s off the store's");
     expect((await s.h.target.status()).state).toBe("started");
-    expect(s.h.target.release.runtime).toBe("6.0.0");
+    expect(s.h.target.release.runtime).toBe("7.0.0");
     expect((await listBackups(ctx)).filter((b) => b.kind === "pre-restore")).toEqual([]);
     expect((await runOf(s, deployed.runId)).records.some((r) => r.phase === "rollback" && r.step === "stop")).toBe(false);
   });
@@ -127,7 +127,7 @@ describe("the store's clock, checked before an update stops the app", { timeout:
       const { ctx, run } = await continueRun(s, deployed.runId, "update resume", { steps: { continueDeploy: scenarioContinue(s) } });
       const resumed = await resume(ctx, run);
       expect(resumed, resumed.message).toMatchObject({ exitCode: UPDATE_EXIT.done, state: "rolled-back" });
-      expect(s.h.target.release.runtime).toBe("5.8.1");
+      expect(s.h.target.release.runtime).toBe("6.0.0");
       expect((await s.h.target.status()).state).toBe("started");
     });
   }
@@ -140,6 +140,6 @@ describe("the store's clock, checked before an update stops the app", { timeout:
     const refused = await abort(skewed(ctx, 60_000), run);
     expect(refused, refused.message).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "verifying" });
     expect((await s.h.target.status()).state).toBe("started");
-    expect(s.h.target.release.runtime).toBe("6.0.0");
+    expect(s.h.target.release.runtime).toBe("7.0.0");
   });
 });
