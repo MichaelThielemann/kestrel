@@ -609,6 +609,7 @@ const isBusy = (e: unknown): boolean => typeof e === "object" && e !== null && "
 
 const CLOSED = failure("TRANSIENT", "replication/sqlite: the replication was closed while it read the snapshot");
 const CLOSED_DURING_SYNC = failure("TRANSIENT", "replication/sqlite: the replication was closed while a sync was running");
+const CLOSED_DURING_SEAL = failure("TRANSIENT", "replication/sqlite: the replication was closed while a seal was running");
 const STOPPING = failure("TRANSIENT", "replication/sqlite: the process is stopping, so the snapshot was not taken; the generation before it stays current");
 
 const COPY_BACK_ROUNDS = 4;
@@ -1356,12 +1357,14 @@ export function createReplicationSqlite(config: Config, blobs: Blobstore, now: (
     seal: () =>
       exclusive(async (): Promise<Result<(Seal & { generation: string }) | null, BlobstoreError>> => {
         if (sealedAs !== null) return ok(sealedAs);
+        if (closed) return err(CLOSED_DURING_SEAL);
         const acknowledging = placedRestore !== null && handled;
         if (generation === null) {
           const cleared = await removeOrphan();
           if (isErr(cleared)) return cleared;
           restarting?.cancel();
           if (settling) await settling;
+          if (closed) return err(CLOSED_DURING_SEAL);
           if (walState().log === 0 && dataVersion() === openedVersion) return ok(null);
           const snap = await takeSnapshot();
           if (isErr(snap)) return snap;

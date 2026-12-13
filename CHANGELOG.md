@@ -450,6 +450,9 @@ section and later are checked against the rule reference.
 ### Fixed
 
 - `transfer-default`: the manifest summary of `transfer.cancel` names every job it cancels, exports included.
+- `replication-sqlite`: a first `sync()` or a `snapshot()` whose snapshot was reading the database when the
+  replication closed, and a `seal()` that starts or waits for the WAL copy-back after the replication closed, no
+  longer reject with `database is not open`; they end with a `TRANSIENT` error like a `sync()` closed meanwhile.
 - `replication-sqlite`: before the first generation the WAL stays bounded beside a writer on another connection or
   thread that holds the write lock almost all the time. The `wal_checkpoint(RESTART)` of the periodic check took
   the write lock only if it was free at that instant and otherwise waited for the next check, so the WAL could grow

@@ -125,6 +125,7 @@ async function lastCommitted(wal: FileHandle, head: Omit<WalPosition, "frame">, 
 
 async function readImage(source: SnapshotSource, db: FileHandle, wal: FileHandle | null, attempt: number): Promise<SnapshotRead | "stopped" | "moved"> {
   const before = wal ? await readAt(wal, 0, WAL_HEADER_SIZE) : null;
+  if (source.stopped()) return "stopped";
   const state = source.probe();
   let at = source.now();
   const head = headOf(before);

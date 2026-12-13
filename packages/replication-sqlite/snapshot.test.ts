@@ -8,7 +8,7 @@ import { DatabaseSync, StatementSync } from "node:sqlite";
 import { Worker } from "node:worker_threads";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BLOBSTORE, type Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
-import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
+import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { createContext } from "@michaelthielemann/kestrel/context";
 import type { Contract } from "@michaelthielemann/kestrel/defineContract";
@@ -1382,5 +1382,36 @@ describe("replication/sqlite failed snapshot upload", () => {
     expect(store.keys("/snapshot.db")).toHaveLength(1);
     expect(expectOk(await repl.seal())).toBeNull();
     expect(store.keys("/snapshot.db")).toEqual([]);
+  });
+});
+
+describe("replication/sqlite closed while a call runs", () => {
+  const closing = (repl: Replication) => () => {
+    open.splice(open.indexOf(repl), 1);
+    repl.close();
+  };
+
+  it("ends a first sync whose snapshot is reading the WAL when the replication closes with a TRANSIENT error instead of rejecting", async () => {
+    const l = live();
+    l.insert(50, 900);
+    const repl = l.start();
+    const close = closing(repl);
+    io.beforeRead = (path) => {
+      if (path !== `${l.file}-wal`) return;
+      io.beforeRead = null;
+      close();
+    };
+    const failed = expectErr(await repl.sync(), "TRANSIENT");
+    expect(failed.message).toContain("closed while it read the snapshot");
+  });
+
+  it("ends a seal before the first generation that starts after the replication closed with a TRANSIENT error instead of rejecting", async () => {
+    const l = live();
+    l.insert(50, 900);
+    const repl = l.start();
+    const sealing = repl.seal();
+    closing(repl)();
+    expect(expectErr(await sealing, "TRANSIENT").message).toContain("closed");
+    expect([...l.blobs.blobs.keys()]).toEqual([]);
   });
 });
