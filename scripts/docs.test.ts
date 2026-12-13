@@ -1,15 +1,19 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { boot, defineModule, loadConfig, loadModules, loadPipelines, silentLogger, type BootWarning, type StepDescription, type StepManifest } from "../packages/core/src/index.ts";
 import { generateOpenApi } from "../packages/openapi/index.ts";
 import { STEP_SETS } from "../packages/contracts/src/helpers/steps.ts";
 import { ADMITTED_PACKAGES } from "./admittedPackages.ts";
+import { withDataIn } from "./exampleData.ts";
 import { brief, collectingLogger, errors, formatBootWarning, groupedArrowChain, inputCell, orderPackages, portabilityOf, rootTable, splice, stepTable, unexpectedBootWarnings, unexpectedLogEntries, ROOT_ORDER, type LogEntry, type PackageInfo } from "./docs-render.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const data = mkdtempSync(join(tmpdir(), "kestrel-docs-test-"));
+afterAll(() => rmSync(data, { recursive: true, force: true }));
 const example = join(root, "examples", "minimal");
 
 function realPackages(): PackageInfo[] {
@@ -263,7 +267,7 @@ describe("example config with an event trigger no pipeline emits", { timeout: 30
     const config = await loadConfig(join(example, "kestrel.config.ts"));
     const modules = await loadModules(example, config);
     const pipelines = await loadPipelines(example, config.pipelinesDir ?? "./pipelines");
-    const withBadTrigger = { ...config, http: null, triggers: [...config.triggers, { event: "content.bogus", pipeline: "createPage" }] };
+    const withBadTrigger = { ...withDataIn(config, data), http: null, triggers: [...config.triggers, { event: "content.bogus", pipeline: "createPage" }] };
     const kestrel = await boot({ config: withBadTrigger, modules, pipelines, logger: silentLogger, root: example });
     const unexpected = unexpectedBootWarnings(kestrel.warnings, []);
     await kestrel.stop();
@@ -277,7 +281,7 @@ describe("example config's own steps", { timeout: 30_000 }, () => {
     const config = await loadConfig(join(example, "kestrel.config.ts"));
     const modules = await loadModules(example, config);
     const pipelines = await loadPipelines(example, config.pipelinesDir ?? "./pipelines");
-    const kestrel = await boot({ config: { ...config, http: null }, modules, pipelines, logger: silentLogger, root: example });
+    const kestrel = await boot({ config: { ...withDataIn(config, data), http: null }, modules, pipelines, logger: silentLogger, root: example });
     const pkg = JSON.parse(readFileSync(join(example, "package.json"), "utf8")) as { name?: string; version?: string };
     const generated = generateOpenApi(kestrel, { title: pkg.name ?? "Kestrel", version: pkg.version ?? "0.0.0", servers: ["http://127.0.0.1:4000"] });
     await kestrel.stop();
@@ -291,7 +295,7 @@ describe("portabilityOf", () => {
     const config = await loadConfig(join(example, "kestrel.config.ts"));
     const modules = await loadModules(example, config);
     const pipelines = await loadPipelines(example, config.pipelinesDir ?? "./pipelines");
-    const kestrel = await boot({ config: { ...config, http: null }, modules, pipelines, logger: silentLogger, root: example });
+    const kestrel = await boot({ config: { ...withDataIn(config, data), http: null }, modules, pipelines, logger: silentLogger, root: example });
     const names = kestrel.steps.names();
     await kestrel.stop();
     expect(names.length).toBeGreaterThan(0);
