@@ -6,7 +6,7 @@ import { confirm } from "./questions.ts";
 import { fixedText, literal, type Redactor } from "./redact.ts";
 import type { Manifest } from "./layout.ts";
 import type { HostFacts } from "./update/types.ts";
-import { isUpdateTarget, type RecordedConfiguration, type SecretComparison } from "./update/target.ts";
+import { isUpdateTarget, type ConfigurationRestore, type RecordedConfiguration, type SecretComparison, type UpdateTarget } from "./update/target.ts";
 
 const SECRET_NAME_PATTERN = /SECRET|TOKEN|PASSWORD|KEY|HASH/i;
 
@@ -92,15 +92,22 @@ export async function checkSecrets(ctx: OpsContext, manifest: Pick<Manifest, "id
   return mismatch;
 }
 
-/**
- * Reports the secret variables a rollback could not put back, since their current value does not match the one the
- * update began with. One the host names in `storedDataSecretEnvNames` is an error, because the stored data depends on
- * it; the rollback goes on, as it runs without a question, and the earlier value must be put back by hand.
- */
-export function reportUnrestorable(ctx: Pick<OpsContext, "out" | "host">, names: readonly string[]): void {
+function reportUnrestorable(ctx: Pick<OpsContext, "out" | "host">, names: readonly string[]): void {
   const bound = new Set(ctx.host?.storedDataSecretEnvNames ?? []);
   for (const name of names) {
     if (bound.has(name)) ctx.out.error(fixedText`${literal(name)} holds another value than when the update began, and the stored data depends on it: second factors and known devices of every account stop working, and a single administrator is locked out; its old value is not known and was not restored, so put the earlier value back and restart the app`);
     else ctx.out.warn(fixedText`${literal(name)} holds another value than when the update began; its old value is not known and was not restored`);
   }
+}
+
+/**
+ * Puts the configuration an update recorded back on the target for a rollback and reports the secret variables it
+ * could not put back, since their current value does not match the one the update began with. One the host names in
+ * `storedDataSecretEnvNames` is an error, because the stored data depends on it; the rollback goes on, as it runs
+ * without a question, and the earlier value must be put back by hand.
+ */
+export async function restoreConfiguration(ctx: Pick<OpsContext, "out" | "host"> & { target: Pick<UpdateTarget, "restoreConfiguration"> }, recorded: RecordedConfiguration): Promise<ConfigurationRestore> {
+  const restored = await ctx.target.restoreConfiguration(recorded);
+  reportUnrestorable(ctx, restored.unrestorable);
+  return restored;
 }

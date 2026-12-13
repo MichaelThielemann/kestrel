@@ -1,5 +1,4 @@
-import { statSync, writeFileSync } from "node:fs";
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { messageOf, REPLICATION_PACKAGE, runtimeVersion, startTarget, stopTarget, type OpsContext } from "./context.ts";
 import { OpsError } from "./errors.ts";
@@ -12,7 +11,7 @@ import { BACKUP_KINDS, backupId, fromJsonl, jsonBytes, keys, parseBackupId, pars
 import { placedUnstarted, refuseUnfinishedPlacement } from "./placements.ts";
 import { confirm } from "./questions.ts";
 import { recordSecrets } from "./secrets.ts";
-import { buildDatabase, completeGeneration, majorOf, refuseRuntimeBefore6, sealOf, stableGenerations, type SealReport } from "./replica.ts";
+import { buildDatabase, completeGeneration, kestrelMajor, majorOf, refuseRuntimeBefore6, sealOf, stableGenerations, type SealReport } from "./replica.ts";
 import { UPDATE_PIN_PREFIX } from "./update/layout.ts";
 import { obsoleteSavedCode } from "./update/savedCode.ts";
 import { integrityCheck, referencedBlobs, sha256, sha256File, tableCounts, vacuumInto } from "./sqlite.ts";
@@ -163,8 +162,6 @@ export async function createBackup(ctx: OpsContext, options: BackupOptions): Pro
   return result;
 }
 
-const kestrelMajorOf = (versions: Readonly<Record<string, string>>): number | null => majorOf(versions["@michaelthielemann/kestrel"] ?? versions[REPLICATION_PACKAGE] ?? null);
-
 async function writeBackup(ctx: OpsContext, options: BackupOptions, mode: Exclude<BackupMode, { kind: "freeze" }>): Promise<BackupResult> {
   const id = backupId(ctx.envName, ctx.clock(), options.kind);
   const { app } = ctx.env;
@@ -235,7 +232,7 @@ async function writeBackup(ctx: OpsContext, options: BackupOptions, mode: Exclud
   await putNew(ctx.backups, ctx.location + keys.derived(id), toJsonl(derived), "application/x-ndjson");
   await recordRecent(ctx, id);
   const versions = options.versions ?? { ...ctx.project.versions, ...facts.packages };
-  const major = options.major ?? (kestrelMajorOf(versions) === null && seal?.seal != null ? (majorOf(seal.seal.kestrelVersion ?? null) ?? 6) : null);
+  const major = options.major ?? (kestrelMajor(versions) === null && seal?.seal != null ? (majorOf(seal.seal.kestrelVersion ?? null) ?? 6) : null);
   const manifest: Manifest = {
     schema: "kestrel-ops/backup@1",
     id,

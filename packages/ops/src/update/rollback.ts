@@ -18,7 +18,7 @@ import { stoppedAfterRollback } from "./status.ts";
 import type { ConfigurationRestore, RecordedConfiguration } from "./target.ts";
 import { OPEN_STATES, UPDATE_EXIT, type DerivedReport, type RollbackReason, type RollbackResult, type RollbackStep, type UpdateContext, type UpdateExitCode, type UpdateOutcome, type UpdateRecord, type UpdateRun, type UpdateRunState } from "./types.ts";
 import { fixedLines, fixedText, literal } from "../redact.ts";
-import { reportUnrestorable } from "../secrets.ts";
+import { restoreConfiguration } from "../secrets.ts";
 
 const DELIVERY_PASSES = 5;
 
@@ -203,9 +203,8 @@ async function rollBackStopped(ctx: UpdateContext, run: UpdateRun, manifest: Man
     ctx.out.warn(fixedText`run ${literal(run.runId)} recorded no configuration; the app keeps its current one`);
     await record(ctx, "restore-configuration", "skipped", { reason: "no recorded configuration" });
   } else {
-    configuration = await ctx.target.restoreConfiguration(recorded);
+    configuration = await restoreConfiguration(ctx, recorded);
     await record(ctx, "restore-configuration", "done", { ...configuration });
-    reportUnrestorable(ctx, configuration.unrestorable);
   }
 
   const result: RollbackResult = { ended: "stopped", generation: promoted.generation, seal, delivery, originalsRestored, configuration: { set: configuration.set, removed: configuration.removed, unrestorable: configuration.unrestorable }, derived };

@@ -5,6 +5,7 @@ import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { checksumDocument, checksumKey, markerKey, restoreFromBlobs, type Applied, type Origin, type Seal } from "@michaelthielemann/kestrel-replication-sqlite/impl";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok } from "@michaelthielemann/kestrel/result";
+import { REPLICATION_PACKAGE } from "./context.ts";
 import { OpsError } from "./errors.ts";
 import { fixedText } from "./redact.ts";
 import { hex, jsonBytes, parseJsonOrNull, stamp, unstamp, type SealState } from "./layout.ts";
@@ -162,6 +163,9 @@ export const majorOf = (version: string | null): number | null => {
   const m = version === null ? null : /^(\d+)\./.exec(version);
   return m ? Number(m[1]) : null;
 };
+
+/** The Kestrel major the `versions` of a backup, update or target name, read from `@michaelthielemann/kestrel` or else the replication package; null when neither is listed. */
+export const kestrelMajor = (versions: Readonly<Record<string, string>> | null | undefined): number | null => majorOf(versions?.["@michaelthielemann/kestrel"] ?? versions?.[REPLICATION_PACKAGE] ?? null);
 
 /**
  * Refuses with exit 1 a replication runtime version before 6, which neither seals its replica at teardown nor
