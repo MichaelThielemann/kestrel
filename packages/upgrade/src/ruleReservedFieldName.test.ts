@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
-import { createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
+import { RESERVED_FIELDS, createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
 import { createPersistenceSqlite } from "@michaelthielemann/kestrel-persistence-sqlite/impl";
 import { runCli } from "./cli-run.ts";
 import type { SourceRuleContext } from "./plugin.ts";
@@ -46,6 +46,7 @@ describe("model/reserved-field-name", () => {
   });
 
   it("names exactly the field names content-default refuses", async () => {
+    expect(new Set(RESERVED_FIELD_NAMES)).toEqual(RESERVED_FIELDS);
     const db = createPersistenceSqlite({ file: join(dir, "kestrel.db") });
     try {
       for (const name of RESERVED_FIELD_NAMES) {
@@ -72,7 +73,7 @@ describe("model/reserved-field-name", () => {
 
   it("reports the same name on two types once for each", async () => {
     await write("kestrel.config.ts", config('{ a: { kind: "multi", fields: { filter: { type: "text" } } }, b: { kind: "multi", fields: { filter: { type: "text" } } } }'));
-    expect((await reservedFieldNameRule.check(context())).map((f) => f.id)).toEqual(["model/reserved-field-name:a.filter", "model/reserved-field-name:b.filter"]);
+    expect((await reservedFieldNameRule.check(context())).map((f) => f.id)).toEqual(["model/reserved-field-name:kestrel.config.ts:a.filter", "model/reserved-field-name:kestrel.config.ts:b.filter"]);
   });
 
   it("stays silent for similar names, a field of another module and a model it cannot read", async () => {

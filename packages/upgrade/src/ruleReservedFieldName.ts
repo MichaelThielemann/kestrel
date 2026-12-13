@@ -31,7 +31,7 @@ export const reservedFieldNameRule: SourceRule = {
             const { line, column } = positionOf(config.source, startOf(property));
             findings.push(
               finding(
-                `model/reserved-field-name:${typeName}.${field}`,
+                `model/reserved-field-name:${config.relativePath}:${typeName}.${field}`,
                 "model/reserved-field-name",
                 `content type "${typeName}" declares a field named "${field}", which 7.0 reserves for a step argument of content.list and refuses at boot`,
                 `rename the field in the model, and move its stored values to the new column or key by hand; kestrel upgrade data --db <file> counts the stored values of "${typeName}.${field}"`,
