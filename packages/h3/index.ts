@@ -1,13 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { appendResponseHeader, eventHandler, getRequestHeaders, getRequestURL, readRawBody, setResponseHeaders, setResponseStatus, type EventHandler, type H3Event } from "h3";
-import { clientIpResolver, handleHttp, logHttpLine, readRequestBody, requestIdOf, type ClientIpOptions, type HttpHandled, type MultipartLimits, type HttpResponse, type Kestrel, type Logger } from "@michaelthielemann/kestrel";
+import { DEFAULT_JSON_BODY_READ_TIMEOUT_MS, clientIpResolver, handleHttp, logHttpLine, readRequestBody, requestIdOf, type ClientIpOptions, type HttpHandled, type MultipartLimits, type HttpResponse, type Kestrel, type Logger } from "@michaelthielemann/kestrel";
 
 export interface KestrelHandlerOptions extends ClientIpOptions {
   mountPath?: string;
   maxBodyBytes?: number;
-  /** The limit for a body that is not `multipart/form-data`; unset, `maxBodyBytes` applies. Never above `maxBodyBytes`. */
+  /** The limit for a body that is not `multipart/form-data`; 1 MiB when unset. Never above `maxBodyBytes`. */
   maxJsonBodyBytes?: number;
-  /** How long reading a streamed body may take before the handler answers 408; unset, it waits as long as the host lets the request run. */
+  /** How long reading a streamed body that is not `multipart/form-data` may take before the handler answers 408; 30 s when unset. Never above `bodyReadTimeoutMs` when that is set. */
+  jsonBodyReadTimeoutMs?: number;
+  /** How long reading any streamed body may take before the handler answers 408; unset, a `multipart/form-data` body waits as long as the host lets the request run. */
   bodyReadTimeoutMs?: number;
   multipart?: MultipartLimits;
   inlineTypes?: readonly string[];
@@ -60,17 +62,18 @@ function positiveInteger(name: string, value: number | undefined): number | unde
   return value;
 }
 
-/** Throws when `maxJsonBodyBytes` or `bodyReadTimeoutMs` is set to anything but a positive integer. */
+/** Throws when `maxJsonBodyBytes`, `jsonBodyReadTimeoutMs` or `bodyReadTimeoutMs` is set to anything but a positive integer. */
 export function createKestrelHandler(kestrel: KestrelRunner, options: KestrelHandlerOptions = {}): EventHandler {
   const maxJsonBodyBytes = positiveInteger("maxJsonBodyBytes", options.maxJsonBodyBytes);
   const bodyReadTimeoutMs = positiveInteger("bodyReadTimeoutMs", options.bodyReadTimeoutMs);
+  const jsonReadTimeoutMs = Math.min(positiveInteger("jsonBodyReadTimeoutMs", options.jsonBodyReadTimeoutMs) ?? DEFAULT_JSON_BODY_READ_TIMEOUT_MS, bodyReadTimeoutMs ?? Number.POSITIVE_INFINITY);
   const mountPath = (options.mountPath ?? "").replace(/\/+$/, "");
   const maxBodyBytes = options.maxBodyBytes ?? 10 * 1024 * 1024;
   const resolveClient = clientIpResolver(options);
   const { logger } = options;
 
   function handle(event: H3Event, headers: Record<string, string>, requestId: string | undefined, ip: string | undefined): Promise<HttpHandled> {
-    const read = (maxBytes: number): Promise<Uint8Array | undefined> => (WITH_BODY.has(event.method) ? readBody(event, maxBytes, bodyReadTimeoutMs) : Promise.resolve(undefined));
+    const read = (maxBytes: number, multipart: boolean): Promise<Uint8Array | undefined> => (WITH_BODY.has(event.method) ? readBody(event, maxBytes, multipart ? bodyReadTimeoutMs : jsonReadTimeoutMs) : Promise.resolve(undefined));
     return handleHttp({
       method: event.method,
       target: event.node.req.originalUrl ?? event.path,

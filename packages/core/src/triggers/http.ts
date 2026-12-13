@@ -8,10 +8,10 @@ import { failure, type CoreCode } from "../errors.ts";
 import { logWarn, type Logger } from "../logger.ts";
 import type { RunResult, Runner } from "../runner.ts";
 import { createAllowlist } from "./allowlist.ts";
-import { BodyReadTimeout, BodyTooLarge, readRequestBody } from "./bodyRead.ts";
+import { BodyReadTimeout, BodyTooLarge, DEFAULT_MAX_JSON_BODY_BYTES, readRequestBody } from "./bodyRead.ts";
 import { isRecord } from "../guards.ts";
 
-export { BodyTooLarge, readRequestBody } from "./bodyRead.ts";
+export { BodyTooLarge, readRequestBody, DEFAULT_MAX_JSON_BODY_BYTES, DEFAULT_JSON_BODY_READ_TIMEOUT_MS } from "./bodyRead.ts";
 
 export interface Route {
   method: string;
@@ -526,7 +526,7 @@ export interface HttpOptions extends ClientIpOptions {
   allow?: readonly string[];
   corsOrigin?: string;
   maxBodyBytes?: number;
-  /** The limit for a body that is not `multipart/form-data`; unset, `maxBodyBytes` applies. Never above `maxBodyBytes`. */
+  /** The limit for a body that is not `multipart/form-data`; 1 MiB when unset. Never above `maxBodyBytes`. */
   maxJsonBodyBytes?: number;
   multipart?: MultipartLimits;
   healthPath?: string | null;
@@ -680,7 +680,7 @@ export function bodyRefusal(err: unknown, req: BodyRequest, requestId?: string):
 }
 
 function bodyLimit(contentType: string, maxBodyBytes: number, maxJsonBodyBytes: number | undefined): number {
-  return isMultipart(contentType) || maxJsonBodyBytes === undefined ? maxBodyBytes : Math.min(maxJsonBodyBytes, maxBodyBytes);
+  return isMultipart(contentType) ? maxBodyBytes : Math.min(maxJsonBodyBytes ?? DEFAULT_MAX_JSON_BODY_BYTES, maxBodyBytes);
 }
 
 /** One request as an HTTP path hands it to `handleHttp`. */
@@ -697,11 +697,11 @@ export interface HttpRequestInput {
   req: BodyRequest;
   routes: readonly Route[];
   run: Runner;
-  /** Reads the body, refusing more than `maxBytes` with `BodyTooLarge`; resolves `undefined` for a request without a body. */
-  read: (maxBytes: number) => Promise<Uint8Array | undefined>;
-  /** The limit for a `multipart/form-data` body, and for any other body without `maxJsonBodyBytes`. */
+  /** Reads the body, refusing more than `maxBytes` with `BodyTooLarge`; `multipart` says whether it is `multipart/form-data`. Resolves `undefined` for a request without a body. */
+  read: (maxBytes: number, multipart: boolean) => Promise<Uint8Array | undefined>;
+  /** The limit for a `multipart/form-data` body. */
   maxBodyBytes: number;
-  /** The limit for a body that is not `multipart/form-data`, chosen by its `Content-Type`; never above `maxBodyBytes`. */
+  /** The limit for a body that is not `multipart/form-data`, chosen by its `Content-Type`; 1 MiB when unset, and never above `maxBodyBytes`. */
   maxJsonBodyBytes?: number | undefined;
   multipart?: MultipartLimits | undefined;
   inlineTypes?: readonly string[] | undefined;
@@ -741,7 +741,7 @@ export async function handleHttp(request: HttpRequestInput): Promise<HttpHandled
   if (refusal !== undefined) return { response: refusal, pipeline, reason: "this route does not accept multipart/form-data" };
   let body: ParsedBody;
   try {
-    body = await parseRequestBody(contentType, (await request.read(bodyLimit(contentType, request.maxBodyBytes, request.maxJsonBodyBytes))) ?? new Uint8Array(), request.multipart);
+    body = await parseRequestBody(contentType, (await request.read(bodyLimit(contentType, request.maxBodyBytes, request.maxJsonBodyBytes), isMultipart(contentType))) ?? new Uint8Array(), request.multipart);
   } catch (err) {
     return { ...bodyRefusal(err, request.req, requestId), pipeline };
   }

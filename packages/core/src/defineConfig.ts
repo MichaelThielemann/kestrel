@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DEFAULT_MAX_JSON_BODY_BYTES } from "./triggers/bodyRead.ts";
 
 const triggerSchema = z.union([
   z.object({ http: z.string().regex(/^(GET|POST|PUT|PATCH|DELETE) \/\S*$/, "expected e.g. \"GET /pages/:id\""), pipeline: z.string().min(1) }).strict(),
@@ -27,7 +28,7 @@ export const configSchema = z
         host: z.string().default("127.0.0.1"),
         corsOrigin: z.string().min(1).optional(),
         maxBodyBytes: z.number().int().positive().default(10 * 1024 * 1024),
-        maxJsonBodyBytes: z.number().int().positive().optional(),
+        maxJsonBodyBytes: z.number().int().positive().default(DEFAULT_MAX_JSON_BODY_BYTES),
             multipart: z
               .object({
                 maxParts: z.number().int().positive().default(120),

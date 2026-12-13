@@ -3,7 +3,7 @@ import { connect, type AddressInfo } from "node:net";
 import { createApp, toNodeListener, toWebHandler } from "h3";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { boot, defineModule, definePipeline, ok, silentLogger, type Context, type Kestrel } from "@michaelthielemann/kestrel";
+import { DEFAULT_JSON_BODY_READ_TIMEOUT_MS, boot, defineModule, definePipeline, ok, silentLogger, type Context, type Kestrel } from "@michaelthielemann/kestrel";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { createKestrelHandler } from "./index.ts";
 
@@ -64,6 +64,7 @@ async function bootProbe(http: { port: number; maxBodyBytes: number; maxJsonBody
 }
 
 interface Limits {
+  maxBodyBytes?: number;
   maxJsonBodyBytes?: number;
 }
 
@@ -73,7 +74,7 @@ async function coreServer(limits: Limits = {}): Promise<Served> {
   return { base: `http://127.0.0.1:${port}`, bytesRead: () => 0, runs, close: async () => { await kestrel.stop({ timeoutMs: 100 }); } };
 }
 
-async function h3Adapter(limits: Limits & { bodyReadTimeoutMs?: number } = {}): Promise<Served> {
+async function h3Adapter(limits: Limits & { bodyReadTimeoutMs?: number; jsonBodyReadTimeoutMs?: number } = {}): Promise<Served> {
   const { kestrel, runs } = await bootProbe(null);
   const app = createApp();
   app.use(createKestrelHandler(kestrel, { maxBodyBytes: LIMIT, multipart: PARTS, ...limits }));
@@ -358,10 +359,16 @@ describe.each([
   });
 });
 
-function slowUpload(base: string, pauseMs: number): Promise<number> {
+const SLOW_JSON = { path: "/upload", contentType: "application/json", body: "{}" + " ".repeat(14) };
+const SLOW_MULTIPART = {
+  path: "/files",
+  contentType: "multipart/form-data; boundary=x",
+  body: '--x\r\ncontent-disposition: form-data; name="file"; filename="a.txt"\r\ncontent-type: text/plain\r\n\r\nhi\r\n--x--\r\n',
+};
+
+function slowUpload(base: string, pauseMs: number, { path, contentType, body } = SLOW_JSON): Promise<number> {
   return new Promise((resolve, reject) => {
-    const body = "{}" + " ".repeat(14);
-    const req = request(`${base}/upload`, { method: "POST", headers: { "content-type": "application/json", "content-length": String(body.length) } });
+    const req = request(`${base}${path}`, { method: "POST", headers: { "content-type": contentType, "content-length": String(body.length) } });
     req.write(body.slice(0, 8));
     const timer = setTimeout(() => req.end(body.slice(8)), pauseMs);
     req.on("response", (res) => {
@@ -379,6 +386,52 @@ function slowUpload(base: string, pauseMs: number): Promise<number> {
   });
 }
 
+const MIB = 1024 * 1024;
+
+describe.each([
+  ["core server", coreServer],
+  ["h3 adapter", h3Adapter],
+])("default JSON body limit: %s", (_name, start) => {
+  let served: Served | undefined;
+  afterEach(async () => {
+    await served?.close();
+    served = undefined;
+  });
+
+  it("answers 413 to a JSON body over 1 MiB before the pipeline runs, and accepts one of exactly 1 MiB", async () => {
+    served = await start({ maxBodyBytes: 4 * MIB });
+    const over = await fetch(`${served.base}/upload`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "x".repeat(MIB) }) });
+    expect(over.status).toBe(413);
+    expect(await over.json()).toMatchObject({ code: "PAYLOAD_TOO_LARGE", error: `body exceeds ${MIB} bytes` });
+    expect(served.runs()).toBe(0);
+    const prefix = '{"text":"';
+    const exact = await fetch(`${served.base}/upload`, { method: "POST", headers: { "content-type": "application/json" }, body: `${prefix}${"x".repeat(MIB - prefix.length - 2)}"}` });
+    expect(exact.status).toBe(200);
+    expect(served.runs()).toBe(1);
+  });
+
+  it("accepts a multipart upload over 1 MiB and under maxBodyBytes", async () => {
+    served = await start({ maxBodyBytes: 4 * MIB });
+    const data = new FormData();
+    data.append("file", new Blob(["x".repeat(2 * MIB)], { type: "text/plain" }), "big.txt");
+    const answer = await fetch(`${served.base}/files`, { method: "POST", body: data });
+    expect(answer.status).toBe(200);
+    expect(await answer.json()).toEqual({ files: 1, fields: 0 });
+  });
+
+  it("lets maxJsonBodyBytes raise the limit up to maxBodyBytes", async () => {
+    served = await start({ maxBodyBytes: 4 * MIB, maxJsonBodyBytes: 3 * MIB });
+    const answer = await fetch(`${served.base}/upload`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "x".repeat(2 * MIB) }) });
+    expect(answer.status).toBe(200);
+  });
+
+  it("applies maxBodyBytes to JSON when it is below 1 MiB", async () => {
+    served = await start({ maxBodyBytes: 64 * 1024 });
+    const answer = await fetch(`${served.base}/upload`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "x".repeat(100 * 1024) }) });
+    expect(answer.status).toBe(413);
+  });
+});
+
 describe("h3 adapter limit options", () => {
   it("refuses a maxJsonBodyBytes or bodyReadTimeoutMs that is not a positive integer", async () => {
     const { kestrel } = await bootProbe(null);
@@ -386,8 +439,9 @@ describe("h3 adapter limit options", () => {
       for (const value of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
         expect(() => createKestrelHandler(kestrel, { maxJsonBodyBytes: value }), String(value)).toThrow(/maxJsonBodyBytes must be a positive integer/);
         expect(() => createKestrelHandler(kestrel, { bodyReadTimeoutMs: value }), String(value)).toThrow(/bodyReadTimeoutMs must be a positive integer/);
+        expect(() => createKestrelHandler(kestrel, { jsonBodyReadTimeoutMs: value }), String(value)).toThrow(/jsonBodyReadTimeoutMs must be a positive integer/);
       }
-      expect(() => createKestrelHandler(kestrel, { maxJsonBodyBytes: 1, bodyReadTimeoutMs: 1 })).not.toThrow();
+      expect(() => createKestrelHandler(kestrel, { maxJsonBodyBytes: 1, jsonBodyReadTimeoutMs: 1, bodyReadTimeoutMs: 1 })).not.toThrow();
     } finally {
       await kestrel.stop({ timeoutMs: 100 });
     }
@@ -410,10 +464,25 @@ describe("h3 adapter body read timeout", () => {
     expect(await slowUpload(served.base, 10)).toBe(200);
   });
 
-  it("waits for a slow body without bodyReadTimeoutMs", async () => {
+  it("waits for a slow JSON body within the default of 30 s", async () => {
+    expect(DEFAULT_JSON_BODY_READ_TIMEOUT_MS).toBe(30_000);
     served = await h3Adapter();
     expect(await slowUpload(served.base, 300)).toBe(200);
     expect(served.runs()).toBe(1);
+  });
+
+  it("answers 408 to a JSON body slower than jsonBodyReadTimeoutMs while a multipart body of the same pace passes", async () => {
+    served = await h3Adapter({ jsonBodyReadTimeoutMs: 100 });
+    expect(await slowUpload(served.base, 2000)).toBe(408);
+    expect(served.runs()).toBe(0);
+    expect(await slowUpload(served.base, 300, SLOW_MULTIPART)).toBe(200);
+    expect(await slowUpload(served.base, 10)).toBe(200);
+  });
+
+  it("never lets jsonBodyReadTimeoutMs exceed bodyReadTimeoutMs, which also bounds multipart", async () => {
+    served = await h3Adapter({ jsonBodyReadTimeoutMs: 5000, bodyReadTimeoutMs: 100 });
+    expect(await slowUpload(served.base, 2000)).toBe(408);
+    expect(await slowUpload(served.base, 2000, SLOW_MULTIPART)).toBe(408);
   });
 });
 

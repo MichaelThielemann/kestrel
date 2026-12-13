@@ -9,6 +9,24 @@ against the rule reference.
 
 ### Breaking
 
+- `core`, `h3`: `http.maxJsonBodyBytes` defaults to 1 MiB (1048576). Every request body that is not
+  `multipart/form-data` above it answers 413 before the pipeline runs, on every route, also on a route whose pipeline
+  reads files; multipart keeps `maxBodyBytes`, and the limit never exceeds `maxBodyBytes`. Before, such a body was
+  limited by `maxBodyBytes` (10 MiB). To restore that, set `http.maxJsonBodyBytes` to the value of `maxBodyBytes`, or
+  pass `maxJsonBodyBytes` to `createKestrelHandler` in the same way. A document larger than the limit can no longer be
+  saved through a JSON route; `docs/upgrading.md` shows how to find the largest stored one.
+  Upgrade rule: none, by hand
+- `h3`: a streamed request body that is not `multipart/form-data` must arrive in full within 30 s, or the handler
+  answers 408 `request timeout` without running the pipeline. The new option `jsonBodyReadTimeoutMs` sets that
+  deadline and never exceeds `bodyReadTimeoutMs` when that is set; `bodyReadTimeoutMs` keeps its meaning (every body)
+  and stays without a default, so a multipart upload still waits as long as the host lets the request run. Before,
+  no body had a deadline in the adapter. To restore that, pass a very large `jsonBodyReadTimeoutMs`. The core server
+  is unchanged and keeps `timeouts.requestMs`.
+  Upgrade rule: none, by hand
+- `core`: the `read` callback of `handleHttp` receives a second argument, whether the body is `multipart/form-data`.
+  A caller of `handleHttp` that reads with its own deadline can use it; one that ignores it is unaffected, and a
+  caller that passes no `maxJsonBodyBytes` now gets the 1 MiB limit above.
+  Upgrade rule: none, by hand
 - `kestrel.run()` once `stop()` has drained and begins tearing modules down answers with status `503`, code `TRANSIENT`, `retryable: true` and a new
   `runId`, and runs no step; it used to log a warning and run the pipeline against modules that were already torn down.
   An unknown pipeline name still throws, and a run that starts while `stop()` is still draining is accepted as before.

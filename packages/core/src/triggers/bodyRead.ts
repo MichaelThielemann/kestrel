@@ -1,5 +1,11 @@
 export class BodyTooLarge extends Error {}
 
+/** The limit for a body that is not `multipart/form-data` when none is configured: 1 MiB. */
+export const DEFAULT_MAX_JSON_BODY_BYTES = 1024 * 1024;
+
+/** How long a body that is not `multipart/form-data` may take to arrive in the h3 adapter when none is configured: 30 s. */
+export const DEFAULT_JSON_BODY_READ_TIMEOUT_MS = 30_000;
+
 /** The error of `readRequestBody` for a body that did not arrive within its `timeoutMs`. */
 export class BodyReadTimeout extends Error {}
 

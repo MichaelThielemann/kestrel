@@ -151,7 +151,7 @@ is emitted once when a job ends, with `jobId`, `userId`, `kind` and the counts.
 `maxImportEntries` (entries across all areas), `maxEntryBytes`, `maxJsonBytes`, `maxParts`, `maxOpenUploads` per
 user, `uploadTtlSeconds`, `exportTtlSeconds`, `jobRetentionDays`, `maxAttempts`, `stuckAfterSeconds`, `raiseBatch` (entries raised per `transfer.advance` call) and `exportPartBytes` (the size of one download part). The table
 below lists the defaults. Every entry costs one save, so a site of a few thousand entries takes minutes, plus whatever
-the site does after a save, such as rendering.
+the site does after a save, such as rendering. An entry above `http.maxJsonBodyBytes` (default 1 MiB) imports, but its document can no longer be saved through a JSON route: keep `maxEntryBytes` at or below that limit, or raise the limit.
 
 **Security.** There is no second write path: every entry is written by a pipeline derived from the project's own save
 pipeline, which at boot is compared with the booted manifest, and boot fails on a difference. Each entry therefore

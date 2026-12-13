@@ -1796,6 +1796,32 @@ example `-30 3 * * *` as `0-30 3 * * *`. Look in the log of the running 6.x proc
 `cron "<expression>" for pipeline "<name>"` and write the intended expression, or run
 `kestrel check` against the 7.0 packages, which lists every expression that fails.
 
+### Request body limits
+
+Two defaults changed, both to protect the routes in front of authentication, which read and parse a body before
+any step runs.
+
+- `http.maxJsonBodyBytes` is 1 MiB. A body that is not `multipart/form-data` above it answers 413 before the pipeline
+  runs. Raise it in the `http` block (never above `maxBodyBytes`), or give `createKestrelHandler` the same
+  `maxJsonBodyBytes`. Multipart keeps `maxBodyBytes`.
+- The h3 adapter answers 408 to a body that is not multipart and takes longer than 30 s to arrive. Raise
+  `jsonBodyReadTimeoutMs` for slower clients; `bodyReadTimeoutMs`, unset by default, still bounds every body,
+  multipart included, and wins when it is lower.
+
+`transfer-default` admits an import entry of up to 8 MiB (`maxEntryBytes`), so an import can store a document that no
+editor can save any more, because saving sends the whole document as one JSON body. `kestrel check` does not read stored
+documents, so it cannot report them. To find the largest documents of a collection, run this against a copy of the
+database (here the collection `pages`; the byte count is the stored size of every field, close to the size of the
+JSON body an editor sends):
+
+```
+cols=$(sqlite3 <copy> "select group_concat('coalesce(length(cast(\"'||name||'\" as blob)),0)', '+') from pragma_table_info('pages') where name <> 'id'")
+sqlite3 <copy> "select id, $cols as bytes from pages order by bytes desc limit 5"
+```
+
+A document above 1 MiB needs a higher `http.maxJsonBodyBytes` (and `maxBodyBytes` at least as high) before an
+editor can save it again.
+
 ### Route parameters
 
 A `:param` no longer matches a segment that decodes to `.`, `..`, or a value holding `\` or NUL, and a `*rest`
