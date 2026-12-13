@@ -8,10 +8,10 @@ import { failure, type CoreCode } from "../errors.ts";
 import { logWarn, type Logger } from "../logger.ts";
 import type { RunResult, Runner } from "../runner.ts";
 import { createAllowlist } from "./allowlist.ts";
-import { BodyReadTimeout, BodyTooLarge, DEFAULT_MAX_JSON_BODY_BYTES, readRequestBody } from "./bodyRead.ts";
+import { BodyReadTimeout, BodyTooLarge, DEFAULT_MAX_BODY_BYTES, jsonBodyLimit, readRequestBody } from "./bodyRead.ts";
 import { isRecord } from "../guards.ts";
 
-export { BodyTooLarge, readRequestBody, DEFAULT_MAX_JSON_BODY_BYTES } from "./bodyRead.ts";
+export { BodyTooLarge, readRequestBody, DEFAULT_MAX_JSON_BODY_BYTES, DEFAULT_MAX_BODY_BYTES, jsonBodyLimit } from "./bodyRead.ts";
 
 export interface Route {
   method: string;
@@ -680,7 +680,7 @@ export function bodyRefusal(err: unknown, req: BodyRequest, requestId?: string):
 }
 
 function bodyLimit(contentType: string, maxBodyBytes: number, maxJsonBodyBytes: number | undefined): number {
-  return isMultipart(contentType) ? maxBodyBytes : Math.min(maxJsonBodyBytes ?? DEFAULT_MAX_JSON_BODY_BYTES, maxBodyBytes);
+  return isMultipart(contentType) ? maxBodyBytes : jsonBodyLimit(maxBodyBytes, maxJsonBodyBytes);
 }
 
 /** One request as an HTTP path hands it to `handleHttp`. */
@@ -830,7 +830,7 @@ export function createHttpServer(routes: readonly Route[], run: Runner, logger: 
     const headers: Record<string, string> = {};
     for (const [k, v] of Object.entries(req.headers)) if (typeof v === "string") headers[k] = v;
     const read = (maxBytes: number): Promise<Uint8Array> => readRequestBody(req, maxBytes, req.headers["content-length"]);
-    const handled = await handleHttp({ method: req.method ?? "GET", target, url: () => url ?? new URL(target, "http://localhost"), path: (parsed) => parsed.pathname, headers, req, routes, run, read, maxBodyBytes: options.maxBodyBytes ?? 10 * 1024 * 1024, maxJsonBodyBytes: options.maxJsonBodyBytes, multipart: options.multipart, inlineTypes: options.inlineTypes, requestId, ip, routed });
+    const handled = await handleHttp({ method: req.method ?? "GET", target, url: () => url ?? new URL(target, "http://localhost"), path: (parsed) => parsed.pathname, headers, req, routes, run, read, maxBodyBytes: options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES, maxJsonBodyBytes: options.maxJsonBodyBytes, multipart: options.multipart, inlineTypes: options.inlineTypes, requestId, ip, routed });
     return { ...handled, path: url === undefined ? rawPath(req) : url.pathname };
   }
 

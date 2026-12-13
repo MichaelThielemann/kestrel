@@ -3,6 +3,17 @@ export class BodyTooLarge extends Error {}
 /** The limit for a body that is not `multipart/form-data` when none is configured: 1 MiB. */
 export const DEFAULT_MAX_JSON_BODY_BYTES = 1024 * 1024;
 
+/** The limit for any request body when `http.maxBodyBytes` is not configured: 10 MiB. */
+export const DEFAULT_MAX_BODY_BYTES = 10 * 1024 * 1024;
+
+/**
+ * The limit the HTTP trigger applies to a body that is not `multipart/form-data`: `maxJsonBodyBytes`, but never
+ * more than `maxBodyBytes`. Both default to the configuration defaults when unset.
+ */
+export function jsonBodyLimit(maxBodyBytes: number = DEFAULT_MAX_BODY_BYTES, maxJsonBodyBytes: number = DEFAULT_MAX_JSON_BODY_BYTES): number {
+  return Math.min(maxJsonBodyBytes, maxBodyBytes);
+}
+
 /** The error of `readRequestBody` for a body that did not arrive within its `timeoutMs`. */
 export class BodyReadTimeout extends Error {}
 

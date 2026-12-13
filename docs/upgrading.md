@@ -588,7 +588,7 @@ any step runs.
 `transfer-default` admits an import entry of up to 8 MiB (`maxEntryBytes`), so an import can store a document that no
 editor can save any more, because saving sends the whole document as one JSON body. `kestrel check` does not read stored
 documents; `kestrel upgrade data --db <copy>` does and reports every collection of the content model with a document above
-1 MiB as [`data/json-body-limit`](#data-json-body-limit). To measure by hand instead, for example a table outside the
+the project's JSON body limit as [`data/json-body-limit`](#data-json-body-limit). To measure by hand instead, for example a table outside the
 content model, run this against a copy of the database (here the collection `pages`; the byte count is the stored size of
 every field, close to the size of the JSON body an editor sends):
 
@@ -597,7 +597,7 @@ cols=$(sqlite3 <copy> "select group_concat('coalesce(length(cast(\"'||name||'\" 
 sqlite3 <copy> "select id, $cols as bytes from pages order by bytes desc limit 5"
 ```
 
-A document above 1 MiB needs a higher `http.maxJsonBodyBytes` (and `maxBodyBytes` at least as high) before an
+A document above the limit (1 MiB unless the config raises it) needs a higher `http.maxJsonBodyBytes` (and `maxBodyBytes` at least as high) before an
 editor can save it again.
 
 ### Route parameters
@@ -759,7 +759,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`data/queue-unfanned`](#cutover), [`data/queue-dead-unassigned`](#cutover) | data | none (warning / info) | stored queue rows the `data` command finds |
 | [`data/underscore-field-stored`](#model-underscore-field) | data | none (warning) | the `data` command counted a stored value under a `_`-prefixed content field |
 | [`data/reserved-field-stored`](#data-reserved-field-stored) | data | none (warning) | the `data` command counted a stored value under a field named `sortable` or `filter` |
-| [`data/json-body-limit`](#data-json-body-limit) | data | none (warning) | a stored document of a content collection whose columns add up to more than `http.maxJsonBodyBytes` (1 MiB), which no editor can save from 7.0 on |
+| [`data/json-body-limit`](#data-json-body-limit) | data | none (warning) | a stored document of a content collection whose columns add up to more than the JSON body limit (`http.maxJsonBodyBytes`, 1 MiB by default, or `http.maxBodyBytes` if smaller), which no editor can save from 7.0 on |
 | [`steps/closed-event-input`](#steps-closed-event-input) | source | manual | an event-triggered pipeline's step closes its input schema |
 | [`modules/emits`](#modules-emits) | source | ask / auto / manual (warning) | a local module's heuristic `.emit(` calls, undeclared in `emits` |
 | [`modules/media-public-path`](#modules-media-public-path) | source | auto (warning) | `images-default`'s `publicPath` not matching `media-default`'s |
@@ -1135,12 +1135,12 @@ update; a stored value under the old name is not read by 7.0.
 #### data-json-body-limit
 `data/json-body-limit` sums, for every collection of the content model, the stored size of every column of each row
 (`length` of the value as bytes, a localized field counted once per locale column) and reports the collections that hold
-a document above 1 MiB (`http.maxJsonBodyBytes`, the 7.0 default). One finding per collection names the number of
-documents and the largest ten with their `id` and size. Saving such a document sends it whole as one JSON body, which
-7.0 answers with 413 before the pipeline runs; `transfer-default` admits entries of up to 8 MiB, so an import can have
-stored one. The sum is close to the size of that body, not equal to it. The rule measures against 1 MiB and does not read
-the project's own `http.maxJsonBodyBytes`, so a project that already raised it reads the sizes against its value. The
-tool reads the verified copy only.
+a document above the JSON body limit of the 7.0 HTTP trigger: the smaller of `http.maxJsonBodyBytes` (1 MiB by default)
+and `http.maxBodyBytes`, read from the project's `kestrel.config.ts` (or the host plugin's loaded config). One finding
+per collection names the number of documents and the largest ten with their `id` and size. Saving such a document sends
+it whole as one JSON body, which 7.0 answers with 413 before the pipeline runs; `transfer-default` admits entries of up
+to 8 MiB, so an import can have stored one. The sum is close to the size of that body, not equal to it. When no config could be loaded, the rule measures
+against the 1 MiB default and the finding says so. The tool reads the verified copy only.
 
 There is no fix. Raise `http.maxJsonBodyBytes` (and `maxBodyBytes` to at least that value) before the update, or shrink
 the document. A collection outside the content model is not measured; the query under

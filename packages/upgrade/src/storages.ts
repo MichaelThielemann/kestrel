@@ -82,14 +82,27 @@ function tablesOf(file: string): Set<string> {
  * config of the first entry per module token, with a path the host plugin resolved inside its scratch
  * copy of the project pointing at the same place in the project; `from` names where they came from; `problem` is set when
  * neither `kestrel.config.ts` nor the host plugin loaded although at least one of the two is there;
- * `missing` is set when there is no `kestrel.config.ts` and no host plugin.
+ * `missing` is set when there is no `kestrel.config.ts` and no host plugin; `bodyLimits` holds the request body
+ * limits the loaded config sets under `http` (empty when it sets none) and is absent when no config loaded.
  */
 export interface ModuleConfigs {
   configs: Map<string, unknown>;
   modules: ConfiguredModule[];
   from: string;
+  bodyLimits?: BodyLimits;
   problem?: string;
   missing?: true;
+}
+
+/** The `http.maxBodyBytes` and `http.maxJsonBodyBytes` a project's config sets; a limit it leaves out is `undefined`. */
+export interface BodyLimits {
+  maxBodyBytes?: number | undefined;
+  maxJsonBodyBytes?: number | undefined;
+}
+
+function bodyLimitsOf(http: unknown): BodyLimits {
+  if (!isRecord(http)) return {};
+  return { maxBodyBytes: typeof http.maxBodyBytes === "number" ? http.maxBodyBytes : undefined, maxJsonBodyBytes: typeof http.maxJsonBodyBytes === "number" ? http.maxJsonBodyBytes : undefined };
 }
 
 function messageOf(thrown: unknown): string {
@@ -152,7 +165,7 @@ async function pluginConfigs(root: string, plugin: UpgradePlugin): Promise<Modul
         return definition;
       },
     }));
-    return { configs: byToken(loaded.project.input.config.modules, rebase), modules, from: `the "${plugin.kind}" plugin` };
+    return { configs: byToken(loaded.project.input.config.modules, rebase), modules, from: `the "${plugin.kind}" plugin`, bodyLimits: bodyLimitsOf(loaded.project.input.config.http) };
   } catch (thrown) {
     return `the "${plugin.kind}" plugin's load() threw: ${messageOf(thrown)}`;
   } finally {
@@ -171,7 +184,7 @@ export async function loadModuleConfigs(root: string, plugin: UpgradePlugin | un
     try {
       const config = await loadConfig(file);
       const modules = config.modules.map((entry): ConfiguredModule => ({ use: entry.use, config: setupConfig(entry), definition: () => loadModule(root, entry) }));
-      return { configs: byToken(config.modules), modules, from: "kestrel.config.ts" };
+      return { configs: byToken(config.modules), modules, from: "kestrel.config.ts", bodyLimits: bodyLimitsOf(config.http) };
     } catch (thrown) {
       problems.push(`kestrel.config.ts could not be loaded: ${messageOf(thrown)}`);
     }

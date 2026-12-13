@@ -3,7 +3,7 @@ import { afterEach, describe, it, expect, vi } from "vitest";
 import { binaryResult, type ContextInput } from "../context.ts";
 import { silentLogger } from "../logger.ts";
 import type { RunResult, Runner } from "../runner.ts";
-import { BodyTooLarge, bodyRefusal, buildResponse, clientIpResolver, forwardingWarner, createHttpServer, disposition, errorResponse, handleHttp, hasDotSegment, listen, matchRoute, parseQuery, parseRequestBody, parseRoute, readRequestBody, responseForRun, routePattern, UnsupportedMediaType, type HttpRequestInput } from "./http.ts";
+import { BodyTooLarge, DEFAULT_MAX_BODY_BYTES, DEFAULT_MAX_JSON_BODY_BYTES, bodyRefusal, buildResponse, clientIpResolver, forwardingWarner, createHttpServer, disposition, errorResponse, handleHttp, hasDotSegment, jsonBodyLimit, listen, matchRoute, parseQuery, parseRequestBody, parseRoute, readRequestBody, responseForRun, routePattern, UnsupportedMediaType, type HttpRequestInput } from "./http.ts";
 
 describe("http routes", () => {
   const routes = [parseRoute("GET /pages/:id", "readPage"), parseRoute("POST /pages", "createPage"), parseRoute("GET /", "home")];
@@ -914,6 +914,16 @@ describe("handleHttp", () => {
     const tagged: Runner = async () => ({ runId: "run-1", status: 200, result: { ok: true }, headers: { etag: '"v1"' } });
     const handled = await handleHttp(requestOf("GET", "/echo/1", { run: tagged, headers: { "if-none-match": '"v1"' } }));
     expect(handled.response.status).toBe(304);
+  });
+});
+
+describe("jsonBodyLimit", () => {
+  it("is the smaller of maxJsonBodyBytes and maxBodyBytes, each at its default when unset", () => {
+    expect(jsonBodyLimit()).toBe(DEFAULT_MAX_JSON_BODY_BYTES);
+    expect(jsonBodyLimit(DEFAULT_MAX_BODY_BYTES, 4 * 1024 * 1024)).toBe(4 * 1024 * 1024);
+    expect(jsonBodyLimit(512 * 1024, 4 * 1024 * 1024)).toBe(512 * 1024);
+    expect(jsonBodyLimit(512 * 1024)).toBe(512 * 1024);
+    expect(jsonBodyLimit(undefined, 64)).toBe(64);
   });
 });
 

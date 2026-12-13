@@ -266,6 +266,10 @@ section and later are checked against the rule reference.
 
 ### Added
 
+- `core`: `jsonBodyLimit(maxBodyBytes?, maxJsonBodyBytes?)` returns the limit the HTTP trigger applies to a body that
+  is not `multipart/form-data`, the smaller of the two with their configuration defaults, and
+  `DEFAULT_MAX_BODY_BYTES` (10 MiB) names the default of `http.maxBodyBytes`. `kestrel upgrade data` measures stored
+  documents against the limit a project's config yields.
 - `site-default`: every `VALIDATION` field error of a save that `site.indexPath` refuses carries a stable `reason` code
   and the values its message names, as `taken`, `reserved` and `locale` did: `ownParent`, `parentMissing`,
   `homeHasNoChildren`, `homeHasNoParent`, `cycle`, `tooDeep`, `parentWithoutSlug` (with `locale` and the nearest
