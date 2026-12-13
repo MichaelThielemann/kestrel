@@ -423,22 +423,31 @@ An update to the next major runs that major's CLI, one major after the other.
 
 ### Step schemas
 
-The validator behind every step's `input`, `query`, `output` and `terminalOutput` evaluates
-`maxItems`, `maxProperties`, `exclusiveMinimum`, `exclusiveMaximum` and a schema-valued
-`additionalProperties`. A 6.x declaration that carried one of these as documentation only now
-refuses a request that breaks it with `400` (`VALIDATION`), and a step whose result breaks it fails
-the run. Compare the limits your own modules declare with what their steps accept and return; move
-a limit that is not meant to hold into `description`.
+The validator behind every step's `input` and `query` evaluates `maxItems`, `maxProperties`,
+`exclusiveMinimum`, `exclusiveMaximum` and a schema-valued `additionalProperties`. A 6.x declaration
+that carried one of these as documentation only now refuses a request that breaks it with `400`
+(`VALIDATION`). Under `boot({ validateOutput: true })` and in `testing/runPipeline` the same limits
+in `output`, `extendsOutput`, `extendsItems` and `terminalOutput` fail a run whose result breaks
+them; without `validateOutput` results are not checked. Compare the limits your own modules declare
+with what their steps accept and return; move a limit that is not meant to hold into `description`.
 
-A keyword outside the supported set fails `boot()` with `unsupported-schema-keyword`, where 6.x
-only warned. `kestrel check` and `kestrel upgrade check` (as `boot/unsupported-schema-keyword`) list
-each one with the module, the step and the JSON path of the keyword, such as `$.input.allOf`. The
-supported keywords are `type`, `enum`, `const`, `pattern`, `minLength`, `maxLength`, `minimum`,
-`maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `minItems`, `maxItems`, `items`, `properties`,
-`required`, `additionalProperties`, `maxProperties`, `oneOf` and `anyOf`, plus the annotations
-`description`, `title`, `default`, `examples`, `format`, `writeOnly` and `x-*`. Remove any other
-keyword, or express it with the supported ones (an `allOf` of object schemas becomes one schema with
-the merged `properties` and `required`) and check the rest in the step.
+A keyword outside the supported set, or a supported one with a value the validator cannot evaluate
+(`exclusiveMinimum: true`, `maxItems: "10"`), fails `boot()` with `unsupported-schema-keyword`,
+where 6.x only warned or ignored it. `kestrel check` and `kestrel upgrade check` (as
+`boot/unsupported-schema-keyword`) list each one with the module, the step and the JSON path of the
+keyword, such as `$.input.allOf`. The supported keywords are `type`, `enum`, `const`, `pattern`,
+`minLength`, `maxLength`, `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `minItems`,
+`maxItems`, `items`, `properties`, `required`, `additionalProperties`, `maxProperties`, `oneOf` and
+`anyOf`; the annotations `description`, `title`, `default`, `examples`, `format`, `$comment`,
+`deprecated` and `x-*` are accepted everywhere. `writeOnly` is accepted only in `input` and `query`,
+`readOnly` only in `output`, `extendsOutput`, `extendsItems` and `terminalOutput`: a `writeOnly`
+property in an answer, accepted by 6.x, now fails boot; take the property out of that schema.
+`$schema` is accepted only at the root of a declaration, with
+`https://json-schema.org/draft/2020-12/schema`, `https://json-schema.org/draft/2019-09/schema` or
+`http://json-schema.org/draft-07/schema#`; under 2020-12 an array-form `items` is refused. `$id`
+is refused. Remove any other keyword, or express it with the supported ones (an `allOf` of object
+schemas becomes one schema with the merged `properties` and `required`) and check the rest in the
+step.
 
 ## Rule reference
 

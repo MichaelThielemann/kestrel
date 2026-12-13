@@ -266,6 +266,19 @@ describe("media/default get and update steps", () => {
   });
 });
 
+describe("media/default id-list steps called without the schema check", () => {
+  const ids = (count: number) => Array.from({ length: count }, (_, i) => `m${i}`);
+
+  it("trash, restore and selectTrash take up to 200 ids and refuse more themselves", async () => {
+    const { steps } = await make();
+    for (const step of [steps.trash, steps.restore, steps.selectTrash]) {
+      expectOk(await step(fakeCtx([], { ids: ids(200) })));
+      const refused = expectErr(await step(fakeCtx([], { ids: ids(201) })), "VALIDATION");
+      expect(refused.message).toBe("ids must name 1 to 200 media items");
+    }
+  });
+});
+
 describe("media/default folder steps", () => {
   it("reports a missing folder as NOT_FOUND and a non-empty one as CONFLICT", async () => {
     const { media, steps } = await make();

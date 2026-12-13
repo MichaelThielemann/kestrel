@@ -6,7 +6,9 @@ import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
 import { err, failure, ok } from "@michaelthielemann/kestrel-contracts/errors";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
+import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import { createContext } from "@michaelthielemann/kestrel/context";
 import type { Contract } from "@michaelthielemann/kestrel/defineContract";
 import type { Deps } from "@michaelthielemann/kestrel/defineModule";
 import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
@@ -194,6 +196,15 @@ describe("redirects/default module steps", () => {
     const res = await run(["redirects.match"], { body: { paths: paths(1001) } }, instance);
     expect(res).toMatchObject({ status: 400, code: "VALIDATION", step: "redirects.match" });
     expect(res.error).toMatch(/\$\.paths more than maxItems 1000/);
+  });
+
+  it("match refuses more than 1000 paths itself when called without the schema check", async () => {
+    const { instance } = await boot(rules);
+    const steps = module.steps!(boundaryCast<Parameters<NonNullable<typeof module.steps>>[0]>(instance, "host"));
+    const paths = (count: number) => Array.from({ length: count }, (_, i) => `/p/${i}`);
+    const ctx = (count: number) => createContext({ trigger: { kind: "http", name: "t" }, payload: { paths: paths(count) } });
+    expectOk(await steps.match(ctx(1000)));
+    expect(expectErr(await steps.match(ctx(1001)), "VALIDATION").message).toBe("redirects: at most 1000 paths per call, got 1001");
   });
 
   it("match refuses a missing or malformed path list", async () => {

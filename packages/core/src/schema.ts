@@ -279,68 +279,134 @@ export function findMissingRequired(schema: JsonSchema, path = ROOT): string[] {
   return hits;
 }
 
-const SUPPORTED_KEYWORDS: ReadonlySet<string> = new Set([
-  "type",
-  "enum",
-  "const",
-  "pattern",
-  "minLength",
-  "maxLength",
-  "minimum",
-  "maximum",
-  "minItems",
-  "items",
-  "properties",
-  "required",
-  "additionalProperties",
-  "oneOf",
-  "anyOf",
-  "maxItems",
-  "maxProperties",
-  "exclusiveMinimum",
-  "exclusiveMaximum",
-  "description",
-  "title",
-  "default",
-  "examples",
-  "format",
-  "writeOnly",
-]);
+/** Which side of a step a declaration describes: what the step accepts (`input`, `query`) or what it answers (`output`, `extendsOutput`, `extendsItems`, `terminalOutput`). */
+export type SchemaSide = "input" | "output";
 
-/** A schema keyword outside the supported set, at the `$`-rooted JSON path of the schema that carries it. */
-export interface UnsupportedKeyword {
+/** A keyword a step declaration may not carry where it does, or not with its value. */
+export interface SchemaKeywordProblem {
+  /** The `$`-rooted JSON path of the schema that carries the keyword. */
   path: string;
   keyword: string;
+  /** The keyword, the path and why it is refused, phrased to follow `declares`. */
+  message: string;
 }
 
-function walkForUnsupportedKeywords(schema: unknown, path: string, hits: UnsupportedKeyword[]): void {
-  if (!isRecord(schema)) return;
-  for (const keyword of Object.keys(schema)) {
-    if (!SUPPORTED_KEYWORDS.has(keyword) && !keyword.startsWith("x-")) hits.push({ path, keyword });
+const TYPE_NAMES: readonly string[] = ["string", "number", "integer", "boolean", "object", "array", "null"];
+const DIALECTS: readonly string[] = ["https://json-schema.org/draft/2020-12/schema", "https://json-schema.org/draft/2019-09/schema", "http://json-schema.org/draft-07/schema#"];
+const ANNOTATIONS: ReadonlySet<string> = new Set(["description", "title", "default", "examples", "format", "$comment", "deprecated"]);
+
+type ValueCheck = (value: unknown) => string | undefined;
+
+function isSchemaValue(value: unknown): boolean {
+  return isRecord(value) || value === true;
+}
+
+function compiles(pattern: string): boolean {
+  try {
+    new RegExp(pattern);
+    return true;
+  } catch {
+    return false;
   }
-  if (isRecord(schema.properties)) {
-    for (const [key, sub] of Object.entries(schema.properties)) walkForUnsupportedKeywords(sub, `${path}.properties.${key}`, hits);
+}
+
+const count: ValueCheck = (v) => (typeof v === "number" && Number.isInteger(v) && v >= 0 ? undefined : "a non-negative integer");
+const bound: ValueCheck = (v) => (typeof v === "number" && Number.isFinite(v) ? undefined : "a number");
+const branches: ValueCheck = (v) => (Array.isArray(v) && v.length > 0 && v.every(isRecord) ? undefined : "a non-empty array of schemas");
+const isTypeName = (t: unknown): boolean => typeof t === "string" && TYPE_NAMES.includes(t);
+
+const EVALUATED: ReadonlyMap<string, ValueCheck> = new Map<string, ValueCheck>([
+  ["type", (v) => (isTypeName(v) || (Array.isArray(v) && v.length > 0 && v.every(isTypeName)) ? undefined : `one of ${TYPE_NAMES.join(", ")} or a non-empty array of them`)],
+  ["enum", (v) => (Array.isArray(v) ? undefined : "an array")],
+  ["const", () => undefined],
+  ["pattern", (v) => (typeof v === "string" && compiles(v) ? undefined : "a regular expression as a string")],
+  ["minLength", count],
+  ["maxLength", count],
+  ["minItems", count],
+  ["maxItems", count],
+  ["maxProperties", count],
+  ["minimum", bound],
+  ["maximum", bound],
+  ["exclusiveMinimum", bound],
+  ["exclusiveMaximum", bound],
+  ["items", (v) => (isSchemaValue(v) || (Array.isArray(v) && v.every(isSchemaValue)) ? undefined : "a schema, true or an array of them")],
+  ["properties", (v) => (isRecord(v) && Object.values(v).every(isSchemaValue) ? undefined : "an object whose members are schemas or true")],
+  ["required", (v) => (Array.isArray(v) && v.every((k) => typeof k === "string") ? undefined : "an array of strings")],
+  ["additionalProperties", (v) => (typeof v === "boolean" || isRecord(v) ? undefined : "a boolean or a schema")],
+  ["oneOf", branches],
+  ["anyOf", branches],
+]);
+
+function dialectOf(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const bare = value.replace(/#$/, "");
+  return DIALECTS.find((d) => d.replace(/#$/, "") === bare);
+}
+
+function shown(value: unknown): string {
+  return isRecord(value) || Array.isArray(value) ? jsonType(value) : JSON.stringify(value) ?? String(value);
+}
+
+const DIALECT_LIST = DIALECTS.map((d) => `"${d}"`).join(", ");
+
+interface Walk {
+  side: SchemaSide;
+  tuplesRefused: boolean;
+  hits: SchemaKeywordProblem[];
+}
+
+function keywordProblem(keyword: string, value: unknown, path: string, root: boolean, walk: Walk): string | undefined {
+  if (keyword.startsWith("x-") || ANNOTATIONS.has(keyword)) return undefined;
+  if (keyword === "readOnly") return walk.side === "input" ? `"readOnly" at ${path}, which an input or query schema does not allow; take the property out of that schema` : undefined;
+  if (keyword === "writeOnly") return walk.side === "output" ? `"writeOnly" at ${path}, which an output schema does not allow; take the property out of that schema` : undefined;
+  if (keyword === "$schema") {
+    if (!root) return `"$schema" at ${path}, which only the root of a declaration may carry, with one of ${DIALECT_LIST}`;
+    return dialectOf(value) === undefined ? `"$schema" ${shown(value)} at ${path}; the accepted values are ${DIALECT_LIST}` : undefined;
+  }
+  const check = EVALUATED.get(keyword);
+  if (check === undefined) return `the schema keyword "${keyword}" at ${path}, which the validator does not evaluate`;
+  const expected = check(value);
+  if (expected !== undefined) return `"${keyword}" at ${path} with a value the validator cannot evaluate: expected ${expected}, got ${shown(value)}`;
+  if (keyword === "items" && Array.isArray(value) && walk.tuplesRefused) return `"items" as an array at ${path} under the 2020-12 $schema, which spells a tuple prefixItems, a keyword the validator does not evaluate`;
+  return undefined;
+}
+
+function walkKeywords(schema: unknown, path: string, root: boolean, walk: Walk): void {
+  if (!isRecord(schema)) return;
+  const refused = new Set<string>();
+  for (const [keyword, value] of Object.entries(schema)) {
+    const message = keywordProblem(keyword, value, path, root, walk);
+    if (message === undefined) continue;
+    walk.hits.push({ path, keyword, message });
+    refused.add(keyword);
+  }
+  if (!refused.has("properties") && isRecord(schema.properties)) {
+    for (const [key, sub] of Object.entries(schema.properties)) walkKeywords(sub, `${path}.properties.${key}`, false, walk);
   }
   const items = schema.items;
-  if (Array.isArray(items)) items.forEach((item, i) => walkForUnsupportedKeywords(item, `${path}.items[${i}]`, hits));
-  else walkForUnsupportedKeywords(items, `${path}.items`, hits);
-  walkForUnsupportedKeywords(schema.additionalProperties, `${path}.additionalProperties`, hits);
+  if (!refused.has("items")) {
+    if (Array.isArray(items)) items.forEach((item, i) => walkKeywords(item, `${path}.items[${i}]`, false, walk));
+    else walkKeywords(items, `${path}.items`, false, walk);
+  }
+  if (!refused.has("additionalProperties")) walkKeywords(schema.additionalProperties, `${path}.additionalProperties`, false, walk);
   for (const keyword of ["oneOf", "anyOf"] as const) {
-    const branches = schema[keyword];
-    if (Array.isArray(branches)) branches.forEach((branch, i) => walkForUnsupportedKeywords(branch, `${path}.${keyword}[${i}]`, hits));
+    const list = schema[keyword];
+    if (!refused.has(keyword) && Array.isArray(list)) list.forEach((branch, i) => walkKeywords(branch, `${path}.${keyword}[${i}]`, false, walk));
   }
 }
 
 /**
- * Every keyword under `schema` — at the schema itself, its properties, array items, a schema-valued
- * `additionalProperties` and `oneOf`/`anyOf` branches — that is neither one {@link validateSchema} evaluates
- * nor an annotation (`description`, `title`, `default`, `examples`, `format`, `writeOnly`, `x-*`). A keyword it
- * reports is not descended into.
+ * Every keyword under the declaration `schema` — at the schema itself, its properties, array items, a schema-valued
+ * `additionalProperties` and `oneOf`/`anyOf` branches — that a step may not declare there: one {@link validateSchema}
+ * does not evaluate, one it evaluates but with a value of the wrong kind, `readOnly` on the input side, `writeOnly` on
+ * the output side, `$schema` below the root or naming a dialect it does not accept, and an array `items` under the
+ * newest accepted dialect, which spells a tuple `prefixItems`. The annotations `description`, `title`, `default`, `examples`, `format`,
+ * `$comment`, `deprecated` and `x-*` are accepted everywhere. A keyword it reports is not descended into.
  */
-export function findUnsupportedKeywords(schema: JsonSchema, path = ROOT): UnsupportedKeyword[] {
-  const hits: UnsupportedKeyword[] = [];
-  walkForUnsupportedKeywords(schema, path, hits);
-  return hits;
+export function findSchemaKeywordProblems(schema: JsonSchema, side: SchemaSide, path = ROOT): SchemaKeywordProblem[] {
+  const walk: Walk = { side, tuplesRefused: dialectOf(schema.$schema) === DIALECTS[0], hits: [] };
+  walkKeywords(schema, path, true, walk);
+  return walk.hits;
 }
 
 /**

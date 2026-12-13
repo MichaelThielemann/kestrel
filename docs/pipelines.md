@@ -667,17 +667,26 @@ The validator is `@michaelthielemann/kestrel/schema` (`validateSchema(schema, va
 form), `properties`, `required`, `additionalProperties` (`false`, `true` or a schema every key
 `properties` does not name must match), `maxProperties`, `items`, `minItems`, `maxItems`, `enum`,
 `const`, `oneOf`, `anyOf`, `pattern`, `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`,
-`minLength` and `maxLength`, and every one of them has a positive and a negative test. The
-annotations `description`, `title`, `default`, `examples`, `format`, `writeOnly` and `x-*` are
-ignored.
+`minLength` and `maxLength`, and every one of them has a positive and a negative test.
+
+A declaration may also carry annotations: `description`, `title`, `default`, `examples`, `format`,
+`$comment`, `deprecated` and `x-*` anywhere; `writeOnly` only in `input` and `query`; `readOnly` only
+in `output`, `extendsOutput`, `extendsItems` and `terminalOutput`; and `$schema` only at the root of
+a declaration, with `https://json-schema.org/draft/2020-12/schema`,
+`https://json-schema.org/draft/2019-09/schema` or `http://json-schema.org/draft-07/schema#` (under
+2020-12 an array-form `items` is refused, since that dialect spells a tuple `prefixItems`).
+Annotations do nothing: neither the validator nor the runner reads them, so `readOnly` does not
+protect a field from being written and `writeOnly` does not hide one from an answer.
 
 Any other keyword in `input`, `query`, `output`, `extendsOutput`, `extendsItems` or `terminalOutput`
-(`allOf`, `not`, `$ref`, `uniqueItems`, `patternProperties`, …) fails `boot()` with
-`unsupported-schema-keyword`, naming the module, the step and the JSON path of the keyword (such as
-`$.input.allOf`), once per step however many pipelines use it; `kestrel check` lists every one.
-Property names under `properties` and the values of `enum`, `const`, `default` and `examples` are
-not read as keywords. Only steps a booted pipeline uses are checked, and `checkBoot()` does not check
-a step of a module that was not set up.
+(`allOf`, `not`, `$ref`, `$id`, `uniqueItems`, `patternProperties`, …), an annotation outside the
+place above, and a supported keyword whose value the validator cannot evaluate (`exclusiveMinimum:
+true`, `maxItems: "10"`, an unknown `type`, a `pattern` that is no regular expression) fail
+`boot()` with `unsupported-schema-keyword`, naming the module, the step and the JSON path of the
+keyword (such as `$.input.allOf`), once per step however many pipelines use it; `kestrel check`
+lists every one. Property names under `properties` and the values of `enum`, `const`, `default` and
+`examples` are not read as keywords. Only steps a booted pipeline uses are checked, and
+`checkBoot()` does not check a step of a module that was not set up.
 
 Two checks keep the declarations honest: a static test in the core's suite parses every
 `packages/*/module.ts` and fails when a step whose handler (or a helper it calls) reads

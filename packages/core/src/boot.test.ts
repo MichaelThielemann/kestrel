@@ -1066,6 +1066,21 @@ describe("boot", () => {
       expect(check.warnings).toEqual([]);
     });
 
+    it("refuses a wrongly typed value, readOnly in input and writeOnly in output, and brackets a keyword that is not an identifier", async () => {
+      const input = { type: "object", properties: { ids: { type: "array", maxItems: "10" }, id: { type: "string", readOnly: true } }, required: [], additionalProperties: false, "max-items": 3 };
+      const output = { type: "object", properties: { id: { type: "string" }, token: { type: "string", writeOnly: true } }, required: ["id"] };
+      const shape = schemaModule({ summary: "misdeclared", reads: [], writes: ["result"], input, output });
+      const chain = definePipeline({ name: "shapeMisdeclared", steps: ["shape.check"] });
+      const check = await checkBoot({ config: shapeConfig, modules: [...modules, shape], pipelines: [...pipelines, chain], logger: silentLogger }, { setup: "all" });
+      expect(check.errors.filter((e) => e.code === "unsupported-schema-keyword").map((e) => e.path)).toEqual([
+        '$.input["max-items"]',
+        "$.input.properties.ids.maxItems",
+        "$.input.properties.id.readOnly",
+        "$.output.properties.token.writeOnly",
+      ]);
+      expect(check.errors.find((e) => e.path === "$.input.properties.id.readOnly")?.reason).toMatch(/take the property out of that schema$/);
+    });
+
     it("names the declaration (query, output, extendsOutput, extendsItems, terminalOutput) and the nested path", async () => {
       const shape = defineModule({
         name: "shape/fake",

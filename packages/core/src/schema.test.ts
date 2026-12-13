@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { StepDescription } from "./defineModule.ts";
-import { coerceQuery, findMissingRequired, findUnsupportedKeywords, resolveOutputSchema, resolveResultSchema, validateSchema } from "./schema.ts";
+import { coerceQuery, findMissingRequired, findSchemaKeywordProblems, resolveOutputSchema, resolveResultSchema, validateSchema } from "./schema.ts";
 
 const step = (partial: Partial<StepDescription>): StepDescription => ({ summary: "s", reads: [], writes: [], ...partial });
 
@@ -472,19 +472,23 @@ describe("findMissingRequired", () => {
 });
 
 
-describe("findUnsupportedKeywords", () => {
+describe("findSchemaKeywordProblems", () => {
+  const found = (schema: Record<string, unknown>, side: "input" | "output" = "input", path?: string) => findSchemaKeywordProblems(schema, side, path).map(({ path: at, keyword }) => ({ path: at, keyword }));
+  const message = (schema: Record<string, unknown>, side: "input" | "output" = "input") => findSchemaKeywordProblems(schema, side, "$.input")[0]?.message;
+
   it("names a keyword outside the supported set with its path", () => {
-    expect(findUnsupportedKeywords({ type: "object", allOf: [{ required: ["a"] }] }, "$.input")).toEqual([{ path: "$.input", keyword: "allOf" }]);
+    expect(found({ type: "object", allOf: [{ required: ["a"] }] }, "input", "$.input")).toEqual([{ path: "$.input", keyword: "allOf" }]);
+    expect(message({ type: "object", allOf: [] })).toBe('the schema keyword "allOf" at $.input, which the validator does not evaluate');
   });
 
   it("reports every keyword of a schema, in the order it declares them", () => {
-    expect(findUnsupportedKeywords({ type: "array", uniqueItems: true, multipleOf: 2 })).toEqual([
+    expect(found({ type: "array", uniqueItems: true, multipleOf: 2 })).toEqual([
       { path: "$", keyword: "uniqueItems" },
       { path: "$", keyword: "multipleOf" },
     ]);
   });
 
-  it("accepts the evaluated keywords, the annotations and x- extensions", () => {
+  it("accepts the evaluated keywords, the annotations and x- extensions on either side", () => {
     const schema = {
       type: "object",
       properties: { a: { type: "string", enum: ["x"], const: "x", pattern: "x", minLength: 1, maxLength: 2 } },
@@ -505,10 +509,70 @@ describe("findUnsupportedKeywords", () => {
       default: {},
       examples: [{}],
       format: "uri",
-      writeOnly: true,
+      $comment: "c",
+      deprecated: true,
       "x-internal": true,
     };
-    expect(findUnsupportedKeywords(schema)).toEqual([]);
+    expect(found(schema, "input")).toEqual([]);
+    expect(found(schema, "output")).toEqual([]);
+  });
+
+  it("accepts readOnly on the output side and refuses it on the input side", () => {
+    const schema = { type: "object", properties: { id: { type: "string", readOnly: true } }, required: [] };
+    expect(found(schema, "output")).toEqual([]);
+    expect(found(schema, "input", "$.input")).toEqual([{ path: "$.input.properties.id", keyword: "readOnly" }]);
+    expect(findSchemaKeywordProblems(schema, "input", "$.input")[0]?.message).toBe('"readOnly" at $.input.properties.id, which an input or query schema does not allow; take the property out of that schema');
+  });
+
+  it("accepts writeOnly on the input side and refuses it on the output side", () => {
+    const schema = { type: "object", properties: { secret: { type: "string", writeOnly: true } }, required: [] };
+    expect(found(schema, "input")).toEqual([]);
+    expect(found(schema, "output", "$.output")).toEqual([{ path: "$.output.properties.secret", keyword: "writeOnly" }]);
+    expect(findSchemaKeywordProblems(schema, "output", "$.output")[0]?.message).toMatch(/which an output schema does not allow; take the property out of that schema$/);
+  });
+
+  it("accepts $schema at the root with the 2020-12, 2019-09 or draft-07 dialect", () => {
+    for (const dialect of ["https://json-schema.org/draft/2020-12/schema", "https://json-schema.org/draft/2019-09/schema", "http://json-schema.org/draft-07/schema#", "http://json-schema.org/draft-07/schema"]) {
+      expect(found({ $schema: dialect, type: "string" })).toEqual([]);
+    }
+  });
+
+  it("refuses $schema with another dialect or below the root, naming the accepted values", () => {
+    expect(found({ $schema: "http://json-schema.org/draft-04/schema#", type: "string" })).toEqual([{ path: "$", keyword: "$schema" }]);
+    expect(message({ $schema: "http://json-schema.org/draft-04/schema#" })).toMatch(/the accepted values are "https:\/\/json-schema\.org\/draft\/2020-12\/schema", "https:\/\/json-schema\.org\/draft\/2019-09\/schema", "http:\/\/json-schema\.org\/draft-07\/schema#"$/);
+    expect(found({ type: "object", properties: { a: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "string" } } })).toEqual([{ path: "$.properties.a", keyword: "$schema" }]);
+  });
+
+  it("refuses an array items under a 2020-12 $schema and accepts it under the other dialects", () => {
+    const tuple = { type: "array", items: [{ type: "string" }] };
+    expect(found({ ...tuple, $schema: "https://json-schema.org/draft/2019-09/schema" })).toEqual([]);
+    expect(found(tuple)).toEqual([]);
+    expect(found({ $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { pair: tuple } })).toEqual([{ path: "$.properties.pair", keyword: "items" }]);
+    expect(found({ $schema: "https://json-schema.org/draft/2020-12/schema", type: "array", items: { type: "string" } })).toEqual([]);
+  });
+
+  it("refuses $id", () => {
+    expect(found({ $id: "thing", type: "string" })).toEqual([{ path: "$", keyword: "$id" }]);
+  });
+
+  it("refuses a supported keyword whose value the validator cannot evaluate", () => {
+    expect(found({ type: "number", minimum: 0, exclusiveMinimum: true })).toEqual([{ path: "$", keyword: "exclusiveMinimum" }]);
+    expect(message({ type: "array", maxItems: "10" })).toBe('"maxItems" at $.input with a value the validator cannot evaluate: expected a non-negative integer, got "10"');
+    expect(found({ type: "any" })).toEqual([{ path: "$", keyword: "type" }]);
+    expect(found({ type: "string", pattern: "(" })).toEqual([{ path: "$", keyword: "pattern" }]);
+    expect(found({ type: "object", required: "a" })).toEqual([{ path: "$", keyword: "required" }]);
+    expect(found({ oneOf: [true] })).toEqual([{ path: "$", keyword: "oneOf" }]);
+    expect(found({ type: "object", properties: { b: null } })).toEqual([{ path: "$", keyword: "properties" }]);
+    expect(found({ type: "array", minItems: 1.5 })).toEqual([{ path: "$", keyword: "minItems" }]);
+    expect(found({ type: "object", additionalProperties: "no" })).toEqual([{ path: "$", keyword: "additionalProperties" }]);
+  });
+
+  it("accepts the same keywords with values of the right kind", () => {
+    expect(found({ type: ["number", "null"], minimum: 0, exclusiveMinimum: 0, maximum: 1.5 })).toEqual([]);
+    expect(found({ type: "array", minItems: 0, maxItems: 10, items: [{ type: "string" }, true] })).toEqual([]);
+    expect(found({ type: "string", pattern: "^[a-z]+$" })).toEqual([]);
+    expect(found({ type: "object", required: ["a"], properties: { a: true }, additionalProperties: { type: "string" }, maxProperties: 3 })).toEqual([]);
+    expect(found({ anyOf: [{ type: "string" }, { type: "null" }], enum: [] })).toEqual([]);
   });
 
   it("walks properties, items, a schema-valued additionalProperties and the oneOf/anyOf branches", () => {
@@ -519,7 +583,7 @@ describe("findUnsupportedKeywords", () => {
       oneOf: [{ type: "object", if: {} }],
       anyOf: [{ type: "object", $ref: "#/x" }],
     };
-    expect(findUnsupportedKeywords(schema, "$.output")).toEqual([
+    expect(found(schema, "output", "$.output")).toEqual([
       { path: "$.output.properties.list.items", keyword: "not" },
       { path: "$.output.properties.tuple.items[0]", keyword: "contains" },
       { path: "$.output.additionalProperties", keyword: "multipleOf" },
@@ -530,14 +594,15 @@ describe("findUnsupportedKeywords", () => {
 
   it("does not read a property named like a keyword, nor the values of enum, const, default and examples, as schemas", () => {
     const schema = { type: "object", properties: { allOf: { type: "string" }, not: { type: "string" } }, default: { allOf: [] }, examples: [{ not: 1 }], enum: [{ allOf: 1 }], const: { not: 1 } };
-    expect(findUnsupportedKeywords(schema)).toEqual([]);
+    expect(found(schema)).toEqual([]);
   });
 
   it("does not descend into a keyword it reports", () => {
-    expect(findUnsupportedKeywords({ allOf: [{ uniqueItems: true }] })).toEqual([{ path: "$", keyword: "allOf" }]);
+    expect(found({ allOf: [{ uniqueItems: true }] })).toEqual([{ path: "$", keyword: "allOf" }]);
+    expect(found({ type: "object", properties: { a: null, b: { not: {} } } })).toEqual([{ path: "$", keyword: "properties" }]);
   });
 
-  it("skips a boolean or non-object sub-schema", () => {
-    expect(findUnsupportedKeywords({ type: "object", additionalProperties: true, items: true, properties: { a: true, b: null } })).toEqual([]);
+  it("skips a true sub-schema", () => {
+    expect(found({ type: "object", additionalProperties: true, items: true, properties: { a: true } })).toEqual([]);
   });
 });

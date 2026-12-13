@@ -43,21 +43,33 @@ against the rule reference.
   key must validate it itself before this change matters; no valid configuration changes.
   Upgrade rule: none, by hand
 - `core`: the step schema validator — `validateSchema` in `@michaelthielemann/kestrel/schema` and the runner's
-  checks of `input`, `query`, `output` and `terminalOutput` — evaluates `maxItems`, `maxProperties`,
-  `exclusiveMinimum`, `exclusiveMaximum` and a schema-valued `additionalProperties`, which it accepted before
-  without evaluating them. A request whose body or query breaks such a limit answers `400` (`VALIDATION`, the path
-  and the limit in `details.problems`) before the step runs, and a step whose result breaks one in its declared
-  output fails the run. Check the limits your own modules declare against the values they receive and return; a
-  limit meant only as documentation belongs in `description`.
+  checks of `input` and `query` — evaluates `maxItems`, `maxProperties`, `exclusiveMinimum`, `exclusiveMaximum` and a
+  schema-valued `additionalProperties`, which it accepted before without evaluating them. A request whose body or
+  query breaks such a limit answers `400` (`VALIDATION`, the path and the limit in `details.problems`) before the
+  step runs. Under `boot({ validateOutput: true })` and in `testing/runPipeline`, a step whose result breaks one of
+  these limits in its `output`, `extendsOutput`, `extendsItems` or `terminalOutput` fails the run; without
+  `validateOutput` results are not checked. Check the limits your own modules declare against the values they
+  receive and return; a limit meant only as documentation belongs in `description`.
 
   Upgrade rule: none, by hand
 - `core`: a step whose `input`, `query`, `output`, `extendsOutput`, `extendsItems` or `terminalOutput` carries a
-  schema keyword the validator does not evaluate (`allOf`, `not`, `$ref`, `uniqueItems`, `patternProperties`, …)
-  fails `boot()` with the boot error `unsupported-schema-keyword` instead of the boot warning of the same code; the
+  schema keyword the validator does not evaluate (`allOf`, `not`, `$ref`, `$id`, `uniqueItems`, `patternProperties`,
+  …), or a supported keyword with a value it cannot evaluate (`exclusiveMinimum: true`, `maxItems: "10"`, an unknown
+  `type`, a `pattern` that is no regular expression, …), fails `boot()` with the boot error
+  `unsupported-schema-keyword` instead of the boot warning of the same code; such a value was ignored before. The
   type `UnsupportedSchemaKeywordWarning` is gone from the exports and from `BootWarning`. The error names the module,
   the step and the JSON path of the keyword, such as `$.input.allOf`; `kestrel check` lists every one. Remove the
-  keyword, or express it with the supported ones (an `allOf` of object schemas becomes one schema with the merged
-  `properties` and `required`) and check the rest in the step itself.
+  keyword or fix its value, or express it with the supported ones (an `allOf` of object schemas becomes one schema
+  with the merged `properties` and `required`) and check the rest in the step itself. `$comment` and `deprecated`
+  are accepted as annotations everywhere, `readOnly` in `output`, `extendsOutput`, `extendsItems` and
+  `terminalOutput`, and `$schema` at the root of a declaration with the 2020-12, 2019-09 or draft-07 dialect URI;
+  under the 2020-12 dialect an array-form `items` is refused, since 2020-12 spells a tuple `prefixItems`.
+
+  Upgrade rule: `boot/<code>`
+- `core`: `writeOnly` in a step's `output`, `extendsOutput`, `extendsItems` or `terminalOutput`, and `readOnly` in its
+  `input` or `query`, fail `boot()` with `unsupported-schema-keyword`; 6.x accepted `writeOnly` there. An answer does
+  not carry a value only a request may send, and a request does not send one only an answer carries: take the
+  property out of that schema.
 
   Upgrade rule: `boot/<code>`
 

@@ -22,9 +22,10 @@ future minor release may add further codes, so code reading `kestrel.warnings` m
 `required` key; and an `extendsOutput`/`extendsItems` that cannot fold onto the active output
 schema (another type, a type array, a union with a non-object branch, and more — naming the reason)
 each fail `boot()` outright with a `KestrelBootError` naming the pipeline and the step. A schema
-keyword the validator does not evaluate in a step's `input`, `query`, `output`, `extendsOutput`,
-`extendsItems` or `terminalOutput` fails `boot()` with `unsupported-schema-keyword`, naming the
-module, the step and the keyword's JSON path.
+keyword the validator does not evaluate, a supported one with a value it cannot evaluate, or an
+annotation in a place it does not belong (see `docs/pipelines.md`) in a step's `input`, `query`,
+`output`, `extendsOutput`, `extendsItems` or `terminalOutput` fails `boot()` with
+`unsupported-schema-keyword`, naming the module, the step and the keyword's JSON path.
 The `kestrel` binary loads `kestrel.config.ts`, the modules named in `use` and `pipelines/*.ts`
 from the current directory. `testing/runPipeline` runs a pipeline against fake steps or, with
 `modules: [{ module, instance }]`, against a module's real steps and schemas. Before every step
