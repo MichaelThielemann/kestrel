@@ -1395,13 +1395,17 @@ classification never imports a plugin.
   `pipeline`, `module`, `file`) next to the boot problems; an `error` fails the check. The upgrade
   commands do not call it.
 - `ops?(root): OpsFacts | undefined | Promise<…>` — what the operations tooling (backup, restore,
-  update) needs about a project it cannot read from a `kestrel.config.ts`: `localBootEnv` (variables
-  without secrets for a local start of the project), `blobstoreFromEnv(env)` and `databaseFile(env)` (the
-  blob store entry and the database file the project builds from an environment passed as a plain map,
-  never `process.env`), `secretEnvNames` (variables the tooling never prints, logs or puts on a command
-  line), `storedDataSecretEnvNames` (those among them the stored data depends on, such as the keys that seal second
-  factors and known devices; a restore of a backup taken with another value asks before it changes anything) and `contentMigrations` (the ids of the content migrations the project's release brings, which an
-  update rehearses and applies). The readiness path of a local start is `update.localBoot.readyPath` of the
+  update) needs about a project it cannot read from a `kestrel.config.ts`: `readyPath` (the path that
+  answers 200 once a started instance serves requests), `localBootEnv` (variables without secrets for
+  a local start of the project), `exportChecks` (paths inside the static export that must exist once
+  the project has rendered again), `blobstoreFromEnv(env)` and `databaseFile(env)` (the blob store
+  entry and the database file the project builds from an environment passed as a plain map, never
+  `process.env`), `secretEnvNames` (variables the tooling never prints, logs or puts on a command line),
+  `migrationSwitches` (the variables that switch content and storage migrations at start-up) and
+  `contentMigrations` (the ids of the content migrations the project's release brings, which an update
+  rehearses and applies).
+  `readyPath`, `exportChecks` and `migrationSwitches` are deprecated: the operations tooling passes them on
+  and reads none of them. The readiness path of a local start is `update.localBoot.readyPath` of the
   environment file.
   Every member is optional. The upgrade commands do not call it. Available from plugin API `6`.
 
