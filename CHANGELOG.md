@@ -310,6 +310,11 @@ section and later are checked against the rule reference.
   refuses `scrypt2` hashes: after a rollback below 6.1.0 those accounts cannot sign in until their password is set
   again. Pass `{ format: "scrypt" }` or set `hashFormat: "scrypt"` to keep the three-part format.
   Upgrade rule: `authn/hash-format`
+- `contracts`: the test double `@michaelthielemann/kestrel-contracts/testing/fakeRevisions` (`createFakeRevisions`,
+  `FakeRevisionsOptions`) is gone. It is not a frozen contract type and the package README never listed it. A test that
+  needs a `revisions@1` uses `createRevisionsDefault` from `@michaelthielemann/kestrel-revisions-default/impl` over
+  `createFakePersistence`, or a small object that implements the methods the test calls.
+  Upgrade rule: none, by hand
 
 ### Added
 
