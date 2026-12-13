@@ -221,6 +221,9 @@ section and later are checked against the rule reference.
   an outdated one (built for another kestrel) ends `restore --backup` with exit 2 as well, because the stored-data keys
   are then unknown, while `backup create` names it and goes on. `backup list`, `verify` and `prune`, `restore --at`
   and `restore --to local` load no host plugin, so a broken plugin never blocks the way back.
+
+  Upgrade rule: none, by hand
+
 - `replication-sqlite`, `backup-blobstore`: a restore refuses a snapshot, WAL segment or backup that has no checksum
   next to it, as releases before 6.1 wrote them, with `CONFLICT` (`details.missing: true`) instead of restoring it
   with a warning in the log. This covers the rebuild of a missing file at the start (a boot error that writes no
