@@ -42,9 +42,13 @@ them, is refused with `CONFLICT` (not retryable) naming both keys and carrying `
 missing at the first read is read once more first. An object that differs, or a checksum that cannot be read, is
 read again together with its checksum: when they still differ, the restore fails with `CONFLICT` naming both keys and
 carrying `details.checksumKey`; when the second reads match, the object changed while it was read and the restore
-fails with `TRANSIENT`. At the start each is a boot error that writes no file. `restoreFromBlobs` of `./impl` takes
+fails with `TRANSIENT`. At the start each is a boot error that writes no file; for an object without a checksum it
+names the ways that need no running app of this release: the update of `kestrel-ops`, which promotes a generation
+with checksums, or one start on 6.1 with a call of `replication.snapshot` there. `restoreFromBlobs` of `./impl` takes
 `{ acceptMissingChecksums: true }` as its last argument to apply objects without a checksum and name them in
-`unverified`; the rebuilds of `kestrel-ops` use it, since they also serve replicas written before 6.1. The checksum
+`unverified`, still checking every checksum that exists; `kestrel-ops` uses it for a generation whose `sealed.json`
+names no Kestrel version, which a release before 6.1 or a placement of `kestrel-ops` wrote, and for a project without
+`kestrel-ops` it stays available to rebuild such a replica by hand. The checksum
 guards against a damaged or cut-off upload, not against someone who can write to the blobstore: they can replace the
 checksum along with the object.
 

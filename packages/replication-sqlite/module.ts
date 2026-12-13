@@ -45,6 +45,12 @@ function unlistedSegmentsError(file: string, prefix: string, generation: string,
   return `replication/sqlite: refusing to restore ${file} from generation ${generation}: its sealed.json names ${segments} WAL segments, but repeated listings of ${prefix}gen/${generation}/wal/ show only ${segments - missing}. The blobstore lists new keys late, or segments were removed. Start again once the listing shows them all; to restore from the listed segments alone, move ${prefix}gen/${generation}/sealed.json aside.`;
 }
 
+function missingChecksumError(file: string, key: unknown, message: string): string {
+  if (typeof key !== "string") return message;
+  const lastSegment = key.endsWith(".wal") ? `; when ${key} is the last segment of its generation, move it out of the replica to start from the generation without it` : "";
+  return `replication/sqlite: refusing to restore ${file} from the replica: ${key} has no checksum ${key}.sha256: a release before 6.1 wrote it, or 6.1 stopped right after uploading it. To start, let the update of kestrel-ops (\`kestrel update prepare\` and the deploy) rebuild the replica, which promotes a generation with checksums, or start this project on 6.1 once and call replication.snapshot there${lastSegment}. See "Restores need a checksum" in the upgrade guide`;
+}
+
 function aheadGenerationError(file: string, prefix: string, generation: string, takenAt: number, now: number): string {
   return `replication/sqlite: refusing to restore ${file} from generation ${generation}: its snapshot ${prefix}gen/${generation}/snapshot.db is stamped ${new Date(takenAt).toISOString()}, more than ${FUTURE_TOLERANCE_MS / 60_000} minutes after this machine's time ${new Date(now).toISOString()}. A process whose clock ran ahead wrote it, or the clock of this machine is behind. Check the clock of this machine and start again; if it is right, move ${prefix}gen/${generation}/ out of ${prefix}gen/ to start from the generation before it.`;
 }
@@ -135,7 +141,7 @@ async function restoreMissingFile(config: Config, blobs: Blobstore, logger: Logg
   const rebuilt = rebuildFile(config.file);
   const restoreStartedAt = performance.now();
   const restored = await restoreFromBlobs(blobs, config.prefix, {}, rebuilt, listing.points, listing.sizes);
-  if (isErr(restored)) throw new Error(restored.error.message, { cause: restored.error });
+  if (isErr(restored)) throw new Error(restored.error.details?.missing === true ? missingChecksumError(config.file, restored.error.details.key, restored.error.message) : restored.error.message, { cause: restored.error });
   const { generation, at: restoredAt, segments: appliedSegments, bytes } = restored.value;
   const measured: RestoreMeasure = { durationMs: Math.round(performance.now() - restoreStartedAt), segments: appliedSegments, bytes };
   const recorded = await recordRebuild(config, blobs, logger, bootStartedAt, generation, listing.markers.get(generation)?.has("applied") === true, measured, { at: restoredAt, unsealed: generation === newest && segments === null });

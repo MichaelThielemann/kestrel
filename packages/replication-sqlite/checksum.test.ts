@@ -345,4 +345,17 @@ describe("replication/sqlite start restore", () => {
     await expect(start(join(dir, "live.db"), blobs)).rejects.toThrow(`replica/gen/${generation}/snapshot.db has no checksum`);
     expect(readdirSync(dir).filter((name) => name.startsWith("live.db") && !name.endsWith(".lock"))).toEqual([]);
   });
+
+  it("names, when the start refuses an object without a checksum, the update of kestrel-ops and a snapshot under 6.1, and nothing that needs a running app", async () => {
+    const blobs = store();
+    const generation = stamp(Math.floor((Date.now() - 60_000) / 1000) * 1000);
+    blobs.blobs.set(`replica/gen/${generation}/snapshot.db`, image(1));
+    const message = await start(join(freshDir(), "live.db"), blobs).then(
+      () => "",
+      (cause: unknown) => (cause instanceof Error ? cause.message : String(cause)),
+    );
+    expect(message).toContain("let the update of kestrel-ops");
+    expect(message).toContain("start this project on 6.1 once and call replication.snapshot there");
+    expect(message).not.toContain("Restore another generation or point in time");
+  });
 });
