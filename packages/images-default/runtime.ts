@@ -7,6 +7,7 @@ import { createPlanning } from "./planning.ts";
 import { createRemoval } from "./removal.ts";
 import { createSync } from "./sync.ts";
 import { createAdmin } from "./admin.ts";
+import { createServing } from "./serving.ts";
 import { createEngine } from "./engine.ts";
 
 /** The shared run state and the groups of functions that make up one images instance; a group reaches the others through `rt` when it runs, never while it is created. */
@@ -21,6 +22,7 @@ export class Runtime {
   readonly removal: ReturnType<typeof createRemoval>;
   readonly sync: ReturnType<typeof createSync>;
   readonly admin: ReturnType<typeof createAdmin>;
+  readonly serving: ReturnType<typeof createServing>;
   readonly engine: ReturnType<typeof createEngine>;
 
   constructor(prepared: { env: Env; state: State }) {
@@ -34,6 +36,7 @@ export class Runtime {
     this.removal = createRemoval(this);
     this.sync = createSync(this);
     this.admin = createAdmin(this);
+    this.serving = createServing(this);
     this.engine = createEngine(this);
   }
 }
