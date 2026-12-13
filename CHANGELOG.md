@@ -36,7 +36,7 @@ section and later are checked against the rule reference.
   and being read differently: numbers are decimal digits only, a range is `a-b` with a number on both sides, and an
   entry has at most one `/step`. `-30 3 * * *` was read as `0-30`, `1-2-3` and `0x1` as something else; write the
   intended range, for example `0-30 3 * * *`. Every expression that booted without a warning boots unchanged.
-  Upgrade rule: none, by hand
+  Upgrade rule: `cron/syntax`
 - A `:param` route segment no longer matches a segment that decodes to `.` or `..`, or one holding `\` or NUL, and a
   `*rest` segment no longer matches one holding `\` or NUL; the request answers `404` on the core server and in the
   h3 adapter, as a percent-encoded `/` already did. A route that captured such a value to use it as a file name or

@@ -1,0 +1,11 @@
+{
+  "name": "upgrade-fixture-cron",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@michaelthielemann/kestrel": "^6.1.0",
+    "@michaelthielemann/kestrel-cli": "^6.1.0",
+    "@michaelthielemann/kestrel-events-direct": "^6.1.0",
+    "@michaelthielemann/kestrel-events-inmemory": "^6.1.0"
+  }
+}

@@ -567,7 +567,8 @@ A cron trigger outside the documented syntax no longer boots; the boot fails wit
 naming the field and the part. In 6.x the same expression booted with a warning and was read differently, for
 example `-30 3 * * *` as `0-30 3 * * *`. Look in the log of the running 6.x process for the warning
 `cron "<expression>" for pipeline "<name>"` and write the intended expression, or run
-`kestrel check` against the 7.0 packages, which lists every expression that fails.
+`kestrel check` against the 7.0 packages, which lists every expression that fails. `kestrel upgrade check`
+reports each one before the update as [`cron/syntax`](#cron-syntax), with the file, the line and the part.
 
 ### Request body limits
 
@@ -780,6 +781,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`scripts/kestrel-binaries`](#scripts-kestrel-binaries) | source | auto / manual (warning) | a `kestrel-openapi` or `kestrel-upgrade` command, or an unscoped `npx kestrel`, in `package.json` scripts or another project file |
 | [`deps/host-outdated`](#deps-host-outdated), `deps/host-refused` | source | manual | a direct dependency whose plugin is not built for this version, or whose `kestrel` field is refused |
 | [`offer/event-queue`](#offer-event-queue) | source | none / ask / auto | the switch from `events-direct` to `events-queue` |
+| [`cron/syntax`](#cron-syntax) | source | manual (error) | a cron trigger in `kestrel.config.*` whose expression leaves the documented syntax, which 7.0 refuses with `invalid-trigger` |
 | [`boot/<code>`](#boot-code) | boot | manual | any boot error no rule above claims |
 | `boot/not-checked` | boot | none (warning) | a module or pipeline `checkBoot()` could not check safely |
 | `load/failed` | source | manual | a config, module or pipeline file that failed to load |
@@ -1078,6 +1080,19 @@ time; the warning for a flat route names `content-default` and never hides anoth
 Routed mode needs an `events@1` provider to raise `site.pathsMoved`, and a pipeline on that event
 for anything to follow a path change: `["redirects.recordMoves", "redirects.export"]` for automatic
 redirects and `["delivery.markMoved"]` for re-rendering static outputs.
+
+#### cron-syntax
+`cron/syntax` reads every `kestrel.config.*` of the project and, for each trigger object with a string `cron` and a
+`pipeline`, asks the same check the boot uses (`cronSyntaxProblems` of `@michaelthielemann/kestrel`) which parts of the
+expression leave the documented syntax: decimal numbers only, a range is `a-b` with a number on both sides, an entry has
+at most one `/step`. Each part is one finding with the file, the line, the field and the part, for example
+`minute "-30": range needs a number on both sides of -`. It runs before the packages are updated, which is when the
+expression still boots on 6.x with a warning and is read differently (`-30` as `0-30`).
+
+There is no fix, because the intended expression is the project's decision. Write it in the documented syntax and check
+what the schedule did before. A trigger that is not written as an object literal with a string `cron` in a
+`kestrel.config.*` (a computed expression, triggers built in another file) is not read; after the update the boot fails
+with `invalid-trigger` for it and `boot/<code>` lists it.
 
 #### deps-kestrel-range
 A `@michaelthielemann/kestrel*` dependency is not on a 6.x range; `deps/mixed-majors` fires when
