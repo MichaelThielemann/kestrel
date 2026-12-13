@@ -20600,7 +20600,7 @@
             }
           },
           "409": {
-            "description": "username already exists",
+            "description": "another user holds the username, trimmed, in NFC and ignoring letter case",
             "content": {
               "application/json": {
                 "schema": {
@@ -21203,7 +21203,7 @@
             }
           },
           "409": {
-            "description": "username already exists (`CONFLICT`), or the last active admin would lose the admin permission (`LAST_ADMIN`)",
+            "description": "another user holds the username, trimmed, in NFC and ignoring letter case (`CONFLICT`), or the last active admin would lose the admin permission (`LAST_ADMIN`)",
             "content": {
               "application/json": {
                 "schema": {

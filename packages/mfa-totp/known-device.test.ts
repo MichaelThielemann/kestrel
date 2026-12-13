@@ -4,7 +4,8 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import authnMulti from "@michaelthielemann/kestrel-authn-multi";
-import { hashPassword } from "@michaelthielemann/kestrel-authn-multi/impl";
+import { hashPassword, USERS } from "@michaelthielemann/kestrel-authn-multi/impl";
+import { PERSISTENCE, type Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
 import persistence from "@michaelthielemann/kestrel-persistence-sqlite";
 import ratelimit from "@michaelthielemann/kestrel-ratelimit-memory";
 import { base32Decode, totp } from "./impl.ts";
@@ -91,10 +92,13 @@ async function listDevice(site: Awaited<ReturnType<typeof bootSite>>): Promise<{
   return { cookie: (signedIn.cookies?.[0] ?? "").split(";")[0] ?? "" };
 }
 
-async function lookalikeCookies(post: Awaited<ReturnType<typeof bootSite>>["post"], names: string[], perName: number): Promise<{ cookie: string }[]> {
+async function lookalikeCookies(site: Awaited<ReturnType<typeof bootSite>>, names: string[], perName: number): Promise<{ cookie: string }[]> {
+  const { kestrel, post } = site;
+  const db = boundaryCast<Persistence>(kestrel.contracts.get(PERSISTENCE), "host");
   const cookies: { cookie: string }[] = [];
   for (const name of names) {
-    expect((await post("createUser", { username: name, password: "the look-alike's own password" })).status).toBe(200);
+    const created = await db.createOne(USERS, { username: name, passwordHash: hashPassword("the look-alike's own password", { format: "scrypt" }), roles: [], active: true, createdAt: 0 });
+    expect(created.ok).toBe(true);
     for (let i = 0; i < perName; i++) {
       const signedIn = await post("login", { username: name, password: "the look-alike's own password" });
       expect(signedIn.status).toBe(200);
@@ -139,7 +143,7 @@ describe("sign-in from a known device", () => {
     const site = await bootSite(1000, "none");
     const { kestrel, post, code, wrong, device } = site;
     await listDevice(site);
-    const cookies = await lookalikeCookies(post, ["Owner", "OWNER", "ｏｗｎｅｒ", "oWnEr"], 5);
+    const cookies = await lookalikeCookies(site, ["Owner", "OWNER", "ｏｗｎｅｒ", "oWnEr"], 5);
     const wave = await Promise.all(cookies.map((cookie) => post("login", { username: "owner", password: PASSWORD, code: wrong() }, cookie)));
     expect(wave.filter((result) => result.status === 401)).toHaveLength(10);
     expect(wave.filter((result) => result.status === 429 && result.code === "RATE_LIMITED")).toHaveLength(10);
@@ -149,8 +153,9 @@ describe("sign-in from a known device", () => {
   });
 
   it("does not give the device cookies of look-alike accounts a budget against the account they imitate", async () => {
-    const { kestrel, post, code, device } = await bootSite(10, "none");
-    const cookies = await lookalikeCookies(post, ["Owner", "ｏｗｎｅｒ"], 10);
+    const site = await bootSite(10, "none");
+    const { kestrel, post, code, device } = site;
+    const cookies = await lookalikeCookies(site, ["Owner", "ｏｗｎｅｒ"], 10);
     const wave = await Promise.all(cookies.flatMap((cookie) => Array.from({ length: 3 }, () => post("login", { username: "owner", password: "a wrong guess" }, cookie))));
     expect(wave.filter((result) => result.status === 401)).toHaveLength(10);
     expect(wave.filter((result) => result.status === 429)).toHaveLength(50);

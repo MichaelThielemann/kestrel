@@ -335,7 +335,7 @@ export default defineModule({
       writes: ["result"],
       input: { type: "object", properties: { username: { type: "string" }, password: { type: "string" }, roles: { type: "array", items: { type: "string" } } }, required: ["username", "password"], additionalProperties: false },
       output: { type: "object", properties: { id: { type: "string" }, username: { type: "string" }, roles: { type: "array", items: { type: "string" } }, active: { type: "boolean" }, createdAt: { type: "number" } }, required: ["id", "username", "roles", "active", "createdAt"] },
-      errors: { 400: "invalid input", 409: "username already exists" },
+      errors: { 400: "invalid input", 409: "another user holds the username, trimmed, in NFC and ignoring letter case" },
     },
     ...actorStepDescriptions,
     importUser: {
@@ -377,7 +377,7 @@ export default defineModule({
       writes: ["result"],
       input: { type: "object", properties: { username: { type: "string" }, roles: { type: "array", items: { type: "string" } } }, additionalProperties: false },
       output: { type: "object", properties: { id: { type: "string" }, username: { type: "string" }, roles: { type: "array", items: { type: "string" } }, active: { type: "boolean" }, createdAt: { type: "number" } }, required: ["id", "username", "roles", "active", "createdAt"] },
-      errors: { 400: "neither username nor roles given, or an empty one", 404: "user not found", 409: "username already exists (`CONFLICT`), or the last active admin would lose the admin permission (`LAST_ADMIN`)" },
+      errors: { 400: "neither username nor roles given, or an empty one", 404: "user not found", 409: "another user holds the username, trimmed, in NFC and ignoring letter case (`CONFLICT`), or the last active admin would lose the admin permission (`LAST_ADMIN`)" },
       atomicSafe: true,
     },
     deleteUser: {

@@ -11392,7 +11392,7 @@
         },
         "errors": {
           "400": "invalid input",
-          "409": "username already exists"
+          "409": "another user holds the username, trimmed, in NFC and ignoring letter case"
         }
       }
     },
@@ -11679,7 +11679,7 @@
         "errors": {
           "400": "neither username nor roles given, or an empty one",
           "404": "user not found",
-          "409": "username already exists (`CONFLICT`), or the last active admin would lose the admin permission (`LAST_ADMIN`)"
+          "409": "another user holds the username, trimmed, in NFC and ignoring letter case (`CONFLICT`), or the last active admin would lose the admin permission (`LAST_ADMIN`)"
         },
         "atomicSafe": true
       }
@@ -20509,7 +20509,7 @@
             },
             "errors": {
               "400": "invalid input",
-              "409": "username already exists"
+              "409": "another user holds the username, trimmed, in NFC and ignoring letter case"
             }
           }
         },
@@ -43782,7 +43782,7 @@
             "errors": {
               "400": "neither username nor roles given, or an empty one",
               "404": "user not found",
-              "409": "username already exists (`CONFLICT`), or the last active admin would lose the admin permission (`LAST_ADMIN`)"
+              "409": "another user holds the username, trimmed, in NFC and ignoring letter case (`CONFLICT`), or the last active admin would lose the admin permission (`LAST_ADMIN`)"
             },
             "atomicSafe": true
           },

@@ -270,6 +270,15 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
     return err(customFailure("LAST_ADMIN", LAST_ADMIN_STATUS, `authn/multi: "${user.username}" is the last active user with "${config.adminPermission}"`));
   };
 
+  const nameConflict = async (username: string, ownId?: string): Promise<Result<KestrelError<"CONFLICT"> | null, AuthnMultiError>> => {
+    const all = await db.findMany<User>(USERS, {}, { withTotal: false });
+    if (isErr(all)) return all;
+    const folded = foldName(username);
+    const other = all.value.items.find((user) => user.id !== ownId && foldName(user.username) === folded);
+    if (!other) return ok(null);
+    return ok(failure("CONFLICT", other.username === username ? `authn/multi: user "${username}" already exists` : `authn/multi: user "${username}" already exists as "${other.username}"; names are compared trimmed, in Unicode NFC and ignoring letter case`));
+  };
+
   const createUser: AuthnMulti["createUser"] = async ({ username: entered, password, roles = [] }) => {
     const username = canonicalName(entered);
     if (username === "") return err(failure("VALIDATION", "authn/multi: username must not be empty"));
@@ -277,9 +286,9 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
     if (isErr(rolesCheck)) return rolesCheck;
     const passwordCheck = checkPassword(config, password);
     if (isErr(passwordCheck)) return passwordCheck;
-    const existing = await db.findOne<User>(USERS, { username });
-    if (isErr(existing)) return existing;
-    if (existing.value) return err(failure("CONFLICT", `authn/multi: user "${username}" already exists`));
+    const taken = await nameConflict(username);
+    if (isErr(taken)) return taken;
+    if (taken.value) return err(taken.value);
     const created = await db.createOne<User>(USERS, { username, passwordHash: await hashPasswordAsync(password, { format }), roles, active: true, createdAt: now() });
     if (isErr(created)) return created.error.code === "CONFLICT" && created.error.details?.field === "username" ? err(failure("CONFLICT", `authn/multi: user "${username}" already exists`)) : created;
     return ok(publicUser(created.value));
@@ -440,9 +449,9 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
       const roles = patch.roles !== undefined && !sameRoles(patch.roles, user.roles) ? patch.roles : undefined;
       if (username !== undefined) {
         if (username === "") return err(failure("VALIDATION", "authn/multi: username must not be empty"));
-        const taken = await db.findOne<User>(USERS, { username });
+        const taken = await nameConflict(username, user.id);
         if (isErr(taken)) return taken;
-        if (taken.value) return err(failure("CONFLICT", `authn/multi: user "${username}" already exists`));
+        if (taken.value) return err(taken.value);
       }
       if (roles !== undefined) {
         const rolesCheck = checkRoles(roles);

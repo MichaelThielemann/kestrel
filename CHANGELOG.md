@@ -315,6 +315,14 @@ section and later are checked against the rule reference.
   needs a `revisions@1` uses `createRevisionsDefault` from `@michaelthielemann/kestrel-revisions-default/impl` over
   `createFakePersistence`, or a small object that implements the methods the test calls.
   Upgrade rule: none, by hand
+- `authn-multi`: `createUser` and `updateUser` (and the pipeline steps `authn.createUser` and `authn.updateUser`) answer
+  `CONFLICT` (409) for a name whose form trimmed, in Unicode NFC and in lower case belongs to another account, so
+  `Max` can no longer be created beside `max`, and a rename cannot take such a name; an account may still change the
+  letter case of its own name. They accepted such a name before, which left two accounts that `login` could tell apart
+  only by the exact spelling. Accounts that already differ only by letter case are not changed and keep signing in
+  with their exact name; `importUser` still compares names as stored. A host or script that creates accounts whose
+  names differ only by letter case must give them distinct names.
+  Upgrade rule: none, by hand
 
 ### Added
 

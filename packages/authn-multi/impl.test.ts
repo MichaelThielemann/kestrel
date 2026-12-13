@@ -232,6 +232,48 @@ describe("authn/multi login names", () => {
     expect(await who("MAX@example.org", "upper-password")).toBeNull();
   });
 
+  it("refuses to create a user whose name differs from another account's only by letter case, Unicode form or spaces", async () => {
+    const a = await createAuthnMulti(config, createFakePersistence());
+    expectOk(await a.createUser({ username: "max@example.org", password: "long-enough" }));
+    expectOk(await a.createUser({ username: nfc, password: "long-enough" }));
+    for (const username of ["Max@example.org", "MAX@EXAMPLE.ORG", " max@example.org ", nfd, nfc.toUpperCase()]) {
+      expect(expectErr(await a.createUser({ username, password: "long-enough" }), "CONFLICT").message, username).toContain("already exists");
+    }
+    expect(expectOk(await a.listUsers())).toHaveLength(2);
+  });
+
+  it("names the account that holds the name when only the letter case differs", async () => {
+    const a = await createAuthnMulti(config, createFakePersistence());
+    expectOk(await a.createUser({ username: "max", password: "long-enough" }));
+    expect(expectErr(await a.createUser({ username: "Max", password: "long-enough" }), "CONFLICT").message).toContain('already exists as "max"');
+    expect(expectErr(await a.createUser({ username: "max", password: "long-enough" }), "CONFLICT").message).toBe('authn/multi: user "max" already exists');
+  });
+
+  it("refuses to rename a user to a variant of another account's name but lets it change its own letter case", async () => {
+    const a = await createAuthnMulti(config, createFakePersistence());
+    const max = expectOk(await a.createUser({ username: "max", password: "long-enough" }));
+    const eve = expectOk(await a.createUser({ username: "eve", password: "long-enough" }));
+    expectErr(await a.updateUser(eve.id, { username: "Max" }), "CONFLICT");
+    expectErr(await a.updateUser(eve.id, { username: " MAX " }), "CONFLICT");
+    expect(expectOk(await a.getUser(eve.id))?.username).toBe("eve");
+    expect(expectOk(await a.updateUser(max.id, { username: "Max" })).username).toBe("Max");
+    expect(expectOk(await a.updateUser(max.id, { username: "MAX" })).username).toBe("MAX");
+    expectErr(await a.createUser({ username: "max", password: "long-enough" }), "CONFLICT");
+  });
+
+  it("keeps signing in two accounts that already differ only by letter case, and refuses a rename into a variant of either name", async () => {
+    const { a, ids, who } = await withRows([
+      { username: "max@example.org", password: "lower-password" },
+      { username: "Max@example.org", password: "upper-password" },
+      { username: "tom@example.org", password: "tom-password" },
+    ]);
+    expectErr(await a.updateUser(ids["tom@example.org"] ?? "", { username: "MAX@example.org" }), "CONFLICT");
+    expectErr(await a.updateUser(ids["Max@example.org"] ?? "", { username: "MAX@example.org" }), "CONFLICT");
+    expect(expectOk(await a.updateUser(ids["Max@example.org"] ?? "", { username: "Maxine@example.org" })).username).toBe("Maxine@example.org");
+    expect(await who("max@example.org", "lower-password")).toBe(ids["max@example.org"]);
+    expect(await who("Maxine@example.org", "upper-password")).toBe(ids["Max@example.org"]);
+  });
+
   it("prefers the exact stored name over its trimmed form when an account with surrounding spaces exists", async () => {
     const { ids, who } = await withRows([
       { username: " lea@example.org", password: "spaced-password" },

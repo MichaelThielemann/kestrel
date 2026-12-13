@@ -207,6 +207,11 @@ describe("authn/multi module steps via runPipeline", () => {
     const taken = await runPipeline(updateUserPipeline, { params: { id }, body: { username: "dora" } }, { modules: [{ module, instance }] });
     expect(taken).toMatchObject({ status: 409, code: "CONFLICT" });
 
+    const variant = await runPipeline(updateUserPipeline, { params: { id }, body: { username: "Dora" } }, { modules: [{ module, instance }] });
+    expect(variant).toMatchObject({ status: 409, code: "CONFLICT" });
+    const duplicate = await runPipeline(createUserPipeline, { body: { username: "DORA", password: "long-enough" } }, { modules: [{ module, instance }] });
+    expect(duplicate).toMatchObject({ status: 409, code: "CONFLICT" });
+
     const unknownField = await runPipeline(updateUserPipeline, { params: { id }, body: { email: "x@example.org" } }, { modules: [{ module, instance }] });
     expect(unknownField.status).toBe(400);
     expect(problems(unknownField.details)[0]?.path).toBe("$.email");
