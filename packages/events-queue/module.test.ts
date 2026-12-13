@@ -103,7 +103,7 @@ describe("events/queue module shape", () => {
 
 describe("events/queue module steps via runPipeline", () => {
   it("parses an empty config with defaults and rejects unknown keys", () => {
-    expect(configSchema.parse({})).toEqual({ pollMs: 500, batch: 20, maxAttempts: 5, backoffSeconds: [5, 30, 120, 600], lockTtlSeconds: 300, retentionDays: 7, relayMs: 5000, relayPipelines: "all", lanes: {}, delayMs: {} });
+    expect(configSchema.parse({})).toEqual({ pollMs: 500, batch: 20, maxAttempts: 5, backoffSeconds: [5, 30, 120, 600], lockTtlSeconds: 300, retentionDays: 7, relayMs: 5000, relayPipelines: "all", lanes: {}, delayMs: {}, exclusiveStore: false });
     expect(configSchema.safeParse({ extra: 1 }).success).toBe(false);
   });
 

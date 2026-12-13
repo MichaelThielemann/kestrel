@@ -54,6 +54,8 @@ export interface Config {
   lanes: Record<string, string[]>;
   /** Milliseconds a pipeline's row waits before it comes due, per pipeline: a fixed window counted from the event that wrote the row; a same-key event inside it joins that row. A pipeline with a delay above 0 is never relayed. */
   delayMs: Record<string, number>;
+  /** Whether this process is the only one that uses the store: before the worker starts, every `running` row is then treated as a lock that expired, instead of waiting `lockTtlSeconds` for it. */
+  exclusiveStore?: boolean;
 }
 
 export interface LaneStatus {
@@ -394,11 +396,31 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
     const expired = await db.findMany<QueueRow>(QUEUE, { ...scope, state: "running", lockedAt: { lte: at - config.lockTtlSeconds * 1000 } }, { sort: { lockedAt: "asc" }, limit: config.batch, withTotal: false });
     if (isErr(expired)) throw new Error(expired.error.message);
     let released = 0;
-    for (const row of expired.value.items) {
-      if (typeof row.startedAt === "number" && !inFlight.has(row.id)) await countAbandonedRun(row, at);
-      else if (await reclaimRow(row, {})) released++;
-    }
+    for (const row of expired.value.items) if ((await reclaimExpired(row, at)) === "released") released++;
     if (released > 0) logger.info("events/queue: reclaimed expired locks", { count: released, ...scope });
+  }
+
+  async function reclaimExpired(row: QueueRow, at: number): Promise<"released" | "counted" | "kept"> {
+    if (typeof row.startedAt === "number" && !inFlight.has(row.id)) return (await countAbandonedRun(row, at)) ? "counted" : "kept";
+    return (await reclaimRow(row, {})) ? "released" : "kept";
+  }
+
+  async function reclaimOrphanedRuns(): Promise<void> {
+    let released = 0;
+    let counted = 0;
+    for (;;) {
+      const page = await db.findMany<QueueRow>(QUEUE, { state: "running" }, { sort: { lockedAt: "asc" }, limit: config.batch, withTotal: false });
+      if (isErr(page)) throw new Error(`events/queue: cannot reclaim the running rows left by an earlier process: ${page.error.message}`);
+      let changed = 0;
+      for (const row of page.value.items) {
+        const outcome = await reclaimExpired(row, now());
+        if (outcome === "released") released++;
+        if (outcome === "counted") counted++;
+        if (outcome !== "kept") changed++;
+      }
+      if (changed === 0) break;
+    }
+    if (released + counted > 0) logger.info("events/queue: reclaimed the running rows an earlier process left, the store being exclusive", { released, counted });
   }
 
   async function reclaimRow(row: QueueRow, patch: Partial<Omit<QueueRow, "id">>): Promise<boolean> {
@@ -407,15 +429,18 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
     return reclaimed.value === 1;
   }
 
-  async function countAbandonedRun(row: QueueRow, at: number): Promise<void> {
+  async function countAbandonedRun(row: QueueRow, at: number): Promise<boolean> {
     const attempts = row.attempts + 1;
     const fields = { id: row.id, event: row.name, pipeline: row.pipeline, attempts, error: PROCESS_ENDED };
     if (attempts >= config.maxAttempts) {
-      if (await reclaimRow(row, { state: "dead", attempts, finishedAt: at, error: PROCESS_ENDED })) logger.error("events/queue: event moved to dead-letter", fields);
-      return;
+      const moved = await reclaimRow(row, { state: "dead", attempts, finishedAt: at, error: PROCESS_ENDED });
+      if (moved) logger.error("events/queue: event moved to dead-letter", fields);
+      return moved;
     }
     const backoff = config.backoffSeconds[Math.min(attempts - 1, config.backoffSeconds.length - 1)] ?? 0;
-    if (await reclaimRow(row, { attempts, availableAt: at + backoff * 1000, error: PROCESS_ENDED })) logger.error("events/queue: the process ended while the handler ran, will retry", { ...fields, retryInSeconds: backoff });
+    const requeued = await reclaimRow(row, { attempts, availableAt: at + backoff * 1000, error: PROCESS_ENDED });
+    if (requeued) logger.error("events/queue: the process ended while the handler ran, will retry", { ...fields, retryInSeconds: backoff });
+    return requeued;
   }
 
   async function runDiscoveryIfDue(): Promise<void> {
@@ -636,6 +661,8 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
     t.unref();
     laneTimers.set(name, t);
   }
+
+  if (config.exclusiveStore === true) await reclaimOrphanedRuns();
 
   return {
     async enqueue(name, data) {

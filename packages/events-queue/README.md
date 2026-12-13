@@ -18,7 +18,12 @@ time it runs stops at `dead` instead of starting again without end. This include
 deploy cuts off after the drain time: with `maxAttempts: 1` its row is `dead` instead of running
 again. A row that was claimed but not started yet, such as the rest of a main-loop batch, goes back
 to `pending` without counting, and so does a row this process is still running when its lock
-expires; that row may then run a second time. A row's lock counts from its claim and again from the
+expires; that row may then run a second time. With `exclusiveStore: true` a process starting up does
+not wait for `lockTtlSeconds`: before its worker starts, it treats every `running` row as a lock that
+expired, counting a started run as a failed attempt and handing a row that had not started back to
+`pending`. Set it only when no other process uses the store, also not for the overlap of a deploy
+that starts the new process before the old one ends: a run another process still has going would
+count as a failed attempt and could run a second time. A row's lock counts from its claim and again from the
 start of its run, so a row that waited in a batch is not taken for a crash. Another instance cannot
 tell a run that outlives `lockTtlSeconds` from a crash: it counts that run as a failed attempt, and
 at `maxAttempts` the row stays `dead` even when the run then succeeds; a run that ends after its row
@@ -64,7 +69,7 @@ table right away (`start()` never gets the chance to), so `events.emit` drops th
 writing a row nothing could ever fan out, and the worker never starts.
 Config (all optional): `pollMs` 500, `batch` 20, `maxAttempts` 5, `backoffSeconds`
 `[5, 30, 120, 600]`, `lockTtlSeconds` 300, `retentionDays` 7, `relayMs` 5000, `relayPipelines`
-`"all"`, `lanes` `{}`, `delayMs` `{}`.
+`"all"`, `lanes` `{}`, `delayMs` `{}`, `exclusiveStore` `false`.
 Steps: `events.emit:<name>`, `events.readQueueStatus`, `events.listDead` (`?limit`, max 500;
 each item names its `pipeline` and `runId`), `events.retryDead:all` / `events.retryDead:one`
 (`params.id`, retries one pipeline's copy), `events.listRunning` (`?limit`, max 500), `events.abandon`
@@ -198,6 +203,7 @@ them a head start the other processes' lanes never would.
 | `relayPipelines` | union | no | `"all"` |
 | `lanes` | record | no | `{}` |
 | `delayMs` | record | no | `{}` |
+| `exclusiveStore` | boolean | no | `false` |
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|

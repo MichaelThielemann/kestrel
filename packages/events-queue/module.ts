@@ -25,6 +25,7 @@ export const configSchema = z
     relayPipelines: z.union([z.literal("all"), z.array(z.string())]).default("all"),
     lanes: z.record(z.string().regex(/^[a-z][a-z0-9-]*$/), z.array(z.string())).default({}),
     delayMs: z.record(z.string(), z.number().int().nonnegative()).default({}),
+    exclusiveStore: z.boolean().default(false),
   })
   .strict()
   .superRefine((config, ctx) => {

@@ -894,7 +894,8 @@ via the admin steps `events.readQueueStatus`, `events.listDead`, `events.retryDe
 its process ended is picked up again after `lockTtlSeconds`; if its pipeline had started, that run
 counts as a failed attempt with the error `process ended while the handler ran`, so an event that
 ends the process on every run reaches the dead-letter state after `maxAttempts`. A claimed row that
-had not started yet goes back to `pending` without counting. `events.abandon` moves a `pending` or
+had not started yet goes back to `pending` without counting. With `exclusiveStore: true`, for a store
+no other process uses, a process reclaims those rows as it starts instead of after `lockTtlSeconds`. `events.abandon` moves a `pending` or
 `running` row, such as one whose run hangs, to the dead-letter state; a run of it that still ends
 leaves it there. **No ordering is guaranteed between
 the pipelines subscribed to one event:** each is its own row, claimed and retried independently.

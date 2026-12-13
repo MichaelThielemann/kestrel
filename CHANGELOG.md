@@ -340,6 +340,10 @@ section and later are checked against the rule reference.
 - `audit-persistence`: `audit.recordModuleEvent:<member>` stores the trigger's `deliveryId` as the entry's `eventId`,
   so a repeated delivery of the same event through `events-queue` records nothing; without a `deliveryId` every
   delivery records an entry as before.
+- `events-queue`: the config option `exclusiveStore` (default `false`) says that no other process uses the store. A
+  process starting up then reclaims every `running` row before its worker starts, as if its lock had expired: a
+  started run counts as a failed attempt, a row that had not started goes back to `pending`. Without it such rows
+  still wait for `lockTtlSeconds`.
 - `persistence-sqlite`: `@michaelthielemann/kestrel-persistence-sqlite/impl` exports `incompatibleColumns`, the check
   behind the `CONFLICT` of `ensureCollection`, with `IncompatibleColumn`, `TableColumn` and `COLUMN_TYPE`, the SQLite
   type of each field type. `kestrel-upgrade` depends on the package and runs the check on the stored columns.

@@ -708,6 +708,57 @@ describe("events/queue crash recovery: a run that started counts an attempt", ()
   });
 });
 
+describe("events/queue exclusiveStore: the running rows an earlier process left are reclaimed at start", () => {
+  const CRASH = "process ended while the handler ran";
+
+  async function leftBehind(rows: Array<Partial<QueueRow>>) {
+    const db = createFakePersistence();
+    await createEventsQueue(CONFIG, { db, logger: silentLogger, now: () => 1_000_000, instanceId: "1@host" });
+    for (const [index, row] of rows.entries()) {
+      expectOk(await db.createOne<QueueRow>(QUEUE, { id: `row-${index}`, name: "x", payload: {}, pipeline: "p1", state: "running", attempts: 0, createdAt: 1_000_000, availableAt: 1_000_000, lockedAt: 1_000_000, lockedBy: "1@host", startedAt: null, finishedAt: null, error: null, runId: null, coalesceKey: null, originKey: null, lane: "main", ...row }));
+    }
+    const infos: Array<{ message: string; data: Record<string, unknown> | undefined }> = [];
+    const logger = { ...silentLogger, info: (message: string, data?: Record<string, unknown>) => void infos.push({ message, data }) };
+    const all = async () => expectOk(await db.findMany<QueueRow>(QUEUE, {}, { sort: { id: "asc" } })).items;
+    return { db, infos, logger, all };
+  }
+
+  it("counts a started run as a failed attempt and hands a claimed row back, before the lock expires", async () => {
+    const { db, infos, logger, all } = await leftBehind([{ startedAt: 1_000_000 }, { startedAt: null }]);
+    await createEventsQueue({ ...CONFIG, exclusiveStore: true }, { db, logger, now: () => 1_005_000, instanceId: "1@host" });
+    expect(await all()).toMatchObject([
+      { id: "row-0", state: "pending", attempts: 1, availableAt: 1_015_000, error: CRASH, lockedAt: null, lockedBy: null, startedAt: null },
+      { id: "row-1", state: "pending", attempts: 0, availableAt: 1_000_000, error: null, lockedAt: null, lockedBy: null, startedAt: null },
+    ]);
+    expect(infos).toContainEqual({ message: "events/queue: reclaimed the running rows an earlier process left, the store being exclusive", data: { released: 1, counted: 1 } });
+  });
+
+  it("moves a started run at its last attempt to dead", async () => {
+    const { db, logger, all } = await leftBehind([{ startedAt: 1_000_000, attempts: CONFIG.maxAttempts - 1 }]);
+    await createEventsQueue({ ...CONFIG, exclusiveStore: true }, { db, logger, now: () => 1_005_000, instanceId: "1@host" });
+    expect(await all()).toMatchObject([{ state: "dead", attempts: CONFIG.maxAttempts, error: CRASH, finishedAt: 1_005_000 }]);
+  });
+
+  it("reclaims every running row, also more than one batch, of every lane", async () => {
+    const { db, logger, all } = await leftBehind([{ startedAt: 1_000_000 }, { lane: "render" }, { startedAt: 1_000_000, lane: "render" }, {}, {}]);
+    await createEventsQueue({ ...CONFIG, exclusiveStore: true }, { db, logger, now: () => 1_005_000, instanceId: "1@host" });
+    expect((await all()).map((row) => row.state)).toEqual(["pending", "pending", "pending", "pending", "pending"]);
+  });
+
+  it("leaves the running rows alone until lockTtlSeconds without exclusiveStore", async () => {
+    const { db, logger, all } = await leftBehind([{ startedAt: 1_000_000 }, { startedAt: null }]);
+    await createEventsQueue(CONFIG, { db, logger, now: () => 1_005_000, instanceId: "1@host" });
+    expect((await all()).map((row) => row.state)).toEqual(["running", "running"]);
+  });
+
+  it("fails the start when the running rows cannot be read", async () => {
+    const { db, logger } = await leftBehind([{ startedAt: 1_000_000 }]);
+    const findMany = db.findMany.bind(db);
+    const failing = { ...db, findMany: <T extends Document>(collection: string, filter: Filter, options?: FindOptions) => (collection === QUEUE && filter.state === "running" ? Promise.resolve(err(failure("TRANSIENT", "store down"))) : findMany<T>(collection, filter, options)) };
+    await expect(createEventsQueue({ ...CONFIG, exclusiveStore: true }, { db: failing, logger, now: () => 1_005_000, instanceId: "1@host" })).rejects.toThrow("cannot reclaim the running rows left by an earlier process: store down");
+  });
+});
+
 describe("events/queue admin", () => {
   it("reports counts, the oldest pending event and the worker state", async () => {
     const { queue, clock } = await make();
