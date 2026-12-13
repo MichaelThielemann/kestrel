@@ -206,7 +206,7 @@ async function afterStop(ctx: UpdateContext, flow: Flow, entry: Entry): Promise<
       const running = { ...ctx, project: { versions: flow.from ?? {}, lockfileSha256: null } };
       const cutoverMajor = flow.from !== null || seal.seal === null ? null : (majorOf(seal.seal.kestrelVersion ?? null) ?? 6);
       if (flow.from === null && cutoverMajor === null) ctx.out.warn(fixedText`the running versions are unknown, and the stopped replica carries no seal that tells the major of the release that wrote the stored data; the cutover backup records neither, so prune cannot keep it as the newest backup of its major`);
-      const backup = await createBackup(running, { kind: "cutover", secretNames: secretEnvNames(ctx.host, ctx.update), mode: { kind: "stopped", seal, stoppedAt: flow.stoppedAt }, versions: flow.from ?? {}, ...(cutoverMajor === null ? {} : { major: cutoverMajor }), ...(flow.pin ? { pinFor: UPDATE_PIN_PREFIX + ctx.run.id } : {}) });
+      const backup = await createBackup(running, { kind: "cutover", mode: { kind: "stopped", seal, stoppedAt: flow.stoppedAt }, versions: flow.from ?? {}, ...(cutoverMajor === null ? {} : { major: cutoverMajor }), ...(flow.pin ? { pinFor: UPDATE_PIN_PREFIX + ctx.run.id } : {}) });
       flow.cutoverBackup = backup.id;
       await record(ctx, "cutover-backup", "done", { backupId: backup.id, pinned: flow.pin });
       ctx.out.info(fixedText`cutover backup ${literal(backup.id)} written and verified${flow.pin ? literal(", pinned until update cleanup") : literal("")}`);

@@ -112,6 +112,21 @@ describe("rolling an update back", () => {
     expect(violations).toEqual([]);
   });
 
+  it("reports a rotated secret the stored data depends on as an error and one it does not as a warning, and rolls back either way", async () => {
+    const s = await scenario({ env: { KESTREL_MIGRATIONS: "apply", API_TOKEN: OLD_SECRET, SESSION_KEY: OLD_SECRET, SITE_NAME: "Studio" }, secretNames: ["API_TOKEN", "SESSION_KEY"] });
+    const deployed = await deployUntil(s, "verify");
+    s.h.target.configuration.env.API_TOKEN = NEW_SECRET;
+    s.h.target.configuration.env.SESSION_KEY = NEW_SECRET;
+    const run = await runOf(s, deployed.runId);
+    const { ctx } = await continueRun(s, deployed.runId, "update rollback");
+    ctx.host = { storedDataSecretEnvNames: ["SESSION_KEY"] };
+    const result = await rollback(ctx, run, { kind: "requested" });
+    expect(result.configuration.unrestorable.sort()).toEqual(["API_TOKEN", "SESSION_KEY"]);
+    expect(s.h.output.error.filter((line) => line.includes("SESSION_KEY") && line.includes("stored data depends on it"))).toHaveLength(1);
+    expect(s.h.output.warn.filter((line) => line.includes("API_TOKEN") && line.includes("another value"))).toHaveLength(1);
+    expect(s.h.output.error.join("\n")).not.toContain(NEW_SECRET);
+  });
+
   it("brings back the cutover state: every table but the emptied sessions, the originals, the delivery prefix and the recorded configuration verbatim", async () => {
     const s = await scenario();
     const violations = guardStarts(s);

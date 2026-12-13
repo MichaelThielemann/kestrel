@@ -466,11 +466,12 @@ export async function runOps(argv: readonly string[], options: RunOptions = {}):
       case "backup-create": {
         const result = await createBackup(ctx, { kind: cmd.kind, mode: cmd.freeze ? { kind: "freeze" } : { kind: "live" } });
         out.info(`backup ${result.id}: db ${result.manifest.db?.bytes ?? 0} bytes, ${result.manifest.blobs.count} original(s), ${result.manifest.site.count} delivery key(s), seal ${result.manifest.source.seal}, verified`);
+        const { secrets, ...manifest } = result.manifest;
         const stale = result.replica?.stale === true;
         if (stale) out.warn(result.replica?.message ?? "");
         const failed = stale && result.replica?.configured === true;
         await finish(true, { backupId: result.id });
-        emit("backup-create", { ok: !failed, id: result.id, manifest: result.manifest, verification: result.verification, ...(result.replica === undefined ? {} : { replica: { generation: result.replica.generation, lastFrameAt: result.replica.lastFrameAt, ageMs: result.replica.ageMs } }) });
+        emit("backup-create", { ok: !failed, id: result.id, manifest: { ...manifest, secretNames: Object.keys(secrets?.fingerprints ?? {}) }, verification: result.verification, ...(result.replica === undefined ? {} : { replica: { generation: result.replica.generation, lastFrameAt: result.replica.lastFrameAt, ageMs: result.replica.ageMs } }) });
         return failed ? 1 : 0;
       }
       case "backup-verify": {

@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { fingerprintOf as fingerprint } from "../secrets.ts";
 import { readFileSync, writeFileSync } from "node:fs";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { FakeApp, type FakePrefixes } from "../fakeApp.fixture.ts";
@@ -56,7 +57,6 @@ export function fakeRelease(overrides: Partial<FakeRelease> = {}): FakeRelease {
   return { runtime, versions: { "@michaelthielemann/kestrel": runtime, "@michaelthielemann/kestrel-replication-sqlite": runtime }, ready: "ready", crashes: false, renders: true, records: true, env: {}, ...overrides };
 }
 
-const fingerprint = (salt: string, value: string): string => createHash("sha256").update(salt + value).digest("hex");
 
 /**
  * An {@link UpdateTarget} over the in-process stand-in app: each droplet is a {@link FakeRelease}, and a start runs a

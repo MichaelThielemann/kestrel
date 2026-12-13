@@ -7,7 +7,7 @@ import { fixedLines, fixedText, literal } from "./redact.ts";
 import { Interrupted } from "./interrupt.ts";
 import { fromJsonl, hex, keys, type BlobEntry, type Manifest, type SiteEntry } from "./layout.ts";
 import { confirm } from "./questions.ts";
-import { checkSecrets } from "./secrets.ts";
+import { checkSecrets, type SecretMismatch } from "./secrets.ts";
 import { placedUnstarted, recordPlacement, unfinishedPlacements } from "./placements.ts";
 import { buildable, cutWarnings, replicaPoint, type PointTarget } from "./point.ts";
 import { buildDatabase, checkPromotable, completeGeneration, majorOf, markerKey, promote, promotionName, readAcknowledgement, refuseRuntimeBefore6, sealOf, stableGenerations, type Acknowledgement, type Generation, type Promoted, type SealReport } from "./replica.ts";
@@ -42,6 +42,8 @@ export interface RestoreResult {
   delivery: { written: string[]; removed: string[] };
   promoted: Promoted | null;
   acknowledgement: Acknowledgement | null;
+  /** The secret variables whose value differs from the backup's: `bound` ones the stored data depends on, `other` ones. */
+  secrets: SecretMismatch;
 }
 
 async function entries<T>(ctx: OpsContext, key: string): Promise<T[]> {
@@ -199,14 +201,14 @@ export async function restoreBackup(ctx: OpsContext, options: RestoreOptions): P
   if (manifest.site.prefix !== ctx.env.app.deliveryPrefix) throw new OpsError(`backup ${manifest.id} holds the delivery prefix ${manifest.site.prefix}, the environment names ${ctx.env.app.deliveryPrefix}; restoring it would write under the old prefix and empty the current one`, 1, "deliveryPrefix");
   refuseRuntimeBefore6(runtimeVersion(await ctx.target.describe()));
   await checkMajor(ctx, manifest);
-  await checkSecrets(ctx, manifest);
+  const secrets = await checkSecrets(ctx, manifest);
   const check = await verifyBackup(ctx, manifest.id);
   if (!check.ok) throw new OpsError(`backup ${manifest.id} failed verification: ${check.problems.map((p) => `${p.element}: ${p.message}`).join("; ")}`, 1, check.problems[0]?.element);
   await ctx.journal.record("restore", "started", { backupId: manifest.id });
 
   await confirm(ctx.answers, "confirm", fixedText`restore ${literal(manifest.id)} (${literal(new Date(manifest.createdAt).toISOString())}) over ${literal(ctx.envName)}: the app stops now`);
   const stop = await stopTarget(ctx);
-  return whileStopped(ctx, stop, (state) => restoreStopped(ctx, manifest, stop, state, options));
+  return { ...(await whileStopped(ctx, stop, (state) => restoreStopped(ctx, manifest, stop, state, options))), secrets };
 }
 
 /** How far a restore got: whether it changed the app's store, started the app, and which `pre-restore` backup it wrote. */
@@ -268,7 +270,7 @@ export async function readCurrent(ctx: OpsContext, stoppedAt: number): Promise<C
   return { kind: "readable", seal, file, unfinished };
 }
 
-async function restoreStopped(ctx: OpsContext, manifest: Manifest, stop: { stoppedAt: number }, state: RestoreState, options: RestoreOptions): Promise<RestoreResult> {
+async function restoreStopped(ctx: OpsContext, manifest: Manifest, stop: { stoppedAt: number }, state: RestoreState, options: RestoreOptions): Promise<Omit<RestoreResult, "secrets">> {
   const blobs = await entries<BlobEntry>(ctx, ctx.location + keys.blobs(manifest.id));
   const site = await entries<SiteEntry>(ctx, ctx.location + keys.site(manifest.id));
   const restoredDb = ctx.workspace.path("backup.db");
@@ -282,7 +284,7 @@ async function restoreStopped(ctx: OpsContext, manifest: Manifest, stop: { stopp
   const referenced = new Set(blobs.map((b) => b.key));
   const newerOriginals = [...(await listMap(ctx.app, ctx.env.app.mediaPrefix)).keys()].filter((k) => !referenced.has(k));
   if (newerOriginals.length > 0) ctx.out.info(`${newerOriginals.length} original(s) in the store are not in the backup and stay: ${newerOriginals.slice(0, 10).join(", ")}${newerOriginals.length > 10 ? ", …" : ""}`);
-  const base: RestoreResult = { backupId: manifest.id, noop: false, loss, safetyBackup: null, sessionsDeleted: 0, originalsRestored: originals, newerOriginals, delivery, promoted: null, acknowledgement: null };
+  const base: Omit<RestoreResult, "secrets"> = { backupId: manifest.id, noop: false, loss, safetyBackup: null, sessionsDeleted: 0, originalsRestored: originals, newerOriginals, delivery, promoted: null, acknowledgement: null };
   if (loss?.identical === true && unchangedStore && current.unfinished.length === 0) {
     ctx.out.info("nothing differs from the backup apart from login sessions, which stay; starting the app again");
     const from = current.kind === "readable" && ctx.target.transport === "promote" && (await isUnacknowledgedPromotion(ctx.app, ctx.env.app.replicaPrefix, current.seal.listed)) ? current.seal.listed : null;

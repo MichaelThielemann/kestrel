@@ -17,6 +17,7 @@ export const QUESTIONS = {
   "rollback-accepted": { risky: true },
   "cleanup-delete": { risky: true },
   "other-major": { risky: true },
+  "secrets-changed": { risky: true },
 } as const;
 
 export type QuestionId = keyof typeof QUESTIONS;

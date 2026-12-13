@@ -1,14 +1,12 @@
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
-import type { ConfigurationRestore, RecordedConfiguration, SecretComparison } from "@michaelthielemann/kestrel-ops";
+import { fingerprintOf as fingerprint, type ConfigurationRestore, type RecordedConfiguration, type SecretComparison } from "@michaelthielemann/kestrel-ops";
 import { curlWithBody } from "./droplets.ts";
 import { appManifest } from "./manifest.ts";
 import { get, reads } from "./reads.ts";
 import { CfApiError, type CfSession } from "./session.ts";
 
 const PLACEHOLDER = /\(\((!?[-/.\w\p{L}]+)\)\)/u;
-
-const fingerprint = (salt: string, value: string): string => createHash("sha256").update(salt + value).digest("hex");
 
 const asText = (value: unknown): string => (typeof value === "string" ? value : JSON.stringify(value));
 

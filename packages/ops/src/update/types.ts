@@ -197,11 +197,13 @@ export interface ReleaseFacts {
 
 /**
  * Facts the host project contributes through its upgrade plugin, written into `bundle.json`: environment names
- * whose values are secrets, environment values (no secrets) of a local start and the ids of the release's content
+ * whose values are secrets, those among them the stored data depends on, environment values (no secrets) of a local start and the ids of the release's content
  * migrations.
  */
 export interface HostFacts {
   secretEnvNames?: readonly string[];
+  /** Names among `secretEnvNames` whose values the stored data depends on, such as the keys that seal second factors and known devices: a restore of a backup taken with another value asks before it changes anything. */
+  storedDataSecretEnvNames?: readonly string[];
   localBootEnv?: Readonly<Record<string, string>>;
   /** Ids of the content migrations the release brings; a deploy applies those the database's ledger does not hold. */
   contentMigrations?: readonly string[];

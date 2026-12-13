@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import type { OpsContext } from "./context.ts";
-import { updateSettings, type UpdateSettings } from "./environments.ts";
 import { messageOf } from "./context.ts";
+import { updateSettings, type UpdateSettings } from "./environments.ts";
+import { confirm } from "./questions.ts";
 import { fixedText, literal, type Redactor } from "./redact.ts";
 import type { Manifest } from "./layout.ts";
 import type { HostFacts } from "./update/types.ts";
@@ -24,50 +25,82 @@ export function maskSecretEnv(redactor: Redactor, recorded: Pick<RecordedConfigu
   return env;
 }
 
+function secretNamesOf(ctx: OpsContext): Set<string> {
+  return secretEnvNames(ctx.host, ctx.update ?? updateSettings(ctx.env));
+}
+
 /**
- * The fingerprints of the app's secret variables for a backup manifest, read like `update deploy` records them, with
- * `secretNames` as the names to treat as secret besides the ones the name pattern finds; undefined
- * when the target cannot read the app's configuration or reading it fails, which is reported as a warning.
+ * The fingerprints of the app's secret variables for a backup manifest, read like `update deploy` records them: the
+ * manifest member `secrets`, or nothing when the target cannot read the app's configuration or reading it fails,
+ * which is reported as a warning.
  */
-export async function recordSecrets(ctx: OpsContext, secretNames: ReadonlySet<string> = secretEnvNames(ctx.host, updateSettings(ctx.env))): Promise<Manifest["secrets"] | undefined> {
+export async function recordSecrets(ctx: OpsContext): Promise<Pick<Manifest, "secrets">> {
   const target = ctx.target;
-  if (!isUpdateTarget(target)) return undefined;
+  if (!isUpdateTarget(target)) return {};
   try {
-    const recorded = await target.readConfiguration(secretNames);
+    const names = secretNamesOf(ctx);
+    const recorded = await target.readConfiguration(names);
     const fingerprints: Record<string, string> = {};
-    for (const [name, value] of Object.entries(maskSecretEnv(ctx.redactor, recorded, secretNames))) if ("fingerprint" in value) fingerprints[name] = value.fingerprint;
-    return { salt: recorded.salt, fingerprints };
+    for (const [name, value] of Object.entries(maskSecretEnv(ctx.redactor, recorded, names))) if ("fingerprint" in value) fingerprints[name] = value.fingerprint;
+    return { secrets: { salt: recorded.salt, fingerprints } };
   } catch (cause) {
     ctx.out.warn(fixedText`the secret variables of the app could not be fingerprinted for the backup, so a restore cannot check them against it: ${messageOf(cause)}`);
-    return undefined;
+    return {};
   }
+}
+
+/** The secret variables of a backup that differ from the running configuration: `bound` are those the stored data depends on, `other` the rest. */
+export interface SecretMismatch {
+  bound: string[];
+  other: string[];
 }
 
 /**
  * Compares the secret variables the backup `manifest` fingerprinted with the app's current ones, before a restore
- * changes anything, and warns about every variable whose value differs or is gone. A backup without fingerprints, or a
+ * changes anything. A differing variable the host names in `storedDataSecretEnvNames` stops the restore unless the
+ * answer `secrets-changed` accepts it; any other differing variable is a warning. A backup without fingerprints, or a
  * target that cannot compare them, is reported as not checkable; a target that never reads the app's configuration
- * and a backup that has none say nothing.
+ * says nothing. Names only, never values.
  */
-export async function checkSecrets(ctx: OpsContext, manifest: Pick<Manifest, "id" | "secrets">): Promise<void> {
+export async function checkSecrets(ctx: OpsContext, manifest: Pick<Manifest, "id" | "secrets">): Promise<SecretMismatch> {
+  const none: SecretMismatch = { bound: [], other: [] };
   const target = ctx.target;
-  if (!isUpdateTarget(target)) return;
+  if (!isUpdateTarget(target)) return none;
   const id = literal(manifest.id);
   if (manifest.secrets === undefined) {
     ctx.out.warn(fixedText`backup ${id} holds no fingerprints of the secret variables, so the restore cannot check that keys such as the ones that encrypt second factors and device cookies still match; if one changed since the backup, the restored data stays unreadable`);
-    return;
+    return none;
   }
   if (target.compareSecrets === undefined) {
     ctx.out.warn(fixedText`the target cannot compare the secret variables of the app with backup ${id}, so the restore cannot check that keys such as the ones that encrypt second factors and device cookies still match`);
-    return;
+    return none;
   }
   let comparison: SecretComparison;
   try {
     comparison = await target.compareSecrets(manifest.secrets.salt, manifest.secrets.fingerprints);
   } catch (cause) {
     ctx.out.warn(fixedText`the secret variables of the app could not be compared with backup ${id}: ${messageOf(cause)}`);
-    return;
+    return none;
   }
-  if (comparison.differing.length === 0) return;
-  ctx.out.warn(fixedText`${literal(comparison.differing.join(", "))} hold(s) another value than when backup ${id} was taken, or none; data the old value encrypted, such as second factors and device cookies, stays unreadable after the restore, and for the only administrator of an app on Cloud Foundry there is no way back; set the old value again before restoring`);
+  const bound = new Set(ctx.host?.storedDataSecretEnvNames ?? []);
+  const mismatch: SecretMismatch = { bound: comparison.differing.filter((name) => bound.has(name)), other: comparison.differing.filter((name) => !bound.has(name)) };
+  if (mismatch.other.length > 0) ctx.out.warn(fixedText`${literal(mismatch.other.join(", "))} hold(s) another value than when backup ${id} was taken, or none; whatever the old value protects stays unreadable after the restore, so set the old value again before restoring if the app still needs it`);
+  if (mismatch.bound.length === 0) return mismatch;
+  const names = literal(mismatch.bound.join(", "));
+  const question = fixedText`${names} hold(s) another value than when backup ${id} was taken, or none, and the stored data depends on it: after the restore the second factors and known devices of every account stop working, and a single administrator is locked out. Put the earlier value back first, then restore. The values are not shown`;
+  await confirm(ctx.answers, "secrets-changed", question);
+  return mismatch;
+}
+
+/**
+ * Reports the secret variables a rollback could not put back, since their current value does not match the one the
+ * update began with. One the host names in `storedDataSecretEnvNames` is an error, because the stored data depends on
+ * it; the rollback goes on, as it runs without a question, and the earlier value must be put back by hand.
+ */
+export function reportUnrestorable(ctx: Pick<OpsContext, "out" | "host">, names: readonly string[]): void {
+  const bound = new Set(ctx.host?.storedDataSecretEnvNames ?? []);
+  for (const name of names) {
+    if (bound.has(name)) ctx.out.error(fixedText`${literal(name)} holds another value than when the update began, and the stored data depends on it: second factors and known devices of every account stop working, and a single administrator is locked out; its old value is not known and was not restored, so put the earlier value back and restart the app`);
+    else ctx.out.warn(fixedText`${literal(name)} holds another value than when the update began; its old value is not known and was not restored`);
+  }
 }

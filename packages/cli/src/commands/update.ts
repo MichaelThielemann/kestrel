@@ -6,7 +6,7 @@ import { PLUGIN_API_VERSION, type OpsFacts } from "@michaelthielemann/kestrel-up
 import { OPS_PACKAGE, runOpsCommand } from "../ops.ts";
 import { cliVersion, COMMAND_USAGE } from "../usage.ts";
 
-type HostFacts = Pick<OpsFacts, "localBootEnv" | "secretEnvNames" | "contentMigrations">;
+type HostFacts = Pick<OpsFacts, "localBootEnv" | "secretEnvNames" | "storedDataSecretEnvNames" | "contentMigrations">;
 type UpdateRunner = (argv: readonly string[], options: { host: HostFacts }) => Promise<number>;
 
 const isRunner = (value: unknown): value is UpdateRunner => typeof value === "function";
@@ -31,8 +31,8 @@ async function hostFacts(root: string): Promise<{ ok: true; facts: HostFacts } |
     const selection = await selectHostPlugin(loaded, root);
     if (!selection.ok) return selection;
     const facts = (await selection.active?.plugin.ops?.(root)) ?? {};
-    const { localBootEnv, secretEnvNames, contentMigrations } = facts;
-    return { ok: true as const, facts: { ...(localBootEnv === undefined ? {} : { localBootEnv }), ...(secretEnvNames === undefined ? {} : { secretEnvNames }), ...(contentMigrations === undefined ? {} : { contentMigrations }) } };
+    const { localBootEnv, secretEnvNames, storedDataSecretEnvNames, contentMigrations } = facts;
+    return { ok: true as const, facts: { ...(localBootEnv === undefined ? {} : { localBootEnv }), ...(secretEnvNames === undefined ? {} : { secretEnvNames }), ...(storedDataSecretEnvNames === undefined ? {} : { storedDataSecretEnvNames }), ...(contentMigrations === undefined ? {} : { contentMigrations }) } };
   });
 }
 

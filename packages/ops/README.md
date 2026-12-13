@@ -281,10 +281,14 @@ backup exists. A running scheduled backup or update, whose lock beats, is no pro
    newest deploy run of the update journal left running (its target versions once verified, its starting versions
    or its cutover backup's major once rolled back or aborted), else the one the target reports. When either is
    unknown, the restore warns and goes on. Before the stop it also compares the app's secret environment variables
-   with the salted fingerprints `backup create` recorded in the manifest (`secrets`) and warns for every variable whose
-   value differs or is gone, such as a rotated `KESTREL_MFA_KEY`: the restored second factors and device cookies are
-   unreadable then. A backup without fingerprints, or a target that cannot compare them, is reported as not
-   checkable; a target that cannot read the app's variables, such as `local`, records and compares nothing.
+   with the salted fingerprints `backup create` recorded in the manifest (`secrets`). A variable the host names in
+   `storedDataSecretEnvNames` (the keys that seal second factors and known devices) that differs or is gone stops the
+   restore unless the answer `secrets-changed` accepts it, which `--yes` never gives: the restored second factors and
+   known devices of every account stop working then, and a single administrator is locked out; put the earlier value
+   back first. Any other differing variable is a warning. A backup without fingerprints, or a target that cannot
+   compare them, is reported as not checkable; a target that cannot read the app's variables, such as `local`,
+   records and compares nothing. `update rollback` reports a secret it cannot put back the same way, as an error for
+   a name in `storedDataSecretEnvNames`, and goes on without a question.
 2. The stopped replica is rebuilt and compared with the backup. The report counts, per table, the rows the
    restore drops, reverts and brings back, the audit entries the backup does not hold, and the access changes: users
    created, deleted or deactivated, changed roles and reset second factors. A restore that would bring back
@@ -442,6 +446,7 @@ migrations through `update.localBoot` with an environment of exactly its configu
 | `rollback-accepted` | `update rollback` or `update abort` after accept, or before it once the stopped new release holds what it wrote since its start; `update resume`, `update rollback` or `update abort` of a rollback that already started the previous release, once the stopped replica holds what that release wrote since; the answer is the environment's name | never |
 | `cleanup-delete` | before `update cleanup` removes originals | never |
 | `other-major` | a restore of a backup another Kestrel major wrote than the environment runs | never |
+| `secrets-changed` | a restore of a backup taken with another value of a secret variable the host names in `storedDataSecretEnvNames` than the app has now, before the stop; the `--json` result lists the variables in `secrets` | never |
 
 `--answers <file>` is a JSON object from id to answer (`"yes"` or `"accept"`); a relative path is read from
 the directory the tool is called in, and a file that is missing or not JSON stops the run with exit 2. Without a terminal and

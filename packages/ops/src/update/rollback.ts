@@ -18,7 +18,7 @@ import { stoppedAfterRollback } from "./status.ts";
 import type { ConfigurationRestore, RecordedConfiguration } from "./target.ts";
 import { OPEN_STATES, UPDATE_EXIT, type DerivedReport, type RollbackReason, type RollbackResult, type RollbackStep, type UpdateContext, type UpdateExitCode, type UpdateOutcome, type UpdateRecord, type UpdateRun, type UpdateRunState } from "./types.ts";
 import { fixedLines, fixedText, literal } from "../redact.ts";
-import { secretEnvNames } from "../secrets.ts";
+import { reportUnrestorable } from "../secrets.ts";
 
 const DELIVERY_PASSES = 5;
 
@@ -205,7 +205,7 @@ async function rollBackStopped(ctx: UpdateContext, run: UpdateRun, manifest: Man
   } else {
     configuration = await ctx.target.restoreConfiguration(recorded);
     await record(ctx, "restore-configuration", "done", { ...configuration });
-    for (const name of configuration.unrestorable) ctx.out.warn(`${name} holds another value than when the update began; its old value is not known and was not restored`);
+    reportUnrestorable(ctx, configuration.unrestorable);
   }
 
   const result: RollbackResult = { ended: "stopped", generation: promoted.generation, seal, delivery, originalsRestored, configuration: { set: configuration.set, removed: configuration.removed, unrestorable: configuration.unrestorable }, derived };
@@ -522,7 +522,7 @@ export async function guardRollback(ctx: UpdateContext, run: UpdateRun, manifest
         }
       }
     }
-    const safety = await createBackup(ctx, { kind: "pre-restore", mode: { kind: "stopped", seal, stoppedAt: stop.stoppedAt }, pinFor: ctx.run.id, secretNames: secretEnvNames(ctx.host, ctx.update) });
+    const safety = await createBackup(ctx, { kind: "pre-restore", mode: { kind: "stopped", seal, stoppedAt: stop.stoppedAt }, pinFor: ctx.run.id });
     ctx.out.info(fixedText`pre-restore backup ${literal(safety.id)} written and verified`);
     await ctx.journal.record(ROLLBACK_GUARD_STEP, "done", { phase: "rollback", backupId: safety.id });
     return { ok: true };

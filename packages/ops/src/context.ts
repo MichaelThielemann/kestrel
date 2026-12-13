@@ -1,4 +1,4 @@
-import type { Environment } from "./environments.ts";
+import type { Environment, UpdateSettings } from "./environments.ts";
 import { OpsError } from "./errors.ts";
 import type { Journal } from "./journal.ts";
 import type { Output } from "./output.ts";
@@ -26,6 +26,8 @@ export interface OpsContext {
   target: Target;
   /** Facts the host project contributes to an update; its secret variable names also decide which values a backup fingerprints. */
   host?: HostFacts;
+  /** The environment's `update` settings of an update command; other commands leave it out and the environment's own apply. */
+  update?: UpdateSettings;
   out: Output;
   answers: AnswerSource;
   clock: () => number;

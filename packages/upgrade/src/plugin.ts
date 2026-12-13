@@ -350,6 +350,8 @@ export interface OpsFacts {
   databaseFile?(env: OpsEnv): string | undefined;
   /** Names of environment variables whose values are secrets; the tooling never prints, logs or passes them on a command line. */
   secretEnvNames?: readonly string[];
+  /** Names among `secretEnvNames` whose values the stored data depends on, such as the keys that seal second factors and known devices; a restore of a backup taken with another value asks before it changes anything. */
+  storedDataSecretEnvNames?: readonly string[];
   /** Ids of the content migrations the project's release brings; an update rehearses and applies those the database's ledger does not hold. */
   contentMigrations?: readonly string[];
 }
