@@ -321,11 +321,14 @@ section and later are checked against the rule reference.
   `<key>` first. A restore of `<key>` passes when it matches its own checksum or the checksum of the newest
   version, so a run that stopped after its upload of `<key>` leaves a backup the start restores. The boot error for a
   backup it refuses names a repair in the store that needs no running app. Setup warns when `restoreOnStart` is on
-  with `versions: 0`, where a run that stops between its two uploads leaves a backup the start refuses.
+  with `versions: 0`, where a run that stops between its two uploads leaves a backup the start refuses; with
+  `versions: 0` that error names the repair of `<key>-sha256` and warns that a `backup.run` from an empty database
+  replaces the only backup.
 - `ops`: a promotion writes the checksum of its snapshot before the snapshot. A rebuild of a replica generation
   whose `sealed.json` names a Kestrel version refuses an object without a checksum; any other generation is rebuilt
-  as before. A rebuild that applied objects without a checksum is reported once per generation on stderr and under
-  `uncheckedRebuilds` (`generation`, `count`) in the `--json` document.
+  as before, but a `sealed.json` that cannot be read as a seal is refused. A rebuild that applied objects without a
+  checksum is reported once per generation on stderr (`at least <n>`, as later rebuilds of the generation may apply
+  more) and under `uncheckedRebuilds` (`generation`, `count`, the largest) in the `--json` document.
 - `audit-persistence`: `audit.anonymize` also drops a stored param that carries the user's id as a JSON string, such
   as a key of a JSON param, so it removes more from entries already stored than before.
 - `persistence-sqlite`: a `snapshot()` whose copy finds its target disk full no longer records a storage fault, so
