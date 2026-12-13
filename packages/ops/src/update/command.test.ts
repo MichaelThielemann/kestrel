@@ -132,7 +132,7 @@ describe("kestrel update on the command line", () => {
         return outcome(ctx, 3, "rolled back");
       },
     };
-    const host = { readyPath: "/ready", localBootEnv: { MODE: "local" } };
+    const host = { secretEnvNames: ["SESSION_SECRET"], localBootEnv: { MODE: "local" } };
     const prepared = await run(h, ["prepare", "--full-media", "--json"], { updateCommands: commands, host });
     expect(prepared.code).toBe(0);
     expect(prepared.json).toMatchObject({ schema: "kestrel-ops/update-prepare@1", ok: true, exitCode: 0, message: "receipt written", receipt: { schema: "kestrel-ops/update-receipt@1" } });

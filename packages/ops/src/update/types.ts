@@ -196,19 +196,12 @@ export interface ReleaseFacts {
 }
 
 /**
- * Facts the host project contributes through its upgrade plugin, written into `bundle.json`: the readiness path,
- * environment names whose values are secrets, the names of the start-up migration switches, paths the export must
- * hold after a render, environment values (no secrets) of a local start and the ids of the release's content
+ * Facts the host project contributes through its upgrade plugin, written into `bundle.json`: environment names
+ * whose values are secrets, environment values (no secrets) of a local start and the ids of the release's content
  * migrations.
  */
 export interface HostFacts {
-  /** @deprecated No update step reads it; the readiness path of a local start is `update.localBoot.readyPath`. */
-  readyPath?: string;
   secretEnvNames?: readonly string[];
-  /** @deprecated No update step reads it. */
-  migrationSwitches?: { content?: string; storage?: string };
-  /** @deprecated No update step reads it. */
-  exportChecks?: readonly string[];
   localBootEnv?: Readonly<Record<string, string>>;
   /** Ids of the content migrations the release brings; a deploy applies those the database's ledger does not hold. */
   contentMigrations?: readonly string[];

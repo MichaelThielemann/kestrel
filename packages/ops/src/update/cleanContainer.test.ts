@@ -161,7 +161,7 @@ describe("a deploy job in a clean container", () => {
       backups: { prefix: LOCATION },
     };
     writeFileSync(join(project, "kestrel.environments.json"), JSON.stringify({ environments: { prod: environment } }));
-    writeBundle(project, project, { readyPath: "/ready" });
+    writeBundle(project, project, { secretEnvNames: ["SESSION_SECRET"] });
     const artifact = join(base, "artifact");
     mkdirSync(artifact);
     cpSync(join(project, ".kestrel-ops"), join(artifact, ".kestrel-ops"), { recursive: true });
@@ -198,7 +198,7 @@ describe("a deploy job in a clean container", () => {
     expect(status.stderr).toBe("");
     expect(status.code).toBe(0);
     expect(JSON.parse(status.stdout)).toMatchObject({ schema: "kestrel-ops/update-status@1", env: "prod", run: { runId, command: "update deploy" } });
-    expect(readFileSync(join(artifact, ".kestrel-ops", "bundle.json"), "utf8")).toContain('"readyPath": "/ready"');
+    expect(readFileSync(join(artifact, ".kestrel-ops", "bundle.json"), "utf8")).toContain('"SESSION_SECRET"');
 
     const prepare = await run(["--disable-warning=ExperimentalWarning", "--import", hook, runner, "update", "prepare", "--env", "prod", "--json"], env, artifact);
     expect(prepare.stderr).not.toMatch(/ERR_|Cannot find|is not installed|cannot load/);

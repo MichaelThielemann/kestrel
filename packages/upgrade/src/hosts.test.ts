@@ -181,7 +181,7 @@ describe("plugin API 6 and 7", () => {
       load: async () => ({ issues: [] }),
       ops: (): OpsFacts => {
         called += 1;
-        return { readyPath: "/api/ready", secretEnvNames: ["EXAMPLE_SECRET"], migrationSwitches: { storage: "EXAMPLE_STORAGE_MIGRATIONS" }, databaseFile: (env) => env.EXAMPLE_DB, blobstoreFromEnv: () => ({ use: "@michaelthielemann/kestrel-blobstore-filesystem", config: { root: "./blobs" } }) };
+        return { secretEnvNames: ["EXAMPLE_SECRET"], localBootEnv: { EXAMPLE_MODE: "static" }, databaseFile: (env) => env.EXAMPLE_DB, blobstoreFromEnv: () => ({ use: "@michaelthielemann/kestrel-blobstore-filesystem", config: { root: "./blobs" } }) };
       },
     };
     await writeProject(dir, {});

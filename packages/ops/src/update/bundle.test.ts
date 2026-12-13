@@ -62,7 +62,7 @@ describe("the update bundle", () => {
   it("carries the release's versions, the host facts, the target manifest and the module packages its storage migrations need", async () => {
     const root = project();
     let stdout = "";
-    const host = { readyPath: "/ready", secretEnvNames: ["SESSION_SECRET"], localBootEnv: { SITE_MODE: "static" } };
+    const host = { secretEnvNames: ["SESSION_SECRET"], localBootEnv: { SITE_MODE: "static" } };
     const code = await runUpdate(["bundle", "--json"], { cwd: root, host, stdout: (text) => (stdout += text), stderr: () => undefined });
     expect(code).toBe(0);
     const dir = join(root, ".kestrel-ops");
@@ -93,16 +93,16 @@ describe("the update bundle", () => {
 
   it("hands deploy, verify and update … to runUpdate and every other command to runOps, with the bundle's release and host facts", () => {
     const root = project();
-    const { dir } = writeBundle(root, root, { readyPath: "/ready" }, () => 1);
+    const { dir } = writeBundle(root, root, { secretEnvNames: ["SESSION_SECRET"] }, () => 1);
     const stub = join(dirname(root), "stub.mjs");
     writeFileSync(stub, `const show = (fn) => async (argv, options) => { process.stdout.write(JSON.stringify({ fn, argv, releaseRoot: options.releaseRoot, host: options.host, versions: options.project.versions })); return 0; };\nexport const runOps = show("runOps");\nexport const runUpdate = show("runUpdate");\n`);
     const runner = join(dir, "run.mjs");
     writeFileSync(runner, readFileSync(runner, "utf8").replaceAll('"@michaelthielemann/kestrel-ops/run"', JSON.stringify(pathToFileURL(stub).href)));
     const call = (...argv: string[]): Record<string, unknown> => boundaryCast<Record<string, unknown>>(JSON.parse(execFileSync(process.execPath, [runner, ...argv], { encoding: "utf8" })), "json");
-    expect(call("deploy", "--env", "prod")).toMatchObject({ fn: "runUpdate", argv: ["deploy", "--env", "prod"], releaseRoot: root, host: { readyPath: "/ready" } });
+    expect(call("deploy", "--env", "prod")).toMatchObject({ fn: "runUpdate", argv: ["deploy", "--env", "prod"], releaseRoot: root, host: { secretEnvNames: ["SESSION_SECRET"] } });
     expect(call("verify", "--env", "prod")).toMatchObject({ fn: "runUpdate", argv: ["verify", "--env", "prod"] });
     expect(call("update", "status", "--env", "prod")).toMatchObject({ fn: "runUpdate", argv: ["status", "--env", "prod"] });
-    expect(call("update", "prepare", "--env", "prod")).toMatchObject({ fn: "runUpdate", argv: ["prepare", "--env", "prod"], releaseRoot: root, host: { readyPath: "/ready" } });
+    expect(call("update", "prepare", "--env", "prod")).toMatchObject({ fn: "runUpdate", argv: ["prepare", "--env", "prod"], releaseRoot: root, host: { secretEnvNames: ["SESSION_SECRET"] } });
     expect(call("update", "rollback", "--run", "abc123")).toMatchObject({ fn: "runUpdate", argv: ["rollback", "--run", "abc123"] });
     const ops = call("backup", "list");
     expect(ops).toMatchObject({ fn: "runOps", argv: ["backup", "list"] });

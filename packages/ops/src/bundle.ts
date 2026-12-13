@@ -34,7 +34,7 @@ export interface BundleInfo {
   storagePackages: string[];
   /** Target manifest files the bundle carries, relative to the bundle directory. */
   manifests: string[];
-  /** Facts the host project contributes, such as its readiness path; never secret values. */
+  /** Facts the host project contributes, such as the names of its secret variables; never secret values. */
   hostFacts: HostFacts;
 }
 
