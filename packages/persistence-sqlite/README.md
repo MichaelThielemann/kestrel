@@ -145,22 +145,30 @@ errors, for example) leaves no transaction open, so it is not a failed rollback 
 usable.
 
 The module declares `health()`, synchronous and with no I/O, which reports that unusable state as
-`{ ok: false, reason, restartRequired: true }` and otherwise `{ ok: true }`; lock contention and ordinary
-failed calls never change it. A host's readiness and liveness probes can read it through
+`{ ok: false, reason, restartRequired: true }`, a storage fault as described below, and otherwise `{ ok: true }`;
+lock contention, a busy database, a unique conflict and a wiring error never change it. A host's readiness and liveness probes can read it through
 `kestrel.health()` (see the core's `architecture.md`) instead of waiting for a request to hit
 `TRANSIENT`.
 
 **Storage faults.** A call that fails with a full disk (`SQLITE_FULL`), an I/O error (`IOERR`), a corrupt
 (`CORRUPT`) or foreign (`NOTADB`) database file or a read-only database (`READONLY`) throws or answers exactly
-as it does without the option, on every method including `checkpoint()` and `snapshot()`; with
-`reportStorageFaults: true` (default `false`) `health()` also remembers the first such fault of that
+as it does with `reportStorageFaults: false`, on every method including `checkpoint()` and `snapshot()`; with
+`reportStorageFaults: true` (the default) `health()` also remembers the first such fault of that
 store and reports `{ ok: false, reason: "persistence/sqlite: storage fault <class>: <SQLite message>",
 restartRequired: false }` from then on. The report holds until the process restarts, since nothing proves
 the cause is gone; an unusable store after a failed rollback still reports its own state, with
 `restartRequired: true`, first. A busy database, a unique conflict and a wiring error are not storage
-faults. A `snapshot()` into a target filesystem that is full records `FULL` too and takes the instance out of rotation until a restart, although the database itself is not at fault. The state belongs to the store instance, so two stores in one process report separately. Without the
-option `health()` is as described above: a full disk stays invisible to it. A host that routes traffic by
-`ok: false` takes the instance out of rotation for every request, not only for those that write.
+faults. A `snapshot()` whose copy finds its target filesystem full is not recorded, since the database itself is
+not at fault; any other fault of a `snapshot()` is. The state belongs to the store instance, so two stores in one
+process report separately. A host that routes traffic by `ok: false` takes the instance out of rotation for every
+request, not only for those that write; with `reportStorageFaults: false` a full disk stays invisible to
+`health()`.
+
+`restartOnStorageFault: true` (default `false`, needs `reportStorageFaults`) reports an I/O error and a corrupt or
+foreign database file with `restartRequired: true`, so a liveness probe restarts the process; a full disk and a
+read-only database stay `restartRequired: false`. Use it only where a restart rebuilds the database, as
+`replication-sqlite` with `restoreOnStart` does on an empty ephemeral disk; it rebuilds only a missing file, so on a
+lasting disk the process would restart again and again without healing.
 
 Not included: migrations beyond adding columns, savepoints or nested groups, full-text search.
 
@@ -174,7 +182,8 @@ Not included: migrations beyond adding columns, savepoints or nested groups, ful
 | `busyTimeoutMs` | integer | no | – |
 | `acquireTimeoutMs` | integer | no | – |
 | `scopeTimeoutMs` | integer | no | `5000` |
-| `reportStorageFaults` | boolean | no | `false` |
+| `reportStorageFaults` | boolean | no | `true` |
+| `restartOnStorageFault` | boolean | no | `false` |
 | `allowConcurrentProcesses` | boolean | no | `false` |
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |

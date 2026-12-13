@@ -311,8 +311,16 @@ describe("persistence/sqlite instance lock", () => {
 });
 
 describe("persistence/sqlite reportStorageFaults", () => {
-  it("is off by default", () => {
-    expect(configSchema.parse({ file: ":memory:" }).reportStorageFaults).toBe(false);
+  it("is on by default, and restartOnStorageFault is off", () => {
+    const config = configSchema.parse({ file: ":memory:" });
+    expect(config.reportStorageFaults).toBe(true);
+    expect(config.restartOnStorageFault).toBe(false);
+  });
+
+  it("refuses restartOnStorageFault without reportStorageFaults", () => {
+    const parsed = configSchema.safeParse({ file: ":memory:", reportStorageFaults: false, restartOnStorageFault: true });
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.issues[0]?.path).toEqual(["restartOnStorageFault"]);
   });
 
   it("reaches the module's health() once a call fails with a full disk, and only with the option", async () => {

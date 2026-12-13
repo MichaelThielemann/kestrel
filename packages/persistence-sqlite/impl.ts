@@ -12,7 +12,7 @@ import { fieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/pe
 import type { Document, FieldDefinition, FieldType, Filter, FindManyOptions, NewDocument, Page, PageWithoutTotal, Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence";
 
 import { incompatibleColumns, incompatibleError, warnSchemaDrift, type IncompatibleColumn, type TableColumn } from "./schemaDrift.ts";
-import { storageFaultOf, type StorageFault } from "./storageFault.ts";
+import { storageFaultOf, type StorageFault, type StorageFaultClass } from "./storageFault.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
 export interface Config {
@@ -21,6 +21,7 @@ export interface Config {
   acquireTimeoutMs?: number | undefined;
   scopeTimeoutMs?: number | undefined;
   reportStorageFaults?: boolean | undefined;
+  restartOnStorageFault?: boolean | undefined;
   /**
    * What `ensureCollection` does with an existing column whose stored type SQLite compares as text while the field is
    * declared as a number or boolean, or the other way round: `"refuse"` (default) answers `CONFLICT` before it changes
@@ -30,6 +31,8 @@ export interface Config {
 }
 
 type FaultReporter = (cause: unknown) => void;
+
+const RESTART_CLASSES: ReadonlySet<StorageFaultClass> = new Set(["IOERR", "CORRUPT", "NOTADB"]);
 
 class AcquireTimeout extends Error {}
 
@@ -130,7 +133,7 @@ export interface PersistenceSqlite extends Persistence {
   scope(info: AtomicScopeInfo, body: () => Promise<AtomicVerdict>): Promise<AtomicOutcome>;
   /**
    * Synchronous, no I/O: `ok: false` with `restartRequired: true` once a `ROLLBACK` has failed while a transaction stayed open, or on a closed connection, so the connection's state is unprovable; never reports lock contention.
-   * With `reportStorageFaults`, also `ok: false` with `restartRequired: false` for the rest of the process after a call failed with a full disk, an I/O error, a corrupt or foreign file or a read-only database.
+   * Unless `reportStorageFaults` is `false`, also `ok: false` for the rest of the process after a call failed with a full disk, an I/O error, a corrupt or foreign file or a read-only database; `restartRequired` is `true` for an I/O error or a corrupt or foreign file with `restartOnStorageFault`, `false` otherwise.
    */
   health(): ModuleHealth;
 }
@@ -474,7 +477,7 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
           rmSync(file, { force: true });
           db.prepare("VACUUM INTO ?").run(file);
         } catch (cause) {
-          noteFault(cause);
+          if (storageFaultOf(cause)?.class !== "FULL") noteFault(cause);
           throw cause;
         }
       };
@@ -493,8 +496,9 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
     scope,
     health(): ModuleHealth {
       if (unusable) return { ok: false, reason: "persistence/sqlite: the store is unusable after a failed rollback", restartRequired: true };
-      if (config.reportStorageFaults === true && storageFault !== null) {
-        return { ok: false, reason: `persistence/sqlite: storage fault ${storageFault.class}: ${storageFault.message}`, restartRequired: false };
+      if (config.reportStorageFaults !== false && storageFault !== null) {
+        const restartRequired = config.restartOnStorageFault === true && RESTART_CLASSES.has(storageFault.class);
+        return { ok: false, reason: `persistence/sqlite: storage fault ${storageFault.class}: ${storageFault.message}`, restartRequired };
       }
       return { ok: true };
     },

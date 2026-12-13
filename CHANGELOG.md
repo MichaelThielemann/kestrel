@@ -249,6 +249,13 @@ section and later are checked against the rule reference.
   `migrate` pass it.
 
   Upgrade rule: none, by hand
+- `persistence-sqlite`: `reportStorageFaults` defaults to `true`: after a call failed with a full disk, an I/O error,
+  a corrupt or foreign database file or a read-only database, `health()` reports `ok: false` until the process
+  restarts, so a readiness probe takes the instance out of rotation where it stayed ready. A platform that restarts
+  on a failed readiness check restarts again and again on a full disk; let it restart only on `restartRequired`,
+  or set `reportStorageFaults: false` to keep the old behaviour.
+
+  Upgrade rule: none, by hand
 
 ### Added
 
@@ -289,6 +296,9 @@ section and later are checked against the rule reference.
   kind-scoped steps: an operation running `transfer.readJob:<kind>` or `transfer.readReport:<kind>` of the command's
   kind comes first, one running `transfer.job` or `transfer.report` otherwise. `--path transfer.job=…` and
   `--path transfer.report=…` give either.
+- `persistence-sqlite`: `restartOnStorageFault` (default `false`, needs `reportStorageFaults`) reports an I/O error
+  and a corrupt or foreign database file with `restartRequired: true`, so a liveness probe restarts the process; for
+  a disk on which a restart rebuilds the database, such as an ephemeral disk with replication `restoreOnStart`.
 
 ### Changed
 
@@ -304,6 +314,8 @@ section and later are checked against the rule reference.
   object was shipped and its checksum written at the next sync.
 - `audit-persistence`: `audit.anonymize` also drops a stored param that carries the user's id as a JSON string, such
   as a key of a JSON param, so it removes more from entries already stored than before.
+- `persistence-sqlite`: a `snapshot()` whose copy finds its target disk full no longer records a storage fault, so
+  `health()` stays ready; the database itself is not at fault. Any other fault of a `snapshot()` is still recorded.
 
 ### Fixed
 

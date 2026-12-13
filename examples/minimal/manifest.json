@@ -281,8 +281,13 @@
             },
             "reportStorageFaults": {
               "type": "boolean",
-              "default": false,
+              "default": true,
               "description": "Report a failed call with a full disk, an I/O error, a corrupt or foreign database file or a read-only database as not ready in health() until the process restarts; the failing call itself answers as before"
+            },
+            "restartOnStorageFault": {
+              "type": "boolean",
+              "default": false,
+              "description": "Report an I/O error or a corrupt or foreign database file with restartRequired in health(), so a liveness probe restarts the process; only for a disk that a restart rebuilds the database on, as replication restoreOnStart does on an empty ephemeral disk"
             },
             "allowConcurrentProcesses": {
               "type": "boolean",
@@ -339,6 +344,17 @@
           },
           {
             "path": "reportStorageFaults",
+            "type": "boolean",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": true,
+            "redacted": false,
+            "default": true
+          },
+          {
+            "path": "restartOnStorageFault",
             "type": "boolean",
             "required": false,
             "secret": false,

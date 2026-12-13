@@ -708,6 +708,18 @@ after the machine's time, where 6.x restored it and reported the boot warning `g
 clocks of the machines that write the replica are right before the switch. When the start refuses, correct the
 clock, or move the named generation out of `<prefix>gen/` to start from the one before it.
 
+### A storage fault makes the instance not ready
+
+`persistence-sqlite` turns `reportStorageFaults` on by default: after a call failed with a full disk, an I/O error,
+a corrupt or foreign database file or a read-only database, `health()` reports `ok: false` with
+`restartRequired: false` until the process restarts, so `kestrel.health()` is not ok and a readiness probe takes
+the instance out of rotation. A platform that restarts the process on a failed readiness check restarts it again and
+again while the disk stays full; let it restart only on `restartRequired`, which the `/health` endpoint answers with
+503, or set `reportStorageFaults: false` to keep the 6.x behaviour. A `snapshot()` whose copy finds its target disk
+full is no longer recorded. The new `restartOnStorageFault` asks for a restart on an I/O error or a corrupt or
+foreign file; turn it on only where the restart rebuilds the database, such as an ephemeral disk with replication
+`restoreOnStart`.
+
 ## Rule reference
 
 Every finding's `docs` field links to one of the anchors below.

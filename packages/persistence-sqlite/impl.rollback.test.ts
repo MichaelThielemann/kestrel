@@ -112,7 +112,7 @@ describe("persistence/sqlite createMany outside a group: a failed COMMIT or ROLL
   });
 
   it("a COMMIT that fails with an I/O error is rolled back and answers TRANSIENT, and the store keeps serving", async () => {
-    const db = createPersistenceSqlite({ file: ":memory:" });
+    const db = createPersistenceSqlite({ file: ":memory:", reportStorageFaults: false });
     expectOk(await db.ensureCollection("rows", { name: "string" }));
 
     const result = await withFailingExec([{ sql: "COMMIT", error: ioError }], () => db.createMany("rows", [{ id: "a", name: "alpha" }]));
@@ -223,7 +223,7 @@ describe("persistence/sqlite: calls queued before a ROLLBACK fails never run on 
 
 describe("persistence/sqlite: a ROLLBACK that fails because SQLite already rolled back keeps the store usable", () => {
   it("a group whose COMMIT fails after SQLite rolled back on its own reports the commit failure, not an unusable store", async () => {
-    const db = createPersistenceSqlite({ file: ":memory:" });
+    const db = createPersistenceSqlite({ file: ":memory:", reportStorageFaults: false });
     expectOk(await db.ensureCollection("rows", { name: "string" }));
 
     const outcome = await withFailingExec([{ sql: "COMMIT", runFirst: "ROLLBACK", error: ioError }], () =>
@@ -241,7 +241,7 @@ describe("persistence/sqlite: a ROLLBACK that fails because SQLite already rolle
   });
 
   it("a createMany whose COMMIT fails after SQLite rolled back on its own answers TRANSIENT and leaves the store usable", async () => {
-    const db = createPersistenceSqlite({ file: ":memory:" });
+    const db = createPersistenceSqlite({ file: ":memory:", reportStorageFaults: false });
     expectOk(await db.ensureCollection("rows", { name: "string" }));
 
     const result = await withFailingExec([{ sql: "COMMIT", runFirst: "ROLLBACK", error: ioError }], () => db.createMany("rows", [{ id: "a", name: "alpha" }]));
@@ -338,8 +338,8 @@ async function withFailingPrepare<T>(match: RegExp, error: () => Error, fn: () =
   }
 }
 
-async function rowsStore(reportStorageFaults: boolean | undefined) {
-  const db = createPersistenceSqlite({ file: ":memory:", ...(reportStorageFaults === undefined ? {} : { reportStorageFaults }) });
+async function rowsStore(reportStorageFaults: boolean | undefined, restartOnStorageFault?: boolean) {
+  const db = createPersistenceSqlite({ file: ":memory:", ...(reportStorageFaults === undefined ? {} : { reportStorageFaults }), ...(restartOnStorageFault === undefined ? {} : { restartOnStorageFault }) });
   expectOk(await db.ensureCollection("rows", { name: { type: "string", unique: true } }));
   expectOk(await db.createOne("rows", { id: "seed", name: "seed" }));
   return db;
@@ -347,14 +347,14 @@ async function rowsStore(reportStorageFaults: boolean | undefined) {
 
 describe("persistence/sqlite: reportStorageFaults", () => {
   for (const { errcode, name } of FAULTS) {
-    it(`a statement that fails with ${name} is thrown as before and health() reports it only with the option`, async () => {
+    it(`a statement that fails with ${name} is thrown as before and health() reports it unless the option is off`, async () => {
       for (const option of [true, false, undefined]) {
         const db = await rowsStore(option);
         const fault = sqliteError(`simulated ${name}`, errcode);
         await withFailingPrepare(/^UPDATE/, () => fault, async () => {
           await expect(db.updateOne("rows", "seed", { name: "alpha" })).rejects.toBe(fault);
         });
-        if (option === true) {
+        if (option !== false) {
           expect(db.health()).toEqual({ ok: false, reason: `persistence/sqlite: storage fault ${name}: simulated ${name}`, restartRequired: false });
         } else {
           expect(db.health()).toEqual({ ok: true });
@@ -363,6 +363,17 @@ describe("persistence/sqlite: reportStorageFaults", () => {
       }
     });
   }
+
+  it("with restartOnStorageFault, requires a restart for an I/O error or a corrupt or foreign file and not for a full disk or a read-only database", async () => {
+    for (const { errcode, name } of FAULTS) {
+      const db = await rowsStore(undefined, true);
+      await withFailingPrepare(/^UPDATE/, () => sqliteError(`simulated ${name}`, errcode), async () => {
+        await expect(db.updateOne("rows", "seed", { name: "alpha" })).rejects.toThrow();
+      });
+      expect(db.health()).toEqual({ ok: false, reason: `persistence/sqlite: storage fault ${name}: simulated ${name}`, restartRequired: name === "IOERR" || name === "CORRUPT" || name === "NOTADB" });
+      db.close();
+    }
+  });
 
   it("the extended result code is reduced to its primary code", async () => {
     const db = await rowsStore(true);
@@ -398,7 +409,7 @@ describe("persistence/sqlite: reportStorageFaults", () => {
     }
   });
 
-  it("checkpoint() and snapshot() that fail are rejected as before and are reported", async () => {
+  it("checkpoint() and snapshot() that fail are rejected as before and are reported, except a snapshot whose copy found its disk full", async () => {
     const checkpoint = await rowsStore(true);
     const walFault = sqliteError("simulated I/O", 10);
     await withFailingExec([{ sql: "PRAGMA wal_checkpoint(TRUNCATE)", error: () => walFault }], async () => {
@@ -408,13 +419,22 @@ describe("persistence/sqlite: reportStorageFaults", () => {
     expect(reasonOf(checkpoint.health())).toContain("IOERR");
     checkpoint.close();
 
+    const copy = join(process.env.TMPDIR ?? tmpdir(), "kestrel-unused-copy.db");
+    const full = await rowsStore(true);
+    const copyFull = sqliteError("simulated full", 13);
+    await withFailingPrepare(/VACUUM INTO/, () => copyFull, async () => {
+      await expect(full.snapshot(copy)).rejects.toBe(copyFull);
+    });
+    expect(full.health()).toEqual({ ok: true });
+    full.close();
+
     const snapshot = await rowsStore(true);
-    const copyFault = sqliteError("simulated full", 13);
+    const copyFault = sqliteError("simulated I/O", 10);
     await withFailingPrepare(/VACUUM INTO/, () => copyFault, async () => {
-      await expect(snapshot.snapshot(join(process.env.TMPDIR ?? tmpdir(), "kestrel-unused-copy.db"))).rejects.toBe(copyFault);
+      await expect(snapshot.snapshot(copy)).rejects.toBe(copyFault);
     });
     expect(snapshot.health()).toMatchObject({ ok: false, restartRequired: false });
-    expect(reasonOf(snapshot.health())).toContain("FULL");
+    expect(reasonOf(snapshot.health())).toContain("IOERR");
     snapshot.close();
   });
 
@@ -464,8 +484,8 @@ describe("persistence/sqlite: reportStorageFaults", () => {
     await seed.checkpoint();
     seed.close();
 
-    const withOption = createPersistenceSqlite({ file, reportStorageFaults: true });
-    const without = createPersistenceSqlite({ file });
+    const withOption = createPersistenceSqlite({ file });
+    const without = createPersistenceSqlite({ file, reportStorageFaults: false });
     expectOk(await withOption.ensureCollection("rows", { name: "string" }));
     expectOk(await without.ensureCollection("rows", { name: "string" }));
     const fd = openSync(file, "r+");
