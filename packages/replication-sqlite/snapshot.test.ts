@@ -176,6 +176,7 @@ function otherThreadWriter(file: string, ms: number): Promise<number> {
       db.exec("BEGIN IMMEDIATE");
       insert.run("other-".padEnd(1500, "o"));
       bump.run();
+      if (workerData.holdMs) Atomics.wait(pause, 0, 0, workerData.holdMs);
       db.exec("COMMIT");
       i++;
       Atomics.wait(pause, 0, 0, 1);
@@ -261,12 +262,13 @@ function copiedBackOnThisThread(file: string): { frames: () => number; largest: 
   return { frames: () => frames, largest: () => largest, stop: () => spy.mockRestore() };
 }
 
-function threadWriter(file: string, options: { ms: number; rowsPerCommit: number; pauseMs: number; gate?: Int32Array }): Promise<number> {
+function threadWriter(file: string, options: { ms: number; rowsPerCommit: number; pauseMs: number; holdMs?: number; unsynced?: boolean; gate?: Int32Array }): Promise<number> {
   const source = `
     const { DatabaseSync } = require("node:sqlite");
     const { workerData, parentPort } = require("node:worker_threads");
     const db = new DatabaseSync(workerData.file);
     db.exec("PRAGMA busy_timeout = 10000; PRAGMA wal_autocheckpoint = 0");
+    if (workerData.unsynced) db.exec("PRAGMA synchronous = OFF");
     const insert = db.prepare("INSERT INTO t (v) VALUES (?)");
     const bump = db.prepare("UPDATE counter SET n = n + 1 WHERE k = 'other'");
     const pause = new Int32Array(new SharedArrayBuffer(4));
@@ -283,6 +285,7 @@ function threadWriter(file: string, options: { ms: number; rowsPerCommit: number
       db.exec("BEGIN IMMEDIATE");
       for (let row = 0; row < workerData.rowsPerCommit; row++) insert.run("other-".padEnd(3800, "o"));
       bump.run();
+      if (workerData.holdMs) Atomics.wait(pause, 0, 0, workerData.holdMs);
       db.exec("COMMIT");
       i++;
       Atomics.wait(pause, 0, 0, workerData.pauseMs);
@@ -1068,6 +1071,29 @@ describe("replication/sqlite WAL before the first generation", () => {
     const databaseBytes = page.page_count * page.page_size;
     reportMeasurement("WAL before the first generation beside a writer without checkpoints", { maxWalMb: maxWal / MB, databaseMb: databaseBytes / MB });
     expect(maxWal).toBeLessThan(databaseBytes / 2);
+    expect((await repl.status()).lastCheckpointAt).not.toBeNull();
+    const generation = expectOk(await repl.sync()).generation;
+    expect(await restored(l.blobs, l.dir)).toMatchObject({ generation, ...fingerprint(l.app), check: "ok" });
+  }, 60_000);
+
+  it("keeps the WAL bounded before the first generation while another thread with its own checkpoints turned off commits more often than a checkpoint takes", async () => {
+    const l = live();
+    const repl = l.start({ checkpointBytes: MB }, { checkIntervalMs: 200 });
+    let writing = true;
+    const writer = threadWriter(l.file, { ms: 4_000, rowsPerCommit: 8, holdMs: 10, pauseMs: 0.05, unsynced: true }).finally(() => {
+      writing = false;
+    });
+    let maxWal = 0;
+    while (writing) {
+      maxWal = Math.max(maxWal, l.walSize());
+      await sleep(5);
+    }
+    await writer;
+    const page = boundaryCast<{ page_count: number; page_size: number }>(l.app.prepare("SELECT page_count, page_size FROM pragma_page_count(), pragma_page_size()").get(), "host");
+    const databaseBytes = page.page_count * page.page_size;
+    reportMeasurement("WAL before the first generation beside a writer that holds the write lock almost all the time", { maxWalMb: maxWal / MB, databaseMb: databaseBytes / MB });
+    expect(databaseBytes).toBeGreaterThan(8 * MB);
+    expect(maxWal).toBeLessThan(4 * MB);
     expect((await repl.status()).lastCheckpointAt).not.toBeNull();
     const generation = expectOk(await repl.sync()).generation;
     expect(await restored(l.blobs, l.dir)).toMatchObject({ generation, ...fingerprint(l.app), check: "ok" });

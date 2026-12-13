@@ -278,6 +278,11 @@ section and later are checked against the rule reference.
 ### Fixed
 
 - `transfer-default`: the manifest summary of `transfer.cancel` names every job it cancels, exports included.
+- `replication-sqlite`: before the first generation the WAL stays bounded beside a writer on another connection or
+  thread that holds the write lock almost all the time. The `wal_checkpoint(RESTART)` of the periodic check took
+  the write lock only if it was free at that instant and otherwise waited for the next check, so the WAL could grow
+  with every commit until the first sync succeeded; a missed `RESTART` now goes to a worker thread that tries again
+  without blocking the event loop.
 
 ## 6.1.0 – 2026-12-12
 

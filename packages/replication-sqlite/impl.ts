@@ -706,6 +706,49 @@ function prepareCopyBack(file: string): Promise<CopyBack | null> {
   });
 }
 
+const RESTART_RETRY_MS = 1000;
+const RESTART_PROBE_MS = 0.5;
+
+const RESTART = `
+const { DatabaseSync } = require("node:sqlite");
+const { parentPort, workerData } = require("node:worker_threads");
+const signal = new Int32Array(workerData.signal);
+const db = new DatabaseSync(workerData.file);
+let restarted = false;
+try {
+  const restart = db.prepare("PRAGMA wal_checkpoint(RESTART)");
+  const until = Date.now() + workerData.ms;
+  while (!restarted && Atomics.load(signal, 0) === 0 && Date.now() < until) {
+    restarted = restart.get().busy === 0;
+    if (!restarted) Atomics.wait(signal, 0, 0, workerData.probeMs);
+  }
+} finally {
+  db.close();
+}
+parentPort.postMessage(restarted);
+`;
+
+function restartOnWorker(file: string): { done: Promise<boolean>; cancel: () => void } {
+  const signal = new Int32Array(new SharedArrayBuffer(4));
+  const cancel = (): void => {
+    Atomics.store(signal, 0, 1);
+    Atomics.notify(signal, 0);
+  };
+  let worker: Worker;
+  try {
+    worker = new Worker(RESTART, { eval: true, workerData: { file, signal: signal.buffer, ms: RESTART_RETRY_MS, probeMs: RESTART_PROBE_MS }, execArgv: ["--disable-warning=ExperimentalWarning"] });
+  } catch {
+    return { done: Promise.resolve(false), cancel };
+  }
+  worker.unref();
+  const done = new Promise<boolean>((resolve) => {
+    worker.once("message", (restarted: unknown) => resolve(restarted === true));
+    worker.once("error", () => resolve(false));
+    worker.once("exit", () => resolve(false));
+  });
+  return { done, cancel };
+}
+
 async function copyBackOnWorker(file: string): Promise<void> {
   const copyBack = await prepareCopyBack(file);
   if (copyBack === null) return;
@@ -775,6 +818,7 @@ export function createReplicationSqlite(config: Config, blobs: Blobstore, now: (
   void settling?.then(() => {
     settling = null;
   });
+  let restarting: { cancel: () => void } | null = null;
   const walState = (): WalState => boundaryCast<WalState | undefined>(writeLock.prepare("PRAGMA wal_checkpoint(PASSIVE)").get(), "host") ?? { busy: 1, log: -1, checkpointed: -1 };
   const walContentBytes = (): number => {
     const { log } = walState();
@@ -888,6 +932,7 @@ export function createReplicationSqlite(config: Config, blobs: Blobstore, now: (
       if (isErr(listing)) return listing;
       observe(listing.value);
     }
+    restarting?.cancel();
     if (settling) await settling;
     if (closed) return ok(null);
     const halted = (): boolean => closed || (stopping && generation !== null);
@@ -1095,7 +1140,18 @@ export function createReplicationSqlite(config: Config, blobs: Blobstore, now: (
     const state = walState();
     if (state.log <= 0 || WAL_HEADER_SIZE + state.log * frameSize(pageSize) < config.checkpointBytes) return;
     const restarted = boundaryCast<WalState | undefined>(writeLock.prepare("PRAGMA wal_checkpoint(RESTART)").get(), "host");
-    if (restarted?.busy === 0) lastCheckpointAt = now();
+    if (restarted?.busy === 0) {
+      lastCheckpointAt = now();
+      return;
+    }
+    const retry = restartOnWorker(file);
+    restarting = retry;
+    const retried = retry.done.then((done) => {
+      if (done && !closed) lastCheckpointAt = now();
+      if (settling === retried) settling = null;
+      if (restarting === retry) restarting = null;
+    });
+    settling = retried;
   };
   const timer = setInterval(() => {
     if (closed || stopping || sealedAs !== null) return;
@@ -1297,6 +1353,7 @@ export function createReplicationSqlite(config: Config, blobs: Blobstore, now: (
         if (generation === null) {
           const cleared = await removeOrphan();
           if (isErr(cleared)) return cleared;
+          restarting?.cancel();
           if (settling) await settling;
           if (walState().log === 0 && dataVersion() === openedVersion) return ok(null);
           const snap = await takeSnapshot();
@@ -1343,15 +1400,18 @@ export function createReplicationSqlite(config: Config, blobs: Blobstore, now: (
       handled = true;
     },
     settled: async () => {
+      restarting?.cancel();
       if (settling) await settling;
     },
     quiesce() {
       stopping = true;
+      restarting?.cancel();
       signalStop();
     },
     close() {
       closed = true;
       clearInterval(timer);
+      restarting?.cancel();
       signalStop();
       if (holding) release();
       conn.close();

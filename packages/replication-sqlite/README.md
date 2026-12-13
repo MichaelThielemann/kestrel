@@ -146,6 +146,10 @@ runs `wal_checkpoint(PASSIVE)` as well, for a writer that turned those checkpoin
 starting over, so when the WAL still holds `checkpointBytes` of frames after it, the check runs
 `wal_checkpoint(RESTART)`: it takes the write lock for the copy, without waiting for it, so that no commit
 lands meanwhile and the next writer starts the WAL over; `lastCheckpointAt` is set only when it finishes.
+When another connection holds the write lock at that moment, the `RESTART` goes to a worker thread with a
+connection of its own, which tries again every half millisecond for up to a second, each try without waiting
+for the lock, so that a writer that holds the write lock almost all the time still leaves it a gap and the event
+loop never waits; the check starts no other until that worker ends, and a snapshot, a seal or `close()` ends it.
 The check pauses from the moment a snapshot starts reading until it is uploaded or given up, since the
 frames committed meanwhile belong to the generation it starts. A WAL of `checkpointBytes` or more that the
 file already has when the module opens it, left behind by a process that ended without closing the
