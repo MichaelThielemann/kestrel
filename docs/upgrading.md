@@ -803,6 +803,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`data/reserved-field-stored`](#data-reserved-field-stored) | data | none (warning) | the `data` command counted a stored value under a field named `sortable` or `filter` |
 | [`data/json-body-limit`](#data-json-body-limit) | data | none (warning) | a stored document of a content collection whose columns add up to more than the JSON body limit (`http.maxJsonBodyBytes`, 1 MiB by default, or `http.maxBodyBytes` if smaller), which no editor can save from 7.0 on |
 | [`data/column-type`](#data-column-type) | data | none (error) | a field of the content model whose `persistence-sqlite` column is stored as the other kind of type, text against number, which 7.0 refuses to open |
+| [`data/password-hash`](#data-password-hash) | data | none (error) | an `authn-multi` account whose stored password hash checks no password, such as a `scrypt$` hash with more than three parts, which can no longer sign in from 7.0 |
 | [`steps/closed-event-input`](#steps-closed-event-input) | source | manual | an event-triggered pipeline's step closes its input schema |
 | [`modules/emits`](#modules-emits) | source | ask / auto / manual (warning) | a local module's heuristic `.emit(` calls, undeclared in `emits` |
 | [`modules/media-public-path`](#modules-media-public-path) | source | auto (warning) | `images-default`'s `publicPath` not matching `media-default`'s |
@@ -894,7 +895,7 @@ that has further parts checks no password. From 7.0.0 on authn-single refuses to
 and authn-multi with such a `bootstrap.passwordHash` while there is no user yet; 6.x started with a warning. Write
 a new hash with `hashPassword()`. A hash with further parts was read from its first three parts before 7.0.0; an
 account whose stored hash has them signs in no more and gets a new password from another admin through
-`authn.setPassword`.
+`authn.setPassword`. [`data/password-hash`](#data-password-hash) lists such accounts before the update.
 
 #### authn-hash-format
 From 7.0.0 on `hashPassword` writes `scrypt2$<N>$<r>$<p>$<salt>$<hash>` by default, and authn-multi's `hashFormat`
@@ -1284,6 +1285,19 @@ the collection, the field, the declared type and the stored one. A different typ
 for `REAL`, a column without a type, a field without a column and a column outside the model are not listed. The tool
 reads the verified copy only. There is no fix: [declare the field with its stored type again, or move the values to a
 new field](#a-field-whose-column-has-a-type-of-the-other-kind-stops-the-start).
+
+#### data-password-hash
+`data/password-hash` reads the `authn_users` collection of the copy and gives each stored `passwordHash` to the check
+`authn-multi` runs at sign-in (`checkPasswordHash` of the contracts). It reports, in one error, every account whose hash
+is a `scrypt$` hash that checks no password: with more than three parts, with a salt or hash that is not hex of even
+length, or with a hash under 16 bytes. 6.x read a hash with further parts from its first three, so such an account could
+sign in until the update; from 7.0 it cannot. The finding counts the accounts per reason and names up to twenty by user
+name and id, never the hash. A hash in `scrypt2` format or in the three-part format that checks a password is not
+listed, and neither is a collection the project does not have.
+
+There is no fix. Give each account a new password before or after the update: another admin does it with
+`authn.setPassword`, and on a stopped server `kestrel user set-password <name>` does, which also covers the only admin
+(see "Locked out" in the `authn-multi` README).
 
 #### deps-kestrel-range
 A `@michaelthielemann/kestrel*` dependency is not on a 6.x range; `deps/mixed-majors` fires when

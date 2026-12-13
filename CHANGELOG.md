@@ -302,7 +302,8 @@ section and later are checked against the rule reference.
   one that checks no password; it was read from its first three parts. In a config value it fails the start of
   `authn-single` and `authn-multi`; an account whose stored hash has further parts signs in no more and logs a
   warning, and another admin gives it a new password with `authn.setPassword` (see `authn-multi`'s README).
-  Upgrade rule: `authn/password-hash`
+  `kestrel upgrade data` lists such accounts by user name and id.
+  Upgrade rule: `authn/password-hash`, `data/password-hash`
 - `contracts`, `authn-multi`: `hashPassword` and `hashPasswordAsync` write `scrypt2$<N>$<r>$<p>$<salt>$<hash>` by
   default, and `authn-multi`'s `hashFormat` defaults to `"scrypt2"`, so it writes `scrypt2` for new users and password
   changes and rehashes a three-part hash at the next successful login or password confirmation. kestrel before 6.1.0
