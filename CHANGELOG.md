@@ -117,7 +117,7 @@ section and later are checked against the rule reference.
   updating; with a localized field this was already refused. Two codes that share a column (`de-CH` and `de_CH`) are
   still refused only when a field is localized.
 
-  Upgrade rule: `boot/<code>`
+  Upgrade rule: `boot/<code>`, `config/locale-code`
 - `content-default`: **the field names `sortable` and `filter` are reserved.** `validateModel` refuses a type that
   declares one, as it does for a name that starts with `_`, because `sortable` is a step argument of `content.list`
   and `filter` is reserved for one, and neither is a fixed filter. 6.x kept `?sortable=x` a fixed filter on a type with such a field and warned.

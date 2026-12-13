@@ -519,7 +519,8 @@ one the route's `liveWhen` names. No rule edits this, because the right entry is
   boot with `step-argument`; 6.x warned and built it. `kestrel upgrade check` shows it as `boot/<code>` with the
   pipeline and the step. Fix the argument or the model.
 - A locale code in `locales` or `defaultLocale` outside letters, digits, `_` and `-` fails the boot even when no field
-  is localized. Rename the code, and the URL prefixes and `?locale=` values that carry it.
+  is localized. Rename the code, and the URL prefixes and `?locale=` values that carry it;
+  [`config/locale-code`](#config-locale-code) finds the codes in `kestrel.config.*` before the update.
 - A type with a field named `sortable` or `filter` fails the boot. Rename the field and move its stored values: for a
   `persistence-sqlite` collection that is a new column and an `UPDATE` that copies the old one. No rule renames
   these two names.
@@ -782,6 +783,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`deps/host-outdated`](#deps-host-outdated), `deps/host-refused` | source | manual | a direct dependency whose plugin is not built for this version, or whose `kestrel` field is refused |
 | [`offer/event-queue`](#offer-event-queue) | source | none / ask / auto | the switch from `events-direct` to `events-queue` |
 | [`cron/syntax`](#cron-syntax) | source | manual (error) | a cron trigger in `kestrel.config.*` whose expression leaves the documented syntax, which 7.0 refuses with `invalid-trigger` |
+| [`config/locale-code`](#config-locale-code) | source | manual (error) | a locale code in `content-default`'s `locales` or `defaultLocale` outside letters, digits, `_` and `-`, which 7.0 refuses at boot also when no field is localized |
 | [`boot/<code>`](#boot-code) | boot | manual | any boot error no rule above claims |
 | `boot/not-checked` | boot | none (warning) | a module or pipeline `checkBoot()` could not check safely |
 | `load/failed` | source | manual | a config, module or pipeline file that failed to load |
@@ -1093,6 +1095,17 @@ There is no fix, because the intended expression is the project's decision. Writ
 what the schedule did before. A trigger that is not written as an object literal with a string `cron` in a
 `kestrel.config.*` (a computed expression, triggers built in another file) is not read; after the update the boot fails
 with `invalid-trigger` for it and `boot/<code>` lists it.
+
+#### config-locale-code
+`config/locale-code` reads the `content-default` entry of the module list in every `kestrel.config.*` and reports each
+string in `locales` and `defaultLocale` that has a character outside letters, digits, `_` and `-`, with the file, the
+line and the key. 6.x refuses such a code only when a field is localized; otherwise the model boots and the module
+warns. 7.0 refuses it in every model.
+
+There is no fix. The code is also part of the URL prefixes and `?locale=` values the site serves, and for a localized
+field of a `persistence-sqlite` collection it names the stored columns `<field>__<locale>`, so renaming it means moving
+those values to the new column too. A code that is not a plain string in the config literal, or a `content-default`
+config that is not written inline, is not read; the 7.0 boot refuses it and `boot/<code>` lists it.
 
 #### deps-kestrel-range
 A `@michaelthielemann/kestrel*` dependency is not on a 6.x range; `deps/mixed-majors` fires when
