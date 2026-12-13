@@ -20,7 +20,7 @@ const OVER_LIMIT: Readonly<Record<string, number>> = {
   "packages/persistence-sqlite/impl.ts": 645,
   "packages/replication-sqlite/impl.ts": 1429,
   "packages/site-default/paths.ts": 839,
-  "packages/upgrade/src/cli-run.ts": 1090,
+  "packages/upgrade/src/cli-run.ts": 1091,
   "packages/upgrade/src/data.ts": 710,
   "packages/upgrade/src/edits.ts": 1025,
 };

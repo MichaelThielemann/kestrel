@@ -1,0 +1,12 @@
+{
+  "name": "upgrade-fixture-restore-checksum",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@michaelthielemann/kestrel": "^6.0.1",
+    "@michaelthielemann/kestrel-backup-blobstore": "^6.0.1",
+    "@michaelthielemann/kestrel-cli": "^6.0.1",
+    "@michaelthielemann/kestrel-persistence-sqlite": "^6.0.1",
+    "@michaelthielemann/kestrel-replication-sqlite": "^6.0.1"
+  }
+}

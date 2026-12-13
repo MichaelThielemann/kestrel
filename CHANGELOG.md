@@ -236,8 +236,9 @@ section and later are checked against the rule reference.
   new last argument to restore such a replica and name its objects in `unverified`, still checking every checksum
   that exists; `kestrel-ops` passes it for a generation whose `sealed.json` names no Kestrel version. The results of
   `prepareRestore` and `restoreWhenMissing` of `kestrel-backup-blobstore/impl` no longer carry `verified`.
+  `kestrel upgrade check` reports a project that lists either module and comes from before 6.1.
 
-  Upgrade rule: none, by hand
+  Upgrade rule: `storage/restore-checksum`
 - `replication-sqlite`: the rebuild of a missing file at the start refuses a generation whose snapshot is stamped
   more than five minutes after the machine's time, before it writes anything, instead of restoring it and
   reporting the boot warning `generation-ahead`, which is gone. The boot error names the generation and says to
@@ -311,6 +312,7 @@ section and later are checked against the rule reference.
 
 ### Added
 
+- `upgrade`: `SourceRuleContext` and `RuleContext` carry `from`, the version `--from` names, for a rule whose finding depends on it.
 - `core`: `jsonBodyLimit(maxBodyBytes?, maxJsonBodyBytes?)` returns the limit the HTTP trigger applies to a body that
   is not `multipart/form-data`, the smaller of the two with their configuration defaults, and
   `DEFAULT_MAX_BODY_BYTES` (10 MiB) names the default of `http.maxBodyBytes`. `kestrel upgrade data` measures stored

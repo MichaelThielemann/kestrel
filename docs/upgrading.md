@@ -832,6 +832,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`config/locale-code`](#config-locale-code) | source | manual (error) | a locale code in `content-default`'s `locales` or `defaultLocale` outside letters, digits, `_` and `-`, which 7.0 refuses at boot also when no field is localized |
 | [`model/reserved-field-name`](#model-reserved-field-name) | source | manual (error) | a content type of `content-default` with a field named `sortable` or `filter`, which 7.0 refuses at boot |
 | [`audit/retention-days`](#audit-retention-days) | source | ask / auto (warning) | an `audit-persistence` entry of `kestrel.config.*` without `retentionDays`, whose 7.0 default of 90 days lets the next `audit.prune` delete older entries |
+| [`storage/restore-checksum`](#storage-restore-checksum) | source | manual (warning) | a `replication-sqlite` or `backup-blobstore` entry of `kestrel.config.*` in a project that comes from before 6.1, which wrote no checksums, so that 7.0 refuses to restore its snapshots, segments and backups |
 | [`boot/<code>`](#boot-code) | boot | manual | any boot error no rule above claims |
 | `boot/not-checked` | boot | none (warning) | a module or pipeline `checkBoot()` could not check safely |
 | `load/failed` | source | manual | a config, module or pipeline file that failed to load |
@@ -1226,6 +1227,16 @@ in the config, where you can shorten it. The question is `retention-days:<file>:
 counting the module's entries in that file from 0. An entry that already has `retentionDays`, one whose `config` is not
 an object literal or spreads another object, and a project without the module give no finding.
 
+#### storage-restore-checksum
+`storage/restore-checksum` reports each `replication-sqlite` and `backup-blobstore` entry of the module list in every
+`kestrel.config.*`, with the file and the line, when the project comes from a version below 6.1.0. 6.0 and earlier wrote
+no SHA-256 checksum next to a snapshot, a WAL segment or a backup, and 7.0 refuses to restore one without it. The rule
+cannot see the stored objects; it names the module, and the finding links to [Restores need a
+checksum](#restores-need-a-checksum), which gives the steps for a project with `kestrel-ops`, one without it, and one on
+a disk that is empty at every start. Pass `--from <version>` so that a project that already runs 6.1.0 or later, and
+has written checksums, gets no finding; without `--from` the rule reports every project that lists either module.
+There is no fix, because the steps run against the running instance.
+
 #### model-reserved-field-name
 `model/reserved-field-name` reads the `content-default` entry of the module list in every `kestrel.config.*` and reports
 each field named `sortable` or `filter` of a type in `types.<type>.fields`, with the file, the line and the path. In 6.x
@@ -1568,7 +1579,7 @@ classification never imports a plugin.
   reaches every project. A rule's `check(ctx)` gets the full `RuleContext` (a loaded project, its boot
   check, both preview forms) and runs only once the project loaded, unless it declares
   `needs: "source"`: such a rule gets the smaller `SourceRuleContext` instead (`root`, `scratch`,
-  `readFile`, `answers` — no project, boot check or preview) and runs whether or not the project
+  `readFile`, `answers`, and `from` when `--from` names one — no project, boot check or preview) and runs whether or not the project
   loaded this round, so it still finds and fixes what never depended on that — a dependency range in
   `package.json`, say, the way the built-in `deps/kestrel-range` does. Declare `needs: "source"` only
   for a rule that genuinely reads and edits files by their own path; one that reaches into

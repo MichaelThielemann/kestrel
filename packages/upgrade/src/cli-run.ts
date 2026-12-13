@@ -404,7 +404,7 @@ async function buildReport(root: string, entry: string | undefined, options: Bui
     const unsetEnvWarning = unsetEnvFinding(unsetEnv);
     if (unsetEnvWarning !== undefined) findings.push(unsetEnvWarning);
 
-    const sourceCtx: SourceRuleContext & { pluginKind?: string } = { root: scratch.dir, scratch: scratch.dir, readFile: readFileOrUndefined, answers: options.answers, ...(plugin === undefined ? {} : { pluginKind: plugin.kind }) };
+    const sourceCtx: SourceRuleContext & { pluginKind?: string } = { root: scratch.dir, scratch: scratch.dir, readFile: readFileOrUndefined, answers: options.answers, ...(options.range?.from === undefined ? {} : { from: options.range.from }), ...(plugin === undefined ? {} : { pluginKind: plugin.kind }) };
     for (const rule of rules) {
       if (rule.needs !== "source") continue;
       try {
@@ -540,6 +540,7 @@ async function buildReport(root: string, entry: string | undefined, options: Bui
         bootCheck,
         readFile: readFileOrUndefined,
         answers: options.answers,
+        ...(options.range?.from === undefined ? {} : { from: options.range.from }),
         ...(locateSteps === undefined ? {} : { locateSteps }),
         ...(locateModelFields === undefined ? {} : { locateModelFields }),
         ...(switchEdits === undefined ? {} : { switchEdits }),

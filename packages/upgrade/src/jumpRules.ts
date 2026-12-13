@@ -6,6 +6,7 @@ import { localeCodeRule } from "./ruleLocaleCode.ts";
 import { mfaCheckRule } from "./ruleMfaCheck.ts";
 import { publicWriteRule } from "./rulePublicWrite.ts";
 import { reservedFieldNameRule } from "./ruleReservedFieldName.ts";
+import { restoreChecksumRule } from "./ruleRestoreChecksum.ts";
 import { stepEffectRule } from "./ruleStepEffect.ts";
 
 /**
@@ -13,4 +14,4 @@ import { stepEffectRule } from "./ruleStepEffect.ts";
  * carries `since` with the version that made it, so `--from` drops it for a project that already has the change.
  * A jump rule stays in this list for one major; the CLI of that major keeps it afterwards.
  */
-export const JUMP_RULES: readonly Rule[] = [cronSyntaxRule, localeCodeRule, reservedFieldNameRule, publicWriteRule, stepEffectRule, passwordHashRule, hashFormatRule, mfaCheckRule, auditRetentionRule];
+export const JUMP_RULES: readonly Rule[] = [cronSyntaxRule, localeCodeRule, reservedFieldNameRule, publicWriteRule, stepEffectRule, passwordHashRule, hashFormatRule, mfaCheckRule, auditRetentionRule, restoreChecksumRule];

@@ -38,6 +38,13 @@ function below(from: Version, since: Version): boolean {
   return from.prerelease;
 }
 
+/** Whether version `from` is below version `than`, a prerelease below its release; `false` when either is not a plain version, so a caller that asks "is the project older" treats an unreadable start as not older. */
+export function versionBelow(from: string, than: string): boolean {
+  const a = parse(from);
+  const b = parse(than);
+  return a !== undefined && b !== undefined && below(a, b);
+}
+
 /**
  * Keeps the rules that apply to a project coming from `from`: every rule without `since`, and a rule
  * with `since` only while `from` is below it (a prerelease is below its release). Without `from`

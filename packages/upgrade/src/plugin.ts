@@ -144,6 +144,8 @@ export interface SourceRuleContext {
   scratch: string;
   readFile(file: string): string | undefined;
   answers: ReadonlyMap<string, string>;
+  /** The kestrel version the project comes from (`--from`), when the run names it; a rule whose finding depends on that version reads it here, since `since` only drops the whole rule. */
+  from?: string;
 }
 
 export interface RuleContext {
@@ -154,6 +156,8 @@ export interface RuleContext {
   readFile(file: string): string | undefined;
   /** Answers already known for this run (from `--answers`, a TTY prompt, or a `--yes` default), so a rule whose question only makes sense after another one's answer can look it up. */
   answers: ReadonlyMap<string, string>;
+  /** As {@link SourceRuleContext.from}. */
+  from?: string;
   /** The active plugin's own step-list locator, when it supplies one; a rule that edits a pipeline's step list passes it through to `insertPipelineStep`. */
   locateSteps?: StepListLocator;
   /** The active plugin's own content-model locator, when it supplies one; a rule that edits a content type's fields passes it through to `renameContentField` or `removeContentFieldProperty`. */
