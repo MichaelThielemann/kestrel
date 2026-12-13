@@ -64,7 +64,8 @@ describe("events/queue worker", () => {
     queue.setDelivery([{ event: "x", pipeline: "p1" }], run);
     await queue.enqueue("x", { id: "1" });
     expect(await queue.tick()).toBe(1);
-    expect(seen).toEqual([{ pipeline: "p1", input: { trigger: { kind: "event", name: "x" }, payload: { id: "1" } } }]);
+    const [row] = await rows();
+    expect(seen).toEqual([{ pipeline: "p1", input: { trigger: { kind: "event", name: "x", deliveryId: row?.id }, payload: { id: "1" } } }]);
     expect(await rows()).toMatchObject([{ state: "done", attempts: 0, finishedAt: 1_000_000, lockedAt: null, lockedBy: null }]);
   });
 
@@ -120,6 +121,50 @@ describe("events/queue worker", () => {
     clock.t += 10_000;
     await queue.tick();
     expect(seenIds).toEqual(["fixed-id", "fixed-id"]);
+  });
+
+  it("passes the row id as the trigger's deliveryId, the same on every redelivery and distinct per pipeline", async () => {
+    const { queue, clock, rows } = await make();
+    const seen: { pipeline: string; deliveryId: string | undefined }[] = [];
+    let failed = false;
+    const run: Runner = async (pipeline, input) => {
+      seen.push({ pipeline, deliveryId: input.trigger.deliveryId });
+      if (pipeline === "p1" && !failed) {
+        failed = true;
+        return { runId: "r", status: 500, error: "fail", code: "INTERNAL", retryable: false };
+      }
+      return OK;
+    };
+    queue.setDelivery([{ event: "x", pipeline: "p1" }, { event: "x", pipeline: "p2" }], run);
+    await queue.enqueue("x", {});
+    const ids = new Map((await rows()).map((row) => [row.pipeline, row.id]));
+    await queue.tick();
+    clock.t += 10_000;
+    await queue.tick();
+    expect(seen).toEqual([
+      { pipeline: "p1", deliveryId: ids.get("p1") },
+      { pipeline: "p2", deliveryId: ids.get("p2") },
+      { pipeline: "p1", deliveryId: ids.get("p1") },
+    ]);
+    expect(ids.get("p1")).not.toBe(ids.get("p2"));
+  });
+
+  it("keeps the deliveryId of a fanned-out row and of a dead row retried by hand", async () => {
+    const { queue, clock, rows } = await make({ maxAttempts: 1 });
+    const seen: (string | undefined)[] = [];
+    const run: Runner = async (_pipeline, input) => {
+      seen.push(input.trigger.deliveryId);
+      return seen.length === 1 ? { runId: "r", status: 500, error: "fail", code: "INTERNAL", retryable: false } : OK;
+    };
+    await queue.enqueue("x", {});
+    queue.setDelivery([{ event: "x", pipeline: "p1" }], run);
+    await queue.tick();
+    const [dead] = await rows();
+    expect(dead).toMatchObject({ state: "dead", pipeline: "p1" });
+    expectOk(await queue.retryDead(dead!.id));
+    clock.t += 1;
+    await queue.tick();
+    expect(seen).toEqual([dead!.id, dead!.id]);
   });
 
   it("retries with backoff and ends done after a pipeline fails twice", async () => {

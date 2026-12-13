@@ -18,7 +18,7 @@ steps and in-process callers of `kestrel.run` can read it but not change it.
 export interface Context {
   readonly runId: string;               // assigned by the runner, never derivable from payload or headers
   requestId?: string;                   // from the X-Request-Id header, if short printable ASCII
-  trigger: { kind: "http" | "event" | "cron"; name: string };
+  trigger: { kind: "http" | "event" | "cron"; name: string; deliveryId?: string }; // deliveryId: same on every redelivery of one event to one pipeline, from a bus that redelivers
   payload: Record<string, unknown>;     // { ...query, ...body } for HTTP, event data, ...
   body: Record<string, unknown>;        // the HTTP body alone (the payload for other triggers)
   query: Record<string, unknown>;       // the HTTP query parameters alone, as strings (empty for other triggers)

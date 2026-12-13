@@ -334,6 +334,12 @@ section and later are checked against the rule reference.
 
 ### Added
 
+- `core`: `Trigger` has an optional `deliveryId`, the id of one delivery of an event to one pipeline: the same on every
+  redelivery of it and different for every other, so a step can recognise a run it already handled. `events-queue`
+  sets it to the id of the queue row it delivers; an event bus that never redelivers leaves it out.
+- `audit-persistence`: `audit.recordModuleEvent:<member>` stores the trigger's `deliveryId` as the entry's `eventId`,
+  so a repeated delivery of the same event through `events-queue` records nothing; without a `deliveryId` every
+  delivery records an entry as before.
 - `persistence-sqlite`: `@michaelthielemann/kestrel-persistence-sqlite/impl` exports `incompatibleColumns`, the check
   behind the `CONFLICT` of `ensureCollection`, with `IncompatibleColumn`, `TableColumn` and `COLUMN_TYPE`, the SQLite
   type of each field type. `kestrel-upgrade` depends on the package and runs the check on the stored columns.

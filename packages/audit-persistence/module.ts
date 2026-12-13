@@ -169,7 +169,7 @@ export default defineModule({
         if (ctx.trigger.kind !== "event") return ctx.fail("VALIDATION", "audit.recordModuleEvent: records only in a run an event started");
         const entry = entryFromModuleEvent(ctx.trigger.name, ctx.payload, userMember, Date.now());
         if (typeof entry === "string") return ctx.fail("VALIDATION", `audit.recordModuleEvent: ${entry}`);
-        const recorded = await recordAndLog(audit, entry);
+        const recorded = await recordAndLog(audit, ctx.trigger.deliveryId === undefined ? entry : { ...entry, eventId: ctx.trigger.deliveryId });
         if (isErr(recorded)) return ctx.fail(recorded.error);
         return ok(ctx);
       };
@@ -202,7 +202,7 @@ export default defineModule({
     recordActor: { effect: "write", summary: "Persist an audit log entry for an emitted event with its caller and address but without its params and id, so it names no one the event was about", reads: ["payload"], writes: [], input: { type: "object", additionalProperties: true } },
     recordModuleEvent: (userMember: string) => ({
       effect: "write" as const,
-      summary: `Persist an audit log entry for an event a module declares in its emits and raises with its own data, without an event envelope: the event named by the trigger, the time of recording, the acting user from ${userMember}, and as params the other members that are strings (at most 256 characters), numbers, booleans or plain objects of counts (as JSON); its log line's category is that of audit.record`,
+      summary: `Persist an audit log entry for an event a module declares in its emits and raises with its own data, without an event envelope: the event named by the trigger, the trigger's deliveryId as eventId when the event bus gives one (a redelivery records nothing), the time of recording, the acting user from ${userMember}, and as params the other members that are strings (at most 256 characters), numbers, booleans or plain objects of counts (as JSON); its log line's category is that of audit.record`,
       reads: ["payload"],
       writes: [],
       input: { type: "object", additionalProperties: true },

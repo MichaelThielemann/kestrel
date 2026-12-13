@@ -267,7 +267,7 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
     if (!delivery) return "events/queue: no delivery installed yet";
     if (!row.pipeline) return "events/queue: row names no pipeline";
     const runId = typeof row.payload.runId === "string" ? row.payload.runId : undefined;
-    const res = await delivery.run(row.pipeline, { trigger: { kind: "event", name: row.name }, payload: row.payload, ...(runId === undefined ? {} : { parentRunId: runId }) });
+    const res = await delivery.run(row.pipeline, { trigger: { kind: "event", name: row.name, deliveryId: row.id }, payload: row.payload, ...(runId === undefined ? {} : { parentRunId: runId }) });
     if (res.status >= 400) return res.error ?? res.code ?? `status ${res.status}`;
     return undefined;
   }

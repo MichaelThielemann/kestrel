@@ -573,6 +573,23 @@ describe("audit/persistence recordModuleEvent", () => {
     expect(lists.result).toMatchObject({ total: 1 });
   });
 
+  it("records a redelivery of the same delivery once, keyed by the trigger's deliveryId, and every other delivery anew", async () => {
+    const { instance, db } = await boot();
+    const delivered = { ...finished, deliveryId: "row-1:auditTransfer" };
+    for (const trigger of [delivered, delivered, { ...finished, deliveryId: "row-2:auditTransfer" }]) {
+      expect((await runPipeline(recordModuleEvent, { trigger, payload: FINISHED }, { modules: [{ module, instance }] })).status).toBe(200);
+    }
+    const entries = expectOk(await db.findMany<{ id: string; eventId: string | null }>(COLLECTION, {}, { sort: { eventId: "asc" } })).items;
+    expect(entries.map((entry) => entry.eventId)).toEqual(["row-1:auditTransfer", "row-2:auditTransfer"]);
+  });
+
+  it("records every delivery of a trigger without a deliveryId", async () => {
+    const { instance, db } = await boot();
+    await runPipeline(recordModuleEvent, { trigger: finished, payload: FINISHED }, { modules: [{ module, instance }] });
+    await runPipeline(recordModuleEvent, { trigger: finished, payload: FINISHED }, { modules: [{ module, instance }] });
+    expect(expectOk(await db.count(COLLECTION, { event: "transfer.finished" }))).toBe(2);
+  });
+
   it("lets audit.anonymize remove the user it recorded", async () => {
     const { instance, db } = await boot();
     await runPipeline(recordModuleEvent, { trigger: finished, payload: FINISHED }, { modules: [{ module, instance }] });

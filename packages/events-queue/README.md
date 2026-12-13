@@ -29,7 +29,10 @@ process with `lockedAt`, `lockedBy`, `startedAt` and `attempts`, oldest lock fir
 `abandoned by an administrator` (404 for any other row), from where `events.retryDead:one` can
 requeue it; a run of that row that is still going ends without changing it. Delivery is therefore
 at least once
-per pipeline; a listener pipeline must be idempotent (`payload.eventId` is the dedup key). The
+per pipeline; a listener pipeline must be idempotent. `ctx.trigger.deliveryId` is the id of the row
+the run delivers: the same on every redelivery of that row and different for every other pipeline
+and event, so it is the dedup key for any event; `payload.eventId` is one too for an event a pipeline
+emitted, but it is the same for every pipeline subscribed to that event. The
 triggering pipeline does not wait for delivery; `emit` rejects only when the row cannot be
 written, and the `events.emit` step then fails the run with the persistence error (503
 `TRANSIENT`) instead of dropping the event.

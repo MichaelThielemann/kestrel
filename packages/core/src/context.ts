@@ -8,6 +8,13 @@ export type TriggerKind = "http" | "event" | "cron";
 export interface Trigger {
   kind: TriggerKind;
   name: string;
+  /**
+   * For an event trigger, the id of this delivery of the event to this pipeline: the same on every redelivery of it
+   * (after a failed attempt, an expired lock or a retry from the dead-letter state) and different for every other
+   * delivery, so a step can recognise a run it already handled. Set by an event bus that can deliver the same event
+   * again, such as `events/queue`; absent otherwise.
+   */
+  deliveryId?: string;
 }
 
 declare global {

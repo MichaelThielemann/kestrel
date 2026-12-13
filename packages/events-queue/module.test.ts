@@ -304,7 +304,8 @@ describe("events/queue in a booted instance", () => {
     expect(order).toEqual(["create"]);
     await new Promise((r) => setTimeout(r, 50));
     expect(order).toEqual(["create", "listen"]);
-    expect(seen?.trigger).toEqual({ kind: "event", name: "doc.created" });
+    expect(typeof seen?.trigger.deliveryId).toBe("string");
+    expect(seen?.trigger).toEqual({ kind: "event", name: "doc.created", deliveryId: seen?.trigger.deliveryId });
     expect(seen?.payload).toMatchObject({ event: "doc.created", id: "doc-1", runId: res.runId });
     await kestrel.stop();
   });
