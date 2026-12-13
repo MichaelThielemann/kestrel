@@ -14,17 +14,72 @@ stop with exit code `2` and name the command to run first.
 
 ## Coming from 5.x
 
-Upgrade to 6.x first, with the 6.x CLI and the guide of that major:
+Version 6 of the CLI runs the rules for the upgrade from 5.8 to 6.0; this version does not have them.
+Upgrade a 5.x project to 6.x first, with `npx @michaelthielemann/kestrel-cli@6 upgrade`:
 
 ```
 npx -y @michaelthielemann/kestrel-cli@6 upgrade check
 ```
 
-The guide is `docs/upgrading.md` at the `v6.1.0` tag. A deployed environment that
-`@michaelthielemann/kestrel-ops` manages also finishes that update with the 6.x CLI: run
-`kestrel update cleanup` for an update from before 6 before the switch to 7, since ops 7 no longer
-reads a running release below 6. Then follow the steps below from 6.x; [6.x → 7.0](#6x--70) lists
-what changes in 7.0.
+The guide for that step, with a section for every rule of version 6, is
+[`docs/upgrading.md` at the `v6.1.0` tag](https://github.com/MichaelThielemann/kestrel/blob/v6.1.0/docs/upgrading.md).
+The 6.x CLI links each finding to a section of this page on `main`; the link of a rule this version no
+longer has leads here, and the guide at `v6.1.0` describes that rule.
+
+A deployed environment that `@michaelthielemann/kestrel-ops` manages also finishes that update with the
+6.x CLI: run `kestrel update cleanup` for an update from before 6 before the switch to 7, since ops 7 no
+longer reads a running release below 6. Then follow the steps below from 6.x;
+[6.x → 7.0](#6x--70) lists what changes in 7.0.
+
+<a id="authz-anonymous-read-only"></a>
+<a id="authz-field-grant-unknown"></a>
+<a id="authz-media-list"></a>
+<a id="boot-dependency-cycle"></a>
+<a id="delivery-export-llms"></a>
+<a id="delivery-index-triggers"></a>
+<a id="delivery-robots-policy"></a>
+<a id="delivery-site-url"></a>
+<a id="deps-zod-range"></a>
+<a id="events-images-variants-changed"></a>
+<a id="imports-contract-helpers"></a>
+<a id="imports-redirects-impl"></a>
+<a id="imports-removed-export"></a>
+<a id="modules-delivery-media"></a>
+<a id="modules-event-bus"></a>
+<a id="modules-event-delivery"></a>
+<a id="modules-images-media-option"></a>
+<a id="modules-images-render-timeout"></a>
+<a id="pipelines-field-step"></a>
+<a id="pipelines-images-plan"></a>
+<a id="pipelines-media-serve"></a>
+<a id="pipelines-optional-read-order"></a>
+<a id="pipelines-public-write"></a>
+<a id="pipelines-require-role"></a>
+<a id="pipelines-unwritten-optional-read"></a>
+<a id="pipelines-verified-user"></a>
+<a id="redirects-requires-persistence"></a>
+<a id="responses-anonymous-fields"></a>
+<a id="responses-binary-cache-control"></a>
+<a id="responses-breaking-step-shapes"></a>
+<a id="responses-delivery-members"></a>
+<a id="responses-thrown-error-text"></a>
+<a id="runtime-anonymous-media-list"></a>
+<a id="runtime-authz-anonymous-floor"></a>
+<a id="runtime-bus-handler-throws"></a>
+<a id="runtime-restore-freshness"></a>
+<a id="runtime-single-process"></a>
+<a id="runtime-sort-field-grant"></a>
+<a id="site-path-wiring"></a>
+<a id="steps-output-fold"></a>
+<a id="steps-removed"></a>
+<a id="steps-terminal-output"></a>
+<a id="steps-undeclared-output"></a>
+<a id="steps-undeclared-required"></a>
+<a id="tests-run-pipeline-validates"></a>
+<a id="types-breaking-signatures"></a>
+<a id="updating-within-6x"></a>
+<a id="zod-object-default"></a>
+<a id="zod-record-key"></a>
 
 ## 1. See what breaks
 

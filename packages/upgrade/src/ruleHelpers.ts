@@ -3,6 +3,7 @@ import { effectiveModuleConfig, type BootCheck, type BootProblem } from "@michae
 import type { RuleContext } from "./plugin.ts";
 import type { Edit, Finding, FindingLocation, Severity } from "./report.ts";
 import { useToken } from "./useToken.ts";
+import { toolVersion } from "./versions.ts";
 
 export { whereOf } from "./report.ts";
 
@@ -19,9 +20,18 @@ export function previousCliCommand(): string {
   return `npx @michaelthielemann/kestrel-cli@${SOURCE_MAJOR} upgrade`;
 }
 
-const UPGRADING_DOCS_URL = "https://github.com/MichaelThielemann/kestrel/blob/main/docs/upgrading.md";
+/**
+ * The `docs/upgrading.md` of the release tag matching `version`, so a finding keeps pointing at the guide of the
+ * engine that reported it after a later major drops the section; `main` when the version is unknown.
+ */
+export function upgradingDocsUrl(version: string): string {
+  const ref = version === "0.0.0" ? "main" : `v${version}`;
+  return `https://github.com/MichaelThielemann/kestrel/blob/${ref}/docs/upgrading.md`;
+}
 
-/** An absolute link into `docs/upgrading.md`: the installed package ships no `docs/` for a repo-relative link to resolve against. */
+const UPGRADING_DOCS_URL = upgradingDocsUrl(toolVersion());
+
+/** An absolute link into this version's `docs/upgrading.md`: the installed package ships no `docs/` for a repo-relative link to resolve against. */
 export function upgradingDocs(anchor?: string): string {
   return anchor === undefined ? UPGRADING_DOCS_URL : `${UPGRADING_DOCS_URL}#${anchor}`;
 }

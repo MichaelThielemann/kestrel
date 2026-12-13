@@ -206,6 +206,9 @@ section and later are checked against the rule reference.
 
 ### Changed
 
+- `upgrade`: the `docs` link of a finding points at `docs/upgrading.md` of the release tag of the engine that
+  reports it (`blob/v<version>/`) instead of `main`, so it still leads to the rule's section after a later major
+  drops it. The guide on `main` keeps the anchors the 6.x CLI links to and sends them to the guide at `v6.1.0`.
 - `site-default`: the messages of the parent-field refusals no longer print a document id: `a page cannot be its own
   parent`, `the parent does not exist or has no path` and `that parent lies below this page and would make a cycle`.
   The page they concern is the `parent` member of the field error.
