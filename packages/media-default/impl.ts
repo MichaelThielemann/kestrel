@@ -15,7 +15,7 @@ export type { MediaCode, MediaError, Origin, Provenance, Texts, MediaStatus, Med
 export async function createMediaDefault(config: Config, blobs: Blobstore, db: Persistence, logger: Logger, now: () => number = Date.now): Promise<Media> {
   const rt = new Runtime(await prepareEnv(config, blobs, db, logger, now));
 
-  await rt.engine.startup();
+  await rt.lifecycle.startup();
 
   return rt.engine.api;
 }
