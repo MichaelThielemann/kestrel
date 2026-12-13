@@ -82,11 +82,16 @@ function check(schema: JsonSchema, value: unknown, path: string, problems: Schem
   if (typeof value === "number") {
     if (typeof schema.minimum === "number" && value < schema.minimum) problems.push({ path, message: `below minimum ${schema.minimum}` });
     if (typeof schema.maximum === "number" && value > schema.maximum) problems.push({ path, message: `above maximum ${schema.maximum}` });
+    if (typeof schema.exclusiveMinimum === "number" && value <= schema.exclusiveMinimum) problems.push({ path, message: `not above exclusiveMinimum ${schema.exclusiveMinimum}` });
+    if (typeof schema.exclusiveMaximum === "number" && value >= schema.exclusiveMaximum) problems.push({ path, message: `not below exclusiveMaximum ${schema.exclusiveMaximum}` });
   }
 
   if (Array.isArray(value)) {
     if (typeof schema.minItems === "number" && value.length < schema.minItems) {
       problems.push({ path, message: `fewer than minItems ${schema.minItems}` });
+    }
+    if (typeof schema.maxItems === "number" && value.length > schema.maxItems) {
+      problems.push({ path, message: `more than maxItems ${schema.maxItems}` });
     }
     const items = schema.items;
     if (Array.isArray(items)) {
@@ -111,10 +116,16 @@ function check(schema: JsonSchema, value: unknown, path: string, problems: Schem
       const sub = subSchema(raw);
       if (sub && present(value, key)) check(sub, value[key], child(path, key), problems);
     }
-    if (schema.additionalProperties === false) {
-      for (const key of Object.keys(value)) {
-        if (!Object.hasOwn(properties, key)) problems.push({ path: child(path, key), message: "is not allowed by additionalProperties: false" });
-      }
+    const additional = schema.additionalProperties;
+    const additionalSchema = subSchema(additional);
+    for (const key of Object.keys(value)) {
+      if (Object.hasOwn(properties, key)) continue;
+      if (additional === false) problems.push({ path: child(path, key), message: "is not allowed by additionalProperties: false" });
+      else if (additionalSchema && present(value, key)) check(additionalSchema, value[key], child(path, key), problems);
+    }
+    const count = Object.keys(value).filter((key) => present(value, key)).length;
+    if (typeof schema.maxProperties === "number" && count > schema.maxProperties) {
+      problems.push({ path, message: `more than maxProperties ${schema.maxProperties}` });
     }
   }
 
@@ -159,7 +170,13 @@ export function coerceQuery(query: Record<string, JsonSchema>, values: Record<st
   return out;
 }
 
-/** The subset of JSON Schema the shipped `describe().input` blocks use; unknown keywords are ignored. */
+/**
+ * Checks `value` against the subset of JSON Schema a step declaration may use: `type`, `enum`, `const`,
+ * `pattern`, `minLength`, `maxLength`, `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`,
+ * `minItems`, `maxItems`, `items`, `properties`, `required`, `additionalProperties` (boolean or schema),
+ * `maxProperties`, `oneOf` and `anyOf`. Annotations and any other keyword are not evaluated; `boot()` refuses
+ * a step declaration that carries a keyword outside the supported set.
+ */
 export function validateSchema(schema: JsonSchema, value: unknown): SchemaProblem[] {
   const problems: SchemaProblem[] = [];
   check(schema, value, ROOT, problems);
@@ -262,7 +279,7 @@ export function findMissingRequired(schema: JsonSchema, path = ROOT): string[] {
   return hits;
 }
 
-const TOLERATED_KEYWORDS: ReadonlySet<string> = new Set([
+const SUPPORTED_KEYWORDS: ReadonlySet<string> = new Set([
   "type",
   "enum",
   "const",
@@ -290,7 +307,7 @@ const TOLERATED_KEYWORDS: ReadonlySet<string> = new Set([
   "writeOnly",
 ]);
 
-/** A schema keyword outside the tolerated set, at the `$`-rooted JSON path of the schema that carries it. */
+/** A schema keyword outside the supported set, at the `$`-rooted JSON path of the schema that carries it. */
 export interface UnsupportedKeyword {
   path: string;
   keyword: string;
@@ -299,7 +316,7 @@ export interface UnsupportedKeyword {
 function walkForUnsupportedKeywords(schema: unknown, path: string, hits: UnsupportedKeyword[]): void {
   if (!isRecord(schema)) return;
   for (const keyword of Object.keys(schema)) {
-    if (!TOLERATED_KEYWORDS.has(keyword) && !keyword.startsWith("x-")) hits.push({ path, keyword });
+    if (!SUPPORTED_KEYWORDS.has(keyword) && !keyword.startsWith("x-")) hits.push({ path, keyword });
   }
   if (isRecord(schema.properties)) {
     for (const [key, sub] of Object.entries(schema.properties)) walkForUnsupportedKeywords(sub, `${path}.properties.${key}`, hits);
@@ -316,10 +333,9 @@ function walkForUnsupportedKeywords(schema: unknown, path: string, hits: Unsuppo
 
 /**
  * Every keyword under `schema` — at the schema itself, its properties, array items, a schema-valued
- * `additionalProperties` and `oneOf`/`anyOf` branches — that is neither one the validator evaluates, one a
- * declaration may carry without it being evaluated (`maxItems`, `maxProperties`, `exclusiveMinimum`,
- * `exclusiveMaximum`), nor an annotation (`description`, `title`, `default`, `examples`, `format`, `writeOnly`,
- * `x-*`). A keyword it reports is not descended into.
+ * `additionalProperties` and `oneOf`/`anyOf` branches — that is neither one {@link validateSchema} evaluates
+ * nor an annotation (`description`, `title`, `default`, `examples`, `format`, `writeOnly`, `x-*`). A keyword it
+ * reports is not descended into.
  */
 export function findUnsupportedKeywords(schema: JsonSchema, path = ROOT): UnsupportedKeyword[] {
   const hits: UnsupportedKeyword[] = [];

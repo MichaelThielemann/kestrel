@@ -1,7 +1,7 @@
 import { Server } from "node:http";
 import { describe, it, expect, expectTypeOf, afterEach, beforeEach, vi } from "vitest";
 import { z } from "zod";
-import { boot, type Kestrel, type UnemittedEventWarning, type UnsupportedSchemaKeywordWarning, type UnwrittenOptionalReadWarning } from "./boot.ts";
+import { boot, checkBoot, type Kestrel, type UnemittedEventWarning, type UnwrittenOptionalReadWarning } from "./boot.ts";
 import { boundaryCast } from "./cast.ts";
 import { binaryResult, stepFactory, type Context } from "./context.ts";
 import { defineContract } from "./defineContract.ts";
@@ -615,7 +615,6 @@ describe("boot", () => {
   it("every boot warning field besides code is a string", () => {
     expectTypeOf<Omit<UnemittedEventWarning, "code">>().toMatchTypeOf<Record<string, string>>();
     expectTypeOf<Omit<UnwrittenOptionalReadWarning, "code">>().toMatchTypeOf<Record<string, string>>();
-    expectTypeOf<Omit<UnsupportedSchemaKeywordWarning, "code">>().toMatchTypeOf<Record<string, string>>();
   });
 
   it("fails to boot for a step that writes result without declaring output, extendsOutput, extendsItems, narrows or binary: true", async () => {
@@ -1047,18 +1046,24 @@ describe("boot", () => {
     const idOutput = { type: "object", properties: { id: { type: "string" } }, required: ["id"] };
     const shapeConfig = { ...baseConfig, modules: [...baseConfig.modules, { use: "./shape", config: {} }] };
 
-    it("warns once per step and path, also when two pipelines use the step, through the logger and kestrel.warnings", async () => {
+    it("fails to boot naming the module, the step, the keyword and its path", async () => {
+      const shape = schemaModule({ summary: "declares allOf", reads: [], writes: ["result"], input: { type: "object", properties: { a: { type: "string" } }, required: ["a"], allOf: [{ required: ["a"] }], additionalProperties: false }, output: idOutput });
+      const first = definePipeline({ name: "shapeFirst", steps: ["shape.check"] });
+      const failed = boot({ config: shapeConfig, modules: [...modules, shape], pipelines: [...pipelines, first], logger: silentLogger });
+      await expect(failed).rejects.toBeInstanceOf(KestrelBootError);
+      await expect(failed).rejects.toMatchObject({ code: "unsupported-schema-keyword", module: "shape/fake" });
+      await expect(failed).rejects.toThrow(/step "shape\.check" declares the schema keyword "allOf" at \$\.input/);
+    });
+
+    it("reports a step once however many pipelines use it", async () => {
       const shape = schemaModule({ summary: "declares allOf", reads: [], writes: ["result"], input: { type: "object", properties: { a: { type: "string" } }, required: ["a"], allOf: [{ required: ["a"] }], additionalProperties: false }, output: idOutput });
       const first = definePipeline({ name: "shapeFirst", steps: ["shape.check"] });
       const second = definePipeline({ name: "shapeSecond", steps: ["shape.check"] });
-      const warnings: { message: string; data: Record<string, unknown> | undefined }[] = [];
-      const logger = { ...silentLogger, warn: (message: string, data?: Record<string, unknown>) => warnings.push({ message, data }) };
-      kestrel = await boot({ config: shapeConfig, modules: [...modules, shape], pipelines: [...pipelines, first, second], logger });
-      expect(warnings).toHaveLength(1);
-      expect(warnings[0]?.data).toEqual({ step: "shape.check", path: "$.input", keyword: "allOf" });
-      expect(warnings[0]?.message).toMatch(/allOf/);
-      expect(kestrel.warnings).toEqual([{ code: "unsupported-schema-keyword", message: warnings[0]?.message, step: "shape.check", path: "$.input", keyword: "allOf" }]);
-      expect(kestrel.describe().warnings).toEqual(kestrel.warnings);
+      const check = await checkBoot({ config: shapeConfig, modules: [...modules, shape], pipelines: [...pipelines, first, second], logger: silentLogger }, { setup: "all" });
+      const errors = check.errors.filter((e) => e.code === "unsupported-schema-keyword");
+      expect(errors.map((e) => ({ code: e.code, owner: e.owner, module: e.module, pipeline: e.pipeline, step: e.step, path: e.path }))).toEqual([{ code: "unsupported-schema-keyword", owner: "shape/fake", module: "shape/fake", pipeline: undefined, step: "shape.check", path: "$.input.allOf" }]);
+      expect(errors[0]?.reason).toMatch(/"allOf" at \$\.input,/);
+      expect(check.warnings).toEqual([]);
     });
 
     it("names the declaration (query, output, extendsOutput, extendsItems, terminalOutput) and the nested path", async () => {
@@ -1074,20 +1079,20 @@ describe("boot", () => {
         describe: () => ({
           one: { summary: "q", reads: [], writes: ["result"], query: { limit: { type: "integer", multipleOf: 5 } }, output: { type: "object", properties: { rows: { type: "array", items: { type: "object", uniqueItems: true } } }, required: ["rows"] } },
           two: { summary: "x", reads: [], writes: ["result"], extendsOutput: { type: "object", properties: { id: { type: "string" } }, required: ["id"], not: {} } },
-          three: { summary: "t", reads: [], writes: ["result?"], terminalOutput: { type: "object", properties: { redirect: { type: "string", if: {} } }, required: ["redirect"] } },
+          three: { summary: "t", reads: [], writes: ["result?"], terminalOutput: { type: "object", properties: { redirect: { type: "string", $ref: "#/x" } }, required: ["redirect"] } },
         }),
       });
       const chain = definePipeline({ name: "shapeChain", steps: ["shape.one", "shape.two", "shape.three"] });
-      kestrel = await boot({ config: shapeConfig, modules: [...modules, shape], pipelines: [...pipelines, chain], logger: silentLogger });
-      expect(kestrel.warnings.map((w) => (w.code === "unsupported-schema-keyword" ? `${w.step} ${w.path} ${w.keyword}` : w.code))).toEqual([
-        "shape.one $.query.limit multipleOf",
-        "shape.one $.output.properties.rows.items uniqueItems",
-        "shape.two $.extendsOutput not",
-        "shape.three $.terminalOutput.properties.redirect if",
+      const check = await checkBoot({ config: shapeConfig, modules: [...modules, shape], pipelines: [...pipelines, chain], logger: silentLogger }, { setup: "all" });
+      expect(check.errors.filter((e) => e.code === "unsupported-schema-keyword").map((e) => `${e.step ?? ""} ${e.path ?? ""}`)).toEqual([
+        "shape.one $.query.limit.multipleOf",
+        "shape.one $.output.properties.rows.items.uniqueItems",
+        "shape.two $.extendsOutput.not",
+        "shape.three $.terminalOutput.properties.redirect.$ref",
       ]);
     });
 
-    it("stays quiet for the evaluated keywords, maxItems, maxProperties, exclusiveMinimum, exclusiveMaximum, a schema-valued additionalProperties, the annotations and x- extensions", async () => {
+    it("boots without a warning for the evaluated keywords, the annotations and x- extensions", async () => {
       const input = {
         type: "object",
         description: "d",
@@ -1108,7 +1113,7 @@ describe("boot", () => {
       expect(kestrel.warnings).toEqual([]);
     });
 
-    it("does not warn for a step no booted pipeline uses", async () => {
+    it("does not refuse a step no booted pipeline uses", async () => {
       const shape = schemaModule({ summary: "declares allOf", reads: [], writes: ["result"], input: { type: "object", allOf: [] }, output: idOutput });
       kestrel = await boot({ config: shapeConfig, modules: [...modules, shape], pipelines, logger: silentLogger });
       expect(kestrel.warnings).toEqual([]);

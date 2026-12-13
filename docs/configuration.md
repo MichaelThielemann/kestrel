@@ -424,6 +424,7 @@ code it does not recognize rather than assume this list is complete.
 | Dataflow | `unsatisfied-read`, `optional-read-order` |
 | Hooks | `event-hooks-twice`, `event-hook-missing`, `atomic-scope-twice`, `atomic-scope-missing` |
 | Output declarations | `undeclared-output`, `undeclared-required`, `output-fold-contradiction`, `terminal-output-misplaced` |
+| Schema keywords | `unsupported-schema-keyword` |
 | Attach | `attach-failed` |
 | Loading (`loadConfig`/`loadModule`/`loadPipelineFile`) | `load-failed`, `no-default-export`, `not-a-module`, `not-a-pipeline`, `module-unresolved`, `config-not-object`, `pipelines-not-directory` |
 

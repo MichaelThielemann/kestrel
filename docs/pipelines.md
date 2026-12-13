@@ -664,19 +664,20 @@ match the step's own declaration never reaches the step:
 
 The validator is `@michaelthielemann/kestrel/schema` (`validateSchema(schema, value)`,
 `coerceQuery(query, values)`), not ajv: it evaluates `type` (including `"integer"` and the array
-form), `properties`, `required`, `additionalProperties: false`, `items`, `enum`, `const`, `oneOf`,
-`anyOf`, `pattern`, `minimum`, `maximum`, `minLength`, `maxLength` and `minItems`, and every one of
-them has a positive and a negative test. `maxItems`, `maxProperties`, `exclusiveMinimum`,
-`exclusiveMaximum` and a schema-valued `additionalProperties` are accepted in a declaration but not
-evaluated: a step that depends on such a limit checks it itself. The annotations `description`,
-`title`, `default`, `examples`, `format`, `writeOnly` and `x-*` are ignored.
+form), `properties`, `required`, `additionalProperties` (`false`, `true` or a schema every key
+`properties` does not name must match), `maxProperties`, `items`, `minItems`, `maxItems`, `enum`,
+`const`, `oneOf`, `anyOf`, `pattern`, `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`,
+`minLength` and `maxLength`, and every one of them has a positive and a negative test. The
+annotations `description`, `title`, `default`, `examples`, `format`, `writeOnly` and `x-*` are
+ignored.
 
 Any other keyword in `input`, `query`, `output`, `extendsOutput`, `extendsItems` or `terminalOutput`
-(`allOf`, `not`, `$ref`, `uniqueItems`, `patternProperties`, …) is not evaluated either, and
-`boot()` adds an `unsupported-schema-keyword` entry to `kestrel.warnings` naming the step, the
-JSON path and the keyword, once per step however many pipelines use it; `kestrel check` shows it
-too. Property names under `properties` and the values of `enum`, `const`, `default` and `examples`
-are not read as keywords. A step of a module that was not set up is not checked.
+(`allOf`, `not`, `$ref`, `uniqueItems`, `patternProperties`, …) fails `boot()` with
+`unsupported-schema-keyword`, naming the module, the step and the JSON path of the keyword (such as
+`$.input.allOf`), once per step however many pipelines use it; `kestrel check` lists every one.
+Property names under `properties` and the values of `enum`, `const`, `default` and `examples` are
+not read as keywords. Only steps a booted pipeline uses are checked, and `checkBoot()` does not check
+a step of a module that was not set up.
 
 Two checks keep the declarations honest: a static test in the core's suite parses every
 `packages/*/module.ts` and fails when a step whose handler (or a helper it calls) reads

@@ -50,6 +50,7 @@ export type BootErrorCode =
   | "undeclared-required"
   | "output-fold-contradiction"
   | "terminal-output-misplaced"
+  | "unsupported-schema-keyword"
   | "attach-failed"
   | "load-failed"
   | "no-default-export"

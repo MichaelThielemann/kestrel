@@ -8,7 +8,7 @@ import { missingMethods, type Contract } from "./defineContract.ts";
 import { checkDataflow, checkDataflowCollecting } from "./dataflow.ts";
 import { configSchema, type KestrelConfig, type KestrelConfigInput } from "./defineConfig.ts";
 import { stepPrefix, type ContractLookup, type Deps, type EventEntry, type InstanceHealth, type Introspection, type ModuleDefinition, type ModuleHealth, type StepDescription, type StepDescriptions } from "./defineModule.ts";
-import { moduleWarningChannel, warnUnsupportedSchemaKeywords, type BootWarning, type UnwrittenOptionalReadWarning } from "./bootWarning.ts";
+import { moduleWarningChannel, type BootWarning, type UnwrittenOptionalReadWarning } from "./bootWarning.ts";
 import { eventsFromConfig, warnUnemittedEvents } from "./emits.ts";
 import { buildManifest, type Manifest } from "./describe.ts";
 import { pipelineSteps, type PipelineDefinition } from "./definePipeline.ts";
@@ -18,6 +18,7 @@ import { consoleLogger, logWarn, type Logger } from "./logger.ts";
 import { createObserverHub } from "./observer.ts";
 import { PLACEHOLDER_ARG, StepRegistry, type ResolvedStep, type Steps } from "./registry.ts";
 import { findMissingRequired, resolveOutputSchema } from "./schema.ts";
+import { checkUnsupportedSchemaKeywords } from "./schemaKeywordCheck.ts";
 import { ok } from "./result.ts";
 import { createRunTracker, runPipeline, type ActiveRunTracker, type ResolvedPipeline, type RunResult } from "./runner.ts";
 import { collectSink, throwSink, type BootProblem, type Sink } from "./sink.ts";
@@ -29,7 +30,7 @@ import { createAllowlist } from "./triggers/allowlist.ts";
 import { createHttpServer, listen, parseRoute, routePattern, type Route } from "./triggers/http.ts";
 
 export type { BootProblem } from "./sink.ts";
-export type { BootWarning, ModuleWarning, UnemittedEventWarning, UnsupportedSchemaKeywordWarning, UnwrittenOptionalReadWarning } from "./bootWarning.ts";
+export type { BootWarning, ModuleWarning, UnemittedEventWarning, UnwrittenOptionalReadWarning } from "./bootWarning.ts";
 
 export interface BootInput {
   config: KestrelConfigInput;
@@ -636,7 +637,8 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
   checkUndeclaredRequired(sink, pipelines);
   checkOutputFold(sink, pipelines);
   checkTerminalOutputPlacement(sink, pipelines);
-  const warnings: BootWarning[] = [...warnUnemittedEvents(ordered, computedEmits, definitions, events, logger), ...warnUnwrittenOptionalReads(pipelines, steps, logger), ...warnUnsupportedSchemaKeywords(pipelines, logger)];
+  checkUnsupportedSchemaKeywords(sink, pipelines, steps);
+  const warnings: BootWarning[] = [...warnUnemittedEvents(ordered, computedEmits, definitions, events, logger), ...warnUnwrittenOptionalReads(pipelines, steps, logger)];
 
   const hub = createObserverHub(logger);
   let manifest: Manifest | undefined;

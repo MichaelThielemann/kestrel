@@ -12,10 +12,7 @@ module's `attach()` hook and `insights.readManifest` see it without a separate c
 `BootWarning` is a discriminated union on `code`;
 today's members are `{ code: "unemitted-event", message, pipeline, event }`, `{ code:
 "unwritten-optional-read", message, pipeline, step, key }` (an optional read, `"key?"`, whose key
-no step of any booted pipeline writes and no trigger provides — almost always a typo), `{ code:
-"unsupported-schema-keyword", message, step, path, keyword }` (a keyword in a step's `input`,
-`query`, `output`, `extendsOutput`, `extendsItems` or `terminalOutput` that the validator neither
-evaluates nor accepts as a limit or annotation, once per step) and `{ code:
+no step of any booted pipeline writes and no trigger provides — almost always a typo) and `{ code:
 "module-warning", message, module, check, pipeline? }` (a condition a module reported from its
 `attach()` hook; `check` is the module's stable name for the check that found it), and a
 future minor release may add further codes, so code reading `kestrel.warnings` must handle a
@@ -24,7 +21,10 @@ future minor release may add further codes, so code reading `kestrel.warnings` m
 (`result?`), `terminalOutput`; an object schema among those that declares `properties` without a
 `required` key; and an `extendsOutput`/`extendsItems` that cannot fold onto the active output
 schema (another type, a type array, a union with a non-object branch, and more — naming the reason)
-each fail `boot()` outright with a `KestrelBootError` naming the pipeline and the step.
+each fail `boot()` outright with a `KestrelBootError` naming the pipeline and the step. A schema
+keyword the validator does not evaluate in a step's `input`, `query`, `output`, `extendsOutput`,
+`extendsItems` or `terminalOutput` fails `boot()` with `unsupported-schema-keyword`, naming the
+module, the step and the keyword's JSON path.
 The `kestrel` binary loads `kestrel.config.ts`, the modules named in `use` and `pipelines/*.ts`
 from the current directory. `testing/runPipeline` runs a pipeline against fake steps or, with
 `modules: [{ module, instance }]`, against a module's real steps and schemas. Before every step

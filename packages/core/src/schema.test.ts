@@ -118,9 +118,39 @@ describe("validateSchema", () => {
     expect(ok(schema, true)).toEqual([{ path: "$", message: "matches none of the 2 anyOf schemas" }]);
   });
 
-  it("ignores format and unknown keywords", () => {
+  it("exclusiveMinimum and exclusiveMaximum bound numbers without their limit", () => {
+    const schema = { type: "number", exclusiveMinimum: 0, exclusiveMaximum: 1 };
+    expect(ok(schema, 0.5)).toEqual([]);
+    expect(ok(schema, 0)).toEqual([{ path: "$", message: "not above exclusiveMinimum 0" }]);
+    expect(ok(schema, 1)).toEqual([{ path: "$", message: "not below exclusiveMaximum 1" }]);
+    expect(ok(schema, -1)).toEqual([{ path: "$", message: "not above exclusiveMinimum 0" }]);
+  });
+
+  it("maxItems bounds arrays", () => {
+    const schema = { type: "array", maxItems: 2 };
+    expect(ok(schema, ["a", "b"])).toEqual([]);
+    expect(ok(schema, ["a", "b", "c"])).toEqual([{ path: "$", message: "more than maxItems 2" }]);
+  });
+
+  it("maxProperties bounds the keys an object carries", () => {
+    const schema = { type: "object", maxProperties: 1 };
+    expect(ok(schema, { a: 1 })).toEqual([]);
+    expect(ok(schema, { a: 1, b: undefined })).toEqual([]);
+    expect(ok(schema, { a: 1, b: 2 })).toEqual([{ path: "$", message: "more than maxProperties 1" }]);
+  });
+
+  it("a schema-valued additionalProperties validates every key properties does not name", () => {
+    const schema = { type: "object", properties: { id: { type: "string" } }, additionalProperties: { type: "integer", minimum: 0 } };
+    expect(ok(schema, { id: "x", a: 1, b: 0 })).toEqual([]);
+    expect(ok(schema, { id: "x", a: -1, "b-c": "two" })).toEqual([
+      { path: "$.a", message: "below minimum 0" },
+      { path: '$["b-c"]', message: "expected integer, got string" },
+    ]);
+  });
+
+  it("ignores format and x- extensions", () => {
     expect(ok({ type: "string", format: "date-time" }, "not a date")).toEqual([]);
-    expect(ok({ type: "string", "x-kestrel": { anything: true }, exclusiveMinimum: 5 }, "x")).toEqual([]);
+    expect(ok({ type: "string", "x-kestrel": { anything: true } }, "x")).toEqual([]);
   });
 
   it("reports every problem of a payload, not just the first", () => {
@@ -443,7 +473,7 @@ describe("findMissingRequired", () => {
 
 
 describe("findUnsupportedKeywords", () => {
-  it("names a keyword outside the tolerated set with its path", () => {
+  it("names a keyword outside the supported set with its path", () => {
     expect(findUnsupportedKeywords({ type: "object", allOf: [{ required: ["a"] }] }, "$.input")).toEqual([{ path: "$.input", keyword: "allOf" }]);
   });
 
@@ -454,7 +484,7 @@ describe("findUnsupportedKeywords", () => {
     ]);
   });
 
-  it("tolerates the evaluated keywords, the keywords accepted without evaluation, the annotations and x- extensions", () => {
+  it("accepts the evaluated keywords, the annotations and x- extensions", () => {
     const schema = {
       type: "object",
       properties: { a: { type: "string", enum: ["x"], const: "x", pattern: "x", minLength: 1, maxLength: 2 } },

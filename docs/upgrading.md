@@ -419,6 +419,27 @@ without it every rule of the plugin runs, whatever `--from` says. A value that i
 
 An update to the next major runs that major's CLI, one major after the other.
 
+## 6.x → 7.0
+
+### Step schemas
+
+The validator behind every step's `input`, `query`, `output` and `terminalOutput` evaluates
+`maxItems`, `maxProperties`, `exclusiveMinimum`, `exclusiveMaximum` and a schema-valued
+`additionalProperties`. A 6.x declaration that carried one of these as documentation only now
+refuses a request that breaks it with `400` (`VALIDATION`), and a step whose result breaks it fails
+the run. Compare the limits your own modules declare with what their steps accept and return; move
+a limit that is not meant to hold into `description`.
+
+A keyword outside the supported set fails `boot()` with `unsupported-schema-keyword`, where 6.x
+only warned. `kestrel check` and `kestrel upgrade check` (as `boot/unsupported-schema-keyword`) list
+each one with the module, the step and the JSON path of the keyword, such as `$.input.allOf`. The
+supported keywords are `type`, `enum`, `const`, `pattern`, `minLength`, `maxLength`, `minimum`,
+`maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `minItems`, `maxItems`, `items`, `properties`,
+`required`, `additionalProperties`, `maxProperties`, `oneOf` and `anyOf`, plus the annotations
+`description`, `title`, `default`, `examples`, `format`, `writeOnly` and `x-*`. Remove any other
+keyword, or express it with the supported ones (an `allOf` of object schemas becomes one schema with
+the merged `properties` and `required`) and check the rest in the step.
+
 ## Rule reference
 
 Every finding's `docs` field links to one of the anchors below.

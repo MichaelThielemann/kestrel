@@ -193,7 +193,7 @@ describe("redirects/default module steps", () => {
     expect((await run(["redirects.match"], { body: { paths: paths(1000) } }, instance)).status).toBe(200);
     const res = await run(["redirects.match"], { body: { paths: paths(1001) } }, instance);
     expect(res).toMatchObject({ status: 400, code: "VALIDATION", step: "redirects.match" });
-    expect(res.error).toMatch(/at most 1000 paths/);
+    expect(res.error).toMatch(/\$\.paths more than maxItems 1000/);
   });
 
   it("match refuses a missing or malformed path list", async () => {

@@ -111,6 +111,7 @@ describe("images/default setFraming and attach steps", () => {
     expect(validateSchema(description.input, CORNER_FOCUS)).toEqual([]);
     expect(validateSchema(description.input, { focus: null, crops: { "1:1": { x: 0, y: 0, w: 0.6, h: 1 } } })).toEqual([]);
     expect(validateSchema(description.input, { other: 1 })).not.toEqual([]);
+    expect(validateSchema(description.input, { focus: null, crops: { "1:1": { x: 2, y: 0, w: 0.6, h: 1 } } })).toEqual([{ path: '$.crops["1:1"].x', message: "above maximum 1" }]);
 
     const invalid = await steps.setFraming(ctx({ params: { id: "m1" }, payload: { focus: { x: 3 } } }));
     expectErr(invalid, "VALIDATION");

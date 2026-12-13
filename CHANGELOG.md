@@ -42,6 +42,24 @@ against the rule reference.
   h3 adapter, as a percent-encoded `/` already did. A route that captured such a value to use it as a file name or
   key must validate it itself before this change matters; no valid configuration changes.
   Upgrade rule: none, by hand
+- `core`: the step schema validator — `validateSchema` in `@michaelthielemann/kestrel/schema` and the runner's
+  checks of `input`, `query`, `output` and `terminalOutput` — evaluates `maxItems`, `maxProperties`,
+  `exclusiveMinimum`, `exclusiveMaximum` and a schema-valued `additionalProperties`, which it accepted before
+  without evaluating them. A request whose body or query breaks such a limit answers `400` (`VALIDATION`, the path
+  and the limit in `details.problems`) before the step runs, and a step whose result breaks one in its declared
+  output fails the run. Check the limits your own modules declare against the values they receive and return; a
+  limit meant only as documentation belongs in `description`.
+
+  Upgrade rule: none, by hand
+- `core`: a step whose `input`, `query`, `output`, `extendsOutput`, `extendsItems` or `terminalOutput` carries a
+  schema keyword the validator does not evaluate (`allOf`, `not`, `$ref`, `uniqueItems`, `patternProperties`, …)
+  fails `boot()` with the boot error `unsupported-schema-keyword` instead of the boot warning of the same code; the
+  type `UnsupportedSchemaKeywordWarning` is gone from the exports and from `BootWarning`. The error names the module,
+  the step and the JSON path of the keyword, such as `$.input.allOf`; `kestrel check` lists every one. Remove the
+  keyword, or express it with the supported ones (an `allOf` of object schemas becomes one schema with the merged
+  `properties` and `required`) and check the rest in the step itself.
+
+  Upgrade rule: `boot/<code>`
 
 ### Added
 
