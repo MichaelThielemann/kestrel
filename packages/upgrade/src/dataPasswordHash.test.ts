@@ -69,11 +69,37 @@ describe("data/password-hash", () => {
   it("gives the verdict of the check the authn modules use, so a hash it accepts is never listed", async () => {
     const hashes = [THREE_PART, SCRYPT2, FURTHER_PARTS, NOT_HEX, "scrypt$ab$cd", "plain text", "", "scrypt2$1$2$3$ab$cd"];
     await store(hashes.map((passwordHash, index) => ({ id: `u${index}`, username: `user${index}`, passwordHash })));
-    const named = passwordHashFindings(file)[0]?.message ?? "";
+    const named = passwordHashFindings(file).map((f) => f.message).join("\n");
     hashes.forEach((hash, index) => {
       const checked = checkPasswordHash(hash);
       expect(named.includes(`user${index} (`), hash).toBe(!checked.ok && checked.kind === "unusable");
     });
+  });
+
+  it("lists an account whose hash already failed on 6.x as a warning that says so, and keeps the error for the rest", async () => {
+    await store([
+      { id: "u1", username: "alice", passwordHash: NOT_HEX },
+      { id: "u2", username: "bob", passwordHash: FURTHER_PARTS },
+      { id: "u3", username: "carol", passwordHash: "scrypt$ab$cd" },
+      { id: "u4", username: "dave", passwordHash: `scrypt$ab$cd$extra` },
+    ]);
+    const found = passwordHashFindings(file);
+    expect(found.map((f) => [f.rule, f.severity, f.fix.kind])).toEqual([
+      ["data/password-hash", "error", "none"],
+      ["data/password-hash", "warning", "none"],
+    ]);
+    expect(new Set(found.map((f) => f.id)).size).toBe(2);
+    const [error, warning] = found;
+    expect(error?.message).toContain("1 account(s)");
+    expect(error?.message).toContain("bob (u2)");
+    expect(error?.message).toContain("cannot sign in from 7.0");
+    expect(error?.message).not.toMatch(/alice|carol|dave/);
+    expect(warning?.message).toContain("3 account(s)");
+    for (const name of ["alice (u1)", "carol (u3)", "dave (u4)"]) expect(warning?.message).toContain(name);
+    expect(warning?.message).not.toContain("bob");
+    expect(warning?.message).toContain("already fail to sign in on 6.x");
+    expect(warning?.message).not.toContain("from 7.0");
+    expect(warning?.docs).toBe(upgradingDocs("data-password-hash"));
   });
 
   it("counts the reasons and names at most twenty accounts", async () => {

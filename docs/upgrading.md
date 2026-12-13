@@ -803,7 +803,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`data/reserved-field-stored`](#data-reserved-field-stored) | data | none (warning) | the `data` command counted a stored value under a field named `sortable` or `filter` |
 | [`data/json-body-limit`](#data-json-body-limit) | data | none (warning) | a stored document of a content collection whose columns add up to more than the JSON body limit (`http.maxJsonBodyBytes`, 1 MiB by default, or `http.maxBodyBytes` if smaller), which no editor can save from 7.0 on |
 | [`data/column-type`](#data-column-type) | data | none (error) | a field of the content model whose `persistence-sqlite` column is stored as the other kind of type, text against number, which 7.0 refuses to open |
-| [`data/password-hash`](#data-password-hash) | data | none (error) | an `authn-multi` account whose stored password hash checks no password, such as a `scrypt$` hash with more than three parts, which can no longer sign in from 7.0 |
+| [`data/password-hash`](#data-password-hash) | data | none (error / warning) | an `authn-multi` account whose stored password hash checks no password: a `scrypt$` hash with more than three parts, which can no longer sign in from 7.0 (error), or one that already fails on 6.x (warning) |
 | [`steps/closed-event-input`](#steps-closed-event-input) | source | manual | an event-triggered pipeline's step closes its input schema |
 | [`modules/emits`](#modules-emits) | source | ask / auto / manual (warning) | a local module's heuristic `.emit(` calls, undeclared in `emits` |
 | [`modules/media-public-path`](#modules-media-public-path) | source | auto (warning) | `images-default`'s `publicPath` not matching `media-default`'s |
@@ -1289,12 +1289,14 @@ new field](#a-field-whose-column-has-a-type-of-the-other-kind-stops-the-start).
 
 #### data-password-hash
 `data/password-hash` reads the `authn_users` collection of the copy and gives each stored `passwordHash` to the check
-`authn-multi` runs at sign-in (`checkPasswordHash` of the contracts). It reports, in one error, every account whose hash
-is a `scrypt$` hash that checks no password: with more than three parts, with a salt or hash that is not hex of even
-length, or with a hash under 16 bytes. 6.x read a hash with further parts from its first three, so such an account could
-sign in until the update; from 7.0 it cannot. The finding counts the accounts per reason and names up to twenty by user
-name and id, never the hash. A hash in `scrypt2` format or in the three-part format that checks a password is not
-listed, and neither is a collection the project does not have.
+`authn-multi` runs at sign-in (`checkPasswordHash` of the contracts). It lists every account whose hash is a `scrypt$`
+hash that checks no password: with more than three parts, with a salt or hash that is not hex of even length, or with a
+hash under 16 bytes. The listing is split by what 6.x did. 6.x read a hash with further parts from its first three, so an
+account whose first three parts are usable could sign in until the update and cannot from 7.0: one error. An account
+whose hash already fails in the check on its first three parts, such as bad hex or under 16 bytes, could not sign in on
+6.x either: a separate warning that says so, which the update does not change. Both findings count the accounts per
+reason and name up to twenty by user name and id, never the hash. A hash in `scrypt2` format or in the three-part format
+that checks a password is not listed, and neither is a collection the project does not have.
 
 There is no fix. Give each account a new password before or after the update: another admin does it with
 `authn.setPassword`, and on a stopped server `kestrel user set-password <name>` does, which also covers the only admin
