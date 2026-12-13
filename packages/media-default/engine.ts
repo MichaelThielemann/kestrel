@@ -3,7 +3,7 @@ import { mkdir, stat, utimes, writeFile } from "node:fs/promises";
 import { dirname, relative, resolve as resolvePath, sep } from "node:path";
 import type { LoadedMediaFile, MediaFile } from "@michaelthielemann/kestrel-contracts/media";
 import { isGeneratedId } from "@michaelthielemann/kestrel-contracts/helpers/transfer";
-import { canonicalMediaType, mediaTypeAllowed, mediaTypeEssence, NEUTRAL_TYPE, verifiedMediaType } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
+import { canonicalMediaType, mediaTypeAllowed, mediaTypeEssence, verifiedMediaType } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
 import type { Document, Filter } from "@michaelthielemann/kestrel-contracts/persistence";
 import { err, failure, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -17,75 +17,11 @@ import { imageSize } from "./imageSize.ts";
 import { searchMatches } from "./searchTexts.ts";
 import { stripImageMetadata } from "./stripMetadata.ts";
 import { nextTextOrigins, parseTextOriginPatch } from "./textOrigin.ts";
-import { canonicalIdOf, copyKeyOf, isCanonicalKey, nameFor, publicTreeOf, publicUrlOf, publishedFileOf, safeName, suffixedName } from "./names.ts";
+import { canonicalIdOf, isCanonicalKey, nameFor, publicTreeOf, publicUrlOf, publishedFileOf, safeName, suffixedName } from "./names.ts";
 
 export function createEngine(rt: Runtime) {
   const { config, blobs, db, logger, now, fallbackLocale, retentionMs } = rt.env;
   const { sanitizedRuns } = rt.state;
-
-  const idKey = (id: string, name: string): string => `${config.prefix}${id}/${name}`;
-
-  const copyKey = (id: string, name: string): string => copyKeyOf(config, id, name);
-
-  const publishedTypeOf = (item: Pick<MediaItem, "id" | "key" | "contentType"> & { svgSanitized?: boolean | null }): string => {
-    if (item.svgSanitized !== true && mediaTypeEssence(item.contentType) === SVG) logWarn(logger, `media/default: SVG ${item.id} did not pass sanitize.svg before it was stored, so its public copy is written as ${NEUTRAL_TYPE}`, { id: item.id });
-    return publishedFileOf(item).contentType;
-  };
-
-  const locationTaken = async (location: string, exceptId?: string): Promise<Result<boolean, MediaError>> => {
-    const row = await db.findOne<MediaItem>(COLLECTION, { location });
-    if (isErr(row)) return row;
-    if (row.value === null || row.value.id === exceptId) return ok(false);
-    if (row.value.status !== REMOVING) return ok(true);
-    const finished = await removeItem(row.value.id);
-    return isErr(finished) ? finished : ok(false);
-  };
-
-  const locationConflict = (location: string): MediaError => failure("CONFLICT", `media/default: ${location} already exists`, { details: { collection: COLLECTION, field: "location" } });
-
-  const assertFreeLocation = async (location: string, exceptId?: string): Promise<Result<void, MediaError>> => {
-    const taken = await locationTaken(location, exceptId);
-    if (isErr(taken)) return taken;
-    return taken.value ? err(locationConflict(location)) : ok();
-  };
-
-  const existingFor = async (location: string, checksums: string[], sent: string): Promise<Result<MediaItem | null, MediaError>> => {
-    const row = await db.findOne<Document>(COLLECTION, { location });
-    if (isErr(row)) return row;
-    if (row.value === null) return ok(null);
-    const item = rt.rows.resolveWith(row.value, fallbackLocale);
-    return isReady(item) && ((item.checksum !== null && checksums.includes(item.checksum)) || item.sourceChecksum === sent) ? ok(item) : err(locationConflict(location));
-  };
-
-  const releaseFailed = async (location: string): Promise<Result<void, MediaError>> => {
-    const row = await db.findOne<MediaItem>(COLLECTION, { location });
-    if (isErr(row)) return row;
-    if (row.value === null) return ok();
-    const item = row.value;
-    if (item.status === REMOVING) return removeItem(item.id);
-    if (item.status === "uploading") {
-      if (now() - item.updatedAt < config.uploadStaleAfterMs) return ok();
-      const abandoned = await db.updateMany<MediaItem>(COLLECTION, { id: item.id, status: "uploading" }, { status: "failed", updatedAt: now() });
-      if (isErr(abandoned)) return abandoned;
-      if (abandoned.value === 0) return ok();
-    } else if (item.status !== "failed") return ok();
-    if (config.publicCopy !== undefined) {
-      const droppedCopy = await blobs.remove(copyKey(item.id, publishedFileOf(item).name));
-      if (isErr(droppedCopy)) return droppedCopy;
-    }
-    const droppedBlob = await blobs.remove(item.key);
-    if (isErr(droppedBlob)) return droppedBlob;
-    return db.deleteOne(COLLECTION, item.id);
-  };
-
-  const ensureFolder = async (path: string): Promise<Result<void, MediaError>> => {
-    if (path === "") return ok();
-    const existing = await db.findOne(FOLDERS, { path });
-    if (isErr(existing)) return existing;
-    if (existing.value !== null) return ok();
-    const created = await db.createOne(FOLDERS, { path, createdAt: now() });
-    return isErr(created) ? created : ok();
-  };
 
   const removeItem = async (id: string): Promise<Result<void, MediaError>> => {
     const found = await db.findOne<MediaItem>(COLLECTION, { id });
@@ -97,7 +33,7 @@ export function createEngine(rt: Runtime) {
         if (isErr(ended)) return ended;
       }
       if (config.publicCopy !== undefined) {
-        const droppedCopy = await blobs.remove(copyKey(id, publishedFileOf(item).name));
+        const droppedCopy = await blobs.remove(rt.locations.copyKey(id, publishedFileOf(item).name));
         if (isErr(droppedCopy)) return droppedCopy;
       }
       const droppedBlob = await blobs.remove(item.key);
@@ -168,7 +104,7 @@ export function createEngine(rt: Runtime) {
 
   const dropCopy = async (item: MediaItem): Promise<Result<void, MediaError>> => {
     if (config.publicCopy === undefined) return ok();
-    return blobs.remove(copyKey(item.id, publishedFileOf(item).name));
+    return blobs.remove(rt.locations.copyKey(item.id, publishedFileOf(item).name));
   };
 
   const writeCopy = async (id: string): Promise<Result<void, MediaError>> => {
@@ -182,8 +118,8 @@ export function createEngine(rt: Runtime) {
       logger.error(`media/default: blob ${item.key} for ${item.id} is missing, its public copy was not written`, { id: item.id, key: item.key });
       return ok();
     }
-    const key = copyKey(item.id, publishedFileOf(item).name);
-    const put = await blobs.put(key, original.value, { contentType: publishedTypeOf(item) });
+    const key = rt.locations.copyKey(item.id, publishedFileOf(item).name);
+    const put = await blobs.put(key, original.value, { contentType: rt.locations.publishedTypeOf(item) });
     if (isErr(put)) return put;
     const still = await rt.rows.readyRow(id);
     if (isErr(still)) return still;
@@ -195,14 +131,14 @@ export function createEngine(rt: Runtime) {
     if (isErr(current)) return current;
     if (current.value?.status !== TRASHED) return ok(null);
     const item = current.value;
-    const folderReady = await ensureFolder(item.folder);
+    const folderReady = await rt.locations.ensureFolder(item.folder);
     if (isErr(folderReady)) return folderReady;
     for (let attempt = 1; attempt <= MAX_SUFFIX; attempt += 1) {
       const filename = attempt === 1 ? item.filename : suffixedName(item.filename, attempt);
       const location = keyFor(item.folder, filename);
-      const released = await releaseFailed(location);
+      const released = await rt.locations.releaseFailed(location);
       if (isErr(released)) return released;
-      const taken = await locationTaken(location, item.id);
+      const taken = await rt.locations.locationTaken(location, item.id);
       if (isErr(taken)) return taken;
       if (taken.value) continue;
       const version = (item.trashVersion ?? 0) + 1;
@@ -216,7 +152,7 @@ export function createEngine(rt: Runtime) {
       if (isErr(again)) return again;
       return ok(again.value?.status === TRASHED ? { changed: again.value } : null);
     }
-    return err(locationConflict(keyFor(item.folder, item.filename)));
+    return err(rt.locations.locationConflict(keyFor(item.folder, item.filename)));
   };
 
   const bringBack = async (read: MediaItem): Promise<Result<{ filename: string; version: number } | null, MediaError>> => {
@@ -338,7 +274,7 @@ export function createEngine(rt: Runtime) {
 
   const storeUpload = async (prepared: PreparedUpload, provenance: unknown, givenId: string | undefined): Promise<Result<Upload, MediaError>> => {
     const { file, contentType, essence, name, location, stripped, stripping, sanitized, data, checksum, sent } = prepared;
-    const released = await releaseFailed(location);
+    const released = await rt.locations.releaseFailed(location);
     if (isErr(released)) return released;
     if (stripping && stripped.kind === "malformed") logWarn(logger, `media/default: could not remove the metadata from ${name}, it is stored as uploaded`, { name });
     if (givenId !== undefined) {
@@ -350,9 +286,9 @@ export function createEngine(rt: Runtime) {
         return isReady(item) && item.location === location && sameBytes(item, prepared) ? ok({ item, created: false }) : err(idTaken(givenId));
       }
     }
-    const existing = await existingFor(location, [checksum, sent], sent);
+    const existing = await rt.locations.existingFor(location, [checksum, sent], sent);
     if (isErr(existing)) return existing;
-    if (existing.value !== null) return givenId === undefined ? ok({ item: existing.value, created: false }) : err(locationConflict(location));
+    if (existing.value !== null) return givenId === undefined ? ok({ item: existing.value, created: false }) : err(rt.locations.locationConflict(location));
     if (stripping && config.unstrippableImages !== "store") {
       const refusal = unstrippableMessage(file.filename, stripped, essence, file.data);
       if (refusal !== null) return err(failure("UNSUPPORTED", refusal));
@@ -361,9 +297,9 @@ export function createEngine(rt: Runtime) {
     if (isErr(parsedProvenance)) return parsedProvenance;
     const size = essence.startsWith("image/") ? imageSize(data) : null;
     const id = givenId ?? randomUUID();
-    const key = idKey(id, name);
+    const key = rt.locations.idKey(id, name);
     const at = now();
-    const folderReady = await ensureFolder(prepared.folder);
+    const folderReady = await rt.locations.ensureFolder(prepared.folder);
     if (isErr(folderReady)) return folderReady;
     const metadataState = metadataStateOf(stripping, stripped, essence, file.data);
     const created = await db.createOne<Document>(COLLECTION, {
@@ -371,7 +307,7 @@ export function createEngine(rt: Runtime) {
       checksum, sourceChecksum: sent === checksum ? null : sent, status: "uploading", createdAt: at, updatedAt: at,
       provenance: parsedProvenance.value, width: size?.width ?? null, height: size?.height ?? null, alt: {}, title: {}, description: {}, textOrigin: {}, svgSanitized: sanitized, metadataState,
     });
-    if (isErr(created)) return created.error.code !== "CONFLICT" ? created : givenId !== undefined && created.error.details?.field !== "location" ? err(idTaken(givenId)) : err(locationConflict(location));
+    if (isErr(created)) return created.error.code !== "CONFLICT" ? created : givenId !== undefined && created.error.details?.field !== "location" ? err(idTaken(givenId)) : err(rt.locations.locationConflict(location));
     const stored = await blobs.put(key, data, { contentType });
     if (isErr(stored)) {
       const marked = await db.updateOne(COLLECTION, id, { status: "failed", updatedAt: now() });
@@ -379,7 +315,7 @@ export function createEngine(rt: Runtime) {
       return stored;
     }
     if (config.publicCopy !== undefined) {
-      const copied = await blobs.put(copyKey(id, name), data, { contentType: publishedTypeOf({ id, key, contentType, svgSanitized: sanitized }) });
+      const copied = await blobs.put(rt.locations.copyKey(id, name), data, { contentType: rt.locations.publishedTypeOf({ id, key, contentType, svgSanitized: sanitized }) });
       if (isErr(copied)) {
         const removedBlob = await blobs.remove(key);
         if (isErr(removedBlob)) logger.error(`media/default: could not delete blob ${key} after a failed public copy`, { id, key, error: removedBlob.error.message });
@@ -393,7 +329,7 @@ export function createEngine(rt: Runtime) {
     if (isErr(ready)) return ready;
     if (ready.value === 0) {
       if (config.publicCopy !== undefined) {
-        const droppedCopy = await blobs.remove(copyKey(id, name));
+        const droppedCopy = await blobs.remove(rt.locations.copyKey(id, name));
         if (isErr(droppedCopy)) logger.error(`media/default: could not delete the copy of abandoned upload ${id}`, { id, key, error: droppedCopy.error.message });
       }
       const droppedBlob = await blobs.remove(key);
@@ -565,9 +501,9 @@ export function createEngine(rt: Runtime) {
       const nextName = boundaryCast<string | undefined>(fields.filename, "host") ?? boundaryCast<string>(existing.filename, "host");
       const nextLocation = keyFor(nextFolder, nextName);
       if (nextLocation !== existing.location) {
-        const free = await assertFreeLocation(nextLocation, id);
+        const free = await rt.locations.assertFreeLocation(nextLocation, id);
         if (isErr(free)) return free;
-        const folderReady = await ensureFolder(nextFolder);
+        const folderReady = await rt.locations.ensureFolder(nextFolder);
         if (isErr(folderReady)) return folderReady;
         fields.location = nextLocation;
       }
@@ -660,7 +596,7 @@ export function createEngine(rt: Runtime) {
     const clean = safeFolder(path);
     if (isErr(clean)) return clean;
     if (clean.value === "") return err(failure("VALIDATION", "media/default: folder path must not be empty"));
-    const created = await ensureFolder(clean.value);
+    const created = await rt.locations.ensureFolder(clean.value);
     if (isErr(created)) return created;
     const count = await db.count(COLLECTION, { folder: clean.value, ...LIVE });
     if (isErr(count)) return count;
@@ -687,7 +623,7 @@ export function createEngine(rt: Runtime) {
     const retarget = (folder: string): string => target.value + folder.slice(source.value.length);
     const live = found.value.filter(isLive);
     for (const item of live) {
-      const free = await assertFreeLocation(keyFor(retarget(item.folder), item.filename), item.id);
+      const free = await rt.locations.assertFreeLocation(keyFor(retarget(item.folder), item.filename), item.id);
       if (isErr(free)) return free;
     }
     for (const item of found.value) {
@@ -706,7 +642,7 @@ export function createEngine(rt: Runtime) {
       const renamed = await db.updateOne(FOLDERS, row.id, { path: retarget(row.path) });
       if (isErr(renamed)) return renamed;
     }
-    const folderReady = await ensureFolder(target.value);
+    const folderReady = await rt.locations.ensureFolder(target.value);
     if (isErr(folderReady)) return folderReady;
     return ok({ folder: target.value, moved: live.length });
   };
@@ -804,7 +740,7 @@ export function createEngine(rt: Runtime) {
     if (isErr(trashed)) return trashed;
     for (const item of inSubtree.value) {
       if (isReady(item) || !isLive(item) || item.location === null) continue;
-      const released = await releaseFailed(item.location);
+      const released = await rt.locations.releaseFailed(item.location);
       if (isErr(released)) return released;
     }
     const { copyFailed, failed } = trashed.value;
@@ -1083,18 +1019,18 @@ export function createEngine(rt: Runtime) {
       if (status === "removing") {
         const finished = await removeItem(item.id);
         if (isErr(finished)) return finished;
-        if (depth1.delete(copyKey(item.id, publishedFileOf(item).name))) removed += 1;
+        if (depth1.delete(rt.locations.copyKey(item.id, publishedFileOf(item).name))) removed += 1;
         return ok();
       }
       if (status === "failed") {
-        const droppedCopy = await removeCopyIfListed(copyKey(item.id, publishedFileOf(item).name));
+        const droppedCopy = await removeCopyIfListed(rt.locations.copyKey(item.id, publishedFileOf(item).name));
         if (isErr(droppedCopy)) return droppedCopy;
         const droppedBlob = await blobs.remove(item.key);
         if (isErr(droppedBlob)) return droppedBlob;
         return ok();
       }
       if (!isReady({ status })) return ok();
-      const key = copyKey(item.id, publishedFileOf(item).name);
+      const key = rt.locations.copyKey(item.id, publishedFileOf(item).name);
       expected.add(key);
       const entry = depth1.get(key);
       if (entry !== undefined && entry.size === item.size) return ok();
@@ -1111,7 +1047,7 @@ export function createEngine(rt: Runtime) {
         logger.error(`media/default: blob ${item.key} for ${item.id} is missing, its public copy was not written`, { id: item.id, key: item.key });
         return ok();
       }
-      const put = await blobs.put(key, original.value, { contentType: publishedTypeOf(item) });
+      const put = await blobs.put(key, original.value, { contentType: rt.locations.publishedTypeOf(item) });
       if (isErr(put)) return put;
       const reread = await db.findOne<MediaItem>(COLLECTION, { id: item.id });
       if (isErr(reread)) return reread;
@@ -1129,12 +1065,12 @@ export function createEngine(rt: Runtime) {
       if (protect.has(entry.id) || expected.has(key)) continue;
       const current = await rt.rows.readyRow(entry.id);
       if (isErr(current)) return current;
-      if (current.value !== null && copyKey(entry.id, publishedFileOf(current.value).name) === key) continue;
+      if (current.value !== null && rt.locations.copyKey(entry.id, publishedFileOf(current.value).name) === key) continue;
       const dropped = await blobs.remove(key);
       if (isErr(dropped)) return dropped;
       const after = await rt.rows.readyRow(entry.id);
       if (isErr(after)) return after;
-      if (after.value !== null && copyKey(entry.id, publishedFileOf(after.value).name) === key) {
+      if (after.value !== null && rt.locations.copyKey(entry.id, publishedFileOf(after.value).name) === key) {
         const rewritten = await writeCopy(entry.id);
         if (isErr(rewritten)) return rewritten;
         continue;
@@ -1252,5 +1188,5 @@ export function createEngine(rt: Runtime) {
 
   const api: Media = { upload, uploadWithId, planImport, get, list, byIds, folders, update, read, serveFile, file, files, load, scan, count, remove: removeItem, createFolder, renameFolder, folderItems, removeFolder, trash, trashFolder, restore, listTrash, trashIds, selectTrash, purge, stripStored, metadataStatus, reconcile, syncPublic, toPublicItem, publicCopyEnabled, anonymousListAllowed, listLimits, sanitizesSvg, attach, exportTo };
 
-  return { startup, api };
+  return { removeItem, startup, api };
 }

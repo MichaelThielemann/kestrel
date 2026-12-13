@@ -1,0 +1,79 @@
+import { mediaTypeEssence, NEUTRAL_TYPE } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
+import type { Document } from "@michaelthielemann/kestrel-contracts/persistence";
+import { err, failure, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
+import { logWarn } from "@michaelthielemann/kestrel/logger";
+import type { Runtime } from "./runtime.ts";
+import type { MediaError, MediaItem } from "./types.ts";
+import { COLLECTION, FOLDERS, REMOVING, SVG } from "./constants.ts";
+import { isReady } from "./helpers.ts";
+import { copyKeyOf, publishedFileOf } from "./names.ts";
+
+export function createLocations(rt: Runtime) {
+  const { config, blobs, db, logger, now, fallbackLocale } = rt.env;
+
+  const idKey = (id: string, name: string): string => `${config.prefix}${id}/${name}`;
+
+  const copyKey = (id: string, name: string): string => copyKeyOf(config, id, name);
+
+  const publishedTypeOf = (item: Pick<MediaItem, "id" | "key" | "contentType"> & { svgSanitized?: boolean | null }): string => {
+    if (item.svgSanitized !== true && mediaTypeEssence(item.contentType) === SVG) logWarn(logger, `media/default: SVG ${item.id} did not pass sanitize.svg before it was stored, so its public copy is written as ${NEUTRAL_TYPE}`, { id: item.id });
+    return publishedFileOf(item).contentType;
+  };
+
+  const locationTaken = async (location: string, exceptId?: string): Promise<Result<boolean, MediaError>> => {
+    const row = await db.findOne<MediaItem>(COLLECTION, { location });
+    if (isErr(row)) return row;
+    if (row.value === null || row.value.id === exceptId) return ok(false);
+    if (row.value.status !== REMOVING) return ok(true);
+    const finished = await rt.engine.removeItem(row.value.id);
+    return isErr(finished) ? finished : ok(false);
+  };
+
+  const locationConflict = (location: string): MediaError => failure("CONFLICT", `media/default: ${location} already exists`, { details: { collection: COLLECTION, field: "location" } });
+
+  const assertFreeLocation = async (location: string, exceptId?: string): Promise<Result<void, MediaError>> => {
+    const taken = await locationTaken(location, exceptId);
+    if (isErr(taken)) return taken;
+    return taken.value ? err(locationConflict(location)) : ok();
+  };
+
+  const existingFor = async (location: string, checksums: string[], sent: string): Promise<Result<MediaItem | null, MediaError>> => {
+    const row = await db.findOne<Document>(COLLECTION, { location });
+    if (isErr(row)) return row;
+    if (row.value === null) return ok(null);
+    const item = rt.rows.resolveWith(row.value, fallbackLocale);
+    return isReady(item) && ((item.checksum !== null && checksums.includes(item.checksum)) || item.sourceChecksum === sent) ? ok(item) : err(locationConflict(location));
+  };
+
+  const releaseFailed = async (location: string): Promise<Result<void, MediaError>> => {
+    const row = await db.findOne<MediaItem>(COLLECTION, { location });
+    if (isErr(row)) return row;
+    if (row.value === null) return ok();
+    const item = row.value;
+    if (item.status === REMOVING) return rt.engine.removeItem(item.id);
+    if (item.status === "uploading") {
+      if (now() - item.updatedAt < config.uploadStaleAfterMs) return ok();
+      const abandoned = await db.updateMany<MediaItem>(COLLECTION, { id: item.id, status: "uploading" }, { status: "failed", updatedAt: now() });
+      if (isErr(abandoned)) return abandoned;
+      if (abandoned.value === 0) return ok();
+    } else if (item.status !== "failed") return ok();
+    if (config.publicCopy !== undefined) {
+      const droppedCopy = await blobs.remove(copyKey(item.id, publishedFileOf(item).name));
+      if (isErr(droppedCopy)) return droppedCopy;
+    }
+    const droppedBlob = await blobs.remove(item.key);
+    if (isErr(droppedBlob)) return droppedBlob;
+    return db.deleteOne(COLLECTION, item.id);
+  };
+
+  const ensureFolder = async (path: string): Promise<Result<void, MediaError>> => {
+    if (path === "") return ok();
+    const existing = await db.findOne(FOLDERS, { path });
+    if (isErr(existing)) return existing;
+    if (existing.value !== null) return ok();
+    const created = await db.createOne(FOLDERS, { path, createdAt: now() });
+    return isErr(created) ? created : ok();
+  };
+
+  return { idKey, copyKey, publishedTypeOf, locationTaken, locationConflict, assertFreeLocation, existingFor, releaseFailed, ensureFolder };
+}
