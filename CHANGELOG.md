@@ -344,6 +344,11 @@ section and later are checked against the rule reference.
   process starting up then reclaims every `running` row before its worker starts, as if its lock had expired: a
   started run counts as a failed attempt, a row that had not started goes back to `pending`. Without it such rows
   still wait for `lockTtlSeconds`.
+- `events-queue`: the config option `runTimeoutSeconds` (unset by default, below `lockTtlSeconds`) detects a run that
+  does not end: once a run of this process has gone on that long, its row counts a failed attempt, the error is
+  logged, and `events.readQueueStatus` names the run in the new field `blocked` of its lane, or in `worker.blocked`
+  for the main loop, until it ends. The run goes on and the lane waits for it; a failure at its end is not counted a
+  second time. `blocked` is `null` while no run is past the limit, and always without the option.
 - `persistence-sqlite`: `@michaelthielemann/kestrel-persistence-sqlite/impl` exports `incompatibleColumns`, the check
   behind the `CONFLICT` of `ensureCollection`, with `IncompatibleColumn`, `TableColumn` and `COLUMN_TYPE`, the SQLite
   type of each field type. `kestrel-upgrade` depends on the package and runs the check on the stored columns.

@@ -69,7 +69,7 @@ table right away (`start()` never gets the chance to), so `events.emit` drops th
 writing a row nothing could ever fan out, and the worker never starts.
 Config (all optional): `pollMs` 500, `batch` 20, `maxAttempts` 5, `backoffSeconds`
 `[5, 30, 120, 600]`, `lockTtlSeconds` 300, `retentionDays` 7, `relayMs` 5000, `relayPipelines`
-`"all"`, `lanes` `{}`, `delayMs` `{}`, `exclusiveStore` `false`.
+`"all"`, `lanes` `{}`, `delayMs` `{}`, `exclusiveStore` `false`, `runTimeoutSeconds` unset.
 Steps: `events.emit:<name>`, `events.readQueueStatus`, `events.listDead` (`?limit`, max 500;
 each item names its `pipeline` and `runId`), `events.retryDead:all` / `events.retryDead:one`
 (`params.id`, retries one pipeline's copy), `events.listRunning` (`?limit`, max 500), `events.abandon`
@@ -175,8 +175,21 @@ loop, still runs one row at a time — that is the guarantee: one lane's rows ar
 another's. Running several lanes overlaps their I/O and CPU-bound work (a page render's I/O,
 `sharp`'s thread pool), so the combined throughput across lanes is higher with more lanes busy, not
 lower. `events.readQueueStatus` reports every lane this process currently knows of — configured, or
-found holding a row — with `pending`, `running` and `oldestPendingAt` under `lanes`; the top-level
-counters keep counting every row regardless of lane. Moving a pipeline out of a lane, or dropping
+found holding a row — with `pending`, `running`, `oldestPendingAt` and `blocked` under `lanes`; the
+top-level counters keep counting every row regardless of lane.
+
+A lane and the main loop run one row at a time, so a run that never returns holds up every row behind
+it. `runTimeoutSeconds` (unset by default, below `lockTtlSeconds`) detects such a run without cutting
+it off: once a run of this process has gone on that long, its row counts a failed attempt with the
+error `the run did not end within runTimeoutSeconds` and stays `running`, the error is logged, and
+`events.readQueueStatus` names the run as `{ id, event, pipeline, startedAt }` in `blocked` of its lane,
+or in `worker.blocked` for the main loop, until it ends; otherwise `blocked` is `null`. The run is
+never abandoned and the lane does not move on, since a second run beside it would break the
+one-row-at-a-time order; `events.abandon` moves the row to the dead-letter state by hand. When the
+run ends, it records its outcome as any run does, and a failure is not counted a second time; a row
+whose attempt was counted this way and then succeeds is `done` with that attempt. A relay run past
+the limit counts the same attempt but holds up only its request, no lane. A run that blocks the
+event loop itself, such as a synchronous endless loop, is never detected. Moving a pipeline out of a lane, or dropping
 the lane from the config, changes only where new rows land: the main loop re-scans for a lane it
 does not know of holding a `pending` or `running` row, at most every 30 seconds in every process,
 and at once, in the process that served it, right after `events.retryDead` (another process still
@@ -204,11 +217,12 @@ them a head start the other processes' lanes never would.
 | `lanes` | record | no | `{}` |
 | `delayMs` | record | no | `{}` |
 | `exclusiveStore` | boolean | no | `false` |
+| `runTimeoutSeconds` | integer | no | – |
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|
 | `events.emit:<arg>` | Queue event "<arg>" for the subscribed handler pipelines; the worker delivers it after this run | – | – | – | – | 503 the event could not be persisted | portable | yes |
-| `events.readQueueStatus` | Queue counters per state, the oldest pending event, the worker state of this process, and pending/running/oldestPendingAt per configured lane | – | `result` | – | { pending: number, running: number, dead: number, done24h: number, oldestPendingAt: number \| null, worker: object, lanes: object, … } | – | beside | yes |
+| `events.readQueueStatus` | Queue counters per state, the oldest pending event, the worker state of this process, and pending/running/oldestPendingAt per configured lane; blocked names a run of this process past runTimeoutSeconds that holds up the main loop or a lane | – | `result` | – | { pending: number, running: number, dead: number, done24h: number, oldestPendingAt: number \| null, worker: object, lanes: object, … } | – | beside | yes |
 | `events.readDeliveryStatus` | Dead-letter rows of the queue across every process: deliveries that used up maxAttempts and wait for events.retryDead | – | `result` | – | { dead: integer, scope: "store" \| "process", since: number \| null, lastDeadAt: number \| null, … } | 503 the queue could not be read | portable | yes |
 | `events.listDead` | Dead-letter events, most recently failed first | – | `result` | ?limit: integer | { items: object[], … } | – | beside | yes |
 | `events.retryDead:<arg>` | Requeue every dead-letter event | – | `result` | – | { retried: number, … } | – | beside | yes |

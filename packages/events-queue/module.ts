@@ -26,15 +26,20 @@ export const configSchema = z
     lanes: z.record(z.string().regex(/^[a-z][a-z0-9-]*$/), z.array(z.string())).default({}),
     delayMs: z.record(z.string(), z.number().int().nonnegative()).default({}),
     exclusiveStore: z.boolean().default(false),
+    runTimeoutSeconds: z.number().int().positive().optional(),
   })
   .strict()
   .superRefine((config, ctx) => {
+    if (config.runTimeoutSeconds !== undefined && config.runTimeoutSeconds >= config.lockTtlSeconds) {
+      ctx.addIssue({ code: "custom", path: ["runTimeoutSeconds"], message: "runTimeoutSeconds must be below lockTtlSeconds: the lock of a run expires at lockTtlSeconds, and its attempt can no longer be counted" });
+    }
     if (MAIN_LANE in config.lanes) {
       ctx.addIssue({ code: "custom", path: ["lanes", MAIN_LANE], message: `lane name "${MAIN_LANE}" is reserved for the pipelines no lane names` });
     }
   });
 
 const NULLABLE_NUMBER: JsonSchema = { type: ["number", "null"] };
+const BLOCKED_SCHEMA: JsonSchema = { type: ["object", "null"], properties: { id: { type: "string" }, event: { type: "string" }, pipeline: { type: "string" }, startedAt: { type: "number" } }, required: ["id", "event", "pipeline", "startedAt"] };
 export const STATUS_SCHEMA: JsonSchema = {
   type: "object",
   properties: {
@@ -43,8 +48,8 @@ export const STATUS_SCHEMA: JsonSchema = {
     dead: { type: "number" },
     done24h: { type: "number" },
     oldestPendingAt: NULLABLE_NUMBER,
-    worker: { type: "object", properties: { running: { type: "boolean" }, lastTickAt: NULLABLE_NUMBER }, required: ["running", "lastTickAt"] },
-    lanes: { type: "object", additionalProperties: { type: "object", properties: { pending: { type: "number" }, running: { type: "number" }, oldestPendingAt: NULLABLE_NUMBER }, required: ["pending", "running", "oldestPendingAt"] } },
+    worker: { type: "object", properties: { running: { type: "boolean" }, lastTickAt: NULLABLE_NUMBER, blocked: BLOCKED_SCHEMA }, required: ["running", "lastTickAt", "blocked"] },
+    lanes: { type: "object", additionalProperties: { type: "object", properties: { pending: { type: "number" }, running: { type: "number" }, oldestPendingAt: NULLABLE_NUMBER, blocked: BLOCKED_SCHEMA }, required: ["pending", "running", "oldestPendingAt", "blocked"] } },
   },
   required: ["pending", "running", "dead", "done24h", "oldestPendingAt", "worker", "lanes"],
 };
@@ -222,7 +227,7 @@ export default defineModule({
 
   describe: () => ({
     emit: (spec: string) => ({ effect: "write" as const, summary: `Queue event "${spec}" for the subscribed handler pipelines; the worker delivers it after this run`, reads: [], writes: [], errors: { 503: "the event could not be persisted" }, atomicSafe: true }),
-    readQueueStatus: { effect: "read", summary: "Queue counters per state, the oldest pending event, the worker state of this process, and pending/running/oldestPendingAt per configured lane", reads: [], writes: ["result"], output: STATUS_SCHEMA, atomicSafe: true },
+    readQueueStatus: { effect: "read", summary: "Queue counters per state, the oldest pending event, the worker state of this process, and pending/running/oldestPendingAt per configured lane; blocked names a run of this process past runTimeoutSeconds that holds up the main loop or a lane", reads: [], writes: ["result"], output: STATUS_SCHEMA, atomicSafe: true },
     readDeliveryStatus: { effect: "read", summary: "Dead-letter rows of the queue across every process: deliveries that used up maxAttempts and wait for events.retryDead", reads: [], writes: ["result"], output: DELIVERY_STATUS_SCHEMA, errors: { 503: "the queue could not be read" }, atomicSafe: true },
     listDead: { effect: "read", summary: "Dead-letter events, most recently failed first", reads: [], writes: ["result"], query: { limit: { type: "integer", minimum: 1, maximum: MAX_LIST_LIMIT } }, output: DEAD_SCHEMA, atomicSafe: true },
     retryDead: (arg: string) =>

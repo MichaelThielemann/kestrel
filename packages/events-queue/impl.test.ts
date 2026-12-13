@@ -767,7 +767,7 @@ describe("events/queue admin", () => {
     await queue.enqueue("x", {});
     clock.t += 5;
     await queue.enqueue("x", { later: true });
-    expect(expectOk(await queue.status())).toEqual({ pending: 3, running: 0, dead: 0, done24h: 0, oldestPendingAt: 1_000_000, worker: { running: false, lastTickAt: null }, lanes: {} });
+    expect(expectOk(await queue.status())).toEqual({ pending: 3, running: 0, dead: 0, done24h: 0, oldestPendingAt: 1_000_000, worker: { running: false, lastTickAt: null, blocked: null }, lanes: {} });
     await queue.tick();
     await queue.tick();
     expect(expectOk(await queue.status())).toMatchObject({ pending: 1, done24h: 2, oldestPendingAt: 1_010_005, worker: { lastTickAt: 1_000_005 } });
@@ -1361,7 +1361,7 @@ describe("events/queue lanes: status per lane", () => {
     await queue.enqueue("x", { id: "2" });
     await queue.enqueue("z", {});
     const status = expectOk(await queue.status());
-    expect(status.lanes).toEqual({ pages: { pending: 2, running: 0, oldestPendingAt: 1_000_000 }, variants: { pending: 0, running: 0, oldestPendingAt: null } });
+    expect(status.lanes).toEqual({ pages: { pending: 2, running: 0, oldestPendingAt: 1_000_000, blocked: null }, variants: { pending: 0, running: 0, oldestPendingAt: null, blocked: null } });
     expect(status.pending).toBe(3);
   });
 
@@ -1381,7 +1381,7 @@ describe("events/queue lanes: status per lane", () => {
     const status = expectOk(await queue.status());
     release?.();
     await t;
-    expect(status.lanes).toEqual({ pages: { pending: 0, running: 1, oldestPendingAt: null }, variants: { pending: 0, running: 0, oldestPendingAt: null } });
+    expect(status.lanes).toEqual({ pages: { pending: 0, running: 1, oldestPendingAt: null, blocked: null }, variants: { pending: 0, running: 0, oldestPendingAt: null, blocked: null } });
   });
 
   it("status lists a discovered lane, not only the configured ones", async () => {
@@ -1391,7 +1391,7 @@ describe("events/queue lanes: status per lane", () => {
 
     expect(await queue.tick()).toBe(0);
     const status = expectOk(await queue.status());
-    expect(status.lanes).toEqual({ pages: { pending: 1, running: 0, oldestPendingAt: 1 } });
+    expect(status.lanes).toEqual({ pages: { pending: 1, running: 0, oldestPendingAt: 1, blocked: null } });
   });
 });
 
@@ -1697,7 +1697,7 @@ describe("events/queue lanes: an orphan lane's rows are never stranded", () => {
 
     expect(await queue.tick()).toBe(0);
     const status = expectOk(await queue.status());
-    expect(status.lanes).toEqual({ pages: { pending: 1, running: 0, oldestPendingAt: 1 } });
+    expect(status.lanes).toEqual({ pages: { pending: 1, running: 0, oldestPendingAt: 1, blocked: null } });
   });
 });
 
@@ -2462,5 +2462,108 @@ describe("events/queue tick queries", () => {
     const paged = spy.mock.calls.filter(([, , options]) => options?.limit !== undefined);
     expect([...new Set(paged.map(([, filter]) => label(filter)))].sort()).toEqual(["claim", "claimLane", "discover", "fanOut", "reclaim"]);
     for (const [, , options] of paged) expect(options).toMatchObject({ withTotal: false });
+  });
+});
+
+describe("events/queue runTimeoutSeconds: a run that does not end is detected, not cut off", () => {
+  const TIMED_OUT = "the run did not end within runTimeoutSeconds";
+  afterEach(() => vi.useRealTimers());
+
+  async function hanging(overrides: Partial<Config> = {}) {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { queue, rows } = await make({ runTimeoutSeconds: 30, lanes: { pages: ["render"] }, ...overrides });
+    let finish: (result: RunResult) => void = () => {};
+    let started: () => void = () => {};
+    const running = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    queue.setDelivery([{ event: "x", pipeline: "p1" }, { event: "y", pipeline: "render" }], () => {
+      started();
+      return new Promise<RunResult>((resolve) => {
+        finish = resolve;
+      });
+    });
+    return { queue, rows, running, finish: (result: RunResult) => finish(result) };
+  }
+
+  it("counts a lane run past runTimeoutSeconds as a failed attempt and reports its lane blocked until it ends", async () => {
+    const { queue, rows, running, finish } = await hanging();
+    await queue.enqueue("y", {});
+    const ticked = queue.tickLane("pages");
+    await running;
+    const [row] = await rows();
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect((await rows())[0]).toMatchObject({ state: "running", attempts: 0, error: null });
+    expect(expectOk(await queue.status()).lanes.pages?.blocked).toBeNull();
+    await vi.advanceTimersByTimeAsync(1);
+    expect((await rows())[0]).toMatchObject({ state: "running", attempts: 1, error: TIMED_OUT });
+    expect(expectOk(await queue.status()).lanes.pages?.blocked).toEqual({ id: row!.id, event: "y", pipeline: "render", startedAt: 1_000_000 });
+    expect(queue.tickLane("pages")).toBe(ticked);
+    finish(OK);
+    expect(await ticked).toBe(1);
+    expect((await rows())[0]).toMatchObject({ state: "done", attempts: 1, error: null });
+    expect(expectOk(await queue.status()).lanes.pages?.blocked).toBeNull();
+  });
+
+  it("counts a run that times out and then fails once, not twice", async () => {
+    const { queue, rows, running, finish } = await hanging();
+    await queue.enqueue("y", {});
+    const ticked = queue.tickLane("pages");
+    await running;
+    await vi.advanceTimersByTimeAsync(30_000);
+    finish({ runId: "r", status: 500, error: "gave up", code: "INTERNAL", retryable: false });
+    await ticked;
+    expect((await rows())[0]).toMatchObject({ state: "pending", attempts: 1, error: "gave up", availableAt: 1_010_000 });
+  });
+
+  it("reports the main loop blocked in worker.blocked and leaves the lanes alone", async () => {
+    const { queue, rows, running, finish } = await hanging();
+    await queue.enqueue("x", {});
+    const ticked = queue.tick();
+    await running;
+    await vi.advanceTimersByTimeAsync(30_000);
+    const status = expectOk(await queue.status());
+    expect(status.worker.blocked).toEqual({ id: (await rows())[0]!.id, event: "x", pipeline: "p1", startedAt: 1_000_000 });
+    expect(status.lanes.pages?.blocked).toBeNull();
+    finish(OK);
+    await ticked;
+    expect(expectOk(await queue.status()).worker.blocked).toBeNull();
+  });
+
+  it("counts nothing and blocks nothing for a run that ends in time", async () => {
+    const { queue, rows, running, finish } = await hanging();
+    await queue.enqueue("y", {});
+    const ticked = queue.tickLane("pages");
+    await running;
+    await vi.advanceTimersByTimeAsync(10_000);
+    finish(OK);
+    await ticked;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect((await rows())[0]).toMatchObject({ state: "done", attempts: 0, error: null });
+    expect(expectOk(await queue.status()).lanes.pages?.blocked).toBeNull();
+  });
+
+  it("counts a relay run past runTimeoutSeconds, which holds up its request and no lane", async () => {
+    const { queue, rows, running, finish } = await hanging();
+    await queue.enqueue("x", { runId: "run-1" });
+    const relayed = queue.relay("run-1");
+    await running;
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect((await rows())[0]).toMatchObject({ state: "running", attempts: 1, error: TIMED_OUT });
+    expect(expectOk(await queue.status()).worker.blocked).toBeNull();
+    finish(OK);
+    expect(await relayed).toMatchObject({ status: "done" });
+  });
+
+  it("detects nothing without runTimeoutSeconds", async () => {
+    const { queue, rows, running, finish } = await hanging({ runTimeoutSeconds: undefined });
+    await queue.enqueue("y", {});
+    const ticked = queue.tickLane("pages");
+    await running;
+    await vi.advanceTimersByTimeAsync(55_000);
+    expect((await rows())[0]).toMatchObject({ state: "running", attempts: 0, error: null });
+    expect(expectOk(await queue.status()).lanes.pages?.blocked).toBeNull();
+    finish(OK);
+    await ticked;
   });
 });

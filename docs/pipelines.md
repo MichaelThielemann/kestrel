@@ -897,7 +897,9 @@ ends the process on every run reaches the dead-letter state after `maxAttempts`.
 had not started yet goes back to `pending` without counting. With `exclusiveStore: true`, for a store
 no other process uses, a process reclaims those rows as it starts instead of after `lockTtlSeconds`. `events.abandon` moves a `pending` or
 `running` row, such as one whose run hangs, to the dead-letter state; a run of it that still ends
-leaves it there. **No ordering is guaranteed between
+leaves it there. With `runTimeoutSeconds`, a run of this process that has gone on that long counts a
+failed attempt and `events.readQueueStatus` reports its lane, or the main loop, as `blocked` until the
+run ends; the run is not cut off. **No ordering is guaranteed between
 the pipelines subscribed to one event:** each is its own row, claimed and retried independently.
 
 **With either delivery module, the pipelines subscribed to one event are independent of each

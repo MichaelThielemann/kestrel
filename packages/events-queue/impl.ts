@@ -7,6 +7,9 @@ import type { EventEntry } from "@michaelthielemann/kestrel/defineModule";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Runner } from "@michaelthielemann/kestrel/runner";
+import { createRunWatch, RUN_TIMED_OUT, type BlockedRun } from "./runTimeout.ts";
+
+export type { BlockedRun } from "./runTimeout.ts";
 
 export const QUEUE = "events_queue";
 
@@ -56,12 +59,16 @@ export interface Config {
   delayMs: Record<string, number>;
   /** Whether this process is the only one that uses the store: before the worker starts, every `running` row is then treated as a lock that expired, instead of waiting `lockTtlSeconds` for it. */
   exclusiveStore?: boolean;
+  /** Seconds after which a run of this process that has not ended counts as a failed attempt and its lane is reported blocked until it ends; the run itself goes on. Unset: never. */
+  runTimeoutSeconds?: number | undefined;
 }
 
 export interface LaneStatus {
   pending: number;
   running: number;
   oldestPendingAt: number | null;
+  /** The run of this process that has gone on for `runTimeoutSeconds` in this lane; `null` when there is none. */
+  blocked: BlockedRun | null;
 }
 
 export interface QueueStatus {
@@ -70,7 +77,8 @@ export interface QueueStatus {
   dead: number;
   done24h: number;
   oldestPendingAt: number | null;
-  worker: { running: boolean; lastTickAt: number | null };
+  /** `blocked` is the run of the main loop of this process that has gone on for `runTimeoutSeconds`, or `null`. */
+  worker: { running: boolean; lastTickAt: number | null; blocked: BlockedRun | null };
   /** Per lane this process currently knows of (configured, or discovered from a row an earlier configuration left behind): its own pending/running counts and oldest pending row. Never `"main"`. */
   lanes: Record<string, LaneStatus>;
 }
@@ -252,6 +260,7 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
   const laneTicking = new Map<string, Promise<number>>();
   const laneContested = new Set<string>();
   const inFlight = new Map<string, number>();
+  const runWatch = createRunWatch<QueueRow>(config.runTimeoutSeconds, logger, now, (row, attempts) => db.updateMany<QueueRow>(QUEUE, { id: row.id, state: "running", lockedBy: row.lockedBy, lockedAt: row.lockedAt }, { attempts, error: RUN_TIMED_OUT }));
 
   function delayOf(pipeline: string | null): number {
     if (pipeline === null) return 0;
@@ -284,13 +293,18 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
     return started.value === 1 ? { ...row, lockedAt: at, startedAt: at } : undefined;
   }
 
-  async function deliver(row: QueueRow): Promise<{ ran: false } | { ran: true; error: string | undefined; superseded: boolean }> {
+  async function deliver(row: QueueRow, lane: string | null): Promise<{ ran: false } | { ran: true; error: string | undefined; superseded: boolean }> {
     inFlight.set(row.id, (inFlight.get(row.id) ?? 0) + 1);
     try {
       const started = await markStarted(row);
       if (!started) return { ran: false };
-      const error = await runRow(started);
-      return { ran: true, error, superseded: await settle(started, error) };
+      const unwatch = runWatch.watch(started, lane);
+      try {
+        const error = await runRow(started);
+        return { ran: true, error, superseded: await settle(started, error) };
+      } finally {
+        unwatch();
+      }
     } finally {
       const left = (inFlight.get(row.id) ?? 1) - 1;
       if (left > 0) inFlight.set(row.id, left);
@@ -528,7 +542,7 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
         await release(claimed.slice(index));
         break;
       }
-      if ((await deliver(row)).ran) handled++;
+      if ((await deliver(row, MAIN_LANE)).ran) handled++;
     }
     await runDiscoveryIfDue();
     return handled;
@@ -541,7 +555,7 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
       await release([claimed]);
       return 0;
     }
-    return (await deliver(claimed.row)).ran ? 1 : 0;
+    return (await deliver(claimed.row, name)).ran ? 1 : 0;
   }
 
   async function claimForRelay(row: QueueRow, at: number): Promise<boolean> {
@@ -590,7 +604,7 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
             pipelines.push(pendingEntryOf(row));
             continue;
           }
-          const delivered = await deliver(claimed);
+          const delivered = await deliver(claimed, null);
           pipelines.push(delivered.ran ? relayEntryOf(row, delivered.error, delivered.superseded) : pendingEntryOf(row));
         } catch (error) {
           logger.error("events/queue: relay could not deliver a row", { id: row.id, error: errorText(error) });
@@ -719,14 +733,14 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
         if (isErr(lanePending)) return lanePending;
         if (isErr(laneRunning)) return laneRunning;
         if (isErr(laneOldest)) return laneOldest;
-        lanes[name] = { pending: lanePending.value, running: laneRunning.value, oldestPendingAt: laneOldest.value.items[0]?.availableAt ?? null };
+        lanes[name] = { pending: lanePending.value, running: laneRunning.value, oldestPendingAt: laneOldest.value.items[0]?.availableAt ?? null, blocked: runWatch.blocked(name) };
       }
       const [pendingCount, runningCount, deadCount, done24hCount] = counts;
       const pending = pendingCount.ok ? pendingCount.value : 0;
       const running_ = runningCount.ok ? runningCount.value : 0;
       const dead = deadCount.ok ? deadCount.value : 0;
       const done24h = done24hCount.ok ? done24hCount.value : 0;
-      return ok({ pending, running: running_, dead, done24h, oldestPendingAt: oldest.value.items[0]?.availableAt ?? null, worker: { running, lastTickAt }, lanes });
+      return ok({ pending, running: running_, dead, done24h, oldestPendingAt: oldest.value.items[0]?.availableAt ?? null, worker: { running, lastTickAt, blocked: runWatch.blocked(MAIN_LANE) }, lanes });
     },
     async deliveryStatus() {
       const dead = await db.count(QUEUE, { state: "dead" });

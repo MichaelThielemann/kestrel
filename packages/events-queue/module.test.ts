@@ -107,6 +107,14 @@ describe("events/queue module steps via runPipeline", () => {
     expect(configSchema.safeParse({ extra: 1 }).success).toBe(false);
   });
 
+  it("accepts runTimeoutSeconds only as a whole number of seconds below lockTtlSeconds", () => {
+    expect(configSchema.parse({ runTimeoutSeconds: 120 })).toMatchObject({ runTimeoutSeconds: 120, lockTtlSeconds: 300 });
+    expect(configSchema.safeParse({ runTimeoutSeconds: 300 }).success).toBe(false);
+    expect(configSchema.safeParse({ runTimeoutSeconds: 60, lockTtlSeconds: 30 }).success).toBe(false);
+    expect(configSchema.safeParse({ runTimeoutSeconds: 0 }).success).toBe(false);
+    expect(configSchema.safeParse({ runTimeoutSeconds: 1.5 }).success).toBe(false);
+  });
+
   it("accepts delayMs as whole non-negative milliseconds per pipeline and rejects anything else", () => {
     expect(configSchema.safeParse({ delayMs: { refresh: 1000, other: 0 } }).success).toBe(true);
     expect(configSchema.safeParse({ delayMs: { refresh: -1 } }).success).toBe(false);
@@ -147,7 +155,7 @@ describe("events/queue module steps via runPipeline", () => {
     const { instance } = await setup();
     const res = await run(["events.readQueueStatus"], {}, instance);
     expect(res.status).toBe(200);
-    expect(res.result).toEqual({ pending: 0, running: 0, dead: 0, done24h: 0, oldestPendingAt: null, worker: { running: false, lastTickAt: null }, lanes: {} });
+    expect(res.result).toEqual({ pending: 0, running: 0, dead: 0, done24h: 0, oldestPendingAt: null, worker: { running: false, lastTickAt: null, blocked: null }, lanes: {} });
   });
 
   it("listDead honours ?limit and rejects an invalid one", async () => {
