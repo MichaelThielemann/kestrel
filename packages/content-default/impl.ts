@@ -16,6 +16,8 @@ const RESERVED = SYSTEM_FIELDS;
 /** The characters a locale code may contain: letters, digits, `_` and `-`. */
 export const LOCALE_CODE = /^[A-Za-z0-9_-]+$/;
 const RESERVED_FIELDS: ReadonlySet<string> = new Set(["sortable", "filter"]);
+const ISO_WITH_TIME = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/;
+const UTC_OFFSET = /(?:Z|[+-]\d{2}(?::?\d{2})?)$/i;
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const STORAGE: Record<FieldType, StorageType> = { text: "string", richtext: "string", slug: "string", enum: "string", ref: "string", number: "number", date: "number", boolean: "boolean", json: "json" };
 
@@ -36,8 +38,9 @@ function check(def: FieldDefinition, value: unknown): { ok: true; value: unknown
     case "boolean":
       return typeof value === "boolean" ? { ok: true, value } : { ok: false, message: "expected a boolean" };
     case "date": {
-      const ms = typeof value === "number" ? value : typeof value === "string" ? Date.parse(value) : Number.NaN;
-      return Number.isFinite(ms) ? { ok: true, value: ms } : { ok: false, message: "expected an ISO date or milliseconds" };
+      const zoneless = typeof value === "string" && ISO_WITH_TIME.test(value) && !UTC_OFFSET.test(value);
+      const ms = typeof value === "number" ? value : typeof value === "string" && !zoneless ? Date.parse(value) : Number.NaN;
+      return Number.isFinite(ms) ? { ok: true, value: ms } : { ok: false, message: "expected an ISO date with offset or milliseconds" };
     }
     case "json":
       return value !== undefined ? { ok: true, value } : { ok: false, message: "expected a value" };

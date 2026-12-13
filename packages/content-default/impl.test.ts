@@ -76,6 +76,33 @@ describe("content/default", () => {
     expect(expectOk(await content.create("notes", { text: "x" }))).toMatchObject({ createdAt: 42, updatedAt: 42 });
   });
 
+  describe("date values", () => {
+    const events = { types: { events: { kind: "multi" as const, fields: { at: "date" as const } } } };
+    const stored = async (value: unknown) => {
+      const content = await createContentDefault(events, createFakePersistence());
+      return await content.create("events", { at: value });
+    };
+
+    it("stores milliseconds, an ISO string with Z or an offset, and a plain date as the instant they name", async () => {
+      expect(expectOk(await stored(1_700_000_000_000))).toMatchObject({ at: 1_700_000_000_000 });
+      expect(expectOk(await stored("2024-05-01T10:00:00Z"))).toMatchObject({ at: Date.UTC(2024, 4, 1, 10) });
+      expect(expectOk(await stored("2024-05-01T12:00:00.500+02:00"))).toMatchObject({ at: Date.UTC(2024, 4, 1, 10, 0, 0, 500) });
+      expect(expectOk(await stored("2024-05-01T05:30-0430"))).toMatchObject({ at: Date.UTC(2024, 4, 1, 10) });
+      expect(expectOk(await stored("2024-05-01"))).toMatchObject({ at: Date.UTC(2024, 4, 1) });
+    });
+
+    it("refuses an ISO string with a time and no offset, which would depend on the server's time zone", async () => {
+      for (const value of ["2024-05-01T10:00", "2024-05-01T10:00:00", "2024-05-01T10:00:00.250", "2024-05-01 10:00:00"]) {
+        const error = expectErr(await stored(value), "VALIDATION");
+        expect(error.details, value).toMatchObject({ fields: [{ field: "at", message: "expected an ISO date with offset or milliseconds" }] });
+      }
+    });
+
+    it("still refuses a string that is no date and a value of another type", async () => {
+      for (const value of ["tomorrow", "", true, {}]) expectErr(await stored(value), "VALIDATION");
+    });
+  });
+
   it("maps a unique constraint that slips past the pre-check to the same field error", async () => {
     const db = createFakePersistence();
     const content = await createContentDefault({ locales: ["de", "en"], defaultLocale: "de", types: { pages: { kind: "multi", fields: { slug: { type: "slug", required: true, unique: true, localized: true } } } } }, db);

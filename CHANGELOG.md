@@ -117,6 +117,13 @@ against the rule reference.
   `createContentDefault` still takes the option with `false` as its default.
 
   Upgrade rule: none, by hand
+- `content-default`: **a `date` value written as an ISO string with a time and no offset is refused.** A string such as
+  `2024-05-01T10:00` or `2024-05-01 10:00:00` answers `400` `VALIDATION` with `expected an ISO date with offset or
+  milliseconds`; 6.x read it in the time zone of the server. Milliseconds, an ISO string with `Z` or an offset and a
+  plain date such as `2024-05-01`, which is read as midnight UTC, are accepted as before. A client that writes a
+  zoneless time appends the offset it means, or sends milliseconds.
+
+  Upgrade rule: none, by hand
 
 ### Added
 
