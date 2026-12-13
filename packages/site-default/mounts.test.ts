@@ -111,17 +111,27 @@ describe("site/default mounted collections", () => {
   it("rejects an assignment to a missing page, the home page or an unknown collection", async () => {
     const s = await site();
     const home = await s.create("pages", { slug: "home" });
-    expectErr(await s.mount("missing"), "VALIDATION");
+    const missing = expectErr(await s.mount("missing"), "VALIDATION");
+    expect(missing.details).toEqual({ fields: [{ field: "mounts", message: "posts: the page it is assigned to does not exist", reason: "mountTargetMissing", collection: "posts" }] });
+    expect(missing.message).not.toContain("missing");
     const error = expectErr(await s.mount(home), "VALIDATION");
-    expect(error.details).toEqual({ fields: [{ field: "mounts", message: "posts: the home page cannot hold a mounted collection" }] });
-    expectErr(await s.content.set("settings", { title: "Site", mounts: { pages: home } }), "VALIDATION");
+    expect(error.details).toEqual({ fields: [{ field: "mounts", message: "posts: the home page cannot hold a mounted collection", reason: "homeHoldsMount", collection: "posts" }] });
+    const unknown = expectErr(await s.content.set("settings", { title: "Site", mounts: { pages: home } }), "VALIDATION");
+    expect(unknown.details).toEqual({ fields: [{ field: "mounts", message: '"pages" is not a mountable collection', reason: "notMountable", collection: "pages" }] });
+  });
+
+  it("rejects an assignment that is not a page id", async () => {
+    const s = await site();
+    const error = expectErr(await s.content.set("settings", { title: "Site", mounts: { posts: 5 } }), "VALIDATION");
+    expect(error.details).toEqual({ fields: [{ field: "mounts", message: "posts: expected a page id or null", reason: "mountNotAPageId", collection: "posts" }] });
   });
 
   it("rejects one page assigned to two collections, naming both", async () => {
     const s = await site();
     const blog = await s.create("pages", { slug: "blog" });
     const error = expectErr(await s.content.set("settings", { title: "Site", mounts: { posts: blog, events: blog } }), "VALIDATION");
-    expect(error.details?.fields).toContainEqual({ field: "mounts", message: `pages/${blog} is assigned to both posts and events` });
+    expect(error.details?.fields).toContainEqual({ field: "mounts", message: "one page is assigned to both posts and events", reason: "mountTaken", collections: ["posts", "events"] });
+    expect(error.message).not.toContain(blog);
   });
 
   it("an unpublished mount page answers 404 while its mounted documents stay reachable", async () => {

@@ -586,23 +586,24 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     if (!settings) throw new Error("site/default: site.indexMounts needs \"mounts\" in the site/default config");
     const raw = await storedMounts();
     const current = await all<DocRow>(DOCS, {});
-    const problems: string[] = [];
+    const problems: PathRefusal[] = [];
+    const refuse = (message: string, reason: PathRefusal["reason"], values: Pick<PathRefusal, "collection" | "collections">) => problems.push({ field: settings.field, message, reason, ...values });
     for (const [type, value] of Object.entries(raw)) {
-      if (config.routes[type]?.mount !== true) problems.push(`"${type}" is not a mountable collection`);
-      else if (value !== null && typeof value !== "string") problems.push(`${type}: expected a page id or null`);
+      if (config.routes[type]?.mount !== true) refuse(`"${type}" is not a mountable collection`, "notMountable", { collection: type });
+      else if (value !== null && typeof value !== "string") refuse(`${type}: expected a page id or null`, "mountNotAPageId", { collection: type });
     }
     const next = contentMounts(raw);
     const seen = new Map<string, string>();
     for (const [type, page] of Object.entries(next)) {
       if (page === null) continue;
       const row = current.find((r) => r.type === config.mountTarget && r.docId === page && r.locale === defaultLocale);
-      if (!row) problems.push(`${type}: ${config.mountTarget}/${page} does not exist`);
-      else if (row.parent === null && row.tail === "") problems.push(`${type}: the home page cannot hold a mounted collection`);
+      if (!row) refuse(`${type}: the page it is assigned to does not exist`, "mountTargetMissing", { collection: type });
+      else if (row.parent === null && row.tail === "") refuse(`${type}: the home page cannot hold a mounted collection`, "homeHoldsMount", { collection: type });
       const other = seen.get(page);
-      if (other !== undefined) problems.push(`${config.mountTarget}/${page} is assigned to both ${other} and ${type}`);
+      if (other !== undefined) refuse(`one page is assigned to both ${other} and ${type}`, "mountTaken", { collections: [other, type] });
       seen.set(page, type);
     }
-    if (problems.length > 0) throw new Abort(failure("VALIDATION", `mounts: ${problems.join("; ")}`, { details: { fields: problems.map((message) => ({ field: settings.field, message })) } }));
+    if (problems.length > 0) throw new Abort(failure("VALIDATION", `mounts: ${problems.map((p) => p.message).join("; ")}`, { details: { fields: problems } }));
     const previous = await readMounts();
     const changedTypes = Object.keys(next).filter((t) => next[t] !== previous[t]);
     if (changedTypes.length === 0) return { moves: [] };

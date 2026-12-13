@@ -144,9 +144,11 @@ against the rule reference.
   and the values its message names, as `taken`, `reserved` and `locale` did: `ownParent`, `parentMissing`,
   `homeHasNoChildren`, `homeHasNoParent`, `cycle`, `tooDeep`, `parentWithoutSlug` (with `locale` and the nearest
   `ancestor` page without a slug), `publishedBelowLosePath` (with `affected`), `cascadeTooLarge` (with `cost` and
-  `maxCascade`), `ownSlugMissing` and `translationIncomplete` (both with `locale`). A client can translate every
-  refusal without comparing texts. The values are ids and plain numbers, never a title. The package README lists
-  the codes with their members.
+  `maxCascade`), `ownSlugMissing` and `translationIncomplete` (both with `locale`). The `VALIDATION` field errors of
+  `site.indexMounts` carry one as well: `notMountable`, `mountNotAPageId`, `mountTargetMissing` and `homeHoldsMount`
+  (with `collection`) and `mountTaken` (with `collections`), and their messages no longer print a page id. A client
+  can translate every refusal without comparing texts. The values are ids, collection names and plain numbers, never
+  a title. The package README lists the codes with their members.
 - `transfer-default`: steps `transfer.readJob:<kind>`, `transfer.readReport:<kind>` and `transfer.cancelJob:<kind>`,
   the kind `import` or `export`, for a project that grants exports and imports separately. Each acts as
   `transfer.job`, `transfer.report` or `transfer.cancel` on a job of its kind and answers a job of the other kind with

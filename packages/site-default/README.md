@@ -84,8 +84,10 @@ writes that single type ends its atomic group with `site.indexMounts`, followed 
 { atomic: ["content.set:settings", "site.indexMounts"] }, "site.announcePaths"
 ```
 
-`site.indexMounts` rejects an unknown collection, a missing page, the home page and one page for two
-collections (`VALIDATION` on the mounts field), and a change whose documents would collide
+`site.indexMounts` rejects an unknown collection (`notMountable`), a value that is no page id
+(`mountNotAPageId`), a missing page (`mountTargetMissing`), the home page (`homeHoldsMount`) and one page for two
+collections (`mountTaken`), each as `VALIDATION` on the mounts field with the `reason` code and no document id or
+title in the message, and a change whose documents would collide
 (`CONFLICT` naming both); otherwise it moves every document of each collection whose page changed.
 Renaming the mount page moves every mounted document; removing it is refused while it holds a
 collection. The mount page follows the same independent reachability as a parent. On a routed
@@ -129,7 +131,7 @@ never print a document title, so a caller that may not read the occupant can pas
 path that cannot be claimed carries, next to `field` and `message`, the code `reason` (`taken`, `reserved` or
 `locale`), the `path` and `locale` it concerns, and the value its message names: `segment`, the locale code that
 starts the path, for `locale`, and `reservedPath`, the reserved path it lies under, for `reserved`. Every other `VALIDATION`
-field error of a save carries a `reason` too, with the values its message names (document ids, never titles):
+field error of a save carries a `reason` too, with the values its message names (document ids or collection names, never titles):
 
 | `reason` | Field | Extra members |
 |---|---|---|
@@ -140,10 +142,15 @@ field error of a save carries a `reason` too, with the values its message names 
 | `cycle` | parent | `parent: { type, id }`, the page that lies below this one |
 | `tooDeep` | parent | `maxDepth` |
 | `parentWithoutSlug` | parent, else slug | `locale`, `ancestor: { type, id }` of the nearest page above without a slug in that locale (absent when none is found) |
-| `publishedBelowLosePath` | parent or slug | `affected: [{ type, locale }]` |
+| `publishedBelowLosePath` | parent or slug, or the mounts field | `affected: [{ type, locale }]` |
 | `cascadeTooLarge` | slug, parent or the status field | `cost`, `maxCascade` |
 | `ownSlugMissing` | slug | `locale` |
 | `translationIncomplete` | slug | `locale` |
+| `notMountable` | mounts field | `collection` |
+| `mountNotAPageId` | mounts field | `collection` |
+| `mountTargetMissing` | mounts field | `collection` |
+| `homeHoldsMount` | mounts field | `collection` |
+| `mountTaken` | mounts field | `collections: [first, second]`, the two collections assigned to one page |
 
 It writes the changed rows and records
 the run's moves. It also rejects, with `VALIDATION` on the slug field, a save that leaves the written

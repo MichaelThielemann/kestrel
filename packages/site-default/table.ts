@@ -90,7 +90,12 @@ export type PathRefusalCode =
   | "publishedBelowLosePath"
   | "cascadeTooLarge"
   | "ownSlugMissing"
-  | "translationIncomplete";
+  | "translationIncomplete"
+  | "notMountable"
+  | "mountNotAPageId"
+  | "mountTargetMissing"
+  | "homeHoldsMount"
+  | "mountTaken";
 
 /**
  * A field error of a save that cannot be indexed for another reason than a path that cannot be claimed: the `reason`
@@ -103,6 +108,8 @@ export type PathRefusalCode =
  * - `publishedBelowLosePath`: `affected`, the type and locale of each document published below that would lose its path.
  * - `cascadeTooLarge`: `cost`, the paths the save moves, and `maxCascade`.
  * - `ownSlugMissing`, `translationIncomplete`: `locale`, the locale the save publishes (`""` without locales).
+ * - `notMountable`, `mountNotAPageId`, `mountTargetMissing`, `homeHoldsMount`: `collection`, the collection the mount assignment names.
+ * - `mountTaken`: `collections`, the two collections assigned to the same page.
  */
 export interface PathRefusal {
   field: string;
@@ -115,6 +122,8 @@ export interface PathRefusal {
   affected?: Array<{ type: string; locale: string }>;
   cost?: number;
   maxCascade?: number;
+  collection?: string;
+  collections?: string[];
 }
 
 /** A tail two or more documents want, or one no document may take, as a rebuild reports it. */
