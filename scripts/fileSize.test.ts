@@ -18,7 +18,7 @@ const OVER_LIMIT: Readonly<Record<string, number>> = {
   "packages/media-default/module.ts": 603,
   "packages/ops/src/backup.ts": 668,
   "packages/persistence-sqlite/impl.ts": 648,
-  "packages/replication-sqlite/impl.ts": 1430,
+  "packages/replication-sqlite/impl.ts": 1433,
   "packages/site-default/paths.ts": 839,
   "packages/upgrade/src/cli-run.ts": 1091,
   "packages/upgrade/src/data.ts": 719,

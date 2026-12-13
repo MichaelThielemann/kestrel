@@ -456,6 +456,13 @@ section and later are checked against the rule reference.
 - `replication-sqlite`: the worker threads that copy the WAL back and retry a missed `wal_checkpoint(RESTART)` keep
   the process alive until they end. A process with nothing else running, such as a script that awaits `sync()` at
   its top level, ended while a sync, a snapshot or a seal waited for such a worker, and the call never settled.
+- `replication-sqlite`: a start that rebuilds a missing database file no longer applies the WAL segments after a
+  gap in the newest generation when that generation has no `sealed.json`, which built a state that never existed.
+  It lists the replica again, up to 10 times, while a sequence number below the highest one listed is missing, and
+  then refuses to start with a `KestrelBootError` that names the generation, the missing numbers and the one
+  command that restores the newest complete state in place: `kestrel restore --at <time>` of kestrel-ops, with the
+  time of the last segment before the gap. `listSealedReplica` of `./impl` names those numbers in `gaps`. See
+  "A start that refuses a gap in the replica" in the operations guide.
 - `replication-sqlite`: before the first generation the WAL stays bounded beside a writer on another connection or
   thread that holds the write lock almost all the time. The `wal_checkpoint(RESTART)` of the periodic check took
   the write lock only if it was free at that instant and otherwise waited for the next check, so the WAL could grow

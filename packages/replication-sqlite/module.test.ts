@@ -894,6 +894,89 @@ describe("replication/sqlite restore of a sealed generation", () => {
   });
 });
 
+describe("replication/sqlite restore of an unsealed generation whose listing lacks a WAL segment", () => {
+  const generation = sixGeneration("20260101T000000Z", Date.UTC(2026, 0, 1));
+
+  function gapped(segments: ReadonlyArray<readonly [number, string]>): ReturnType<typeof fakeBlobs> {
+    const blobs = fakeBlobs();
+    place(blobs, generation, 1, null);
+    for (const [seq, stamp] of segments) blobs.blobs.set(`replica/gen/${generation}/wal/000001-${String(seq).padStart(6, "0")}-${stamp}.wal`, { data: new Uint8Array([1]), contentType: "application/octet-stream" });
+    return blobs;
+  }
+
+  async function refusal(blobs: Blobstore): Promise<{ error: unknown; file: string; lists: number }> {
+    const file = join(freshDir(), "live.db");
+    let lists = 0;
+    const counted: Blobstore = {
+      ...blobs,
+      async list(prefix) {
+        lists += 1;
+        return blobs.list(prefix);
+      },
+    };
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    try {
+      const started = module.setup(configSchema.parse({ file, restoreOnStart: true }), moduleDeps(counted, freshDir(), Date.now())).then(() => null, (error: unknown) => error);
+      await vi.runAllTimersAsync();
+      return { error: await started, file, lists };
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+
+  it("refuses to start after repeated listings, naming the generation, the missing numbers and the one command that restores the newest complete state", async () => {
+    const { error, file, lists } = await refusal(gapped([[0, "20260101T000001Z"], [1, "20260101T000002Z"], [3, "20260101T000004Z"], [4, "20260101T000005Z"]]));
+    expect(lists).toBe(10);
+    expect(isKestrelBootError(error) ? { module: error.module, code: error.code } : error).toEqual({ module: "replication/sqlite", code: "setup-failed" });
+    const message = String(error);
+    expect(message).toContain(`from generation ${generation}: it has no sealed.json, and repeated listings of replica/gen/${generation}/wal/ lack WAL segment 2 below later ones`);
+    expect(message).toContain("its segments up to number 1, run `kestrel restore --at 2026-01-01T00:00:02.000Z` of kestrel-ops");
+    expect(message.match(/kestrel restore/g)).toHaveLength(1);
+    expect(existsSync(file)).toBe(false);
+  });
+
+  it("names every missing number and a time before the second in which the last segment before the gap shares its stamp with one after it", async () => {
+    const { error } = await refusal(gapped([[0, "20260101T000001Z"], [1, "20260101T000002Z"], [4, "20260101T000002Z"]]));
+    const message = String(error);
+    expect(message).toContain("lack WAL segments 2, 3 below later ones");
+    expect(message).toContain("its segments up to number 0, run `kestrel restore --at 2026-01-01T00:00:01.000Z`");
+  });
+
+  it("names the snapshot time when the first segment is the one missing", async () => {
+    const { error } = await refusal(gapped([[1, "20260101T000003Z"]]));
+    const message = String(error);
+    expect(message).toContain("lack WAL segment 0 below later ones");
+    expect(message).toContain("its snapshot alone, run `kestrel restore --at 2026-01-01T00:00:00.000Z`");
+  });
+
+  it("names the segments to move aside when no time rebuilds the generation without a segment after the gap", async () => {
+    const { error } = await refusal(gapped([[1, "20251231T235959Z"]]));
+    const message = String(error);
+    expect(message).toContain(`move the WAL segments from number 0 on out of replica/gen/${generation}/wal/`);
+    expect(message).not.toContain("kestrel restore");
+  });
+
+  it("lists again while a segment below a later one is missing from the listing, then restores every row", async () => {
+    const blobs = fakeBlobs();
+    await ownReplica(blobs, 3, false);
+    const first = [...blobs.blobs.keys()].filter((key) => key.endsWith(".wal")).sort()[0] ?? "";
+    const late = listingLate(blobs, [first], 2);
+    const file = join(freshDir(), "live.db");
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    let instance: Replication;
+    try {
+      const started = startOn(file, late);
+      await vi.runAllTimersAsync();
+      instance = (await started).instance;
+    } finally {
+      vi.useRealTimers();
+    }
+    open.push(instance);
+    expect(late.lists()).toBe(3);
+    expect(rowsIn(file)).toBe(4);
+  });
+});
+
 function lockFileOf(file: string): string {
   const path = instanceLockFile(file);
   if (path === undefined) throw new Error(`${file} names no lock file`);

@@ -542,16 +542,18 @@ const segmentSeq = (key: string): number => Number(/\/wal\/\d+-(\d+)-[0-9TZ]+\.w
 
 /**
  * Lists the replica, and lists it again, up to `attempts` listings, while the listing of the newest generation
- * with a snapshot lacks a WAL segment its `sealed.json` names, or a generation named by its time alone that
- * sorts after it shows `origin.json` but no snapshot. The seal is read from the blobstore whether or not a
- * listing shows it, once per generation, and again when a later listing shows a seal the read did not find.
+ * with a snapshot lacks a WAL segment its `sealed.json` names or, without a seal, a sequence number below the
+ * highest it shows, or while a generation named by its time alone that sorts after it shows `origin.json` but
+ * no snapshot. The seal is read from the blobstore whether or not a listing shows it, once per generation, and
+ * again when a later listing shows a seal the read did not find.
  * `missing` is how many of the sequence numbers `0` to `segments - 1` the last listing still lacks: 0 when it
- * shows them all or when the generation has no seal. `withoutSnapshot` names the generations named by their
+ * shows them all or when the generation has no seal. `gaps` names the sequence numbers below the highest one the
+ * last listing shows that it lacks, for a generation without a seal; empty with a seal. `withoutSnapshot` names the generations named by their
  * time alone after the newest one with a snapshot that the last listing shows with `origin.json` alone; a
  * generation named with an order key that shows `origin.json` alone is one whose process stopped while it
  * started it, and counts nowhere.
  */
-export async function listSealedReplica(blobs: Blobstore, prefix: string, options: SealedListingOptions = {}): Promise<Result<{ listing: ReplicaListing; generation: string | null; segments: number | null; missing: number; withoutSnapshot: string[] }, BlobstoreError>> {
+export async function listSealedReplica(blobs: Blobstore, prefix: string, options: SealedListingOptions = {}): Promise<Result<{ listing: ReplicaListing; generation: string | null; segments: number | null; missing: number; gaps: number[]; withoutSnapshot: string[] }, BlobstoreError>> {
   const attempts = Math.max(1, options.attempts ?? 10);
   const delayMs = options.delayMs ?? 500;
   const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
@@ -573,9 +575,10 @@ export async function listSealedReplica(blobs: Blobstore, prefix: string, option
     const shown = new Set(listing.points.filter((p) => p.generation === generation && p.kind === "wal").map((p) => segmentSeq(p.key)));
     let missing = 0;
     for (let seq = 0; segments !== null && seq < segments; seq++) if (!shown.has(seq)) missing += 1;
+    const gaps = segments === null ? Array.from({ length: Math.max(0, ...shown) }, (_, seq) => seq).filter((seq) => !shown.has(seq)) : [];
     const withSnapshot = new Set(listing.points.filter((p) => p.kind === "snapshot").map((p) => p.generation));
     const withoutSnapshot = [...listing.markers].filter(([g, markers]) => TIME_ONLY.test(g) && markers.has("origin") && !withSnapshot.has(g) && (generation === null || g > generation)).map(([g]) => g).sort();
-    if ((missing === 0 && withoutSnapshot.length === 0) || attempt >= attempts) return ok({ listing, generation, segments, missing, withoutSnapshot });
+    if ((missing === 0 && gaps.length === 0 && withoutSnapshot.length === 0) || attempt >= attempts) return ok({ listing, generation, segments, missing, gaps, withoutSnapshot });
     await sleep(delayMs);
   }
 }

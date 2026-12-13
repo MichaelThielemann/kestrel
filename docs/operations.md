@@ -86,6 +86,24 @@ report a newest verified backup that is older, which a backup job that no longer
 README of kestrel-ops lists what else makes `status` end with exit 1. For the daily cases, see the
 [runbook](runbook.md).
 
+### A start that refuses a gap in the replica
+
+An app on an empty disk rebuilds its database from the newest replica generation. When that generation has no
+`sealed.json` and its listing still lacks a WAL segment below a later one after ten listings, five seconds apart,
+the start refuses instead of applying the segments after the gap, which would build a state that never existed.
+The static site stays online; the app does not start. To get it running again:
+
+1. Read the start's error. It names the generation, the missing segment numbers and one command, such as
+   `kestrel restore --at 2026-11-27T14:59:00.000Z`, whose time is that of the last segment before the gap.
+2. When the blobstore only listed new keys late, a restart is enough: the start lists again and restores the
+   whole generation.
+3. Otherwise run that command with `--env <name>`. It warns that the restored state ends at the segment before
+   the gap, asks for `unreadable-current`, since the current replica cannot be rebuilt for the loss report, and
+   for `access-changes` in a `production` environment, writes a `pre-restore` backup, promotes the rebuilt
+   database as the newest generation and starts the app, which restores from it.
+4. Everything committed after the last segment before the gap is lost; the `pre-restore` backup keeps the
+   originals and the delivery keys of the moment.
+
 ## Taking the data out
 
 A backup is plain objects (`db.sqlite`, the lists `blobs.jsonl`, `site.jsonl` and `derived.jsonl`, and the originals

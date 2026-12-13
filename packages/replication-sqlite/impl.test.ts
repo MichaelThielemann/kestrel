@@ -971,14 +971,31 @@ describe("replication/sqlite listing against the seal", () => {
     expect(listed).toMatchObject({ generation, segments: 3, missing: 1 });
   });
 
-  it("lists once when the newest generation has no seal", async () => {
+  it("lists once when the newest generation has no seal and its listing lacks no number below the highest it shows", async () => {
+    const { blobs, generation } = sealedReplica();
+    blobs.blobs.delete(`replica/gen/${generation}/sealed.json`);
+    blobs.blobs.delete(`replica/gen/${generation}/wal/000001-000002-20260101T000001Z.wal`);
+    const waits: number[] = [];
+    const listed = expectOk(await listSealedReplica(blobs, "replica/", { sleep: async (ms) => { waits.push(ms); } }));
+    expect(waits).toEqual([]);
+    expect(listed).toMatchObject({ generation, segments: null, missing: 0, gaps: [] });
+  });
+
+  it("lists again while the newest generation has no seal and its listing lacks a number below the highest it shows, and names the numbers once the attempts are used up", async () => {
     const { blobs, generation } = sealedReplica();
     blobs.blobs.delete(`replica/gen/${generation}/sealed.json`);
     blobs.blobs.delete(`replica/gen/${generation}/wal/000001-000001-20260101T000001Z.wal`);
     const waits: number[] = [];
-    const listed = expectOk(await listSealedReplica(blobs, "replica/", { sleep: async (ms) => { waits.push(ms); } }));
-    expect(waits).toEqual([]);
-    expect(listed.missing).toBe(0);
+    const listed = expectOk(await listSealedReplica(blobs, "replica/", { attempts: 3, delayMs: 50, sleep: async (ms) => { waits.push(ms); } }));
+    expect(waits).toEqual([50, 50]);
+    expect(listed).toMatchObject({ generation, segments: null, missing: 0, gaps: [1] });
+  });
+
+  it("names no gap for a sealed generation, whose seal counts the segments it lacks", async () => {
+    const { blobs, generation } = sealedReplica();
+    blobs.blobs.delete(`replica/gen/${generation}/wal/000001-000001-20260101T000001Z.wal`);
+    const listed = expectOk(await listSealedReplica(blobs, "replica/", { attempts: 2, delayMs: 1, sleep: async () => {} }));
+    expect(listed).toMatchObject({ generation, segments: 3, missing: 1, gaps: [] });
   });
 });
 

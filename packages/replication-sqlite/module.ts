@@ -12,6 +12,7 @@ import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { applyPendingRestore, createReplicationSqlite, listReplica, listSealedReplica, markerKey, namedByTimeAlone, readOrigin, restoreFromBlobs, unplacedNewerGenerations, type Config, type GenerationMarker, type PlacedRestore, type Replication, type ReplicaListing, type ReplicationOptions } from "./impl.ts";
 import { checkSkippedRestore, unacknowledgedRestore } from "./restoreFreshness.ts";
+import { segmentGapError } from "./segmentGap.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
 export const configSchema = z
@@ -126,12 +127,13 @@ async function restoreMissingFile(config: Config, blobs: Blobstore, logger: Logg
   const at = Date.now();
   const listed = await listSealedReplica(blobs, config.prefix);
   if (isErr(listed)) throw new Error(listed.error.message, { cause: listed.error });
-  const { listing, generation: newest, segments, missing, withoutSnapshot } = listed.value;
+  const { listing, generation: newest, segments, missing, gaps, withoutSnapshot } = listed.value;
   const startListing = { listedBefore: { keys: listing.points.map((p) => p.key), at } };
   if (withoutSnapshot.length > 0) throw new Error(placedWithoutSnapshotError(config.file, config.prefix, withoutSnapshot));
   const unplaced = await confirmedUnplaced(blobs, config.prefix, listing);
   if (unplaced.newest !== null && unplaced.generations.length > 0) throw new Error(unplacedGenerationsError(config.file, config.prefix, unplaced.newest, unplaced.generations));
   if (newest !== null && segments !== null && missing > 0) throw new Error(unlistedSegmentsError(config.file, config.prefix, newest, segments, missing));
+  if (newest !== null && gaps.length > 0) throw new KestrelBootError("replication/sqlite", segmentGapError(config.file, config.prefix, newest, gaps, listing.points), "setup-failed");
   if (!listing.points.some((p) => p.kind === "snapshot")) {
     logger.info("replication/sqlite: the replica holds no snapshot, so the database starts empty", { file: config.file, prefix: config.prefix });
     return { ...startListing, empty: true };

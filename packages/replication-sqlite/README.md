@@ -342,7 +342,12 @@ apart, while the listing of the newest generation lacks one of the sequence numb
 when it still lacks some: a restore without them would lose the frames they hold. It checks sequence
 numbers, not the number of keys, since an upload that failed after the store kept the object is retried
 under a key with the same `seq` and a later `time`. The error names the
-generation; moving its `sealed.json` aside restores from the listed segments alone. A process killed before
+generation; moving its `sealed.json` aside restores from the listed segments alone. Without a seal, it lists
+the replica again in the same way while the listing of the newest generation lacks a sequence number below the
+highest one it shows, and refuses to start when it still does, since applying the segments after the gap would
+build a state that never existed. That error names the generation, the missing numbers and
+`kestrel restore --at <time>` of kestrel-ops, with the time of the last segment before the gap, which restores
+the newest complete state in place. A process killed before
 teardown, or whose teardown could not ship its frames, leaves its generation without a seal, and the
 replica may lack the frames committed since that process's last sync. A process that never synced takes
 its first snapshot at teardown when it committed anything, and writes nothing when it did not: the
