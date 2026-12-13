@@ -87,14 +87,23 @@ describe("content/default", () => {
       expect(expectOk(await stored(1_700_000_000_000))).toMatchObject({ at: 1_700_000_000_000 });
       expect(expectOk(await stored("2024-05-01T10:00:00Z"))).toMatchObject({ at: Date.UTC(2024, 4, 1, 10) });
       expect(expectOk(await stored("2024-05-01T12:00:00.500+02:00"))).toMatchObject({ at: Date.UTC(2024, 4, 1, 10, 0, 0, 500) });
-      expect(expectOk(await stored("2024-05-01T05:30-0430"))).toMatchObject({ at: Date.UTC(2024, 4, 1, 10) });
+      expect(expectOk(await stored("2024-05-01T05:30-04:30"))).toMatchObject({ at: Date.UTC(2024, 4, 1, 10) });
       expect(expectOk(await stored("2024-05-01"))).toMatchObject({ at: Date.UTC(2024, 4, 1) });
     });
 
-    it("refuses an ISO string with a time and no offset, which would depend on the server's time zone", async () => {
-      for (const value of ["2024-05-01T10:00", "2024-05-01T10:00:00", "2024-05-01T10:00:00.250", "2024-05-01 10:00:00"]) {
-        const error = expectErr(await stored(value), "VALIDATION");
-        expect(error.details, value).toMatchObject({ fields: [{ field: "at", message: "expected an ISO date with offset or milliseconds" }] });
+    it("refuses every string that is not a plain date or an ISO date-time with an offset, whatever time zone the server runs in", async () => {
+      const zone = process.env.TZ;
+      process.env.TZ = "Europe/Berlin";
+      try {
+        const refused = ["2024-05-01T10:00", "2024-05-01T10:00:00", "2024-05-01T10:00:00.250", "2024-05-01 10:00:00", "2024-05-01t10:00", "2024-05-01T10:00z", "2024-05-01 10:00:00Z", "May 1, 2024 10:00", "2024/05/01 10:00", "Wed May 01 2024", "Wed, 01 May 2024 10:00:00 GMT", "2024-05-01T10:00:00+0200", "2024-05-01T10:00:00+02"];
+        for (const value of refused) {
+          const error = expectErr(await stored(value), "VALIDATION");
+          expect(error.details, value).toMatchObject({ fields: [{ field: "at", message: "expected an ISO date with offset or milliseconds" }] });
+        }
+        expect(expectOk(await stored("2024-05-01T10:00:00.250+00:00"))).toMatchObject({ at: Date.UTC(2024, 4, 1, 10, 0, 0, 250) });
+      } finally {
+        if (zone === undefined) delete process.env.TZ;
+        else process.env.TZ = zone;
       }
     });
 

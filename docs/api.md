@@ -184,8 +184,9 @@ without Nuxt: [`../examples/h3`](../examples/h3).
   body) sets only that language. Non-localized fields apply to every language. A `?locale=` outside
   `locales` is 400 (`VALIDATION`), not 500 — for both reading and writing.
 - **Timestamps** are milliseconds since epoch (`createdAt`, `updatedAt`). `date` fields likewise; on
-  write, an ISO-8601 string is also accepted: with `Z` or an offset, or a date alone, which is read as midnight UTC. A
-  string with a time and no offset is 400 (`VALIDATION`), since it would depend on the server's time zone.
+  write, a string is also accepted when it is an ISO-8601 date-time ending in `Z` or `±hh:mm` (`2024-05-01T10:00:00Z`)
+  or a date alone (`2024-05-01`), which is read as midnight UTC. Every other string is 400 (`VALIDATION`), since it
+  would depend on the server's time zone.
 - **Health**: `GET /health` → `{ "ok": boolean, "restartRequired": boolean }`, no auth; 503 once a
   module reports `restartRequired`, otherwise 200.
 

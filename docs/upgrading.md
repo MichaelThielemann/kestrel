@@ -478,8 +478,9 @@ one the route's `liveWhen` names. No rule edits this, because the right entry is
   is not localized is `400`. Make the client send a value, or set `rejectNullRequired: false` in the module's config.
   Before the switch, count the stored documents that hold `null` in such a field: this change refuses new nulls and
   does not touch stored ones.
-- A `date` value written as an ISO string with a time and no offset is `400`. A client appends `Z` or the offset it
-  means, or sends milliseconds; a plain date stays valid and means midnight UTC.
+- A `date` value written as a string is `400` unless it is a plain date (`2024-05-01`, midnight UTC) or an ISO
+  date-time ending in `Z` or `±hh:mm`; `2024-05-01T10:00`, `2024/05/01 10:00` and `May 1, 2024` are refused. A client
+  sends the ISO form with the offset it means, or milliseconds.
 
 ### Publishing a translation that has a slug and no title
 
