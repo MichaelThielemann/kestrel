@@ -480,6 +480,6 @@ naming the step and pointing at `site.resolve` instead.
 
 The step argument `sortable=<field,field>` of `content.list` is no filter: it names the fields a client may sort by (fields
 of the type or the system fields `id`, `createdAt`, `updatedAt`, each only when listed), and any other `sort` is `VALIDATION`. A name that is not a field of the
-type fails the boot with `step-argument`. On a type that has a field named `sortable`, `?sortable=x` stays a fixed filter.
+type fails the boot with `step-argument`. `content/default` refuses a model with a field named `sortable` or `filter`, so the two names are never a fixed filter.
 
 A type only becomes its own module once it needs *behavior* (media: upload into `blobstore@1`).

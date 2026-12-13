@@ -461,6 +461,17 @@ argument names twice, and the boot check now reads that same entry. A pipeline s
 check on 6.x; it now fails the boot with the message `must carry status=published`. Delete the entry that is not the
 one the route's `liveWhen` names. No rule edits this, because the right entry is a decision of the project.
 
+### Content step arguments, locale codes and reserved field names
+
+- A `content.*` step whose argument names a type, a filter field or an `enum` value the model does not have fails the
+  boot with `step-argument`; 6.x warned and built it. `kestrel upgrade check` shows it as `boot/<code>` with the
+  pipeline and the step. Fix the argument or the model.
+- A locale code in `locales` or `defaultLocale` outside letters, digits, `_` and `-` fails the boot even when no field
+  is localized. Rename the code, and the URL prefixes and `?locale=` values that carry it.
+- A type with a field named `sortable` or `filter` fails the boot. Rename the field and move its stored values: for a
+  `persistence-sqlite` collection that is a new column and an `UPDATE` that copies the old one. No rule renames
+  these two names.
+
 ## Rule reference
 
 Every finding's `docs` field links to one of the anchors below.

@@ -504,27 +504,24 @@ describe("content/default: locale codes", () => {
   const localized = { notes: { kind: "multi", fields: { title: { type: "text", localized: true } } } };
   const plain = { notes: { kind: "multi", fields: { title: "text" } } };
 
-  function recording(): { logger: Logger; warnings: string[] } {
-    const warnings: string[] = [];
-    return { warnings, logger: { ...silentLogger, warn: (message: string) => void warnings.push(message) } };
-  }
-
   it("refuses a code outside the pattern at boot when a field is localized, naming the code", async () => {
-    await expect(boot({ types: localized, locales: ["de", "de.CH"], defaultLocale: "de" })).rejects.toThrow(/"de\.CH"/);
+    await expect(boot({ types: localized, locales: ["de", "de.CH"], defaultLocale: "de" })).rejects.toThrow(/de\.CH/);
   });
 
-  it("boots with a warning naming the code when no field is localized", async () => {
-    const { logger, warnings } = recording();
-    const { instance } = await boot({ types: plain, locales: ["de", "de.CH"], defaultLocale: "de" }, logger);
-    expect(boundaryCast<{ locales: string[] }>((await run(["content.describeModel"], {}, instance)).result, "host").locales).toEqual(["de", "de.CH"]);
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toContain('"de.CH"');
+  it("refuses a code outside the pattern at boot when no field is localized, naming the code", async () => {
+    await expect(boot({ types: plain, locales: ["de", "de.CH"], defaultLocale: "de" })).rejects.toThrow(/de\.CH/);
+    await expect(boot({ types: plain, locales: ["de", "en"], defaultLocale: "de CH" })).rejects.toThrow(/de CH/);
   });
 
-  it("does not warn for valid codes", async () => {
-    const { logger, warnings } = recording();
+  it("boots codes with a region without a localized field and without a warning", async () => {
+    const warnings: string[] = [];
+    const logger: Logger = { ...silentLogger, warn: (message: string) => void warnings.push(message) };
     await boot({ types: plain, locales: ["de-CH", "de_AT"], defaultLocale: "de-CH" }, logger);
     expect(warnings).toEqual([]);
+  });
+
+  it("leaves a collision between de-CH and de_CH alone when no field is localized", async () => {
+    await boot({ types: plain, locales: ["de-CH", "de_CH"], defaultLocale: "de-CH" });
   });
 
   it("refuses de-CH next to de_CH and next to de-ch at boot when a field is localized, naming both", async () => {
@@ -615,30 +612,11 @@ describe("content/default: list?sortable=", () => {
     expect(boundaryCast<{ sort: Record<string, unknown> }>((typeof open === "function" ? open("notes") : open).query, "host").sort.enum).toBeUndefined();
   });
 
-  it("warns at boot for a list step with ?sortable= on a type that has a field named sortable, and for no other", async () => {
-    const warnings: string[] = [];
-    const logger: Logger = { ...silentLogger, warn: (message: string) => void warnings.push(message) };
-    const types = { rows: { kind: "multi", fields: { sortable: "text", title: "text" } }, notes: MODEL.types.notes };
-    const { instance } = await boot({ types }, logger);
-    const steps = module.steps!(instance);
-    steps.list("rows");
-    steps.list("notes?sortable=slug");
-    expect(warnings).toEqual([]);
-    steps.list("rows?sortable=x");
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toContain("content.list:rows?sortable=x");
-    expect(warnings[0]).toContain('field named "sortable"');
-  });
-
-  it("leaves ?sortable=x a fixed filter on a type that has a field named sortable", async () => {
-    const types = { rows: { kind: "multi", fields: { sortable: "text", title: "text" } } };
-    const { instance } = await boot({ types });
-    await run(["content.create:rows"], { body: { sortable: "x", title: "one" } }, instance);
-    await run(["content.create:rows"], { body: { sortable: "y", title: "two" } }, instance);
-    const res = await run(["content.list:rows?sortable=x"], {}, instance);
-    expect(boundaryCast<{ items: Array<{ title: string }> }>(res.result, "host").items.map((i) => i.title)).toEqual(["one"]);
-    const list = module.describe!(instance).list;
-    expect(boundaryCast<{ sort: Record<string, unknown> }>((typeof list === "function" ? list("rows?sortable=x") : list).query, "host").sort.enum).toBeUndefined();
+  it("refuses a model with a field named sortable or filter at boot, naming the type and the field", async () => {
+    for (const name of ["sortable", "filter"]) {
+      const types = { rows: { kind: "multi", fields: { [name]: "text", title: "text" } } };
+      await expect(boot({ types })).rejects.toThrow(new RegExp(`field name "${name}" of "rows" is reserved`));
+    }
   });
 });
 
@@ -726,30 +704,27 @@ describe("content/default: step arguments the content model does not know", () =
     ...PUBLISH_MODEL,
     types: { ...PUBLISH_MODEL.types, levels: { kind: "multi", fields: { rank: { type: "enum", options: ["1", "2"] }, label: "text" } } },
   };
+  const inputFor = (steps: string[]) => ({
+    config: { modules: [{ use: "./persistence-fake.ts" }, { use: "@michaelthielemann/kestrel-content-default", config: model }], triggers: [] },
+    modules: [persistence, module],
+    pipelines: steps.map((step, i) => definePipeline({ name: `p${i}`, steps: [step] })),
+    logger: silentLogger,
+  });
   const bootWith = async (steps: string[]) => {
-    const warnings: Array<{ message: string; data: Record<string, unknown> | undefined }> = [];
-    const input = {
-      config: { modules: [{ use: "./persistence-fake.ts" }, { use: "@michaelthielemann/kestrel-content-default", config: model }], triggers: [] },
-      modules: [persistence, module],
-      pipelines: steps.map((step, i) => definePipeline({ name: `p${i}`, steps: [step] })),
-      logger: { ...silentLogger, warn: (message: string, data?: Record<string, unknown>) => warnings.push({ message, data }) },
-    };
-    const check = await checkBoot({ ...input, logger: silentLogger }, { setup: "all" });
-    const kestrel = await bootKestrel(input);
-    return { check, kestrel, warnings: warnings.filter((w) => w.message.startsWith("content/default:")) };
+    const input = inputFor(steps);
+    const check = await checkBoot(input, { setup: "all" });
+    const kestrel = check.errors.length === 0 ? await bootKestrel(input) : undefined;
+    return { check, kestrel };
   };
 
-  it("boots and writes one warning per built step naming the step, the type and the field", async () => {
+  it("reports a problem per step with an unknown type, field or option, naming the pipeline and the step", async () => {
     const steps = ["content.list:pagse", "content.get:pagse", "content.create:pagse", "content.list:pages?staus=published", "content.list:pages?status=publishd"];
-    const { check, kestrel, warnings } = await bootWith(steps);
-    expect(check.errors).toEqual([]);
-    expect(warnings.map((w) => w.data?.step)).toEqual(steps);
-    expect(warnings[0]?.message).toContain('content.list:pagse: the content model has no type "pagse"');
-    expect(warnings[2]?.data).toEqual({ step: "content.create:pagse", type: "pagse" });
-    expect(warnings[3]?.message).toContain('"pages" has no field "staus"');
-    expect(warnings[4]?.message).toContain('"pages.status" has no option "publishd" (draft, published)');
-    expect(warnings[4]?.message).toMatch(/later major refuses it at boot/);
-    await kestrel.stop();
+    const { check } = await bootWith(steps);
+    expect(check.errors.map((e) => [e.code, e.pipeline, e.step])).toEqual(steps.map((step, i) => ["step-argument", `p${i}`, step]));
+    expect(check.errors[0]?.reason).toContain('content.list:pagse: the content model has no type "pagse"');
+    expect(check.errors[3]?.reason).toContain('"pages" has no field "staus"');
+    expect(check.errors[4]?.reason).toContain('"pages.status" has no option "publishd" (draft, published)');
+    for (const step of steps) await expect(bootKestrel(inputFor([step]))).rejects.toThrow(KestrelBootError);
   });
 
   it("refuses to boot a list whose sortable names an unknown field, as a step-argument problem", async () => {
@@ -764,11 +739,11 @@ describe("content/default: step arguments the content model does not know", () =
     expect(checked.errors[0]?.reason).toContain('"nope"');
   });
 
-  it("stays silent for known types, fields and options, system fields, fallback and an option that looks like a number", async () => {
+  it("accepts known types, fields and options, system fields, fallback and an option that looks like a number", async () => {
     const steps = ["content.list:pages?status=published", "content.get:pages?fallback=true", "content.list:pages?id=x&createdAt=1&updatedAt=2", "content.list:levels?rank=1", "content.list:pages?sortable=title,id", "content.list:pages?status=published&sortable=updatedAt", "content.update:pages", "content.removeTranslation:pages", "content.validate:levels"];
-    const { warnings, kestrel } = await bootWith(steps);
-    expect(warnings).toEqual([]);
-    await kestrel.stop();
+    const { check, kestrel } = await bootWith(steps);
+    expect(check.errors).toEqual([]);
+    await kestrel?.stop();
   });
 });
 

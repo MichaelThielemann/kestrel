@@ -7,10 +7,9 @@ entries, not modules. With `locales`/`defaultLocale`, localized fields are store
 (`title__de`) and resolved on read with fallback to the default locale; `required` and `unique`
 apply per locale. A locale code may contain letters, digits, `_` and `-`, so a region code such as `de-CH`
 works: its column is `title__de_CH` (the `-` becomes `_`), while the URL prefix, `_locale` and `?locale=` keep
-`de-CH`. Boot fails naming the code when a model with a localized field has a code outside that set, or two codes
-that give the same column (`de-CH` and `de_CH`, or `de-CH` and `de-ch`, since a column name ignores case). A model
-without a localized field has no such columns and boots with any code, with a warning for one outside the set; a
-later major refuses it at boot. The locale comes from `params.locale` or `payload.locale`. Reads are strict:
+`de-CH`. Boot fails naming the code when `locales` or `defaultLocale` holds a code outside that set, whether or not a field is
+localized, and when a model with a localized field has two codes that give the same column (`de-CH` and `de_CH`, or
+`de-CH` and `de-ch`, since a column name ignores case). The locale comes from `params.locale` or `payload.locale`. Reads are strict:
 a missing translation is `null`; `fallback: true` (step argument `?fallback=true`) fills it from
 the default locale and reports the origin per field in `_locales`; `_translations` says per locale
 whether the required localized fields are present. `completeWhen: { field: "status", equals: "published" }` on a type refuses to set that value for
@@ -68,9 +67,8 @@ stored document can miss; `list:<t>` or
 else is `VALIDATION` (400). `list:<t>?sortable=title,date` restricts `sort` to those fields (fields of the type or the system fields
 `id`, `createdAt`, `updatedAt`, each only when listed): another `sort` is `VALIDATION`, the `sort` query parameter of the described step lists the allowed values
 (`title`, `-title`, …), and a name the type does not have fails the boot with `step-argument`. `sortable` is not a
-filter; on a type with a field named `sortable`, `?sortable=x` stays a fixed filter, and the boot logs a warning for such
-a step. Without it, any field of the
-type sorts. Without `limit`, a page holds at most `defaultLimit` items (config, default
+filter, and the field names `sortable` and `filter` are reserved: a model that declares one fails to boot. Without it, any
+field of the type sorts. Without `limit`, a page holds at most `defaultLimit` items (config, default
 `maxLimit`, never above it, or setup fails); `total` still counts every match, so a client pages with
 `offset`. The limit applies to the step only: `content@1`'s own `list()` stays unbounded for callers in
 the process. An unknown `?locale=` is `VALIDATION` too, on every step.
@@ -96,9 +94,8 @@ Building a step checks its argument against the model: the type of every step, a
 `list` each fixed filter field (other than `fallback` and the system fields `id`, `createdAt`,
 `updatedAt`) and, for an `enum` field, the value as written against its `options`.
 `content.list:pages?status=publishd` would answer every call with an empty list, `content.get:pagse`
-fails at its first call. Each such step logs one warning naming the step, the type and the field,
-and boots as it is; a later major refuses it at boot (`step-argument`). `kestrel check` boots with a
-silent logger and does not show the warning, so read it in the log of the started instance.
+fails at its first call. Each such step fails the boot with `step-argument`, naming the step, the type and the field; `kestrel check`
+reports it with the pipeline and the step.
 
 Not included: referential integrity (see references-default), URL paths and internal link
 rewriting (see site-default), versioning.

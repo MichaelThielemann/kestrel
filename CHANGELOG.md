@@ -87,6 +87,28 @@ against the rule reference.
   the one the route's `liveWhen` names. A `home` slug that looks like a number is compared as written.
 
   Upgrade rule: `boot/<code>`
+- `content-default`: **a step argument the content model does not know fails the boot with `step-argument`.** Each of
+  `content.validate`, `create`, `createWithId`, `planImport`, `set`, `get`, `list`, `update`, `remove` and
+  `removeTranslation` names an unknown type, and `get` and `list` also an unknown filter field (other than `fallback`
+  and the system fields `id`, `createdAt`, `updatedAt`) or, for an `enum` field, a value outside its `options`; 6.x
+  logged one warning and built the step, which then failed or found nothing at every call. `kestrel check` reports it
+  with the pipeline and the step. Correct the type, field or value in the step argument, or declare it in the model.
+  An option that looks like a number, `fallback` and the system fields stay valid.
+
+  Upgrade rule: `boot/<code>`
+- `content-default`: **a locale code outside letters, digits, `_` and `-` fails the boot, also when no field is
+  localized.** `locales` and `defaultLocale` are checked in the config schema and again in `validateModel`; 6.x
+  booted a model without a localized field with a warning. Rename the code, for example `de.CH` to `de-CH`, before
+  updating; with a localized field this was already refused. Two codes that share a column (`de-CH` and `de_CH`) are
+  still refused only when a field is localized.
+
+  Upgrade rule: `boot/<code>`
+- `content-default`: **the field names `sortable` and `filter` are reserved.** `validateModel` refuses a type that
+  declares one, as it does for a name that starts with `_`, because `?sortable=` and `?filter=` are arguments of
+  `content.list` and no fixed filter. 6.x kept `?sortable=x` a fixed filter on a type with such a field and warned.
+  Rename the field in the model and move the stored values to the new column or key by hand.
+
+  Upgrade rule: `boot/<code>`
 
 ### Added
 

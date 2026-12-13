@@ -461,7 +461,7 @@ describe("content/default: locale codes with a region", () => {
     expect(expectOk(await content.list("pages", { title: "Salut" }, { locale: "fr-CH" })).total).toBe(1);
   });
 
-  it("rejects a code outside letters, digits, underscore and hyphen when the model has a localized field, naming the code", () => {
+  it("rejects a code outside letters, digits, underscore and hyphen, naming the code", () => {
     expect(() => validateModel(modelOf(["de", "de.CH"]))).toThrow(/locale "de\.CH"/);
     expect(() => validateModel(modelOf(["de", "en US"]))).toThrow(/locale "en US"/);
   });
@@ -470,9 +470,16 @@ describe("content/default: locale codes with a region", () => {
     expect(() => validateModel(modelOf(["de_CH", "fr-CH", "en", "ZH-hant"]))).not.toThrow();
   });
 
-  it("accepts a code outside the pattern when no field is localized", () => {
+  it("rejects a code outside the pattern when no field is localized too, naming the code", () => {
     const model = { locales: ["de.CH"], defaultLocale: "de.CH", types: { pages: { kind: "multi" as const, fields: { title: "text" as const } } } };
-    expect(() => validateModel(model)).not.toThrow();
+    expect(() => validateModel(model)).toThrow(/locale "de\.CH"/);
+  });
+
+  it("rejects the field names sortable and filter, naming the type and the field", () => {
+    for (const name of ["sortable", "filter"]) {
+      const model = { types: { pages: { kind: "multi" as const, fields: { [name]: "text" as const } } } };
+      expect(() => validateModel(model)).toThrow(new RegExp(`field name "${name}" of "pages" is reserved`));
+    }
   });
 
   it("rejects codes that map to the same column, naming both, from createContentDefault too", async () => {

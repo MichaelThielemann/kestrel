@@ -13,7 +13,9 @@ import type { ImportCheck } from "@michaelthielemann/kestrel-contracts/transferC
 /** The members every document carries and the system sets: `id`, `createdAt`, `updatedAt`. A filter or sort may name them on any type. */
 export const SYSTEM_FIELDS: ReadonlySet<string> = new Set(["id", "createdAt", "updatedAt"]);
 const RESERVED = SYSTEM_FIELDS;
-const LOCALE_CODE = /^[A-Za-z0-9_-]+$/;
+/** The characters a locale code may contain: letters, digits, `_` and `-`. */
+export const LOCALE_CODE = /^[A-Za-z0-9_-]+$/;
+const RESERVED_FIELDS: ReadonlySet<string> = new Set(["sortable", "filter"]);
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const STORAGE: Record<FieldType, StorageType> = { text: "string", richtext: "string", slug: "string", enum: "string", ref: "string", number: "number", date: "number", boolean: "boolean", json: "json" };
 
@@ -46,9 +48,12 @@ function hasLocalizedField(model: ContentModel): boolean {
   return Object.values(model.types).some((type) => Object.values(type.fields).some((raw) => contentFieldDefinition(raw).localized === true));
 }
 
-function assertLocaleColumns(model: ContentModel): void {
+function assertLocaleCodes(model: ContentModel): void {
   const unusable = [...(model.locales ?? []), ...(model.defaultLocale === undefined ? [] : [model.defaultLocale])].find((code) => !LOCALE_CODE.test(code));
-  if (unusable !== undefined) throw new Error(`content/default: locale "${unusable}" cannot be used with localized fields: a code may only contain letters, digits, "_" and "-", because each locale has a column of its own`);
+  if (unusable !== undefined) throw new Error(`content/default: locale "${unusable}" is no valid code: a code may only contain letters, digits, "_" and "-"`);
+}
+
+function assertLocaleColumns(model: ContentModel): void {
   const seen = new Map<string, string>();
   for (const code of new Set(model.locales ?? [])) {
     const key = localeColumnKey(code).toLowerCase();
@@ -66,6 +71,7 @@ export function validateModel(model: ContentModel): void {
     if (!raw) throw new Error(`content/default: completeWhen of "${name}" names unknown field "${type.completeWhen.field}"`);
     if (!contentFieldDefinition(raw).localized) throw new Error(`content/default: completeWhen of "${name}" needs a localized field`);
   }
+  assertLocaleCodes(model);
   if (model.locales !== undefined) {
     if (locales.length === 0) throw new Error("content/default: locales must not be empty");
     if (model.defaultLocale === undefined || !locales.includes(model.defaultLocale)) throw new Error("content/default: defaultLocale must be one of locales");
@@ -75,6 +81,7 @@ export function validateModel(model: ContentModel): void {
     for (const [field, raw] of Object.entries(type.fields)) {
       const def = contentFieldDefinition(raw);
       if (RESERVED.has(field) || field.startsWith("_") || field.includes("__")) throw new Error(`content/default: field name "${field}" of "${name}" is reserved – names starting with "_" belong to the system`);
+      if (RESERVED_FIELDS.has(field)) throw new Error(`content/default: field name "${field}" of "${name}" is reserved – "${field}" is an argument of the content.list step`);
       if (!(def.type in STORAGE)) throw new Error(`content/default: unknown field type "${String(def.type)}" in "${name}.${field}"`);
       if (def.type === "enum" && (def.options === undefined || def.options.length === 0)) throw new Error(`content/default: enum "${name}.${field}" needs options`);
       if (def.type === "ref" && (def.to === undefined || def.to === "")) throw new Error(`content/default: ref "${name}.${field}" needs a target (to)`);
