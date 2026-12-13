@@ -4,6 +4,7 @@ import { createLocations } from "./locations.ts";
 import { createRemoval } from "./removal.ts";
 import { createUploads } from "./uploads.ts";
 import { createReads } from "./reads.ts";
+import { createTrash } from "./trash.ts";
 import { createEngine } from "./engine.ts";
 
 /** The shared run state and the groups of functions that make up one images instance; a group reaches the others through `rt` when it runs, never while it is created. */
@@ -15,6 +16,7 @@ export class Runtime {
   readonly removal: ReturnType<typeof createRemoval>;
   readonly uploads: ReturnType<typeof createUploads>;
   readonly reads: ReturnType<typeof createReads>;
+  readonly trash: ReturnType<typeof createTrash>;
   readonly engine: ReturnType<typeof createEngine>;
 
   constructor(prepared: { env: Env; state: State }) {
@@ -25,6 +27,7 @@ export class Runtime {
     this.removal = createRemoval(this);
     this.uploads = createUploads(this);
     this.reads = createReads(this);
+    this.trash = createTrash(this);
     this.engine = createEngine(this);
   }
 }

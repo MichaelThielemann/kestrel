@@ -1,0 +1,187 @@
+import { err, isErr, ok } from "@michaelthielemann/kestrel-contracts/errors";
+import type { Runtime } from "./runtime.ts";
+import type { Media, MediaError, MediaItem, MoveOutcome, RestoreOutcome, TrashedItem, TrashOutcome } from "./types.ts";
+import { isLive, isReady, safeFolder } from "./helpers.ts";
+import { COLLECTION, FOLDERS, REMOVING, TRASHED } from "./constants.ts";
+import { searchMatches } from "./searchTexts.ts";
+
+export function createTrash(rt: Runtime) {
+  const { db, now, retentionMs } = rt.env;
+
+  const trash: Media["trash"] = async (ids) => {
+    const outcome: MoveOutcome = { ids: [], unchanged: [], skipped: [], trashVersions: {} };
+    let firstError: MediaError | null = null;
+    for (const id of new Set(ids)) {
+      const moved = await rt.removal.trashOne(id);
+      if (isErr(moved)) {
+        firstError ??= moved.error;
+        rt.uploads.noteFailure(outcome, "failed", id, moved.error);
+        continue;
+      }
+      if (moved.value === null) {
+        outcome.skipped.push({ id, reason: "not_found" });
+        continue;
+      }
+      if (moved.value.unchanged) outcome.unchanged.push(id);
+      outcome.ids.push(id);
+      outcome.trashVersions[id] = moved.value.version;
+      const dropped = await rt.removal.dropCopy(moved.value.item);
+      if (isErr(dropped)) {
+        rt.uploads.noteFailure(outcome, "copyFailed", id, dropped.error);
+        continue;
+      }
+      const restoredMeanwhile = await rt.removal.writeCopy(id);
+      if (isErr(restoredMeanwhile)) rt.uploads.noteFailure(outcome, "copyFailed", id, restoredMeanwhile.error);
+    }
+    return outcome.ids.length === 0 && firstError !== null ? err(firstError) : ok(outcome);
+  };
+
+  const trashFolder: Media["trashFolder"] = async (path) => {
+    const clean = safeFolder(path);
+    if (isErr(clean)) return clean;
+    if (clean.value === "") return ok(null);
+    const exists = await rt.rows.folderExists(clean.value);
+    if (isErr(exists)) return exists;
+    const inSubtree = await rt.rows.subtreeItems(clean.value);
+    if (isErr(inSubtree)) return inSubtree;
+    const movable = inSubtree.value.filter((item) => isReady(item) || item.status === TRASHED).map((item) => item.id);
+    if (!exists.value && movable.length === 0) return ok(null);
+    const trashed = await rt.engine.api.trash(movable);
+    if (isErr(trashed)) return trashed;
+    for (const item of inSubtree.value) {
+      if (isReady(item) || !isLive(item) || item.location === null) continue;
+      const released = await rt.locations.releaseFailed(item.location);
+      if (isErr(released)) return released;
+    }
+    const { copyFailed, failed } = trashed.value;
+    const outcome = { path: clean.value, ids: trashed.value.ids, unchanged: trashed.value.unchanged, trashVersions: trashed.value.trashVersions, ...(copyFailed === undefined ? {} : { copyFailed }), ...(failed === undefined ? {} : { failed }) };
+    if (failed !== undefined) return ok(outcome);
+    const removed = await db.deleteMany(FOLDERS, { path: clean.value });
+    if (isErr(removed)) return removed;
+    const subfolderIds: string[] = [];
+    const nested = await rt.rows.eachInSubtree<{ id: string; path: string }>(FOLDERS, "path", clean.value, async (row) => {
+      subfolderIds.push(row.id);
+      return ok();
+    });
+    if (isErr(nested)) return nested;
+    if (subfolderIds.length > 0) {
+      const removedSubfolders = await db.deleteMany(FOLDERS, { id: { in: subfolderIds } });
+      if (isErr(removedSubfolders)) return removedSubfolders;
+    }
+    return ok(outcome);
+  };
+
+  const restore: Media["restore"] = async (ids) => {
+    const outcome: RestoreOutcome = { ids: [], unchanged: [], skipped: [], renamed: [], trashVersions: {} };
+    let firstError: MediaError | null = null;
+    const failed = (id: string, error: MediaError): void => {
+      firstError ??= error;
+      rt.uploads.noteFailure(outcome, "failed", id, error);
+    };
+    for (const id of new Set(ids)) {
+      const found = await db.findOne<MediaItem>(COLLECTION, { id });
+      if (isErr(found)) {
+        failed(id, found.error);
+        continue;
+      }
+      const item = found.value;
+      if (item === null || (!isReady(item) && item.status !== TRASHED)) {
+        outcome.skipped.push({ id, reason: "not_found" });
+        continue;
+      }
+      let version = item.trashVersion ?? 0;
+      if (item.status === TRASHED) {
+        const back = await rt.removal.bringBack(item);
+        if (isErr(back)) {
+          failed(id, back.error);
+          continue;
+        }
+        if (back.value === null) {
+          const again = await db.findOne<MediaItem>(COLLECTION, { id });
+          if (isErr(again)) {
+            failed(id, again.error);
+            continue;
+          }
+          if (again.value === null || !isReady(again.value)) {
+            outcome.skipped.push({ id, reason: "not_found" });
+            continue;
+          }
+          outcome.unchanged.push(id);
+          version = again.value.trashVersion ?? 0;
+        } else {
+          version = back.value.version;
+          if (back.value.filename !== item.filename) outcome.renamed.push({ id, from: item.filename, to: back.value.filename });
+        }
+      } else outcome.unchanged.push(id);
+      outcome.ids.push(id);
+      outcome.trashVersions[id] = version;
+      const copied = await rt.removal.writeCopy(id);
+      if (isErr(copied)) rt.uploads.noteFailure(outcome, "copyFailed", id, copied.error);
+    }
+    return outcome.ids.length === 0 && firstError !== null ? err(firstError) : ok(outcome);
+  };
+
+  const listTrash: Media["listTrash"] = async (options = {}) => {
+    const key = rt.rows.localeKey(options.locale);
+    if (isErr(key)) return key;
+    const filter: Record<string, unknown> = { status: TRASHED };
+    const query = options.q?.trim() || undefined;
+    if (query !== undefined && options.texts !== true) filter.filename = { like: `%${query}%` };
+    const sort: Record<string, "asc" | "desc"> = { trashedAt: "desc", id: "asc" };
+    const scanned = await rt.rows.scanAll(filter, sort);
+    if (isErr(scanned)) return scanned;
+    const matched = scanned.value.filter((row) => query === undefined || searchMatches(row, query, options.texts === true));
+    const offset = options.offset ?? 0;
+    const sliced = options.limit === undefined ? matched.slice(offset) : matched.slice(offset, offset + options.limit);
+    const items = sliced.map((row): TrashedItem => {
+      const item = rt.rows.resolveWith(row, key.value);
+      const trashedAt = item.trashedAt ?? item.updatedAt;
+      return { ...item, trashedAt, expiresAt: trashedAt + retentionMs };
+    });
+    return ok({ items, total: matched.length });
+  };
+
+  const trashIds: Media["trashIds"] = async (options = {}) => {
+    const filter: Record<string, unknown> = { status: TRASHED };
+    if (options.expired === true) filter.trashedAt = { lte: now() - retentionMs };
+    const ids: string[] = [];
+    const walked = await rt.rows.eachItem(filter, async (item) => {
+      ids.push(item.id);
+      return ok();
+    });
+    return isErr(walked) ? walked : ok(ids);
+  };
+
+  const selectTrash: Media["selectTrash"] = async (ids) => {
+    const outcome: TrashOutcome = { ids: [], skipped: [] };
+    for (const id of new Set(ids)) {
+      const found = await db.findOne<MediaItem>(COLLECTION, { id });
+      if (isErr(found)) return found;
+      if (found.value?.status === TRASHED || found.value?.status === REMOVING) outcome.ids.push(id);
+      else outcome.skipped.push({ id, reason: found.value !== null && isReady(found.value) ? "not_trashed" : "not_found" });
+    }
+    return ok(outcome);
+  };
+
+  const purge: Media["purge"] = async (ids) => {
+    const outcome: TrashOutcome = { ids: [], skipped: [] };
+    for (const id of new Set(ids)) {
+      const ended = await db.updateMany(COLLECTION, { id, status: TRASHED }, { status: REMOVING });
+      if (isErr(ended)) return ended;
+      if (ended.value === 0) {
+        const found = await db.findOne<MediaItem>(COLLECTION, { id });
+        if (isErr(found)) return found;
+        if (found.value?.status !== REMOVING) {
+          outcome.skipped.push({ id, reason: found.value !== null && isReady(found.value) ? "not_trashed" : "not_found" });
+          continue;
+        }
+      }
+      const removed = await rt.removal.removeItem(id);
+      if (isErr(removed)) return removed;
+      outcome.ids.push(id);
+    }
+    return ok(outcome);
+  };
+
+  return { trash, trashFolder, restore, listTrash, trashIds, selectTrash, purge };
+}
