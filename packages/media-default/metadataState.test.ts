@@ -167,6 +167,7 @@ describe("the boot warnings about stored originals", () => {
 
   it("report originals that cannot be cleaned apart with their ids while unstrippableImages is reject, and never on a fresh installation", async () => {
     expect(await boot(createFakePersistence(), blobstore())).toEqual([]);
+    expect(await boot(createFakePersistence(), blobstore(), { unstrippableImages: "store" })).toEqual([]);
     const db = createFakePersistence();
     const blobs = blobstore();
     const media = await open(db, blobs);
@@ -199,5 +200,8 @@ describe("the boot warnings about stored originals", () => {
     expect(await stateOf(db, item.id)).toBe("pending");
     expect(expectOk(await media.metadataStatus())).toEqual({ pending: 1, uncleanable: [] });
     expect((await boot(db, blobs)).map((w) => w.check)).toEqual(["metadata-pending"]);
+    expectOk(await media.trash([item.id]));
+    expect(expectOk(await media.metadataStatus())).toEqual({ pending: 0, uncleanable: [] });
+    expect(await boot(db, blobs)).toEqual([]);
   });
 });

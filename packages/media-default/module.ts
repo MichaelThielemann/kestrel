@@ -147,7 +147,7 @@ const UNCLEANABLE_LISTED = 10;
 function metadataWarnings(status: MetadataStatus, unstrippableImages: "reject" | "store"): Array<{ check: string; message: string }> {
   const found: Array<{ check: string; message: string }> = [];
   if (status.pending > 0) {
-    found.push({ check: "metadata-pending", message: `media/default: ${status.pending} stored original(s) have not been checked for image metadata (EXIF, GPS position, camera) and may still publish it; run the step media.stripStored behind authz.require:media.manage until its answer says pending: 0 (see docs/upgrading.md, "6.x → 7.0 › Media and images")` });
+    found.push({ check: "metadata-pending", message: `media/default: ${status.pending} stored original(s) have not been checked for image metadata (EXIF, GPS position, camera) and may still publish it; run the step media.stripStored behind authz.require:media.manage until its answer says pending: 0; an item it names under failed because its stored bytes are missing stays counted until its bytes are put back from a backup or it is trashed (see docs/upgrading.md, "6.x → 7.0 › Media and images")` });
   }
   if (unstrippableImages === "reject" && status.uncleanable.length > 0) {
     const ids = status.uncleanable.slice(0, UNCLEANABLE_LISTED).map((item) => `${item.id} (${item.filename})`).join(", ");

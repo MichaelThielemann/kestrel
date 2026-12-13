@@ -509,7 +509,8 @@ migration runs and no blob is read. An item stored while `stripImageMetadata` wa
 `stripImageMetadata` is on and ready originals are `pending`, boot reports the boot warning `metadata-pending`
 with their number and this step, and it ends with the first boot after a pass that left none. `kestrel check`
 boots a scratch copy and does not read stored rows, so it does not show it. An original whose bytes are missing
-stays in the count; `media.reconcile` names it. Originals that cannot be cleaned do not count as pending; while
+stays in the count, and `media.stripStored` names it under `failed` (`media.reconcile` lists its key under
+`rowsWithoutBlob`); put its bytes back from a backup or trash the item to end the count. Originals that cannot be cleaned do not count as pending; while
 `unstrippableImages` is `"reject"` the boot reports them apart as `metadata-uncleanable` with their ids and what to
 do: save or convert each file as JPEG or PNG and upload it, point the pages at the new item, then trash and purge
 the old one. With `"store"` no warning is raised for them. The report ends once no such original is stored.

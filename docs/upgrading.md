@@ -623,8 +623,8 @@ before. A project whose routes only receive ids, slugs and file names sees no ch
   **it cannot be undone**: the metadata is gone from the stored file (the checksum it had before stays in
   `sourceChecksum`), so take a backup first if the files are not kept elsewhere. Public copies are served as
   `immutable` for a year, so a CDN or a browser that already fetched one keeps the file with its metadata: purge the
-  cache for the media paths after the run. An original whose bytes are missing stays in the count; `media.reconcile`
-  names it. While `unstrippableImages` is `"reject"`, the boot also reports `metadata-uncleanable` with the ids of
+  cache for the media paths after the run. An original whose bytes are missing stays in the count, and the step names it
+  under `failed`: put its bytes back from a backup or trash the item to end the count. While `unstrippableImages` is `"reject"`, the boot also reports `metadata-uncleanable` with the ids of
   stored originals that the setting would refuse today, an AVIF, HEIC, HEIF, TIFF or JPEG XL file or a JPEG, PNG, WebP
   or GIF that cannot be read to its end: convert or save the file as JPEG or PNG, upload it, point the pages at the new
   item, then trash and purge the old one. With `"store"` that warning is not raised, and the list stays in the answer
