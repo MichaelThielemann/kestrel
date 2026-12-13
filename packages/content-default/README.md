@@ -68,7 +68,7 @@ stored document can miss; `list:<t>` or
 else is `VALIDATION` (400). `list:<t>?sortable=title,date` restricts `sort` to those fields (fields of the type or the system fields
 `id`, `createdAt`, `updatedAt`, each only when listed): another `sort` is `VALIDATION`, the `sort` query parameter of the described step lists the allowed values
 (`title`, `-title`, …), and a name the type does not have fails the boot with `step-argument`. `sortable` is not a
-filter, and the field names `sortable` and `filter` are reserved: a model that declares one fails to boot. Without it, any
+filter, and the field names `sortable` and `filter` are reserved (`filter` for a step argument of `content.list`): a model that declares one fails to boot. Without it, any
 field of the type sorts. Without `limit`, a page holds at most `defaultLimit` items (config, default
 `maxLimit`, never above it, or setup fails); `total` still counts every match, so a client pages with
 `offset`. The limit applies to the step only: `content@1`'s own `list()` stays unbounded for callers in

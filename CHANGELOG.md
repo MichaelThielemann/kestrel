@@ -104,8 +104,8 @@ against the rule reference.
 
   Upgrade rule: `boot/<code>`
 - `content-default`: **the field names `sortable` and `filter` are reserved.** `validateModel` refuses a type that
-  declares one, as it does for a name that starts with `_`, because `?sortable=` and `?filter=` are arguments of
-  `content.list` and no fixed filter. 6.x kept `?sortable=x` a fixed filter on a type with such a field and warned.
+  declares one, as it does for a name that starts with `_`, because `sortable` is a step argument of `content.list`
+  and `filter` is reserved for one, and neither is a fixed filter. 6.x kept `?sortable=x` a fixed filter on a type with such a field and warned.
   Rename the field in the model and move the stored values to the new column or key by hand.
 
   Upgrade rule: `boot/<code>`
