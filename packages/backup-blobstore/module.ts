@@ -98,7 +98,7 @@ export default defineModule({
       writes: ["result._databaseRestoredAt"],
       extendsOutput: { type: "object", properties: { _databaseRestoredAt: { type: ["number", "null"] } }, required: ["_databaseRestoredAt"] },
     },
-    run: { effect: "write", summary: "Back up the file", reads: [], writes: ["result"], errors: { 500: "no source is configured and the -wal file of file holds data, so nothing was uploaded" }, output: { type: "object", properties: { key: { type: "string" }, size: { type: "number" }, versions: { type: "array", items: { type: "string" } } }, required: ["key", "size", "versions"] } },
+    run: { effect: "write", summary: "Back up the file", reads: [], writes: ["result"], errors: { 500: "source names file itself and its -wal file holds data, so nothing was uploaded" }, output: { type: "object", properties: { key: { type: "string" }, size: { type: "number" }, versions: { type: "array", items: { type: "string" } } }, required: ["key", "size", "versions"] } },
     restore: {
       effect: "write",
       summary: "Stage the latest or a chosen version next to the file; applied on the next start on the same disk, lost on an ephemeral disk",

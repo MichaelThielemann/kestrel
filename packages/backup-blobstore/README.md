@@ -129,7 +129,7 @@ Not included: continuous replication (see `replication-sqlite`), restore without
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|
 | `backup.checkRestored` | When the latest restore of the file was a prepared restore or a restore of a missing file from a periodic backup, by this module or another one (adds `_databaseRestoredAt`, the start of the boot that wrote it or null, to the result) | – | `result._databaseRestoredAt` | – | { _databaseRestoredAt: number \| null, … } | – | – | no |
-| `backup.run` | Back up the file | – | `result` | – | { key: string, size: number, versions: string[], … } | 500 no source is configured and the -wal file of file holds data, so nothing was uploaded | – | no |
+| `backup.run` | Back up the file | – | `result` | – | { key: string, size: number, versions: string[], … } | 500 source names file itself and its -wal file holds data, so nothing was uploaded | – | no |
 | `backup.restore` | Stage the latest or a chosen version next to the file; applied on the next start on the same disk, lost on an ephemeral disk | – | `result` | { key?: string } | { key: string, size: number, file: string, pending: true, appliedOnRestart: true, … } | 400 unknown version; 404 no backup; 409 the backup has no checksum or does not match it | – | no |
 | `backup.listVersions` | List backup versions | – | `result` | – | { versions: string[], … } | – | – | no |
 
