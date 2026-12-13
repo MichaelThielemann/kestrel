@@ -115,8 +115,9 @@ export default defineModule({
 
   async setup(config, deps): Promise<Instance> {
     const audit = await createAuditPersistence(deps.get(PERSISTENCE));
-    const overdue = config.retentionDays === undefined ? await audit.countOlderThan(DEFAULT_RETENTION_DAYS) : null;
-    return { ...audit, securityEvents: config.securityEvents, recordAttemptedUsername: config.recordAttemptedUsername, failedSteps: config.failedSteps, logger: deps.logger, retentionDays: config.retentionDays ?? DEFAULT_RETENTION_DAYS, overdue: overdue === null || isErr(overdue) ? 0 : overdue.value };
+    const counted = config.retentionDays === undefined ? await audit.countOlderThan(DEFAULT_RETENTION_DAYS) : null;
+    if (counted !== null && isErr(counted)) deps.logger.error("audit/persistence: the entries older than the default retention could not be counted, so the retention warning is skipped", { code: counted.error.code });
+    return { ...audit, securityEvents: config.securityEvents, recordAttemptedUsername: config.recordAttemptedUsername, failedSteps: config.failedSteps, logger: deps.logger, retentionDays: config.retentionDays ?? DEFAULT_RETENTION_DAYS, overdue: counted === null || isErr(counted) ? 0 : counted.value };
   },
 
   attach(audit, kestrel) {

@@ -7,6 +7,8 @@ import type { Contract } from "@michaelthielemann/kestrel/defineContract";
 import type { AttachContext, Deps, Introspection, ModuleWarningInput } from "@michaelthielemann/kestrel/defineModule";
 import type { Manifest, RunEndEvent, RunObserver } from "@michaelthielemann/kestrel";
 import { isStepFactory } from "@michaelthielemann/kestrel/context";
+import { failure } from "@michaelthielemann/kestrel/errors";
+import { err } from "@michaelthielemann/kestrel/result";
 import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
 import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
@@ -531,6 +533,17 @@ describe("audit/persistence retention warning", () => {
       expect(reported[0]?.message).toContain("2 audit entries are older");
       expect(reported[0]?.message).toContain("audit.prune removes them at its next run");
     }
+  });
+
+  it("logs an error and stays running when the entries older than the default cannot be counted", async () => {
+    const db = createFakePersistence();
+    const errors: { message: string; data: Record<string, unknown> | undefined }[] = [];
+    const logger: Logger = { ...silentLogger, error(message, data) { errors.push({ message, data }); } };
+    const failing = { ...db, count: async () => err(failure("TRANSIENT", "count failed")) };
+    const instance = boundaryCast<Audit & { overdue: number }>(await module.setup(module.configSchema.parse({}), { ...makeDeps(db), get: () => boundaryCast<never>(failing, "host"), logger }), "host");
+    expect(instance.overdue).toBe(0);
+    expect(errors.map((line) => line.data)).toEqual([{ code: "TRANSIENT" }]);
+    expect(errors[0]?.message).toContain("could not be counted");
   });
 
   it("stays silent when no entry is older than the default, and when retentionDays is set", async () => {
