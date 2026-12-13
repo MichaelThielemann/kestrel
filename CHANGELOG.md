@@ -190,6 +190,21 @@ section and later are checked against the rule reference.
   `ownGeneration`, pass `generationWaitMs` or import `SEALING_MAJOR` drop them.
 
   Upgrade rule: none, by hand
+- `audit-persistence`: **`retentionDays` defaults to 90 days.** Without the key, `audit.prune` removes every entry
+  older than 90 days; before, it answered `400` because no period was configured, and the module reported the boot
+  warning `retention` at every start, which is gone. A project that runs `audit.prune` from a cron trigger and has not
+  set `retentionDays` therefore starts deleting entries older than 90 days with the first run after the update. To keep
+  them longer, set `retentionDays` to the period your policy names before you update; a project that wires no prune
+  trigger keeps every entry as before.
+
+  Upgrade rule: none, by hand
+- `kestrel-upgrade`, `kestrel-ops`: **`OpsFacts` and `HostFacts` no longer have `readyPath`, `exportChecks` and
+  `migrationSwitches`.** The members were deprecated since 6.1.0 and no update step reads them. A host plugin whose
+  `ops` hook returns one of them no longer type-checks; remove the member. `kestrel update` leaves such a member out of
+  `bundle.json`, so a plugin built against 6.x keeps running, and `update.localBoot.readyPath` of the environment file
+  stays the readiness path of a local start.
+
+  Upgrade rule: none, by hand
 
 ### Added
 
@@ -214,6 +229,13 @@ section and later are checked against the rule reference.
   `unstrippableImages`.
 - `images-default`: `images.prune` also accepts a size that has only retired paths left and removes them. The new
   collection `images_pruned` records each removed path.
+- `kestrel-ops`: `kestrel backup create` records salted fingerprints of the app's secret environment variables in the
+  backup manifest (`secrets`), the same variables `kestrel update deploy` fingerprints, on a target that reads the
+  app's configuration such as Cloud Foundry. `kestrel restore --backup` compares them with the running configuration
+  before it stops the app and warns for every variable whose value differs or is gone, such as `KESTREL_MFA_KEY` or
+  `KESTREL_DEVICE_KEY` after a key change, since the restored second factors and device cookies are unreadable then.
+  A backup without fingerprints, and a target that cannot compare them (`UpdateTarget.compareSecrets`), are reported
+  as not checkable.
 - `transfer-default`: steps `transfer.readJob:<kind>`, `transfer.readReport:<kind>` and `transfer.cancelJob:<kind>`,
   the kind `import` or `export`, for a project that grants exports and imports separately. Each acts as
   `transfer.job`, `transfer.report` or `transfer.cancel` on a job of its kind and answers a job of the other kind with

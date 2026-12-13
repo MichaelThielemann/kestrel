@@ -637,6 +637,40 @@ before. A project whose routes only receive ids, slugs and file names sees no ch
   size name again: it accepts a size that has only retired paths left and deletes them. A client of the
   endpoint, such as an admin front end written for an earlier release, must drop `removePaths` from its request.
 
+### audit-persistence: `retentionDays` defaults to 90 days
+
+Before 7.0, a project without `retentionDays` kept every audit entry: `audit.prune` answered `400` and the module
+reported the boot warning `retention` at every start. From 7.0 the default is 90 days, so `audit.prune` removes
+every entry older than that, and the warning is gone. The default changes nothing for a project that wires no
+`audit.prune` trigger; a project that does has deleted nothing so far and starts to with its next run.
+
+Before you update, look in `kestrel.config.ts` for the `audit-persistence` entry and for a trigger whose pipeline runs
+`audit.prune`. If the entry has no `retentionDays` and a prune trigger exists, set `retentionDays` to the number of
+days your own policy names, or to the number of days of entries you want to keep, before the first run on 7.0:
+
+```ts
+{ use: "@michaelthielemann/kestrel-audit-persistence", config: { retentionDays: 365 } }
+```
+
+`kestrel upgrade` has no rule for this yet: the value to write has no neutral choice, since the earlier state, keeping
+everything, has no number.
+
+### Host plugins: `readyPath`, `exportChecks` and `migrationSwitches` are gone
+
+The members of `OpsFacts` (the answer of a host plugin's `ops` hook) were deprecated in 6.1.0 and are removed in 7.0,
+together with the same members of the facts `kestrel update bundle` writes into `bundle.json`. No update step read
+them. A plugin written in TypeScript no longer type-checks while its `ops` hook returns one: delete the member. A plugin
+that still returns one at run time keeps working; `kestrel update` ignores it. The readiness path of a local start is
+`update.localBoot.readyPath` of `kestrel.environments.json`. `kestrel upgrade` has no rule for this, since the plugin's
+source is not part of the project it checks.
+
+### kestrel-ops: restore checks the secret variables of a backup
+
+`kestrel backup create` records salted fingerprints of the app's secret environment variables in the manifest, and
+`kestrel restore --backup` warns before it stops the app when one of them differs from the running configuration, as
+after a change of `KESTREL_MFA_KEY` or `KESTREL_DEVICE_KEY`. No action is needed. Backups written before 7.0 carry no
+fingerprints and are reported as not checkable.
+
 ## Rule reference
 
 Every finding's `docs` field links to one of the anchors below.
@@ -1356,17 +1390,12 @@ classification never imports a plugin.
   `pipeline`, `module`, `file`) next to the boot problems; an `error` fails the check. The upgrade
   commands do not call it.
 - `ops?(root): OpsFacts | undefined | Promise<…>` — what the operations tooling (backup, restore,
-  update) needs about a project it cannot read from a `kestrel.config.ts`: `readyPath` (the path that
-  answers 200 once a started instance serves requests), `localBootEnv` (variables without secrets for
-  a local start of the project), `exportChecks` (paths inside the static export that must exist once
-  the project has rendered again), `blobstoreFromEnv(env)` and `databaseFile(env)` (the blob store
-  entry and the database file the project builds from an environment passed as a plain map, never
-  `process.env`), `secretEnvNames` (variables the tooling never prints, logs or puts on a command line),
-  `migrationSwitches` (the variables that switch content and storage migrations at start-up) and
-  `contentMigrations` (the ids of the content migrations the project's release brings, which an update
-  rehearses and applies).
-  `readyPath`, `exportChecks` and `migrationSwitches` are deprecated: the operations tooling passes them on
-  and reads none of them. The readiness path of a local start is `update.localBoot.readyPath` of the
+  update) needs about a project it cannot read from a `kestrel.config.ts`: `localBootEnv` (variables
+  without secrets for a local start of the project), `blobstoreFromEnv(env)` and `databaseFile(env)` (the
+  blob store entry and the database file the project builds from an environment passed as a plain map,
+  never `process.env`), `secretEnvNames` (variables the tooling never prints, logs or puts on a command
+  line) and `contentMigrations` (the ids of the content migrations the project's release brings, which an
+  update rehearses and applies). The readiness path of a local start is `update.localBoot.readyPath` of the
   environment file.
   Every member is optional. The upgrade commands do not call it. Available from plugin API `6`.
 
