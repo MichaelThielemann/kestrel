@@ -502,16 +502,17 @@ and `events.relay`. `copyFailed` appears when a public copy could not be written
 
 Each original records where it stands in `media_items.metadataState`: `pending` (not looked at), `cleaned`
 (its metadata was removed, by an upload or by this step), `clean` (it had none), or `uncleanable` (its format
-cannot be cleaned, it cannot be read to its end, or its bytes are missing). An upload sets the state itself,
-so a library that never held older files has nothing `pending`. The storage migration
-`media-default:metadata-state` (database rows only, no blob is read or written) marks every stored JPEG, PNG,
-WebP and GIF `pending`, and every stored AVIF, HEIC, HEIF, TIFF and JPEG XL `uncleanable`; an item stored while
-`stripImageMetadata` was off is `pending` too. While `stripImageMetadata` is on and ready originals are
-`pending`, boot reports the boot warning `metadata-pending` with their number and this step, `kestrel check`
-shows it for a project whose data it boots, and it ends with the first boot after a pass that left none.
-Originals that cannot be cleaned do not count as pending; boot reports them apart as `metadata-uncleanable`
-with their ids and what to do: save or convert each file as JPEG or PNG and upload it, point the pages at the
-new item, then trash and purge the old one. The report ends once no such original is stored.
+cannot be cleaned, or it cannot be read to its end). An upload sets the state itself, so a library that never held
+older files has nothing `pending`. A row without a state, such as one stored by a 6.x release, counts as `pending`
+when it is a JPEG, PNG, WebP or GIF and as `uncleanable` when it is an AVIF, HEIC, HEIF, TIFF or JPEG XL; no
+migration runs and no blob is read. An item stored while `stripImageMetadata` was off is `pending` too. While
+`stripImageMetadata` is on and ready originals are `pending`, boot reports the boot warning `metadata-pending`
+with their number and this step, and it ends with the first boot after a pass that left none. `kestrel check`
+boots a scratch copy and does not read stored rows, so it does not show it. An original whose bytes are missing
+stays in the count; `media.reconcile` names it. Originals that cannot be cleaned do not count as pending; while
+`unstrippableImages` is `"reject"` the boot reports them apart as `metadata-uncleanable` with their ids and what to
+do: save or convert each file as JPEG or PNG and upload it, point the pages at the new item, then trash and purge
+the old one. With `"store"` no warning is raised for them. The report ends once no such original is stored.
 `Media.metadataStatus()` returns the same numbers (`pending`, and `uncleanable` with id, file name and type).
 
 The step needs `stripImageMetadata` on and answers `CONFLICT` (409) otherwise: it would write files in a

@@ -614,20 +614,21 @@ before. A project whose routes only receive ids, slugs and file names sees no ch
   `cannot decode`, and an existing item gets them the next time it is planned again (a new size, a changed spec,
   format or framing). Look for originals above 70 megapixels before the update, or set
   `limitInputPixels: 268402689` to keep the earlier limit.
-- **Stored originals are checked for metadata.** The storage migration `media-default:metadata-state` marks every
-  stored JPEG, PNG, WebP and GIF as not yet looked at, and every AVIF, HEIC, HEIF, TIFF and JPEG XL as not
-  cleanable; it writes database rows only and runs with `storageMigrations: "apply"` or as part of the update.
-  Until the originals are cleaned, boot and `kestrel check` report a `metadata-pending` warning with their number.
-  Run the step `media.stripStored` (the pipeline of `examples/minimal` behind `POST /admin/media/strip-stored`)
-  until its answer says `pending: 0`; use `limit` and `after` to page through a large library. It rewrites each
-  original and its public copy without EXIF, GPS position, camera and the like, and **it cannot be undone**: the
-  metadata is gone from the stored file (the checksum it had before stays in `sourceChecksum`), so take a backup
-  first if the files are not kept elsewhere. Public copies are served as `immutable` for a year, so a CDN or a
-  browser that already fetched one keeps the file with its metadata: purge the cache for the media paths after the
-  run. An original that cannot be cleaned (an AVIF, HEIC, HEIF, TIFF or JPEG XL file, a JPEG, PNG, WebP or GIF that
-  cannot be read to its end, or missing bytes) is reported apart as `metadata-uncleanable` with its id: convert or
-  save the file as JPEG or PNG, upload it, point the pages at the new item, then trash and purge the old one. A fresh
-  installation never shows these warnings.
+- **Stored originals are checked for metadata.** No migration runs: an original stored by 6.x has no recorded state,
+  and a JPEG, PNG, WebP or GIF without one counts as not yet looked at. While there are such originals, the boot of
+  the instance reports a `metadata-pending` warning with their number; `kestrel check` boots a scratch copy and does
+  not read the stored rows, so it cannot show it. Run the step `media.stripStored` (the pipeline of `examples/minimal`
+  behind `POST /admin/media/strip-stored`) until its answer says `pending: 0`; use `limit` and `after` to page through
+  a large library. It rewrites each original and its public copy without EXIF, GPS position, camera and the like, and
+  **it cannot be undone**: the metadata is gone from the stored file (the checksum it had before stays in
+  `sourceChecksum`), so take a backup first if the files are not kept elsewhere. Public copies are served as
+  `immutable` for a year, so a CDN or a browser that already fetched one keeps the file with its metadata: purge the
+  cache for the media paths after the run. An original whose bytes are missing stays in the count; `media.reconcile`
+  names it. While `unstrippableImages` is `"reject"`, the boot also reports `metadata-uncleanable` with the ids of
+  stored originals that the setting would refuse today, an AVIF, HEIC, HEIF, TIFF or JPEG XL file or a JPEG, PNG, WebP
+  or GIF that cannot be read to its end: convert or save the file as JPEG or PNG, upload it, point the pages at the new
+  item, then trash and purge the old one. With `"store"` that warning is not raised, and the list stays in the answer
+  of `media.stripStored`. A fresh installation never shows either warning, under either value.
 - **`images.prune` always removes the paths.** `POST /admin/images/prune` takes only `{ sizes }`; a body with
   `removePaths` answers `400`. A pruned size no longer leaves its paths answering the original: the variant row, the
   private blob, the public copy and the retired paths of the size are deleted, and the paths answer `404`. Pages that

@@ -203,16 +203,15 @@ section and later are checked against the rule reference.
   can translate every refusal without comparing texts. The values are ids, collection names and plain numbers, never
   a title. The package README lists the codes with their members.
 - `media-default`: each stored original records whether its metadata was dealt with (`media_items.metadataState`:
-  `pending`, `cleaned`, `clean` or `uncleanable`). An upload sets it, `media.stripStored` settles it and now answers
-  `pending`, the number of originals still waiting; `Media.metadataStatus()` returns it with the originals that
-  cannot be cleaned. While `stripImageMetadata` is on, boot and `kestrel check` report the boot warning
-  `metadata-pending` with the number and the step to run until a pass has left none, and `metadata-uncleanable` with
-  the ids of originals that cannot be cleaned. A fresh installation never shows either. The storage migration
-  `media-default:metadata-state` (database rows only, storage version `7.0.0`) marks the stored JPEG, PNG, WebP and
-  GIF rows as pending and the AVIF, HEIC, HEIF, TIFF and JPEG XL rows as not cleanable; run it with
-  `storageMigrations: "apply"` or the update.
-
-  Storage migration: media-default:metadata-state
+  `pending`, `cleaned`, `clean` or `uncleanable`). A row without a state counts as `pending` for a JPEG, PNG, WebP or
+  GIF and as `uncleanable` for an AVIF, HEIC, HEIF, TIFF or JPEG XL image, so a library stored by 6.x needs no
+  migration. An upload sets the state, `media.stripStored` settles it and now answers `pending`, the number of
+  originals still waiting; `Media.metadataStatus()` returns it with the originals that cannot be cleaned. While
+  `stripImageMetadata` is on, boot reports the warning `metadata-pending` with the number and the step to run until a
+  pass has left none, and, while `unstrippableImages` is `"reject"`, `metadata-uncleanable` with the ids of the stored
+  originals that the setting would refuse today. `kestrel check` boots a scratch copy and does not read stored rows,
+  so only the boot of the real instance reports them. A fresh installation never shows either, under either value of
+  `unstrippableImages`.
 - `images-default`: `images.prune` also accepts a size that has only retired paths left and removes them. The new
   collection `images_pruned` records each removed path.
 - `transfer-default`: steps `transfer.readJob:<kind>`, `transfer.readReport:<kind>` and `transfer.cancelJob:<kind>`,
