@@ -76,7 +76,7 @@ function parsedDummy(stored: string): ParsedPasswordHash {
   return checked.hash;
 }
 
-const DUMMY_HASH = parsedDummy(hashPassword(randomBytes(16).toString("hex")));
+const DUMMY_HASH = parsedDummy(hashPassword(randomBytes(16).toString("hex"), { format: "scrypt" }));
 
 const TOKEN_DIGEST = /^[A-Za-z0-9_-]{43}$/;
 
@@ -216,7 +216,7 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
     return ok(found.value);
   };
 
-  const format = config.hashFormat ?? "scrypt";
+  const format = config.hashFormat ?? "scrypt2";
   const strongDummy = format === "scrypt2" ? parsedDummy(await hashPasswordAsync(randomBytes(16).toString("hex"), { format })) : undefined;
   const warned = new Set<string>();
   const storedHash = (user: User): ParsedPasswordHash | undefined => {
@@ -322,7 +322,7 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
     if (isErr(userCount)) throw new Error(`authn/multi: setup failed: ${userCount.error.message}`);
     const checked = userCount.value === 0 ? checkPasswordHash(config.bootstrap.passwordHash) : undefined;
     if (checked && !checked.ok && checked.kind === "malformed") throw malformedHashError("authn/multi", checked.reason);
-    if (checked && !checked.ok && logger) logWarn(logger, `authn/multi: bootstrap.passwordHash checks no password (${checked.reason}); the bootstrap user is created at the first start after it is set again`);
+    if (checked && !checked.ok) throw new Error(`authn/multi: bootstrap.passwordHash checks no password (${checked.reason}); set it again with hashPassword()`);
     if (checked?.ok) {
       const created = await db.createOne<User>(USERS, { username: canonicalName(config.bootstrap.username), passwordHash: config.bootstrap.passwordHash, roles: config.bootstrap.roles, active: true, createdAt: now() });
       if (isErr(created)) throw new Error(`authn/multi: setup failed: ${created.error.message}`);

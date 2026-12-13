@@ -70,9 +70,9 @@ state-changing HTTP request authenticated by the cookie may not act — it must 
 session steps every authn module registers the same way (`identifyUser`, `requireUser`, `loadIdentity`,
 `logout`) on an `Authn`, and `sessionStepDescriptions` holds their `describe` entries.
 `helpers/password` holds the scrypt password hashes the authn modules share: `hashPassword` and
-`hashPasswordAsync` write the three-part `scrypt$<salt>$<hash>` or, with `{ format: "scrypt2" }`,
-`scrypt2$<N>$<r>$<p>$<salt>$<hash>`; `checkPasswordHash` reads either without throwing and says why a hash
-checks no password; `verifyPassword` and `verifyPasswordAsync` answer `false` for such a hash.
+`hashPasswordAsync` write `scrypt2$<N>$<r>$<p>$<salt>$<hash>` or, with `{ format: "scrypt" }`, the three-part
+`scrypt$<salt>$<hash>`; `checkPasswordHash` reads either without throwing and says why a hash checks no password,
+a three-part one with further parts included; `verifyPassword` and `verifyPasswordAsync` answer `false` for such a hash.
 `helpers/process-lock` and `helpers/restore-sidecar` hold what the SQLite storage modules (`persistence-sqlite`,
 `replication-sqlite`, `backup-blobstore`) share on a database file. `lockDatabaseFile(file, module,
 allowConcurrentProcesses)` takes the instance lock for a module and answers a `ProcessLock`; modules that name the same

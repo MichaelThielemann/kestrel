@@ -755,6 +755,12 @@ identity reaches a step that writes before any step that requires a signed-in ca
 lacks. Gate it, or name it in `publicWrites` (a login, the second-factor setup). `pipelines/public-write` lists
 every such pipeline.
 
+### Password hashes
+
+A three-part `scrypt$` hash in the config that checks no password, or that has further parts, stops the start
+(`authn/password-hash`). New hashes are `scrypt2` by default, which kestrel before 6.1.0 cannot read
+(`authn/hash-format`).
+
 ## Rule reference
 
 Every finding's `docs` field links to one of the anchors below.
@@ -769,6 +775,8 @@ old entry's `defaults`, because they belong to the module being removed.
 |---|---|---|---|
 | [`pipelines/public-write`](#pipelines-public-write) | boot | manual (error / warning) | a pipeline on a trigger other than GET, HEAD and OPTIONS that a caller without an identity reaches, not in authz-roles' `publicWrites` (error); a listed one without a registered `ratelimit.check` first; a signed-in pipeline without an `authz.require` step, not in `permissionlessPipelines`; an exception list entry naming no pipeline |
 | [`steps/effect`](#steps-effect) | source | manual (warning / error) | a step of a project module whose `describe()` entry declares no `effect`, or one other than `none`, `read` and `write` |
+| [`authn/password-hash`](#authn-password-hash) | load | manual | a three-part `scrypt$` hash in authn-single's `passwordHash` or authn-multi's `bootstrap.passwordHash` that checks no password or has further parts |
+| [`authn/hash-format`](#authn-hash-format) | load | none (info) | authn-multi without `hashFormat`, which writes `scrypt2` from 7.0.0 on |
 | [`runtime/bus-subscriber-queue`](#runtime-bus-subscriber-queue) | source | none (info) | a local `events.on` subscriber under `events-queue` |
 | [`data/queue-unfanned`](#cutover), [`data/queue-dead-unassigned`](#cutover) | data | none (warning / info) | stored queue rows the `data` command finds |
 | [`data/underscore-field-stored`](#model-underscore-field) | data | none (warning) | the `data` command counted a stored value under a `_`-prefixed content field |
@@ -849,6 +857,21 @@ the field counts as a write: authz-roles refuses to boot a pipeline an HTTP trig
 an identity reaches it (see [`pipelines/public-write`](#pipelines-public-write)). Boot refuses any other value
 with `invalid-effect`. The rule lists each step of the project's own modules that declares no effect (warning) or
 another value (error); which one fits is yours to decide.
+
+#### authn-password-hash
+A three-part `scrypt$<salt>$<hash>` whose salt or hash is not hex of even length, whose hash is under 16 bytes, or
+that has further parts checks no password. From 7.0.0 on authn-single refuses to start with such a `passwordHash`,
+and authn-multi with such a `bootstrap.passwordHash` while there is no user yet; 6.x started with a warning. Write
+a new hash with `hashPassword()`. A hash with further parts was read from its first three parts before 7.0.0; an
+account whose stored hash has them signs in no more and gets a new password from another admin through
+`authn.setPassword`.
+
+#### authn-hash-format
+From 7.0.0 on `hashPassword` writes `scrypt2$<N>$<r>$<p>$<salt>$<hash>` by default, and authn-multi's `hashFormat`
+defaults to `"scrypt2"`: new users and password changes get `scrypt2` hashes, and a three-part hash is rehashed at
+the next successful login or password confirmation. kestrel before 6.1.0 refuses `scrypt2`, so after a rollback
+below 6.1.0 those accounts cannot sign in until their password is set again. Keep the default, or set
+`hashFormat: "scrypt"` to keep writing three-part hashes.
 
 #### model-underscore-field
 A content field name must not start with `_`. `data --db <file>` opens a copy of the store and,

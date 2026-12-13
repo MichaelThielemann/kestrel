@@ -1,6 +1,6 @@
 import { randomBytes, scrypt, scryptSync, timingSafeEqual } from "node:crypto";
 
-/** The hash formats `hashPassword` writes: `scrypt$<salt>$<hash>` with N=16384, r=8, p=1, or `scrypt2$<N>$<r>$<p>$<salt>$<hash>`. */
+/** The hash formats `hashPassword` writes: `scrypt2$<N>$<r>$<p>$<salt>$<hash>`, or the three-part `scrypt$<salt>$<hash>` with N=16384, r=8, p=1. */
 export type PasswordHashFormat = "scrypt" | "scrypt2";
 
 /** The scrypt cost parameters of a hash. */
@@ -37,9 +37,8 @@ export interface ParsedPasswordHash {
 
 /**
  * The outcome of reading a stored hash. `malformed`: not a hash of a known format at all, or a `scrypt2` hash
- * outside the accepted bounds. `unusable`: a three-part `scrypt$` hash whose salt or hash is not hex of even
- * length, or under 16 bytes, which checks no password. A `scrypt$` hash with more than three parts is read from
- * its first three. `reason` never repeats the hash.
+ * outside the accepted bounds. `unusable`: a `scrypt$` hash with more than three parts, or whose salt or hash is not
+ * hex of even length, or under 16 bytes, which checks no password. `reason` never repeats the hash.
  */
 export type PasswordHashCheck = { ok: true; hash: ParsedPasswordHash } | { ok: false; kind: "malformed" | "unusable"; reason: string };
 
@@ -80,6 +79,7 @@ export function checkPasswordHash(stored: string): PasswordHashCheck {
   }
   const [algorithm, saltHex = "", hashHex = ""] = parts;
   if (algorithm !== "scrypt" || saltHex === "" || hashHex === "") return { ok: false, kind: "malformed", reason: "not a scrypt hash" };
+  if (parts.length > 3) return { ok: false, kind: "unusable", reason: "a scrypt hash has three parts" };
   const parsed = content(saltHex, hashHex);
   if (typeof parsed === "string") return { ok: false, kind: "unusable", reason: parsed };
   return { ok: true, hash: { format: "scrypt", params: { ...SCRYPT_PARAMS }, ...parsed } };
@@ -109,14 +109,14 @@ function encode(format: PasswordHashFormat, salt: Buffer, key: Buffer): string {
   return `scrypt2$${N}$${r}$${p}$${salt.toString("hex")}$${key.toString("hex")}`;
 }
 
-/** Hashes a password with a random 16-byte salt and a 64-byte key; `format` defaults to the three-part `scrypt`. */
-export function hashPassword(password: string, { format = "scrypt" }: { format?: PasswordHashFormat } = {}): string {
+/** Hashes a password with a random 16-byte salt and a 64-byte key; `format` defaults to `scrypt2`, which kestrel before 6.1.0 cannot read. */
+export function hashPassword(password: string, { format = "scrypt2" }: { format?: PasswordHashFormat } = {}): string {
   const salt = randomBytes(SALT_LENGTH);
   return encode(format, salt, scryptSync(password, salt, KEY_LENGTH, options(paramsOf(format))));
 }
 
 /** `hashPassword` without blocking the event loop. */
-export async function hashPasswordAsync(password: string, { format = "scrypt" }: { format?: PasswordHashFormat } = {}): Promise<string> {
+export async function hashPasswordAsync(password: string, { format = "scrypt2" }: { format?: PasswordHashFormat } = {}): Promise<string> {
   const salt = randomBytes(SALT_LENGTH);
   return encode(format, salt, await deriveKey(password, salt, KEY_LENGTH, paramsOf(format)));
 }

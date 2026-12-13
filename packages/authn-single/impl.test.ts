@@ -24,14 +24,18 @@ describe("authn/single", () => {
     expect(() => createAuthnSingle({ ...config, passwordHash: "plain" })).toThrow(/passwordHash must look like/);
   });
 
-  it("boots with a hash that checks no password, warns without repeating it, and signs nobody in", async () => {
-    const warnings: string[] = [];
-    const logger = { step() {}, info() {}, error() {}, warn: (message: string) => void warnings.push(message) };
-    const authn = createAuthnSingle({ ...config, passwordHash: "scrypt$abcd$zz" }, Date.now, logger);
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toContain("authn/single: passwordHash checks no password");
-    expect(warnings[0]).not.toContain("scrypt$abcd$zz");
-    for (const password of ["", "secret", "anything"]) expect(expectOk(await authn.login({ username: "admin", password }))).toBeNull();
+  it("refuses at setup a three-part hash that checks no password, also one with more than three parts, without repeating it", () => {
+    const valid = hashPassword("secret", { format: "scrypt" });
+    for (const broken of ["scrypt$abcd$zz", `${valid}$extra`]) {
+      let message = "";
+      try {
+        createAuthnSingle({ ...config, passwordHash: broken });
+      } catch (err) {
+        message = err instanceof Error ? err.message : String(err);
+      }
+      expect(message).toContain("authn/single: passwordHash checks no password");
+      expect(message).not.toContain(broken);
+    }
   });
 
   it("signs in with a scrypt2 hash from the config and refuses one outside the bounds at setup", async () => {

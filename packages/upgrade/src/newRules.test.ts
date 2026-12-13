@@ -12,6 +12,7 @@ import { upgradingDocs } from "./ruleHelpers.ts";
 import { readFileOrUndefined } from "./rules.ts";
 import { busSubscriberQueueRule, ctxDoneTerminalOutputRule, deliveryDependentsRule, trustedProxiesRule } from "./ruleInfo.ts";
 import { emitsRule, eventPayloadRule } from "./ruleEmitsEvents.ts";
+import { hashFormatRule, passwordHashRule } from "./ruleAuthnHash.ts";
 import { stepEffectRule } from "./ruleStepEffect.ts";
 import { publicWriteRule } from "./rulePublicWrite.ts";
 
@@ -379,3 +380,42 @@ describe("steps/effect", () => {
     expect(await stepEffectRule.check(contextFor(p))).toEqual([]);
   });
 });
+
+describe("authn/password-hash", () => {
+  const VALID = "scrypt$00112233445566778899aabbccddeeff$" + "ab".repeat(64);
+
+  it("names a three-part hash that checks no password or has further parts, in authn-single and in authn-multi's bootstrap", async () => {
+    const p = await project({
+      configModules: [
+        { use: "@michaelthielemann/kestrel-authn-single", config: { username: "a", passwordHash: `${VALID}$extra` } },
+        { use: "@michaelthielemann/kestrel-authn-multi", config: { bootstrap: { username: "a", passwordHash: "scrypt$abcd$zz" } } },
+      ],
+    });
+    const findings = await passwordHashRule.check(contextFor(p));
+    expect(findings.map((f) => [f.where.path, f.severity, f.fix.kind])).toEqual([
+      ["passwordHash", "error", "manual"],
+      ["bootstrap.passwordHash", "error", "manual"],
+    ]);
+    expect(findings[0]?.message).toContain("it has more than three parts");
+    expect(findings[1]?.message).toContain("its hash is not hex of even length");
+    expect(findings.map((f) => f.message).join("\n")).not.toContain("scrypt$abcd$zz");
+  });
+
+  it("finds nothing for a usable or a scrypt2 hash", async () => {
+    const p = await project({ configModules: [{ use: "@michaelthielemann/kestrel-authn-single", config: { username: "a", passwordHash: VALID } }, { use: "@michaelthielemann/kestrel-authn-multi", config: { bootstrap: { username: "a", passwordHash: "scrypt2$16384$8$5$00$11" } } }] });
+    expect(await passwordHashRule.check(contextFor(p))).toEqual([]);
+  });
+});
+
+describe("authn/hash-format", () => {
+  it("tells an authn-multi project without hashFormat that it writes scrypt2 from 7.0.0 on, and stays silent once it is set", async () => {
+    const unset = await project({ configModules: [{ use: "@michaelthielemann/kestrel-authn-multi", config: {} }] });
+    const findings = await hashFormatRule.check(contextFor(unset));
+    expect(findings.map((f) => [f.severity, f.fix.kind, f.where.path])).toEqual([["info", "none", "hashFormat"]]);
+    expect(findings[0]?.message).toContain("kestrel before 6.1.0 refuses scrypt2");
+    expect(findings[0]?.docs).toBe(upgradingDocs("authn-hash-format"));
+    const set = await project({ configModules: [{ use: "@michaelthielemann/kestrel-authn-multi", config: { hashFormat: "scrypt" } }] });
+    expect(await hashFormatRule.check(contextFor(set))).toEqual([]);
+  });
+});
+

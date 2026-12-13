@@ -38,26 +38,25 @@ otherwise, and image processing shares it; raise it on a busy instance. `verifyP
 synchronous form for scripts.
 
 **Password hashes.** `hashPassword` (also exported from `@michaelthielemann/kestrel-contracts/helpers/password`)
-writes `scrypt$<salt>$<hash>` in hex: a 16-byte salt and a 64-byte key derived with N=16384, r=8, p=1.
-`hashFormat: "scrypt2"` writes `scrypt2$<N>$<r>$<p>$<salt>$<hash>` with N=16384, r=8, p=5 instead, for
-new users and password changes, and rehashes an older hash at the next successful login or password
-confirmation. Releases before the one that reads `scrypt2` refuse such a hash, so after rolling back to
-one those accounts cannot sign in until their password is set again; they are locked, never open. With
-`scrypt2` every login derives two keys, one with each set of parameters, whichever account it names and
-whether it exists, so a login costs about five times as much as with `scrypt` (around 200 ms on one
-thread). Leave it on once set: after switching back to `scrypt`, an account with a `scrypt2` hash
-answers more slowly than an unknown name. A stored `scrypt2` hash is read with the N, r and p it names
+writes `scrypt2$<N>$<r>$<p>$<salt>$<hash>` in hex: a 16-byte salt and a 64-byte key derived with N=16384, r=8,
+p=5; with `{ format: "scrypt" }` it writes the three-part `scrypt$<salt>$<hash>` with N=16384, r=8, p=1.
+`hashFormat` (default `"scrypt2"`) is the format the module writes for new users and password changes; with
+`"scrypt2"` it also rehashes a three-part hash at the next successful login or password confirmation. kestrel
+before 6.1.0 refuses a `scrypt2` hash, so after rolling back to such a release those accounts cannot sign in
+until their password is set again; they are locked, never open. With `scrypt2` every login derives two keys,
+one with each set of parameters, whichever account it names and whether it exists, so a login costs about five
+times as much as with `scrypt` (around 200 ms on one thread). Keep the setting once a `scrypt2` hash is stored:
+after switching to `"scrypt"`, an account with a `scrypt2` hash answers more slowly than an unknown name. A stored `scrypt2` hash is read with the N, r and p it names
 when they lie within N a power of two from 2^14 to 2^17, r at least 8, p from 1 to 16 and `128 * N * r`
 at most 128 MiB; anything outside checks no password.
 
-A stored hash whose salt or key is not hex of even length, or whose key is under 16 bytes, checks no
-password: the login is answered like one for an unknown name, `changePassword` answers `VALIDATION` and
+A stored three-part hash with further parts, or whose salt or key is not hex of even length, or whose key is
+under 16 bytes, checks no password: the login is answered like one for an unknown name, `changePassword` answers `VALIDATION` and
 `confirmPassword` fails, and the first such check per user and process logs a warning with the user's
 id (never the hash). Another account with `adminPermission` gives it a new password with
-`authn.setPassword`; for the only admin, see "Locked out". A `bootstrap.passwordHash` like that logs a warning at start and the bootstrap user
-is not created; with a fixed hash it is created at the next start, as long as there is no user yet. A
-`bootstrap.passwordHash` that is not a `scrypt$` or `scrypt2$` hash at all, or a `scrypt2` hash outside
-the bounds above, stops the start.
+`authn.setPassword`; for the only admin, see "Locked out". While there is no user yet, a `bootstrap.passwordHash`
+like that stops the start, naming the reason but not the hash, and so does one that is not a `scrypt$` or
+`scrypt2$` hash at all, or a `scrypt2` hash outside the bounds above.
 
 **Locked out.** When the only administrator has forgotten the password, or lost the device and the recovery
 codes of its second factor, nobody can help through the product: `authn.setPassword` and `mfa.reset` refuse the
@@ -87,9 +86,9 @@ session again and leaves a password or a second factor set since alone; only ano
 While `recovery` is set, every start reports the boot warning `recovery-set` of this module (and of `mfa-totp`): it
 is logged, listed in `kestrel.warnings`, in the warnings of `checkBoot()` and of the manifest, and so shows wherever a
 host lists boot warnings and in `kestrel check`. The start that applies the value logs a warning that names the
-account and its id; that line is the only record of the change, there is no audit entry. The hash is checked like
-`bootstrap.passwordHash`: one that is not a `scrypt$` or `scrypt2$` hash, or a `scrypt2` hash outside the bounds
-above, stops the start; one that checks no password logs a warning and changes nothing. The CLI's
+account and its id; that line is the only record of the change, there is no audit entry. A hash that is not a
+`scrypt$` or `scrypt2$` hash, or a `scrypt2` hash outside the bounds above, stops the start; one that checks no
+password logs a warning and changes nothing. The CLI's
 `kestrel user set-password <name>` sets a password without changing the configuration, but only while the server is
 stopped and its database file is at hand; use `recovery` where the server cannot be stopped, for example on Cloud
 Foundry, where the file lives on the container's disk, and whenever the second factor is lost as well.
@@ -239,7 +238,7 @@ concerns), an e-mail field.
 | `idleTimeoutSeconds` | integer | no | – |
 | `secureCookie` | boolean | no | `true` |
 | `adminPermission` | string | no | `"users.manage"` |
-| `hashFormat` | enum | no | `"scrypt"` |
+| `hashFormat` | enum | no | `"scrypt2"` |
 | `bootstrap` | object | no | – |
 | `bootstrap.username` | string | no | – |
 | `bootstrap.passwordHash` | string | no | *(secret)* |

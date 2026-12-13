@@ -30,7 +30,7 @@ async function bootOnce(accountLimit: number, enforce: "all" | "none") {
     config: {
       modules: [
         { use: "@michaelthielemann/kestrel-persistence-sqlite", config: { file: ":memory:" } },
-        { use: "@michaelthielemann/kestrel-authn-multi", config: { bootstrap: { username: "owner", passwordHash: hashPassword(PASSWORD) } } },
+        { use: "@michaelthielemann/kestrel-authn-multi", config: { hashFormat: "scrypt", bootstrap: { username: "owner", passwordHash: hashPassword(PASSWORD, { format: "scrypt" }) } } },
         { use: "@michaelthielemann/kestrel-mfa-totp", config: { secretKey: KEY, enforce } },
         {
           use: "@michaelthielemann/kestrel-ratelimit-memory",
@@ -205,7 +205,7 @@ describe("boot with known devices", () => {
       config: {
         modules: [
           { use: "@michaelthielemann/kestrel-persistence-sqlite", config: { file: ":memory:" } },
-          { use: "@michaelthielemann/kestrel-authn-multi", config: {} },
+          { use: "@michaelthielemann/kestrel-authn-multi", config: { hashFormat: "scrypt" } },
           { use: "@michaelthielemann/kestrel-mfa-totp", config: { secretKey: KEY } },
           {
             use: "@michaelthielemann/kestrel-ratelimit-memory",

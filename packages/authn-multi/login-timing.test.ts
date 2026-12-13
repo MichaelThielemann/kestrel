@@ -9,7 +9,7 @@ vi.mock("node:crypto", async (importOriginal) => {
   return { ...actual, scrypt: vi.fn(actual.scrypt), scryptSync: vi.fn(actual.scryptSync), timingSafeEqual: vi.fn(actual.timingSafeEqual) };
 });
 
-const config = { identifier: "username" as const, minPasswordLength: 8, sessionTtlSeconds: 60, adminPermission: "users.manage" };
+const config = { identifier: "username" as const, minPasswordLength: 8, sessionTtlSeconds: 60, adminPermission: "users.manage", hashFormat: "scrypt" as const };
 
 async function setup() {
   const authn = await createAuthnMulti(config, createFakePersistence());
@@ -90,7 +90,7 @@ describe("authn/multi password checks", () => {
   it("with scrypt2, does the same key work for an account with an older hash, a rehashed one, an inactive or broken one and an unknown name", async () => {
     const db = createFakePersistence();
     const authn = await createAuthnMulti({ ...config, hashFormat: "scrypt2" }, db);
-    const rows: Record<string, string> = { older: hashPassword("long-enough"), inactive: hashPassword("long-enough"), broken: "scrypt$abcd$zz" };
+    const rows: Record<string, string> = { older: hashPassword("long-enough", { format: "scrypt" }), inactive: hashPassword("long-enough", { format: "scrypt" }), broken: "scrypt$abcd$zz" };
     for (const [username, passwordHash] of Object.entries(rows)) expectOk(await db.createOne(USERS, { username, passwordHash, roles: [], active: username !== "inactive", createdAt: 0 }));
     expectOk(await authn.createUser({ username: "rehashed", password: "long-enough" }));
     const unknown = await keyWorkOf(() => authn.login({ username: "nobody", password: "wrong-password" }));

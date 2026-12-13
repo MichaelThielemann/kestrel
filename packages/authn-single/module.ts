@@ -31,8 +31,8 @@ export default defineModule({
   requires: [],
   configSchema,
 
-  async setup(config, deps): Promise<AuthnSingle> {
-    return createAuthnSingle(config, Date.now, deps.logger);
+  async setup(config): Promise<AuthnSingle> {
+    return createAuthnSingle(config);
   },
 
   steps: (authn) => ({

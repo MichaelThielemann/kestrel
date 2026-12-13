@@ -188,7 +188,7 @@ describe.each(FIXTURE_VERSIONS)("upgrading the data of %s to this release", (ver
       await kestrel.stop();
     }
     const adminHash = String(query(db, "SELECT passwordHash FROM authn_users WHERE username = 'admin'")[0]?.passwordHash);
-    expect(adminHash.split("$")[0], "the admin signed in with the stored hash, in its stored format").toBe(adminHashBefore.split("$")[0]);
+    expect(adminHash.split("$")[0], `the admin signed in with the stored ${adminHashBefore.split("$")[0]} hash, and holds a scrypt2 one after it`).toBe("scrypt2");
     if (manifest.config.modules?.["kestrel-authn-multi"]?.hashFormat === "scrypt2") expect(adminHash).toMatch(/^scrypt2\$/);
     if (recoveriesBefore !== null) expect(query(db, "SELECT * FROM authn_recoveries ORDER BY id")).toEqual(recoveriesBefore);
   }, 60_000);

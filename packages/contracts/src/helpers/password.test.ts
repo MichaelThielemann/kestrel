@@ -26,8 +26,9 @@ describe("password hashes", () => {
     expect(checkPasswordHash(STORED_THREE_PART)).toMatchObject({ ok: true, hash: { format: "scrypt", params: SCRYPT_PARAMS } });
   });
 
-  it("writes the three-part format by default, with a 16-byte salt and a 64-byte key derived with N=16384, r=8, p=1", async () => {
-    for (const stored of [hashPassword(PASSWORD), await hashPasswordAsync(PASSWORD)]) {
+  it("writes scrypt2 by default, and the three-part format with a 16-byte salt and a 64-byte key derived with N=16384, r=8, p=1 on request", async () => {
+    for (const stored of [hashPassword(PASSWORD), await hashPasswordAsync(PASSWORD)]) expect(stored).toMatch(/^scrypt2\$16384\$8\$5\$[0-9a-f]{32}\$[0-9a-f]{128}$/);
+    for (const stored of [hashPassword(PASSWORD, { format: "scrypt" }), await hashPasswordAsync(PASSWORD, { format: "scrypt" })]) {
       const [algorithm, salt = "", hash = "", ...rest] = stored.split("$");
       expect([algorithm, salt.length, hash.length, rest]).toEqual(["scrypt", 32, 128, []]);
       expect(scryptSync(PASSWORD, Buffer.from(salt, "hex"), 64).toString("hex")).toBe(hash);
@@ -44,12 +45,12 @@ describe("password hashes", () => {
     expect(threePartReaderOfEarlierReleases("scrypt$abcd$zz").expected.length).toBe(0);
   });
 
-  it("reads a three-part hash with further parts from its first three, as earlier releases did", async () => {
+  it("checks no password against a three-part hash with further parts, which earlier releases read from its first three", async () => {
     const stored = `${STORED_THREE_PART}$ignored$parts`;
     expect(threePartReaderOfEarlierReleases(stored).expected.length).toBe(64);
-    expect(checkPasswordHash(stored)).toMatchObject({ ok: true, hash: { format: "scrypt" } });
-    expect(await verifyPasswordAsync(PASSWORD, stored)).toBe(true);
-    expect(verifyPassword("another password", stored)).toBe(false);
+    expect(checkPasswordHash(stored)).toEqual({ ok: false, kind: "unusable", reason: "a scrypt hash has three parts" });
+    expect(await verifyPasswordAsync(PASSWORD, stored)).toBe(false);
+    expect(verifyPassword(PASSWORD, stored)).toBe(false);
   });
 
   it("calls a hash without the scrypt prefix or with an empty part malformed", async () => {

@@ -472,7 +472,7 @@ describe("authn/multi recovery at boot", () => {
     await createAuthnMulti({ ...config, recovery: { username: "owner", passwordHash } }, db);
     const rows = expectOk(await db.findMany(RECOVERIES, {})).items;
     expect(rows).toHaveLength(1);
-    expect(JSON.stringify(rows)).not.toContain(passwordHash.split("$")[2] ?? "");
+    for (const part of passwordHash.split("$").slice(-2)) expect(JSON.stringify(rows)).not.toContain(part);
     expect(Object.keys(rows[0] ?? {}).sort()).toEqual(["appliedAt", "id"]);
   });
 
@@ -670,14 +670,17 @@ describe("authn/multi password hashes", () => {
     return row?.passwordHash ?? "";
   }
 
-  it("does not create the bootstrap user from a hash that checks no password, warns without the hash, and creates it once the hash is fixed", async () => {
+  it("fails setup for a bootstrap hash that checks no password, without repeating it, and creates the user once the hash is fixed", async () => {
     const db = createFakePersistence();
-    const logger = recordingLogger();
-    await createAuthnMulti({ ...config, bootstrap: { username: "admin", passwordHash: BROKEN, roles: ["admin"] } }, db, Date.now, undefined, logger);
+    for (const passwordHash of [BROKEN, `${STORED_THREE_PART}$extra`]) {
+      const failed = await createAuthnMulti({ ...config, bootstrap: { username: "admin", passwordHash, roles: ["admin"] } }, db).then(
+        () => "",
+        (err: unknown) => (err instanceof Error ? err.message : String(err)),
+      );
+      expect(failed).toContain("authn/multi: bootstrap.passwordHash checks no password");
+      expect(failed).not.toContain(passwordHash);
+    }
     expect(expectOk(await db.count(USERS, {}))).toBe(0);
-    expect(logger.warnings).toHaveLength(1);
-    expect(logger.warnings[0]?.message).toContain("bootstrap.passwordHash checks no password");
-    expect(logger.warnings[0]?.message).not.toContain(BROKEN);
     const fixed = await createAuthnMulti({ ...config, bootstrap: { username: "admin", passwordHash: hashPassword("bootstrap-pw"), roles: ["admin"] } }, db);
     expect(expectOk(await fixed.login({ username: "admin", password: "bootstrap-pw" }))).not.toBeNull();
   });
@@ -704,14 +707,21 @@ describe("authn/multi password hashes", () => {
     expect(expectOk(await a.login({ username: "bob", password: "a new password" }))).not.toBeNull();
   });
 
-  it("keeps writing three-part hashes and never rehashes without the opt-in", async () => {
+  it("keeps writing three-part hashes and never rehashes with hashFormat scrypt", async () => {
     const db = createFakePersistence();
-    const a = await createAuthnMulti(config, db);
+    const a = await createAuthnMulti({ ...config, hashFormat: "scrypt" as const }, db);
     expectOk(await a.createUser({ username: "bob", password: "long-enough" }));
     expectOk(await db.createOne(USERS, { username: "old", passwordHash: STORED_THREE_PART, roles: [], active: true, createdAt: 0 }));
     expect(await storedHashOf(db, "bob")).toMatch(/^scrypt\$[0-9a-f]{32}\$[0-9a-f]{128}$/);
     expect(expectOk(await a.login({ username: "old", password: "correct horse battery" }))).not.toBeNull();
     expect(await storedHashOf(db, "old")).toBe(STORED_THREE_PART);
+  });
+
+  it("writes scrypt2 without hashFormat", async () => {
+    const db = createFakePersistence();
+    const a = await createAuthnMulti(config, db);
+    expectOk(await a.createUser({ username: "bob", password: "long-enough" }));
+    expect(await storedHashOf(db, "bob")).toMatch(/^scrypt2\$16384\$8\$5\$/);
   });
 
   it("with scrypt2, writes new hashes in it and rehashes an older one at the next successful login and password confirmation only", async () => {

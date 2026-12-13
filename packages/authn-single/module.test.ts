@@ -101,13 +101,10 @@ describe("authn/single account names at sign-in", () => {
     expect(run).toMatchObject({ status: 400, code: "VALIDATION" });
   });
 
-  it("accepts a scrypt2 hash in the config, and hands its logger to the module for a hash that checks no password", async () => {
+  it("accepts a scrypt2 hash in the config, and fails setup for a hash that checks no password", async () => {
     expect(configSchema.safeParse({ username: "admin", passwordHash: hashPassword("secret", { format: "scrypt2" }) }).success).toBe(true);
     expect(configSchema.safeParse({ username: "admin", passwordHash: "bcrypt$abcd" }).success).toBe(false);
-    const warnings: string[] = [];
-    const logger = { ...silentLogger, warn: (message: string) => void warnings.push(message) };
-    await module.setup(configSchema.parse({ username: "admin", passwordHash: "scrypt$abcd$zz" }), { ...deps, logger });
-    expect(warnings).toEqual([expect.stringContaining("authn/single: passwordHash checks no password") as unknown]);
+    await expect(module.setup(configSchema.parse({ username: "admin", passwordHash: "scrypt$abcd$zz" }), deps)).rejects.toThrow(/authn\/single: passwordHash checks no password/);
   });
 });
 

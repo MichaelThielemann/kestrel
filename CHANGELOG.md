@@ -281,6 +281,22 @@ section and later are checked against the rule reference.
   pipeline as well). In `./impl`, `publicWriteProblems` and `anonymousWrite` hold the rule, and
   `publicWriteWarnings` answers only `public-write-rate-limit`.
   Upgrade rule: `pipelines/public-write`
+- `authn-single`, `authn-multi`: a three-part `scrypt$` hash that checks no password in `passwordHash` or, while
+  there is no user yet, in `bootstrap.passwordHash` fails the start (`setup-failed`), naming the reason but not the
+  hash; it was a warning, and `authn-multi` skipped the bootstrap user. `createAuthnSingle` takes no logger any more.
+  Write a new hash with `hashPassword()`.
+  Upgrade rule: `authn/password-hash`
+- `contracts`: `helpers/password` reads a three-part `scrypt$` hash with further parts (`scrypt$<salt>$<hash>$…`) as
+  one that checks no password; it was read from its first three parts. In a config value it fails the start of
+  `authn-single` and `authn-multi`; an account whose stored hash has further parts signs in no more and logs a
+  warning, and another admin gives it a new password with `authn.setPassword` (see `authn-multi`'s README).
+  Upgrade rule: `authn/password-hash`
+- `contracts`, `authn-multi`: `hashPassword` and `hashPasswordAsync` write `scrypt2$<N>$<r>$<p>$<salt>$<hash>` by
+  default, and `authn-multi`'s `hashFormat` defaults to `"scrypt2"`, so it writes `scrypt2` for new users and password
+  changes and rehashes a three-part hash at the next successful login or password confirmation. kestrel before 6.1.0
+  refuses `scrypt2` hashes: after a rollback below 6.1.0 those accounts cannot sign in until their password is set
+  again. Pass `{ format: "scrypt" }` or set `hashFormat: "scrypt"` to keep the three-part format.
+  Upgrade rule: `authn/hash-format`
 
 ### Added
 

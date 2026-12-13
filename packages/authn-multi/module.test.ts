@@ -93,8 +93,9 @@ describe("authn/multi setup", () => {
     expect(reported).toEqual([]);
   });
 
-  it("writes three-part hashes unless hashFormat asks for scrypt2, and accepts a scrypt2 bootstrap hash", async () => {
-    expect(configSchema.parse({}).hashFormat).toBe("scrypt");
+  it("writes scrypt2 hashes unless hashFormat asks for the three-part format, and accepts a scrypt2 bootstrap hash", async () => {
+    expect(configSchema.parse({}).hashFormat).toBe("scrypt2");
+    expect(configSchema.parse({ hashFormat: "scrypt" }).hashFormat).toBe("scrypt");
     expect(configSchema.safeParse({ hashFormat: "bcrypt" }).success).toBe(false);
     const db = createFakePersistence();
     const bootstrap = { username: "admin", passwordHash: hashPassword("bootstrap-pw", { format: "scrypt2" }) };
