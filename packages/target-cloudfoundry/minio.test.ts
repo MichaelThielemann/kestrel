@@ -129,7 +129,7 @@ describe.skipIf(!endpoint)("kestrel backup, restore and status on a Cloud Foundr
   function kestrel(args: string[]): Promise<Outcome> {
     const env = cf.env({ ...process.env, AWS_ACCESS_KEY_ID: accessKeyId, AWS_SECRET_ACCESS_KEY: secretAccessKey, XDG_STATE_HOME: join(root, "state"), NODE_PATH: "" });
     return new Promise((resolve) => {
-      execFile(process.execPath, ["--disable-warning=ExperimentalWarning", "--experimental-transform-types", CLI, ...args], { cwd: root, env, maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) => {
+      execFile(process.execPath, ["--disable-warning=ExperimentalWarning", CLI, ...args], { cwd: root, env, maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) => {
         outputs.push(stdout, stderr);
         const start = stdout.lastIndexOf('\n{\n  "schema"');
         const text = start >= 0 ? stdout.slice(start + 1) : stdout.startsWith('{\n  "schema"') ? stdout : "";

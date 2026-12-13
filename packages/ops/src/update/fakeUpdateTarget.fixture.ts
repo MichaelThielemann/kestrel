@@ -95,7 +95,10 @@ export class FakeUpdateTarget implements UpdateTarget {
   #crashed = false;
   #shutdown: Promise<void> = Promise.resolve();
 
-  constructor(readonly options: FakeUpdateTargetOptions) {
+  readonly options: FakeUpdateTargetOptions;
+
+  constructor(options: FakeUpdateTargetOptions) {
+    this.options = options;
     const guid = randomUUID();
     this.droplets.set(guid, { release: options.current, createdAt: Date.now() });
     this.current = guid;

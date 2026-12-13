@@ -70,7 +70,7 @@ await withManifestFiles("applications: []", { storage_secret: ${JSON.stringify(S
   await new Promise((done) => setTimeout(done, 60_000));
 });
 `);
-  const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", "--experimental-transform-types", script], { env: { ...process.env, TMPDIR: temp }, stdio: ["ignore", "pipe", "inherit"] });
+  const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", script], { env: { ...process.env, TMPDIR: temp }, stdio: ["ignore", "pipe", "inherit"] });
   let stdout = "";
   const ended = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((done) => child.on("exit", (code, received) => done({ code, signal: received })));
   await new Promise<void>((done) => {
@@ -793,7 +793,7 @@ await withManifestFiles("applications: []", { storage_secret: ${JSON.stringify(S
 });
 `);
       const outcome = await new Promise<{ code: number | null; stdout: string }>((done) => {
-        execFile(process.execPath, ["--disable-warning=ExperimentalWarning", "--experimental-transform-types", script], { env: { ...process.env, TMPDIR: temp } }, (error, stdout) => done({ code: error === null ? 0 : typeof error.code === "number" ? error.code : null, stdout }));
+        execFile(process.execPath, ["--disable-warning=ExperimentalWarning", script], { env: { ...process.env, TMPDIR: temp } }, (error, stdout) => done({ code: error === null ? 0 : typeof error.code === "number" ? error.code : null, stdout }));
       });
       expect(outcome.code).toBe(143);
       expect(outcome.stdout.startsWith(temp)).toBe(true);

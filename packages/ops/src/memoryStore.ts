@@ -36,7 +36,10 @@ export class MemoryBucket {
   readonly writes: RecordedWrite[] = [];
   readonly options: MemoryBucketOptions;
 
-  constructor(readonly name: string, options: MemoryBucketOptions = {}) {
+  readonly name: string;
+
+  constructor(name: string, options: MemoryBucketOptions = {}) {
+    this.name = name;
     this.options = options;
   }
 

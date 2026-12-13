@@ -5,13 +5,20 @@
 export class OpsError extends Error {
   override readonly name = "OpsError";
 
+  readonly exitCode: 1 | 2;
+  readonly element?: string | undefined;
+  /** A backup the command wrote and verified before it failed, so a caller can still use it. */
+  readonly backupId?: string | undefined;
+
   constructor(
     message: string,
-    readonly exitCode: 1 | 2 = 1,
-    readonly element?: string,
-    /** A backup the command wrote and verified before it failed, so a caller can still use it. */
-    readonly backupId?: string,
+    exitCode: 1 | 2 = 1,
+    element?: string,
+    backupId?: string,
   ) {
     super(message);
+    this.exitCode = exitCode;
+    this.element = element;
+    this.backupId = backupId;
   }
 }

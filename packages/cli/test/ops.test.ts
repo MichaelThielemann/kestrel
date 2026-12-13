@@ -5,7 +5,6 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { CLI_DIR, loadTrace, REPO, removeDir, runCli, tempDir } from "./harness.ts";
 
 const OPS = "@michaelthielemann/kestrel-ops";
-const TRANSFORM = ["--experimental-transform-types"];
 const OPS_COMMANDS = ["status", "backup", "restore", "update"] as const;
 
 const dirs: string[] = [];
@@ -104,11 +103,11 @@ describe("kestrel status, backup, restore and update", () => {
 
   it("hands the arguments to kestrel-ops in the project, which answers a missing kestrel.environments.json with exit 2", async () => {
     const dir = project("with-ops", true);
-    const result = await runCli(["backup", "list", "--json"], { cwd: dir, nodeArgs: TRANSFORM });
+    const result = await runCli(["backup", "list", "--json"], { cwd: dir });
     expect(result.code).toBe(2);
     expect(result.stderr).toContain("kestrel.environments.json not found");
     expect(boundaryCast<Record<string, unknown>>(JSON.parse(result.stdout), "json")).toMatchObject({ schema: "kestrel-ops/error@1", ok: false });
-    const usage = await runCli(["restore", "--frobnicate"], { cwd: dir, nodeArgs: TRANSFORM });
+    const usage = await runCli(["restore", "--frobnicate"], { cwd: dir });
     expect(usage.code).toBe(2);
     expect(usage.stderr).toContain("unknown option --frobnicate");
   });
@@ -126,14 +125,14 @@ describe("kestrel status, backup, restore and update", () => {
 
   it("update hands every command to the update assistant of kestrel-ops in the project", async () => {
     const dir = project("update", true);
-    const prepare = await runCli(["update", "prepare", "--env", "prod"], { cwd: dir, nodeArgs: TRANSFORM });
+    const prepare = await runCli(["update", "prepare", "--env", "prod"], { cwd: dir });
     expect(prepare.code).toBe(2);
     expect(prepare.stderr).toContain("kestrel.environments.json not found");
     expect(prepare.stderr).not.toContain("no update assistant");
-    const status = await runCli(["update", "status", "--json"], { cwd: dir, nodeArgs: TRANSFORM });
+    const status = await runCli(["update", "status", "--json"], { cwd: dir });
     expect(status.code).toBe(2);
     expect(boundaryCast<Record<string, unknown>>(JSON.parse(status.stdout), "json")).toMatchObject({ schema: "kestrel-ops/update-status@1", ok: false, exitCode: 2 });
-    const usage = await runCli(["update", "frobnicate"], { cwd: dir, nodeArgs: TRANSFORM });
+    const usage = await runCli(["update", "frobnicate"], { cwd: dir });
     expect(usage.code).toBe(2);
     expect(usage.stderr).toContain("unknown update command frobnicate");
   });
@@ -147,7 +146,7 @@ describe("kestrel status, backup, restore and update", () => {
     writeFileSync(join(host, "plugin.mjs"), `export default () => ({ kind: "example", detect: async () => true, load: async () => ({ issues: [] }), ops: () => ({ readyPath: "/ready", exportChecks: ["index.html"], migrationSwitches: { storage: "EXAMPLE_STORAGE_MIGRATIONS" }, secretEnvNames: ["SESSION_SECRET"], contentMigrations: ["pages-mark-migrated"], blobstoreFromEnv: () => undefined }) });\n`);
     writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "example-site", private: true, dependencies: { "example-host": "1.0.0", [OPS]: "*" } }));
     writeFileSync(join(dir, "kestrel.environments.json"), JSON.stringify({ environments: { prod: { target: { adapter: "local", dir: ".", database: "data/kestrel.db", command: ["node", "server.mjs"], disk: "ephemeral" }, storage: { bucket: "b" }, app: { replicaPrefix: "database/", mediaPrefix: "media/", deliveryPrefix: "www/" }, backups: { prefix: "kestrel-backups/" } } } }));
-    const result = await runCli(["update", "bundle"], { cwd: dir, nodeArgs: TRANSFORM });
+    const result = await runCli(["update", "bundle"], { cwd: dir });
     expect(result.stderr).toBe("");
     expect(result.code).toBe(0);
     const info = boundaryCast<{ hostFacts: Record<string, unknown> }>(JSON.parse(readFileSync(join(dir, ".kestrel-ops", "bundle.json"), "utf8")), "json");
@@ -164,17 +163,17 @@ describe("kestrel status, backup, restore and update", () => {
     writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "example-site", private: true, dependencies: { "example-host": "1.0.0", [OPS]: "*" } }));
     writeFileSync(join(dir, "kestrel.environments.json"), JSON.stringify({ environments: { prod: { target: { adapter: "local", dir: ".", database: "data/kestrel.db", command: ["node", "server.mjs"], disk: "ephemeral" }, storage: { bucket: "b" }, app: { replicaPrefix: "database/", mediaPrefix: "media/", deliveryPrefix: "www/" }, backups: { prefix: "kestrel-backups/" } } } }));
     const asked = (): number => (existsSync(join(dir, "ops-facts.log")) ? readFileSync(join(dir, "ops-facts.log"), "utf8").split("\n").filter((line) => line !== "").length : 0);
-    await runCli(["update", "status", "--env", "prod"], { cwd: dir, nodeArgs: TRANSFORM, env: { XDG_STATE_HOME: join(dir, "state") } });
+    await runCli(["update", "status", "--env", "prod"], { cwd: dir, env: { XDG_STATE_HOME: join(dir, "state") } });
     expect(asked()).toBe(0);
     for (const sub of ["resume", "verify", "rollback", "abort", "accept", "cleanup"]) {
       const before = asked();
-      const result = await runCli(["update", sub, "--env", "prod"], { cwd: dir, nodeArgs: TRANSFORM, env: { XDG_STATE_HOME: join(dir, "state") } });
+      const result = await runCli(["update", sub, "--env", "prod"], { cwd: dir, env: { XDG_STATE_HOME: join(dir, "state") } });
       expect(result.code, `${sub}: ${result.stderr}`).toBe(2);
       expect(asked(), sub).toBe(sub === "resume" || sub === "verify" ? before + 1 : before);
     }
     writeFileSync(join(host, "plugin.mjs"), `export default () => ({ kind: "example", detect: async () => true, load: async () => ({ issues: [] }), ops: () => { throw new Error("the host plugin is broken"); } });\n`);
     for (const sub of ["rollback", "abort", "accept", "cleanup"]) {
-      const result = await runCli(["update", sub, "--env", "prod"], { cwd: dir, nodeArgs: TRANSFORM, env: { XDG_STATE_HOME: join(dir, "state") } });
+      const result = await runCli(["update", sub, "--env", "prod"], { cwd: dir, env: { XDG_STATE_HOME: join(dir, "state") } });
       expect(result.stderr, sub).not.toContain("the host plugin is broken");
       expect(result.stderr, sub).toContain("cannot run an update");
     }

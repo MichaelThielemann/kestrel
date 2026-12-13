@@ -9,10 +9,14 @@ export const EMBEDDED_SECRET_LENGTH = 16;
 
 /** A value {@link fixedText} keeps as written, made by {@link literal}. */
 export class Literal {
+  /** The value as the tool names it. */
+  readonly value: string;
+
   constructor(
-    /** The value as the tool names it. */
-    readonly value: string,
-  ) {}
+    value: string,
+  ) {
+    this.value = value;
+  }
 }
 
 /** Marks a value the tool itself names in fixed text, such as a command, a flag, an environment name, a run or backup id or a state, so {@link fixedText} keeps it as written. */

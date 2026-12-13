@@ -50,7 +50,10 @@ export class FakeDroplets {
   failDownloads: number = 0;
   private clock = Date.parse("2026-11-01T08:00:00Z");
 
-  constructor(readonly cf: FakeCloudFoundry) {
+  readonly cf: FakeCloudFoundry;
+
+  constructor(cf: FakeCloudFoundry) {
+    this.cf = cf;
     cf.routes.push((request) => this.route(request));
     cf.commands.set("download-droplet", (args) => this.download(args));
   }

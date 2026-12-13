@@ -5,11 +5,14 @@ import type { CloudFoundryConfig } from "./config.ts";
 
 /** A `cf curl` call that failed, exited with an error or answered an unexpected document; `titles` holds the API's error titles. */
 export class CfApiError extends OpsError {
+  readonly titles: readonly string[];
+
   constructor(
     message: string,
-    readonly titles: readonly string[] = [],
+    titles: readonly string[] = [],
   ) {
     super(message, 1, "target");
+    this.titles = titles;
   }
 }
 

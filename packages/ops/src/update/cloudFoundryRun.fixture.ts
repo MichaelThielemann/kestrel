@@ -201,7 +201,10 @@ export class CloudFoundryRun {
   private server: Server | null = null;
   private readyUrl = "";
 
-  private constructor(readonly store: ObjectStore) {
+  readonly store: ObjectStore;
+
+  private constructor(store: ObjectStore) {
+    this.store = store;
     this.droplets = new FakeDroplets(this.cf);
     this.staging = installStaging(this.cf);
     this.api = this.cf.addApp({ ...APP, env: { NODE_ENV: "production", SITE_NAME: "Example" } });

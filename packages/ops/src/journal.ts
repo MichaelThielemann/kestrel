@@ -25,15 +25,28 @@ const TERMINAL = new Set(["run-done", "run-failed"]);
 export class Journal {
   #seq: number;
 
+  readonly runId: string;
+  private readonly store: ObjectStore;
+  private readonly location: string;
+  private readonly redactor: Redactor;
+  private readonly clock: () => number;
+  private readonly mirror: string | null;
+
   constructor(
-    readonly runId: string,
-    private readonly store: ObjectStore,
-    private readonly location: string,
-    private readonly redactor: Redactor,
-    private readonly clock: () => number,
-    private readonly mirror: string | null,
+    runId: string,
+    store: ObjectStore,
+    location: string,
+    redactor: Redactor,
+    clock: () => number,
+    mirror: string | null,
     startSeq = 0,
   ) {
+    this.runId = runId;
+    this.store = store;
+    this.location = location;
+    this.redactor = redactor;
+    this.clock = clock;
+    this.mirror = mirror;
     this.#seq = startSeq;
   }
 

@@ -88,10 +88,16 @@ export class PublishedRuntimeApp implements Target {
   private db: DatabaseSync | null = null;
   private instance: PublishedInstance | null = null;
 
+  private readonly store: ObjectStore;
+  private readonly published: PublishedReplication;
+
   constructor(
-    private readonly store: ObjectStore,
-    private readonly published: PublishedReplication,
-  ) {}
+    store: ObjectStore,
+    published: PublishedReplication,
+  ) {
+    this.store = store;
+    this.published = published;
+  }
 
   async describe(): Promise<TargetFacts> {
     return { kind: "fixture", packages: { ...previousRelease.packages, "@michaelthielemann/kestrel-replication-sqlite": this.published.version } };

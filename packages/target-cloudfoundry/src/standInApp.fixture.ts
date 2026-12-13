@@ -39,11 +39,19 @@ export class StandInApp {
   private db: DatabaseSync | null = null;
   private replication: Replication | null = null;
 
+  readonly store: ObjectStore;
+  readonly prefixes: StandInPrefixes;
+  readonly kestrelVersion: string;
+
   constructor(
-    readonly store: ObjectStore,
-    readonly prefixes: StandInPrefixes,
-    readonly kestrelVersion: string = "6.0.0",
-  ) {}
+    store: ObjectStore,
+    prefixes: StandInPrefixes,
+    kestrelVersion: string = "6.0.0",
+  ) {
+    this.store = store;
+    this.prefixes = prefixes;
+    this.kestrelVersion = kestrelVersion;
+  }
 
   get running(): boolean {
     return this.db !== null;

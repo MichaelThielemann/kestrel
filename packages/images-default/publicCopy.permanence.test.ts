@@ -80,7 +80,11 @@ class Run {
   everListed = new Map<string, Set<string>>();
   renderFails = false;
 
-  constructor(readonly next: () => number) {}
+  readonly next: () => number;
+
+  constructor(next: () => number) {
+    this.next = next;
+  }
 
   readonly renderer: Renderer = async (_data, size, planned) => {
     await new Promise((resolve) => setImmediate(resolve));

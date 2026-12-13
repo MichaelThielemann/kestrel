@@ -14,11 +14,14 @@ export interface SignalSource {
 export class Interrupted extends Error {
   override readonly name = "Interrupted";
 
+  readonly signal: "SIGINT" | "SIGTERM";
+
   constructor(
-    readonly signal: "SIGINT" | "SIGTERM",
+    signal: "SIGINT" | "SIGTERM",
     detail?: string,
   ) {
     super(detail === undefined ? fixedText`interrupted by ${literal(signal)}` : fixedText`interrupted by ${literal(signal)}; ${detail}`);
+    this.signal = signal;
   }
 }
 
@@ -32,7 +35,11 @@ export class Interrupt {
   #received: "SIGINT" | "SIGTERM" | null = null;
   #raised = false;
 
-  constructor(private readonly exit: (code: number) => void = (code) => process.exit(code)) {}
+  private readonly exit: (code: number) => void;
+
+  constructor(exit: (code: number) => void = (code) => process.exit(code)) {
+    this.exit = exit;
+  }
 
   /** Aborted by the first signal; a pending prompt listens to it. */
   get signal(): AbortSignal {

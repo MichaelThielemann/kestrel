@@ -118,7 +118,7 @@ await h.dispose();
 `,
       );
       const result = await new Promise<{ code: number | null; signal: string | null; stdout: string; stderr: string }>((done) => {
-        const child = execFile(process.execPath, ["--experimental-transform-types", "--disable-warning=ExperimentalWarning", script], { cwd: dir, timeout: 60_000 }, (_error, stdout, stderr) => done({ code: child.exitCode, signal: child.signalCode, stdout, stderr }));
+        const child = execFile(process.execPath, ["--disable-warning=ExperimentalWarning", script], { cwd: dir, timeout: 60_000 }, (_error, stdout, stderr) => done({ code: child.exitCode, signal: child.signalCode, stdout, stderr }));
       });
       expect(result.signal, result.stderr).toBeNull();
       expect(result.code, result.stderr).toBe(0);

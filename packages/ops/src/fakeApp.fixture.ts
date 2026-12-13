@@ -125,7 +125,10 @@ export class FakeApp implements Target {
   private readonly observers = new Set<RunObserver>();
   private detach: (() => void) | null = null;
 
-  constructor(readonly options: FakeAppOptions) {
+  readonly options: FakeAppOptions;
+
+  constructor(options: FakeAppOptions) {
+    this.options = options;
     mkdirSync(options.dir, { recursive: true });
     this.file = join(options.dir, "app.db");
   }

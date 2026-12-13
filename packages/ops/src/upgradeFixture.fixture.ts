@@ -91,15 +91,23 @@ export class FiveEightApp implements Target {
   restoredFrom: string | null = null;
   private firstSync: ReturnType<typeof setTimeout> | null = null;
 
+  private readonly store: ObjectStore;
+  private readonly clock: () => number;
+  private readonly firstSyncAfterMs: number | null;
+
   /**
    * `clock` names the generation the app starts, as the app host's clock would; the default is this machine's clock.
    * `firstSyncAfterMs` delays writing that generation after the start; null never writes it.
    */
   constructor(
-    private readonly store: ObjectStore,
-    private readonly clock: () => number = Date.now,
-    private readonly firstSyncAfterMs: number | null = 0,
-  ) {}
+    store: ObjectStore,
+    clock: () => number = Date.now,
+    firstSyncAfterMs: number | null = 0,
+  ) {
+    this.store = store;
+    this.clock = clock;
+    this.firstSyncAfterMs = firstSyncAfterMs;
+  }
 
   async describe(): Promise<TargetFacts> {
     return { kind: "fixture", packages: fixture.packages };

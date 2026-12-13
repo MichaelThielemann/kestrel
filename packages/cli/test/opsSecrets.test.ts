@@ -8,7 +8,6 @@ import { s3Server } from "../../ops/src/fakeS3Server.fixture.ts";
 import { MemoryBucket } from "../../ops/src/memoryStore.ts";
 import { CLI_DIR, REPO, removeDir, runCli, tempDir } from "./harness.ts";
 
-const TRANSFORM = ["--experimental-transform-types"];
 const BUCKET = "kestrel-test";
 const LOCATION = "kestrel-backups/";
 const BACKUP = "prod-20261001T000000Z-manual-abcd";
@@ -105,7 +104,7 @@ function writeProject(bound: string[], host: { plugin?: string; engine?: string 
 }
 
 const env = (): Record<string, string> => ({ EXAMPLE_ACCESS_KEY: "example-access", EXAMPLE_ACCESS_SECRET: "example-secret", XDG_STATE_HOME: join(dir, "state") });
-const restore = () => runCli(["restore", "--backup", BACKUP, "--env", "prod", "--yes"], { cwd: dir, nodeArgs: TRANSFORM, env: env() });
+const restore = () => runCli(["restore", "--backup", BACKUP, "--env", "prod", "--yes"], { cwd: dir, env: env() });
 
 describe("kestrel restore against the keys the host plugin names", () => {
   it("stops before it changes anything when a key the host's plugin says the stored data depends on differs from the backup's, although --yes is given", async () => {
@@ -142,12 +141,12 @@ describe("kestrel backup and restore with a host plugin that is refused or built
 
   it("does not let a refused host plugin block backup list or the restore forms that never read host facts", async () => {
     writeProject([KEY], { plugin: REFUSED_PLUGIN });
-    const list = await runCli(["backup", "list", "--env", "prod"], { cwd: dir, nodeArgs: TRANSFORM, env: env() });
+    const list = await runCli(["backup", "list", "--env", "prod"], { cwd: dir, env: env() });
     expect(list.stderr).not.toContain("refused as a kestrel plugin");
     expect(list.code).toBe(0);
     expect(list.stdout).toContain(BACKUP);
     for (const argv of [["restore", "--at", "2026-10-01T00:00:00Z", "--env", "prod", "--yes"], ["restore", "--to", "local", join(dir, "copy"), "--backup", BACKUP, "--env", "prod", "--yes"]]) {
-      const result = await runCli(argv, { cwd: dir, nodeArgs: TRANSFORM, env: env() });
+      const result = await runCli(argv, { cwd: dir, env: env() });
       expect(result.stderr, argv.join(" ")).not.toContain("refused as a kestrel plugin");
     }
   }, 120_000);
@@ -163,7 +162,7 @@ describe("kestrel backup and restore with a host plugin that is refused or built
 
   it("names a host plugin built for another kestrel and goes on with backup create", async () => {
     writeProject([KEY], { engine: "^1.0.0" });
-    const result = await runCli(["backup", "create", "--env", "prod"], { cwd: dir, nodeArgs: TRANSFORM, env: env() });
+    const result = await runCli(["backup", "create", "--env", "prod"], { cwd: dir, env: env() });
     expect(result.stderr).toContain("example-host");
     expect(result.stderr).toContain("goes on without that host's facts");
   }, 120_000);
