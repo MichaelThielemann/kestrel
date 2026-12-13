@@ -673,7 +673,7 @@ A declaration may also carry annotations: `description`, `title`, `default`, `ex
 `$comment`, `deprecated` and `x-*` anywhere; `writeOnly` only in `input` and `query`; `readOnly` only
 in `output`, `extendsOutput`, `extendsItems` and `terminalOutput`; and `$schema` only at the root of
 a declaration, with `https://json-schema.org/draft/2020-12/schema`,
-`https://json-schema.org/draft/2019-09/schema` or `http://json-schema.org/draft-07/schema#` (under
+`https://json-schema.org/draft/2019-09/schema` or `http://json-schema.org/draft-07/schema#`, each with or without the trailing `#` (under
 2020-12 an array-form `items` is refused, since that dialect spells a tuple `prefixItems`).
 Annotations do nothing: neither the validator nor the runner reads them, so `readOnly` does not
 protect a field from being written and `writeOnly` does not hide one from an answer.

@@ -72,6 +72,12 @@ against the rule reference.
   property out of that schema.
 
   Upgrade rule: `boot/<code>`
+- `core`: `findUnsupportedKeywords` and `UnsupportedKeyword` are gone from `@michaelthielemann/kestrel/schema`.
+  Use `findSchemaKeywordProblems(schema, side)` and `SchemaKeywordProblem`; `side` (`"input"` or `"output"`) says whether the schema
+  describes a request (`input`, `query`) or an answer, because `readOnly` and `writeOnly` are accepted on one side
+  only. It also reports a supported keyword whose value cannot be evaluated.
+
+  Upgrade rule: none, by hand
 
 ### Added
 
