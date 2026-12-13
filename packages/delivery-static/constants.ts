@@ -33,6 +33,7 @@ export const ORPHAN_CANDIDATES = "orphans:candidates";
 export const INDEXES_OUTCOME = "export:indexes";
 export const LLMS_FULL_OUTCOME = "export:llmsFull";
 export const DELIVERED_CONFIG = "delivered-config";
+export const DELIVERED_SWEEP = 1;
 export const INDEX_FILE = /^index\.([A-Za-z0-9]+)(?:\.gz)?$/;
 export const SITE_FILES = new Set([ROBOTS_KEY, SITEMAP_KEY, LLMS_KEY]);
 export const SEQUENCE = "changes";

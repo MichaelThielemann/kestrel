@@ -605,6 +605,26 @@ A `:param` no longer matches a segment that decodes to `.`, `..`, or a value hol
 no longer matches a segment holding `\` or NUL; such a request answers `404`. A percent-encoded `/` was refused
 before. A project whose routes only receive ids, slugs and file names sees no change.
 
+### delivery-static: outputs of removed types and locales go offline
+
+The first `delivery.resumeStale` on 7.0 unpublishes every status row of `delivery-static` that is not `deleted`
+and whose type is not in `types` or whose locale is not in the content model's `locales` (a site without
+locales delivers the locale `""`), also when the type or locale was removed in an earlier version, which kept
+such outputs online. Their files go a `claimTtlSeconds` later, except at a path a delivered output serves by then.
+The pass waits while delivered outputs are marked or rendering or a published document has no output yet; run
+`delivery.markAll` or `delivery.checkBuild` to let it through. It logs a warning with the count per type and
+locale, lists them in `undelivered` of the result and of `delivery.readStaleStatus`, and runs once per database;
+afterwards only types and locales removed later are unpublished.
+
+Before switching, list what it will take offline, on a `persistence-sqlite` copy of the database:
+
+```
+SELECT type, locale, COUNT(*) FROM delivery_publish_status WHERE state <> 'deleted' GROUP BY type, locale;
+```
+
+Rows of a type missing from `types` or of a locale missing from the model's `locales` go offline. Add the type or
+locale back to keep it, or run `delivery.publishAll` for it after the update to deliver the pages again.
+
 ### Media and images
 
 - **`unstrippableImages` defaults to `"reject"`** (`media-default`). While `stripImageMetadata` is on, an upload of an

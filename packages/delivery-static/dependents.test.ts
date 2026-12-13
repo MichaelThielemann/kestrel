@@ -190,14 +190,18 @@ function lockableBlobs(): ReturnType<typeof memoryBlobs> & { lock(): void; unloc
   };
 }
 
-function recordingLogger(): Logger & { errors: string[]; warnings: string[] } {
+function recordingLogger(): Logger & { errors: string[]; warnings: string[]; infos: string[] } {
   const errors: string[] = [];
   const warnings: string[] = [];
+  const infos: string[] = [];
   return {
     errors,
     warnings,
+    infos,
     step() {},
-    info() {},
+    info(message) {
+      infos.push(message);
+    },
     error(message) {
       errors.push(message);
     },
@@ -1604,34 +1608,111 @@ async function unlocalizedSetRecorded(): Promise<Harness> {
 }
 
 describe("delivery/static: outputs of types and locales that are no longer delivered", () => {
-  it("the first pass on a database without a recorded set unpublishes nothing, even outputs of a dropped locale and type, and records the set", async () => {
+  it("the first pass on a database without a recorded set unpublishes the outputs of a dropped locale and type, records the set and does not repeat", async () => {
     const db = createFakePersistence();
     const blobs = memoryBlobs();
     const before = await harness({ db, blobs });
     const ids = await seed(before);
     await injectLive(before, liveRow("posts", "p1", "de", "/posts/eins"));
-    const served = expectOk(await db.count(STATUS, { state: "live" }));
+    const english = expectOk(await db.count(STATUS, { type: "pages", locale: "en", path: { ne: null } }));
+    expect(english).toBeGreaterThan(0);
 
     const h = await harness({ db, blobs, model: { ...model, locales: ["de"] } });
     expect(await recordedSet(h)).toBeNull();
-    expect(expectOk(await h.delivery.resumeStale()).undelivered).toEqual([]);
-    expect(await recordedSet(h)).toMatchObject({ types: ["pages"], locales: ["de"] });
-    expect(h.logger.warnings.some((w) => w.includes("no longer delivered"))).toBe(false);
-    expect(expectOk(await h.delivery.readStaleStatus()).undelivered).toBeNull();
+    expect(expectOk(await h.delivery.resumeStale()).undelivered).toEqual([{ type: "pages", locale: "en", count: english }, { type: "posts", locale: "de", count: 1 }]);
+    expect(await recordedSet(h)).toMatchObject({ types: ["pages"], locales: ["de"], struckTypes: ["posts"], struckLocales: ["en"], sweep: 1 });
+    expect(h.logger.warnings.some((w) => w.includes(`${english} output(s) of pages in locale en are no longer delivered`))).toBe(true);
+    expect(h.logger.warnings.some((w) => w.includes("1 output(s) of posts in locale de are no longer delivered"))).toBe(true);
+    expect(expectOk(await h.delivery.readStaleStatus()).undelivered?.outputs).toEqual([{ type: "pages", locale: "en", count: english }, { type: "posts", locale: "de", count: 1 }]);
+    expect((await h.row(ids.programm, "en"))?.state).toBe("deleted");
+    expect(h.html("/en/program")).not.toBeNull();
 
     h.advance(CLAIM_TTL_MS);
     expect(expectOk(await h.delivery.resumeStale()).undelivered).toEqual([]);
-    expect(expectOk(await db.count(STATUS, { state: "live" }))).toBe(served);
-    expect(expectOk(await db.count(STATUS, { state: "deleted" }))).toBe(0);
-    expect((await h.row(ids.programm, "en"))?.state).toBe("live");
-    expect(h.html("/en/program")).not.toBeNull();
-    expect(h.html("/posts/eins")).not.toBeNull();
+    expect(h.html("/en/program")).toBeNull();
+    expect(h.html("/posts/eins")).toBeNull();
+    expect(expectOk(await db.count(STATUS, { type: "posts" }))).toBe(0);
+    expect(h.html("/programm")).not.toBeNull();
+    expect(h.html("/kontakt")).not.toBeNull();
+    expect(expectOk(await h.delivery.readStaleStatus()).undelivered?.outputs).toEqual([{ type: "pages", locale: "en", count: english }, { type: "posts", locale: "de", count: 1 }]);
   });
 
-  it("unpublishes the outputs of a locale dropped after the set was recorded and removes their files on the next sweep, leaving a type dropped before online", async () => {
+  it("a recorded set from before the full sweep gets the sweep once, so an output of a type dropped before it went offline and delivered outputs stay", async () => {
     const db = createFakePersistence();
     const blobs = memoryBlobs();
     const before = await harness({ db, blobs });
+    const ids = await seed(before);
+    await injectLive(before, liveRow("posts", "p1", "de", "/posts/eins"));
+    expect(expectOk(await before.delivery.resumeStale()).undelivered).toEqual([{ type: "posts", locale: "de", count: 1 }]);
+    const recorded = expectOk(await db.findOne<{ id: string; value: string | null }>(STATE, { id: "delivered-config" }));
+    const earlier = boundaryCast<Record<string, unknown>>(JSON.parse(recorded?.value ?? "{}"), "json");
+    delete earlier.sweep;
+    expectOk(await db.updateMany(STATE, { id: "delivered-config" }, { value: JSON.stringify({ ...earlier, struckTypes: [], outputs: [] }) }));
+    expectOk(await db.updateMany<StatusRow>(STATUS, { id: "posts/p1/de" }, { state: "live", version: 9 }));
+    expect(await recordedSet(before)).not.toHaveProperty("sweep");
+
+    const h = await harness({ db, blobs });
+    expect(expectOk(await h.delivery.resumeStale()).undelivered).toEqual([{ type: "posts", locale: "de", count: 1 }]);
+    expect(expectOk(await db.findOne<StatusRow>(STATUS, { id: "posts/p1/de" }))?.state).toBe("deleted");
+    expect((await h.row(ids.programm, "de"))?.state).toBe("live");
+    expect(await recordedSet(h)).toMatchObject({ sweep: 1 });
+    expect(expectOk(await h.delivery.resumeStale()).undelivered).toEqual([]);
+    expect(h.html("/programm")).not.toBeNull();
+  });
+
+  it("the first pass keeps a path a delivered output serves, although the dropped output has the same path", async () => {
+    const db = createFakePersistence();
+    const blobs = memoryBlobs();
+    const before = await harness({ db, blobs });
+    const ids = await seed(before);
+    const served = (await before.row(ids.programm, "de"))!;
+    await injectLive(before, liveRow("posts", "p1", "de", served.path ?? "/programm"));
+
+    const h = await harness({ db, blobs });
+    expect(expectOk(await h.delivery.resumeStale()).undelivered).toEqual([{ type: "posts", locale: "de", count: 1 }]);
+    h.advance(CLAIM_TTL_MS);
+    expectOk(await h.delivery.resumeStale());
+    expect(expectOk(await db.count(STATUS, { type: "posts" }))).toBe(0);
+    expect((await h.row(ids.programm, "de"))?.state).toBe("live");
+    expect(h.html(served.path ?? "/programm")).not.toBeNull();
+  });
+
+  it("the first pass waits while delivered outputs are marked and unpublishes nothing, then runs once they are rendered", async () => {
+    const db = createFakePersistence();
+    const blobs = memoryBlobs();
+    const before = await harness({ db, blobs });
+    const ids = await seed(before);
+    await injectLive(before, liveRow("posts", "p1", "de", "/posts/eins"));
+    expectOk(await before.delivery.markAll("pages"));
+    expect((await before.marked()).length).toBeGreaterThan(0);
+
+    const h = await harness({ db, blobs });
+    expect(expectOk(await h.delivery.resumeStale()).undelivered).toEqual([]);
+    expect(expectOk(await db.findOne<StatusRow>(STATUS, { id: "posts/p1/de" }))?.state).toBe("live");
+    expect(await recordedSet(h)).toBeNull();
+    expect(h.logger.infos.some((w) => w.includes("waits while delivered outputs are marked"))).toBe(true);
+
+    for (const output of await h.marked()) {
+      const [docId = "", locale = ""] = output.split("/");
+      expectOk(await h.delivery.republishOutput({ type: "pages", docId, locale }));
+    }
+    expect(await h.marked()).toEqual([]);
+    expect(expectOk(await h.delivery.resumeStale()).undelivered).toEqual([{ type: "posts", locale: "de", count: 1 }]);
+    expect((await h.row(ids.programm, "de"))?.state).toBe("live");
+  });
+
+  it("the first pass on an empty database records the sweep without unpublishing anything", async () => {
+    const h = await harness();
+    expect(expectOk(await h.delivery.resumeStale()).undelivered).toEqual([]);
+    expect(await recordedSet(h)).toMatchObject({ types: ["pages"], struckTypes: [], struckLocales: [], sweep: 1 });
+    expect(expectOk(await h.delivery.readStaleStatus()).undelivered).toBeNull();
+  });
+
+  it("unpublishes the outputs of a locale dropped after the set was recorded and removes their files on the next sweep, leaving a delivered type online", async () => {
+    const db = createFakePersistence();
+    const blobs = memoryBlobs();
+    const delivered = { pages: {}, posts: {} };
+    const before = await harness({ db, blobs, model: withPosts, types: delivered });
     const ids = await seed(before);
     await injectLive(before, liveRow("posts", "p1", "de", "/posts/eins"));
     expect(expectOk(await before.delivery.resumeStale()).undelivered).toEqual([]);
@@ -1639,7 +1720,7 @@ describe("delivery/static: outputs of types and locales that are no longer deliv
     expect(served).toBeGreaterThan(0);
     expect(before.html("/en/program")).not.toBeNull();
 
-    const h = await harness({ db, blobs, model: { ...model, locales: ["de"] } });
+    const h = await harness({ db, blobs, model: { ...withPosts, locales: ["de"] }, types: delivered });
     expect(expectOk(await h.delivery.resumeStale()).undelivered).toEqual([{ type: "pages", locale: "en", count: served }]);
     expect(h.logger.warnings.some((w) => w.includes(`${served} output(s) of pages in locale en are no longer delivered`))).toBe(true);
     const reported = expectOk(await h.delivery.readStaleStatus()).undelivered;

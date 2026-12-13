@@ -347,7 +347,7 @@ delivery's own values. A failed render of `delivery.publish` or `delivery.publis
 way, as its first attempt: the loop renders it after the first backoff, and with `"events"` `delivery.resumeStale`
 raises its job once that backoff has passed. A render that throws counts as a failed attempt. Rows of a type or a
 locale that is no longer delivered are never marked; the recovery pass unpublishes those of a type or locale removed
-after it recorded the delivered set (see `delivery.resumeStale`).
+after the first pass recorded the delivered set (see `delivery.resumeStale`).
 The loop claims up to five marked outputs at a time and renews the claim before each render; a row whose claim
 another process took over in the meantime is left to that process. Every render is bounded by `dependencies.renderTimeoutSeconds` per format (times the
 number of formats, it must stay below `claimTtlSeconds`): a
@@ -464,10 +464,15 @@ that are older than a minute, due and unclaimed, for example after a process sto
 (see above).
 
 The recovery pass records the delivered `types` and the content model's `locales` in `delivery_state`. The first pass
-on a database without a recorded set, such as the first pass after upgrading, only records the current set and
-unpublishes nothing. Outputs of types and locales removed before the first recovery pass of this version recorded the
-set stay online until they are removed by hand: delete the files under `prefix` that the status rows of that type or
-locale in `delivery_publish_status` name in `writtenKeys`, then those status rows. When a type leaves `types` or a locale leaves `locales` after the set was recorded, the recovery
+on a database whose record carries no full sweep (a database without a record, or one recorded before the sweep
+existed, such as the first pass after upgrading to 7.0) unpublishes every status row that is not `deleted` and lies
+outside the delivered types or locales, whenever it was removed; a site without locales delivers the locale `""`, so
+rows of a locale it had before lie outside. The pass waits as described below while delivered outputs are marked or
+rendering, and records the sweep as done only once it has run, so it runs once per database. Before the
+upgrade, list what it will take offline with
+`SELECT type, locale, COUNT(*) FROM delivery_publish_status WHERE state <> 'deleted' GROUP BY type, locale`
+on a `persistence-sqlite` database and compare it with `types` and the locales of the content model; add a type or
+locale back to keep its outputs online. When a type leaves `types` or a locale leaves `locales` after the set was recorded, the recovery
 pass turns every status row of that type or locale that is not `deleted` into a `deleted` row, and the tombstone sweep
 of a pass at least `claimTtlSeconds` later removes its files, except at a path a delivered output serves by then. Each
 pass counts the rows of the removed types and locales that are not `deleted` and reads them only when there are any,

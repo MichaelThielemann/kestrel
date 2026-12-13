@@ -93,6 +93,8 @@ export interface DeliveredSet {
   struckLocales: string[];
   at: number;
   outputs: UndeliveredCount[];
+  /** The version of the full sweep that unpublished every output outside the delivered types and locales; absent on a set recorded before it. */
+  sweep?: number;
 }
 
 export interface StaleStatus {

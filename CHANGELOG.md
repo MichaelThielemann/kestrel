@@ -9,6 +9,17 @@ section and later are checked against the rule reference.
 
 ### Breaking
 
+- `delivery-static`: the first `delivery.resumeStale` after the update unpublishes every output whose type is not in
+  `types` or whose locale is not in the content model's `locales`, also those removed in an earlier version. The
+  tombstone sweep removes their files a `claimTtlSeconds` later, except at a path a delivered output serves by then,
+  and the pass logs a warning with the count per type and locale and lists them in the `undelivered` member of its
+  result and of `delivery.readStaleStatus`. It waits, as for a type or locale removed later, while delivered outputs
+  are marked or rendering or a published document has no output yet, runs once per database and leaves the check
+  for removed types and locales unchanged afterwards. Before, an output of a type or locale removed before the first
+  recorded set stayed online until it was removed by hand. Before the update, list the types and locales of the
+  status rows that are not `deleted` (see the delivery-static README) and add back a type or locale whose outputs
+  must stay online.
+  Upgrade rule: none, by hand
 - `core`, `h3`: `http.maxJsonBodyBytes` defaults to 1 MiB (1048576). Every request body that is not
   `multipart/form-data` above it answers 413 before the pipeline runs, on every route, also on a route whose pipeline
   reads files; multipart keeps `maxBodyBytes`, and the limit never exceeds `maxBodyBytes`. Before, such a body was

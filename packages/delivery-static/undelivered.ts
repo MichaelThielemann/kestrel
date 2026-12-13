@@ -4,7 +4,7 @@ import { logWarn } from "@michaelthielemann/kestrel/logger";
 import { statusIdOf, type OutputRef } from "./keys.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { DeliveredSet, DeliveryError, StateRow, StatusRow, UndeliveredCount } from "./types.ts";
-import { DELIVERED_CONFIG, STATE, STATUS, UNPUBLISH_TRIES } from "./constants.ts";
+import { DELIVERED_CONFIG, DELIVERED_SWEEP, STATE, STATUS, UNPUBLISH_TRIES } from "./constants.ts";
 import { transient } from "./helpers.ts";
 import type { Runtime } from "./runtime.ts";
 
@@ -25,7 +25,7 @@ export function createUndelivered(rt: Runtime) {
       if (!isRecord(parsed) || !isStringList(parsed.types) || !isStringList(parsed.locales) || typeof parsed.at !== "number" || !Array.isArray(parsed.outputs)) return ok(null);
       const struckTypes = isStringList(parsed.struckTypes) ? parsed.struckTypes : [];
       const struckLocales = isStringList(parsed.struckLocales) ? parsed.struckLocales : [];
-      return ok({ types: parsed.types, locales: parsed.locales, struckTypes, struckLocales, at: parsed.at, outputs: parsed.outputs.filter(isCount) });
+      return ok({ types: parsed.types, locales: parsed.locales, struckTypes, struckLocales, at: parsed.at, outputs: parsed.outputs.filter(isCount), ...(typeof parsed.sweep === "number" ? { sweep: parsed.sweep } : {}) });
     } catch {
       return ok(null);
     }
@@ -53,29 +53,44 @@ export function createUndelivered(rt: Runtime) {
   };
   const sortedCounts = (counts: Map<string, UndeliveredCount>): UndeliveredCount[] => [...counts.values()].sort((a, b) => (a.type === b.type ? (a.locale < b.locale ? -1 : 1) : a.type < b.type ? -1 : 1));
 
+  const isOutside = (row: Pick<StatusRow, "type" | "locale">): boolean => !deliveredTypes.includes(row.type) || !deliveredLocales.includes(row.locale);
+
   const retireUndelivered = async (): Promise<Result<UndeliveredCount[], DeliveryError>> => {
     const types = [...deliveredTypes].sort();
     const localeList = [...deliveredLocales].sort();
     const stored = await readDelivered();
     if (isErr(stored)) return stored;
-    const previous = stored.value;
-    if (previous === null) {
-      const recorded = await writeState(DELIVERED_CONFIG, JSON.stringify({ types, locales: localeList, struckTypes: [], struckLocales: [], at: now(), outputs: [] } satisfies DeliveredSet));
-      return isErr(recorded) ? recorded : ok([]);
-    }
+    const previous: DeliveredSet = stored.value ?? { types, locales: localeList, struckTypes: [], struckLocales: [], at: now(), outputs: [] };
+    const sweeping = previous.sweep !== DELIVERED_SWEEP;
     const same = sameList(previous.types, types) && sameList(previous.locales, localeList);
-    const struckTypes = struckSince(previous.types, previous.struckTypes, types);
-    const struckLocales = struckSince(previous.locales, previous.struckLocales, localeList);
+    let struckTypes = struckSince(previous.types, previous.struckTypes, types);
+    let struckLocales = struckSince(previous.locales, previous.struckLocales, localeList);
     const filters: Filter[] = [];
     if (struckTypes.length > 0) filters.push({ state: { ne: "deleted" }, type: { in: struckTypes } });
     if (struckLocales.length > 0) filters.push({ state: { ne: "deleted" }, locale: { in: struckLocales } });
+    const walkOutside = async (visit: (rows: StatusRow[]) => Promise<Result<void, DeliveryError>>): Promise<Result<void, DeliveryError>> => {
+      if (sweeping) return pagedRows({ state: { ne: "deleted" } }, (rows) => visit(rows.filter(isOutside)));
+      for (const filter of filters) {
+        const walked = await pagedRows(filter, visit);
+        if (isErr(walked)) return walked;
+      }
+      return ok();
+    };
     let pending = 0;
-    for (const filter of filters) {
-      const counted = await db.count(STATUS, filter);
-      if (isErr(counted)) return err(dbFailure(counted.error));
-      pending += counted.value;
+    if (sweeping) {
+      const counted = await walkOutside((rows) => {
+        pending += rows.length;
+        return Promise.resolve(ok());
+      });
+      if (isErr(counted)) return counted;
+    } else {
+      for (const filter of filters) {
+        const counted = await db.count(STATUS, filter);
+        if (isErr(counted)) return err(dbFailure(counted.error));
+        pending += counted.value;
+      }
     }
-    if (pending === 0 && same) return ok([]);
+    if (pending === 0 && same && !sweeping) return ok([]);
     const waiting = pending === 0 ? ok(false) : await deliveredOutputsWait();
     if (isErr(waiting)) return waiting;
     if (waiting.value) {
@@ -84,29 +99,35 @@ export function createUndelivered(rt: Runtime) {
       return ok([]);
     }
     const retired = new Map<string, UndeliveredCount>();
-    for (const filter of pending === 0 ? [] : filters) {
-      const walked = await pagedRows(filter, async (rows) => {
-        for (const row of rows) {
-          const output: OutputRef = { type: row.type, docId: row.docId, locale: row.locale };
-          const swapped = await db.updateMany<StatusRow>(STATUS, { id: row.id, version: row.version }, { state: "deleted", version: (row.version ?? 0) + 1, updatedAt: now(), depSet: null, depCount: null, staleToken: null, staleAt: null, staleRetryAt: null, staleAttempts: 0, staleError: null, claimedBy: null, claimedAt: null });
-          if (isErr(swapped) || swapped.value === 0) {
-            if (isErr(swapped)) logger.error("delivery/static: could not unpublish an output that is no longer delivered, the next recovery pass tries again", { ...output, error: swapped.error.message });
-            continue;
-          }
-          if (row.depSet !== null) logged("could not remove the dependency set of an output that is no longer delivered, the sweep removes it", output)(await rt.depsets.retireSet(row.depSet, false));
-          if (row.path !== null) addCounts(retired, [{ type: row.type, locale: row.locale, count: 1 }]);
+    const strayTypes = new Set<string>();
+    const strayLocales = new Set<string>();
+    const walked = pending === 0 ? ok() : await walkOutside(async (rows) => {
+      for (const row of rows) {
+        if (sweeping) {
+          if (!deliveredTypes.includes(row.type)) strayTypes.add(row.type);
+          if (!deliveredLocales.includes(row.locale)) strayLocales.add(row.locale);
         }
-        return ok();
-      });
-      if (isErr(walked)) return walked;
-    }
+        const output: OutputRef = { type: row.type, docId: row.docId, locale: row.locale };
+        const swapped = await db.updateMany<StatusRow>(STATUS, { id: row.id, version: row.version }, { state: "deleted", version: (row.version ?? 0) + 1, updatedAt: now(), depSet: null, depCount: null, staleToken: null, staleAt: null, staleRetryAt: null, staleAttempts: 0, staleError: null, claimedBy: null, claimedAt: null });
+        if (isErr(swapped) || swapped.value === 0) {
+          if (isErr(swapped)) logger.error("delivery/static: could not unpublish an output that is no longer delivered, the next recovery pass tries again", { ...output, error: swapped.error.message });
+          continue;
+        }
+        if (row.depSet !== null) logged("could not remove the dependency set of an output that is no longer delivered, the sweep removes it", output)(await rt.depsets.retireSet(row.depSet, false));
+        if (row.path !== null) addCounts(retired, [{ type: row.type, locale: row.locale, count: 1 }]);
+      }
+      return ok();
+    });
+    if (isErr(walked)) return walked;
+    struckTypes = [...new Set([...struckTypes, ...strayTypes])].sort();
+    struckLocales = [...new Set([...struckLocales, ...strayLocales])].sort();
     const thisPass = sortedCounts(retired);
     for (const { type, locale, count } of thisPass) logWarn(logger, `delivery/static: ${count} output(s) of ${type}${locale === "" ? "" : ` in locale ${locale}`} are no longer delivered, so they are unpublished and their files are removed`, { type, locale, count });
     const total = new Map<string, UndeliveredCount>();
     if (same) addCounts(total, previous.outputs);
     addCounts(total, thisPass);
     const at = thisPass.length === 0 && same ? previous.at : now();
-    const recorded = await writeState(DELIVERED_CONFIG, JSON.stringify({ types, locales: localeList, struckTypes, struckLocales, at, outputs: sortedCounts(total) } satisfies DeliveredSet));
+    const recorded = await writeState(DELIVERED_CONFIG, JSON.stringify({ types, locales: localeList, struckTypes, struckLocales, at, outputs: sortedCounts(total), sweep: DELIVERED_SWEEP } satisfies DeliveredSet));
     if (isErr(recorded)) return recorded;
     return ok(thisPass);
   };
