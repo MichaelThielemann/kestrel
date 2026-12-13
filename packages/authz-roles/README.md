@@ -152,7 +152,7 @@ Not included: ownership/resource checks (the `resource` argument is ignored), ro
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|
-| `authz.require:<arg>` | Requires permission <arg> | – | – | – | – | 401 not authenticated; 403 missing permission <arg> | – | no |
+| `authz.require:<arg>` | Requires permission <arg> | `identity?` | – | – | – | 401 not authenticated; 403 missing permission <arg> | – | no |
 | `authz.requireRole` | Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names | `identity?` | – | – | – | 401 not authenticated; 403 this account has no role | – | no |
 | `authz.describePipelineAccess` | Per booted pipeline, whether the caller passes its authz.require steps | `identity?` | `result.pipelineAccess` | – | { pipelineAccess: object, … } | – | – | no |
 | `authz.listRoles` | The configured role names, in config order | – | `result.roles` | – | { roles: string[], … } | – | – | no |

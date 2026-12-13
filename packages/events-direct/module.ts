@@ -51,7 +51,7 @@ export default defineModule({
   }),
 
   describe: () => ({
-    emit: (spec: string) => ({ effect: "write" as const, summary: `Emit event "${spec}" to every subscribed handler pipeline and wait for them`, reads: [], writes: [], errors: { 500: "a subscribed handler failed" } }),
+    emit: (spec: string) => ({ effect: "write" as const, summary: `Emit event "${spec}" to every subscribed handler pipeline and wait for them`, reads: ["identity?"], writes: [], errors: { 500: "a subscribed handler failed" } }),
     relay: {
       effect: "read",
       summary: "Report how the events this run raised were delivered (adds `_events` to the result)",

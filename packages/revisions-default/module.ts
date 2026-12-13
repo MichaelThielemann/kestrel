@@ -238,7 +238,7 @@ export default defineModule({
     record: (arg: string) => ({
       effect: "write" as const,
       summary: `Record the saved ${parseStepArgument(arg).target} document from the result as a revision; its parent is the head, or the revision a restore put on the context${parseStepArgument(arg).raw.author === undefined ? "" : `; a run without identity is recorded with the author "${parseStepArgument(arg).raw.author}"`}`,
-      reads: ["result", "revisionParent?"],
+      reads: ["result", "identity?", "revisionParent?"],
       writes: [],
       query: LOCALE_QUERY,
       errors: { 503: "the revision could not be written" },

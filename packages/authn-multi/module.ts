@@ -410,7 +410,7 @@ export default defineModule({
     changePassword: {
       effect: "write",
       summary: "Change own password",
-      reads: ["identity"],
+      reads: ["identity", "token?"],
       writes: ["result"],
       input: { type: "object", properties: { currentPassword: { type: "string" }, newPassword: { type: "string" } }, required: ["currentPassword", "newPassword"], additionalProperties: false },
       output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
@@ -419,7 +419,7 @@ export default defineModule({
     deactivateUser: {
       effect: "write",
       summary: "Deactivate a user (ends their sessions)",
-      reads: ["params.id"],
+      reads: ["identity?", "params.id"],
       writes: ["result"],
       output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
       errors: { 400: "cannot deactivate yourself", 404: "user not found", 409: "the last active admin cannot be deactivated (`LAST_ADMIN`)" },
@@ -437,7 +437,7 @@ export default defineModule({
     endSessions: {
       effect: "write",
       summary: "End every session of the user in params.id, e.g. after its second factor was reset; the caller's own id is refused",
-      reads: ["params.id"],
+      reads: ["identity?", "params.id"],
       writes: ["result"],
       output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
       errors: { 400: "the caller's own id" },

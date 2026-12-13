@@ -336,6 +336,17 @@ section and later are checked against the rule reference.
   the gap. The error names the `kestrel restore --at <time>` command that restores the newest complete state (see
   Fixed).
   Upgrade rule: none, by hand
+- `authz-roles`, `revisions-default`, `events-direct`, `events-queue`, `mfa-totp`, `authn-multi`: **steps that read
+  the identity or the token declare it in `describe().reads`**: `identity?` for `authz.require`, `revisions.record`,
+  `events.emit`, `mfa.startSetup`, `authn.deactivateUser` and `authn.endSessions`, `token?` for
+  `authn.changePassword`. A pipeline that runs one of them before the step that writes the key, such as
+  `authz.require:pages.write` before `authn.identifyUser`, fails boot with `optional-read-order`; it booted before,
+  and `authz.require` answered `401`, `revisions.record` recorded the revision without an author, `events.emit` sent
+  the event without an identity, and `authn.deactivateUser` and `authn.endSessions` skipped the check that refuses
+  the caller's own account. Move the step that writes the key in front. A project in which no registered step writes
+  `identity` and a pipeline runs one of these steps gets the boot warning `unwritten-optional-read`, which
+  `kestrel check --fail-on warning` turns into a failure.
+  Upgrade rule: `pipelines/identity-read-order`
 
 ### Added
 

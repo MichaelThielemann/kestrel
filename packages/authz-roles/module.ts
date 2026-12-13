@@ -119,7 +119,7 @@ export default defineModule({
   }),
 
   describe: (authz: AuthzRoles) => ({
-    require: (permission: string) => ({ effect: "none" as const, summary: `Requires permission ${permission}`, reads: [], writes: [], security: "required" as const, errors: { 401: "not authenticated", 403: `missing permission ${permission}` } }),
+    require: (permission: string) => ({ effect: "none" as const, summary: `Requires permission ${permission}`, reads: ["identity?"], writes: [], security: "required" as const, errors: { 401: "not authenticated", 403: `missing permission ${permission}` } }),
     requireRole: {
       effect: "none",
       summary: "Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names",

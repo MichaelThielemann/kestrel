@@ -788,6 +788,14 @@ A three-part `scrypt$` hash in the config that checks no password, or that has f
 (`authn/password-hash`). New hashes are `scrypt2` by default, which kestrel before 6.1.0 cannot read
 (`authn/hash-format`).
 
+### Steps that read the identity
+
+`authz.require`, `revisions.record`, `events.emit`, `mfa.startSetup`, `authn.deactivateUser` and `authn.endSessions`
+declare `identity?` in their reads, and `authn.changePassword` declares `token?`. A pipeline that runs one of them
+before the step that writes the key, such as `authn.identifyUser` or `authn.requireUser`, fails the boot with
+`optional-read-order`; move that step in front. A pipeline that runs one of them in a project where no step writes
+the key boots with the warning `unwritten-optional-read`. `pipelines/identity-read-order` lists both.
+
 ## Rule reference
 
 Every finding's `docs` field links to one of the anchors below.
@@ -802,6 +810,7 @@ old entry's `defaults`, because they belong to the module being removed.
 |---|---|---|---|
 | [`pipelines/public-write`](#pipelines-public-write) | boot | manual (error / warning) | with authz-roles, a pipeline an HTTP trigger runs, whatever its method, in which a caller without an identity reaches a step that writes or declares no `effect` before a gate, not in `publicWrites` (error); while a module registers `ratelimit.check`, a pipeline in `publicWrites` that does not run it first, not in `unlimitedPublicWrites` (error); an exception list entry naming no pipeline (warning) |
 | [`pipelines/mfa-check`](#pipelines-mfa-check) | load | auto / manual | `authn.login` without `mfa.check` right after it, with mfa-totp |
+| [`pipelines/identity-read-order`](#pipelines-identity-read-order) | boot | manual (error / warning) | a step that declares from 7.0 on that it reads `identity` or `token` before the step that writes it (error), or in a project where no step writes it (warning) |
 | [`steps/effect`](#steps-effect) | source | manual (warning / error) | a step of a project module whose `describe()` entry declares no `effect`, or one other than `none`, `read` and `write` |
 | [`authn/password-hash`](#authn-password-hash) | load | manual | a three-part `scrypt$` hash in authn-single's `passwordHash` or authn-multi's `bootstrap.passwordHash` that checks no password or has further parts |
 | [`authn/hash-format`](#authn-hash-format) | load | none (info) | authn-multi without `hashFormat`, which writes `scrypt2` from 7.0.0 on |
@@ -886,6 +895,18 @@ authz-roles 7.x (check `unknown-pipeline`), which the rule lists as a warning: c
 With mfa-totp, every pipeline that runs `authn.login` must run `mfa.check` as the very next step; from 7.0.0 on
 mfa-totp refuses to boot any other, since a sign-in through it would open a session with the password alone. The
 fix inserts the step after `authn.login`; an `mfa.check` that sits further down is reported for you to move.
+
+#### pipelines-identity-read-order
+From 7.0.0 on `authz.require`, `revisions.record`, `events.emit`, `mfa.startSetup`, `authn.deactivateUser` and
+`authn.endSessions` declare `identity?` in their `describe().reads`, and `authn.changePassword` declares `token?`.
+Each read them before as well, without declaring it, so the boot could not check the order: `authz.require` before
+`authn.identifyUser` answered `401` to every caller, and `revisions.record` before it recorded revisions without an
+author. Now boot refuses a pipeline that runs such a step before the step that writes the key with
+`optional-read-order`. The rule lists each such step as an error; move the writing step, such as
+`authn.identifyUser` or `authn.requireUser`, in front of it. A pipeline that runs such a step in a project where no
+registered step writes the key boots with the warning `unwritten-optional-read`, which the rule lists as a warning;
+add a module whose steps write the key, such as an authn module, or accept the warning. Both are computed from the
+checked manifest, so they show before the update too.
 
 #### steps-effect
 From 7.0.0 on every `describe()` entry carries `effect`: `"none"` for a step that touches nothing beyond the run's

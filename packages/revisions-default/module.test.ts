@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
+import { boot as bootKestrel, defineModule, KestrelBootError } from "@michaelthielemann/kestrel";
 import contentModule from "@michaelthielemann/kestrel-content-default";
 import { createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
 import { CONTENT, type Content, type ContentModel, type TypeDefinition } from "@michaelthielemann/kestrel-contracts/content";
@@ -431,5 +433,61 @@ describe("revisions/default: a collection the content model does not know", () =
     expect(saved.status).toBe(200);
     const listed = await run(["revisions.list:notes"], { params: { id: "p1" } }, instance);
     expect(page(listed.result).items).toHaveLength(1);
+  });
+});
+
+describe("revisions/default: record and the step that writes the identity", () => {
+  const persistence = defineModule({
+    name: "persistence/fake",
+    provides: [PERSISTENCE],
+    requires: [],
+    configSchema: z.object({}).strict(),
+    async setup() {
+      return createFakePersistence();
+    },
+  });
+  const probe = defineModule({
+    name: "probe/steps",
+    provides: [],
+    requires: [],
+    configSchema: z.object({}).strict(),
+    async setup() {
+      return {};
+    },
+    steps: () => ({
+      save: async (ctx: Context) => ok({ ...ctx, result: { id: "p1", title: "A", status: "draft" } }),
+      identify: async (ctx: Context) => ok({ ...ctx, identity: IDENTITY }),
+    }),
+    describe: () => ({
+      save: { effect: "write", summary: "saves a document", reads: [], writes: ["result"], output: { type: "object", additionalProperties: true } },
+      identify: { effect: "none", summary: "identifies the caller when there is one", reads: [], writes: ["identity?"] },
+    }),
+  });
+  const bootOrdered = (steps: string[]) =>
+    bootKestrel({
+      config: { modules: [{ use: "./persistence-fake.ts" }, { use: "./probe.ts" }, { use: "@michaelthielemann/kestrel-revisions-default", config: {} }], triggers: [], http: null },
+      modules: [persistence, probe, module],
+      pipelines: [definePipeline({ name: "savePage", steps }), definePipeline({ name: "listRevisions", steps: ["revisions.list:pages"] })],
+      logger: silentLogger,
+    });
+
+  it("refuses to boot revisions.record before the step that writes the identity", async () => {
+    const failure = await bootOrdered(["probe.save", "revisions.record:pages", "probe.identify"]).then(
+      () => undefined,
+      (err: unknown) => err,
+    );
+    expect(failure).toBeInstanceOf(KestrelBootError);
+    expect(failure).toMatchObject({ code: "optional-read-order" });
+    expect(String(failure)).toContain('step "revisions.record:pages" optionally reads "identity" but step "probe.identify" writes it later');
+  });
+
+  it("boots revisions.record after the step that writes the identity and records its author", async () => {
+    const kestrel = await bootOrdered(["probe.identify", "probe.save", "revisions.record:pages"]);
+    expect(kestrel.warnings).toEqual([]);
+    const trigger = { kind: "http" as const, name: "test" };
+    expect((await kestrel.run("savePage", { trigger })).status).toBe(200);
+    const listed = await kestrel.run("listRevisions", { trigger, params: { id: "p1" } });
+    expect(page(listed.result).items.map((item) => item.author)).toEqual([{ id: "u1", name: "alice" }]);
+    await kestrel.stop();
   });
 });

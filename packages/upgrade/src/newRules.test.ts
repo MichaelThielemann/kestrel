@@ -17,6 +17,7 @@ import { mfaCheckRule } from "./ruleMfaCheck.ts";
 import { hashFormatRule, passwordHashRule } from "./ruleAuthnHash.ts";
 import { stepEffectRule } from "./ruleStepEffect.ts";
 import { publicWriteRule } from "./rulePublicWrite.ts";
+import { identityReadOrderRule } from "./ruleIdentityReadOrder.ts";
 
 function fakeModule(name: string, emits: readonly string[] = []): ModuleDefinition {
   return { name, provides: [], requires: [], emits, configSchema: z.object({}), async setup() { return {}; } };
@@ -439,6 +440,58 @@ describe("pipelines/public-write", () => {
     ];
     const error: BootProblem = { code: "attach-failed", owner: "other/module", module: "other/module", reason: 'attach() threw: authz/roles: pipeline "x" (GET /x) lets a caller without an identity reach x.y, which writes' };
     expect(await publicWriteRule.check(contextFor(p, { check: bootCheck([error], warnings) }))).toEqual([]);
+  });
+});
+
+describe("pipelines/identity-read-order", () => {
+  const step = (spec: string, writes: string[] = []): PipelineStepManifest => ({ spec, name: spec.split(":")[0]!, module: `${spec.split(".")[0]!}/test`, description: { summary: spec, reads: [], writes } });
+  const identify = step("authn.identifyUser", ["identity?"]);
+  const requireUser = step("authn.requireUser", ["token", "identity"]);
+
+  function manifestOf(pipelines: Array<[name: string, steps: PipelineStepManifest[]]>): Manifest {
+    const all = pipelines.flatMap(([, steps]) => steps);
+    const steps = [...new Map(all.map((s): [string, StepManifest] => [s.name, { name: s.name, module: s.module, factory: false, description: s.description }])).values()];
+    return { core: { version: "6.1.0" }, contracts: [], modules: [], steps, pipelines: pipelines.map(([name, steps]) => ({ name, steps })), triggers: { http: [], events: [], crons: [] }, warnings: [] };
+  }
+
+  const checked = (manifest: Manifest): BootCheck => ({ errors: [], warnings: [], notChecked: [], manifest });
+  const rows = (findings: readonly Finding[]) => findings.map((f) => [f.id, f.severity, f.tier, f.fix.kind]);
+
+  it("reports each step that reads the identity or the token before the step that writes it as an error naming the pipeline, the step and its file", async () => {
+    const file = join(dir, "pipelines.ts");
+    await writeFile(file, 'definePipeline({ name: "savePage", steps: ["authz.require:pages.write", "authn.identifyUser"] });\n');
+    const p = await project({ pipelineFiles: { savePage: file } });
+    const manifest = manifestOf([
+      ["savePage", [step("authz.require:pages.write"), step("content.update:pages", ["result"]), step("revisions.record:pages"), identify]],
+      ["changePassword", [step("authn.changePassword"), requireUser]],
+      ["ordered", [requireUser, step("authz.require:pages.write"), step("events.emit:pages.saved"), step("authn.changePassword")]],
+    ]);
+    const findings = await identityReadOrderRule.check(contextFor(p, { check: checked(manifest) }));
+    expect(rows(findings)).toEqual([
+      ["pipelines/identity-read-order:order:savePage:authz.require:pages.write", "error", "boot", "manual"],
+      ["pipelines/identity-read-order:order:savePage:revisions.record:pages", "error", "boot", "manual"],
+      ["pipelines/identity-read-order:order:changePassword:authn.changePassword", "error", "boot", "manual"],
+    ]);
+    expect(findings[0]?.where).toEqual({ pipeline: "savePage", step: "authz.require:pages.write", file });
+    expect(findings[0]?.message).toBe('pipeline "savePage" runs authz.require:pages.write before authn.identifyUser, which writes identity; from 7.0 on authz.require declares that it reads identity, and boot refuses the order with optional-read-order');
+    expect(findings[0]?.suggestion).toBe('move authn.identifyUser before authz.require:pages.write in "savePage"');
+    expect(findings[2]?.message).toContain("which writes token");
+    expect(findings[0]?.docs).toBe(upgradingDocs("pipelines-identity-read-order"));
+  });
+
+  it("warns about such a step in a project where no registered step writes the key it reads", async () => {
+    const p = await project({});
+    const manifest = manifestOf([["notify", [step("content.update:pages", ["result"]), step("events.emit:pages.saved")]]]);
+    const findings = await identityReadOrderRule.check(contextFor(p, { check: checked(manifest) }));
+    expect(rows(findings)).toEqual([["pipelines/identity-read-order:unwritten:notify:events.emit:pages.saved", "warning", "boot", "manual"]]);
+    expect(findings[0]?.message).toContain("no registered step writes identity; boot warns with unwritten-optional-read");
+  });
+
+  it("finds nothing without a manifest, and nothing for a step that only shares a prefix with a listed one", async () => {
+    const p = await project({});
+    expect(await identityReadOrderRule.check(contextFor(p))).toEqual([]);
+    const manifest = manifestOf([["roles", [step("authz.requireRole"), identify]]]);
+    expect(await identityReadOrderRule.check(contextFor(p, { check: checked(manifest) }))).toEqual([]);
   });
 });
 

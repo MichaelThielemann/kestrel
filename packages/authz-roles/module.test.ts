@@ -158,6 +158,20 @@ function identityModule(identity: Identity) {
   });
 }
 
+function optionalIdentityModule() {
+  return defineModule({
+    name: "probe/identify",
+    provides: [],
+    requires: [],
+    configSchema: z.object({}).strict(),
+    async setup() {
+      return {};
+    },
+    steps: () => ({ identify: async (ctx: Context) => ok({ ...ctx, identity: { id: "c", claims: { roles: ["chef"] } } }) }),
+    describe: () => ({ identify: { effect: "none", summary: "identifies the caller when there is one", reads: [], writes: ["identity?"] } }),
+  });
+}
+
 const customGateModule = defineModule({
   name: "custom/gate",
   provides: [],
@@ -279,6 +293,31 @@ describe("authz/roles: dataflow and step registration", () => {
     });
     const res = await kestrel.run("access", { trigger });
     expect(res.status).toBe(200);
+    await kestrel.stop();
+  });
+
+  it("refuses to boot authz.require before the step that writes the identity, and boots it after that step", async () => {
+    const bootOrdered = (steps: string[]) =>
+      bootKestrel({
+        config: {
+          modules: [{ use: "./probe.ts", config: {} }, { use: "@michaelthielemann/kestrel-authz-roles", config: { roles: ROLES, anonymous: [] } }],
+          triggers: [],
+          http: null,
+        },
+        modules: [optionalIdentityModule(), module],
+        pipelines: [definePipeline({ name: "writePages", steps })],
+        logger: silentLogger,
+      });
+    const failure = await bootOrdered(["authz.require:pages.write", "probe.identify"]).then(
+      () => undefined,
+      (err: unknown) => err,
+    );
+    expect(failure).toBeInstanceOf(KestrelBootError);
+    expect(failure).toMatchObject({ code: "optional-read-order" });
+    expect(String(failure)).toContain('step "authz.require:pages.write" optionally reads "identity" but step "probe.identify" writes it later');
+    const kestrel = await bootOrdered(["probe.identify", "authz.require:pages.write"]);
+    expect(kestrel.warnings).toEqual([]);
+    expect((await kestrel.run("writePages", { trigger })).status).toBe(200);
     await kestrel.stop();
   });
 

@@ -174,7 +174,7 @@ export default defineModule({
     startSetup: {
       effect: "write",
       summary: "Check the password through authn@1 and start setting up a second factor: answers the new secret and its otpauth URI to the caller it identified; the next login with a code for it confirms it",
-      reads: [],
+      reads: ["identity?"],
       writes: ["identity", "result"],
       input: CREDENTIALS_INPUT,
       output: { type: "object", properties: { secret: { type: "string" }, uri: { type: "string" } }, required: ["secret", "uri"] },
