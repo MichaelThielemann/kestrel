@@ -106,6 +106,24 @@ describe("audit/retention-days", () => {
     expect(await auditRetentionRule.check(context())).toEqual([]);
   });
 
+  it("numbers every entry of the module in the file, so an entry with the key does not shift the question of the next", async () => {
+    await write("kestrel.config.ts", config(`{ use: "${USE}", config: { retentionDays: 30 } }, { use: "${USE}", config: {} }, { use: "${USE}?a", config: settings }, { use: "${USE}", config: {} }`));
+    const findings = await auditRetentionRule.check(context());
+    expect(findings.map((f) => (f.fix.kind === "ask" ? f.fix.question : ""))).toEqual(["retention-days:kestrel.config.ts:1", "retention-days:kestrel.config.ts:3"]);
+  });
+
+  it("keeps the question of an entry after an answer is applied, so a reused answers file never gives it another entry's value", async () => {
+    const before = config(`{ use: "${USE}", config: { retentionDays: 30 } }, { use: "${USE}", config: {} }`);
+    await write("kestrel.config.ts", before);
+    const answers = { "retention-days:kestrel.config.ts:1": "120" };
+    const [first] = await auditRetentionRule.check(context(answers));
+    expect(first?.fix.kind).toBe("auto");
+    const after = config(`{ use: "${USE}", config: { retentionDays: 30 } }, { use: "${USE}", config: {retentionDays: 120} }`);
+    expect(applyEdits(before, first?.fix.kind === "auto" ? first.fix.edits : []).text).toBe(after);
+    await write("kestrel.config.ts", after);
+    expect(await auditRetentionRule.check(context(answers))).toEqual([]);
+  });
+
   it("asks once per entry, and per config file", async () => {
     await write("kestrel.config.ts", config(`{ use: "${USE}", config: {} }, { use: "${USE}", config: { other: 1 } }`));
     await write("env/kestrel.config.mjs", config(`{ use: "${USE}", config: {} }`));

@@ -24,12 +24,15 @@ function entriesWithoutRetention(config: ConfigFile): Candidate[] {
   if (array === undefined) return [];
   const seen = new Map<string, number>();
   const out: Candidate[] = [];
+  let total = 0;
   for (const entry of arrayItems(array)) {
     if (entry.type !== "ObjectExpression") continue;
     const use = stringValue(objectProperty(entry, "use"));
     if (use === undefined || useToken(use) !== MODULE_TOKEN) continue;
     const occurrence = seen.get(use) ?? 0;
     seen.set(use, occurrence + 1);
+    const index = total;
+    total += 1;
     const settings = objectProperty(entry, "config");
     if (settings !== undefined) {
       if (settings.type !== "ObjectExpression") continue;
@@ -37,7 +40,7 @@ function entriesWithoutRetention(config: ConfigFile): Candidate[] {
       if (members.some((member) => isAstNode(member) && member.type !== "ObjectProperty")) continue;
       if (objectPropertyNodes(settings).some((property) => propertyKeyName(property) === "retentionDays")) continue;
     }
-    out.push({ entry, use, occurrence, index: out.length });
+    out.push({ entry, use, occurrence, index });
   }
   return out;
 }
