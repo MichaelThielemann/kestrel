@@ -1,40 +1,13 @@
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { loadHostPlugins, refusalMessage, scanHosts, selectHostPlugin } from "@michaelthielemann/kestrel-upgrade/hosts";
-import { PLUGIN_API_VERSION, type OpsFacts } from "@michaelthielemann/kestrel-upgrade/plugin";
+import { hostFacts, type HostFacts } from "../hostFacts.ts";
 import { OPS_PACKAGE, runOpsCommand } from "../ops.ts";
-import { cliVersion, COMMAND_USAGE } from "../usage.ts";
+import { COMMAND_USAGE } from "../usage.ts";
 
-type HostFacts = Pick<OpsFacts, "localBootEnv" | "secretEnvNames" | "storedDataSecretEnvNames" | "contentMigrations">;
 type UpdateRunner = (argv: readonly string[], options: { host: HostFacts }) => Promise<number>;
 
 const isRunner = (value: unknown): value is UpdateRunner => typeof value === "function";
-
-async function inDirectory<T>(dir: string, body: () => Promise<T>): Promise<T> {
-  const previous = process.cwd();
-  process.chdir(dir);
-  try {
-    return await body();
-  } finally {
-    process.chdir(previous);
-  }
-}
-
-async function hostFacts(root: string): Promise<{ ok: true; facts: HostFacts } | { ok: false; message: string }> {
-  const version = cliVersion();
-  const hosts = scanHosts(root, { cliVersion: version });
-  if (hosts.refused.length > 0) return { ok: false, message: hosts.refused.map(refusalMessage).join("\n") };
-  return inDirectory(root, async () => {
-    const { loaded, refused } = await loadHostPlugins(hosts.loadable, { pluginApiVersion: PLUGIN_API_VERSION, cliVersion: version });
-    if (refused.length > 0) return { ok: false as const, message: refused.map(refusalMessage).join("\n") };
-    const selection = await selectHostPlugin(loaded, root);
-    if (!selection.ok) return selection;
-    const facts = (await selection.active?.plugin.ops?.(root)) ?? {};
-    const { localBootEnv, secretEnvNames, storedDataSecretEnvNames, contentMigrations } = facts;
-    return { ok: true as const, facts: { ...(localBootEnv === undefined ? {} : { localBootEnv }), ...(secretEnvNames === undefined ? {} : { secretEnvNames }), ...(storedDataSecretEnvNames === undefined ? {} : { storedDataSecretEnvNames }), ...(contentMigrations === undefined ? {} : { contentMigrations }) } };
-  });
-}
 
 async function projectRunUpdate(root: string): Promise<UpdateRunner | null> {
   for (const base of [join(root, "package.json"), import.meta.url]) {

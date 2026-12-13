@@ -2,19 +2,24 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { hostFacts, type HostFacts } from "./hostFacts.ts";
 
 /** The package behind `kestrel status`, `backup`, `restore` and `update`; the CLI loads it only when one of them runs. */
 export const OPS_PACKAGE = "@michaelthielemann/kestrel-ops";
 
 type Runner = (argv: readonly string[]) => Promise<number>;
 
+const WITH_HOST_FACTS = new Set(["backup", "restore"]);
+const isHelp = (argv: readonly string[]): boolean => argv.includes("--help") || argv.includes("-h");
+
 interface LoadedOps {
   version: string;
-  runOps: Runner;
+  runOps: (argv: readonly string[], options?: { host: HostFacts }) => Promise<number>;
   runUpdate: Runner | null;
 }
 
 const isRunner = (value: unknown): value is Runner => typeof value === "function";
+const isOpsRunner = (value: unknown): value is LoadedOps["runOps"] => typeof value === "function";
 
 function resolveFrom(base: string): string | null {
   try {
@@ -42,7 +47,7 @@ async function loadOps(root: string): Promise<LoadedOps | null> {
   const mod: unknown = await import(pathToFileURL(file).href);
   const runOps: unknown = Reflect.get(Object(mod), "runOps");
   const runUpdate: unknown = Reflect.get(Object(mod), "runUpdate");
-  if (!isRunner(runOps)) throw new Error(`${OPS_PACKAGE} at ${file} exports no runOps`);
+  if (!isOpsRunner(runOps)) throw new Error(`${OPS_PACKAGE} at ${file} exports no runOps`);
   return { version: versionNear(file), runOps, runUpdate: isRunner(runUpdate) ? runUpdate : null };
 }
 
@@ -53,7 +58,15 @@ export async function runOpsCommand(command: "status" | "backup" | "restore" | "
     process.stderr.write(`kestrel ${command} needs ${OPS_PACKAGE}, which is not installed in this project.\nInstall it as a development dependency, together with the target package kestrel.environments.json names:\n  pnpm add -D ${OPS_PACKAGE}\n`);
     return 2;
   }
-  if (command !== "update") return ops.runOps([command, ...argv]);
+  if (command !== "update") {
+    if (!WITH_HOST_FACTS.has(command) || isHelp(argv)) return ops.runOps([command, ...argv]);
+    const facts = await hostFacts(process.cwd());
+    if (!facts.ok) {
+      process.stderr.write(`kestrel ${command}: ${facts.message}\n`);
+      return 2;
+    }
+    return ops.runOps([command, ...argv], { host: facts.facts });
+  }
   if (ops.runUpdate === null) {
     process.stderr.write(`kestrel update: the installed ${OPS_PACKAGE} ${ops.version} has no update assistant; status, backup and restore work with it.\n`);
     return 2;
