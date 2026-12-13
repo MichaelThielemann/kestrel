@@ -9,7 +9,7 @@ against the rule reference.
 
 ### Breaking
 
-- `kestrel.run()` after `stop()` has finished answers with status `503`, code `TRANSIENT`, `retryable: true` and a new
+- `kestrel.run()` once `stop()` has drained and begins tearing modules down answers with status `503`, code `TRANSIENT`, `retryable: true` and a new
   `runId`, and runs no step; it used to log a warning and run the pipeline against modules that were already torn down.
   An unknown pipeline name still throws, and a run that starts while `stop()` is still draining is accepted as before.
   A host that calls `run()` after `stop()` must stop doing so or handle the `503`.

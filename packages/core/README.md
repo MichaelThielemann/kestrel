@@ -143,7 +143,7 @@ the shutdown waits for anything; a hook that throws is logged and the shutdown g
 stops the cron trigger, so no tick starts a run during the shutdown, closes the listener, waits for
 the in-flight runs and for connections still sending a request or receiving a response, then drops
 the remaining connections, stops the event triggers and tears the modules down in reverse boot
-order. Once `stop()` has finished, `kestrel.run()` answers with status 503, code `TRANSIENT` and
+order. Once `stop()` has drained and begins tearing modules down, `kestrel.run()` answers with status 503, code `TRANSIENT` and
 `retryable: true` without running a step; an unknown pipeline name still throws. Runs that start
 while `stop()` is draining are accepted as before. The deadline is `stop({ timeoutMs })`
 or the top-level config `shutdownTimeoutMs` (default 30000); the returned `{ drained }` says whether

@@ -1782,7 +1782,7 @@ No rule of `kestrel upgrade` covers the changes below yet; each one needs a look
 
 ### Calls to `run()` after `stop()`
 
-`kestrel.run()` after `stop()` has finished returns `{ status: 503, code: "TRANSIENT", retryable: true }` and
+`kestrel.run()` once `stop()` has drained and begins tearing modules down returns `{ status: 503, code: "TRANSIENT", retryable: true }` and
 runs no step. Before, it logged a warning and ran the pipeline against modules that were already torn down.
 Search for `.run(` calls that can outlive the shutdown, such as timers, signal handlers and queue consumers of
 the host, and stop them before `stop()` or treat the `503` as the end of the work. Runs that start while `stop()`

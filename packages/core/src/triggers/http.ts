@@ -97,7 +97,8 @@ function hasPathControl(decoded: string): boolean {
  * end of a route, which beats a `*rest`. The order is computed once per `routes` array and kept while its length
  * stays the same; an array that grew or shrank is sorted again, an element overwritten in place goes unnoticed.
  * A `:param` does not match a segment that decodes to `.`, `..` or a value holding `/`, `\` or NUL; a `*rest` does
- * not match a segment holding `/`, `\` or NUL.
+ * not match a segment holding `/`, `\` or NUL but does match `.` and `..` segments, so a direct caller refuses dot
+ * segments with `hasDotSegment` first, as the HTTP server and the h3 adapter do.
  */
 export function matchRoute(routes: readonly Route[], method: string, pathname: string): { route: Route; params: Record<string, string> } | undefined {
   const parts = pathname === "/" ? [] : pathname.replace(/\/+$/, "").slice(1).split("/");
