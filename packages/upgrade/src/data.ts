@@ -14,7 +14,9 @@ import { OFFLINE_COMMAND, refusalOf, runShapeMigrations } from "@michaelthielema
 import { err, failure } from "@michaelthielemann/kestrel-contracts/errors";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { trackTempDir, untrackTempDir } from "./cleanup.ts";
+import { countColumn, existingColumns } from "./dataColumns.ts";
 import { redirectReservedPathFindings } from "./dataRedirects.ts";
+import { reservedFieldCounts, reservedFieldFindings } from "./dataReservedFields.ts";
 import { isRecord } from "./guards.ts";
 import type { DataContentModel, DataRoute, UpgradePlugin } from "./plugin.ts";
 import { detectPlugin } from "./pluginRules.ts";
@@ -400,32 +402,6 @@ function localesOf(model: DataContentModel): string[] {
   return model.locales === undefined ? [] : [...model.locales];
 }
 
-const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
-
-function existingColumns(file: string, table: string): Set<string> | undefined {
-  if (!IDENTIFIER.test(table)) return undefined;
-  const raw = new DatabaseSync(file, { readOnly: true });
-  try {
-    const exists = raw.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table);
-    if (exists === undefined) return undefined;
-    const rows = boundaryCast<Array<{ name: string }>>(raw.prepare(`PRAGMA table_info("${table}")`).all(), "host");
-    return new Set(rows.map((r) => r.name));
-  } finally {
-    raw.close();
-  }
-}
-
-async function countColumn(db: Persistence, typeName: string, column: string): Promise<number | null> {
-  try {
-    const ensured = await db.ensureCollection(typeName, { [column]: "string" });
-    if (isErr(ensured)) return null;
-    const counted = await db.count(typeName, { [column]: { ne: null } });
-    return isErr(counted) ? null : counted.value;
-  } catch {
-    return null;
-  }
-}
-
 async function underscoreFieldCounts(file: string, db: Persistence, contentModel: DataContentModel): Promise<Record<string, Record<string, number | null>>> {
   const locales = localesOf(contentModel);
   const declaredFields = declaredFieldsByType(contentModel);
@@ -685,6 +661,7 @@ export async function runDataStep(dbFile: string, root: string, plugins: readonl
     const db = mod.createPersistenceSqlite({ file: copy, incompatibleColumns: "warn" }, { logger: silentLogger });
     let queued: { findings: Finding[]; error?: string };
     let counts: Record<string, Record<string, number | null>>;
+    let reservedFields: Record<string, Record<string, number | null>>;
     let mediaLayout: Finding[];
     let dataModelIssues: Finding[];
     let fromPlugin: Finding[];
@@ -700,6 +677,7 @@ export async function runDataStep(dbFile: string, root: string, plugins: readonl
       const { model: contentModel, issues } = await activeDataModel(root, configs, plugin);
       dataModelIssues = [...loadIssuesAsFindings(detectIssues), ...(configs.problem === undefined ? [] : [configLoadFailedFinding(configs.problem, plugin)]), ...issues];
       counts = contentModel === undefined ? {} : await underscoreFieldCounts(copy, db, contentModel);
+      reservedFields = contentModel === undefined ? {} : await reservedFieldCounts(copy, db, contentModel);
       mediaLayout = await storageFindings(root, copy, db, plugins, configs);
       translationSlugs = await translationSlugFindings(db, contentModel);
       redirectRules = await redirectReservedPathFindings(db, configs.configs.get("redirects-default"));
@@ -709,7 +687,7 @@ export async function runDataStep(dbFile: string, root: string, plugins: readonl
       db.close();
     }
     const blobs = await blobstoreFindings(root, configs, mediaIds);
-    const findings = [...queued.findings, ...underscoreFieldFindings(counts), ...mediaLayout, ...translationSlugs, ...redirectRules, ...blobs, ...dataModelIssues, ...fromPlugin];
+    const findings = [...queued.findings, ...underscoreFieldFindings(counts), ...reservedFieldFindings(reservedFields), ...mediaLayout, ...translationSlugs, ...redirectRules, ...blobs, ...dataModelIssues, ...fromPlugin];
     const report: UpgradeReport = {
       schema: 1,
       tool: { name: "kestrel-upgrade", version: toolVersion() },

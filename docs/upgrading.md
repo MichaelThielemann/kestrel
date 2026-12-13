@@ -522,8 +522,10 @@ one the route's `liveWhen` names. No rule edits this, because the right entry is
   is localized. Rename the code, and the URL prefixes and `?locale=` values that carry it;
   [`config/locale-code`](#config-locale-code) finds the codes in `kestrel.config.*` before the update.
 - A type with a field named `sortable` or `filter` fails the boot. Rename the field and move its stored values: for a
-  `persistence-sqlite` collection that is a new column and an `UPDATE` that copies the old one. No rule renames
-  these two names.
+  `persistence-sqlite` collection that is a new column and an `UPDATE` that copies the old one.
+  [`model/reserved-field-name`](#model-reserved-field-name) lists the fields in `kestrel.config.*` and
+  `kestrel upgrade data` counts the stored values ([`data/reserved-field-stored`](#data-reserved-field-stored)); no rule
+  renames them.
 
 ### Writing `null` to a required field and zoneless dates
 
@@ -755,6 +757,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`runtime/bus-subscriber-queue`](#runtime-bus-subscriber-queue) | source | none (info) | a local `events.on` subscriber under `events-queue` |
 | [`data/queue-unfanned`](#cutover), [`data/queue-dead-unassigned`](#cutover) | data | none (warning / info) | stored queue rows the `data` command finds |
 | [`data/underscore-field-stored`](#model-underscore-field) | data | none (warning) | the `data` command counted a stored value under a `_`-prefixed content field |
+| [`data/reserved-field-stored`](#data-reserved-field-stored) | data | none (warning) | the `data` command counted a stored value under a field named `sortable` or `filter` |
 | [`steps/closed-event-input`](#steps-closed-event-input) | source | manual | an event-triggered pipeline's step closes its input schema |
 | [`modules/emits`](#modules-emits) | source | ask / auto / manual (warning) | a local module's heuristic `.emit(` calls, undeclared in `emits` |
 | [`modules/media-public-path`](#modules-media-public-path) | source | auto (warning) | `images-default`'s `publicPath` not matching `media-default`'s |
@@ -784,6 +787,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`offer/event-queue`](#offer-event-queue) | source | none / ask / auto | the switch from `events-direct` to `events-queue` |
 | [`cron/syntax`](#cron-syntax) | source | manual (error) | a cron trigger in `kestrel.config.*` whose expression leaves the documented syntax, which 7.0 refuses with `invalid-trigger` |
 | [`config/locale-code`](#config-locale-code) | source | manual (error) | a locale code in `content-default`'s `locales` or `defaultLocale` outside letters, digits, `_` and `-`, which 7.0 refuses at boot also when no field is localized |
+| [`model/reserved-field-name`](#model-reserved-field-name) | source | manual (error) | a content type of `content-default` with a field named `sortable` or `filter`, which 7.0 refuses at boot |
 | [`boot/<code>`](#boot-code) | boot | manual | any boot error no rule above claims |
 | `boot/not-checked` | boot | none (warning) | a module or pipeline `checkBoot()` could not check safely |
 | `load/failed` | source | manual | a config, module or pipeline file that failed to load |
@@ -1106,6 +1110,25 @@ There is no fix. The code is also part of the URL prefixes and `?locale=` values
 field of a `persistence-sqlite` collection it names the stored columns `<field>__<locale>`, so renaming it means moving
 those values to the new column too. A code that is not a plain string in the config literal, or a `content-default`
 config that is not written inline, is not read; the 7.0 boot refuses it and `boot/<code>` lists it.
+
+#### model-reserved-field-name
+`model/reserved-field-name` reads the `content-default` entry of the module list in every `kestrel.config.*` and reports
+each field named `sortable` or `filter` of a type in `types.<type>.fields`, with the file, the line and the path. In 6.x
+`?sortable=x` on such a type stays a fixed filter and the list step warns at boot; in 7.0 `sortable` is a step argument
+of `content.list` and `filter` is reserved for one, so the model is refused.
+
+There is no fix, because renaming the field in the config leaves its stored column behind and the values with it. Rename
+the field, then move the stored values: for a `persistence-sqlite` collection that is a new column and an `UPDATE` that
+copies the old one, or a `defineMigration` on the running release. `data --db <file>` counts the stored values of such a
+field first as `data/reserved-field-stored` (a column the table does not have is not counted); a field that is declared
+elsewhere than inline in `kestrel.config.*` is found by the counter through the loaded config, not by the rule.
+
+#### data-reserved-field-stored
+`data/reserved-field-stored` is the count behind [`model/reserved-field-name`](#model-reserved-field-name): for each field
+named `sortable` or `filter` in the content model, the `data` command counts the non-null stored values through
+`persistence@1`, one count per locale column for a localized field, and reports every count that is not zero as a
+warning. A column the table does not have is left out. Copy the values to the renamed field with a migration before the
+update; a stored value under the old name is not read by 7.0.
 
 #### deps-kestrel-range
 A `@michaelthielemann/kestrel*` dependency is not on a 6.x range; `deps/mixed-majors` fires when

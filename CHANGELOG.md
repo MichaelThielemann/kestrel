@@ -123,7 +123,7 @@ section and later are checked against the rule reference.
   and `filter` is reserved for one, and neither is a fixed filter. 6.x kept `?sortable=x` a fixed filter on a type with such a field and warned.
   Rename the field in the model and move the stored values to the new column or key by hand.
 
-  Upgrade rule: `boot/<code>`
+  Upgrade rule: `boot/<code>`, `model/reserved-field-name`, `data/reserved-field-stored`
 - `content-default`: **`rejectNullRequired` is `true` by default.** An update that sets a required field that is not
   localized to an explicit `null` answers `400` `VALIDATION` (`content.update`, with `details.problems`) instead of
   clearing the field, and the input schema of `content.update` in the manifest and in OpenAPI no longer lists `null`
