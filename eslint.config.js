@@ -22,7 +22,7 @@ const hostFrameworkPattern = { group: ["h3", "nuxt", "nuxt/*", "\\#imports", "ni
 const opsPackages = ["!@michaelthielemann/kestrel-contracts", "!@michaelthielemann/kestrel-contracts/*", "!@michaelthielemann/kestrel-blobstore-s3", "!@michaelthielemann/kestrel-blobstore-s3/*", "!@michaelthielemann/kestrel-replication-sqlite", "!@michaelthielemann/kestrel-replication-sqlite/*"];
 const opsMessage = "kestrel-ops is a tool, not a module: it imports the core, the contracts, the blobstore and replication packages it depends on, its own files, Node and its dependencies.";
 
-const upgradePackages = ["!@michaelthielemann/kestrel-contracts", "!@michaelthielemann/kestrel-contracts/*", "!@michaelthielemann/kestrel-authz-roles", "!@michaelthielemann/kestrel-authz-roles/impl"];
+const upgradePackages = ["!@michaelthielemann/kestrel-contracts", "!@michaelthielemann/kestrel-contracts/*", "!@michaelthielemann/kestrel-authz-roles/impl"];
 const upgradeMessage = "kestrel-upgrade is a tool, not a module: it imports the core, the contracts, the rules of authz-roles' ./impl it runs on a checked manifest, its own files, Node and its dependencies.";
 
 const targetPackages = ["!@michaelthielemann/kestrel-contracts", "!@michaelthielemann/kestrel-contracts/*", "!@michaelthielemann/kestrel-ops"];
