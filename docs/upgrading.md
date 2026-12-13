@@ -1724,8 +1724,9 @@ without running the CLI: `root` and `scratch` default to the directory of `proje
 `overrides` replaces any of them. A member `RuleContext` gains later gets its default there, so a
 test built on it keeps compiling.
 
-`PLUGIN_API_VERSION` is the version of this plugin API: `7`, which added `Rule.since` (6.0.x ships
-`6`). It covers every type
+`PLUGIN_API_VERSION` is the version of this plugin API: `8`, which added `from` to `RuleContext` and
+`SourceRuleContext` and `type` to `DataContentField` (6.1.0 ships `7`, which added `Rule.since`, and
+6.0.x ships `6`). It covers every type
 `./plugin` exports, the ones a plugin returns to the engine as much as the ones it receives:
 `UpgradePlugin`, `LoadResult`, `LoadedProject`, `LoadIssue`, `PipelineFile`, `DataContentModel` and
 its parts, `SwitchEditsResult`, `Rule` with its `needs` values, `RuleContext`/`SourceRuleContext`, the

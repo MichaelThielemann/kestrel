@@ -321,6 +321,8 @@ section and later are checked against the rule reference.
 - `upgrade`: `DataContentField` of a plugin's `dataModel` takes `type`, the `persistence@1` type the field is stored
   as; `kestrel upgrade data` compares it with the stored column of a `persistence-sqlite` collection.
 - `upgrade`: `SourceRuleContext` and `RuleContext` carry `from`, the version `--from` names, for a rule whose finding depends on it.
+- `upgrade`: `PLUGIN_API_VERSION` is `8`: `from` of `RuleContext` and `SourceRuleContext` and `type` of `DataContentField` are
+  plugin API members that 6.1.0 does not have; `PLUGIN_API_MIN` stays `4`.
 - `core`: `jsonBodyLimit(maxBodyBytes?, maxJsonBodyBytes?)` returns the limit the HTTP trigger applies to a body that
   is not `multipart/form-data`, the smaller of the two with their configuration defaults, and
   `DEFAULT_MAX_BODY_BYTES` (10 MiB) names the default of `http.maxBodyBytes`. `kestrel upgrade data` measures stored
