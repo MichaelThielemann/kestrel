@@ -1,7 +1,7 @@
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Runtime } from "./runtime.ts";
-import type { ItemLease, Job, Variant } from "./types.ts";
+import type { Images, ItemLease, Job, Variant } from "./types.ts";
 import { errorMessage, NEW_ITEM_WINDOW_MS, REPAIR_SAMPLE, takeTurns } from "./helpers.ts";
 import { ITEMS, JOBS, VARIANTS } from "./collections.ts";
 import { ELIGIBLE } from "./generate.ts";
@@ -10,6 +10,7 @@ import { spec } from "./sizes.ts";
 export function createSync(rt: Runtime) {
   const { config, db, logger, library, now } = rt.env;
   const { state } = rt;
+  const { calls, detections } = state;
 
   async function loopOnce(): Promise<Result<"more" | "done", KestrelError>> {
     const found = await db.findOne<Job>(JOBS, { id: state.currentJobId! });
@@ -229,5 +230,52 @@ export function createSync(rt: Runtime) {
     return ok(target.value);
   }
 
-  return { currentJob, beginSync, detectAndStartSync, repair };
+  const attach: Images["attach"] = (kestrel) => {
+    const detecting = rt.removal.removeRowsOfGoneItems()
+      .then(
+        (swept) => {
+          if (isErr(swept)) logger.error("images: could not remove the variants of items that are no longer ready", { error: swept.error.message });
+        },
+        (cause: unknown) => {
+          logger.error("images: could not remove the variants of items that are no longer ready", { error: errorMessage(cause) });
+        },
+      )
+      .then(() => detectAndStartSync())
+      .catch((cause: unknown) => {
+        logger.error("images: could not check for a size-set shortfall", { error: errorMessage(cause) });
+      });
+    detections.add(detecting);
+    void detecting.then(() => detections.delete(detecting));
+    const pipelines = kestrel.describe().pipelines;
+    const runs = (name: string): boolean => pipelines.some((p) => p.steps.some((s) => s.module === "images/default" && s.name === name));
+    if (config.publicCopy === undefined) {
+      const offender = pipelines.find((p) => p.steps.some((s) => s.module === "images/default" && s.name === "images.syncPublic"));
+      if (offender) throw new Error(`images/default: pipeline "${offender.name}" runs images.syncPublic, but publicCopy is not set`);
+      return;
+    }
+    if (!runs("images.serve")) {
+      throw new Error(`images/default: publicCopy is set, but no pipeline runs images.serve – the public URL ${config.publicPath}/<id>/variants/<size>.<ext> must also resolve on this origin`);
+    }
+  };
+
+  const close: Images["close"] = async () => {
+    state.closed = true;
+    state.stopRequested = true;
+    await Promise.allSettled([...calls]);
+    await Promise.all([...detections]);
+    await rt.leases.idle();
+    await rt.leases.idlePlacing();
+    await rt.leases.idleItems();
+    const found = await currentJob();
+    if (isErr(found)) {
+      logger.error("images: could not read the sync job while shutting down", { job: state.currentJobId, error: found.error.message });
+      return;
+    }
+    if (found.value && found.value.state === "running") {
+      const paused = await db.updateOne<Job>(JOBS, found.value.id, { state: "paused", updatedAt: now() });
+      if (isErr(paused)) logger.error("images: could not pause the sync job while shutting down", { job: found.value.id, error: paused.error.message });
+    }
+  };
+
+  return { currentJob, beginSync, detectAndStartSync, repair, attach, close };
 }
