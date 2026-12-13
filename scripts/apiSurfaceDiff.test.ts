@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -53,6 +53,9 @@ function tagged(first: Setup = {}): string {
   git(repo, "add", "-A");
   git(repo, "commit", "-q", "-m", "release");
   git(repo, "tag", "v1.0.0");
+  write(repo, "work.txt", "work after the release\n");
+  git(repo, "add", "-A");
+  git(repo, "commit", "-q", "-m", "work");
   return repo;
 }
 
@@ -72,6 +75,9 @@ describe("the last tag", () => {
     git(repo, "commit", "-q", "-m", "more");
     git(repo, "tag", "v1.1.0");
     git(repo, "tag", "not-a-release");
+    write(repo, "again.txt", "x");
+    git(repo, "add", "-A");
+    git(repo, "commit", "-q", "-m", "again");
     expect(lastTag(repo)).toBe("v1.1.0");
     const bare = mkdtempSync(join(tmpdir(), "kestrel-api-surface-"));
     dirs.push(bare);
@@ -82,11 +88,126 @@ describe("the last tag", () => {
     expect(lastTag(bare)).toBeNull();
   });
 
-  it("reports nothing to compare when there is none", () => {
+  it("skips a tag that points at HEAD and falls back to the release before it", () => {
+    const repo = tagged();
+    git(repo, "tag", "v1.1.0");
+    expect(lastTag(repo)).toBe("v1.0.0");
+  });
+
+  it("is absent when the only tag points at HEAD", () => {
+    const repo = tagged();
+    git(repo, "tag", "-d", "v1.0.0");
+    git(repo, "tag", "v1.0.0", "HEAD");
+    expect(lastTag(repo)).toBeNull();
+  });
+
+  it("throws outside a git repository", () => {
+    const plain = mkdtempSync(join(tmpdir(), "kestrel-api-surface-"));
+    dirs.push(plain);
+    expect(() => lastTag(plain)).toThrow(/git rev-parse --git-dir failed/);
+  });
+});
+
+describe("a repository without a release tag", () => {
+  function untagged(): string {
     const bare = mkdtempSync(join(tmpdir(), "kestrel-api-surface-"));
     dirs.push(bare);
     git(bare, "init", "-q");
-    expect(checkApiSurface(bare)).toMatchObject({ tag: null, errors: [], accepted: null });
+    files(bare, {});
+    git(bare, "add", "-A");
+    git(bare, "commit", "-q", "-m", "first");
+    return bare;
+  }
+
+  it("fails the check and names the flag that allows it", () => {
+    expect(checkApiSurface(untagged())).toMatchObject({ tag: null, accepted: null, errors: [expect.stringContaining("--allow-no-tag")], notices: [] });
+  });
+
+  it("passes with a note when the flag allows it", () => {
+    expect(checkApiSurface(untagged(), { allowNoTag: true })).toMatchObject({ tag: null, errors: [], notices: [expect.stringContaining("no release tag is reachable")] });
+  });
+
+  it("fails the same way before the first commit", () => {
+    const empty = mkdtempSync(join(tmpdir(), "kestrel-api-surface-"));
+    dirs.push(empty);
+    git(empty, "init", "-q");
+    expect(checkApiSurface(empty).errors).toHaveLength(1);
+    expect(checkApiSurface(empty, { allowNoTag: true }).errors).toEqual([]);
+  });
+});
+
+describe("the check on the release commit", () => {
+  function release(version: string, setup: Setup): string {
+    const repo = tagged();
+    files(repo, { ...setup, version });
+    git(repo, "add", "-A");
+    git(repo, "commit", "-q", "-m", "release");
+    git(repo, "tag", `v${version}`);
+    return repo;
+  }
+
+  it("compares with the release before the tag on HEAD, so a removed export is still found", () => {
+    const report = checkApiSurface(release("1.1.0", { exports: { ".": "./src/index.ts" } }));
+    expect(report.tag).toBe("v1.0.0");
+    expect(report.errors[0]).toContain("package export maps: removed core exports../cast since v1.0.0");
+  });
+
+  it("does not take a Breaking entry for a minor version that was already bumped", () => {
+    const changelog = "# Changelog\n\n## Unreleased\n\n### Breaking\n\n- `core`: `./cast` is gone.\n\n## 1.0.0\n\n- first\n";
+    const repo = release("1.1.0", { exports: { ".": "./src/index.ts" }, changelog });
+    const report = checkApiSurface(repo);
+    expect(report.accepted).toBeNull();
+    expect(report.errors.at(-1)).toContain("needs a higher major version");
+  });
+
+  it("accepts the incompatible changes with a higher major version", () => {
+    expect(checkApiSurface(release("2.0.0", { exports: { ".": "./src/index.ts" } }))).toMatchObject({ tag: "v1.0.0", errors: [], accepted: "the major version of packages/core is 2, the tag v1.0.0 has 1" });
+  });
+
+  it("passes when nothing incompatible changed", () => {
+    expect(checkApiSurface(release("1.0.1", {}))).toMatchObject({ errors: [], incompatible: [], accepted: null });
+  });
+});
+
+describe("a git failure", () => {
+  it("throws outside a git repository instead of reporting everything as added", () => {
+    const plain = mkdtempSync(join(tmpdir(), "kestrel-api-surface-"));
+    dirs.push(plain);
+    expect(() => checkApiSurface(plain, { allowNoTag: true })).toThrow(/git/);
+  });
+
+  it("throws when a tree of the tag cannot be read", () => {
+    const repo = tagged();
+    rmSync(join(repo, ".git", "objects"), { recursive: true, force: true });
+    expect(() => checkApiSurface(repo)).toThrow(/git/);
+  });
+});
+
+describe("the api:check script", () => {
+  const script = join(import.meta.dirname, "apiSurfaceCheck.ts");
+  function exec(...args: string[]): { status: number | null; stdout: string; stderr: string } {
+    return spawnSync("node", ["--disable-warning=ExperimentalWarning", script, ...args], { encoding: "utf8" });
+  }
+
+  it("exits 1 for a repository without a tag unless the flag allows it", () => {
+    const bare = mkdtempSync(join(tmpdir(), "kestrel-api-surface-"));
+    dirs.push(bare);
+    git(bare, "init", "-q");
+    files(bare, {});
+    git(bare, "add", "-A");
+    git(bare, "commit", "-q", "-m", "first");
+    const refused = exec("--repo", bare);
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toContain("--allow-no-tag");
+    expect(exec("--repo", bare, "--allow-no-tag").status).toBe(0);
+  });
+
+  it("exits 1 when git fails", () => {
+    const plain = mkdtempSync(join(tmpdir(), "kestrel-api-surface-"));
+    dirs.push(plain);
+    const failed = exec("--repo", plain, "--allow-no-tag");
+    expect(failed.status).toBe(1);
+    expect(failed.stderr).toContain("api surface: git");
   });
 });
 

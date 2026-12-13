@@ -69,14 +69,16 @@ afterEach(async () => {
   for (const database of databases.splice(0)) database.close();
 });
 
-function memoryBlobs(options: { readTurn?: boolean } = {}): Blobstore & { files: Map<string, string>; lastReadAt: () => number; putAt: Map<string, number> } {
+function memoryBlobs(options: { readTurn?: boolean } = {}): Blobstore & { files: Map<string, string>; lastReadAt: () => number; putAt: Map<string, number>; bytesRead: () => number } {
   const files = new Map<string, string>();
   const putAt = new Map<string, number>();
   let lastReadAt = 0;
+  let bytesRead = 0;
   return {
     files,
     putAt,
     lastReadAt: () => lastReadAt,
+    bytesRead: () => bytesRead,
     async put(key, data) {
       putAt.set(key, performance.now());
       files.set(key, typeof data === "string" ? data : new TextDecoder().decode(data));
@@ -86,6 +88,7 @@ function memoryBlobs(options: { readTurn?: boolean } = {}): Blobstore & { files:
       if (options.readTurn === true) await new Promise((resolve) => setImmediate(resolve));
       lastReadAt = performance.now();
       const file = files.get(key);
+      bytesRead += file === undefined ? 0 : Buffer.byteLength(file);
       return ok(file === undefined ? null : new TextEncoder().encode(file));
     },
     async remove(key) {
@@ -371,25 +374,38 @@ const largeModel: ContentModel = {
   },
 };
 
-function counted(db: Persistence): { db: Persistence; calls: () => number } {
+function rowsOf(result: unknown): number {
+  if (typeof result !== "object" || result === null || !("ok" in result) || result.ok !== true || !("value" in result)) return 0;
+  const { value } = result;
+  if (Array.isArray(value)) return value.length;
+  return typeof value === "object" && value !== null && "items" in value && Array.isArray(value.items) ? value.items.length : 0;
+}
+
+function counted(db: Persistence): { db: Persistence; calls: () => number; rows: () => number } {
   let calls = 0;
+  let rows = 0;
   const handler: ProxyHandler<Persistence> = {
     get(target, property, receiver) {
       const value: unknown = Reflect.get(target, property, receiver);
       if (typeof value !== "function") return value;
       return (...args: unknown[]): unknown => {
         calls += 1;
-        return Reflect.apply(value, target, args) as unknown;
+        const result: unknown = Reflect.apply(value, target, args);
+        if (!(result instanceof Promise)) return result;
+        return result.then((resolved: unknown) => {
+          rows += rowsOf(resolved);
+          return resolved;
+        });
       };
     },
   };
-  return { db: new Proxy(db, handler), calls: () => calls };
+  return { db: new Proxy(db, handler), calls: () => calls, rows: () => rows };
 }
 
 async function largeSite(pages: number, options: { main?: string } = {}) {
   const sqlite = createPersistenceSqlite({ file: ":memory:" });
   databases.push(sqlite);
-  const { db, calls } = counted(sqlite);
+  const { db, calls, rows: rowCount } = counted(sqlite);
   const content = await createContentDefault(largeModel, db);
   const blobs = memoryBlobs({ readTurn: options.main !== undefined });
   const config = configSchema.parse({ types: { pages: { home: "home" } }, prefix: "site/", siteUrl: "https://example.org", robots: { policy: "allow" }, ...(options.main === undefined ? {} : { llms: { full: true } }), dependencies: { render: "events" } });
@@ -409,7 +425,7 @@ async function largeSite(pages: number, options: { main?: string } = {}) {
   }
   expectOk(await db.createMany<StatusRow>(STATUS, rows));
   if (options.main !== undefined) for (const { path } of rows) blobs.files.set(keyFor("site/", path ?? "/", "html"), `<html><body><nav>Menü</nav><main>${options.main}</main></body></html>`);
-  return { delivery, db, blobs, calls, candidates: rows.length, published };
+  return { delivery, db, blobs, calls, rows: rowCount, candidates: rows.length, published };
 }
 
 function largeSiteLlmsFull(pages: number, main: string): string {
@@ -424,11 +440,11 @@ function largeSiteLlmsFull(pages: number, main: string): string {
   return buildLlmsFullTxt({ siteName: "example.org", sections: [{ heading: "pages", pages: listed }] });
 }
 
-function watchTurns(): { stop(): number[] } {
-  const turns: number[] = [];
+function watchTurns(bytesRead: () => number): { stop(): Array<{ at: number; read: number }> } {
+  const turns: Array<{ at: number; read: number }> = [];
   let running = true;
   const tick = (): void => {
-    turns.push(performance.now());
+    turns.push({ at: performance.now(), read: bytesRead() });
     if (running) setImmediate(tick);
   };
   tick();
@@ -452,25 +468,26 @@ describe("index exports over a large site", () => {
 
   it("gives the event loop a turn after every few persistence calls while it reads a few thousand pages", async () => {
     const s = await largeSite(3000);
-    const turns: Array<{ calls: number }> = [];
+    const turns: Array<{ calls: number; rows: number }> = [];
     let running = true;
     const tick = (): void => {
-      turns.push({ calls: s.calls() });
+      turns.push({ calls: s.calls(), rows: s.rows() });
       if (running) setImmediate(tick);
     };
     tick();
     expectOk(await s.delivery.exportIndexes());
     running = false;
     tick();
-    const between = turns.slice(1).map((turn, i) => ({ calls: turn.calls - (turns[i]?.calls ?? turn.calls) }));
+    const between = turns.slice(1).map((turn, i) => ({ calls: turn.calls - (turns[i]?.calls ?? turn.calls), rows: turn.rows - (turns[i]?.rows ?? turn.rows) }));
     expect(turns.length).toBeGreaterThan(s.candidates / 100);
     expect(Math.max(...between.map((b) => b.calls))).toBeLessThanOrEqual(10);
+    expect(Math.max(...between.map((b) => b.rows))).toBeLessThanOrEqual(600);
   }, 60_000);
 
   it("gives the event loop a turn for every few hundred kilobytes while it assembles a large llms-full.txt, and writes the same file", async () => {
     const main = `<h2>Abschnitt</h2><p>${"Ein Absatz mit etwas Text, damit jede Seite ein wenig wiegt. ".repeat(400)}</p>`;
     const s = await largeSite(600, { main });
-    const watch = watchTurns();
+    const watch = watchTurns(s.blobs.bytesRead);
     const exported = await s.delivery.exportLlmsFull();
     const turns = watch.stop();
     expect(expectOk(exported)).toEqual({ entries: s.published });
@@ -483,7 +500,9 @@ describe("index exports over a large site", () => {
     const owned = expectOk(await s.db.findOne<{ id: string; value: string }>(STATE, { id: "llmsFull" }));
     expect(owned?.value).toBe(createHash("sha256").update(file).digest("hex"));
     const writtenAt = s.blobs.putAt.get("site/llms-full.txt") ?? 0;
-    const assembling = turns.filter((at) => at > s.blobs.lastReadAt() && at < writtenAt);
+    const assembling = turns.filter(({ at }) => at > s.blobs.lastReadAt() && at < writtenAt);
+    const readPerTurn = turns.slice(1).map((turn, i) => turn.read - (turns[i]?.read ?? turn.read));
+    expect(Math.max(...readPerTurn)).toBeLessThanOrEqual(2 * Buffer.byteLength(main));
     expect(assembling.length).toBeGreaterThanOrEqual(Math.floor(bytes / 2 ** 20));
   }, 60_000);
 });

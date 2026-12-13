@@ -107,9 +107,12 @@ pnpm api:check        # compares the export maps, the contract files, the exampl
 `publishConfig.exports` of every package, in the files at the top of `packages/contracts/src` (compared without
 comments and formatting), in `examples/minimal/manifest.json` (versions and descriptions left out) and in
 `examples/minimal/openapi.json` (descriptions left out). It fails unless the major version of `packages/core` is
-higher than the tag's or `## Unreleased` in `CHANGELOG.md` has a `### Breaking` entry. What was only added is
-listed as a note; a minor release may bring it. CI runs it in the `api-surface` job, which checks out the full
-history with the tags.
+higher than the tag's or, while the core still has the tag's version, `## Unreleased` in `CHANGELOG.md` has a
+`### Breaking` entry; once the version is bumped, only a higher major version accepts the changes. A tag on `HEAD`
+itself is not the comparison: on the release commit the check compares with the release before it. What was only
+added is listed as a note; a minor release may bring it. The check also fails when no release tag is reachable
+(`--allow-no-tag` turns that into a note, for a repository that has not been released yet) or when a git command
+fails. CI runs it in the `api-surface` job, which checks out the full history with the tags.
 
 Inside the workspace, packages resolve to their TypeScript sources; `publishConfig` switches the
 exports to `dist/` on publish. `./scripts/smoke-consumer.sh <hash>` packs everything and boots a

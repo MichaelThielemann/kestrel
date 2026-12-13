@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
@@ -34,24 +34,43 @@ interface Source {
   list(dir: string): string[];
 }
 
-function git(repo: string, args: string[]): string | null {
-  try {
-    return execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024 });
-  } catch {
-    return null;
-  }
+interface GitRun {
+  status: number | null;
+  stdout: string;
+  stderr: string;
 }
 
-/** The newest release tag reachable from HEAD, or null when there is none. */
+function run(repo: string, args: string[]): GitRun {
+  const result = spawnSync("git", args, { cwd: repo, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, env: { ...process.env, LC_ALL: "C" } });
+  if (result.error !== undefined) throw new Error(`git ${args.join(" ")} could not run: ${result.error.message}`);
+  return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+}
+
+function git(repo: string, args: string[]): string {
+  const result = run(repo, args);
+  if (result.status !== 0) throw new Error(`git ${args.join(" ")} failed in ${repo}: ${result.stderr.trim() || `exit ${String(result.status)}`}`);
+  return result.stdout;
+}
+
+/**
+ * The newest release tag reachable from HEAD, or null when there is none. A tag that points at HEAD itself is skipped:
+ * on the release commit the comparison is with the release before it. Throws when `repo` is not a git repository or a
+ * git command fails.
+ */
 export function lastTag(repo: string): string | null {
-  const out = git(repo, ["describe", "--tags", "--abbrev=0", "--match", "v[0-9]*"]);
-  return out === null || out.trim() === "" ? null : out.trim();
+  git(repo, ["rev-parse", "--git-dir"]);
+  if (run(repo, ["rev-parse", "--verify", "--quiet", "HEAD"]).status !== 0) return null;
+  const atHead = git(repo, ["tag", "--points-at", "HEAD", "--list", "v[0-9]*"]).split("\n").filter((line) => line !== "");
+  const described = run(repo, ["describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", ...atHead.flatMap((tag) => ["--exclude", tag])]);
+  if (described.status === 0) return described.stdout.trim() === "" ? null : described.stdout.trim();
+  if (/No names found|No tags can describe/.test(described.stderr)) return null;
+  throw new Error(`git describe failed in ${repo}: ${described.stderr.trim()}`);
 }
 
 function tagSource(repo: string, tag: string): Source {
   return {
-    read: (path) => git(repo, ["show", `${tag}:${path}`]),
-    list: (dir) => (git(repo, ["ls-tree", "--name-only", tag, `${dir}/`]) ?? "").split("\n").filter((line) => line !== "").map((line) => line.slice(dir.length + 1)),
+    read: (path) => (git(repo, ["ls-tree", "--name-only", tag, "--", path]).trim() === "" ? null : git(repo, ["show", `${tag}:${path}`])),
+    list: (dir) => git(repo, ["ls-tree", "--name-only", tag, `${dir}/`]).split("\n").filter((line) => line !== "").map((line) => line.slice(dir.length + 1)),
   };
 }
 
@@ -169,10 +188,14 @@ function typescriptVersion(source: Source): string | null {
   return isRecord(surface) && typeof surface.typescript === "string" ? surface.typescript : null;
 }
 
-function majorOf(source: Source): number | null {
+function versionOf(source: Source): string | null {
   const manifest = parse(source.read("packages/core/package.json"));
   const version = isRecord(manifest) ? manifest.version : undefined;
-  const match = typeof version === "string" ? /^(\d+)\./.exec(version) : null;
+  return typeof version === "string" ? version : null;
+}
+
+function majorOf(version: string | null): number | null {
+  const match = version === null ? null : /^(\d+)\./.exec(version);
   return match?.[1] === undefined ? null : Number(match[1]);
 }
 
@@ -192,16 +215,26 @@ function describeChange(change: SurfaceChange): string[] {
   return lines;
 }
 
+export interface ApiSurfaceOptions {
+  /** Report a repository without a release tag as a notice instead of an error. */
+  allowNoTag?: boolean;
+}
+
 /**
  * Compares the export maps of the packages, the contract files under `packages/contracts/src`, `examples/minimal/manifest.json`
  * and `examples/minimal/openapi.json` of the working tree in `repo` with the newest release tag. A removed or changed
- * entry is an error unless the core's major version is higher than the tag's or `## Unreleased` of `CHANGELOG.md`
- * carries a `### Breaking` entry; an added entry only gets a notice, as does any change to the files when the
- * TypeScript version recorded in `surface.json` changed too.
+ * entry is an error unless the core's major version is higher than the tag's or, while the core still has the tag's
+ * version, `## Unreleased` of `CHANGELOG.md` carries a `### Breaking` entry; an added entry only gets a notice, as does
+ * any change to the files when the TypeScript version recorded in `surface.json` changed too. A tag on HEAD is not the
+ * comparison. Without a reachable release tag the report carries an error unless `allowNoTag` is set. Throws when git
+ * fails.
  */
-export function checkApiSurface(repo: string): ApiSurfaceReport {
+export function checkApiSurface(repo: string, options: ApiSurfaceOptions = {}): ApiSurfaceReport {
   const tag = lastTag(repo);
-  if (tag === null) return { tag: null, changes: [], incompatible: [], accepted: null, errors: [], notices: ["no release tag is reachable from HEAD; nothing to compare with"] };
+  if (tag === null) {
+    const line = "no release tag is reachable from HEAD (a tag on HEAD itself does not count); there is nothing to compare with";
+    return { tag: null, changes: [], incompatible: [], accepted: null, errors: options.allowNoTag === true ? [] : [`${line}; fetch the tags, or pass --allow-no-tag for a repository that has not been released yet`], notices: options.allowNoTag === true ? [line] : [] };
+  }
   const before = tagSource(repo, tag);
   const after = treeSource(repo);
   const changes = [
@@ -218,11 +251,14 @@ export function checkApiSurface(repo: string): ApiSurfaceReport {
     notices.push(`packages/contracts/surface.json moved from TypeScript ${toolchain[0] ?? ""} to ${toolchain[1] ?? ""} and packages/contracts/src changed too; contracts:freeze --toolchain cannot tell a real change from a different print, so review the contract diff since ${tag}`);
   }
   if (incompatible.length === 0) return { tag, changes, incompatible, accepted: null, errors: [], notices };
-  const was = majorOf(before);
-  const now = majorOf(after);
+  const versionWas = versionOf(before);
+  const versionNow = versionOf(after);
+  const was = majorOf(versionWas);
+  const now = majorOf(versionNow);
   if (was !== null && now !== null && now > was) return { tag, changes, incompatible, accepted: `the major version of packages/core is ${now}, the tag ${tag} has ${was}`, errors: [], notices };
+  const bumped = versionWas !== null && versionNow !== null && versionWas !== versionNow;
   const changelogPath = join(repo, "CHANGELOG.md");
-  const breaking = existsSync(changelogPath) ? breakingEntries(unreleasedSection(readFileSync(changelogPath, "utf8"))) : null;
+  const breaking = !bumped && existsSync(changelogPath) ? breakingEntries(unreleasedSection(readFileSync(changelogPath, "utf8"))) : null;
   if (breaking !== null) return { tag, changes, incompatible, accepted: "## Unreleased in CHANGELOG.md has a ### Breaking entry", errors: [], notices };
   return {
     tag,
@@ -231,7 +267,9 @@ export function checkApiSurface(repo: string): ApiSurfaceReport {
     accepted: null,
     errors: [
       ...incompatible.map((line) => `${line} since ${tag}`),
-      `these changes break consumers of ${tag}: bump the major version in packages/core/package.json, or list them under ### Breaking in ## Unreleased of CHANGELOG.md`,
+      bumped
+        ? `these changes break consumers of ${tag}, and packages/core is already at ${versionNow ?? ""}: a release that breaks them needs a higher major version`
+        : `these changes break consumers of ${tag}: bump the major version in packages/core/package.json, or list them under ### Breaking in ## Unreleased of CHANGELOG.md`,
     ],
     notices,
   };

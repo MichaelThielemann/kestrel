@@ -34,7 +34,9 @@ All packages share one version and are published together from the workspace.
    `packages/contracts/surface.json` with the version (`pnpm test` fails while one is left after the
    `## Unreleased` section of `CHANGELOG.md` was emptied for the release). A major release that removes a frozen
    contract file or tightens a shared suite is recorded first with `pnpm contracts:freeze` and listed under
-   `### Breaking`; see the contracts package's README.
+   `### Breaking`; see the contracts package's README. After the bump, `pnpm api:check` (and the `api-surface` job
+   on the release commit) compares with the release before it and accepts incompatible changes only with a higher
+   major version; the `### Breaking` entry counts only before the bump.
 6. Commit, tag `v<version>`, push the commit and the tag.
 7. The `release` workflow runs on the tag in three jobs:
    - `gate` (read-only token and `actions: read`, no id token) waits with `node scripts/wait-for-ci.mjs` until every
