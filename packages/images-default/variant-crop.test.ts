@@ -535,6 +535,15 @@ describe("images/default variants[].crop in images.attach", () => {
     const pruned = await small.prune(["square"]);
     expect(pruned.ok).toBe(false);
     expect((await attached(small)).get("square")).toEqual(before);
+    const interim = expectOk(await small.read("m1", "square.webp"))!;
+    expect(interim.fallback).toBe(true);
+    expect(w.blobs.blobs.has("site/media/m1/variants/square.webp")).toBe(false);
+    expect(w.blobs.blobs.has("media-variants/m1/square.webp")).toBe(false);
+
+    expectOk(await small.syncPublic());
+    const original = expectOk(await w.media.load("m1"))!.data;
+    expect(w.blobs.blobs.get("site/media/m1/variants/square.webp")!.data).toEqual(original);
+    expect(w.blobs.blobs.has("media-variants/m1/square.webp")).toBe(false);
 
     expectOk(await small.prune(["square"]));
     expect((await attached(small)).has("square")).toBe(false);

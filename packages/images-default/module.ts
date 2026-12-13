@@ -328,7 +328,7 @@ export default defineModule({
       output: { type: "object", properties: { variants: { type: "number" }, media: { type: "number" }, job: { oneOf: [JOB_SCHEMA, { type: "null" }] } }, required: ["variants", "media", "job"] },
       errors: { 404: "media item not found or not ready", 409: "images are shutting down" },
     },
-    prune: { summary: "Delete the variants of sizes that are no longer declared together with their paths (blob, row, public copy and retired paths), which then answer 404", reads: [], writes: ["result"], input: { type: "object", properties: { sizes: { type: "array", items: { type: "string" } } }, required: ["sizes"], additionalProperties: false }, output: { type: "object", properties: { sizes: { type: "number" }, variants: { type: "number" } }, required: ["sizes", "variants"] }, errors: { 400: "missing sizes, or a name is still declared or has no variants" } },
+    prune: { summary: "Delete the variants of sizes that are no longer declared together with their paths (blob, row, public copy and retired paths), which then answer 404", reads: [], writes: ["result"], input: { type: "object", properties: { sizes: { type: "array", items: { type: "string" } } }, required: ["sizes"], additionalProperties: false }, output: { type: "object", properties: { sizes: { type: "number" }, variants: { type: "number" } }, required: ["sizes", "variants"] }, errors: { 400: "missing sizes, or a name is still declared or has neither variants nor retired paths" } },
     readStatus: {
       summary: "Sizes with usage/variant counts, current job, the variants that gave up with their last error, and sizes whose variants are left over from a size the code no longer declares",
       reads: [],

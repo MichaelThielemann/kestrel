@@ -590,6 +590,19 @@ describe("images/default prune and remove", () => {
       expect([...blobs.blobs.keys()].filter((key) => key.startsWith("media-variants/") && key.includes("/a."))).toEqual([]);
     });
 
+    it("removes the retired paths of a size that has no variant row left", async () => {
+      const { id, db, blobs, open } = await rendered();
+      expectOk(await db.createOne<Retired>(RETIRED, { mediaId: id, file: "gone.jpg", slot: `${id}/gone.jpg`, retiredAt: 1 }));
+      expectOk(await blobs.put(`site/media/${id}/variants/gone.jpg`, new Uint8Array([1]), { contentType: "image/jpeg" }));
+      const narrowed = await open([A_ORIGINAL, B]);
+      expect(expectOk(await narrowed.read(id, "gone.jpg"))?.variant).toBe("original");
+      expect(expectOk(await narrowed.prune(["gone"]))).toEqual({ sizes: 1, variants: 0 });
+      expect(expectOk(await db.count(RETIRED, { file: "gone.jpg" }))).toBe(0);
+      expect(blobs.blobs.has(`site/media/${id}/variants/gone.jpg`)).toBe(false);
+      expect(expectOk(await narrowed.read(id, "gone.jpg"))).toBeNull();
+      expectErr(await narrowed.prune(["gone"]), "VALIDATION");
+    });
+
     it("still refuses a declared size and a size without variants", async () => {
       const { open } = await rendered();
       const narrowed = await open([B]);
@@ -698,7 +711,7 @@ describe("images/default placeholder types", () => {
   const HERO_ORIGINAL = { name: "hero", width: 200, fit: "inside" as const, format: "original" as const, quality: 82 };
   const THUMB_WEBP = { name: "thumb", width: 100, fit: "inside" as const, format: "webp" as const, quality: 82 };
 
-  it("placeholders and the served fallback carry the type the provider publishes the original with", async () => {
+  it("placeholders, retired paths and the served fallback carry the type the provider publishes the original with", async () => {
     const { images, blobs, db, media } = await make({ publicCopy: { prefix: "site/" }, sizes: [HERO_ORIGINAL, THUMB_WEBP] });
     const id = addMedia(media, "m1", await jpeg(400, 300), { publishedType: "image/x-provider-type" });
     expectOk(await images.plan([id]));
@@ -713,6 +726,7 @@ describe("images/default placeholder types", () => {
     expect(blobs.blobs.get(`site/media/${id}/variants/hero.webp`)?.contentType).toBe("image/x-provider-type");
     expectOk(await reformed.generate(id));
     expect(blobs.blobs.get(`site/media/${id}/variants/thumb.webp`)?.contentType).toBe("image/webp");
+    expect(expectOk(await reformed.read(id, "hero.jpg"))).toMatchObject({ contentType: "image/x-provider-type", fallback: true });
 
   });
 });

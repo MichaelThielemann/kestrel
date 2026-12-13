@@ -16,7 +16,7 @@ import { failure } from "@michaelthielemann/kestrel/errors";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { err, ok } from "@michaelthielemann/kestrel/result";
 import module, { configSchema } from "./module.ts";
-import { DEFAULT_LIMIT_INPUT_PIXELS, DEFAULT_RENDER_TIMEOUT_MS, FRAMING, HIDDEN, ITEMS, JOBS, RETIRED, SIZES, VARIANTS, createImages, whenIdle, type Config, type Images } from "./impl.ts";
+import { DEFAULT_LIMIT_INPUT_PIXELS, DEFAULT_RENDER_TIMEOUT_MS, FRAMING, HIDDEN, ITEMS, JOBS, PRUNED, RETIRED, SIZES, VARIANTS, createImages, whenIdle, type Config, type Images } from "./impl.ts";
 import type { Renderer } from "./generate.ts";
 import type { Size } from "./sizes.ts";
 
@@ -52,7 +52,7 @@ function ownCollectionsOnly(store: Persistence, reached: Set<string>): Persisten
 const quiet: Logger = { step() {}, info() {}, error() {} };
 const THUMB: Size = { name: "thumb", width: 32, fit: "inside", format: "webp", quality: 82 };
 const HERO: Size = { name: "hero", width: 48, fit: "inside", format: "original", quality: 82 };
-const MEDIA_CONFIG: MediaConfig = { allowedTypes: ["*"], deniedTypes: [], maxBytes: 1_000_000, locales: [], prefix: "media/", publicPath: "/media", publicCopy: { prefix: "site/" }, uploadStaleAfterMs: 900000, anonymousList: "ids" };
+const MEDIA_CONFIG: MediaConfig = { allowedTypes: ["*"], deniedTypes: [], maxBytes: 1_000_000, locales: [], prefix: "media/", publicPath: "/media", publicCopy: { prefix: "site/" }, uploadStaleAfterMs: 900000, unstrippableImages: "store", anonymousList: "ids" };
 const IMAGES_CONFIG: Config = { prefix: "media-variants/", publicPath: "/media", publicCopy: { prefix: "site/" }, chunk: 2, staleAfterMs: 60000, maxAttempts: 1, renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS, limitInputPixels: DEFAULT_LIMIT_INPUT_PIXELS };
 const renderer: Renderer = async (_data, size, planned) => {
   if (size.name === "card") throw new Error("this size never renders");
@@ -210,7 +210,7 @@ describe("images/default: storage boundary", { timeout: 60_000 }, () => {
   it("reaches no collection but its own through a full lifecycle while media-default's collection holds ready items", async () => {
     const reached = new Set<string>();
     await runLifecycle(directly((store) => ownCollectionsOnly(store, reached)), false);
-    expect([...reached].sort()).toEqual([FRAMING, HIDDEN, ITEMS, JOBS, RETIRED, SIZES, VARIANTS].sort());
+    expect([...reached].sort()).toEqual([FRAMING, HIDDEN, ITEMS, JOBS, PRUNED, RETIRED, SIZES, VARIANTS].sort());
   });
 
   it("runs the same lifecycle through the module's own setup on the store that holds media-default's collection, guarded only by the handle setup hands it", async () => {

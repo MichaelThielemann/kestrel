@@ -99,7 +99,7 @@ function addImage(media: FakeMedia, id: string, data: Uint8Array, contentType = 
 describe("images/default configSchema", () => {
   it("applies defaults", () => {
     const parsed = configSchema.parse({});
-    expect(parsed).toEqual({ prefix: "media-variants/", publicPath: "/media", chunk: 20, staleAfterMs: 60000, maxAttempts: 5, renderTimeoutMs: 30000, limitInputPixels: 50000000, storageMigrations: "check" });
+    expect(parsed).toEqual({ prefix: "media-variants/", publicPath: "/media", chunk: 20, staleAfterMs: 60000, maxAttempts: 5, renderTimeoutMs: 30000, limitInputPixels: 70000000, storageMigrations: "check" });
     expect(parsed.publicCopy).toBeUndefined();
   });
 

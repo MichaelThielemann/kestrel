@@ -4,6 +4,7 @@ export const SIZES = "images_sizes";
 export const VARIANTS = "images_variants";
 export const JOBS = "images_jobs";
 export const RETIRED = "images_retired";
+export const PRUNED = "images_pruned";
 export const HIDDEN = "images_hidden";
 export const FRAMING = "images_framing";
 export const ITEMS = "images_items";
@@ -14,5 +15,8 @@ export const VARIANTS_SCHEMA: Schema = { mediaId: "string", size: "string", slot
 /** The schema of {@link RETIRED} this release reads and writes. */
 export const RETIRED_SCHEMA: Schema = { mediaId: "string", file: "string", slot: { type: "string", unique: true }, retiredAt: "number" };
 
+/** The schema of {@link PRUNED} this release reads and writes. */
+export const PRUNED_SCHEMA: Schema = { mediaId: "string", file: "string", slot: { type: "string", unique: true }, prunedAt: "number" };
+
 /** Every collection this module stores; the persistence handle it is given reaches these and no other. */
-export const COLLECTIONS: readonly string[] = [SIZES, VARIANTS, JOBS, RETIRED, HIDDEN, FRAMING, ITEMS];
+export const COLLECTIONS: readonly string[] = [SIZES, VARIANTS, JOBS, RETIRED, PRUNED, HIDDEN, FRAMING, ITEMS];

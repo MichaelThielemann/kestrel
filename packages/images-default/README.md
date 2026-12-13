@@ -14,7 +14,7 @@ through it: whether an item exists and is ready, its type, the type the provider
 its size, stored dimensions, folder and display name, and its bytes. It never reads another module's
 collection or a storage key of the original. The module's setup wraps the `persistence@1` handle
 with `ownedPersistence` before `createImages` ever sees it, so the only handle the implementation
-holds reaches `images_sizes`, `images_variants`, `images_jobs`, `images_retired`, `images_hidden`, `images_framing` and `images_items` (`COLLECTIONS`),
+holds reaches `images_sizes`, `images_variants`, `images_jobs`, `images_retired`, `images_pruned`, `images_hidden`, `images_framing` and `images_items` (`COLLECTIONS`),
 and any other collection is a wiring error that names this module. Boot fails when no active module provides `media@1`
 (`missing-provider`), and a config that still sets the removed `media` option fails its schema.
 
@@ -83,7 +83,7 @@ below).
 Config: `sizes` (defaults `thumb 320, small 640, medium 1024, large 1600, xl 2400`, all
 `inside`/`webp`/82), `prefix`, `publicPath` (default `/media`), `publicCopy` (optional `{ prefix }`),
 `chunk`, `staleAfterMs`, `maxAttempts` (default 5), `renderTimeoutMs` (default 30000, and below
-`staleAfterMs`, or the config fails its schema), `limitInputPixels` (default 50000000, see below).
+`staleAfterMs`, or the config fails its schema), `limitInputPixels` (default 70000000, see below).
 Steps: `images.register` (`VALIDATION` on an empty or malformed list, `CONFLICT` on a config
 collision), `images.listSizes`, `images.plan` (id from params/payload/event; places without
 rendering), `images.generate` (id from params/payload/event; `VALIDATION` without an id, `NOT_FOUND`
@@ -94,7 +94,7 @@ than `staleAfterMs`, with a row left `planned` or in `error` for longer than `st
 row of a declared size planned with another spec than the size now has and untouched for longer than
 `staleAfterMs` while no sync job runs, and any recent item with no rows at all; `CONFLICT` once `close()` has begun), `images.retryFailed`
 (`NOT_FOUND` for an id `media@1` does not report as ready), `images.prune` (`VALIDATION` for a name that is still declared or
-has no variants; deletes the variants with their paths), `images.readStatus`, `images.remove`
+has neither variants nor retired paths; deletes the variants with their paths), `images.readStatus`, `images.remove`
 (`VALIDATION` without an id), `images.removeMany` (after `media.listFolderItems` or
 `media.removeFolder`, reads `result.ids`), `images.setFraming` (see "Focus and crop"),
 `images.attach` (adds `available`, `variants[]`, `variantCounts`, `focus` and `framing` to `result`;
@@ -148,8 +148,8 @@ until its cache entry expires. It removes the copies and the blob, then the row,
 process may have written one in between; the row goes last, so a prune that fails partway can be repeated, and the size
 stays in the item's `variants[]` until it is repeated. `images.prune` raises `images.variantsChanged` for
 the items it reached, and a retry goes on with the items it did not reach and answers `VALIDATION` once no
-row of the size is left. A size that has no variant row left is refused with `VALIDATION`, so paths retired by
-earlier prunes, or by a format change of a size that has no row, stay until the item is deleted. `images.serve` and the content rule below treat a retired file exactly like a variant row
+row of the size is left. Each removed path leaves a record in `images_pruned` that serves nothing and only remembers that the path held bytes: a size registered again at it starts its render count at one, so its first render gets a `?v=` (see below), and the records go with the item. A size is accepted while a variant row or a retired path of it is left, and refused with `VALIDATION` once neither is, so paths retired by
+a 6.x prune or by a format change of a size that has no row any more go with `images.prune` of that size name. `images.serve` and the content rule below treat a retired file exactly like a variant row
 that never got its render: always the original's bytes and type. This is what lets a page published
 before a format changed keep working without a republish; only `images.attach`'s own
 `variants[]` stops listing the retired path for pages rendered afterwards.
@@ -500,7 +500,7 @@ whose render fails this way is left `planned`, not counted as an attempt, and ha
 background loop to place and render right after the request.
 
 **The size of an original** is capped by `limitInputPixels`, the most pixels (width times height) an
-original may have; the default is 50000000, which covers 45-megapixel camera files. An original above it is rejected
+original may have; the default is 70000000, which covers camera and phone files up to the 64-megapixel class. An original above it is rejected
 from its header before any pixel is decoded, so it counts as not decodable: its variants are `failed` with
 `cannot decode`, and their paths keep answering the original. A PNG with Adam7 interlacing of 16383 x 16383
 pixels is a few dozen kilobytes and needs close to 900 MB to render each size, which the default refuses.
@@ -580,7 +580,7 @@ A build that bundles these libraries is subject to those licences when it is pas
 | `staleAfterMs` | integer | no | `60000` |
 | `maxAttempts` | integer | no | `5` |
 | `renderTimeoutMs` | integer | no | `30000` |
-| `limitInputPixels` | integer | no | `50000000` |
+| `limitInputPixels` | integer | no | `70000000` |
 | `storageMigrations` | enum | no | `"check"` |
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
@@ -592,7 +592,7 @@ A build that bundles these libraries is subject to those licences when it is pas
 | `images.sync` | Start a sync job, or resume a paused/error/stale one | – | `result` | – | { id: string, state: "running" \| "paused" \| "done" \| "error", total: number, done: number, failed: number, cursor: string, startedAt: number, updatedAt: number, finishedAt: number \| null, error: string \| null, … } | 409 a fresh job is already running | – | no |
 | `images.resume` | Place and render any item left unfinished (a repair pass), then resume a paused/error/stale sync job, or no-op (for cron) | – | `result` | – | object \| null | 409 images are shutting down | – | no |
 | `images.retryFailed` | Put every variant that gave up after maxAttempts back to pending with a fresh attempt budget – all of them, or one media item's (id from params.id or payload.id) – and start the work that regenerates them | – | `result` | { id?: string } | { variants: number, media: number, job: object \| null, … } | 404 media item not found or not ready; 409 images are shutting down | – | no |
-| `images.prune` | Delete the variants of sizes that are no longer declared together with their paths (blob, row, public copy and retired paths), which then answer 404 | – | `result` | { sizes: string[] } | { sizes: number, variants: number, … } | 400 missing sizes, or a name is still declared or has no variants | – | no |
+| `images.prune` | Delete the variants of sizes that are no longer declared together with their paths (blob, row, public copy and retired paths), which then answer 404 | – | `result` | { sizes: string[] } | { sizes: number, variants: number, … } | 400 missing sizes, or a name is still declared or has neither variants nor retired paths | – | no |
 | `images.readStatus` | Sizes with usage/variant counts, current job, the variants that gave up with their last error, and sizes whose variants are left over from a size the code no longer declares | – | `result` | – | { sizes: object[], job: object \| null, orphaned: object, registrySeen: boolean, failed: object, … } | – | – | no |
 | `images.remove` | Delete one media item's variants and retired paths (blob + rows) | `params.id` | – | – | – | 400 missing id | – | no |
 | `images.removeMany` | Delete variants for every id in result.ids (from media.listFolderItems, media.removeFolder or media.purge) | `result.ids` | – | – | – | – | – | no |

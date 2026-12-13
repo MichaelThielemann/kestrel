@@ -13,7 +13,7 @@ import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { z } from "zod";
-import { FRAMING, HIDDEN, ITEMS, JOBS, RETIRED, RETIRED_SCHEMA, SIZES, VARIANTS, VARIANTS_SCHEMA } from "./collections.ts";
+import { FRAMING, HIDDEN, ITEMS, JOBS, PRUNED, PRUNED_SCHEMA, RETIRED, RETIRED_SCHEMA, SIZES, VARIANTS, VARIANTS_SCHEMA } from "./collections.ts";
 import { framingView, type FramingView } from "./framed.ts";
 import { EMPTY_FRAMING, effectiveCrop, formatCrop, parseCrop, parseFraming, type Framing, type PixelCrop, type Rect } from "./framing.ts";
 import { contentTypeOf, DEFAULT_LIMIT_INPUT_PIXELS, eligible, ELIGIBLE, render } from "./generate.ts";
@@ -23,7 +23,7 @@ import { DEFAULT_SIZES, mergeSizes, sizeSchema, spec } from "./sizes.ts";
 import type { Size, SizeRow } from "./sizes.ts";
 import type { configSchema } from "./module.ts";
 
-export { COLLECTIONS, FRAMING, HIDDEN, ITEMS, JOBS, RETIRED, RETIRED_SCHEMA, SIZES, VARIANTS, VARIANTS_SCHEMA } from "./collections.ts";
+export { COLLECTIONS, FRAMING, HIDDEN, ITEMS, JOBS, PRUNED, PRUNED_SCHEMA, RETIRED, RETIRED_SCHEMA, SIZES, VARIANTS, VARIANTS_SCHEMA } from "./collections.ts";
 
 export { DEFAULT_LIMIT_INPUT_PIXELS };
 export const DEFAULT_MAX_ATTEMPTS = 5;
@@ -78,6 +78,15 @@ export interface Retired extends Document {
   /** `<mediaId>/<file>`; unique, so a file is retired at most once. */
   slot: string;
   retiredAt: number;
+}
+
+/** A path `images.prune` removed: it answers nothing, and only remembers that it held bytes, so a size registered again at it starts its render count at one. */
+export interface Pruned extends Document {
+  mediaId: string;
+  file: string;
+  /** `<mediaId>/<file>`; unique. */
+  slot: string;
+  prunedAt: number;
 }
 
 /** Whether a media item's variants are hidden: without public copies, not served and not exported until it is shown again. */
@@ -340,6 +349,7 @@ export async function createImages(config: Config, deps: { blobs: Blobstore; db:
     [VARIANTS, VARIANTS_SCHEMA],
     [JOBS, { state: "string", total: "number", done: "number", failed: "number", cursor: "string", startedAt: "number", updatedAt: "number", finishedAt: "json", error: "json" }],
     [RETIRED, RETIRED_SCHEMA],
+    [PRUNED, PRUNED_SCHEMA],
     [HIDDEN, { mediaId: { type: "string", unique: true }, hidden: "boolean", version: "number", updatedAt: "number" }],
     [FRAMING, { mediaId: { type: "string", unique: true }, focus: "json", crops: "json", width: "number", height: "number", updatedAt: "number" }],
     [ITEMS, { mediaId: { type: "string", unique: true }, writer: "string", writerUntil: "number", request: "string", redo: "boolean", updatedAt: "number" }],
@@ -1051,13 +1061,22 @@ export async function createImages(config: Config, deps: { blobs: Blobstore; db:
     };
   }
 
+  async function heldBytes(mediaId: string, file: string): Promise<Result<boolean, KestrelError>> {
+    const slot = slotOf(mediaId, file);
+    const retired = await db.findOne<Retired>(RETIRED, { slot });
+    if (isErr(retired)) return retired;
+    if (retired.value !== null) return ok(true);
+    const pruned = await db.findOne<Pruned>(PRUNED, { slot });
+    return isErr(pruned) ? pruned : ok(pruned.value !== null);
+  }
+
   async function newRows(item: MediaFile, sizes: Size[], decodable: boolean, ow: number, oh: number, framing: Framing | null): Promise<Result<NewVariant[], KestrelError>> {
     const rows: NewVariant[] = [];
     for (const size of sizes) {
       const row = newRow(item, size, decodable, ow, oh, framing);
-      const retired = await db.findOne<Retired>(RETIRED, { slot: slotOf(item.id, fileOf(row)) });
-      if (isErr(retired)) return retired;
-      rows.push(retired.value === null ? row : { ...row, renders: 1 });
+      const held = await heldBytes(item.id, fileOf(row));
+      if (isErr(held)) return held;
+      rows.push(held.value ? { ...row, renders: 1 } : row);
     }
     return ok(rows);
   }
@@ -1124,6 +1143,10 @@ export async function createImages(config: Config, deps: { blobs: Blobstore; db:
       if (isErr(fresh)) return fresh;
       const created = await db.createMany<Variant>(VARIANTS, fresh.value);
       if (isErr(created)) return created;
+      for (const row of created.value) {
+        const taken = await db.deleteMany(PRUNED, { slot: slotOf(item.id, fileOf(row)) });
+        if (isErr(taken)) return taken;
+      }
       touch();
       toPlace.push(...created.value);
     }
@@ -1134,9 +1157,9 @@ export async function createImages(config: Config, deps: { blobs: Blobstore; db:
       const retired = await db.createOne<Retired>(RETIRED, { mediaId, file: oldFile, slot: slotOf(mediaId, oldFile), retiredAt: now() });
       if (isErr(retired) && retired.error.code !== "CONFLICT") return retired;
       const fresh = newRow(item, size, decodable, ow, oh, framing);
-      const heldBefore = await db.findOne<Retired>(RETIRED, { slot: slotOf(mediaId, fileOf(fresh)) });
+      const heldBefore = await heldBytes(mediaId, fileOf(fresh));
       if (isErr(heldBefore)) return heldBefore;
-      const renders = (row.renders ?? 0) + (heldBefore.value === null ? 0 : 1);
+      const renders = (row.renders ?? 0) + (heldBefore.value ? 1 : 0);
       const may = await mayWrite(lease, false);
       if (isErr(may) || !may.value) return isErr(may) ? may : ok({ changed });
       const replanned = await updateAsRead(row, { key: fresh.key, format: fresh.format, spec: fresh.spec, width: fresh.width, height: fresh.height, bytes: 0, state: "planned", error: fresh.error, attempts: 0, updatedAt: now(), crop: fresh.crop, renderedCrop: "", renders, originalWidth: fresh.originalWidth, originalHeight: fresh.originalHeight });
@@ -1151,6 +1174,8 @@ export async function createImages(config: Config, deps: { blobs: Blobstore; db:
       }
       const current = await db.deleteMany(RETIRED, { slot: slotOf(mediaId, fileOf(replanned.value)) });
       if (isErr(current)) return current;
+      const taken = await db.deleteMany(PRUNED, { slot: slotOf(mediaId, fileOf(replanned.value)) });
+      if (isErr(taken)) return taken;
       if (config.publicCopy !== undefined) {
         const overwritten = await putCopyHeld(lease, oldFile, original.data, original.publishedType);
         if (isErr(overwritten)) return overwritten;
@@ -1261,6 +1286,10 @@ export async function createImages(config: Config, deps: { blobs: Blobstore; db:
       if (isErr(fresh)) return fresh;
       const created = await db.createMany<Variant>(VARIANTS, fresh.value);
       if (isErr(created)) return created;
+      for (const row of created.value) {
+        const taken = await db.deleteMany(PRUNED, { slot: slotOf(item.id, fileOf(row)) });
+        if (isErr(taken)) return taken;
+      }
       touch();
       for (const row of created.value) byName.set(row.size, row);
       if (!decodable) {
@@ -1641,6 +1670,8 @@ export async function createImages(config: Config, deps: { blobs: Blobstore; db:
       }
       if (page.value.items.length < PAGE) break;
     }
+    const forgotten = await db.deleteMany(PRUNED, { mediaId });
+    if (isErr(forgotten)) return forgotten;
     if (config.publicCopy !== undefined) {
       const treePrefix = `${publicTree()}${mediaId}/variants/`;
       const listed = await blobs.list(treePrefix);
@@ -1666,6 +1697,28 @@ export async function createImages(config: Config, deps: { blobs: Blobstore; db:
     return ok(removed);
   }
 
+  async function retiredPathsOf(name: string): Promise<Result<Retired[], KestrelError>> {
+    const found: Retired[] = [];
+    const walked = await eachRow<Retired>(RETIRED, {}, async (row) => {
+      if (sizeNameOf(row.file) === name) found.push(row);
+      return ok(undefined);
+    });
+    return isErr(walked) ? walked : ok(found);
+  }
+
+  async function deleteRetiredPath(row: Retired): Promise<Result<void, KestrelError>> {
+    const remembered = await db.createOne<Pruned>(PRUNED, { mediaId: row.mediaId, file: row.file, slot: slotOf(row.mediaId, row.file), prunedAt: now() });
+    if (isErr(remembered) && remembered.error.code !== "CONFLICT") return remembered;
+    if (config.publicCopy !== undefined) {
+      const droppedCopy = await blobs.remove(copyKey(row.mediaId, row.file));
+      if (isErr(droppedCopy)) return droppedCopy;
+    }
+    const dropped = await db.deleteOne(RETIRED, row.id);
+    if (isErr(dropped)) return dropped;
+    if (config.publicCopy === undefined) return ok(undefined);
+    return blobs.remove(copyKey(row.mediaId, row.file));
+  }
+
   async function deleteVariantPaths(variantId: string): Promise<Result<Variant | null, KestrelError>> {
     const found = await db.findOne<Variant>(VARIANTS, { id: variantId });
     if (isErr(found)) return found;
@@ -1684,6 +1737,10 @@ export async function createImages(config: Config, deps: { blobs: Blobstore; db:
       if (isErr(page)) return page;
       retiredPaths.push(...page.value.items.filter((row) => sizeNameOf(row.file) === variant.size));
       if (page.value.items.length < PAGE) break;
+    }
+    for (const file of [fileOf(variant), ...retiredPaths.map((row) => row.file)]) {
+      const remembered = await db.createOne<Pruned>(PRUNED, { mediaId, file, slot: slotOf(mediaId, file), prunedAt: now() });
+      if (isErr(remembered) && remembered.error.code !== "CONFLICT") return remembered;
     }
     if (config.publicCopy !== undefined) {
       for (const file of [fileOf(variant), ...retiredPaths.map((row) => row.file)]) {
@@ -1751,6 +1808,8 @@ export async function createImages(config: Config, deps: { blobs: Blobstore; db:
     if (isErr(variants)) return variants;
     const retired = await eachRow<Retired>(RETIRED, {}, collect);
     if (isErr(retired)) return retired;
+    const pruned = await eachRow<Pruned>(PRUNED, {}, collect);
+    if (isErr(pruned)) return pruned;
     const marked = await eachRow<Hidden>(HIDDEN, {}, collect);
     if (isErr(marked)) return marked;
     const framings = await eachRow<FramingRow>(FRAMING, {}, collect);
@@ -1964,7 +2023,10 @@ export async function createImages(config: Config, deps: { blobs: Blobstore; db:
         if (declared.has(name)) return err(failure("VALIDATION", `images: size "${name}" is a declared size, not an orphan`));
         const used = await db.count(VARIANTS, { size: name });
         if (isErr(used)) return used;
-        if (used.value === 0) return err(failure("VALIDATION", `images: size "${name}" has no variants`));
+        if (used.value > 0) continue;
+        const left = await retiredPathsOf(name);
+        if (isErr(left)) return left;
+        if (left.value.length === 0) return err(failure("VALIDATION", `images: size "${name}" has no variants`));
       }
       let sizesDeleted = 0;
       let variantsDeleted = 0;
@@ -1989,6 +2051,12 @@ export async function createImages(config: Config, deps: { blobs: Blobstore; db:
             variantsDeleted += 1;
           }
           if (page.value.items.length < PAGE) break;
+        }
+        const left = await retiredPathsOf(name);
+        if (isErr(left)) return left;
+        for (const row of left.value) {
+          const dropped = await exclusive(row.mediaId, () => deleteRetiredPath(row));
+          if (isErr(dropped)) return dropped;
         }
         sizesDeleted += 1;
       }

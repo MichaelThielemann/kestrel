@@ -500,7 +500,7 @@ describe("images/default ?v= of a re-rendered variant", () => {
     for (const images of [planner, later]) await images.close();
   });
 
-  it("gives a size registered again after a prune its plain path, since the prune removed everything at it", async () => {
+  it("gives a size registered again after a prune a query on its first render, since its path held bytes before", async () => {
     const w = await world();
     const images = await w.open([THUMB, SQUARE]);
     expectOk(await images.generate("m1"));
@@ -513,7 +513,7 @@ describe("images/default ?v= of a re-rendered variant", () => {
     expectOk(await grown.plan(["m1"]));
     expectOk(await grown.generate("m1"));
     expect((await rowsBySize(w)).get("square")).toMatchObject({ state: "done" });
-    expect(await squarePath(w, grown)).toBe(SQUARE_PATH);
+    expect(await squarePath(w, grown)).toMatch(VERSIONED_SQUARE);
     for (const open of [images, narrowed, grown]) await open.close();
   });
 
@@ -566,7 +566,7 @@ describe("images/default ?v= of a re-rendered variant", () => {
     for (const open of [images, original, back]) await open.close();
   });
 
-  it("gives a format change back to a path a pruned size rendered before its plain path, since the prune removed it", async () => {
+  it("gives a format change back to a path a pruned size rendered before a query on its first render there", async () => {
     const w = await world();
     const images = await w.open([THUMB, SQUARE]);
     expectOk(await images.generate("m1"));
@@ -583,7 +583,7 @@ describe("images/default ?v= of a re-rendered variant", () => {
     expectOk(await back.generate("m1"));
 
     expect((await rowsBySize(w)).get("square")).toMatchObject({ state: "done", format: "webp" });
-    expect(await squarePath(w, back)).toBe(SQUARE_PATH);
+    expect(await squarePath(w, back)).toMatch(VERSIONED_SQUARE);
     for (const open of [images, narrowed, original, back]) await open.close();
   });
 
