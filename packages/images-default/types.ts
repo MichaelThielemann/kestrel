@@ -1,10 +1,15 @@
 import type { Introspection } from "@michaelthielemann/kestrel";
-import type { Document } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
+import type { Events } from "@michaelthielemann/kestrel-contracts/events";
+import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
+import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
+import type { Logger } from "@michaelthielemann/kestrel/logger";
 import type { Result } from "@michaelthielemann/kestrel/result";
 import type { z } from "zod";
 import type { FramingView } from "./framed.ts";
 import type { Framing, Rect } from "./framing.ts";
+import type { Renderer } from "./generate.ts";
 import type { SizeRow } from "./sizes.ts";
 import type { configSchema } from "./module.ts";
 
@@ -212,4 +217,13 @@ export interface RenderSignals {
 export interface Original {
   data: Uint8Array;
   publishedType: string;
+}
+
+export interface ImagesDeps {
+  blobs: Blobstore;
+  db: Persistence;
+  media: MediaFiles;
+  logger: Logger;
+  render?: Renderer;
+  events?: Events;
 }

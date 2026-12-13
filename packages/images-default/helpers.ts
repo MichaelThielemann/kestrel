@@ -1,7 +1,7 @@
 import { publicFormOf } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
-import type { Variant, VariantState } from "./types.ts";
+import type { Config, Variant, VariantState } from "./types.ts";
 import type { Framing, Rect } from "./framing.ts";
 import { type Size, sizeSchema } from "./sizes.ts";
 
@@ -109,4 +109,8 @@ export function isEmptyFraming(framing: Framing): boolean {
 export function trashVersionOf(versions: Readonly<Record<string, number>> | undefined, mediaId: string): number | undefined {
   const version = versions?.[mediaId];
   return version !== undefined && Number.isSafeInteger(version) && version >= 0 ? version : undefined;
+}
+
+export function publicTreeOf(config: Config): string {
+  return `${config.publicCopy?.prefix ?? ""}${config.publicPath.slice(1)}/`;
 }

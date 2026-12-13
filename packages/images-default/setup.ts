@@ -1,0 +1,82 @@
+import { randomUUID } from "node:crypto";
+import type { Schema } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { KestrelError } from "@michaelthielemann/kestrel/errors";
+import { isErr, type Result } from "@michaelthielemann/kestrel/result";
+import type { Config, ImagesDeps, Job, Variant } from "./types.ts";
+import type { Env, State } from "./env.ts";
+import { DEFAULT_MAX_ATTEMPTS, publicTreeOf } from "./helpers.ts";
+import { FRAMING, HIDDEN, ITEMS, JOBS, PRUNED, PRUNED_SCHEMA, RETIRED, RETIRED_SCHEMA, SIZES, VARIANTS, VARIANTS_SCHEMA } from "./collections.ts";
+import { render, type Renderer } from "./generate.ts";
+import { DEFAULT_SIZES, mergeSizes, type Size } from "./sizes.ts";
+
+export async function prepareEnv(config: Config, deps: ImagesDeps, now: () => number): Promise<{ env: Env; state: State }> {
+  const { blobs, db, logger } = deps;
+  const library = deps.media;
+  const renderImage: Renderer = deps.render ?? render;
+  const bus = deps.events;
+
+  const collections: Array<[string, Schema]> = [
+    [SIZES, { name: "string", width: "number", height: "number", fit: "string", format: "string", quality: "number", source: "string", updatedAt: "number" }],
+    [VARIANTS, VARIANTS_SCHEMA],
+    [JOBS, { state: "string", total: "number", done: "number", failed: "number", cursor: "string", startedAt: "number", updatedAt: "number", finishedAt: "json", error: "json" }],
+    [RETIRED, RETIRED_SCHEMA],
+    [PRUNED, PRUNED_SCHEMA],
+    [HIDDEN, { mediaId: { type: "string", unique: true }, hidden: "boolean", version: "number", updatedAt: "number" }],
+    [FRAMING, { mediaId: { type: "string", unique: true }, focus: "json", crops: "json", width: "number", height: "number", updatedAt: "number" }],
+    [ITEMS, { mediaId: { type: "string", unique: true }, writer: "string", writerUntil: "number", request: "string", redo: "boolean", updatedAt: "number" }],
+  ];
+  for (const [collection, schema] of collections) {
+    const prepared = await db.ensureCollection(collection, schema);
+    if (isErr(prepared)) throw new Error(`images/default: cannot prepare collection "${collection}": ${prepared.error.message}`);
+  }
+
+  for (const collection of [VARIANTS, RETIRED]) {
+    const unslotted = await db.count(collection, { slot: { eq: null } });
+    if (isErr(unslotted)) throw new Error(`images/default: cannot check "${collection}": ${unslotted.error.message}`);
+    if (unslotted.value > 0) {
+      throw new Error(`images/default: ${unslotted.value} row(s) in "${collection}" have no slot – they were written before 6.0.0 and this version does not read them; convert them with the storage migration images-default:variant-slots: set storageMigrations: "apply", or run \`kestrel upgrade migrate --db <file> --blobs-dir <dir>\` on a copy of the data`);
+    }
+  }
+
+  const baseSizes: Size[] = config.sizes ?? DEFAULT_SIZES;
+  const baseSource: "default" | "config" = config.sizes ? "config" : "default";
+  const maxAttempts = config.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
+
+  const staleSizeRows = await db.deleteMany(SIZES, {});
+  if (isErr(staleSizeRows)) throw new Error(`images/default: cannot drop persisted size rows: ${staleSizeRows.error.message}`);
+  if (staleSizeRows.value > 0) logger.info(`images/default: dropped ${staleSizeRows.value} persisted size rows, sizes are rebuilt from config and images.register`);
+
+  if (config.publicCopy !== undefined) {
+    const tree = publicTreeOf(config);
+    if (tree.startsWith(config.prefix) || config.prefix.startsWith(tree)) {
+      throw new Error(`images/default: publicCopy tree "${tree}" and prefix "${config.prefix}" overlap – the public copies must not share a prefix with the stored files`);
+    }
+  }
+
+  const initialSizes = mergeSizes(baseSizes, baseSource, []);
+  if (isErr(initialSizes)) throw new Error(`images/default: ${initialSizes.error.message}`);
+
+  const latestJob = await db.findMany<Job>(JOBS, {}, { sort: { startedAt: "desc" }, limit: 1 });
+  if (isErr(latestJob)) throw new Error(`images/default: cannot read the sync job: ${latestJob.error.message}`);
+
+  return {
+    env: { config, blobs, db, logger, library, renderImage, bus, now, baseSizes, baseSource, maxAttempts, writerId: randomUUID() },
+    state: {
+      effective: initialSizes.value,
+      registrySeen: false,
+      closed: false,
+      currentJobId: latestJob.value.items[0]?.id ?? null,
+      loopActive: false,
+      stopRequested: false,
+      idleWaiters: [],
+      claims: 0,
+      starting: null,
+      placingQueue: new Set<Promise<void>>(),
+      calls: new Set<Promise<unknown>>(),
+      itemTails: new Map<string, Promise<void>>(),
+      detections: new Set<Promise<void>>(),
+      waitingRenders: new Map<string, Promise<Result<Variant[], KestrelError>>>(),
+      removing: new Map<string, number>(),
+    },
+  };
+}

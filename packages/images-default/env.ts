@@ -1,0 +1,43 @@
+import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
+import type { Events } from "@michaelthielemann/kestrel-contracts/events";
+import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
+import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { KestrelError } from "@michaelthielemann/kestrel/errors";
+import type { Logger } from "@michaelthielemann/kestrel/logger";
+import type { Result } from "@michaelthielemann/kestrel/result";
+import type { Config, Job, Variant } from "./types.ts";
+import type { Renderer } from "./generate.ts";
+import type { Size, SizeRow } from "./sizes.ts";
+
+export interface Env {
+  config: Config;
+  blobs: Blobstore;
+  db: Persistence;
+  logger: Logger;
+  library: MediaFiles;
+  renderImage: Renderer;
+  bus: Events | undefined;
+  now: () => number;
+  baseSizes: Size[];
+  baseSource: "default" | "config";
+  maxAttempts: number;
+  writerId: string;
+}
+
+export interface State {
+  effective: SizeRow[];
+  registrySeen: boolean;
+  closed: boolean;
+  currentJobId: string | null;
+  loopActive: boolean;
+  stopRequested: boolean;
+  idleWaiters: Array<() => void>;
+  claims: number;
+  starting: Promise<Result<Job, KestrelError>> | null;
+  placingQueue: Set<Promise<void>>;
+  calls: Set<Promise<unknown>>;
+  itemTails: Map<string, Promise<void>>;
+  detections: Set<Promise<void>>;
+  waitingRenders: Map<string, Promise<Result<Variant[], KestrelError>>>;
+  removing: Map<string, number>;
+}
