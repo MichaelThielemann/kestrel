@@ -89,7 +89,7 @@ README of kestrel-ops lists what else makes `status` end with exit 1. For the da
 ### A start that refuses a gap in the replica
 
 An app on an empty disk rebuilds its database from the newest replica generation. When that generation has no
-`sealed.json` and its listing still lacks a WAL segment below a later one after ten listings, five seconds apart,
+`sealed.json` and its listing still lacks a WAL segment below a later one after ten listings, half a second apart,
 the start refuses instead of applying the segments after the gap, which would build a state that never existed.
 The static site stays online; the app does not start. To get it running again:
 

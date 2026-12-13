@@ -331,6 +331,11 @@ section and later are checked against the rule reference.
   holds data; its error type is now `BlobstoreError | KestrelError<"INTERNAL">`, so does `backup.run`, which declares
   the 500.
   Upgrade rule: `boot/<code>`
+- `replication-sqlite`: a start that rebuilds a missing database file refuses to start when the newest generation
+  has no `sealed.json` and its WAL segments have a gap that stays after ten listings; 6.x applied the segments after
+  the gap. The error names the `kestrel restore --at <time>` command that restores the newest complete state (see
+  Fixed).
+  Upgrade rule: none, by hand
 
 ### Added
 
