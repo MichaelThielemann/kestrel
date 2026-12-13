@@ -1122,15 +1122,16 @@ of `content.list` and `filter` is reserved for one, so the model is refused.
 There is no fix, because renaming the field in the config leaves its stored column behind and the values with it. Rename
 the field, then move the stored values: for a `persistence-sqlite` collection that is a new column and an `UPDATE` that
 copies the old one, or a `defineMigration` on the running release. `data --db <file>` counts the stored values of such a
-field first as `data/reserved-field-stored` (a column the table does not have is not counted); a field that is declared
-elsewhere than inline in `kestrel.config.*` is found by the counter through the loaded config, not by the rule.
+field as `data/reserved-field-stored`, also after the rename, while the old column is still in the table; a field that is
+declared elsewhere than inline in `kestrel.config.*` is found by the counter through the loaded config, not by the rule.
 
 #### data-reserved-field-stored
-`data/reserved-field-stored` is the count behind [`model/reserved-field-name`](#model-reserved-field-name): for each field
-named `sortable` or `filter` in the content model, the `data` command counts the non-null stored values through
-`persistence@1`, one count per locale column for a localized field, and reports every count that is not zero as a
-warning. A column the table does not have is left out. Copy the values to the renamed field with a migration before the
-update; a stored value under the old name is not read by 7.0.
+`data/reserved-field-stored` is the count behind [`model/reserved-field-name`](#model-reserved-field-name): for each
+content type, the `data` command counts the non-null stored values in the columns `sortable` and `filter` through
+`persistence@1`, one count per locale column for a localized field, and reports every field with a count that is not
+zero as a warning. It counts a column whether or not the model still declares the field, so the values left behind by a
+rename are reported until they are moved; a column the table does not have is left out. Copy the values to the renamed
+field with a migration before the update; a stored value under the old name is not read by 7.0.
 
 #### data-json-body-limit
 `data/json-body-limit` sums, for every collection of the content model, the stored size of every column of each row

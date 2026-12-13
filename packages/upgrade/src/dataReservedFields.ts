@@ -9,18 +9,26 @@ import { upgradingDocs } from "./ruleHelpers.ts";
 /** The stored values per `<type>.<field>` of every field named like a reserved one, keyed by locale (`"unlocalized"` for a field with none); `null` where the column could not be read. */
 export type ReservedFieldCounts = Record<string, Record<string, number | null>>;
 
-/** Counts the stored values under each field of the model that carries a name 7.0 reserves; a field whose column the table does not have is left out. */
+/**
+ * Counts the stored values under each reserved field name of every content type. A field the model declares is counted
+ * in the column the model gives it, `null` where the table has none; a name the model does not declare, as after the
+ * rename the finding asks for, is counted in every such column the table still holds, plain or per locale.
+ */
 export async function reservedFieldCounts(file: string, db: Persistence, model: DataContentModel): Promise<ReservedFieldCounts> {
   const counts: ReservedFieldCounts = {};
   const locales = model.locales ?? [];
   for (const [typeName, type] of Object.entries(model.types)) {
-    for (const [field, definition] of Object.entries(type.fields)) {
-      if (!RESERVED_FIELD_NAMES.includes(field)) continue;
-      const columns = existingColumns(file, typeName);
-      const targets = definition.localized === true ? locales.map((locale) => ({ locale, column: localizedColumn(field, locale) })) : [{ locale: "unlocalized", column: field }];
-      const perLocale: Record<string, number | null> = {};
-      for (const { locale, column } of targets) perLocale[locale] = columns?.has(column) === true ? await countColumn(db, typeName, column) : null;
-      counts[`${typeName}.${field}`] = perLocale;
+    const columns = existingColumns(file, typeName);
+    for (const field of RESERVED_FIELD_NAMES) {
+      const definition = type.fields[field];
+      const plain = [{ locale: "unlocalized", column: field }];
+      const perLocale = locales.map((locale) => ({ locale, column: localizedColumn(field, locale) }));
+      const candidates = definition === undefined ? [...plain, ...perLocale] : definition.localized === true ? perLocale : plain;
+      const targets = definition === undefined ? candidates.filter((target) => columns?.has(target.column) === true) : candidates;
+      if (targets.length === 0) continue;
+      const found: Record<string, number | null> = {};
+      for (const { locale, column } of targets) found[locale] = columns?.has(column) === true ? await countColumn(db, typeName, column) : null;
+      counts[`${typeName}.${field}`] = found;
     }
   }
   return counts;

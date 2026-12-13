@@ -57,6 +57,29 @@ describe("data/reserved-field-stored", () => {
     expect(reservedFieldFindings({ "articles.filter": { unlocalized: null } })).toEqual([]);
   });
 
+  it("counts the columns of a field the model no longer declares after the rename", async () => {
+    const root = await contentProjectRoot({ locales: ["de", "en"], types: { articles: { kind: "multi", fields: { title: { type: "text" }, sortOrder: { type: "boolean" }, filterText: { type: "text", localized: true } } } } });
+    const file = join(dir, "kestrel.db");
+    const db = createPersistenceSqlite({ file });
+    await db.ensureCollection("articles", { title: "string", sortable: "boolean", filter__de: "string", filter__en: "string" });
+    await db.createOne("articles", { id: "1", title: "a", sortable: true, filter__de: "x", filter__en: null });
+    await db.createOne("articles", { id: "2", title: "b", sortable: null, filter__de: null, filter__en: null });
+    db.close();
+    const found = (await runDataStep(file, root)).report?.findings.filter((f) => f.rule === "data/reserved-field-stored") ?? [];
+    expect(found.map((f) => f.where.path).sort()).toEqual(["articles.filter", "articles.sortable"]);
+    expect(found.find((f) => f.where.path === "articles.sortable")?.message).toContain("1 stored value(s)");
+    expect(found.find((f) => f.where.path === "articles.filter")?.message).toMatch(/1 in "de".*0 in "en"/);
+  });
+
+  it("stays silent about a reserved name the table has no column for and the model does not declare", async () => {
+    const root = await contentProjectRoot({ types: { articles: { kind: "multi", fields: { title: { type: "text" } } } } });
+    const file = join(dir, "kestrel.db");
+    const db = createPersistenceSqlite({ file });
+    await db.ensureCollection("articles", { title: "string", sortable: "boolean" });
+    db.close();
+    expect((await runDataStep(file, root)).report?.findings).toEqual([]);
+  });
+
   it("finds nothing for a model without these names", async () => {
     const root = await contentProjectRoot({ types: { articles: { kind: "multi", fields: { title: { type: "text" } } } } });
     const file = join(dir, "kestrel.db");
