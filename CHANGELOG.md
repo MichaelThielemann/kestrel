@@ -270,6 +270,10 @@ section and later are checked against the rule reference.
   is not `multipart/form-data`, the smaller of the two with their configuration defaults, and
   `DEFAULT_MAX_BODY_BYTES` (10 MiB) names the default of `http.maxBodyBytes`. `kestrel upgrade data` measures stored
   documents against the limit a project's config yields.
+- `core`: `cronSyntaxProblems(expression)` returns the parts of a cron expression outside the documented syntax, one
+  message per part; the boot and `kestrel upgrade check` use it.
+- `content-default`: `RESERVED_FIELDS`, the field names a content type may not declare (`sortable`, `filter`), is
+  exported from `@michaelthielemann/kestrel-content-default/impl`.
 - `site-default`: every `VALIDATION` field error of a save that `site.indexPath` refuses carries a stable `reason` code
   and the values its message names, as `taken`, `reserved` and `locale` did: `ownParent`, `parentMissing`,
   `homeHasNoChildren`, `homeHasNoParent`, `cycle`, `tooDeep`, `parentWithoutSlug` (with `locale` and the nearest
