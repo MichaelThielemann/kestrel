@@ -1810,7 +1810,7 @@ any step runs.
 
 `transfer-default` admits an import entry of up to 8 MiB (`maxEntryBytes`), so an import can store a document that no
 editor can save any more, because saving sends the whole document as one JSON body. `kestrel check` does not read stored
-documents, so it cannot report them. To find the largest documents of a collection, run this against a copy of the
+documents, so it cannot report them. To find the largest documents of a collection with `persistence-sqlite`, run this against a copy of the
 database (here the collection `pages`; the byte count is the stored size of every field, close to the size of the
 JSON body an editor sends):
 

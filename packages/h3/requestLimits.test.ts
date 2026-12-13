@@ -1,11 +1,11 @@
 import { createServer, request, type Server } from "node:http";
 import { connect, type AddressInfo } from "node:net";
 import { createApp, toNodeListener, toWebHandler } from "h3";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { DEFAULT_JSON_BODY_READ_TIMEOUT_MS, boot, defineModule, definePipeline, ok, silentLogger, type Context, type Kestrel } from "@michaelthielemann/kestrel";
+import { boot, defineModule, definePipeline, ok, silentLogger, type Context, type Kestrel } from "@michaelthielemann/kestrel";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
-import { createKestrelHandler } from "./index.ts";
+import { DEFAULT_JSON_BODY_READ_TIMEOUT_MS, createKestrelHandler } from "./index.ts";
 
 const LIMIT = 256 * 1024;
 const CHUNK = 16 * 1024;
@@ -469,6 +469,35 @@ describe("h3 adapter body read timeout", () => {
     served = await h3Adapter();
     expect(await slowUpload(served.base, 300)).toBe(200);
     expect(served.runs()).toBe(1);
+  });
+
+  it("answers 408 to a slow JSON body just past 30 s and not before when no option is set", async () => {
+    served = await h3Adapter();
+    const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
+    const req = request(`${served.base}/upload`, { method: "POST", headers: { "content-type": "application/json", "content-length": "16" } });
+    let status = 0;
+    req.on("response", (res) => {
+      status = res.statusCode ?? 0;
+      res.resume();
+    });
+    req.on("error", () => undefined);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      req.write("{}");
+      await flush();
+      await flush();
+      await vi.advanceTimersByTimeAsync(DEFAULT_JSON_BODY_READ_TIMEOUT_MS - 1);
+      await flush();
+      expect(status).toBe(0);
+      await vi.advanceTimersByTimeAsync(2);
+      await flush();
+      await flush();
+      expect(status).toBe(408);
+      expect(served.runs()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+      req.destroy();
+    }
   });
 
   it("answers 408 to a JSON body slower than jsonBodyReadTimeoutMs while a multipart body of the same pace passes", async () => {

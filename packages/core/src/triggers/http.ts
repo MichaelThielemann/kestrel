@@ -11,7 +11,7 @@ import { createAllowlist } from "./allowlist.ts";
 import { BodyReadTimeout, BodyTooLarge, DEFAULT_MAX_JSON_BODY_BYTES, readRequestBody } from "./bodyRead.ts";
 import { isRecord } from "../guards.ts";
 
-export { BodyTooLarge, readRequestBody, DEFAULT_MAX_JSON_BODY_BYTES, DEFAULT_JSON_BODY_READ_TIMEOUT_MS } from "./bodyRead.ts";
+export { BodyTooLarge, readRequestBody, DEFAULT_MAX_JSON_BODY_BYTES } from "./bodyRead.ts";
 
 export interface Route {
   method: string;

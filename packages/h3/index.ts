@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { appendResponseHeader, eventHandler, getRequestHeaders, getRequestURL, readRawBody, setResponseHeaders, setResponseStatus, type EventHandler, type H3Event } from "h3";
-import { DEFAULT_JSON_BODY_READ_TIMEOUT_MS, clientIpResolver, handleHttp, logHttpLine, readRequestBody, requestIdOf, type ClientIpOptions, type HttpHandled, type MultipartLimits, type HttpResponse, type Kestrel, type Logger } from "@michaelthielemann/kestrel";
+import { clientIpResolver, handleHttp, logHttpLine, readRequestBody, requestIdOf, type ClientIpOptions, type HttpHandled, type MultipartLimits, type HttpResponse, type Kestrel, type Logger } from "@michaelthielemann/kestrel";
+
+/** How long a body that is not `multipart/form-data` may take to arrive when `jsonBodyReadTimeoutMs` is unset: 30 s. */
+export const DEFAULT_JSON_BODY_READ_TIMEOUT_MS = 30_000;
 
 export interface KestrelHandlerOptions extends ClientIpOptions {
   mountPath?: string;
