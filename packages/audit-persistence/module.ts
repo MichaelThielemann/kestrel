@@ -3,19 +3,22 @@ import { PERSISTENCE, type PersistenceError } from "@michaelthielemann/kestrel-c
 import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
-import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
+import { type Logger } from "@michaelthielemann/kestrel/logger";
 import { createAuditPersistence, DEFAULT_FAILED_STEPS, entryFromEventData, entryFromModuleEvent, securityThrottle, securityEntry, type Audit, type AuditEntry, type AuditQuery } from "./impl.ts";
+
+/** How many days an audit entry is kept when the config sets no `retentionDays`. */
+export const DEFAULT_RETENTION_DAYS = 90;
 
 export const configSchema = z
   .object({
-    retentionDays: z.number().int().positive().optional().describe("How long an entry is kept; without it `audit.prune` has no rule to apply and fails"),
+    retentionDays: z.number().int().positive().default(DEFAULT_RETENTION_DAYS).describe("How long an entry is kept, in days; `audit.prune` removes every older entry"),
     securityEvents: z.boolean().default(true).describe("Record failed sign-ins and password checks, 403 and 429 answers of HTTP runs as entries"),
     recordAttemptedUsername: z.boolean().default(true).describe("Keep the username a failed sign-in tried as `params.username`; with `false` the entry carries pipeline, step, code, address and time but no name"),
     failedSteps: z.array(z.string().min(1)).default([...DEFAULT_FAILED_STEPS]).describe("The steps whose failure is recorded as `auth.failed`, or as `auth.secondFactorRequested` when it only asks for a second factor"),
   })
   .strict();
 
-type Instance = Audit & { retentionDays?: number; securityEvents: boolean; recordAttemptedUsername: boolean; failedSteps: readonly string[]; logger: Logger };
+type Instance = Audit & { retentionDays: number; securityEvents: boolean; recordAttemptedUsername: boolean; failedSteps: readonly string[]; logger: Logger };
 
 const USER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -112,7 +115,7 @@ export default defineModule({
 
   async setup(config, deps): Promise<Instance> {
     const audit = await createAuditPersistence(deps.get(PERSISTENCE));
-    return { ...audit, securityEvents: config.securityEvents, recordAttemptedUsername: config.recordAttemptedUsername, failedSteps: config.failedSteps, logger: deps.logger, ...(config.retentionDays === undefined ? {} : { retentionDays: config.retentionDays }) };
+    return { ...audit, securityEvents: config.securityEvents, recordAttemptedUsername: config.recordAttemptedUsername, failedSteps: config.failedSteps, logger: deps.logger, retentionDays: config.retentionDays };
   },
 
   attach(audit, kestrel) {
@@ -121,11 +124,6 @@ export default defineModule({
     const recording = new Set(manifest.pipelines.filter((pipeline) => pipeline.steps.some((step) => step.name === "audit.recordModuleEvent")).map((pipeline) => pipeline.name));
     const undeclared = manifest.triggers.events.filter((trigger) => recording.has(trigger.pipeline) && !declared.has(trigger.event));
     if (undeclared.length > 0) throw new Error(`audit/persistence: audit.recordModuleEvent records only events a module declares in its emits, and ${undeclared.map((trigger) => `${trigger.event} (pipeline ${trigger.pipeline})`).join(", ")} is none; record a pipeline's event with audit.record`);
-    if (audit.retentionDays === undefined) {
-      const message = "audit/persistence: no retentionDays configured, so audit entries are kept until someone deletes them; set retentionDays to the period your policy names";
-      if (kestrel.warn) kestrel.warn({ check: "retention", message });
-      else logWarn(audit.logger, message, { check: "retention" });
-    }
     if (!audit.securityEvents) return;
     const keep = securityThrottle();
     return kestrel.observe({
@@ -185,7 +183,6 @@ export default defineModule({
       return ok({ ...ctx, result: page.value });
     },
     prune: async (ctx: Context) => {
-      if (audit.retentionDays === undefined) return ctx.fail("VALIDATION", "audit.prune: no retentionDays configured");
       const removed = await audit.prune(audit.retentionDays);
       if (isErr(removed)) return ctx.fail(removed.error);
       return ok({ ...ctx, result: { removed: removed.value } });
@@ -253,7 +250,6 @@ export default defineModule({
       reads: [],
       writes: ["result"],
       output: { type: "object", properties: { removed: { type: "number" } }, required: ["removed"] },
-      errors: { 400: "no `retentionDays` configured" },
     },
   }),
 });

@@ -3816,7 +3816,8 @@
             "retentionDays": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "description": "How long an entry is kept; without it `audit.prune` has no rule to apply and fails"
+              "default": 90,
+              "description": "How long an entry is kept, in days; `audit.prune` removes every older entry"
             },
             "securityEvents": {
               "type": "boolean",
@@ -3855,7 +3856,8 @@
             "set": true,
             "status": "set",
             "value": 365,
-            "redacted": false
+            "redacted": false,
+            "default": 90
           },
           {
             "path": "securityEvents",
@@ -16297,9 +16299,6 @@
           "required": [
             "removed"
           ]
-        },
-        "errors": {
-          "400": "no `retentionDays` configured"
         }
       }
     },
@@ -30864,9 +30863,6 @@
               "required": [
                 "removed"
               ]
-            },
-            "errors": {
-              "400": "no `retentionDays` configured"
             }
           }
         }

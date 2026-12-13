@@ -4,7 +4,7 @@ import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/test
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Contract } from "@michaelthielemann/kestrel/defineContract";
-import type { AttachContext, Deps, Introspection, ModuleWarningInput } from "@michaelthielemann/kestrel/defineModule";
+import type { Deps, Introspection } from "@michaelthielemann/kestrel/defineModule";
 import type { Manifest, RunEndEvent, RunObserver } from "@michaelthielemann/kestrel";
 import { isStepFactory } from "@michaelthielemann/kestrel/context";
 import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
@@ -104,7 +104,7 @@ describe("audit/persistence module steps via runPipeline", () => {
     expect(expectOk(await db.findOne<{ id: string; params: Record<string, string> }>(COLLECTION, { eventId: "e1" }))?.params).toEqual({ username: "login" });
   });
 
-  it("prune removes what retentionDays no longer covers and answers 400 when it is unset", async () => {
+  it("prune removes what retentionDays no longer covers", async () => {
     const { instance, db } = await boot({ retentionDays: 30 });
     await runPipeline(recordPipeline, { body: { eventId: "old", event: "auth.loggedIn", at: 1, identity: null, params: {} } }, { modules: [{ module, instance }] });
     await runPipeline(recordPipeline, { body: { eventId: "new", event: "auth.loggedIn", at: Date.now(), identity: null, params: {} } }, { modules: [{ module, instance }] });
@@ -113,9 +113,18 @@ describe("audit/persistence module steps via runPipeline", () => {
     expect(pruned.status).toBe(200);
     expect(pruned.result).toEqual({ removed: 1 });
     expect(expectOk(await db.count(COLLECTION, {}))).toBe(1);
+  });
 
-    const { instance: unset } = await boot();
-    expect(await runPipeline(prunePipeline, {}, { modules: [{ module, instance: unset }] })).toMatchObject({ status: 400, code: "VALIDATION" });
+  it("keeps entries for 90 days when retentionDays is not configured", async () => {
+    const { instance, db } = await boot();
+    const day = 24 * 60 * 60 * 1000;
+    for (const [eventId, age] of [["inside", 89], ["outside", 91]] as const) {
+      await runPipeline(recordPipeline, { body: { eventId, event: "auth.loggedIn", at: Date.now() - age * day, identity: null, params: {} } }, { modules: [{ module, instance }] });
+    }
+    const pruned = await runPipeline(prunePipeline, {}, { modules: [{ module, instance }] });
+    expect(pruned.status).toBe(200);
+    expect(pruned.result).toEqual({ removed: 1 });
+    expect(expectOk(await db.findOne<{ id: string; eventId: string }>(COLLECTION, {}))?.eventId).toBe("inside");
   });
 });
 
@@ -492,31 +501,6 @@ describe("audit/persistence list", () => {
     const { list } = await seeded();
     for (const query of [{ limit: "0" }, { limit: "201" }, { limit: "x" }, { offset: "-1" }, { offset: "1.5" }, { from: "yesterday" }, { to: "" }, { from: "3000", to: "2000" }, { event: ["a", "b"] }])
       expect(await list(query)).toMatchObject({ status: 400, code: "VALIDATION" });
-  });
-});
-
-describe("audit/persistence retention warning", () => {
-  async function warned(config: Record<string, unknown>) {
-    const reported: ModuleWarningInput[] = [];
-    const instance = await module.setup(module.configSchema.parse(config), makeDeps(createFakePersistence()));
-    const kestrel: AttachContext = {
-      describe: () => EMPTY_MANIFEST,
-      observe: () => () => {},
-      health: () => ({ ok: true, restartRequired: false, modules: [] }),
-      warn: (warning) => { reported.push(warning); },
-    };
-    const detach = module.attach?.(instance, kestrel);
-    if (typeof detach === "function") detach();
-    return reported;
-  }
-
-  it("reports a boot warning when no retentionDays is configured, also without security events, and none with one", async () => {
-    for (const config of [{}, { securityEvents: false }]) {
-      const reported = await warned(config);
-      expect(reported.map((warning) => warning.check)).toEqual(["retention"]);
-      expect(reported[0]?.message).toContain("retentionDays");
-    }
-    expect(await warned({ retentionDays: 90 })).toEqual([]);
   });
 });
 

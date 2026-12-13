@@ -80,11 +80,10 @@ name), `identityId`, `from` and `to` (milliseconds since the epoch, both bounds 
 the attempted usernames included: run it behind `authn.requireUser` and a permission of its own, such as
 `authz.require:audit.read`.
 
-**Retention.** `retentionDays` (no default) is how long an entry is kept. `audit.prune` deletes
-everything older than that and reports `{ removed }`; without the config key it fails 400, because
-a prune with no rule would silently keep everything. Wire it to a cron trigger. Without `retentionDays` the module
-reports the boot warning `retention` at every start (in `kestrel.warnings`, the manifest and `kestrel check`),
-because entries are then kept until someone deletes them; it deletes nothing.
+**Retention.** `retentionDays` (default 90) is how long an entry is kept. `audit.prune` deletes
+everything older than that and reports `{ removed }`. Wire it to a cron trigger; the module prunes nothing on its
+own. Set `retentionDays` to the period your own policy names; a prune with the default deletes every entry older
+than 90 days, so a project that kept more has to say so before it wires the cron.
 
 An event redelivered with the same `eventId` is skipped: `record` looks the id up before inserting.
 `persistence@1` has no unique constraint, so the check is a read followed by a write — two
@@ -98,7 +97,7 @@ unavailable; it never fails otherwise.
 
 | Config | Type | Required | Default |
 |---|---|---|---|
-| `retentionDays` | integer | no | – |
+| `retentionDays` | integer | no | `90` |
 | `securityEvents` | boolean | no | `true` |
 | `recordAttemptedUsername` | boolean | no | `true` |
 | `failedSteps` | array | no | `["authn.login","authn.confirmPassword","authn.changePassword","mfa.check","mfa.startSetup"]` |
@@ -111,7 +110,7 @@ unavailable; it never fails otherwise.
 | `audit.recordModuleEvent:<arg>` | Persist an audit log entry for an event a module declares in its emits and raises with its own data, without an event envelope: the event named by the trigger, the time of recording, the acting user from <arg>, and as params the other members that are strings (at most 256 characters), numbers, booleans or plain objects of counts (as JSON); its log line's category is that of audit.record | `payload` | – | object | – | 400 a run no event started, event data with an event envelope, or without a user id in <arg> | – | no |
 | `audit.anonymize` | Strip the user in `params.id` or the event payload's `id` from every audit entry: their identity id, every param holding it and their id in `params.ids` go, and in a run started by an event also the login name in `payload.result.username` from sign-in entries; the event, its time and the other params stay | `params.id`, `payload` | `result` | object | { entries: number, … } | 400 no user id, or an id that is not a UUID | – | no |
 | `audit.list` | List audit entries newest first, filtered by the exact `event`, the acting `identityId` and the span `from`–`to` of `at` in milliseconds, both bounds included | `payload` | `result` | ?event: string, identityId: string, from: integer, to: integer, limit: integer, offset: integer | { items: object[], total: number, … } | 400 a limit outside 1–200, a negative or fractional offset, from or to that is no time in milliseconds, from after to | – | no |
-| `audit.prune` | Remove every audit entry older than the configured `retentionDays` | – | `result` | – | { removed: number, … } | 400 no `retentionDays` configured | – | no |
+| `audit.prune` | Remove every audit entry older than the configured `retentionDays` | – | `result` | – | { removed: number, … } | – | – | no |
 
 Pipelines in `examples/minimal` using these steps:
 
