@@ -87,7 +87,7 @@ export interface MediaItem extends Document {
   metadataState?: MetadataState | null;
 }
 
-/** `pending`: the original may still carry metadata and `media.stripStored` has not looked at it. `cleaned`: its metadata was removed. `clean`: it carried none. `uncleanable`: its format cannot be cleaned, it cannot be read to its end, or its bytes are missing. */
+/** `pending`: the original may still carry metadata and `media.stripStored` has not looked at it. `cleaned`: its metadata was removed. `clean`: it carried none. `uncleanable`: its format cannot be cleaned, or it cannot be read to its end. A row without a state counts as `pending` for a type in {@link STRIPPABLE_TYPES} and as `uncleanable` for one in {@link UNSTRIPPABLE_TYPES}. */
 export type MetadataState = "pending" | "cleaned" | "clean" | "uncleanable";
 
 /** The media types whose metadata `stripImageMetadata` removes. */
@@ -257,7 +257,7 @@ export interface StripStoredOutcome {
   /** Items in `ids` whose public copy could not be written; `media.syncPublic` writes it. Absent when none. */
   copyFailed?: MoveFailure[];
   counts: { scanned: number; changed: number; unchanged: number; failed: number };
-  /** How many ready originals are still `pending` after this call. */
+  /** How many ready originals are still `pending` after this call, rows without a state of a cleanable type included; an original whose bytes are missing stays among them. */
   pending: number;
   /** The id to pass as `after` for the next page, or `null` when the walk reached the end of the library. */
   next: string | null;
@@ -385,7 +385,7 @@ export interface Media extends MediaFiles {
   purge(ids: string[]): Promise<Result<TrashOutcome, MediaError>>;
   /** Removes the metadata of the ready JPEG, PNG, WebP and GIF originals that were stored with it, in pages of at most `limit` items (100 without it) after the id `after`: rewrites the blob and the public copy, and records the new `size` and `checksum` with the earlier checksum in `sourceChecksum`. An item without such metadata is left alone, one that cannot be cleaned is named in `failed`, and a failure for one item does not stop the others. `CONFLICT` while `stripImageMetadata` is off. */
   stripStored(options?: { limit?: number; after?: string }): Promise<Result<StripStoredOutcome, MediaError>>;
-  /** How many ready originals still wait for `stripStored`, and which ones cannot be cleaned; both are `0` and empty while `stripImageMetadata` is off. */
+  /** How many ready originals still wait for `stripStored`, and which ones cannot be cleaned (a format that has no cleaning, or a file that cannot be read to its end); rows without a state are classified by their type. Both are `0` and empty while `stripImageMetadata` is off. */
   metadataStatus(): Promise<Result<MetadataStatus, MediaError>>;
   reconcile(options?: { delete?: boolean }): Promise<Result<Reconciliation, MediaError>>;
   syncPublic(): Promise<Result<PublicSync, MediaError>>;
@@ -624,6 +624,13 @@ export async function createMediaDefault(config: Config, blobs: Blobstore, db: P
     return isErr(walked) ? walked : ok(n);
   };
   const eachItem = (filter: Record<string, unknown>, fn: (item: MediaItem) => Promise<Result<void, MediaError>>): Promise<Result<number, MediaError>> => eachRow<MediaItem>(COLLECTION, filter, fn);
+  const unmarked = (types: readonly string[]): Filter => ({ ...READY, metadataState: { eq: null }, contentType: { in: [...types] } });
+  const countPending = async (): Promise<Result<number, MediaError>> => {
+    const marked = await db.count(COLLECTION, { ...READY, metadataState: "pending" });
+    if (isErr(marked)) return marked;
+    const unlooked = await db.count(COLLECTION, unmarked(STRIPPABLE_TYPES));
+    return isErr(unlooked) ? unlooked : ok(marked.value + unlooked.value);
+  };
   const eachInSubtree = async <T extends Document>(collection: string, field: string, path: string, fn: (item: T) => Promise<Result<void, MediaError>>): Promise<Result<number, MediaError>> => {
     const prefix = `${path}/`;
     let n = 0;
@@ -1588,7 +1595,7 @@ export async function createMediaDefault(config: Config, blobs: Blobstore, db: P
           outcome.counts.scanned += 1;
           const stripped = await stripOne(item);
           if (isErr(stripped)) {
-            if (stripped.error.code === "UNSUPPORTED" || stripped.error.code === "NOT_FOUND") {
+            if (stripped.error.code === "UNSUPPORTED") {
               const marked = await db.updateMany<Document>(COLLECTION, { id: item.id, ...READY, key: item.key }, { metadataState: "uncleanable" });
               if (isErr(marked)) return marked;
             }
@@ -1611,21 +1618,24 @@ export async function createMediaDefault(config: Config, blobs: Blobstore, db: P
         if (page.value.items.length < size) break;
         if (remaining === 0) outcome.next = cursor;
       }
-      const left = await db.count(COLLECTION, { ...READY, metadataState: "pending" });
+      const left = await countPending();
       if (isErr(left)) return left;
       outcome.pending = left.value;
       return ok(outcome);
     },
     async metadataStatus() {
       if (config.stripImageMetadata === false) return ok({ pending: 0, uncleanable: [] });
-      const pending = await db.count(COLLECTION, { ...READY, metadataState: "pending" });
+      const pending = await countPending();
       if (isErr(pending)) return pending;
       const uncleanable: MetadataStatus["uncleanable"] = [];
-      const walked = await eachItem({ ...READY, metadataState: "uncleanable" }, async (item) => {
+      const collect = async (item: MediaItem): Promise<Result<void, MediaError>> => {
         uncleanable.push({ id: item.id, filename: item.filename, contentType: item.contentType });
         return ok();
-      });
-      if (isErr(walked)) return walked;
+      };
+      for (const filter of [{ ...READY, metadataState: "uncleanable" }, unmarked(UNSTRIPPABLE_TYPES)]) {
+        const walked = await eachItem(filter, collect);
+        if (isErr(walked)) return walked;
+      }
       return ok({ pending: pending.value, uncleanable });
     },
     async reconcile(options = {}) {

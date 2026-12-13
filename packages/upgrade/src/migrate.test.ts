@@ -367,7 +367,7 @@ describe("kestrel upgrade migrate on the 5.8.1 data", () => {
     expect(new Set(slots).size).toBe(slots.length);
     expect(rows(copy.db, "SELECT module, version FROM kestrel_storage_versions ORDER BY module")).toEqual([
       { module: "images/default", version: "6.0.0" },
-      { module: "media/default", version: "7.0.0" },
+      { module: "media/default", version: "6.0.0" },
     ]);
   });
 

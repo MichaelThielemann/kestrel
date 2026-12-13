@@ -1,17 +1,18 @@
 import { describe, expect, it } from "vitest";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
-import { blobOpsOf, runShapeMigrations } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
-import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
+import { guardStorage, storageVersionOf } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
+import { PERSISTENCE, type Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
 import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { createFakePersistence, type FakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
+import { createPersistenceSqlite } from "@michaelthielemann/kestrel-persistence-sqlite/impl";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { ModuleWarningInput } from "@michaelthielemann/kestrel/defineModule";
 import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { ok } from "@michaelthielemann/kestrel/result";
-import { COLLECTION, createMediaDefault, type Config, type Media } from "./impl.ts";
+import { COLLECTION, createMediaDefault, ITEMS_SCHEMA, type Config, type Media } from "./impl.ts";
 import module, { configSchema } from "./module.ts";
-import { METADATA_STATE, storage } from "./storage.ts";
+import { MODULE, STORAGE_VERSION, storage } from "./storage.ts";
 
 const enc = new TextEncoder();
 const bytes = (...parts: Array<number[] | string>): Uint8Array => Uint8Array.from(parts.flatMap((p) => (typeof p === "string" ? [...enc.encode(p)] : p)));
@@ -44,9 +45,9 @@ async function open(db: FakePersistence, blobs: Blobstore, overrides: Partial<Co
   return createMediaDefault({ ...CONFIG, ...overrides }, blobs, db, quiet, () => 10);
 }
 
-async function boot(db: FakePersistence, blobs: Blobstore): Promise<ModuleWarningInput[]> {
+async function boot(db: Persistence, blobs: Blobstore, overrides: Record<string, unknown> = {}): Promise<ModuleWarningInput[]> {
   const providers = new Map<string, unknown>([[BLOBSTORE.name, blobs], [PERSISTENCE.name, db]]);
-  const instance = await module.setup(configSchema.parse({ allowedTypes: ["*"], storageMigrations: "apply" }), {
+  const instance = await module.setup(configSchema.parse({ allowedTypes: ["*"], ...overrides }), {
     get: <T>(contract: { name: string }): T => boundaryCast<T>(providers.get(contract.name), "host"),
     find: () => undefined,
     logger: silentLogger,
@@ -103,28 +104,49 @@ describe("the cleaning state of stored originals", () => {
   });
 });
 
-describe("the storage migration media-default:metadata-state", () => {
-  async function oldRows(db: FakePersistence): Promise<void> {
-    const row = (id: string, contentType: string, key: string) => ({ id, filename: key, folder: "", location: key, contentType, size: 1, key: `media/${id}/${key}`, checksum: null, status: "ready", createdAt: 1, updatedAt: 1, provenance: { origin: "unknown" } });
+describe("stored originals without a state", () => {
+  const row = (id: string, contentType: string, name: string, state?: string) => ({ id, filename: name, folder: "", location: name, contentType, size: 1, key: `media/${id}/${name}`, checksum: null, status: "ready", createdAt: 1, updatedAt: 1, provenance: { origin: "unknown" }, ...(state === undefined ? {} : { metadataState: state }) });
+
+  it("count as pending for a type that can be cleaned and as uncleanable for one that cannot, written after the column exists", async () => {
+    const db = createFakePersistence();
+    const media = await open(db, blobstore());
     for (const [id, type, name] of [["a1", "image/jpeg", "a.jpg"], ["b2", "image/png", "b.png"], ["c3", "image/avif", "c.avif"], ["d4", "application/pdf", "d.pdf"]] as const) {
       expectOk(await db.createOne(COLLECTION, row(id, type, name)));
     }
-  }
+    expectOk(await db.createOne(COLLECTION, row("e5", "image/jpeg", "e.jpg", "cleaned")));
+    const status = expectOk(await media.metadataStatus());
+    expect(status.pending).toBe(2);
+    expect(status.uncleanable.map((entry) => entry.id)).toEqual(["c3"]);
+  });
 
-  it("marks stored JPEG, PNG, WebP and GIF rows pending and AVIF, HEIC, HEIF, TIFF and JPEG XL rows uncleanable, without touching a blob", async () => {
+  it("are not counted as pending while stripping is off", async () => {
     const db = createFakePersistence();
+    const media = await open(db, blobstore(), { stripImageMetadata: false });
+    expectOk(await db.createOne(COLLECTION, row("a1", "image/jpeg", "a.jpg")));
+    expect(expectOk(await media.metadataStatus())).toEqual({ pending: 0, uncleanable: [] });
+  });
+
+  it("make a table of a 6.x release boot under the default check, warn with the count, and end with media.stripStored", async () => {
+    const db = createPersistenceSqlite({ file: ":memory:" });
     const blobs = blobstore();
-    await open(db, blobs);
-    await oldRows(db);
-    const planned = expectOk(await runShapeMigrations({ storages: [storage()], db, blobs, apply: false, blobWrites: false }));
-    const run = planned.modules[0]!.migrations.find((m) => m.id === METADATA_STATE)!;
-    expect(run.detected.pending).toBe(3);
-    const applied = expectOk(await runShapeMigrations({ storages: [storage()], db, blobs, apply: true, blobWrites: false }));
-    expect(applied.modules[0]!.migrations.find((m) => m.id === METADATA_STATE)!.outcome!.counts).toEqual({ pending: 2, uncleanable: 1 });
-    expect([await stateOf(db, "a1"), await stateOf(db, "b2"), await stateOf(db, "c3"), await stateOf(db, "d4")]).toEqual(["pending", "pending", "uncleanable", null]);
-    const migration = storage().migrations.find((m) => m.id === METADATA_STATE)!;
-    const ctx = { db, blobs, blobOps: blobOpsOf(blobs), answers: {}, now: () => 1 };
-    expect(expectOk(await migration.detect(ctx)).pending).toBe(0);
+    const sixSchema = Object.fromEntries(Object.entries(ITEMS_SCHEMA).filter(([name]) => name !== "metadataState"));
+    expectOk(await db.ensureCollection(COLLECTION, sixSchema));
+    for (const [id, name, data] of [["a1", "a.jpg", jpeg()], ["b2", "b.jpg", plainJpeg()]] as const) {
+      expectOk(await blobs.put(`media/${id}/${name}`, data));
+      expectOk(await db.createOne(COLLECTION, row(id, "image/jpeg", name)));
+    }
+    expectOk(await db.createOne(COLLECTION, row("c3", "application/pdf", "c.pdf")));
+    expectOk(await guardStorage(storage(), { db, blobs, mode: "check" }));
+    expect(expectOk(await storageVersionOf(db, MODULE))).toMatchObject({ version: STORAGE_VERSION });
+    expect(STORAGE_VERSION).toBe("6.0.0");
+
+    const first = await boot(db, blobs);
+    expect(first.map((w) => w.check)).toEqual(["metadata-pending"]);
+    expect(first[0]!.message).toContain("2 stored original(s)");
+
+    const outcome = expectOk(await (await createMediaDefault({ ...CONFIG }, blobs, db, quiet, () => 10)).stripStored());
+    expect(outcome.pending).toBe(0);
+    expect(await boot(db, blobs)).toEqual([]);
   });
 });
 
@@ -143,7 +165,7 @@ describe("the boot warnings about stored originals", () => {
     expect(await boot(db, blobs)).toEqual([]);
   });
 
-  it("report originals that cannot be cleaned apart with their ids, and never on a fresh installation", async () => {
+  it("report originals that cannot be cleaned apart with their ids while unstrippableImages is reject, and never on a fresh installation", async () => {
     expect(await boot(createFakePersistence(), blobstore())).toEqual([]);
     const db = createFakePersistence();
     const blobs = blobstore();
@@ -152,5 +174,30 @@ describe("the boot warnings about stored originals", () => {
     const warnings = await boot(db, blobs);
     expect(warnings.map((w) => w.check)).toEqual(["metadata-uncleanable"]);
     expect(warnings[0]!.message).toContain(heic.id);
+    expect(warnings[0]!.message).toContain("unstrippableImages");
+    expect(warnings[0]!.message).toContain("6.x → 7.0 › Media and images");
+  });
+
+  it("raise no warning about originals that cannot be cleaned while unstrippableImages is store, and raise it again under reject", async () => {
+    const db = createFakePersistence();
+    const blobs = blobstore();
+    const media = await open(db, blobs);
+    expectOk(await media.upload({ filename: "b.avif", contentType: "image/avif", data: avif() }));
+    expect(await boot(db, blobs, { unstrippableImages: "store" })).toEqual([]);
+    expect((await boot(db, blobs, { unstrippableImages: "reject" })).map((w) => w.check)).toEqual(["metadata-uncleanable"]);
+  });
+
+  it("do not call an original whose bytes are missing metadata that cannot be removed", async () => {
+    const db = createFakePersistence();
+    const blobs = blobstore();
+    const legacy = await open(db, blobs, { stripImageMetadata: false });
+    const item = expectOk(await legacy.upload({ filename: "a.jpg", contentType: "image/jpeg", data: jpeg() })).item;
+    expectOk(await blobs.remove(`media/${item.id}/a.jpg`));
+    const media = await open(db, blobs);
+    const outcome = expectOk(await media.stripStored());
+    expect(outcome.failed.map((f) => f.id)).toEqual([item.id]);
+    expect(await stateOf(db, item.id)).toBe("pending");
+    expect(expectOk(await media.metadataStatus())).toEqual({ pending: 1, uncleanable: [] });
+    expect((await boot(db, blobs)).map((w) => w.check)).toEqual(["metadata-pending"]);
   });
 });

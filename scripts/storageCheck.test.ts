@@ -29,7 +29,7 @@ function nextPatch(version: string): string {
 
 function lockCopy(edit: (lock: StorageLock) => void = () => {}): string {
   const path = join(dir, `lock-${Math.random().toString(36).slice(2)}.json`);
-  const lock = { ...parseLock(readFileSync(lockPath, "utf8")), collections: structuredClone(recording), additive: [], migrated: [] };
+  const lock = { ...parseLock(readFileSync(lockPath, "utf8")), collections: structuredClone(recording), additive: [] };
   edit(lock);
   writeFileSync(path, serializeLock(lock));
   return path;

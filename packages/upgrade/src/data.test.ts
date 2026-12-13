@@ -510,8 +510,8 @@ describe("runDataStep: data/media-layout", () => {
     const root = await moduleProjectRoot([{ use: "@michaelthielemann/kestrel-media-default", config: { prefix: "media/" } }]);
     const file = join(dir, "kestrel.db");
     const db = createPersistenceSqlite({ file });
-    await db.ensureCollection("media_items", { key: "string", folder: "string", filename: "string", location: "string", contentType: "string", size: "number", status: "string", metadataState: "string" });
-    await db.createOne("media_items", { id: "m1", key: "media/m1/hero.jpg", folder: "", filename: "hero.jpg", location: "hero.jpg", contentType: "image/jpeg", size: 3, status: "ready", metadataState: "pending" });
+    await db.ensureCollection("media_items", { key: "string", folder: "string", filename: "string", location: "string", contentType: "string", size: "number", status: "string" });
+    await db.createOne("media_items", { id: "m1", key: "media/m1/hero.jpg", folder: "", filename: "hero.jpg", location: "hero.jpg", contentType: "image/jpeg", size: 3, status: "ready" });
     db.close();
     const result = await runDataStep(file, root);
     expect(result.report?.findings.filter((f) => f.rule === "data/media-layout")).toEqual([]);
@@ -546,8 +546,8 @@ describe("runDataStep: data/media-layout", () => {
     await writeFile(join(root, "kestrel.config.ts"), `throw new Error("a setting the config reads is not set");\n`);
     const file = join(dir, "kestrel.db");
     const db = createPersistenceSqlite({ file });
-    await db.ensureCollection("media_items", { key: "string", folder: "string", filename: "string", location: "string", contentType: "string", size: "number", status: "string", metadataState: "string" });
-    await db.createOne("media_items", { id: "m1", key: "files/m1/hero.jpg", folder: "", filename: "hero.jpg", location: "hero.jpg", contentType: "image/jpeg", size: 3, status: "ready", metadataState: "pending" });
+    await db.ensureCollection("media_items", { key: "string", folder: "string", filename: "string", location: "string", contentType: "string", size: "number", status: "string" });
+    await db.createOne("media_items", { id: "m1", key: "files/m1/hero.jpg", folder: "", filename: "hero.jpg", location: "hero.jpg", contentType: "image/jpeg", size: 3, status: "ready" });
     db.close();
     const host = (prefix: string): UpgradePlugin => ({
       kind: "test-host",

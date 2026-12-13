@@ -140,19 +140,19 @@ function searched(options: { q?: string; texts?: boolean }): { searchedFields: s
   return options.texts === true && options.q?.trim() ? { searchedFields: [...SEARCHED_TEXT_FIELDS] } : undefined;
 }
 
-type Instance = Media & { listAccess?: (identity: Identity) => Promise<Result<boolean, AuthzError>>; bootMetadata?: MetadataStatus };
+type Instance = Media & { listAccess?: (identity: Identity) => Promise<Result<boolean, AuthzError>>; bootWarnings?: Array<{ check: string; message: string }> };
 
 const UNCLEANABLE_LISTED = 10;
 
-function metadataWarnings(status: MetadataStatus): Array<{ check: string; message: string }> {
+function metadataWarnings(status: MetadataStatus, unstrippableImages: "reject" | "store"): Array<{ check: string; message: string }> {
   const found: Array<{ check: string; message: string }> = [];
   if (status.pending > 0) {
-    found.push({ check: "metadata-pending", message: `media/default: ${status.pending} stored original(s) have not been checked for image metadata (EXIF, GPS position, camera) and may still publish it; run the step media.stripStored behind authz.require:media.manage until its answer says pending: 0 (see docs/upgrading.md, section 6.x -> 7.0)` });
+    found.push({ check: "metadata-pending", message: `media/default: ${status.pending} stored original(s) have not been checked for image metadata (EXIF, GPS position, camera) and may still publish it; run the step media.stripStored behind authz.require:media.manage until its answer says pending: 0 (see docs/upgrading.md, "6.x → 7.0 › Media and images")` });
   }
-  if (status.uncleanable.length > 0) {
+  if (unstrippableImages === "reject" && status.uncleanable.length > 0) {
     const ids = status.uncleanable.slice(0, UNCLEANABLE_LISTED).map((item) => `${item.id} (${item.filename})`).join(", ");
     const more = status.uncleanable.length > UNCLEANABLE_LISTED ? `, and ${status.uncleanable.length - UNCLEANABLE_LISTED} more` : "";
-    found.push({ check: "metadata-uncleanable", message: `media/default: ${status.uncleanable.length} stored original(s) carry metadata that cannot be removed (an AVIF, HEIC, HEIF, TIFF or JPEG XL image, a file that cannot be read to its end, or missing bytes): ${ids}${more}; convert or save each file again as JPEG or PNG and upload it, point its pages at the new item, then trash and purge the old one` });
+    found.push({ check: "metadata-uncleanable", message: `media/default: ${status.uncleanable.length} stored original(s) are of a kind that unstrippableImages "reject" would refuse today (an AVIF, HEIC, HEIF, TIFF or JPEG XL image, or a file that cannot be read to its end), so their metadata cannot be removed: ${ids}${more}; convert or save each file again as JPEG or PNG and upload it, point its pages at the new item, then trash and purge the old one (see docs/upgrading.md, "6.x → 7.0 › Media and images")` });
   }
   return found;
 }
@@ -266,7 +266,7 @@ export default defineModule({
     const media = await createMediaDefault(config, deps.get(BLOBSTORE), deps.get(PERSISTENCE), deps.logger);
     const status = await media.metadataStatus();
     if (isErr(status)) throw new Error(status.error.message);
-    const withStatus = Object.assign(media, { bootMetadata: status.value });
+    const withStatus = Object.assign(media, { bootWarnings: metadataWarnings(status.value, config.unstrippableImages) });
     const authz = deps.find(AUTHZ);
     if (authz === undefined) return withStatus;
     const listAccess = (identity: Identity) => authz.can(identity, config.listPermission);
@@ -274,7 +274,7 @@ export default defineModule({
   },
 
   attach: (media, kestrel) => {
-    for (const warning of metadataWarnings(media.bootMetadata ?? { pending: 0, uncleanable: [] })) {
+    for (const warning of media.bootWarnings ?? []) {
       kestrel.warn?.(warning);
     }
     return media.attach(kestrel);

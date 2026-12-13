@@ -14,7 +14,7 @@ const OVER_LIMIT: Readonly<Record<string, number>> = {
   "packages/core/src/zodSchema.ts": 744,
   "packages/events-queue/impl.ts": 783,
   "packages/images-default/impl.ts": 2511,
-  "packages/media-default/impl.ts": 1876,
+  "packages/media-default/impl.ts": 1886,
   "packages/ops/src/backup.ts": 669,
   "packages/persistence-sqlite/impl.ts": 631,
   "packages/replication-sqlite/impl.ts": 1363,
