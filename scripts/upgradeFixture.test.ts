@@ -388,7 +388,7 @@ describe.each(VERSIONS)("the %s upgrade fixture", (version) => {
       const restoreDir = mkdtempSync(join(tmpdir(), "kestrel-fixture-restore-"));
       scratch.push(restoreDir);
       const out = join(restoreDir, "restored.db");
-      const restored = await restoreFromBlobs(createBlobstoreFilesystem({ root: BLOBS }), "replica/", {}, out);
+      const restored = await restoreFromBlobs(createBlobstoreFilesystem({ root: BLOBS }), "replica/", {}, out, undefined, undefined, { acceptMissingChecksums: version !== "6.1.0" });
       expect(isErr(restored) ? restored.error.message : "ok").toBe("ok");
 
       const copy = new DatabaseSync(out, { readOnly: true });

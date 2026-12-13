@@ -12,10 +12,15 @@ import { instanceLockFile } from "../packages/core/src/instanceLock.ts";
 import { silentLogger } from "../packages/core/src/logger.ts";
 import { err, ok } from "../packages/core/src/result.ts";
 import backupBlobstore, { configSchema as backupConfigSchema } from "../packages/backup-blobstore/module.ts";
-import type { Backup } from "../packages/backup-blobstore/impl.ts";
+import { checksumKey as backupChecksumKey, type Backup } from "../packages/backup-blobstore/impl.ts";
 import replicationSqlite, { configSchema as replicationConfigSchema } from "../packages/replication-sqlite/module.ts";
-import type { Replication } from "../packages/replication-sqlite/impl.ts";
+import { checksumDocument, checksumKey as replicaChecksumKey, type Replication } from "../packages/replication-sqlite/impl.ts";
 import { fileBirthMs, freshnessOf, reportedRestoreAt, restoreSidecar } from "../packages/contracts/src/helpers/restore-sidecar.ts";
+
+function placeChecksummed(blobs: Map<string, Uint8Array>, key: string, data: Uint8Array): void {
+  blobs.set(key, data);
+  blobs.set(key.startsWith("replica/") ? replicaChecksumKey(key) : backupChecksumKey(key, key), checksumDocument(data));
+}
 
 function fakeBlobs(): Blobstore & { blobs: Map<string, Uint8Array>; calls: string[] } {
   const blobs = new Map<string, Uint8Array>();
@@ -87,8 +92,8 @@ describe("replication-sqlite and backup-blobstore configured on the same file", 
       const file = join(dir, "kestrel.db");
       const blobs = fakeBlobs();
       const seed = emptySqliteDb();
-      blobs.blobs.set("replica/gen/20260101T000000Z/snapshot.db", seed);
-      blobs.blobs.set("backups/db", seed);
+      placeChecksummed(blobs.blobs, "replica/gen/20260101T000000Z/snapshot.db", seed);
+      placeChecksummed(blobs.blobs, "backups/db", seed);
 
       const replicationConfig = replicationConfigSchema.parse({ file, prefix: "replica/" });
       const backupConfig = backupConfigSchema.parse({ file, key: "backups/db" });
@@ -161,7 +166,7 @@ describe("replication-sqlite and backup-blobstore configured on the same file", 
     if (freshnessOf(fileBirthMs(file), bootStartedAt) !== "fresh") return;
 
     const blobs = fakeBlobs();
-    blobs.blobs.set("backups/db", emptySqliteDb());
+    placeChecksummed(blobs.blobs, "backups/db", emptySqliteDb());
     const backupConfig = backupConfigSchema.parse({ file, key: "backups/db" });
 
     await expect(backupBlobstore.setup(backupConfig, deps(blobs, dir, bootStartedAt))).rejects.toThrow(/was created during this start-up while the backup holds a restore point/);
@@ -198,7 +203,7 @@ describe("replication-sqlite and backup-blobstore configured on the same file", 
       check.close();
       expect(readFileSync(restoreSidecar(file), "utf8")).toBe(`{"restoredAtBootStartedAt":${bootStartedAt},"reported":true}`);
       expect(reportedRestoreAt(file)).toBe(bootStartedAt);
-      blobs.blobs.set("replica/gen/20260101T000000Z/snapshot.db", emptySqliteDb());
+      placeChecksummed(blobs.blobs, "replica/gen/20260101T000000Z/snapshot.db", emptySqliteDb());
       const replication = await replicationSqlite.setup(replicationConfigSchema.parse({ file, prefix: "replica/" }), deps(blobs, dir, bootStartedAt));
       await replicationSqlite.teardown!(replication);
     } finally {
@@ -224,8 +229,8 @@ describe("replication-sqlite and backup-blobstore configured on the same file", 
         db.close();
         if (freshnessOf(fileBirthMs(file), bootStartedAt) !== "fresh") return;
         const blobs = fakeBlobs();
-        blobs.blobs.set("backups/db", emptySqliteDb());
-        blobs.blobs.set("replica/gen/20260101T000000Z/snapshot.db", emptySqliteDb());
+        placeChecksummed(blobs.blobs, "backups/db", emptySqliteDb());
+        placeChecksummed(blobs.blobs, "replica/gen/20260101T000000Z/snapshot.db", emptySqliteDb());
         const start = async (): Promise<unknown> =>
           module === "backup"
             ? backupBlobstore.setup(backupConfigSchema.parse({ file, key: "backups/db" }), deps(blobs, dir, bootStartedAt))

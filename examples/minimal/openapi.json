@@ -10828,7 +10828,7 @@
             }
           },
           "409": {
-            "description": "a snapshot or segment does not match its checksum",
+            "description": "a snapshot or segment has no checksum or does not match it",
             "content": {
               "application/json": {
                 "schema": {

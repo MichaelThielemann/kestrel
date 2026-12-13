@@ -146,7 +146,7 @@ export class FakeApp implements Target {
   private async startOnImpl(): Promise<void> {
     const { store, prefixes } = this.options;
     if ((await listGenerations(store, prefixes.replica)).length > 0) {
-      const restored = await restoreFromBlobs(blobstoreOf(store), prefixes.replica, {}, this.file);
+      const restored = await restoreFromBlobs(blobstoreOf(store), prefixes.replica, {}, this.file, undefined, undefined, { acceptMissingChecksums: true });
       if (isErr(restored)) throw new Error(restored.error.message);
       this.restoredFrom = restored.value.generation;
     }

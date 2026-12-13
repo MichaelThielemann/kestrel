@@ -11,7 +11,7 @@ import type { Deps } from "@michaelthielemann/kestrel/defineModule";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { err, ok } from "@michaelthielemann/kestrel/result";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
-import { applyPendingRestore, createBackupBlobstore, exists, pendingRestoreFile, restoreMarker, versionKey } from "./impl.ts";
+import { applyPendingRestore, checksumDocument, checksumKey, createBackupBlobstore, exists, pendingRestoreFile, restoreMarker, versionKey } from "./impl.ts";
 import module from "./module.ts";
 
 function fakeBlobstore(): Blobstore & { blobs: Map<string, { data: Uint8Array; contentType: string }>; failNext(code: "TRANSIENT"): void } {
@@ -91,7 +91,7 @@ describe("backup/blobstore", () => {
 
     const dst = createBackupBlobstore({ file, key: "backups/kestrel.db", restoreOnStart: true, versions: 0 }, blobs);
     expect(await exists(file)).toBe(false);
-    expect(await dst.restoreWhenMissing()).toEqual({ restored: true, key: "backups/kestrel.db", size: 5, verified: true });
+    expect(await dst.restoreWhenMissing()).toEqual({ restored: true, key: "backups/kestrel.db", size: 5 });
     expect(await readFile(file, "utf8")).toBe("hello");
   });
 
@@ -102,8 +102,9 @@ describe("backup/blobstore", () => {
     const blobs = fakeBlobstore();
     await writeFile(file, "live");
     blobs.blobs.set("backups/db", { data: new TextEncoder().encode("stale"), contentType: "application/octet-stream" });
+    blobs.blobs.set(checksumKey("backups/db", "backups/db"), { data: checksumDocument(new TextEncoder().encode("stale")), contentType: "application/json" });
     const b = createBackupBlobstore({ file, key: "backups/db", restoreOnStart: true, versions: 0 }, blobs);
-    expect(await b.restoreWhenMissing()).toEqual({ restored: false, key: "backups/db", size: 0, verified: false });
+    expect(await b.restoreWhenMissing()).toEqual({ restored: false, key: "backups/db", size: 0 });
     expect(await readFile(file, "utf8")).toBe("live");
   });
 
@@ -111,7 +112,7 @@ describe("backup/blobstore", () => {
     const dir = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "kestrel-backup-"));
     dirs.push(dir);
     const b = createBackupBlobstore({ file: join(dir, "x.db"), key: "none", restoreOnStart: true, versions: 0 }, fakeBlobstore());
-    expect(await b.restoreWhenMissing()).toEqual({ restored: false, key: "none", size: 0, verified: false });
+    expect(await b.restoreWhenMissing()).toEqual({ restored: false, key: "none", size: 0 });
     const error = expectErr(await b.prepareRestore(), "NOT_FOUND");
     expect(error.message).toMatch(/no backup at none/);
     expect(await exists(join(dir, "x.db"))).toBe(false);
@@ -124,11 +125,12 @@ describe("backup/blobstore", () => {
     const file = join(dir, "kestrel.db");
     const blobs = fakeBlobstore();
     blobs.blobs.set("backups/db", { data: new TextEncoder().encode("from-backup"), contentType: "application/octet-stream" });
+    blobs.blobs.set(checksumKey("backups/db", "backups/db"), { data: checksumDocument(new TextEncoder().encode("from-backup")), contentType: "application/json" });
     await writeFile(file, "live");
     await writeFile(`${file}-wal`, "wal");
     const b = createBackupBlobstore({ file, key: "backups/db", restoreOnStart: false, versions: 0 }, blobs);
 
-    expect(expectOk(await b.prepareRestore())).toEqual({ prepared: true, key: "backups/db", size: 11, file: pendingRestoreFile(file), verified: false });
+    expect(expectOk(await b.prepareRestore())).toEqual({ prepared: true, key: "backups/db", size: 11, file: pendingRestoreFile(file) });
     expect(await readFile(file, "utf8")).toBe("live");
     expect(await readFile(restoreMarker(file), "utf8")).toBe("backups/db");
 
@@ -157,6 +159,7 @@ describe("backup/blobstore", () => {
     const file = join(dir, "kestrel.db");
     const blobs = fakeBlobstore();
     blobs.blobs.set("backups/db", { data: new TextEncoder().encode("from-backup"), contentType: "application/octet-stream" });
+    blobs.blobs.set(checksumKey("backups/db", "backups/db"), { data: checksumDocument(new TextEncoder().encode("from-backup")), contentType: "application/json" });
     await writeFile(file, "live");
     const instance = await module.setup(module.configSchema.parse({ file, key: "backups/db", restoreOnStart: true, versions: 0 }), deps(blobs, dir));
     const restore = module.steps!(instance).restore;

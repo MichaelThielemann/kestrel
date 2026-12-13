@@ -674,6 +674,29 @@ devices) makes the restore ask: it stops unless the answer `secrets-changed` acc
 a script that restores a backup after such a key changed has to supply the answer in its answers file. Any other
 differing key is only a warning, and without `storedDataSecretEnvNames` every differing key is. Backups written before
 7.0 carry no fingerprints and are reported as not checkable.
+### Restores need a checksum
+
+From 7.0, `replication-sqlite` and `backup-blobstore` refuse to restore a snapshot, WAL segment or backup that has
+no SHA-256 checksum next to it. 6.1 writes one next to everything it uploads; 6.0 and earlier wrote none. A start on
+an empty disk that finds only objects without a checksum fails to boot, and `replication.prepareRestore` and
+`backup.restore` answer `409`.
+
+Before the switch to 7.0, with the project running 6.1:
+
+1. Call `replication.snapshot` once, so the newest generation of the replica carries checksums. Every later sync of
+   6.1 or 7.0 ships segments with checksums.
+2. Call `backup.run` once, so the backup under `key` carries a checksum. Versions that 6.0 wrote stay without one
+   and can no longer be restored with `backup.restore`.
+
+A project on 6.0 moves to 6.1 first and takes both steps there. Generations and versions written before them stay
+in the store until retention removes them; a point-in-time restore into such a generation is refused.
+
+### A replica generation stamped ahead stops the start
+
+The rebuild of a missing file at the start refuses a generation whose snapshot is stamped more than five minutes
+after the machine's time, where 6.x restored it and reported the boot warning `generation-ahead`. Check that the
+clocks of the machines that write the replica are right before the switch. When the start refuses, correct the
+clock, or move the named generation out of `<prefix>gen/` to start from the one before it.
 
 ## Rule reference
 

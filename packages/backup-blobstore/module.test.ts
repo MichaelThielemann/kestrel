@@ -14,7 +14,7 @@ import { acquireInstanceLock, instanceLockFile, type InstanceLock } from "@micha
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import { ok } from "@michaelthielemann/kestrel/result";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
-import type { Backup } from "./impl.ts";
+import { checksumDocument, checksumKey, type Backup } from "./impl.ts";
 import module, { configSchema } from "./module.ts";
 
 function fakeBlobstore(): Blobstore & { blobs: Map<string, { data: Uint8Array; contentType: string }> } {
@@ -162,6 +162,7 @@ describe("backup/blobstore checkRestored", () => {
     const file = join(dir, "kestrel.db");
     const blobs = fakeBlobstore();
     blobs.blobs.set("backups/db", { data: new TextEncoder().encode("hello"), contentType: "application/octet-stream" });
+    blobs.blobs.set(checksumKey("backups/db", "backups/db"), { data: checksumDocument(new TextEncoder().encode("hello")), contentType: "application/json" });
     const config = configSchema.parse({ file, key: "backups/db" });
     const start = async (): Promise<{ instance: Backup; bootStartedAt: number }> => {
       await new Promise((resolve) => setTimeout(resolve, 5));
@@ -188,6 +189,7 @@ describe("backup/blobstore checkRestored", () => {
     const file = join(dir, "kestrel.db");
     const blobs = fakeBlobstore();
     blobs.blobs.set("backups/db", { data: new TextEncoder().encode("hello"), contentType: "application/octet-stream" });
+    blobs.blobs.set(checksumKey("backups/db", "backups/db"), { data: checksumDocument(new TextEncoder().encode("hello")), contentType: "application/json" });
     const config = configSchema.parse({ file, key: "backups/db" });
     const unblockRecord = async (): Promise<void> => {
       await rm(`${file}.restored-at`, { recursive: true, force: true });
@@ -316,6 +318,7 @@ describe("backup/blobstore instance lock", () => {
     const held = holdForeignLock(file);
     const blobs = fakeBlobstore();
     await blobs.put("backups/db", new TextEncoder().encode("hello"));
+    await blobs.put(checksumKey("backups/db", "backups/db"), checksumDocument(new TextEncoder().encode("hello")));
 
     const instance = await module.setup(configSchema.parse({ file, key: "backups/db", allowConcurrentProcesses: true }), moduleDeps(blobs, dir, Date.now()));
     expect(readFileSync(file, "utf8")).toBe("hello");

@@ -147,17 +147,47 @@ describe("backup/blobstore checksums", () => {
     expect(await exists(join(dir, "kestrel.db"))).toBe(false);
   });
 
-  it("restores a backup without a checksum, as an older release wrote it, and says it was not checked", async () => {
+  it("refuses to restore a missing file from a backup without a checksum, as a release before 6.1 wrote it, and leaves no file", async () => {
     const dir = await workDir();
     const blobs = store();
     blobs.blobs.set(KEY, encode("legacy"));
     const file = join(dir, "kestrel.db");
     const restore = createBackupBlobstore({ file, key: KEY, restoreOnStart: true, versions: 0 }, blobs);
-    expect(await restore.restoreWhenMissing()).toEqual({ restored: true, key: KEY, size: 6, verified: false });
-    expect(await readFile(file, "utf8")).toBe("legacy");
+    await expect(restore.restoreWhenMissing()).rejects.toThrow(`${KEY} has no checksum ${KEY}-sha256, so it is not restored`);
+    expect(await exists(file)).toBe(false);
   });
 
-  it("leaves a backup whose checksum upload failed without a checksum, never with the one of the backup before", async () => {
+  it("refuses to stage a version without a checksum with CONFLICT, writing neither the staged file nor the marker", async () => {
+    const dir = await workDir();
+    const blobs = store();
+    const version = versionKey(KEY, Date.UTC(2026, 0, 1));
+    blobs.blobs.set(version, encode("legacy"));
+    const file = join(dir, "kestrel.db");
+    const error = expectErr(await createBackupBlobstore({ file, key: KEY, restoreOnStart: false, versions: 1 }, blobs).prepareRestore(version), "CONFLICT");
+    expect(error.retryable).toBe(false);
+    expect(error.details).toEqual({ key: version, checksumKey: checksumKey(KEY, version), missing: true });
+    expect(await exists(pendingRestoreFile(file))).toBe(false);
+    expect(await exists(restoreMarker(file))).toBe(false);
+  });
+
+  it("restores a backup whose checksum appears between its first and second read", async () => {
+    const dir = await workDir();
+    const blobs = store();
+    blobs.blobs.set(KEY, encode("hello"));
+    const sums: string[] = [];
+    const late: Blobstore = {
+      ...blobs,
+      get: async (key) => {
+        if (key === checksumKey(KEY, KEY) && sums.push(key) === 2) blobs.blobs.set(key, encode(JSON.stringify(checksumOf(encode("hello")))));
+        return blobs.get(key);
+      },
+    };
+    const file = join(dir, "kestrel.db");
+    expect(await createBackupBlobstore({ file, key: KEY, restoreOnStart: true, versions: 0 }, late).restoreWhenMissing()).toEqual({ restored: true, key: KEY, size: 5 });
+    expect(sums).toHaveLength(2);
+  });
+
+  it("leaves a backup whose checksum upload failed without a checksum, never with the one of the backup before, and refuses to restore it", async () => {
     const dir = await workDir();
     const source = join(dir, "src.db");
     await writeFile(source, "first");
@@ -171,7 +201,10 @@ describe("backup/blobstore checksums", () => {
     expect(blobs.blobs.has(checksumKey(KEY, KEY))).toBe(false);
     const file = join(dir, "restored.db");
     const restore = createBackupBlobstore({ file, key: KEY, restoreOnStart: true, versions: 0 }, blobs);
-    expect(await restore.restoreWhenMissing()).toEqual({ restored: true, key: KEY, size: 6, verified: false });
+    await expect(restore.restoreWhenMissing()).rejects.toThrow(`${KEY} has no checksum`);
+    expect(await exists(file)).toBe(false);
+    expectOk(await backup.backup());
+    expect(await restore.restoreWhenMissing()).toEqual({ restored: true, key: KEY, size: 6 });
     expect(await readFile(file, "utf8")).toBe("second");
   });
 
@@ -181,10 +214,10 @@ describe("backup/blobstore checksums", () => {
     const blobs = store();
     expectOk(await createBackupBlobstore({ file: join(dir, "src.db"), key: KEY, restoreOnStart: true, versions: 0 }, blobs).backup());
     const restore = createBackupBlobstore({ file: join(dir, "kestrel.db"), key: KEY, restoreOnStart: true, versions: 0 }, blobs);
-    expect(await restore.restoreWhenMissing()).toEqual({ restored: true, key: KEY, size: 5, verified: true });
+    expect(await restore.restoreWhenMissing()).toEqual({ restored: true, key: KEY, size: 5 });
   });
 
-  it("warns at the start when it restored the missing file from a backup without a checksum", async () => {
+  it("fails the start, leaving no file, when the backup of the missing file has no checksum", async () => {
     const dir = await workDir();
     const blobs = store();
     blobs.blobs.set(KEY, encode("legacy"));
@@ -200,11 +233,8 @@ describe("backup/blobstore checksums", () => {
       root: dir,
       eventTriggers: [],
     };
-    const instance = await module.setup(configSchema.parse({ file: join(dir, "kestrel.db"), key: KEY, source: join(dir, "snapshot.db") }), deps);
-    try {
-      expect(warnings).toEqual([expect.stringContaining("restored a backup that has no checksum")]);
-    } finally {
-      await module.teardown?.(instance);
-    }
+    await expect(module.setup(configSchema.parse({ file: join(dir, "kestrel.db"), key: KEY, source: join(dir, "snapshot.db") }), deps)).rejects.toThrow(`${KEY} has no checksum`);
+    expect(await exists(join(dir, "kestrel.db"))).toBe(false);
+    expect(warnings.filter((message) => message.includes("no checksum"))).toEqual([]);
   });
 });

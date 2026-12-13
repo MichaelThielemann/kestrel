@@ -846,7 +846,7 @@ describe("replication/sqlite restore of a sealed generation", () => {
     await module.teardown!(first.instance);
     removeDatabase(file);
     const written = [...blobs.blobs.keys()].filter((key) => !before.has(key));
-    expect(written).toEqual([expect.stringMatching(/\/wal\/000001-000000-\d{8}T\d{6}Z\.wal$/), expect.stringMatching(/\/wal\/000001-000000-\d{8}T\d{6}Z\.wal\.sha256$/), expect.stringMatching(/\/sealed\.json$/)]);
+    expect(written).toEqual([expect.stringMatching(/\/wal\/000001-000000-\d{8}T\d{6}Z\.wal\.sha256$/), expect.stringMatching(/\/wal\/000001-000000-\d{8}T\d{6}Z\.wal$/), expect.stringMatching(/\/sealed\.json$/)]);
     return { file, blobs, written };
   }
 

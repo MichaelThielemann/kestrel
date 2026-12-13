@@ -49,13 +49,16 @@ version, `backup.listVersions` lists them.
 `<key>-sha256.<iso-time>` for `<key>.<iso-time>`, holding `{ "sha256": <hex>, "size": <bytes> }`; they sit outside
 the `<key>.` prefix the versions are listed by, and the rotation removes a version's checksum with it. `backup.run`
 removes the checksum of `<key>` before it uploads `<key>` again and writes the new one after it, so an upload that
-fails half way leaves a backup without a checksum, never one with the checksum of the backup before. A restore,
+fails half way leaves a backup without a checksum, never one with the checksum of the backup before; the checksum of
+a version is written before the version. A restore,
 `backup.restore` as well as the restore of a missing file under `restoreOnStart`, compares the downloaded backup with
 its checksum before anything is written next to `file`. A backup that differs, or a checksum that cannot be read, is
 read again with its checksum: when they still differ, the restore is refused with `Err(CONFLICT)` (not retryable)
 naming both keys; when the second reads match, a backup ran at the same time and the restore is refused with
-`Err(TRANSIENT)`. At the start either is a boot error, and no file is created. A backup without
-a checksum, such as one an earlier release wrote, is restored as before, with a warning in the log. The checksum
+`Err(TRANSIENT)`. A backup without a checksum, as releases before 6.1 wrote them and as `backup.run` leaves one that
+stopped half way, is refused with `Err(CONFLICT)` carrying `details.missing: true`; a checksum missing at the first
+read is read once more first. At the start each is a boot error, and no file is created; the next `backup.run`
+writes the backup with its checksum again. The checksum
 guards against a damaged or cut-off upload, not against someone who can write to the blobstore: they can replace the
 checksum along with the backup.
 
@@ -85,7 +88,7 @@ here and not there the mismatch shows only after this module has run without a l
 process that holds one, and it may have applied a pending restore or restored a missing file.
 
 Every step returns a `Result`. A blobstore `Err` (`Err(TRANSIENT)`, 503, `retryable`) passes
-through unchanged; a backup that does not match its checksum is `Err(CONFLICT)`, `backup.restore` with an unknown or missing backup key is `Err(NOT_FOUND)`
+through unchanged; a backup without a checksum or one that does not match it is `Err(CONFLICT)`, `backup.restore` with an unknown or missing backup key is `Err(NOT_FOUND)`
 (`no backup at <key>`), an unrecognised `key` in the payload is `Err(VALIDATION)`.
 `restoreWhenMissing`/`applyPendingRestore` (called from `setup`) still throw on a real blobstore or
 filesystem failure – a boot error, not a request.
@@ -118,7 +121,7 @@ Not included: continuous replication (see `replication-sqlite`), restore without
 |---|---|---|---|---|---|---|---|---|
 | `backup.checkRestored` | When the latest restore of the file was a prepared restore or a restore of a missing file from a periodic backup, by this module or another one (adds `_databaseRestoredAt`, the start of the boot that wrote it or null, to the result) | – | `result._databaseRestoredAt` | – | { _databaseRestoredAt: number \| null, … } | – | – | no |
 | `backup.run` | Back up the file | – | `result` | – | { key: string, size: number, versions: string[], … } | – | – | no |
-| `backup.restore` | Stage the latest or a chosen version next to the file; applied on the next start on the same disk, lost on an ephemeral disk | – | `result` | { key?: string } | { key: string, size: number, file: string, pending: true, appliedOnRestart: true, … } | 400 unknown version; 404 no backup; 409 the backup does not match its checksum | – | no |
+| `backup.restore` | Stage the latest or a chosen version next to the file; applied on the next start on the same disk, lost on an ephemeral disk | – | `result` | { key?: string } | { key: string, size: number, file: string, pending: true, appliedOnRestart: true, … } | 400 unknown version; 404 no backup; 409 the backup has no checksum or does not match it | – | no |
 | `backup.listVersions` | List backup versions | – | `result` | – | { versions: string[], … } | – | – | no |
 
 <!-- kestrel-docs:end -->

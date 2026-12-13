@@ -24,8 +24,6 @@ export const configSchema = z
 
 type BackupInstance = Backup & { lock: ProcessLock; reportedRestoreAt: () => number | null; logger: Logger };
 
-const UNVERIFIED = "backup/blobstore: restored a backup that has no checksum, as an older release wrote it, without checking it; a backup written by this release carries one";
-
 const NO_SOURCE = "backup/blobstore: no `source` is set, so the file itself is uploaded; next to a running WAL database its -wal file is not part of the upload and the backup can lose transactions or be unusable. Set `source` to a snapshot written by `persistence.snapshot:<path>` before `backup.run`";
 
 async function start(cfg: Config, deps: Deps): Promise<Backup & { reportedRestoreAt: () => number | null }> {
@@ -38,10 +36,7 @@ async function start(cfg: Config, deps: Deps): Promise<Backup & { reportedRestor
   const backup = createBackupBlobstore(cfg, blobs);
   if (cfg.restoreOnStart && !applied) {
     if (await exists(cfg.file)) await checkSkippedRestore(cfg, blobs, deps.logger, bootStartedAt);
-    else {
-      const restored = await backup.restoreWhenMissing(record);
-      if (restored.restored && !restored.verified) logWarn(deps.logger, UNVERIFIED, { file: cfg.file, key: restored.key });
-    }
+    else await backup.restoreWhenMissing(record);
   }
   return { ...backup, reportedRestoreAt: () => reportedRestoreAt(cfg.file) };
 }
@@ -86,7 +81,6 @@ export default defineModule({
       }
       const result = await backup.prepareRestore(key);
       if (isErr(result)) return ctx.fail(result.error);
-      if (!result.value.verified) logWarn(backup.logger, UNVERIFIED, { key: result.value.key, file: result.value.file });
       return ok({ ...ctx, result: { key: result.value.key, size: result.value.size, file: result.value.file, pending: true, appliedOnRestart: true } });
     },
     listVersions: async (ctx: Context) => {
@@ -110,7 +104,7 @@ export default defineModule({
       writes: ["result"],
       input: { type: "object", properties: { key: { type: "string" } }, additionalProperties: false },
       output: { type: "object", properties: { key: { type: "string" }, size: { type: "number" }, file: { type: "string" }, pending: { type: "boolean", enum: [true] }, appliedOnRestart: { type: "boolean", enum: [true] } }, required: ["key", "size", "file", "pending", "appliedOnRestart"] },
-      errors: { 400: "unknown version", 404: "no backup", 409: "the backup does not match its checksum" },
+      errors: { 400: "unknown version", 404: "no backup", 409: "the backup has no checksum or does not match it" },
     },
     listVersions: { summary: "List backup versions", reads: [], writes: ["result"], output: { type: "object", properties: { versions: { type: "array", items: { type: "string" } } }, required: ["versions"] } },
   }),

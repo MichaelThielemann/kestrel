@@ -15,10 +15,10 @@ export interface Config {
 
 export interface Backup {
   backup(): Promise<Result<{ key: string; size: number; versions: string[] }, BlobstoreError>>;
-  /** `verified` is false for a backup without a checksum, such as one an older release wrote; a backup that does not match its checksum on a second read either is refused with `CONFLICT`, one that changed while it was read with `TRANSIENT`. */
-  prepareRestore(key?: string): Promise<Result<{ prepared: true; key: string; size: number; file: string; verified: boolean }, KestrelError<"NOT_FOUND" | "TRANSIENT" | "CONFLICT">>>;
-  /** Downloads the latest backup when the file is missing; `beforeCommit` runs after the download, before the download takes the place of the file. Throws, leaving no file, when the backup does not match its checksum. */
-  restoreWhenMissing(beforeCommit?: () => void): Promise<{ restored: boolean; key: string; size: number; verified: boolean }>;
+  /** A backup without a checksum, such as one a release before 6.1 wrote, or one that does not match its checksum on a second read either is refused with `CONFLICT`; one that changed while it was read with `TRANSIENT`. */
+  prepareRestore(key?: string): Promise<Result<{ prepared: true; key: string; size: number; file: string }, KestrelError<"NOT_FOUND" | "TRANSIENT" | "CONFLICT">>>;
+  /** Downloads the latest backup when the file is missing; `beforeCommit` runs after the download, before the download takes the place of the file. Throws, leaving no file, when the backup has no checksum or does not match it. */
+  restoreWhenMissing(beforeCommit?: () => void): Promise<{ restored: boolean; key: string; size: number }>;
   versions(): Promise<Result<string[], BlobstoreError>>;
   key: string;
 }
@@ -39,7 +39,8 @@ export function checksumKey(key: string, objectKey: string): string {
 
 const sha256 = (data: Uint8Array): string => createHash("sha256").update(data).digest("hex");
 
-function checksumDocument(data: Uint8Array): Uint8Array {
+/** The content of the checksum of `data`. */
+export function checksumDocument(data: Uint8Array): Uint8Array {
   return new TextEncoder().encode(JSON.stringify({ sha256: sha256(data), size: data.byteLength }));
 }
 
@@ -100,25 +101,27 @@ export function createBackupBlobstore(config: Config, blobs: Blobstore, now: () 
     return ok(expected.sha256 === actual && expected.size === data.byteLength ? "match" : { expected, actual });
   };
 
-  const verify = async (key: string, data: Uint8Array): Promise<Result<boolean, KestrelError<"NOT_FOUND" | "TRANSIENT" | "CONFLICT">>> => {
-    const first = await compare(key, data);
-    if (isErr(first)) return first;
-    if (first.value === "match") return ok(true);
-    if (first.value === "missing") return ok(false);
+  const verify = async (key: string, data: Uint8Array): Promise<Result<void, KestrelError<"NOT_FOUND" | "TRANSIENT" | "CONFLICT">>> => {
     const sumKey = checksumKey(config.key, key);
     const details = { key, checksumKey: sumKey };
+    let first = await compare(key, data);
+    if (isErr(first)) return first;
+    if (first.value === "missing") first = await compare(key, data);
+    if (isErr(first)) return first;
+    if (first.value === "match") return ok();
+    if (first.value === "missing") return err(failure("CONFLICT", `backup/blobstore: ${key} has no checksum ${sumKey}, so it is not restored. A release before 6.1 wrote it, or the backup that uploaded it stopped before it wrote the checksum. Restore another version, or run backup.run again to write a backup with a checksum`, { details: { ...details, missing: true } }));
     const again = await blobs.get(key);
     if (isErr(again)) return again;
     const second = again.value === null ? null : await compare(key, again.value);
     if (second !== null && isErr(second)) return second;
     if (second === null || second.value === "match" || second.value === "missing") return err(failure("TRANSIENT", `backup/blobstore: ${key} or its checksum ${sumKey} changed while it was read, as a backup running at the same time does; restore again`, { details }));
-    const remedy = `Restore another version, or remove ${sumKey} to restore ${key} without a check`;
+    const remedy = "Restore another version, or run backup.run again to write a new backup";
     const found = second.value;
     if (found === "unreadable") return err(failure("CONFLICT", `backup/blobstore: ${sumKey}, the checksum of ${key}, cannot be read, so ${key} is not restored. ${remedy}`, { details }));
     return err(failure("CONFLICT", `backup/blobstore: ${key} does not match its checksum ${sumKey} (${again.value?.byteLength ?? 0} bytes with sha256 ${found.actual}, expected ${found.expected.size} bytes with sha256 ${found.expected.sha256}): the backup is damaged or its upload was cut off, so it is not restored. ${remedy}`, { details }));
   };
 
-  const download = async (key: string, destination: string, beforeCommit: () => void = () => {}): Promise<Result<{ size: number; verified: boolean } | null, KestrelError<"NOT_FOUND" | "TRANSIENT" | "CONFLICT">>> => {
+  const download = async (key: string, destination: string, beforeCommit: () => void = () => {}): Promise<Result<{ size: number } | null, KestrelError<"NOT_FOUND" | "TRANSIENT" | "CONFLICT">>> => {
     const blob = await blobs.get(key);
     if (isErr(blob)) return blob;
     if (blob.value === null) return ok(null);
@@ -129,13 +132,21 @@ export function createBackupBlobstore(config: Config, blobs: Blobstore, now: () 
     await writeFile(part, blob.value);
     beforeCommit();
     await rename(part, destination);
-    return ok({ size: blob.value.byteLength, verified: verified.value });
+    return ok({ size: blob.value.byteLength });
   };
 
-  const putWithChecksum = async (key: string, data: Uint8Array): Promise<Result<void, BlobstoreError>> => {
+  const putChecksum = (key: string, data: Uint8Array): Promise<Result<void, BlobstoreError>> => blobs.put(checksumKey(config.key, key), checksumDocument(data), { contentType: "application/json" });
+
+  const putThenChecksum = async (key: string, data: Uint8Array): Promise<Result<void, BlobstoreError>> => {
     const put = await blobs.put(key, data, { contentType: "application/octet-stream" });
     if (isErr(put)) return put;
-    return blobs.put(checksumKey(config.key, key), checksumDocument(data), { contentType: "application/json" });
+    return putChecksum(key, data);
+  };
+
+  const putAfterChecksum = async (key: string, data: Uint8Array): Promise<Result<void, BlobstoreError>> => {
+    const summed = await putChecksum(key, data);
+    if (isErr(summed)) return summed;
+    return blobs.put(key, data, { contentType: "application/octet-stream" });
   };
 
   const removeWithChecksum = async (key: string): Promise<Result<void, BlobstoreError>> => {
@@ -150,10 +161,10 @@ export function createBackupBlobstore(config: Config, blobs: Blobstore, now: () 
       const data = new Uint8Array(await readFile(config.source ?? config.file));
       const stale = await blobs.remove(checksumKey(config.key, config.key));
       if (isErr(stale)) return stale;
-      const put = await putWithChecksum(config.key, data);
+      const put = await putThenChecksum(config.key, data);
       if (isErr(put)) return put;
       if (config.versions > 0) {
-        const putVersion = await putWithChecksum(versionKey(config.key, now()), data);
+        const putVersion = await putAfterChecksum(versionKey(config.key, now()), data);
         if (isErr(putVersion)) return putVersion;
         const before = await versions();
         if (isErr(before)) return before;
@@ -173,13 +184,13 @@ export function createBackupBlobstore(config: Config, blobs: Blobstore, now: () 
       if (isErr(downloaded)) return downloaded;
       if (downloaded.value === null) return err(failure("NOT_FOUND", `no backup at ${key}`));
       await writeFile(restoreMarker(config.file), key);
-      return ok({ prepared: true as const, key, size: downloaded.value.size, file: pending, verified: downloaded.value.verified });
+      return ok({ prepared: true as const, key, size: downloaded.value.size, file: pending });
     },
     async restoreWhenMissing(beforeCommit) {
-      if (await exists(config.file)) return { restored: false, key: config.key, size: 0, verified: false };
+      if (await exists(config.file)) return { restored: false, key: config.key, size: 0 };
       const downloaded = await download(config.key, config.file, beforeCommit);
       if (isErr(downloaded)) throw new Error(downloaded.error.message, { cause: downloaded.error });
-      if (downloaded.value === null) return { restored: false, key: config.key, size: 0, verified: false };
+      if (downloaded.value === null) return { restored: false, key: config.key, size: 0 };
       return { restored: true, key: config.key, ...downloaded.value };
     },
     versions,

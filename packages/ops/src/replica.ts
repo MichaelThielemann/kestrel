@@ -112,7 +112,8 @@ export function blobstoreOf(store: ObjectStore): Blobstore {
  * Rebuilds the database of `generation` from its snapshot and exactly the segments that listing shows into `outFile`,
  * which passes `quick_check`. A later listing that lags behind cannot drop a segment; a listing with a gap in its
  * segment numbers, a listed object that reads as missing and a database that fails `quick_check` are refused with an
- * {@link OpsError}. A store operation that throws, such as a timeout or an interruption, is thrown unchanged; of several, the one of the segment listed first.
+ * {@link OpsError}, as is an object that does not match its checksum; one without a checksum, as releases before 6.1
+ * wrote them, is rebuilt unchecked. A store operation that throws, such as a timeout or an interruption, is thrown unchanged; of several, the one of the segment listed first.
  * With `at`, only the segments up to the first one stamped after it in key order are applied, and only a gap below
  * that first later segment's number is refused; `at` is then the time of the last segment applied, or of the
  * snapshot when none was.
@@ -134,7 +135,7 @@ export async function buildDatabase(store: ObjectStore, prefix: string, generati
     },
   };
   const blobs: Blobstore = { ...blobstoreOf(reads), list: async () => ok(listed) };
-  const result = await restoreFromBlobs(blobs, prefix, at === undefined ? { generation: generation.name } : { generation: generation.name, at }, outFile);
+  const result = await restoreFromBlobs(blobs, prefix, at === undefined ? { generation: generation.name } : { generation: generation.name, at }, outFile, undefined, undefined, { acceptMissingChecksums: true });
   const order = new Map(listed.map((info, index) => [info.key, index]));
   const first = thrown.reduce<{ key: string; cause: unknown } | undefined>((lowest, next) => (lowest === undefined || (order.get(next.key) ?? 0) < (order.get(lowest.key) ?? 0) ? next : lowest), undefined);
   if (first !== undefined) throw first.cause;

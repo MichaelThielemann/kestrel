@@ -15,9 +15,11 @@ import { failure, isKestrelBootError } from "../packages/core/src/errors.ts";
 import { instanceLockFile } from "../packages/core/src/instanceLock.ts";
 import { silentLogger } from "../packages/core/src/logger.ts";
 import { err, ok } from "../packages/core/src/result.ts";
+import { checksumKey as backupChecksumKey } from "../packages/backup-blobstore/impl.ts";
 import backupBlobstore from "../packages/backup-blobstore/module.ts";
 import blobstoreFilesystem from "../packages/blobstore-filesystem/module.ts";
 import persistenceSqlite from "../packages/persistence-sqlite/module.ts";
+import { checksumDocument, checksumKey as replicaChecksumKey } from "../packages/replication-sqlite/impl.ts";
 import replicationSqlite from "../packages/replication-sqlite/module.ts";
 import { sandboxBootInput } from "../packages/upgrade/src/sandbox.ts";
 import { copyProject, FIXTURES, freePort, MINIMAL, runCli, startAndStop } from "../packages/cli/test/harness.ts";
@@ -67,6 +69,13 @@ function failureOf(promise: Promise<unknown>): Promise<unknown> {
 
 function tree(dir: string, base = dir): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? tree(join(dir, entry.name), base) : [join(dir, entry.name).slice(base.length + 1)]));
+}
+
+function writeChecksums(blobRoot: string): void {
+  for (const key of tree(blobRoot).map((path) => path.split("\\").join("/"))) {
+    const sumKey = /^replica\/.*\/(snapshot\.db|[^/]+\.wal)$/.test(key) ? replicaChecksumKey(key) : key === "backups/kestrel.db" ? backupChecksumKey(key, key) : null;
+    if (sumKey !== null) writeFileSync(join(blobRoot, sumKey), checksumDocument(new Uint8Array(readFileSync(join(blobRoot, key)))));
+  }
 }
 
 interface RecordingBlobs {
@@ -209,11 +218,22 @@ describe("instance lock across the storage modules of one boot", () => {
 });
 
 describe("the 5.8.1 upgrade fixture restored into an empty directory", () => {
-  it("rebuilds the database from the replica, boots with the lock beside it and reads every row, while the lock stays out of the replica", async () => {
+  it("refuses to rebuild the database from the replica, whose objects carry no checksum, before it writes the database file", async () => {
+    const work = freshDir();
+    const blobRoot = join(work, "blobs");
+    cpSync(join(FIXTURE, "blobs", "replica"), join(blobRoot, "replica"), { recursive: true });
+    const data = join(work, "data");
+    const file = join(data, "kestrel.db");
+    await expect(boot(storageInput(blobstoreFilesystem, { root: blobRoot }, { file }, { file }, work))).rejects.toThrow("has no checksum");
+    expect(existsSync(file)).toBe(false);
+  });
+
+  it("rebuilds the database from the replica with a checksum next to each object, boots with the lock beside it and reads every row, while the lock stays out of the replica", async () => {
     const manifest = boundaryCast<{ collections: Record<string, number> }>(JSON.parse(readFileSync(join(FIXTURE, "manifest.json"), "utf8")), "json");
     const work = freshDir();
     const blobRoot = join(work, "blobs");
     cpSync(join(FIXTURE, "blobs", "replica"), join(blobRoot, "replica"), { recursive: true });
+    writeChecksums(blobRoot);
     const data = join(work, "data");
     const file = join(data, "kestrel.db");
 
@@ -231,11 +251,12 @@ describe("the 5.8.1 upgrade fixture restored into an empty directory", () => {
     expect(tree(blobRoot).some((key) => key.endsWith("/sealed.json"))).toBe(true);
   });
 
-  it("restores the database from the backup, boots with the lock beside it and reads every row", async () => {
+  it("restores the database from the backup with a checksum next to it, boots with the lock beside it and reads every row", async () => {
     const manifest = boundaryCast<{ collections: Record<string, number> }>(JSON.parse(readFileSync(join(FIXTURE, "manifest.json"), "utf8")), "json");
     const work = freshDir();
     const blobRoot = join(work, "blobs");
     cpSync(join(FIXTURE, "blobs", "backups"), join(blobRoot, "backups"), { recursive: true });
+    writeChecksums(blobRoot);
     const file = join(work, "data", "kestrel.db");
     const input: BootInput = {
       config: {

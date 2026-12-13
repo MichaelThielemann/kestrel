@@ -166,6 +166,7 @@ describe("replication/sqlite", () => {
     if (!snapshot) throw new Error("snapshot missing");
     blobs.blobs.delete(`replica/gen/${current}/snapshot.db`);
     blobs.blobs.set("replica/gen/20260101T000000Z/snapshot.db", snapshot);
+    blobs.blobs.set(checksumKey("replica/gen/20260101T000000Z/snapshot.db"), { data: checksumDocument(snapshot.data), contentType: "application/json" });
     const points = expectOk(await repl.points());
     expect(points).toEqual([{ generation: "20260101T000000Z", at: Date.parse("2026-01-01T00:00:00Z"), kind: "snapshot", key: "replica/gen/20260101T000000Z/snapshot.db" }]);
     expect(await restoredCount({ generation: "20260101T000000Z" })).toMatchObject({ n: 4, ok: "ok" });
@@ -208,7 +209,7 @@ describe("replication/sqlite", () => {
     const snap = expectOk(await repl.snapshot());
     expect(snap.generation).toMatch(/^\d{8}T\d{6}Z-[0-9a-f]{44}$/);
     expect([...blobs.blobs.keys()].filter((k) => k.includes("/gen/null/"))).toEqual([]);
-    expect([...blobs.blobs.keys()]).toEqual([`replica/gen/${snap.generation}/snapshot.db`, `replica/gen/${snap.generation}/snapshot.db.sha256`]);
+    expect([...blobs.blobs.keys()]).toEqual([`replica/gen/${snap.generation}/snapshot.db.sha256`, `replica/gen/${snap.generation}/snapshot.db`]);
     clock.advance(30_000);
     insert(2);
     expectOk(await repl.sync());
@@ -837,12 +838,13 @@ describe("replication/sqlite acknowledgement of a placed restore", () => {
       return put(key, data, options);
     };
     expectErr(await replication.sync(), "TRANSIENT");
-    expect(written).toEqual(["origin.json", "snapshot.db"]);
+    expect(written).toEqual(["origin.json", "snapshot.db.sha256", "snapshot.db"]);
+    expect(keysOf(blobs, "snapshot.db.sha256")).toEqual([]);
     expect(keysOf(blobs, "origin.json")).toEqual([]);
     expect((await replication.status()).generation).toBeNull();
 
     const generation = expectOk(await replication.sync()).generation;
-    expect(written.slice(2, 4)).toEqual(["origin.json", "snapshot.db"]);
+    expect(written.slice(3, 6)).toEqual(["origin.json", "snapshot.db.sha256", "snapshot.db"]);
     expect(keysOf(blobs, "origin.json")).toEqual([`replica/gen/${generation}/origin.json`]);
   });
 

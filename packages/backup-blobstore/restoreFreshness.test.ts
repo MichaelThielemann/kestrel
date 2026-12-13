@@ -9,7 +9,7 @@ import type { Deps } from "@michaelthielemann/kestrel/defineModule";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, ok } from "@michaelthielemann/kestrel/result";
-import type { Backup } from "./impl.ts";
+import { checksumDocument, checksumKey, type Backup } from "./impl.ts";
 import { fileBirthMs, freshnessOf, markRestoredThisBoot } from "@michaelthielemann/kestrel-contracts/helpers/restore-sidecar";
 import { checkSkippedRestore } from "./restoreFreshness.ts";
 import module from "./module.ts";
@@ -127,6 +127,7 @@ describe("backup/blobstore module setup: restore-on-start skip check", () => {
     if (freshnessOf(fileBirthMs(file), bootStartedAt) !== "fresh") return;
     const blobs = fakeBlobstore();
     blobs.blobs.set("backups/db", { data: new TextEncoder().encode("from-backup"), contentType: "application/octet-stream" });
+    blobs.blobs.set(checksumKey("backups/db", "backups/db"), { data: checksumDocument(new TextEncoder().encode("from-backup")), contentType: "application/json" });
     let thrown: unknown;
     try {
       await module.setup(module.configSchema.parse(skippedConfig(file)), deps(blobs, dir, bootStartedAt));
@@ -149,6 +150,7 @@ describe("backup/blobstore module setup: restore-on-start skip check", () => {
     const file = join(dir, "kestrel.db");
     const blobs = fakeBlobstore();
     blobs.blobs.set("backups/db", { data: new TextEncoder().encode("from-backup"), contentType: "application/octet-stream" });
+    blobs.blobs.set(checksumKey("backups/db", "backups/db"), { data: checksumDocument(new TextEncoder().encode("from-backup")), contentType: "application/json" });
     await writeFile(file, "live");
     await writeFile(`${file}.restore-pending`, "staged");
     await writeFile(`${file}.restore-marker`, "backups/db");
@@ -167,6 +169,7 @@ describe("checkSkippedRestore: the restore sidecar", () => {
     markRestoredThisBoot(file, bootStartedAt);
     const blobs = fakeBlobstore();
     blobs.blobs.set("backups/db", { data: new TextEncoder().encode("from-backup"), contentType: "application/octet-stream" });
+    blobs.blobs.set(checksumKey("backups/db", "backups/db"), { data: checksumDocument(new TextEncoder().encode("from-backup")), contentType: "application/json" });
     const { infos, logger } = infoLogger();
     await checkSkippedRestore(skippedConfig(file), blobs, logger, bootStartedAt, () => Date.now());
     expect(infos).toEqual([{ message: "backup/blobstore: restore-on-start skipped", data: { file, reason: "file restored earlier in this boot" } }]);
@@ -181,6 +184,7 @@ describe("checkSkippedRestore: the restore sidecar", () => {
     markRestoredThisBoot(file, bootStartedAt - 999_999);
     const blobs = fakeBlobstore();
     blobs.blobs.set("backups/db", { data: new TextEncoder().encode("from-backup"), contentType: "application/octet-stream" });
+    blobs.blobs.set(checksumKey("backups/db", "backups/db"), { data: checksumDocument(new TextEncoder().encode("from-backup")), contentType: "application/json" });
     await expect(checkSkippedRestore(skippedConfig(file), blobs, silentLogger, bootStartedAt, () => Date.now())).rejects.toThrow(/was created during this start-up/);
   });
 });
@@ -193,6 +197,7 @@ describe("checkSkippedRestore", () => {
     await writeFile(file, "live");
     const blobs = fakeBlobstore();
     blobs.blobs.set("backups/db", { data: new TextEncoder().encode("from-backup"), contentType: "application/octet-stream" });
+    blobs.blobs.set(checksumKey("backups/db", "backups/db"), { data: checksumDocument(new TextEncoder().encode("from-backup")), contentType: "application/json" });
     await expect(checkSkippedRestore(skippedConfig(file), blobs, silentLogger, Date.now() - 1000, () => Date.now())).rejects.toThrow(/was created during this start-up/);
   });
 
@@ -244,6 +249,7 @@ describe("checkSkippedRestore", () => {
     if (freshnessOf(fileBirthMs(file), bootStartedAt) !== "fresh") return;
     const blobs = fakeBlobstore();
     blobs.blobs.set("backups/db", { data: new TextEncoder().encode("from-backup"), contentType: "application/octet-stream" });
+    blobs.blobs.set(checksumKey("backups/db", "backups/db"), { data: checksumDocument(new TextEncoder().encode("from-backup")), contentType: "application/json" });
     await expect(checkSkippedRestore(skippedConfig(file), blobs, silentLogger, bootStartedAt)).rejects.toThrow(/was created during this start-up/);
   });
 });

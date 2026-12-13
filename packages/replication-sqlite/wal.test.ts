@@ -5,10 +5,10 @@ import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
-import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
+import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { ok } from "@michaelthielemann/kestrel/result";
-import { restoreFromBlobs } from "./impl.ts";
+import { checksumDocument, checksumKey, restoreFromBlobs } from "./impl.ts";
 import { referenceApplySegment, referenceRestore } from "./reference.fixture.ts";
 import { applySegment, frameSize, parseFrameHeader, parseWalHeader, WAL_HEADER_SIZE } from "./wal.ts";
 import { emptyWalHeader } from "./walHeader.ts";
@@ -220,6 +220,7 @@ function segmentedReplica(base: Uint8Array, wal: Uint8Array, commitsPerSegment: 
   const blobs = memoryBlobs();
   const generation = "20260101T000000Z";
   blobs.blobs.set(`replica/gen/${generation}/snapshot.db`, base);
+  blobs.blobs.set(checksumKey(`replica/gen/${generation}/snapshot.db`), checksumDocument(base));
   const ends = commitsOf(wal);
   let from = WAL_HEADER_SIZE;
   let segments = 0;
@@ -228,7 +229,9 @@ function segmentedReplica(base: Uint8Array, wal: Uint8Array, commitsPerSegment: 
     const segment = new Uint8Array(WAL_HEADER_SIZE + end - from);
     segment.set(header);
     segment.set(wal.subarray(from, end), WAL_HEADER_SIZE);
-    blobs.blobs.set(`replica/gen/${generation}/wal/000000-${String(segments).padStart(6, "0")}-20260101T000000Z.wal`, segment);
+    const key = `replica/gen/${generation}/wal/000000-${String(segments).padStart(6, "0")}-20260101T000000Z.wal`;
+    blobs.blobs.set(key, segment);
+    blobs.blobs.set(checksumKey(key), checksumDocument(segment));
     segments += 1;
     from = end;
   }
@@ -286,11 +289,13 @@ function allRows(file: string): Record<string, unknown[]> {
 }
 
 describe("restoreFromBlobs on the replica of a 5.8.1 instance", () => {
-  it("rebuilds the database of the 5.8.1 fixture row for row and byte for byte as the plain rebuild does", async () => {
+  it("refuses the 5.8.1 replica, whose objects carry no checksum, and rebuilds it with a checksum next to every object row for row and byte for byte as the plain rebuild does", async () => {
     const blobs = memoryBlobs();
     const root = join(FIXTURE, "blobs");
     for (const path of filesUnder(join(root, "replica"))) blobs.blobs.set(relative(root, path).split(sep).join("/"), new Uint8Array(readFileSync(path)));
     const out = join(tempDir(), "restored.db");
+    expect(expectErr(await restoreFromBlobs(blobs, "replica/", {}, out), "CONFLICT").message).toContain("has no checksum");
+    for (const [key, data] of [...blobs.blobs]) if (/\/(snapshot\.db|wal\/[^/]+\.wal)$/.test(key)) blobs.blobs.set(checksumKey(key), checksumDocument(data));
     expectOk(await restoreFromBlobs(blobs, "replica/", {}, out));
     const restored = new Uint8Array(readFileSync(out));
     expect(Buffer.from(restored).equals(Buffer.from((await referenceRestore(blobs, "replica/")).image))).toBe(true);

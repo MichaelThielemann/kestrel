@@ -6,7 +6,7 @@ import { markRestoredThisBoot, reportedRestoreAt } from "@michaelthielemann/kest
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
 import type { Manifest } from "@michaelthielemann/kestrel";
 import { first, type Context } from "@michaelthielemann/kestrel/context";
-import { defineModule, type Deps, type ModuleWarningInput } from "@michaelthielemann/kestrel/defineModule";
+import { defineModule, type Deps } from "@michaelthielemann/kestrel/defineModule";
 import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
@@ -31,7 +31,7 @@ export const configSchema = z
 
 const POINT = { type: "object", properties: { generation: { type: "string" }, at: { type: "number" }, kind: { type: "string", enum: ["snapshot", "wal"] }, key: { type: "string" } }, required: ["generation", "at", "kind", "key"] };
 
-type ReplicationInstance = Replication & { logger: Logger; lock: ProcessLock; reportedRestoreAt: () => number | null; reportRuns: Set<string> | null; bootWarnings: ModuleWarningInput[]; useKestrelVersion: (version: string) => void };
+type ReplicationInstance = Replication & { logger: Logger; lock: ProcessLock; reportedRestoreAt: () => number | null; reportRuns: Set<string> | null; useKestrelVersion: (version: string) => void };
 
 const TEARDOWN_FAILED = "replication/sqlite: failed to ship pending WAL frames and seal the generation on teardown; the replica lacks the frames committed since the last sync until the next start takes a new snapshot, and the generation stays unsealed";
 
@@ -45,16 +45,11 @@ function unlistedSegmentsError(file: string, prefix: string, generation: string,
   return `replication/sqlite: refusing to restore ${file} from generation ${generation}: its sealed.json names ${segments} WAL segments, but repeated listings of ${prefix}gen/${generation}/wal/ show only ${segments - missing}. The blobstore lists new keys late, or segments were removed. Start again once the listing shows them all; to restore from the listed segments alone, move ${prefix}gen/${generation}/sealed.json aside.`;
 }
 
-function aheadGenerationWarning(file: string, prefix: string, generation: string, takenAt: number, now: number): ModuleWarningInput {
-  return {
-    check: "generation-ahead",
-    message: `replication/sqlite: restored ${file} from generation ${generation}, whose snapshot is stamped ${new Date(takenAt).toISOString()}, more than ${FUTURE_TOLERANCE_MS / 60_000} minutes after this machine's time ${new Date(now).toISOString()}. A process whose clock ran ahead wrote it, or the clock of this machine is behind. Check the clock of this machine; if it is right, the data of ${prefix}gen/${generation}/ may not be the newest, and the generations this process writes are named after it.`,
-  };
+function aheadGenerationError(file: string, prefix: string, generation: string, takenAt: number, now: number): string {
+  return `replication/sqlite: refusing to restore ${file} from generation ${generation}: its snapshot ${prefix}gen/${generation}/snapshot.db is stamped ${new Date(takenAt).toISOString()}, more than ${FUTURE_TOLERANCE_MS / 60_000} minutes after this machine's time ${new Date(now).toISOString()}. A process whose clock ran ahead wrote it, or the clock of this machine is behind. Check the clock of this machine and start again; if it is right, move ${prefix}gen/${generation}/ out of ${prefix}gen/ to start from the generation before it.`;
 }
 
 const FUTURE_TOLERANCE_MS = 5 * 60_000;
-
-const UNVERIFIED_LOG = "replication/sqlite: restored from objects that have no checksum, as an older release wrote them, without checking them";
 
 const rebuildFile = (file: string): string => `${file}.rebuilding`;
 
@@ -64,7 +59,6 @@ interface StartListing {
 }
 
 interface MissingFileRestore {
-  warnings?: ModuleWarningInput[];
   listedBefore: StartListing;
   placed?: PlacedRestore;
   empty?: true;
@@ -137,19 +131,17 @@ async function restoreMissingFile(config: Config, blobs: Blobstore, logger: Logg
     return { ...startListing, empty: true };
   }
   const chosen = listing.points.filter((p) => p.kind === "snapshot").sort((a, b) => (a.generation < b.generation ? -1 : a.generation > b.generation ? 1 : 0)).at(-1);
-  const warnings = chosen !== undefined && chosen.at > at + FUTURE_TOLERANCE_MS ? [aheadGenerationWarning(config.file, config.prefix, chosen.generation, chosen.at, at)] : [];
+  if (chosen !== undefined && chosen.at > at + FUTURE_TOLERANCE_MS) throw new Error(aheadGenerationError(config.file, config.prefix, chosen.generation, chosen.at, at));
   const rebuilt = rebuildFile(config.file);
   const restoreStartedAt = performance.now();
   const restored = await restoreFromBlobs(blobs, config.prefix, {}, rebuilt, listing.points, listing.sizes);
   if (isErr(restored)) throw new Error(restored.error.message, { cause: restored.error });
-  const { generation, at: restoredAt, segments: appliedSegments, bytes, unverified } = restored.value;
-  if (unverified.length > 0) logWarn(logger, UNVERIFIED_LOG, { file: config.file, generation, unverified: unverified.length });
+  const { generation, at: restoredAt, segments: appliedSegments, bytes } = restored.value;
   const measured: RestoreMeasure = { durationMs: Math.round(performance.now() - restoreStartedAt), segments: appliedSegments, bytes };
   const recorded = await recordRebuild(config, blobs, logger, bootStartedAt, generation, listing.markers.get(generation)?.has("applied") === true, measured, { at: restoredAt, unsealed: generation === newest && segments === null });
   for (const suffix of ["-wal", "-shm"]) rmSync(config.file + suffix, { force: true });
   renameSync(rebuilt, config.file);
-  const done = warnings.length === 0 ? startListing : { ...startListing, warnings };
-  return recorded === undefined ? done : { ...done, placed: recorded };
+  return recorded === undefined ? startListing : { ...startListing, placed: recorded };
 }
 
 interface RestoreMeasure {
@@ -213,7 +205,7 @@ async function start(config: Config, deps: Deps, lock: ProcessLock): Promise<Rep
   const useKestrelVersion = (version: string): void => {
     kestrelVersion = version;
   };
-  return { ...replication, logger: deps.logger, lock, reportedRestoreAt: () => reportedRestoreAt(config.file), reportRuns: placed === null ? null : new Set<string>(), bootWarnings: restore?.warnings ?? [], useKestrelVersion };
+  return { ...replication, logger: deps.logger, lock, reportedRestoreAt: () => reportedRestoreAt(config.file), reportRuns: placed === null ? null : new Set<string>(), useKestrelVersion };
 }
 
 export default defineModule({
@@ -236,10 +228,6 @@ export default defineModule({
   attach(replication, kestrel) {
     const manifest = kestrel.describe();
     replication.useKestrelVersion(manifest.core.version);
-    for (const warning of replication.bootWarnings) {
-      if (kestrel.warn) kestrel.warn(warning);
-      else logWarn(replication.logger, warning.message, { check: warning.check });
-    }
     const runs = replication.reportRuns;
     if (runs === null) return;
     const reporting = reportingSteps(manifest);
@@ -340,6 +328,6 @@ export default defineModule({
         required: ["generation", "lineage", "shippedFrames", "lastSyncAt", "lastSnapshotAt", "lastCheckpointAt", "walBytes", "segmentsSinceSnapshot", "pendingRestore", "note"],
       },
     },
-    prepareRestore: { summary: "Rebuild the database at a point in time next to the live file; applied on the next start on the same disk, lost on an ephemeral disk", reads: [], writes: ["result"], input: { type: "object", properties: { generation: { type: "string" }, at: { type: ["number", "string"], description: "milliseconds or ISO-8601; default latest" } }, additionalProperties: false }, output: { type: "object", properties: { generation: { type: "string" }, at: { type: "number" }, file: { type: "string" }, restartRequired: { type: "boolean", enum: [true] } }, required: ["generation", "at", "file", "restartRequired"] }, errors: { 400: 'invalid "at" value', 404: "no snapshot before the requested point", 409: "a snapshot or segment does not match its checksum" } },
+    prepareRestore: { summary: "Rebuild the database at a point in time next to the live file; applied on the next start on the same disk, lost on an ephemeral disk", reads: [], writes: ["result"], input: { type: "object", properties: { generation: { type: "string" }, at: { type: ["number", "string"], description: "milliseconds or ISO-8601; default latest" } }, additionalProperties: false }, output: { type: "object", properties: { generation: { type: "string" }, at: { type: "number" }, file: { type: "string" }, restartRequired: { type: "boolean", enum: [true] } }, required: ["generation", "at", "file", "restartRequired"] }, errors: { 400: 'invalid "at" value', 404: "no snapshot before the requested point", 409: "a snapshot or segment has no checksum or does not match it" } },
   }),
 });

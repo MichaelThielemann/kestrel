@@ -221,6 +221,22 @@ section and later are checked against the rule reference.
   an outdated one (built for another kestrel) ends `restore --backup` with exit 2 as well, because the stored-data keys
   are then unknown, while `backup create` names it and goes on. `backup list`, `verify` and `prune`, `restore --at`
   and `restore --to local` load no host plugin, so a broken plugin never blocks the way back.
+- `replication-sqlite`, `backup-blobstore`: a restore refuses a snapshot, WAL segment or backup that has no checksum
+  next to it, as releases before 6.1 wrote them, with `CONFLICT` (`details.missing: true`) instead of restoring it
+  with a warning in the log. This covers the rebuild of a missing file at the start (a boot error that writes no
+  file), `replication.prepareRestore` and `backup.restore`. Before moving a project to 7.0, run it on 6.1 until its
+  newest replica generation and its newest backup were written by 6.1: call `replication.snapshot` and `backup.run`
+  once there. A project on 6.0 that starts 7.0 on an empty disk otherwise fails to boot. `restoreFromBlobs` of
+  `kestrel-replication-sqlite/impl` takes `{ acceptMissingChecksums: true }` as a new last argument to restore such
+  a replica and name its objects in `unverified`; the rebuilds of `kestrel-ops` pass it. The results of
+  `prepareRestore` and `restoreWhenMissing` of `kestrel-backup-blobstore/impl` no longer carry `verified`.
+
+  Upgrade rule: none, by hand
+- `replication-sqlite`: the rebuild of a missing file at the start refuses a generation whose snapshot is stamped
+  more than five minutes after the machine's time, before it writes anything, instead of restoring it and
+  reporting the boot warning `generation-ahead`, which is gone. The boot error names the generation and says to
+  check the machine's clock, or, when the clock is right, to move the generation out of `<prefix>gen/`; an app on
+  an empty disk keeps failing to start until one of the two is done.
 
   Upgrade rule: none, by hand
 
@@ -272,6 +288,10 @@ section and later are checked against the rule reference.
 - `site-default`: the messages of the parent-field refusals no longer print a document id: `a page cannot be its own
   parent`, `the parent does not exist or has no path` and `that parent lies below this page and would make a cycle`.
   The page they concern is the `parent` member of the field error.
+- `replication-sqlite`, `backup-blobstore`: the checksum of a snapshot, a WAL segment or a backup version is written
+  before the object, so a process that stops between the two uploads leaves no such object without a checksum. When
+  the checksum of a snapshot or segment cannot be written, the object is not uploaded and the sync fails, where the
+  object was shipped and its checksum written at the next sync.
 - `audit-persistence`: `audit.anonymize` also drops a stored param that carries the user's id as a JSON string, such
   as a key of a JSON param, so it removes more from entries already stored than before.
 
