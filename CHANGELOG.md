@@ -216,7 +216,11 @@ section and later are checked against the rule reference.
   every account's second factors is intended. Any other differing variable is a warning. A backup without
   fingerprints, and a target that cannot compare them (`UpdateTarget.compareSecrets`), are reported as not checkable.
   `update rollback` reports a secret it cannot put back as an error when the host names it. `backup create --json`
-  lists the names in `manifest.secretNames` and leaves the salt and the fingerprints out.
+  lists the names in `manifest.secretNames` and leaves the salt and the fingerprints out. `kestrel backup create` and
+  `kestrel restore --backup` load the project's host plugin to get that list and end with exit 2 when it is refused;
+  an outdated one (built for another kestrel) ends `restore --backup` with exit 2 as well, because the stored-data keys
+  are then unknown, while `backup create` names it and goes on. `backup list`, `verify` and `prune`, `restore --at`
+  and `restore --to local` load no host plugin, so a broken plugin never blocks the way back.
 
   Upgrade rule: none, by hand
 
