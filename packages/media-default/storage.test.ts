@@ -14,7 +14,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import module, { configSchema } from "./module.ts";
 import { COLLECTION, createMediaDefault, type Config, type MediaItem } from "./impl.ts";
-import { ID_KEY_LAYOUT, MISSING_ORIGINAL, MODULE, STORAGE_VERSION, migrations, storage, type SvgSanitizer } from "./storage.ts";
+import { ID_KEY_LAYOUT, METADATA_STATE, MISSING_ORIGINAL, MODULE, STORAGE_VERSION, migrations, storage, type SvgSanitizer } from "./storage.ts";
 
 const OLD_ITEMS_SCHEMA = {
   filename: "string", folder: "string", contentType: "string", size: "number", key: { type: "string", unique: true }, checksum: "string", status: "string", createdAt: "number", updatedAt: "number",
@@ -151,7 +151,7 @@ function deps(db: Persistence, blobs: Blobstore) {
 
 describe("media-default storage: converting 5.x items to the id key layout", () => {
   it("exports the migration with its id, release and blob writes", () => {
-    expect(migrations.map((m) => [m.id, m.introducedIn, m.kind, m.blobWrites])).toEqual([[ID_KEY_LAYOUT, "6.0.0", "auto", true]]);
+    expect(migrations.map((m) => [m.id, m.introducedIn, m.kind, m.blobWrites])).toEqual([[ID_KEY_LAYOUT, "6.0.0", "auto", true], [METADATA_STATE, "7.0.0", "auto", false]]);
     expect(storage().version).toBe(STORAGE_VERSION);
   });
 
@@ -185,7 +185,7 @@ describe("media-default storage: converting 5.x items to the id key layout", () 
     const outcome = report.modules[0]!.migrations[0]!.outcome!;
     expect(outcome.counts).toMatchObject({ copied: 4, missingOriginals: 2, trashed: 0, legacyKeys: 7 });
     expect(outcome.notes.map((n) => n.item).sort()).toEqual(["d4", "f6"]);
-    expect(expectOk(await storageVersionOf(db, MODULE))).toMatchObject({ version: STORAGE_VERSION, migrations: [ID_KEY_LAYOUT] });
+    expect(expectOk(await storageVersionOf(db, MODULE))).toMatchObject({ version: STORAGE_VERSION, migrations: [ID_KEY_LAYOUT, METADATA_STATE] });
   });
 
   it("leaves other collections, such as revisions that name the items, untouched", async () => {
@@ -434,7 +434,7 @@ describe("media-default storage: converting 5.x items to the id key layout", () 
     expectOk(await media.upload({ filename: "a.png", contentType: "image/png", data: bytes("second") }, "x"));
     expectOk(await db.updateOne(COLLECTION, first.id, { status: "removing" }));
     const planned = expectOk(await runShapeMigrations({ storages: [storage()], db, blobs, apply: false, blobWrites: true }));
-    expect(planned.modules[0]!.migrations.map((m) => [m.id, m.state])).toEqual([[ID_KEY_LAYOUT, "not-needed"]]);
+    expect(planned.modules[0]!.migrations.map((m) => [m.id, m.state])).toEqual([[ID_KEY_LAYOUT, "not-needed"], [METADATA_STATE, "not-needed"]]);
     await expect(module.setup(configSchema.parse({}), deps(db, blobs))).resolves.toBeDefined();
     expect(expectOk(await storageVersionOf(db, MODULE))).toMatchObject({ version: STORAGE_VERSION });
   });
@@ -626,7 +626,7 @@ describe("media-default storage: the start-up guard", () => {
     const db = createPersistenceSqlite({ file: ":memory:" });
     const blobs = createBlobstoreFilesystem({ root });
     expectOk(await guardStorage(storage(), { db, blobs, mode: "check" }));
-    expect(expectOk(await storageVersionOf(db, MODULE))).toMatchObject({ version: STORAGE_VERSION, migrations: [ID_KEY_LAYOUT] });
+    expect(expectOk(await storageVersionOf(db, MODULE))).toMatchObject({ version: STORAGE_VERSION, migrations: [ID_KEY_LAYOUT, METADATA_STATE] });
     await expect(module.setup(configSchema.parse({}), deps(db, blobs))).resolves.toBeDefined();
   });
 

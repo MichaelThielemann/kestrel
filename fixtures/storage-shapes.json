@@ -1,5 +1,7 @@
 {
-  "additive": [],
+  "additive": [
+    { "collection": "images_pruned", "note": "A new collection that starts empty: it holds only records of paths removed by images.prune, so no stored row needs converting." }
+  ],
   "collections": {
     "audit_entries": {
       "columns": {
@@ -4051,6 +4053,8 @@
       }
     }
   },
-  "migrated": [],
+  "migrated": [
+    { "collection": "media_items", "migration": "media-default:metadata-state" }
+  ],
   "version": "6.1.0"
 }

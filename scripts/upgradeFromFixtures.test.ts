@@ -27,7 +27,6 @@ describe.each(FIXTURE_VERSIONS)("upgrading the data of %s to this release", (ver
 
   let fixtureBefore: Record<string, string>;
   let originalsBefore: Record<string, string>;
-  let stateBefore: Record<string, unknown>;
   let migratedState: { database: Record<string, unknown>; blobs: Record<string, string> };
   let typesBefore: Map<string, string>;
   let referencesBefore: Array<Record<string, unknown>>;
@@ -39,7 +38,6 @@ describe.each(FIXTURE_VERSIONS)("upgrading the data of %s to this release", (ver
     fixtureBefore = hashes(FIXTURE);
     copyFixture(version, work);
     originalsBefore = hashes(blobs);
-    stateBefore = databaseState(db);
     typesBefore = new Map(query(db, "SELECT id, contentType FROM media_items").map((r) => [String(r.id), String(r.contentType)]));
     referencesBefore = query(db, "SELECT * FROM references_index ORDER BY id");
     svgsBefore = new Map(query(db, "SELECT id, key FROM media_items WHERE contentType = 'image/svg+xml'").map((r) => [String(r.id), readFileSync(join(blobs, String(r.key)), "utf8")]));
@@ -106,23 +104,25 @@ describe.each(FIXTURE_VERSIONS)("upgrading the data of %s to this release", (ver
     migratedState = { database: databaseState(db), blobs: after };
   });
 
-  it.runIf(!previousMajor)("finds nothing to convert in a copy with kestrel upgrade migrate, past the lock file of the stopped instance", async () => {
+  it.runIf(!previousMajor)("marks the stored originals with kestrel upgrade migrate and nothing else, past the lock file of the stopped instance", async () => {
     const plan = await cli([...migrateArgs, "--plan", "--json"]);
-    expect(plan.code, plan.errors).toBe(0);
-    expect(boundaryCast<MigrateReport>(JSON.parse(plan.out), "json").modules.map((m) => [m.module, m.state, m.migrations.length])).toEqual([
-      ["media/default", "current", 0],
-      ["images/default", "current", 0],
+    expect(plan.code, plan.errors).toBe(1);
+    expect(boundaryCast<MigrateReport>(JSON.parse(plan.out), "json").modules.map((m) => [m.module, m.migrations.map((entry) => entry.id)])).toEqual([
+      ["media/default", ["media-default:metadata-state"]],
+      ["images/default", []],
     ]);
+    expect(query(db, "SELECT COUNT(*) AS n FROM media_items WHERE metadataState IS NOT NULL")).toEqual([{ n: 0 }]);
     const run = await cli([...migrateArgs, "--json"]);
     expect(run.code, run.errors).toBe(0);
-    expect(boundaryCast<MigrateReport>(JSON.parse(run.out), "json").modules.map((m) => [m.module, m.state, m.migrations.length])).toEqual([
-      ["media/default", "current", 0],
-      ["images/default", "current", 0],
+    expect(boundaryCast<MigrateReport>(JSON.parse(run.out), "json").modules.map((m) => [m.module, m.migrations.map((entry) => entry.id)])).toEqual([
+      ["media/default", ["media-default:metadata-state"]],
+      ["images/default", []],
     ]);
     expect(readFileSync(sidecar, "utf8")).toBe(leftoverLock);
-    expect(databaseState(db)).toEqual(stateBefore);
     expect(hashes(blobs)).toEqual(originalsBefore);
-    for (const row of query(db, "SELECT id, key FROM media_items")) expect(String(row.key)).toMatch(new RegExp(`^media/${String(row.id)}/[^/]+$`));
+    const states = query(db, "SELECT contentType, metadataState FROM media_items");
+    expect(states.some((row) => row.metadataState === "pending")).toBe(true);
+    expect(states.filter((row) => /^image\/(jpeg|png|webp|gif)$/.test(String(row.contentType))).every((row) => row.metadataState === "pending")).toBe(true);
     expectSlotsAndCounts();
     migratedState = { database: databaseState(db), blobs: hashes(blobs) };
   });

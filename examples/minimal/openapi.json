@@ -533,7 +533,7 @@
             }
           },
           "400": {
-            "description": "missing sizes, or a name is still declared or has no variants",
+            "description": "missing sizes, or a name is still declared or has neither variants nor retired paths",
             "content": {
               "application/json": {
                 "schema": {

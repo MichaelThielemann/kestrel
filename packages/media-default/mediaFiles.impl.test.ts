@@ -26,7 +26,7 @@ function memoryBlobs(): MemoryBlobs {
 }
 
 const quiet: Logger = { step() {}, info() {}, error() {} };
-const CONFIG: Config = { allowedTypes: ["*"], deniedTypes: [], maxBytes: 100_000, locales: [], prefix: "media/", publicPath: "/media", uploadStaleAfterMs: 900000, anonymousList: "ids" };
+const CONFIG: Config = { allowedTypes: ["*"], deniedTypes: [], maxBytes: 100_000, locales: [], prefix: "media/", publicPath: "/media", uploadStaleAfterMs: 900000, unstrippableImages: "store", anonymousList: "ids" };
 const WITH_COPY: Config = { ...CONFIG, publicCopy: { prefix: "site/" } };
 
 const STORES: Array<[string, () => Persistence]> = [

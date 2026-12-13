@@ -915,7 +915,7 @@
             "limitInputPixels": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "default": 50000000,
+              "default": 70000000,
               "description": "The most pixels (width times height) an original may have for images-default to decode it; a larger original cannot be decoded and its variants fail"
             },
             "storageMigrations": {
@@ -1036,9 +1036,9 @@
             "secret": false,
             "set": false,
             "status": "default",
-            "value": 50000000,
+            "value": 70000000,
             "redacted": false,
-            "default": 50000000
+            "default": 70000000
           },
           {
             "path": "storageMigrations",
@@ -10021,7 +10021,7 @@
           ]
         },
         "errors": {
-          "400": "missing sizes, or a name is still declared or has no variants"
+          "400": "missing sizes, or a name is still declared or has neither variants nor retired paths"
         }
       }
     },
@@ -30965,7 +30965,7 @@
               ]
             },
             "errors": {
-              "400": "missing sizes, or a name is still declared or has no variants"
+              "400": "missing sizes, or a name is still declared or has neither variants nor retired paths"
             }
           }
         }

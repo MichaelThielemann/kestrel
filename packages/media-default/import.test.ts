@@ -38,7 +38,7 @@ function fakeBlobstore(): Blobstore & { puts: number; blobs: Map<string, Uint8Ar
   return store;
 }
 
-const CONFIG: Config = { allowedTypes: ["image/*"], deniedTypes: [], maxBytes: 4096, locales: [], prefix: "media/", publicPath: "/media", uploadStaleAfterMs: 900000, anonymousList: "ids" };
+const CONFIG: Config = { allowedTypes: ["image/*"], deniedTypes: [], maxBytes: 4096, locales: [], prefix: "media/", publicPath: "/media", uploadStaleAfterMs: 900000, unstrippableImages: "store", anonymousList: "ids" };
 const noLogger: Logger = { step() {}, info() {}, error() {}, warn() {} };
 
 async function setup(overrides: Partial<Config> = {}) {

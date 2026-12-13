@@ -495,10 +495,24 @@ item answers `unchanged` from then on. A file of another type, an item in the tr
 under way are not looked at: a trashed item is cleaned by running the step again after it was restored.
 A file that cannot be read to its end, whose bytes are missing, or whose rewrite a store refused is named in
 `failed` with the reason and stays as it was; a failure for one item never stops the others. The answer is
-`{ ids, unchanged, failed, counts: { scanned, changed, unchanged, failed }, next }`, `ids` being the
+`{ ids, unchanged, failed, counts: { scanned, changed, unchanged, failed }, pending, next }`, `pending` being how many ready originals still wait for a run (see below), `ids` being the
 items it changed, which is what `events.emit` hands on, so a pipeline ends with `events.emit:media.updated`
 and `events.relay`. `copyFailed` appears when a public copy could not be written for an item in `ids`;
 `media.syncPublic` writes it.
+
+Each original records where it stands in `media_items.metadataState`: `pending` (not looked at), `cleaned`
+(its metadata was removed, by an upload or by this step), `clean` (it had none), or `uncleanable` (its format
+cannot be cleaned, it cannot be read to its end, or its bytes are missing). An upload sets the state itself,
+so a library that never held older files has nothing `pending`. The storage migration
+`media-default:metadata-state` (database rows only, no blob is read or written) marks every stored JPEG, PNG,
+WebP and GIF `pending`, and every stored AVIF, HEIC, HEIF, TIFF and JPEG XL `uncleanable`; an item stored while
+`stripImageMetadata` was off is `pending` too. While `stripImageMetadata` is on and ready originals are
+`pending`, boot reports the boot warning `metadata-pending` with their number and this step, `kestrel check`
+shows it for a project whose data it boots, and it ends with the first boot after a pass that left none.
+Originals that cannot be cleaned do not count as pending; boot reports them apart as `metadata-uncleanable`
+with their ids and what to do: save or convert each file as JPEG or PNG and upload it, point the pages at the
+new item, then trash and purge the old one. The report ends once no such original is stored.
+`Media.metadataStatus()` returns the same numbers (`pending`, and `uncleanable` with id, file name and type).
 
 The step needs `stripImageMetadata` on and answers `CONFLICT` (409) otherwise: it would write files in a
 state that a later upload no longer produces. It rewrites stored files, so guard it as the other

@@ -307,7 +307,7 @@ describe("the media.stripStored step", () => {
     const item = expectOk(await legacy.upload({ filename: "a.jpg", contentType: "image/jpeg", data: jpeg() })).item;
     const res = await run(media);
     expect(res.status).toBe(200);
-    expect(res.result).toEqual({ ids: [item.id], unchanged: [], failed: [], counts: { scanned: 1, changed: 1, unchanged: 0, failed: 0 }, next: null });
+    expect(res.result).toEqual({ ids: [item.id], unchanged: [], failed: [], counts: { scanned: 1, changed: 1, unchanged: 0, failed: 0 }, pending: 0, next: null });
   });
 
   it("takes limit and after from the body and refuses others with 400", async () => {

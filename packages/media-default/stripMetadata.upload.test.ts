@@ -32,7 +32,7 @@ function fakeBlobstore(): Blobstore & { blobs: Map<string, Uint8Array> } {
   };
 }
 
-const CONFIG: Config = { allowedTypes: ["image/*"], deniedTypes: [], maxBytes: 4096, locales: [], prefix: "media/", publicPath: "/media", uploadStaleAfterMs: 900000, anonymousList: "ids" };
+const CONFIG: Config = { allowedTypes: ["image/*"], deniedTypes: [], maxBytes: 4096, locales: [], prefix: "media/", publicPath: "/media", uploadStaleAfterMs: 900000, unstrippableImages: "store", anonymousList: "ids" };
 const containsGps = (data: Uint8Array): boolean => Buffer.from(data).includes("GPSLatitude");
 
 async function setup(config: Config = CONFIG) {

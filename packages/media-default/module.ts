@@ -13,7 +13,7 @@ import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { guardStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import { SEARCHED_TEXT_FIELDS } from "./searchTexts.ts";
 import { storage } from "./storage.ts";
-import { createMediaDefault, MAX_ORIGIN_CHARS, MEDIA_KINDS, publishedFileOf, SORTABLE, TEXT_ORIGIN_KINDS, type ListOptions, type Media, type MediaItem, type MediaKind, type SortField, type TrashListOptions } from "./impl.ts";
+import { createMediaDefault, MAX_ORIGIN_CHARS, MEDIA_KINDS, publishedFileOf, SORTABLE, TEXT_ORIGIN_KINDS, type ListOptions, type Media, type MediaItem, type MediaKind, type MetadataStatus, type SortField, type TrashListOptions } from "./impl.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
 const LARGE_FILE_THRESHOLD = 32 * 1024 * 1024;
@@ -140,7 +140,22 @@ function searched(options: { q?: string; texts?: boolean }): { searchedFields: s
   return options.texts === true && options.q?.trim() ? { searchedFields: [...SEARCHED_TEXT_FIELDS] } : undefined;
 }
 
-type Instance = Media & { listAccess?: (identity: Identity) => Promise<Result<boolean, AuthzError>> };
+type Instance = Media & { listAccess?: (identity: Identity) => Promise<Result<boolean, AuthzError>>; bootMetadata?: MetadataStatus };
+
+const UNCLEANABLE_LISTED = 10;
+
+function metadataWarnings(status: MetadataStatus): Array<{ check: string; message: string }> {
+  const found: Array<{ check: string; message: string }> = [];
+  if (status.pending > 0) {
+    found.push({ check: "metadata-pending", message: `media/default: ${status.pending} stored original(s) have not been checked for image metadata (EXIF, GPS position, camera) and may still publish it; run the step media.stripStored behind authz.require:media.manage until its answer says pending: 0 (see docs/upgrading.md, section 6.x -> 7.0)` });
+  }
+  if (status.uncleanable.length > 0) {
+    const ids = status.uncleanable.slice(0, UNCLEANABLE_LISTED).map((item) => `${item.id} (${item.filename})`).join(", ");
+    const more = status.uncleanable.length > UNCLEANABLE_LISTED ? `, and ${status.uncleanable.length - UNCLEANABLE_LISTED} more` : "";
+    found.push({ check: "metadata-uncleanable", message: `media/default: ${status.uncleanable.length} stored original(s) carry metadata that cannot be removed (an AVIF, HEIC, HEIF, TIFF or JPEG XL image, a file that cannot be read to its end, or missing bytes): ${ids}${more}; convert or save each file again as JPEG or PNG and upload it, point its pages at the new item, then trash and purge the old one` });
+  }
+  return found;
+}
 
 async function listRefusal(media: Instance, ctx: Context): Promise<StepResult | undefined> {
   if (media.anonymousListAllowed()) return undefined;
@@ -249,13 +264,21 @@ export default defineModule({
       logWarn(deps.logger, "media/default: a file is held in memory whole on upload and on media.serve, and media.serve answers no Range requests; with this maxBytes large files and video belong on an external service or in the build", { maxBytes: config.maxBytes, threshold: LARGE_FILE_THRESHOLD });
     }
     const media = await createMediaDefault(config, deps.get(BLOBSTORE), deps.get(PERSISTENCE), deps.logger);
+    const status = await media.metadataStatus();
+    if (isErr(status)) throw new Error(status.error.message);
+    const withStatus = Object.assign(media, { bootMetadata: status.value });
     const authz = deps.find(AUTHZ);
-    if (authz === undefined) return media;
+    if (authz === undefined) return withStatus;
     const listAccess = (identity: Identity) => authz.can(identity, config.listPermission);
-    return Object.assign(media, { listAccess });
+    return Object.assign(withStatus, { listAccess });
   },
 
-  attach: (media, kestrel) => media.attach(kestrel),
+  attach: (media, kestrel) => {
+    for (const warning of metadataWarnings(media.bootMetadata ?? { pending: 0, uncleanable: [] })) {
+      kestrel.warn?.(warning);
+    }
+    return media.attach(kestrel);
+  },
 
   steps: (media) => ({
     upload: async (ctx: Context): Promise<StepResult> => {

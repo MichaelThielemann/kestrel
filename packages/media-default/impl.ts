@@ -29,7 +29,7 @@ export const LEGACY_KEYS = "media_legacy_keys";
 /** The schema of {@link COLLECTION} this release reads and writes. */
 export const ITEMS_SCHEMA: Schema = {
   filename: "string", folder: "string", location: { type: "string", unique: true }, contentType: "string", size: "number", key: { type: "string", unique: true }, checksum: "string", sourceChecksum: "string", status: "string", createdAt: "number", updatedAt: "number",
-  provenance: "json", width: "number", height: "number", alt: "json", title: "json", description: "json", svgSanitized: "boolean", trashedAt: "number", trashVersion: "number", textOrigin: "json",
+  provenance: "json", width: "number", height: "number", alt: "json", title: "json", description: "json", svgSanitized: "boolean", trashedAt: "number", trashVersion: "number", textOrigin: "json", metadataState: "string",
 };
 
 /** The schema of {@link LEGACY_KEYS}: the old key, the item it belonged to (`null` for a blob no row named) and when it was recorded. */
@@ -83,6 +83,23 @@ export interface MediaItem extends Document {
   trashedAt: number | null;
   /** Rises by one with every move of the item into or out of the trash; `null` for an item that was never moved. */
   trashVersion: number | null;
+  /** Whether the stored bytes of a JPEG, PNG, WebP or GIF, or of a format whose metadata cannot be removed, are free of metadata; `null` for every other type. */
+  metadataState?: MetadataState | null;
+}
+
+/** `pending`: the original may still carry metadata and `media.stripStored` has not looked at it. `cleaned`: its metadata was removed. `clean`: it carried none. `uncleanable`: its format cannot be cleaned, it cannot be read to its end, or its bytes are missing. */
+export type MetadataState = "pending" | "cleaned" | "clean" | "uncleanable";
+
+/** The media types whose metadata `stripImageMetadata` removes. */
+export const STRIPPABLE_TYPES: readonly string[] = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+
+/** The media types that carry metadata which cannot be removed. */
+export const UNSTRIPPABLE_TYPES: readonly string[] = ["image/avif", "image/heic", "image/heif", "image/tiff", "image/jxl"];
+
+/** The originals whose metadata is not yet dealt with: how many `media.stripStored` still has to look at, and the ones that cannot be cleaned. */
+export interface MetadataStatus {
+  pending: number;
+  uncleanable: Array<{ id: string; filename: string; contentType: string }>;
 }
 
 /** The item's public shape: no storage key, checksum, status or location. */
@@ -240,6 +257,8 @@ export interface StripStoredOutcome {
   /** Items in `ids` whose public copy could not be written; `media.syncPublic` writes it. Absent when none. */
   copyFailed?: MoveFailure[];
   counts: { scanned: number; changed: number; unchanged: number; failed: number };
+  /** How many ready originals are still `pending` after this call. */
+  pending: number;
   /** The id to pass as `after` for the next page, or `null` when the walk reached the end of the library. */
   next: string | null;
 }
@@ -279,7 +298,6 @@ const MAX_SUFFIX = 1000;
 const SCAN_PAGE = 500;
 const MAX_SCAN_LIMIT = 500;
 const IDS_CHUNK = 200;
-const STRIPPABLE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 
 function isReady(row: Readonly<Record<string, unknown>>): boolean {
   return row.status === READY.status;
@@ -367,6 +385,8 @@ export interface Media extends MediaFiles {
   purge(ids: string[]): Promise<Result<TrashOutcome, MediaError>>;
   /** Removes the metadata of the ready JPEG, PNG, WebP and GIF originals that were stored with it, in pages of at most `limit` items (100 without it) after the id `after`: rewrites the blob and the public copy, and records the new `size` and `checksum` with the earlier checksum in `sourceChecksum`. An item without such metadata is left alone, one that cannot be cleaned is named in `failed`, and a failure for one item does not stop the others. `CONFLICT` while `stripImageMetadata` is off. */
   stripStored(options?: { limit?: number; after?: string }): Promise<Result<StripStoredOutcome, MediaError>>;
+  /** How many ready originals still wait for `stripStored`, and which ones cannot be cleaned; both are `0` and empty while `stripImageMetadata` is off. */
+  metadataStatus(): Promise<Result<MetadataStatus, MediaError>>;
   reconcile(options?: { delete?: boolean }): Promise<Result<Reconciliation, MediaError>>;
   syncPublic(): Promise<Result<PublicSync, MediaError>>;
   toPublicItem(item: MediaItem): PublicMediaItem;
@@ -454,6 +474,15 @@ function unstrippableMessage(filename: string, stripped: StripResult, essence: s
   if (stripped.kind !== "unsupported") return null;
   const format = METADATA_FORMATS[essence] ?? METADATA_FORMATS[sniffMediaType(data) ?? ""];
   return format === undefined ? null : `media/default: ${name} is ${format} and its metadata, such as the place it was taken, cannot be removed, so it was not stored – convert it to JPEG or PNG and upload that. ${STORE_HINT}`;
+}
+
+function metadataStateOf(stripping: boolean, stripped: StripResult, essence: string, data: Uint8Array): MetadataState | null {
+  if (STRIPPABLE_TYPES.includes(essence)) {
+    if (!stripping) return "pending";
+    return stripped.kind === "stripped" ? "cleaned" : "uncleanable";
+  }
+  const format = METADATA_FORMATS[essence] ?? METADATA_FORMATS[sniffMediaType(data) ?? ""];
+  return format === undefined ? null : "uncleanable";
 }
 
 const ORIGINS = new Set<string>(["human", "ai", "mixed", "unknown"]);
@@ -918,13 +947,17 @@ export async function createMediaDefault(config: Config, blobs: Blobstore, db: P
     if (stripped.kind === "malformed") return err(failure("UNSUPPORTED", `media/default: ${item.id} could not be read to its end, so its metadata cannot be removed`));
     const current = sha256(blob.value);
     const cleaned = sha256(stripped.data);
-    if (current === cleaned && item.checksum === cleaned && item.size === stripped.data.byteLength) return ok({ copyError: null, changed: false });
+    if (current === cleaned && item.checksum === cleaned && item.size === stripped.data.byteLength) {
+      if (item.metadataState === "cleaned" || item.metadataState === "clean") return ok({ copyError: null, changed: false });
+      const marked = await db.updateMany<Document>(COLLECTION, { id: item.id, ...READY, key: item.key }, { metadataState: "clean" });
+      return isErr(marked) ? marked : ok({ copyError: null, changed: false });
+    }
     if (current !== cleaned) {
       const rewritten = await blobs.put(item.key, stripped.data, { contentType: item.contentType });
       if (isErr(rewritten)) return rewritten;
     }
     const origin = item.sourceChecksum ?? item.checksum ?? current;
-    const recorded = await db.updateMany<Document>(COLLECTION, { id: item.id, ...READY, key: item.key }, { size: stripped.data.byteLength, checksum: cleaned, sourceChecksum: origin === cleaned ? null : origin, updatedAt: now() });
+    const recorded = await db.updateMany<Document>(COLLECTION, { id: item.id, ...READY, key: item.key }, { size: stripped.data.byteLength, checksum: cleaned, sourceChecksum: origin === cleaned ? null : origin, updatedAt: now(), metadataState: "cleaned" });
     if (isErr(recorded)) return recorded;
     if (recorded.value === 0) return err(failure("CONFLICT", `media/default: ${item.id} changed while its metadata was removed – run it again`));
     const copied = await writeCopy(item.id);
@@ -978,7 +1011,7 @@ export async function createMediaDefault(config: Config, blobs: Blobstore, db: P
     const existing = await existingFor(location, [checksum, sent], sent);
     if (isErr(existing)) return existing;
     if (existing.value !== null) return givenId === undefined ? ok({ item: existing.value, created: false }) : err(locationConflict(location));
-    if (stripping && config.unstrippableImages === "reject") {
+    if (stripping && config.unstrippableImages !== "store") {
       const refusal = unstrippableMessage(file.filename, stripped, essence, file.data);
       if (refusal !== null) return err(failure("UNSUPPORTED", refusal));
     }
@@ -990,10 +1023,11 @@ export async function createMediaDefault(config: Config, blobs: Blobstore, db: P
     const at = now();
     const folderReady = await ensureFolder(prepared.folder);
     if (isErr(folderReady)) return folderReady;
+    const metadataState = metadataStateOf(stripping, stripped, essence, file.data);
     const created = await db.createOne<Document>(COLLECTION, {
       id, filename: name, folder: prepared.folder, location, contentType, size: data.byteLength, key,
       checksum, sourceChecksum: sent === checksum ? null : sent, status: "uploading", createdAt: at, updatedAt: at,
-      provenance: parsedProvenance.value, width: size?.width ?? null, height: size?.height ?? null, alt: {}, title: {}, description: {}, textOrigin: {}, svgSanitized: sanitized,
+      provenance: parsedProvenance.value, width: size?.width ?? null, height: size?.height ?? null, alt: {}, title: {}, description: {}, textOrigin: {}, svgSanitized: sanitized, metadataState,
     });
     if (isErr(created)) return created.error.code !== "CONFLICT" ? created : givenId !== undefined && created.error.details?.field !== "location" ? err(idTaken(givenId)) : err(locationConflict(location));
     const stored = await blobs.put(key, data, { contentType });
@@ -1539,12 +1573,12 @@ export async function createMediaDefault(config: Config, blobs: Blobstore, db: P
     },
     async stripStored(options = {}) {
       if (config.stripImageMetadata === false) return err(failure("CONFLICT", "media/default: stripImageMetadata is off, so media.stripStored has nothing to apply – set it to true first"));
-      const outcome: StripStoredOutcome = { ids: [], unchanged: [], failed: [], counts: { scanned: 0, changed: 0, unchanged: 0, failed: 0 }, next: null };
+      const outcome: StripStoredOutcome = { ids: [], unchanged: [], failed: [], counts: { scanned: 0, changed: 0, unchanged: 0, failed: 0 }, pending: 0, next: null };
       let cursor = options.after ?? null;
       let remaining = options.limit ?? STRIP_STORED_PAGE;
       while (remaining > 0) {
         const size = Math.min(SCAN_PAGE, remaining);
-        const where: Filter = { ...READY, contentType: { in: STRIPPABLE_TYPES } };
+        const where: Filter = { ...READY, contentType: { in: [...STRIPPABLE_TYPES] } };
         if (cursor !== null) where.id = { gt: cursor };
         const page = await db.findMany<Document>(COLLECTION, where, { sort: { id: "asc" }, limit: size });
         if (isErr(page)) return page;
@@ -1554,6 +1588,10 @@ export async function createMediaDefault(config: Config, blobs: Blobstore, db: P
           outcome.counts.scanned += 1;
           const stripped = await stripOne(item);
           if (isErr(stripped)) {
+            if (stripped.error.code === "UNSUPPORTED" || stripped.error.code === "NOT_FOUND") {
+              const marked = await db.updateMany<Document>(COLLECTION, { id: item.id, ...READY, key: item.key }, { metadataState: "uncleanable" });
+              if (isErr(marked)) return marked;
+            }
             outcome.failed.push({ id: item.id, message: stripped.error.message });
             outcome.counts.failed += 1;
             logWarn(logger, `media/default: could not remove the metadata of ${item.id}: ${stripped.error.message}`, { id: item.id });
@@ -1573,7 +1611,22 @@ export async function createMediaDefault(config: Config, blobs: Blobstore, db: P
         if (page.value.items.length < size) break;
         if (remaining === 0) outcome.next = cursor;
       }
+      const left = await db.count(COLLECTION, { ...READY, metadataState: "pending" });
+      if (isErr(left)) return left;
+      outcome.pending = left.value;
       return ok(outcome);
+    },
+    async metadataStatus() {
+      if (config.stripImageMetadata === false) return ok({ pending: 0, uncleanable: [] });
+      const pending = await db.count(COLLECTION, { ...READY, metadataState: "pending" });
+      if (isErr(pending)) return pending;
+      const uncleanable: MetadataStatus["uncleanable"] = [];
+      const walked = await eachItem({ ...READY, metadataState: "uncleanable" }, async (item) => {
+        uncleanable.push({ id: item.id, filename: item.filename, contentType: item.contentType });
+        return ok();
+      });
+      if (isErr(walked)) return walked;
+      return ok({ pending: pending.value, uncleanable });
     },
     async reconcile(options = {}) {
       const storedIds = new Set<string>();

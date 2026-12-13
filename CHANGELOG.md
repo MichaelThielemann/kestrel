@@ -80,9 +80,9 @@ section and later are checked against the rule reference.
 - `media-default`: `unstrippableImages` defaults to `"reject"`. While `stripImageMetadata` is on, `media.upload`
   refuses an AVIF, HEIC, HEIF, TIFF or JPEG XL image, and a JPEG, PNG, WebP or GIF that cannot be read to its end,
   with `UNSUPPORTED` (415) instead of storing it with its metadata. To keep storing such files as they are sent, set
-  `unstrippableImages: "store"`. Items stored earlier are not touched.
+  `unstrippableImages: "store"`. Items stored earlier are not touched; the new warning under Added names the stored originals that still carry metadata.
   Upgrade rule: none, by hand
-- `images-default`: `limitInputPixels` defaults to `50000000` (50 megapixels) instead of the image library's own limit
+- `images-default`: `limitInputPixels` defaults to `70000000` (70 megapixels, which covers camera and phone files up to the 64-megapixel class) instead of the image library's own limit
   of `268402689`. An original with more pixels is not decoded: new uploads of that size get variants that are `failed`
   with `cannot decode`, and so does an existing one the next time it is planned again (a new size, a changed spec,
   format or framing). To keep the earlier limit, set `limitInputPixels: 268402689`.
@@ -91,7 +91,7 @@ section and later are checked against the rule reference.
   row, the private blob, the public copy and every retired path of the size. They answer `404` and no longer the
   original's bytes. The input field `removePaths` is gone; a request that names it answers `400`, so a client that
   sent `removePaths: true` must drop the field. Pages published earlier that link a pruned path show a broken image
-  until they are published again. A size registered again after a prune renders at its plain path, without `?v=`.
+  until they are published again. The new collection `images_pruned` keeps a record of each removed path, which serves nothing, so a size registered again at it still gets a `?v=` on its first render.
   Upgrade rule: none, by hand
 - `site-default`: **the boot check of the `site.*` read steps reads a key given twice at its last entry.** The steps
   filter on the last entry of a key that the argument names more than once, and the check of `site.resolve`,
@@ -202,6 +202,19 @@ section and later are checked against the rule reference.
   (with `collection`) and `mountTaken` (with `collections`), and their messages no longer print a page id. A client
   can translate every refusal without comparing texts. The values are ids, collection names and plain numbers, never
   a title. The package README lists the codes with their members.
+- `media-default`: each stored original records whether its metadata was dealt with (`media_items.metadataState`:
+  `pending`, `cleaned`, `clean` or `uncleanable`). An upload sets it, `media.stripStored` settles it and now answers
+  `pending`, the number of originals still waiting; `Media.metadataStatus()` returns it with the originals that
+  cannot be cleaned. While `stripImageMetadata` is on, boot and `kestrel check` report the boot warning
+  `metadata-pending` with the number and the step to run until a pass has left none, and `metadata-uncleanable` with
+  the ids of originals that cannot be cleaned. A fresh installation never shows either. The storage migration
+  `media-default:metadata-state` (database rows only, storage version `7.0.0`) marks the stored JPEG, PNG, WebP and
+  GIF rows as pending and the AVIF, HEIC, HEIF, TIFF and JPEG XL rows as not cleanable; run it with
+  `storageMigrations: "apply"` or the update.
+
+  Storage migration: media-default:metadata-state
+- `images-default`: `images.prune` also accepts a size that has only retired paths left and removes them. The new
+  collection `images_pruned` records each removed path.
 - `transfer-default`: steps `transfer.readJob:<kind>`, `transfer.readReport:<kind>` and `transfer.cancelJob:<kind>`,
   the kind `import` or `export`, for a project that grants exports and imports separately. Each acts as
   `transfer.job`, `transfer.report` or `transfer.cancel` on a job of its kind and answers a job of the other kind with

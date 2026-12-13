@@ -2,13 +2,16 @@ import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts
 import { answerOf, blobSha256, sha256Of, type Detection, type MigrationContext, type MigrationNote, type MigrationQuestion, type ModuleStorage, type ShapeMigration, storageMigrationFailed, type ShapeMigrationError } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { canonicalMediaType, NEUTRAL_EXTENSION, NEUTRAL_TYPE, publicFormOf } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
-import { COLLECTION, ITEMS_SCHEMA, LEGACY_KEYS, LEGACY_KEYS_SCHEMA, canonicalIdOf, keyFor, nameFor, suffixedName, urlNameOf } from "./impl.ts";
+import { COLLECTION, ITEMS_SCHEMA, LEGACY_KEYS, LEGACY_KEYS_SCHEMA, STRIPPABLE_TYPES, UNSTRIPPABLE_TYPES, canonicalIdOf, keyFor, nameFor, suffixedName, urlNameOf } from "./impl.ts";
 
 /** The module name the storage version row is kept under. */
 export const MODULE = "media/default";
 
 /** The storage shape version this release writes. */
-export const STORAGE_VERSION = "6.0.0";
+export const STORAGE_VERSION = "7.0.0";
+
+/** Records, for each stored JPEG, PNG, WebP and GIF, that `media.stripStored` has not looked at it yet, and for each AVIF, HEIC, HEIF, TIFF and JPEG XL that its metadata cannot be removed. Writes rows only. */
+export const METADATA_STATE = "media-default:metadata-state";
 
 /** Converts 5.x items to the `<prefix><id>/<name>` key layout and fills in `location`. */
 export const ID_KEY_LAYOUT = "media-default:id-key-layout";
@@ -159,7 +162,7 @@ async function anyOf(exists: (key: string) => Promise<Result<boolean, ShapeMigra
   return ok(false);
 }
 
-/** The storage of media/default: one migration, `media-default:id-key-layout`. */
+/** The storage of media/default: the migrations `media-default:id-key-layout` and `media-default:metadata-state`. */
 export function storage(config: StorageConfig = {}, deps: StorageDeps = {}): ModuleStorage {
   const prefix = config.prefix ?? "media/";
   const { sanitizeSvg } = deps;
@@ -415,7 +418,47 @@ export function storage(config: StorageConfig = {}, deps: StorageDeps = {}): Mod
     },
   };
 
-  return { module: MODULE, version: STORAGE_VERSION, convertsFrom: "5.0.0", migrations: [idKeyLayout] };
+  const unmarked = (types: readonly string[]) => ({ metadataState: { eq: null }, contentType: { in: [...types] } });
+
+  const metadataState: ShapeMigration = {
+    id: METADATA_STATE,
+    introducedIn: "7.0.0",
+    kind: "auto",
+    blobWrites: false,
+    summary: "marks each stored JPEG, PNG, WebP and GIF as waiting for media.stripStored, and each AVIF, HEIC, HEIF, TIFF and JPEG XL as not cleanable; no blob is read or written",
+
+    async detect(ctx) {
+      const prepared = await ctx.db.ensureCollection(COLLECTION, ITEMS_SCHEMA);
+      if (isErr(prepared)) return prepared;
+      const waiting = await ctx.db.count(COLLECTION, unmarked(STRIPPABLE_TYPES));
+      if (isErr(waiting)) return waiting;
+      const fixed = await ctx.db.count(COLLECTION, unmarked(UNSTRIPPABLE_TYPES));
+      if (isErr(fixed)) return fixed;
+      const sample = await ctx.db.findMany<Document>(COLLECTION, { metadataState: { eq: null }, contentType: { in: [...STRIPPABLE_TYPES, ...UNSTRIPPABLE_TYPES] } }, { sort: { id: "asc" }, limit: SAMPLE });
+      if (isErr(sample)) return sample;
+      return ok({ pending: waiting.value + fixed.value, sample: sample.value.items.map((row) => row.id) });
+    },
+
+    async plan(ctx) {
+      const found = await this.detect(ctx);
+      if (isErr(found)) return found;
+      const waiting = await ctx.db.count(COLLECTION, unmarked(STRIPPABLE_TYPES));
+      if (isErr(waiting)) return waiting;
+      return ok({ counts: { pending: waiting.value, uncleanable: found.value.pending - waiting.value }, notes: [] });
+    },
+
+    async apply(ctx) {
+      const prepared = await ctx.db.ensureCollection(COLLECTION, ITEMS_SCHEMA);
+      if (isErr(prepared)) return prepared;
+      const waiting = await ctx.db.updateMany(COLLECTION, unmarked(STRIPPABLE_TYPES), { metadataState: "pending" });
+      if (isErr(waiting)) return waiting;
+      const fixed = await ctx.db.updateMany(COLLECTION, unmarked(UNSTRIPPABLE_TYPES), { metadataState: "uncleanable" });
+      if (isErr(fixed)) return fixed;
+      return ok({ counts: { pending: waiting.value, uncleanable: fixed.value }, notes: [] });
+    },
+  };
+
+  return { module: MODULE, version: STORAGE_VERSION, convertsFrom: "5.0.0", migrations: [idKeyLayout, metadataState] };
 }
 
 /** Every migration of media/default, built for the default prefix; `storage(config).migrations` builds them for another one. */

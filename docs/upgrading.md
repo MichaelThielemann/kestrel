@@ -609,15 +609,31 @@ before. A project whose routes only receive ids, slugs and file names sees no ch
   Items already stored stay as they are. To keep the earlier behaviour set `unstrippableImages: "store"` in the
   config of `media/default`; the README of `media-default`, section "Images whose metadata cannot be removed", has
   the details.
-- **`limitInputPixels` defaults to `50000000`** (`images-default`). The earlier default was the image library's own
+- **`limitInputPixels` defaults to `70000000`** (`images-default`). The earlier default was the image library's own
   limit, `268402689`. An original with more pixels fails to decode: a new upload gets `failed` variants with
   `cannot decode`, and an existing item gets them the next time it is planned again (a new size, a changed spec,
-  format or framing). Look for originals above 50 megapixels before the update, or set
+  format or framing). Look for originals above 70 megapixels before the update, or set
   `limitInputPixels: 268402689` to keep the earlier limit.
+- **Stored originals are checked for metadata.** The storage migration `media-default:metadata-state` marks every
+  stored JPEG, PNG, WebP and GIF as not yet looked at, and every AVIF, HEIC, HEIF, TIFF and JPEG XL as not
+  cleanable; it writes database rows only and runs with `storageMigrations: "apply"` or as part of the update.
+  Until the originals are cleaned, boot and `kestrel check` report a `metadata-pending` warning with their number.
+  Run the step `media.stripStored` (the pipeline of `examples/minimal` behind `POST /admin/media/strip-stored`)
+  until its answer says `pending: 0`; use `limit` and `after` to page through a large library. It rewrites each
+  original and its public copy without EXIF, GPS position, camera and the like, and **it cannot be undone**: the
+  metadata is gone from the stored file (the checksum it had before stays in `sourceChecksum`), so take a backup
+  first if the files are not kept elsewhere. Public copies are served as `immutable` for a year, so a CDN or a
+  browser that already fetched one keeps the file with its metadata: purge the cache for the media paths after the
+  run. An original that cannot be cleaned (an AVIF, HEIC, HEIF, TIFF or JPEG XL file, a JPEG, PNG, WebP or GIF that
+  cannot be read to its end, or missing bytes) is reported apart as `metadata-uncleanable` with its id: convert or
+  save the file as JPEG or PNG, upload it, point the pages at the new item, then trash and purge the old one. A fresh
+  installation never shows these warnings.
 - **`images.prune` always removes the paths.** `POST /admin/images/prune` takes only `{ sizes }`; a body with
   `removePaths` answers `400`. A pruned size no longer leaves its paths answering the original: the variant row, the
   private blob, the public copy and the retired paths of the size are deleted, and the paths answer `404`. Pages that
-  were published with a link to a pruned path show a broken image until they are published again. A client of the
+  were published with a link to a pruned path show a broken image until they are published again. A path that a
+  6.x prune retired keeps answering the original's bytes after the update; to remove it, send `images.prune` the
+  size name again: it accepts a size that has only retired paths left and deletes them. A client of the
   endpoint, such as an admin front end written for an earlier release, must drop `removePaths` from its request.
 
 ## Rule reference

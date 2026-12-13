@@ -134,6 +134,13 @@ describe("unstrippableImages", () => {
     expectErr(await media.upload({ filename: "photo.avif", contentType: "image/avif", data: avif() }), "UNSUPPORTED");
   });
 
+  it("refuses such files when the config leaves the field out", async () => {
+    const withoutField: Config = { ...CONFIG };
+    delete withoutField.unstrippableImages;
+    const media = await createMediaDefault(withoutField, fakeBlobstore(), createFakePersistence(), { step() {}, info() {}, error() {}, warn() {} }, () => 7);
+    expectErr(await media.upload({ filename: "photo.avif", contentType: "image/avif", data: avif() }), "UNSUPPORTED");
+  });
+
   it("does not look at the format while stripImageMetadata is off", async () => {
     const { media } = await setup({ stripImageMetadata: false });
     expect(expectOk(await media.upload({ filename: "photo.avif", contentType: "image/avif", data: avif() })).created).toBe(true);

@@ -29,7 +29,7 @@ function fakeBlobstore(): Blobstore & { blobs: Map<string, { data: Uint8Array; c
 }
 const png = { filename: "../evil name.PNG", contentType: "image/png", data: new Uint8Array([1, 2, 3]) };
 const noLogger: Logger = { step() {}, info() {}, error() {} };
-const BASE_CONFIG: Config = { allowedTypes: ["image/*"], deniedTypes: ["image/svg+xml"], maxBytes: 10, locales: ["de", "en"], defaultLocale: "de", prefix: "media/", publicPath: "/media", uploadStaleAfterMs: 900000, anonymousList: "ids" };
+const BASE_CONFIG: Config = { allowedTypes: ["image/*"], deniedTypes: ["image/svg+xml"], maxBytes: 10, locales: ["de", "en"], defaultLocale: "de", prefix: "media/", publicPath: "/media", uploadStaleAfterMs: 900000, unstrippableImages: "store", anonymousList: "ids" };
 const make = async (config: Config = BASE_CONFIG) => {
   const blobs = fakeBlobstore();
   const db = createFakePersistence();

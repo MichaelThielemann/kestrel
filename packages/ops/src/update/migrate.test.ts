@@ -147,6 +147,7 @@ describe("the migration of the cutover copy", () => {
       cutoverBackup: backupId,
       plan: plan([
         { module: "media/default", id: "media-default:id-key-layout", kind: "auto", blobWrites: true, pending: 0, introducedIn: "6.0.0", stored: null },
+        { module: "media/default", id: "media-default:metadata-state", kind: "auto", blobWrites: false, pending: 0, introducedIn: "7.0.0", stored: null },
         { module: "images/default", id: "images-default:variant-slots", kind: "auto", blobWrites: false, pending: 0, introducedIn: "6.0.0", stored: null },
       ]),
       outFile,
