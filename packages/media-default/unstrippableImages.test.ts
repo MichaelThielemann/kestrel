@@ -46,8 +46,9 @@ async function setup(overrides: Partial<Config> = {}) {
 }
 
 describe("unstrippableImages", () => {
-  it("defaults to store in the config schema and takes only reject or store", () => {
-    expect(configSchema.parse({}).unstrippableImages).toBe("store");
+  it("defaults to reject in the config schema and takes only reject or store", () => {
+    expect(configSchema.parse({}).unstrippableImages).toBe("reject");
+    expect(configSchema.parse({ unstrippableImages: "store" }).unstrippableImages).toBe("store");
     expect(configSchema.parse({ unstrippableImages: "reject" }).unstrippableImages).toBe("reject");
     expect(configSchema.safeParse({ unstrippableImages: "keep" }).success).toBe(false);
   });
@@ -105,8 +106,8 @@ describe("unstrippableImages", () => {
     expect(expectOk(await media.upload({ filename: "x.png", contentType: "image/png", data: new Uint8Array([1, 2, 3]) })).created).toBe(true);
   });
 
-  it('stores such files as sent with the default and with unstrippableImages: "store"', async () => {
-    const { media, blobs, warnings } = await setup({ unstrippableImages: configSchema.parse({}).unstrippableImages });
+  it('stores such files as sent with unstrippableImages: "store"', async () => {
+    const { media, blobs, warnings } = await setup({ unstrippableImages: "store" });
     const source = avif();
     const item = expectOk(await media.upload({ filename: "photo.avif", contentType: "image/avif", data: source })).item;
     expect([...blobs.get(item.key)!]).toEqual([...source]);
@@ -126,6 +127,11 @@ describe("unstrippableImages", () => {
     expect(again.created).toBe(false);
     expect(again.item.id).toBe(stored.item.id);
     expectErr(await strict.upload({ filename: "other.avif", contentType: "image/avif", data: avif() }), "UNSUPPORTED");
+  });
+
+  it("refuses such files with the schema default", async () => {
+    const { media } = await setup({ unstrippableImages: configSchema.parse({}).unstrippableImages });
+    expectErr(await media.upload({ filename: "photo.avif", contentType: "image/avif", data: avif() }), "UNSUPPORTED");
   });
 
   it("does not look at the format while stripImageMetadata is off", async () => {

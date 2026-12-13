@@ -382,7 +382,7 @@ files from the static host or object storage, which handle `Range` themselves.
 Config: `allowedTypes` (`image/*`, `application/pdf`, `*` or `*/*`), `deniedTypes` (default
 `image/svg+xml`, `text/html`, `application/xhtml+xml` — they can carry scripts; both lists are
 patterns matched against the media type without parameters, ignoring case, see above), `maxBytes`,
-`stripImageMetadata` (default `true`), `unstrippableImages` (`"store"` default, or `"reject"`; see
+`stripImageMetadata` (default `true`), `unstrippableImages` (`"reject"` default, or `"store"`; see
 [Image metadata](#image-metadata)),
 `prefix` (default `media/`, must end with `/`), `publicPath` (default `/media`), `publicCopy`
 (optional `{ prefix }`), `uploadStaleAfterMs` (default 15 minutes), `anonymousList` (`"ids"` default,
@@ -432,7 +432,7 @@ does not rewrite them, and a JPEG, PNG, WebP or GIF that cannot be read to its e
 either. While `stripImageMetadata` is on, `unstrippableImages` decides what `media.upload` does with
 such a file:
 
-- `"reject"` (opt-in): the upload is refused with `UNSUPPORTED` (415) and nothing is stored. The message
+- `"reject"` (default): the upload is refused with `UNSUPPORTED` (415) and nothing is stored. The message
   names the file and tells the editor to convert it to JPEG or PNG (or, for a file that cannot be read,
   to save or export it again), and that the operator can set `unstrippableImages: "store"`. In a request
   with several files, the refused file is an entry of `errors` and the others are stored. The format
@@ -440,7 +440,7 @@ such a file:
   `application/octet-stream` is refused as well. Images of a format without a metadata container (ICO,
   BMP), SVG and every other type (PDF, ...) are stored as sent, and so is a file that merely declares an
   image type without being one of the formats above.
-- `"store"` (default): the file is stored as sent and keeps its metadata. A JPEG, PNG, WebP or GIF that cannot be
+- `"store"` (opt-in): the file is stored as sent and keeps its metadata. A JPEG, PNG, WebP or GIF that cannot be
   read to its end is logged as a warning naming the file.
 
 An upload of the same bytes to a place where such a file is already stored is answered with that item
@@ -459,7 +459,7 @@ their metadata, EXIF and GPS included:
   `CONFLICT`, because the stored item keeps its metadata. `media.stripStored` cleans them in place
   (below).
 - **AVIF, HEIC, HEIF, TIFF, JPEG XL and a JPEG, PNG, WebP or GIF that cannot be read to its end, with
-  `unstrippableImages: "store"` (the default).** With `"reject"` they are refused at upload. With `"store"`
+  `unstrippableImages: "store"`.** With `"reject"` (the default) they are refused at upload. With `"store"`
   they are stored as sent and written to the public copy at once, and the upload answers like any other;
   a file that cannot be read to its end is logged, with `media/default: could not remove the metadata
   from <name>, it is stored as uploaded`. A HEIC from a phone is the usual case: iOS converts HEIC to
@@ -694,7 +694,7 @@ Not included: image resizing, tags, linking media to content documents.
 | `defaultLimit` | integer | no | – |
 | `listPermission` | string | no | `"media.list"` |
 | `stripImageMetadata` | boolean | no | `true` |
-| `unstrippableImages` | enum | no | `"store"` |
+| `unstrippableImages` | enum | no | `"reject"` |
 | `trashRetentionDays` | integer | no | `30` |
 | `storageMigrations` | enum | no | `"check"` |
 
