@@ -1,6 +1,7 @@
 import type { Env, State } from "./env.ts";
 import { createLeases } from "./leases.ts";
 import { createStore } from "./store.ts";
+import { createCopies } from "./copies.ts";
 import { createEngine } from "./engine.ts";
 
 /** The shared run state and the groups of functions that make up one images instance; a group reaches the others through `rt` when it runs, never while it is created. */
@@ -9,6 +10,7 @@ export class Runtime {
   readonly state: State;
   readonly leases: ReturnType<typeof createLeases>;
   readonly store: ReturnType<typeof createStore>;
+  readonly copies: ReturnType<typeof createCopies>;
   readonly engine: ReturnType<typeof createEngine>;
 
   constructor(prepared: { env: Env; state: State }) {
@@ -16,6 +18,7 @@ export class Runtime {
     this.state = prepared.state;
     this.leases = createLeases(this);
     this.store = createStore(this);
+    this.copies = createCopies(this);
     this.engine = createEngine(this);
   }
 }

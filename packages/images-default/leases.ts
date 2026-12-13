@@ -138,7 +138,7 @@ export function createLeases(rt: Runtime) {
   async function putCopyHeld(lease: Lease, file: string, data: Uint8Array, contentType: string): Promise<Result<boolean | "lost", KestrelError>> {
     const may = await mayWrite(lease, false);
     if (isErr(may) || !may.value) return isErr(may) ? may : ok("lost");
-    const put = await rt.engine.putCopy(lease.mediaId, file, data, contentType);
+    const put = await rt.copies.putCopy(lease.mediaId, file, data, contentType);
     if (isErr(put)) return put;
     const kept = await wroteHeld(lease);
     return isErr(kept) ? kept : put;
@@ -238,8 +238,8 @@ export function createLeases(rt: Runtime) {
     if (config.publicCopy === undefined) return ok(undefined);
     const hidden = await rt.store.isHidden(mediaId);
     if (isErr(hidden)) return hidden;
-    if (!hidden.value) return rt.engine.writeCopiesOf(mediaId, lease);
-    const withdrawn = await rt.engine.removeAllCopies(mediaId);
+    if (!hidden.value) return rt.copies.writeCopiesOf(mediaId, lease);
+    const withdrawn = await rt.copies.removeAllCopies(mediaId);
     return isErr(withdrawn) ? withdrawn : ok(undefined);
   }
 
