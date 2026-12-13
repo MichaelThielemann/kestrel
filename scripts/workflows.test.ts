@@ -119,7 +119,7 @@ describe("the ci workflow", () => {
 
   it("runs the verify job on Node 22 and 24, each leg reporting on its own", () => {
     const matrixJob = job(ci, "verify");
-    expect(matrixJob).toMatch(/strategy:\n\s+fail-fast: false\n\s+matrix:\n\s+node: \[22, 24\]\n/);
+    expect(matrixJob).toMatch(/strategy:\n\s+fail-fast: false\n\s+matrix:\n\s+node: \[22, 24, 26\]\n/);
     expect(matrixJob).toMatch(/node-version: \$\{\{ matrix\.node \}\}\n/);
   });
 
