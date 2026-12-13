@@ -29,7 +29,7 @@ const OPTIONAL_TITLE: ContentModel = {
   types: { pages: { kind: "multi", fields: { ...MODEL.types.pages!.fields, title: { type: "text", localized: true } } } },
 };
 
-const routes = { pages: routeWith({ home: "home", liveWhen: { status: "published" }, requireTranslatedFields: true }) };
+const routes = { pages: routeWith({ home: "home", liveWhen: { status: "published" } }) };
 const lenientRoutes = { pages: routeWith({ home: "home", liveWhen: { status: "published" }, requireTranslatedFields: false }) };
 
 describe("site/default routed paths with requireTranslatedFields (the default): a live translation with its own slug needs its own title", () => {
