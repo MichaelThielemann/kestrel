@@ -9,7 +9,6 @@ import { createSync } from "./sync.ts";
 import { createAdmin } from "./admin.ts";
 import { createServing } from "./serving.ts";
 import { createPublicCopy } from "./publicCopy.ts";
-import { createEngine } from "./engine.ts";
 
 /** The shared run state and the groups of functions that make up one images instance; a group reaches the others through `rt` when it runs, never while it is created. */
 export class Runtime {
@@ -25,7 +24,6 @@ export class Runtime {
   readonly admin: ReturnType<typeof createAdmin>;
   readonly serving: ReturnType<typeof createServing>;
   readonly publicCopy: ReturnType<typeof createPublicCopy>;
-  readonly engine: ReturnType<typeof createEngine>;
 
   constructor(prepared: { env: Env; state: State }) {
     this.env = prepared.env;
@@ -40,6 +38,5 @@ export class Runtime {
     this.admin = createAdmin(this);
     this.serving = createServing(this);
     this.publicCopy = createPublicCopy(this);
-    this.engine = createEngine(this);
   }
 }

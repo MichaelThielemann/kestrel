@@ -12,9 +12,37 @@ export { DEFAULT_LIMIT_INPUT_PIXELS };
 export async function createImages(config: Config, deps: ImagesDeps, now: () => number = Date.now): Promise<Images> {
   const rt = new Runtime(await prepareEnv(config, deps, now));
 
-  Object.defineProperty(rt.engine.api, IDLE_HOOK, { value: rt.leases.settleBackground, enumerable: false });
+  const api: Images = {
+    register: rt.admin.register,
+    sizes: rt.admin.sizes,
+    exists: rt.admin.exists,
+    plan: rt.planning.planIds,
+    generate: rt.planning.generate,
+    sync: rt.admin.sync,
+    resume: rt.admin.resume,
+    retryFailed: rt.admin.retryFailed,
+    prune: rt.admin.prune,
+    status: rt.admin.status,
+    remove: rt.admin.remove,
+    variantsOf: rt.store.variantsOf,
+    variantCounts: rt.store.variantCounts,
+    read: rt.serving.read,
+    exportTo: rt.serving.exportTo,
+    publicPath: rt.serving.publicPath,
+    publicCopyEnabled: rt.serving.publicCopyEnabled,
+    syncPublic: rt.publicCopy.syncPublic,
+    hide: rt.publicCopy.hide,
+    show: rt.publicCopy.show,
+    hidden: rt.store.hiddenAmong,
+    setFraming: rt.admin.setFraming,
+    framingsOf: rt.store.framingsOf,
+    attach: rt.sync.attach,
+    close: rt.sync.close,
+  };
 
-  return rt.engine.api;
+  Object.defineProperty(api, IDLE_HOOK, { value: rt.leases.settleBackground, enumerable: false });
+
+  return api;
 }
 
 const IDLE_HOOK: unique symbol = Symbol("images.idleHook");
