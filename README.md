@@ -59,7 +59,7 @@ running instance with a login, a content type and a step of your own.
 | `@michaelthielemann/kestrel-site-default` | site@1: path <-> document resolution and internal link rewriting on top of content@1. |
 | `@michaelthielemann/kestrel-target-cloudfoundry` | A Cloud Foundry target for kestrel-ops: stops, starts and describes one app through the cf CLI. |
 | `@michaelthielemann/kestrel-transfer-default` | Moves content, media and users between Kestrel sites: the transfer file format, uploads in parts, archive safety and staging. |
-| `@michaelthielemann/kestrel-upgrade` | The 5.8 -> 6.0 upgrade engine behind `kestrel upgrade`: check, fix, data and the offline storage migration of a database and blob copy (migrate), an exported sandbox helper and the plugin API host packages register their rules and project loader through. |
+| `@michaelthielemann/kestrel-upgrade` | The upgrade engine behind `kestrel upgrade`, from one major to the next: check, fix, data and the offline storage migration of a database and blob copy (migrate), an exported sandbox helper and the plugin API host packages register their rules and project loader through. |
 | `@michaelthielemann/kestrel-validate-jsonschema` | Step validate.check:<type>.<field>: validates a payload field against a JSON Schema file (ajv). |
 | `@michaelthielemann/kestrel-workflow-default` | workflow@1: a declarative state machine per collection over a status field, a permission per transition, history and schedules. |
 <!-- kestrel-docs:end -->
@@ -174,7 +174,7 @@ at or below 600 lines leaves the list.
 | [`docs/contracts.md`](docs/contracts.md) | Defining a contract, the rules it must follow, worked examples, and the content model as configuration. |
 | [`docs/submodule-template.md`](docs/submodule-template.md) | Shipping a submodule as a package: file layout, `module.ts`/`impl.ts` shape, checklist before "done". |
 | [`docs/api.md`](docs/api.md) | The HTTP API of the example instance — read before touching a route or a response shape. |
-| [`docs/upgrading.md`](docs/upgrading.md) | Moving a 5.8 project to 6.0.0 with `kestrel upgrade`: what it finds, what it fixes, the data check, converting the stored media of a copy with `migrate`, CI use, and how a host package registers its plugin. |
+| [`docs/upgrading.md`](docs/upgrading.md) | Moving a project to the next major with `kestrel upgrade`, and from 5.x through the 6.x CLI: what it finds, what it fixes, the data check, converting the stored media of a copy with `migrate`, CI use, and how a host package registers its plugin. |
 | [`docs/operations.md`](docs/operations.md) | Running a deployed instance with `kestrel-ops`: verified backups, restore, and the update assistant from `update prepare` through the deploy job, verification, rollback and resume to `cleanup`. |
 | [`docs/runbook.md`](docs/runbook.md) | The everyday operations of a deployed instance with exact commands: deploy, check a backup, restore to an earlier point, roll back, break a lock. |
 | [`examples/minimal`](examples/minimal) | Every shipped module wired up in one instance; the reference `docs/api.md` describes. |

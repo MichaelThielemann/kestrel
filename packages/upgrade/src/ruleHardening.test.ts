@@ -4,13 +4,10 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { defineModule, ok, stepFactory, type Context, type ModuleDefinition, type PipelineDefinition } from "@michaelthielemann/kestrel";
-import { configSchema as authzRolesConfigSchema } from "@michaelthielemann/kestrel-authz-roles";
 import type { LoadedProject, RuleContext } from "./plugin.ts";
 import { upgradingDocs } from "./ruleHelpers.ts";
-import { HARDENING_RULES, anonymousReadOnlyRule, queryBodyMemberRule, sortFieldGrantRule, userCleanupGuardRule } from "./ruleHardening.ts";
+import { HARDENING_RULES, queryBodyMemberRule, userCleanupGuardRule } from "./ruleHardening.ts";
 import { DEFAULT_RULES, readFileOrUndefined } from "./rules.ts";
-
-const AUTHZ_ROLES = "@michaelthielemann/kestrel-authz-roles";
 const AUTHN_MULTI = "@michaelthielemann/kestrel-authn-multi";
 
 let dir: string;
@@ -43,93 +40,6 @@ function project(options: ProjectOptions = {}): LoadedProject {
 function contextFor(p: LoadedProject): RuleContext {
   return { root: dir, scratch: dir, project: p, bootCheck: { errors: [], warnings: [], notChecked: [] }, readFile: readFileOrUndefined, answers: new Map() };
 }
-
-describe("authz/anonymous-read-only", () => {
-  const authz = (anonymous: unknown) => project({ modules: [{ use: AUTHZ_ROLES, config: { roles: {}, anonymous } }] });
-
-  it("names a wildcard entry in anonymous", async () => {
-    const findings = await anonymousReadOnlyRule.check(contextFor(authz(["*"])));
-    expect(findings).toHaveLength(1);
-    expect(findings[0]).toMatchObject({ severity: "error", fix: { kind: "manual" }, docs: upgradingDocs("authz-anonymous-read-only"), where: { module: AUTHZ_ROLES, path: "anonymous" } });
-    expect(findings[0]?.message).toContain('"*"');
-  });
-
-  it("names a resource wildcard", async () => {
-    const findings = await anonymousReadOnlyRule.check(contextFor(authz(["pages.*"])));
-    expect(findings).toHaveLength(1);
-    expect(findings[0]?.message).toContain('"pages.*"');
-  });
-
-  it("names entries that write, manage or list, and lists every offender in one finding", async () => {
-    const findings = await anonymousReadOnlyRule.check(contextFor(authz(["site.read", "pages.write", "media.list", "users.manage"])));
-    expect(findings).toHaveLength(1);
-    const message = findings[0]?.message ?? "";
-    expect(message).toContain('"pages.write"');
-    expect(message).toContain('"media.list"');
-    expect(message).toContain('"users.manage"');
-    expect(message).not.toContain('"site.read"');
-  });
-
-  it("names an entry that is not a string", async () => {
-    const findings = await anonymousReadOnlyRule.check(contextFor(authz(["pages.read", 7])));
-    expect(findings).toHaveLength(1);
-    expect(findings[0]?.message).toContain("7");
-  });
-
-  it("stays quiet for read permissions only", async () => {
-    expect(await anonymousReadOnlyRule.check(contextFor(authz(["pages.read", "media.read", "site.nav.read"])))).toEqual([]);
-  });
-
-  it("stays quiet for an empty or missing anonymous list and without authz-roles", async () => {
-    expect(await anonymousReadOnlyRule.check(contextFor(authz([])))).toEqual([]);
-    expect(await anonymousReadOnlyRule.check(contextFor(project({ modules: [{ use: AUTHZ_ROLES, config: { roles: {} } }] })))).toEqual([]);
-    expect(await anonymousReadOnlyRule.check(contextFor(project()))).toEqual([]);
-  });
-
-  it("reads the module's effective config, so a default-supplied entry counts", async () => {
-    const p = project({ modules: [{ use: AUTHZ_ROLES, config: { roles: {} } }] });
-    const entry = p.input.config.modules[0]!;
-    const withDefaults = { ...p, input: { ...p.input, config: { ...p.input.config, modules: [{ ...entry, defaults: { from: "host", values: { anonymous: ["*"] } } }] } } };
-    expect(await anonymousReadOnlyRule.check(contextFor(withDefaults))).toHaveLength(1);
-  });
-
-  describe("the boot error for the same entries", () => {
-    const issues = (anonymous: unknown[]) => {
-      const parsed = authzRolesConfigSchema.safeParse({ roles: {}, anonymous });
-      return parsed.error?.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") ?? "";
-    };
-    const withBootError = (anonymous: unknown[], reason: string) => ({
-      ...contextFor(authz(anonymous)),
-      bootCheck: { errors: [{ code: "invalid-module-config" as const, owner: "authz/roles", module: "authz/roles", reason }], warnings: [], notChecked: [] },
-    });
-
-    it("is claimed through the module name when it names only the anonymous entries", async () => {
-      for (const anonymous of [["pages.*"], ["pages.write", "pages.read", "*"]]) {
-        const ctx = withBootError(anonymous, `invalid config: ${issues(anonymous)}`);
-        expect((await anonymousReadOnlyRule.check(ctx))[0]?.where).toEqual({ module: "authz/roles", path: "anonymous" });
-      }
-    });
-
-    it("is claimed when the config came with host defaults", async () => {
-      const ctx = withBootError(["*"], `invalid config (with defaults from "host"): ${issues(["*"])}`);
-      expect((await anonymousReadOnlyRule.check(ctx))[0]?.where.module).toBe("authz/roles");
-    });
-
-    it("is left to the boot tier when it names another config issue too", async () => {
-      const ctx = withBootError(["*"], `invalid config: ${issues(["*"])}; roles: Invalid input`);
-      expect((await anonymousReadOnlyRule.check(ctx))[0]?.where.module).toBe(AUTHZ_ROLES);
-    });
-  });
-
-  it("agrees with the authz-roles config schema on which entries are accepted", async () => {
-    const entries = ["*", "pages.*", "pages.read", "pages.write", "pages.manage", "media.list", "media.read", "a.b.c.read", "Pages.read", "pages.read ", "pages", "read", ".read", "pages..read", "pages.READ", "my_type-1.read", ""];
-    for (const entry of entries) {
-      const accepted = authzRolesConfigSchema.safeParse({ roles: {}, anonymous: [entry] }).success;
-      const findings = await anonymousReadOnlyRule.check(contextFor(authz([entry])));
-      expect(findings.length === 0, `entry ${JSON.stringify(entry)}`).toBe(accepted);
-    }
-  });
-});
 
 function customModule(options: { query?: string[]; input?: string[]; name?: string } = {}): ModuleDefinition {
   const input = options.input ?? ["role"];
@@ -478,57 +388,6 @@ export default defineModule({
   });
 });
 
-describe("runtime/sort-field-grant", () => {
-  const listing = (steps: string[], http = true) => project({ pipelines: [{ name: "listPages", steps }], triggers: [http ? { http: "GET /pages", pipeline: "listPages" } : { cron: "0 * * * *", pipeline: "listPages" }] });
-
-  it("names an HTTP pipeline that lists content and says what a sort may name", async () => {
-    const findings = await sortFieldGrantRule.check(contextFor(listing(["content.list:pages"])));
-    expect(findings).toHaveLength(1);
-    expect(findings[0]).toMatchObject({ severity: "info", fix: { kind: "none" }, docs: upgradingDocs("runtime-sort-field-grant"), where: { pipeline: "listPages" } });
-    expect(findings[0]?.message).toContain("pages");
-    expect(findings[0]?.message).toContain("constructor");
-    expect(findings[0]?.message).not.toContain("field grant");
-  });
-
-  it("names a pipeline that ends a list with authz.fields, whatever step produces the list", async () => {
-    const findings = await sortFieldGrantRule.check(contextFor(listing(["search.pages", "authz.fields:pages?shape=list"])));
-    expect(findings).toHaveLength(1);
-    expect(findings[0]?.message).toContain("pages");
-    expect(findings[0]?.message).toContain("field grant");
-    expect(findings[0]?.message).not.toContain("constructor");
-  });
-
-  it("says both things for a content list that authz.fields narrows", async () => {
-    const findings = await sortFieldGrantRule.check(contextFor(listing(["content.list:pages", "authz.fields:pages?shape=list"])));
-    expect(findings).toHaveLength(1);
-    expect(findings[0]?.message).toContain("field grant");
-    expect(findings[0]?.message).toContain("constructor");
-  });
-
-  it("names a media listing only when authz.fields narrows it", async () => {
-    const findings = await sortFieldGrantRule.check(contextFor(listing(["media.list", "authz.fields:media?shape=list"])));
-    expect(findings).toHaveLength(1);
-    expect(findings[0]?.message).toContain("media");
-    expect(findings[0]?.message).not.toContain("constructor");
-    expect(await sortFieldGrantRule.check(contextFor(listing(["authn.identifyUser", "media.list"])))).toEqual([]);
-  });
-
-  it("ignores authz.fields for a shape other than a list", async () => {
-    expect(await sortFieldGrantRule.check(contextFor(listing(["media.download", "authz.fields:mediaFile?shape=file"])))).toEqual([]);
-    expect(await sortFieldGrantRule.check(contextFor(listing(["content.get:pages", "authz.fields:pages?shape=item"])))).toEqual([]);
-  });
-
-  it("reports one finding per pipeline even when it lists twice", async () => {
-    expect(await sortFieldGrantRule.check(contextFor(listing(["content.list:pages", "content.list:posts"])))).toHaveLength(1);
-    expect(await sortFieldGrantRule.check(contextFor(listing(["authz.fields:pages?shape=list", "authz.fields:posts?shape=list"])))).toHaveLength(1);
-  });
-
-  it("stays quiet for a pipeline that is not reachable over HTTP or lists nothing", async () => {
-    expect(await sortFieldGrantRule.check(contextFor(listing(["content.list:pages", "authz.fields:pages?shape=list"], false)))).toEqual([]);
-    expect(await sortFieldGrantRule.check(contextFor(listing(["content.get:pages"])))).toEqual([]);
-  });
-});
-
 describe("runtime/user-cleanup-guard", () => {
   const route = (steps: string[], modules: Array<{ use: string }> = [{ use: AUTHN_MULTI }], http = true) =>
     project({ modules, pipelines: [{ name: "retryCleanup", steps }], triggers: [http ? { http: "POST /admin/users/:id/audit/anonymize", pipeline: "retryCleanup" } : { event: "user.deleted", pipeline: "retryCleanup" }] });
@@ -571,6 +430,6 @@ describe("hardening rules in the default set", () => {
   it("registers every hardening rule once", () => {
     const ids = DEFAULT_RULES.map((r) => r.id);
     for (const rule of HARDENING_RULES) expect(ids.filter((id) => id === rule.id)).toHaveLength(1);
-    expect(HARDENING_RULES.map((r) => r.id).sort()).toEqual(["authz/anonymous-read-only", "pipelines/query-body-member", "runtime/sort-field-grant", "runtime/user-cleanup-guard"]);
+    expect(HARDENING_RULES.map((r) => r.id).sort()).toEqual(["pipelines/query-body-member", "runtime/user-cleanup-guard"]);
   });
 });

@@ -79,15 +79,15 @@ describe("unknownAnswerIds", () => {
   });
 
   it("never flags an id from a built-in rule's own question family, even when this run never asked it", () => {
-    const fromFile = new Map([["field-step", "yes"], ["idempotent:oldPipeline", "yes"], ["nope:y", "yes"]]);
+    const fromFile = new Map([["switch-to-queue", "yes"], ["idempotent:oldPipeline", "yes"], ["nope:y", "yes"]]);
     expect(unknownAnswerIds(fromFile, new Set())).toEqual(["nope:y"]);
   });
 });
 
 describe("staleAnswerIds", () => {
   it("flags an id from a known rule's question family this run never asked", () => {
-    const fromFile = new Map([["field-step", "yes"], ["idempotent:oldPipeline", "yes"], ["nope:y", "yes"]]);
-    expect(staleAnswerIds(fromFile, new Set())).toEqual(["field-step", "idempotent:oldPipeline"]);
+    const fromFile = new Map([["switch-to-queue", "yes"], ["idempotent:oldPipeline", "yes"], ["nope:y", "yes"]]);
+    expect(staleAnswerIds(fromFile, new Set())).toEqual(["switch-to-queue", "idempotent:oldPipeline"]);
   });
 
   it("never flags an id this run did ask, or one no family recognizes", () => {

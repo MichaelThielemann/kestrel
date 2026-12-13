@@ -1,10 +1,12 @@
 # @michaelthielemann/kestrel-upgrade
 
 **What.** The library behind `kestrel upgrade` (the command lives in `@michaelthielemann/kestrel-cli`):
-it finds the breaks a 5.8 project meets on 6.0.0, preview and apply a fix for the ones that can be edited mechanically, ask about the ones a
-person must decide, offer switching event delivery to the queue where the project can support it,
-read a copy of a project's database for the checks only stored data can answer, and convert a copy
-of the stored media to the 6.0.0 storage shape.
+it finds the breaks of the next major a project on the previous one meets, previews and applies a fix
+for the ones that can be edited mechanically, asks about the ones a person must decide, offers
+switching event delivery to the queue where the project can support it, reads a copy of a project's
+database for the checks only stored data can answer, and converts a copy of the stored media to the
+current storage shape. It upgrades from one major only: a project below it is refused (exit `2`)
+with the command of the CLI that upgrades it to that major first.
 
 **Why.** Every break in `CHANGELOG.md`'s Breaking section is real, but a consumer should not have
 to read the whole file and grep their own project for each item by hand. This package turns that
@@ -13,7 +15,7 @@ it) and a fix class (auto, ask, manual). It shares its check engine with `@micha
 `checkBoot()`, so it never drifts from what `boot()` actually enforces.
 
 **Commands.** This package ships no binary. Run the commands through the kestrel CLI, locally or,
-from a project still on the previous major, with `npx -y @michaelthielemann/kestrel-cli@6 upgrade …`
+from a project still on the previous major, with `npx -y @michaelthielemann/kestrel-cli@<new major> upgrade …`
 (or `pnpm dlx`):
 
 ```
@@ -31,8 +33,7 @@ case; any other answer asks again) on a terminal, or needs `--yes` without one (
 over `node:readline` in order, resolved from `--answers` first, then the prompt, then `--yes`'s
 default; a question with no safe default stays open under `--yes`. `--data-report <file>` is the
 JSON the `data` command's own `--out <file>` writes, read back through `RuleContext.project.dataReport`
-(`model/underscore-field` reads its `underscoreFields` counts from there, kept separate from a
-plugin's own `LoadedProject.data` so a report never overwrites it). `data` copies the given SQLite
+(kept separate from a plugin's own `LoadedProject.data` so a report never overwrites it). `data` copies the given SQLite
 file (and any `-wal`/`-shm` siblings), verifies the copy with `PRAGMA quick_check`, then reads it
 through the project's own installed `persistence-sqlite`, so the storage layout stays that module's
 knowledge. Besides `PRAGMA quick_check`, the tool itself only reads the table list from

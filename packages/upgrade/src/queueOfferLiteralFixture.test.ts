@@ -9,7 +9,7 @@ import type { UpgradeReport } from "./report.ts";
 import { createScratchCopy } from "./scratch.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const FIXTURE = join(HERE, "..", "__fixtures__", "queue-offer-literal-5.8");
+const FIXTURE = join(HERE, "..", "__fixtures__", "queue-offer-literal-6.0");
 const RUN_SETUP = ["--run-setup", "./notes.ts"];
 
 const cleanupDirs: string[] = [];
@@ -17,7 +17,7 @@ afterEach(async () => {
   for (const dir of cleanupDirs.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 
-describe("kestrel-upgrade against the queue-offer-literal-5.8 fixture (events-direct named literally in a separate const modules array, passed by shorthand)", () => {
+describe("kestrel-upgrade against the queue-offer-literal-6.0 fixture (events-direct named literally in a separate const modules array, passed by shorthand)", () => {
   it("offers the switch, verified, once every condition is met", async () => {
     const lines: string[] = [];
     const code = await runCli(["check", "--root", FIXTURE, "--json", ...RUN_SETUP], { stdout: (line) => lines.push(line), stderr: () => undefined, forceInstalledMajor: 6 });

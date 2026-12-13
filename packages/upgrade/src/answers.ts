@@ -63,8 +63,8 @@ export async function resolveAnswer(fix: AskFix, message: string, options: Resol
   return undefined;
 }
 
-const KNOWN_QUESTION_IDS = new Set(["switch-to-queue", "relay-pipelines", "field-step"]);
-const KNOWN_QUESTION_PREFIXES = ["idempotent:", "binary:", "verified-user-path:", "underscore-field:", "emits:"];
+const KNOWN_QUESTION_IDS = new Set(["switch-to-queue", "relay-pipelines"]);
+const KNOWN_QUESTION_PREFIXES = ["idempotent:", "emits:"];
 
 function isKnownQuestionFamily(id: string): boolean {
   return KNOWN_QUESTION_IDS.has(id) || KNOWN_QUESTION_PREFIXES.some((prefix) => id.startsWith(prefix));

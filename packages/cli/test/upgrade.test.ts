@@ -60,7 +60,7 @@ const FIELD = { plugin: "./cli/plugin.mjs", pluginApi: 4, engine: MATCHING };
 
 describe("kestrel upgrade passes argv through to the upgrade engine", { timeout: 60_000 }, () => {
   it("prints the same report as runUpgradeCli for the same arguments", async () => {
-    const fixture = join(UPGRADE_FIXTURES, "minimal-5.8");
+    const fixture = join(UPGRADE_FIXTURES, "minimal-6.0");
     const lines: string[] = [];
     const expectedCode = await runUpgradeCli(["check", "--json", "--root", fixture], { stdout: (l) => lines.push(l), stderr: () => undefined });
     const result = await runCli(["upgrade", "check", "--json", "--root", fixture]);
@@ -71,7 +71,7 @@ describe("kestrel upgrade passes argv through to the upgrade engine", { timeout:
 
   it("keeps the exit codes: 0 for a clean project, 2 for fix --write without a terminal, 2 for an unknown subcommand", async () => {
     expect((await runCli(["upgrade", "check", "--root", join(UPGRADE_FIXTURES, "routed-6.0")], { env: { KESTREL_UPGRADE_FORCE_MAJOR: "6" } })).code).toBe(0);
-    expect((await runCli(["upgrade", "fix", "--write", "--root", join(UPGRADE_FIXTURES, "minimal-5.8")])).code).toBe(2);
+    expect((await runCli(["upgrade", "fix", "--write", "--root", join(UPGRADE_FIXTURES, "minimal-6.0")])).code).toBe(2);
     expect((await runCli(["upgrade", "nope"])).code).toBe(2);
   });
 });

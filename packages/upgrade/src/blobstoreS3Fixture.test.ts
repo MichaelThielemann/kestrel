@@ -6,8 +6,8 @@ import { runCli } from "./cli-run.ts";
 import type { UpgradeReport } from "./report.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const FIXTURE = join(HERE, "..", "__fixtures__", "blobstore-s3-5.8");
-const INVALID_FIXTURE = join(HERE, "..", "__fixtures__", "blobstore-s3-invalid-5.8");
+const FIXTURE = join(HERE, "..", "__fixtures__", "blobstore-s3-6.0");
+const INVALID_FIXTURE = join(HERE, "..", "__fixtures__", "blobstore-s3-invalid-6.0");
 
 async function runJson(argv: string[], forceInstalledMajor?: number): Promise<{ code: number; report: UpgradeReport }> {
   const lines: string[] = [];
@@ -15,7 +15,7 @@ async function runJson(argv: string[], forceInstalledMajor?: number): Promise<{ 
   return { code, report: boundaryCast<UpgradeReport>(JSON.parse(lines.join("\n")), "json") };
 }
 
-describe("kestrel-upgrade check against the blobstore-s3-5.8 fixture", () => {
+describe("kestrel-upgrade check against the blobstore-s3-6.0 fixture", () => {
   it("checks every module requiring blobstore@1, replacing the S3 module with a local stand-in", async () => {
     const { report } = await runJson(["check", "--root", FIXTURE, "--json"], 6);
     expect(report.tiers).toEqual({ source: "done", load: "done", boot: "done", data: "not-run" });
@@ -33,7 +33,7 @@ describe("kestrel-upgrade check against the blobstore-s3-5.8 fixture", () => {
   });
 });
 
-describe("kestrel-upgrade check against the blobstore-s3-invalid-5.8 fixture", () => {
+describe("kestrel-upgrade check against the blobstore-s3-invalid-6.0 fixture", () => {
   it("reports the real module's own config error instead of letting the stand-in's schema accept it", async () => {
     const { report } = await runJson(["check", "--root", INVALID_FIXTURE, "--json"], 6);
     const configError = report.findings.find((f) => f.rule === "boot/invalid-module-config");

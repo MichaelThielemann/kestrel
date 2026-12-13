@@ -379,7 +379,7 @@ describe("cli-run's remap: a path outside the scratch copy", () => {
     }
   });
 
-  it("keeps a plugin's DataContentModel.file rename auto and applies it, for a project root that is not a sibling of the scratch dir at the same depth", async () => {
+  it("keeps a plugin rule's edit of a project file auto and applies it, for a project root that is not a sibling of the scratch dir at the same depth", async () => {
     const nestedBase = await mkdtemp(join(PROJECT_ROOT, "__fixtures__", ".tmp-remap-nested-"));
     try {
       const deepRoot = join(nestedBase, "a", "b", "c", "project");
@@ -388,9 +388,14 @@ describe("cli-run's remap: a path outside the scratch copy", () => {
       const modelFile = join(deepRoot, "content-model.ts");
       const modelSource = 'export default { modules: [{ use: "custom-content", config: { types: { page: { fields: { _hint: { type: "string" } } } } } }] };\n';
       await writeFile(modelFile, modelSource);
-      const reportFile = join(deepRoot, "data-report.json");
-      await writeFile(reportFile, JSON.stringify({ underscoreFields: { "page._hint": { unlocalized: 0 } } }));
-
+      const renameRule: Rule = {
+        id: "plugin/rename-field",
+        check(ctx) {
+          const file = join(ctx.root, "content-model.ts");
+          const start = (ctx.readFile(file) ?? "").indexOf("_hint");
+          return [{ id: "plugin/rename-field", rule: "plugin/rename-field", severity: "error", tier: "source", where: { file }, message: "rename", suggestion: "rename _hint to hint", fix: { kind: "auto", edits: [{ file, start, end: start + "_hint".length, text: "hint" }] }, docs: "n/a" }];
+        },
+      };
       const plugin: UpgradePlugin = {
         kind: "custom-host",
         detect: (root) => root === deepRoot,
@@ -399,11 +404,11 @@ describe("cli-run's remap: a path outside the scratch copy", () => {
             project: { input: { config: { modules: [], triggers: [] }, modules: [], pipelines: [] }, kind: "custom-host", configFile: join(deepRoot, "host.config.ts"), moduleFiles: new Map(), pipelineFiles: [] },
             issues: [],
           }),
-        dataModel: () => Promise.resolve({ use: "custom-content", file: modelFile, types: { page: { fields: { _hint: {} } } } }),
+        rules: [renameRule],
       };
 
       const lines: string[] = [];
-      const code = await runCli(["fix", "--root", deepRoot, "--write", "--yes", "--allow-dirty", "--json", "--data-report", reportFile], { stdout: (l) => lines.push(l), stderr: () => undefined, plugins: [plugin], forceInstalledMajor: 6 });
+      const code = await runCli(["fix", "--root", deepRoot, "--write", "--yes", "--allow-dirty", "--json"], { stdout: (l) => lines.push(l), stderr: () => undefined, plugins: [plugin], forceInstalledMajor: 6 });
       expect(code === 0 || code === 1).toBe(true);
       const text = await readFile(modelFile, "utf8");
       expect(text).toContain("fields: { hint:");

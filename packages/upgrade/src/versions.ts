@@ -49,6 +49,24 @@ export function installedVersions(root: string): InstalledVersions {
   return { installed, mixedMajors: backendMajors.size > 1 };
 }
 
+/** The major of the range the project's own `package.json` declares for `name` in `dependencies` or `devDependencies`: the first number in it, so `^5.8.0`, `5.x` and `npm:name@^5` read as 5; `undefined` without an entry or a number (`workspace:*`, `latest`). */
+export function declaredMajor(root: string, name: string): number | undefined {
+  let pkg: unknown;
+  try {
+    pkg = boundaryCast<unknown>(JSON.parse(readFileSync(resolve(root, "package.json"), "utf8")), "json");
+  } catch {
+    return undefined;
+  }
+  if (!isRecord(pkg)) return undefined;
+  for (const block of [pkg.dependencies, pkg.devDependencies]) {
+    const range = isRecord(block) ? block[name] : undefined;
+    if (!isString(range)) continue;
+    const match = /(\d+)/.exec(range.slice(range.lastIndexOf("@") + 1));
+    return match === null ? undefined : Number(match[1]);
+  }
+  return undefined;
+}
+
 /** This package's own version, read from its `package.json`; `"0.0.0"` when it cannot be resolved (a bundling layout this lookup does not expect). */
 export function toolVersion(): string {
   try {

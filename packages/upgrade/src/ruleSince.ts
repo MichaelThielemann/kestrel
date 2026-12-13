@@ -70,5 +70,5 @@ export function rangeWarnings(range: RuleRange, hasPlugin: boolean): RangeWarnin
 
 /** An `upgrade/from` warning finding. */
 export function fromWarningFinding({ cause, message }: RangeWarning): Finding {
-  return { id: `upgrade/from:${cause}`, rule: "upgrade/from", severity: "warning", tier: "source", where: {}, message, suggestion: "check the --from, --from-host and since values", fix: { kind: "none" }, docs: upgradingDocs("updating-within-6x") };
+  return { id: `upgrade/from:${cause}`, rule: "upgrade/from", severity: "warning", tier: "source", where: {}, message, suggestion: "check the --from, --from-host and since values", fix: { kind: "none" }, docs: upgradingDocs("updating-within-a-major") };
 }

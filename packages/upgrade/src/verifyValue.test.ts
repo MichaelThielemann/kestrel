@@ -1,37 +1,59 @@
 import { readFileSync } from "node:fs";
-import { rm } from "node:fs/promises";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
-import { runUpgradeCli } from "./plugin.ts";
+import { insertModuleListEntry } from "./edits.ts";
+import { runUpgradeCli, type Rule, type UpgradePlugin } from "./plugin.ts";
 import type { UpgradeReport } from "./report.ts";
-import { createScratchCopy } from "./scratch.ts";
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const FIXTURE = join(HERE, "..", "__fixtures__", "hole-5.8");
+const CONFIG = `import { defineConfig } from "@michaelthielemann/kestrel/defineConfig";
 
-const cleanupDirs: string[] = [];
+export default defineConfig({
+  modules: [
+    { use: "@michaelthielemann/kestrel-events-inmemory", config: {} } // bus
+    ,{ use: "@michaelthielemann/kestrel-persistence-sqlite", config: { file: "./data/kestrel.db", acquireTimeoutMs: 15000 } }
+  ],
+  triggers: [],
+});
+`;
+
+const insertAfterBus: Rule = {
+  id: "host/insert-after-bus",
+  check(ctx) {
+    const source = ctx.readFile(ctx.project.configFile) ?? "";
+    const edit = insertModuleListEntry(ctx.project.configFile, source, { anchorUse: "@michaelthielemann/kestrel-events-inmemory", position: "after", use: "@michaelthielemann/kestrel-events-direct", config: "{}" });
+    return [{ id: "host/insert-after-bus", rule: "host/insert-after-bus", severity: "error", tier: "source", where: { file: ctx.project.configFile }, message: "inserts a module after the bus", suggestion: "insert it", fix: edit === undefined ? { kind: "manual" } : { kind: "auto", edits: [edit] }, docs: "n/a" }];
+  },
+};
+
+const plugin: UpgradePlugin = {
+  kind: "host",
+  detect: () => true,
+  load: (_root, scratchDir) => Promise.resolve({ project: { input: { config: { modules: [], triggers: [] }, modules: [], pipelines: [] }, kind: "host", configFile: join(scratchDir, "kestrel.config.ts"), moduleFiles: new Map(), pipelineFiles: [] }, issues: [] }),
+  rules: [insertAfterBus],
+};
+
+let dir: string;
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-hole-"));
+  await writeFile(join(dir, "package.json"), JSON.stringify({ name: "app", dependencies: {} }));
+  await writeFile(join(dir, "kestrel.config.ts"), CONFIG);
+});
 afterEach(async () => {
-  for (const dir of cleanupDirs.splice(0)) await rm(dir, { recursive: true, force: true });
+  await rm(dir, { recursive: true, force: true });
 });
 
 describe("fix drops an edit whose resulting array has a hole, instead of writing it", () => {
   it("rejects an insertion that lands between an anchor's trailing comment and the next entry's leading comma", async () => {
-    const scratch = await createScratchCopy(FIXTURE);
-    cleanupDirs.push(scratch.dir);
-    const before = readFileSync(join(scratch.dir, "kestrel.config.ts"), "utf8");
-
-    const code = await runUpgradeCli(["fix", "--root", scratch.dir, "--write", "--yes"], { stdout: () => undefined, stderr: () => undefined });
+    const code = await runUpgradeCli(["fix", "--root", dir, "--write", "--yes"], { stdout: () => undefined, stderr: () => undefined, plugins: [plugin] });
     expect(code).toBe(1);
-
-    const configText = readFileSync(join(scratch.dir, "kestrel.config.ts"), "utf8");
-    expect(configText).toBe(before);
+    expect(readFileSync(join(dir, "kestrel.config.ts"), "utf8")).toBe(CONFIG);
 
     const lines: string[] = [];
-    await runUpgradeCli(["check", "--root", scratch.dir, "--json"], { stdout: (l) => lines.push(l), stderr: () => undefined });
-    const report = boundaryCast<UpgradeReport>(JSON.parse(lines[0]!), "json");
-    const finding = report.findings.find((f) => f.rule === "modules/event-delivery");
-    expect(finding?.fix.kind).toBe("manual");
+    await runUpgradeCli(["check", "--root", dir, "--json"], { stdout: (l) => lines.push(l), stderr: () => undefined, plugins: [plugin] });
+    const report = boundaryCast<UpgradeReport>(JSON.parse(lines.join("\n")), "json");
+    expect(report.findings.find((f) => f.rule === "host/insert-after-bus")?.fix.kind).toBe("manual");
   });
 });

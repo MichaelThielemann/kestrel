@@ -1,0 +1,11 @@
+{
+  "name": "upgrade-fixture-queue-offer-literal",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@michaelthielemann/kestrel": "^6.0.0",
+    "@michaelthielemann/kestrel-events-inmemory": "^6.0.0",
+    "@michaelthielemann/kestrel-events-direct": "^6.0.0",
+    "@michaelthielemann/kestrel-persistence-sqlite": "^6.0.0"
+  }
+}

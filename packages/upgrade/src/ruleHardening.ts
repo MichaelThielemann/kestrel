@@ -4,39 +4,7 @@ import { isRecord } from "./guards.ts";
 import type { Rule, RuleContext } from "./plugin.ts";
 import type { Finding, FindingLocation } from "./report.ts";
 import { parseModule, queryKeysRead, stepScopes } from "./queryReads.ts";
-import { fileForPipeline, finding, hasModule, infoFinding, localModuleFiles, moduleEntry, pipelinesTriggeredBy, upgradingDocs } from "./ruleHelpers.ts";
-
-const READ_PERMISSION = /^[a-z0-9_-]+(\.[a-z0-9_-]+)*\.read$/;
-
-function printed(value: unknown): string {
-  return typeof value === "string" ? JSON.stringify(value) : String(value);
-}
-
-const ANONYMOUS_ISSUE = 'anonymous\\.\\d+: anonymous may hold only read permissions such as "pages\\.read"; a wildcard or a permission that writes, manages or lists is for roles';
-const ANONYMOUS_ONLY_ISSUES = new RegExp(`^invalid config(?: \\(with defaults from "[^"]*"\\))?: ${ANONYMOUS_ISSUE}(?:; ${ANONYMOUS_ISSUE})*$`);
-
-/** `authz/anonymous-read-only`: `authz-roles` refuses boot when `anonymous` holds anything but `<name>.read` entries; a wildcard, a write, a manage or a listing permission belongs to a role. When the boot check's config error for the module names only such entries, the finding carries that module's name and stands in for the error. */
-export const anonymousReadOnlyRule: Rule = {
-  id: "authz/anonymous-read-only",
-  check(ctx) {
-    const authz = moduleEntry(ctx, "authz-roles");
-    if (authz === undefined || !isRecord(authz.config) || !Array.isArray(authz.config.anonymous)) return [];
-    const offending: unknown[] = authz.config.anonymous.filter((entry: unknown) => typeof entry !== "string" || !READ_PERMISSION.test(entry));
-    if (offending.length === 0) return [];
-    const explained = ctx.bootCheck.errors.find((e) => e.code === "invalid-module-config" && e.module !== undefined && ANONYMOUS_ONLY_ISSUES.test(e.reason));
-    return [
-      finding(
-        "authz/anonymous-read-only",
-        "authz/anonymous-read-only",
-        `authz-roles's anonymous list holds ${offending.map(printed).join(", ")}; from 6.0.0 it accepts only read permissions such as "pages.read", and boot fails on any other entry`,
-        "grant a wildcard or a permission that writes, manages or lists to a role in roles, and keep only <name>.read entries in anonymous",
-        { module: explained?.module ?? authz.use, path: "anonymous" },
-        undefined,
-        upgradingDocs("authz-anonymous-read-only"),
-      ),
-    ];
-  },
-};
+import { fileForPipeline, hasModule, infoFinding, localModuleFiles, pipelinesTriggeredBy, upgradingDocs } from "./ruleHelpers.ts";
 
 interface LocalStep {
   module: string;
@@ -183,53 +151,6 @@ export const queryBodyMemberRule: Rule = {
   },
 };
 
-function stepArgument(spec: string): { name: string; arg: string } {
-  const colon = spec.indexOf(":");
-  return colon === -1 ? { name: spec, arg: "" } : { name: spec.slice(0, colon), arg: spec.slice(colon + 1) };
-}
-
-function listShapeResource(arg: string): string | undefined {
-  const [resource, query = ""] = arg.split("?", 2);
-  return resource !== undefined && resource !== "" && new URLSearchParams(query).get("shape") === "list" ? resource : undefined;
-}
-
-/** `runtime/sort-field-grant`: a pipeline that ends a list with `authz.fields:<resource>?shape=list` sorts, for a caller kept to a field grant, only by a field the grant names, and `content.list` answers every caller 400 for a sort that names no field of the type. */
-export const sortFieldGrantRule: Rule = {
-  id: "runtime/sort-field-grant",
-  check(ctx) {
-    const findings: Finding[] = [];
-    for (const def of httpPipelines(ctx)) {
-      const narrowed = new Set<string>();
-      const contentTypes = new Set<string>();
-      for (const spec of pipelineSteps(def.steps)) {
-        const { name, arg } = stepArgument(spec);
-        if (name === "authz.fields") {
-          const resource = listShapeResource(arg);
-          if (resource !== undefined) narrowed.add(resource);
-        } else if (name === "content.list") {
-          const type = arg.split("?")[0] ?? "";
-          if (type !== "") contentTypes.add(type);
-        }
-      }
-      const parts: string[] = [];
-      if (narrowed.size > 0) parts.push(`a caller kept to a field grant for ${[...narrowed].join(", ")} by authz.fields now sorts only by a field the grant names (id, createdAt and updatedAt stay sortable)`);
-      if (contentTypes.size > 0) parts.push(`content.list of ${[...contentTypes].join(", ")} answers 400 to every caller when the sort names no field of the type, such as constructor`);
-      if (parts.length === 0) continue;
-      findings.push(
-        infoFinding(
-          `runtime/sort-field-grant:${def.name}`,
-          "runtime/sort-field-grant",
-          `pipeline "${def.name}" lists over HTTP: ${parts.join("; ")}`,
-          "check the sort values your clients send, and add each field a public list is sorted by to the grant of the callers who sort by it",
-          locationOf(ctx, def.name),
-          upgradingDocs("runtime-sort-field-grant"),
-        ),
-      );
-    }
-    return findings;
-  },
-};
-
 const CLEANUP_STEPS = ["audit.anonymize", "revisions.reassignAuthor"];
 
 /** `runtime/user-cleanup-guard`: an HTTP route that runs a user cleanup step acts on whatever id it is given unless `authn.requireAbsentUser` runs before it. */
@@ -261,4 +182,4 @@ export const userCleanupGuardRule: Rule = {
   },
 };
 
-export const HARDENING_RULES: readonly Rule[] = [anonymousReadOnlyRule, queryBodyMemberRule, sortFieldGrantRule, userCleanupGuardRule];
+export const HARDENING_RULES: readonly Rule[] = [queryBodyMemberRule, userCleanupGuardRule];

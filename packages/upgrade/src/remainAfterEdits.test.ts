@@ -6,18 +6,21 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { runCli } from "./cli-run.ts";
+import { deliveryModulePlugin } from "./deliveryModulePlugin.fixture.ts";
+import type { UpgradePlugin } from "./plugin.ts";
+import { ENGINE_MAJOR, KESTREL_RANGE } from "./ruleHelpers.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PACKAGES_DIR = resolve(HERE, "..", "..");
 
-async function runFixLines(root: string): Promise<string[]> {
+async function runFixLines(root: string, plugins: readonly UpgradePlugin[]): Promise<string[]> {
   const lines: string[] = [];
-  await runCli(["fix", "--root", root], { stdout: (l) => lines.push(l), stderr: () => undefined, forceInstalledMajor: 6 });
+  await runCli(["fix", "--root", root], { stdout: (l) => lines.push(l), stderr: () => undefined, forceInstalledMajor: ENGINE_MAJOR, plugins });
   return lines;
 }
 
-async function remainLine(fixture: string): Promise<string | undefined> {
-  const lines = await runFixLines(join(HERE, "..", "__fixtures__", fixture));
+async function remainLine(fixture: string, plugins: readonly UpgradePlugin[] = []): Promise<string | undefined> {
+  const lines = await runFixLines(join(HERE, "..", "__fixtures__", fixture), plugins);
   return lines.find((l) => l.startsWith("after these edits:"));
 }
 
@@ -30,7 +33,7 @@ async function linkPackage(nodeModulesDir: string, name: string, packageDirName:
 async function projectMissingEventsDirect(dir: string): Promise<void> {
   await writeFile(
     join(dir, "package.json"),
-    JSON.stringify({ name: "app", type: "module", dependencies: { "@michaelthielemann/kestrel": "^5.8.0", "@michaelthielemann/kestrel-events-inmemory": "^5.8.0", "@michaelthielemann/kestrel-persistence-sqlite": "^5.8.0" } }, null, 2),
+    JSON.stringify({ name: "app", type: "module", dependencies: { "@michaelthielemann/kestrel": KESTREL_RANGE, "@michaelthielemann/kestrel-events-inmemory": KESTREL_RANGE, "@michaelthielemann/kestrel-persistence-sqlite": KESTREL_RANGE }, devDependencies: { "@michaelthielemann/kestrel-cli": KESTREL_RANGE } }, null, 2),
   );
   await writeFile(
     join(dir, "kestrel.config.ts"),
@@ -69,13 +72,15 @@ async function runFixWithoutWorkspaceFallback(root: string, extraArgs: readonly 
   const scriptFile = join(root, "__run-fix.mjs");
   const resultFile = join(root, "__result.json");
   const cliRunModule = join(PACKAGES_DIR, "upgrade", "src", "cli-run.ts");
+  const pluginModule = join(PACKAGES_DIR, "upgrade", "src", "deliveryModulePlugin.fixture.ts");
   const argv = ["fix", "--root", root, ...extraArgs];
   await writeFile(
     scriptFile,
     `import { writeFile } from "node:fs/promises";
 import { runCli } from ${JSON.stringify(cliRunModule)};
+import { deliveryModulePlugin } from ${JSON.stringify(pluginModule)};
 const lines = [];
-const exitCode = await runCli(${JSON.stringify(argv)}, { stdout: (l) => lines.push(l), stderr: (l) => lines.push("STDERR: " + l), forceInstalledMajor: 6 });
+const exitCode = await runCli(${JSON.stringify(argv)}, { stdout: (l) => lines.push(l), stderr: (l) => lines.push("STDERR: " + l), forceInstalledMajor: ${ENGINE_MAJOR}, plugins: [deliveryModulePlugin] });
 await writeFile(${JSON.stringify(resultFile)}, JSON.stringify({ lines, exitCode }));
 `,
   );
@@ -92,11 +97,11 @@ await writeFile(${JSON.stringify(resultFile)}, JSON.stringify({ lines, exitCode 
 
 describe("fix preview counts what a boot of the fully edited copy would still reject", () => {
   it("drops an unknown-step boot error that the matching source auto-fix resolves", async () => {
-    expect(await remainLine("event-emit-5.8")).toBe("after these edits: 0 errors remain (0 need your answer, 0 manual)");
+    expect(await remainLine("event-emit-6.0", [deliveryModulePlugin])).toBe("after these edits: 0 errors remain (0 need your answer, 0 manual)");
   });
 
   it("keeps an unknown-step boot error no edit resolves, and names the pipeline the failure left unchecked", async () => {
-    expect(await remainLine("minimal-5.8")).toBe("after these edits: 1 errors remain (0 need your answer, 1 manual) (1 not checked)");
+    expect(await remainLine("minimal-6.0")).toBe("after these edits: 1 errors remain (0 need your answer, 1 manual) (1 not checked)");
   });
 });
 
@@ -104,7 +109,7 @@ describe("fix --json never mixes a plain-text line into stdout", () => {
   it("puts only the JSON report on stdout, and the human boot summary on stderr instead", async () => {
     const stdoutLines: string[] = [];
     const stderrLines: string[] = [];
-    await runCli(["fix", "--root", join(HERE, "..", "__fixtures__", "event-emit-5.8"), "--json"], { stdout: (l) => stdoutLines.push(l), stderr: (l) => stderrLines.push(l), forceInstalledMajor: 6 });
+    await runCli(["fix", "--root", join(HERE, "..", "__fixtures__", "event-emit-6.0"), "--json"], { stdout: (l) => stdoutLines.push(l), stderr: (l) => stderrLines.push(l), forceInstalledMajor: ENGINE_MAJOR, plugins: [deliveryModulePlugin] });
     expect(stdoutLines).toHaveLength(1);
     expect(stdoutLines[0]).toMatch(/^\{/);
     expect(() => {

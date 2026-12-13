@@ -45,9 +45,9 @@ export interface LoadedProject {
   pipelineFiles: readonly PipelineFile[];
   /** A plugin's own project-specific data, in whatever shape it likes; `check`/`fix` never reads or writes this. */
   data?: Record<string, unknown>;
-  /** `--data-report`'s parsed content, kept separate from `data` so a `check`/`fix` run never overwrites what a plugin's own `load()` stored there. `model/underscore-field` reads its counts from here. */
+  /** `--data-report`'s parsed content, kept separate from `data` so a `check`/`fix` run never overwrites what a plugin's own `load()` stored there. A rule that needs counts only the stored data gives reads them from here. */
   dataReport?: Record<string, unknown>;
-  /** The content model `model/underscore-field` reads directly when present, for a project layout where it does not sit at a `content-default` module's config on `kestrel.config.ts`; the built-in loader leaves this undefined and the rule falls back to that search. `check`/`fix` derives this from `UpgradePlugin.dataModel` when a plugin supplies that hook but not this field directly, so a plugin need only implement one of the two. */
+  /** The content model a rule such as `site/routed-slug-unique` reads directly when present, for a project layout where it does not sit at a `content-default` module's config on `kestrel.config.ts`; the built-in loader leaves this undefined and the rule falls back to that search. `check`/`fix` derives this from `UpgradePlugin.dataModel` when a plugin supplies that hook but not this field directly, so a plugin need only implement one of the two. */
   contentModel?: DataContentModel;
 }
 
@@ -96,10 +96,10 @@ export interface DataContentModel {
   routes?: Record<string, DataRoute>;
   /** Where the page a mounted type lives under is stored: the single `type`'s `field`, a map of type name to page id; `target` is the routed type of those pages (default `pages`). */
   mounts?: { type: string; field: string; target?: string };
-  /** The identifier `RuleContext.locateModelFields` receives as `use` when `model/underscore-field` renames a field here, for a project with no `kestrel.config.ts` module-list entry to name instead. */
+  /** The identifier `RuleContext.locateModelFields` receives as `use` when a rule edits a field here, for a project with no `kestrel.config.ts` module-list entry to name instead. */
   use?: string;
   /**
-   * The file `model/underscore-field` reads and writes a rename edit into, for a project whose
+   * The file a rule reads and writes a content-model edit into, for a project whose
    * content model does not sit in `LoadedProject.configFile`; that file is used when this is absent.
    * An absolute path under the project's real root — `dataModel(root)` only ever receives that root,
    * never the scratch copy `check`/`fix` runs rules against, so this is never a scratch path and is
@@ -109,9 +109,9 @@ export interface DataContentModel {
 }
 
 /**
- * A project's own media wiring, as its host layer knows it — `modules/delivery-media` uses these
- * values directly when `UpgradePlugin.mediaWiring` supplies them, instead of deriving a value it
- * cannot always get right on its own.
+ * A project's own media wiring, as its host layer knows it, for a rule that needs these values
+ * directly when `UpgradePlugin.mediaWiring` supplies them, instead of deriving a value it cannot
+ * always get right on its own.
  */
 export interface MediaWiring {
   /** The path media and image variants are served from (media-default's and images-default's own `publicPath`), commonly `/media`. */
@@ -154,9 +154,9 @@ export interface RuleContext {
   readFile(file: string): string | undefined;
   /** Answers already known for this run (from `--answers`, a TTY prompt, or a `--yes` default), so a rule whose question only makes sense after another one's answer can look it up. */
   answers: ReadonlyMap<string, string>;
-  /** The active plugin's own step-list locator, when it supplies one; a rule that edits a pipeline's step list (like `pipelines/verified-user`) passes it through to `insertPipelineStep`. */
+  /** The active plugin's own step-list locator, when it supplies one; a rule that edits a pipeline's step list passes it through to `insertPipelineStep`. */
   locateSteps?: StepListLocator;
-  /** The active plugin's own content-model locator, when it supplies one; `model/underscore-field` passes it through to `renameContentField`. */
+  /** The active plugin's own content-model locator, when it supplies one; a rule that edits a content type's fields passes it through to `renameContentField` or `removeContentFieldProperty`. */
   locateModelFields?: ModelFieldsLocator;
   /** The active plugin's own queue-offer switch, when it supplies one; `offer/event-queue` calls it instead of its own kestrel.config.ts-shaped switch and deployment-marker check. */
   switchEdits?: (ctx: RuleContext, relayPipelines: readonly string[]) => Promise<SwitchEditsResult>;
@@ -277,7 +277,7 @@ export interface UpgradePlugin {
    * `undefined` (the hook itself, or its result) skips underscore-field counting for this project
    * without failing the rest of the `data` command, which stays SQLite-only either way. `check`/`fix`
    * also calls this to fill in `LoadedProject.contentModel` when `load()` did not set it directly, so
-   * `model/underscore-field` sees the same model without the plugin declaring it twice.
+   * a rule reading that field sees the same model without the plugin declaring it twice.
    */
   dataModel?(root: string): Promise<DataContentModel | undefined>;
   /**
@@ -309,12 +309,10 @@ export interface UpgradePlugin {
    */
   idempotentPipelines?(project: LoadedProject): readonly string[];
   /**
-   * Supplies the project's own media wiring, for a project layout where `modules/delivery-media`
-   * cannot always derive a safe value on its own — an old `media.publicPath` under a path the project
-   * reserves for its own API or admin UI, say, where the rule cannot see what the project's real
-   * mounts are. When supplied, the rule uses these values directly and offers an auto edit, one
-   * finding per module entry, instead of falling back to manual advice; absent, or `undefined` for a
-   * given project, it keeps its own existing behavior.
+   * Supplies the project's own media wiring, for a project layout where a rule cannot always derive a
+   * safe value on its own — a media path under a path the project reserves for its own API or admin
+   * UI, say, where the rule cannot see what the project's real mounts are. Absent, or `undefined` for
+   * a given project, the rule keeps its own behavior.
    */
   mediaWiring?(project: LoadedProject): MediaWiring | undefined;
   /**

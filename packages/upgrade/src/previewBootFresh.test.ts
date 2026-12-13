@@ -6,7 +6,7 @@ import type { Rule, UpgradePlugin } from "./plugin.ts";
 import { loadBackendProject } from "./project.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const FIXTURE = join(HERE, "..", "__fixtures__", "queue-offer-5.8");
+const FIXTURE = join(HERE, "..", "__fixtures__", "queue-offer-6.0");
 
 describe("previewBoot reloads from a fresh directory instead of the ESM-cached scratch path", () => {
   it("sees a boot error a preview edit introduces, instead of the stale pre-edit state", async () => {

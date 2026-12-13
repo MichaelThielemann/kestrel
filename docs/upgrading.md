@@ -1,49 +1,61 @@
-# Upgrading: 5.x -> 6.0.0
+# Upgrading kestrel
 
-`kestrel upgrade` finds the 6.0.0 breaks a 5.8 project meets, previews a fix for the ones it can
-edit mechanically, asks about the ones only a person can decide, reads a database copy for the
-checks only stored data can answer, and converts the stored media of a copy to the 6.0.0 storage
-shape. It never installs, commits, pushes or reaches the network on its own. The command belongs to `@michaelthielemann/kestrel-cli`; the engine behind it is the library
+`kestrel upgrade` finds the breaks of the next major a project meets, previews a fix for the ones it
+can edit mechanically, asks about the ones only a person can decide, reads a database copy for the
+checks only stored data can answer, and converts the stored media of a copy to the current storage
+shape. It never installs, commits, pushes or reaches the network on its own. The command belongs to
+`@michaelthielemann/kestrel-cli`; the engine behind it is the library
 `@michaelthielemann/kestrel-upgrade`.
 
-A 5.8 project does not have the 6.0 CLI yet, so the first runs fetch it without installing it. Use
-`npx -y @michaelthielemann/kestrel-cli@6 …` or `pnpm dlx @michaelthielemann/kestrel-cli@6 …`; both
-run the package's `kestrel-cli` binary, never the project's own 5.x `kestrel`, which would start the
-server instead. Once `fix --write` has added `@michaelthielemann/kestrel-cli` and the install is
-done, `kestrel upgrade …` runs the local copy.
+Each major's CLI upgrades from the major before it, one major after the other. The 7.x CLI upgrades a
+6.x project; on a project below 6 (the installed `@michaelthielemann/kestrel`, or the range its
+`package.json` declares when nothing is installed, or `--from`) `check`, `fix`, `data` and `migrate`
+stop with exit code `2` and name the command to run first.
 
-## 1. See what breaks
+## Coming from 5.x
 
-With the 5.x packages still installed:
+Upgrade to 6.x first, with the 6.x CLI and the guide of that major:
 
 ```
 npx -y @michaelthielemann/kestrel-cli@6 upgrade check
 ```
 
-(`pnpm dlx @michaelthielemann/kestrel-cli@6 upgrade check` is the same.)
+The guide is `docs/upgrading.md` at the `v6.1.0` tag. A deployed environment that
+`@michaelthielemann/kestrel-ops` manages also finishes that update with the 6.x CLI: run
+`kestrel update cleanup` for an update from before 6 before the switch to 7, since ops 7 no longer
+reads a running release below 6. Then follow the steps below from 6.x; [6.x → 7.0](#6x--70) lists
+what changes in 7.0.
+
+## 1. See what breaks
+
+With the 6.x packages still installed:
+
+```
+npx -y @michaelthielemann/kestrel-cli@7 upgrade check --from <the 6.x version the project runs>
+```
+
+(`pnpm dlx @michaelthielemann/kestrel-cli@7 upgrade check` is the same.) The runner fetches the new
+CLI without installing it; it runs the package's `kestrel-cli` binary, never the project's own
+`kestrel`, which would start the server instead. Once `fix --write` has bumped
+`@michaelthielemann/kestrel-cli` and the install is done, `kestrel upgrade …` runs the local copy.
 
 At this point the tool sees the **source tier** only — it reads `kestrel.config.ts`, every pipeline
-file, every local module file and `package.json` as text, without importing the 6.0 packages.
+file, every local module file and `package.json` as text, without importing the new packages.
 Every finding the tool did not name explicitly but the checker underneath still catches shows up as
 `boot/<code>`, so a break nobody wrote a rule for is still listed.
 
 ## 2. Bump and install
 
 ```
-npx -y @michaelthielemann/kestrel-cli@6 upgrade fix --write
+npx -y @michaelthielemann/kestrel-cli@7 upgrade fix --write --from <the 6.x version the project runs>
 pnpm install
 ```
 
-`fix --write` bumps every `@michaelthielemann/kestrel*` range to `^6.0.0` and adds
+`fix --write` bumps every `@michaelthielemann/kestrel*` range to the new major and adds
 `@michaelthielemann/kestrel-cli` (see [`deps/kestrel-range`](#deps-kestrel-range)); it rewrites
-scripts that call the removed `kestrel-openapi` and `kestrel-upgrade` binaries
-([`scripts/kestrel-binaries`](#scripts-kestrel-binaries)). It also raises the project's own `zod` to
-`^4.6.6` ([`deps/zod-range`](#deps-zod-range)), because kestrel 6.0.0 reads module config schemas
-built with zod 4, and rewrites three zod 3 forms in the project's own schemas: `z.record` with only
-a value schema ([`zod/record-key`](#zod-record-key)), an object default that relies on being
-parsed ([`zod/object-default`](#zod-object-default)) and a `.describe()` that an object method such
-as `.strict()`, or `.or()`, follows ([`zod/describe-order`](#zod-describe-order)). [zod 4 schemas](#zod-4-schemas)
-lists what else to check by hand.
+scripts that call removed binaries ([`scripts/kestrel-binaries`](#scripts-kestrel-binaries)) and moves
+a `.describe()` that an object method such as `.strict()`, or `.or()`, follows
+([`zod/describe-order`](#zod-describe-order)).
 
 `fix` without `--write` only previews: it shows a unified diff of every file it would change and
 never touches the project. `--write` on a terminal shows the same diff per file and asks `y` (write
@@ -62,7 +74,7 @@ file it was given; the report of `--json` is left out.
 
 ## 3. Full check
 
-After installing the 6.0.0 packages, running `check` again also loads the config, every module and
+After installing the new packages, running `check` again also loads the config, every module and
 every pipeline, and boots the instance in a scratch copy of the project — never the project itself
 — to run the same checks `boot()` runs. A module the tool does not know is safe to run `setup()`
 against (anything beyond kestrel's own storage modules) does not run unless named with
@@ -219,8 +231,8 @@ module then gets a storage version row, which the start-up check of 6.0.0 reads.
 A second run finds nothing to do and changes nothing. A run that stops part-way, through an error
 or a killed process, leaves the copy in a state the next run continues from; nothing of what it
 already did is undone, and the result is the same as that of an uninterrupted run. The command
-neither takes nor honours the instance lock (see [`runtime/single-process`](#runtime-single-process)):
-a `<file>.instance` that the stopped instance left next to the copy does not stop it, and it says
+neither takes nor honours the instance lock that `persistence-sqlite`, `replication-sqlite` and
+`backup-blobstore` take on their database file: a `<file>.instance` that the stopped instance left next to the copy does not stop it, and it says
 so. Make sure no process uses the copy while it runs.
 
 ### SVG files
@@ -339,16 +351,6 @@ The conversion leaves these in place on purpose:
   update has been accepted.
 - Any change to the 5.8 data: the copy is converted, the original stays a 5.8 backup.
 
-## 8. Known devices at sign-in
-
-Nothing changes until a project opts in. A `username` bucket in front of the login blocks the account
-for everyone once its budget is used up, whoever sent the attempts. To keep the owner's own devices out
-of that block, add `knownDevices` to the bucket, `deviceCookies` with a `secretKey` of 32 bytes to the
-`ratelimit-memory` config, and `ratelimit.rememberDevice:<bucket>` after the login steps, including
-`mfa.check`; the module's README shows the whole pipeline. A custom HTTP transport that writes
-`HttpResponse` itself must also send `cookies`, one `set-cookie` header each, or the device cookie never
-reaches the browser. Devices get their cookie at their next successful sign-in.
-
 ## Cutover
 
 A deployed environment that `@michaelthielemann/kestrel-ops` manages moves to the new major through its update
@@ -362,7 +364,7 @@ describes each step, the rollback and what to do with an interrupted run.
 
 Switching an already-running project's event delivery to `events-queue`, or draining it before a
 later switch back, moves stored events through the queue rather than losing them. The order is:
-stop writes, drain, stop the 5.8 process, deploy 6.0.
+stop writes, drain, stop the old process, deploy the new one.
 
 1. Take a consistent snapshot of the database close to the moment of cutover (a replication
    snapshot, or `sqlite3 <db> ".backup <copy>"` while the process keeps running).
@@ -385,11 +387,10 @@ stop writes, drain, stop the 5.8 process, deploy 6.0.
    `running` must be 0 on all of them. Only once drained, swap the module. A row still in the queue
    when the module is removed is never delivered.
 
-## Updating within 6.x
+## Updating within a major
 
-A project that already runs 6.x meets none of the 5.8 -> 6.0 breaks, yet `check` and `fix` run every
-rule unless told where the project comes from. Name the kestrel version the project runs before the
-update with `--from`:
+`check` and `fix` run every rule unless told where the project comes from. Name the kestrel version
+the project runs before the update with `--from`:
 
 ```
 kestrel upgrade check --from 6.0.1
@@ -399,18 +400,15 @@ kestrel upgrade fix --write --from 6.0.1
 A rule can carry `since`, the version whose change it checks for. With `--from <version>` such a
 rule runs only while `<version>` is below its `since`; a rule without `since` runs on every check.
 Without `--from` every rule runs, also after `pnpm install`, when the installed packages already show
-the new version, so the flag is the only way to drop a rule. The built-in rules with
-`since: "6.0.0"` are the ones for the 5.8 -> 6.0 jump: `steps/removed`, `modules/delivery-media`,
-`modules/images-media-option`, `imports/removed-export`, `imports/contract-helpers`,
-`types/breaking-signatures`, `responses/breaking-step-shapes`, `delivery/export-llms`,
-`delivery/site-url`, `zod/record-key` and `zod/object-default`. The others run on every check:
-`deps/kestrel-range` and `scripts/kestrel-binaries`, for example, also report what a 6.x project can
-still get wrong, and several rules for the 5.8 -> 6.0 jump carry no `since` yet and keep running.
+the new version, so the flag is the only way to drop a rule. The rules for the jump to the next major
+carry `since`; the others run on every check, since they report what a project on the current major
+can still get wrong: `deps/kestrel-range` and `scripts/kestrel-binaries`, for example.
 
 `--from` takes a prerelease such as `6.1.0-rc.1` as well; it counts as below `6.1.0`. A `--from`
 above this engine's major, a `--from-host` when no host plugin owns the project, and a plugin rule
 whose `since` is not a plain version are reported as `upgrade/from` warnings; the run goes on, and
-the rule with such a `since` runs.
+the rule with such a `since` runs. A `--from` below the major this engine upgrades from stops the run
+with exit code `2`, as described at the top.
 
 A host plugin's rules give `since` as a version of the host package instead. `--from-host <version>`
 names the version of the host package the project comes from and filters those rules the same way;
@@ -549,81 +547,32 @@ old entry's `defaults`, because they belong to the module being removed.
 
 | Rule id | Tier | Fix | What it checks |
 |---|---|---|---|
-| [`modules/event-delivery`](#modules-event-delivery) | load | auto | `events-inmemory` with no delivery module next to it |
-| [`modules/event-bus`](#modules-event-bus) | load | auto | `events-queue` with no `events-inmemory` next to it |
-| [`steps/removed`](#steps-removed) | source | auto | a string-literal reference to a removed step |
-| [`pipelines/verified-user`](#pipelines-verified-user) | load | auto / ask / manual | `revisions.reassignAuthor` with no verify step ahead of it |
-| [`pipelines/require-role`](#pipelines-require-role) | load | auto / manual | `authn.requireUser` with no `authz.requireRole` after it and before the first step outside `authn.*`, `authz.*` and `ratelimit.*`, with authz-roles |
-| [`pipelines/public-write`](#pipelines-public-write) | boot | manual (warning) | a pipeline on a trigger other than GET, HEAD and OPTIONS that a caller without an identity reaches, not in authz-roles' `publicWrites`; a listed one without a registered `ratelimit.check` first; a signed-in pipeline without an `authz.require` step, not in `permissionlessPipelines` |
-| [`authz/media-list`](#authz-media-list) | load | auto | a role in authz-roles' config that grants `media.read` but not the media listing permission, with media-default |
-| [`steps/undeclared-output`](#steps-undeclared-output) | boot | ask | a step writes `result` without declaring its shape |
-| [`steps/undeclared-required`](#steps-undeclared-required) | boot | ask (no default) | an output schema declares properties without `required` |
-| [`steps/output-fold`](#steps-output-fold) | boot | manual | two steps' output schemas cannot fold onto one active schema |
-| [`steps/terminal-output`](#steps-terminal-output) | boot | manual | a misplaced or misdeclared `terminalOutput` |
-| [`pipelines/optional-read-order`](#pipelines-optional-read-order) | boot | manual | an optional read only a later step in the same pipeline writes |
-| [`pipelines/unwritten-optional-read`](#pipelines-unwritten-optional-read) | boot | none (warning) | an optional read nothing writes and no trigger provides |
-| [`model/underscore-field`](#model-underscore-field) | load | ask / auto | a content field name starting with `_` |
-| [`responses/delivery-members`](#responses-delivery-members) | load | none (info) | an HTTP pipeline running a delivery step |
-| [`runtime/bus-handler-throws`](#runtime-bus-handler-throws) | source | none (info) | a local `events.on` subscriber under `events-direct` |
 | [`runtime/bus-subscriber-queue`](#runtime-bus-subscriber-queue) | source | none (info) | a local `events.on` subscriber under `events-queue` |
 | [`data/queue-unfanned`](#cutover), [`data/queue-dead-unassigned`](#cutover) | data | none (warning / info) | stored queue rows the `data` command finds |
 | [`data/underscore-field-stored`](#model-underscore-field) | data | none (warning) | the `data` command counted a stored value under a `_`-prefixed content field |
 | [`steps/closed-event-input`](#steps-closed-event-input) | source | manual | an event-triggered pipeline's step closes its input schema |
 | [`modules/emits`](#modules-emits) | source | ask / auto / manual (warning) | a local module's heuristic `.emit(` calls, undeclared in `emits` |
-| [`modules/delivery-media`](#modules-delivery-media) | source | auto | `delivery-static`'s removed `media` option |
 | [`modules/media-public-path`](#modules-media-public-path) | source | auto (warning) | `images-default`'s `publicPath` not matching `media-default`'s |
-| [`modules/images-media-option`](#modules-images-media-option) | source | auto (error / warning) | `images-default`'s removed `media` option |
-| [`modules/images-render-timeout`](#modules-images-render-timeout) | source | manual | `images-default`'s `renderTimeoutMs` not below its `staleAfterMs` |
 | [`modules/references-media-target`](#modules-references-media-target) | source | auto (warning) / none (info) | a `references-default` target reading `media_items`, or any other collection, directly |
 | [`events/images-variants-changed`](#events-images-variants-changed) | source | none (info) | a pipeline on `media.updated` that does not also listen to `images.variantsChanged` |
-| [`pipelines/media-serve`](#pipelines-media-serve) | source | auto (pipeline files + trigger) / manual | `publicCopy` set with no pipeline serving it, or anonymous callers refused it |
 | [`pipelines/media-repair`](#pipelines-media-repair) | source | auto (info) | `publicCopy` set with no pipeline running the public-copy repair |
 | [`pipelines/images-resume-cron`](#pipelines-images-resume-cron) | source | manual (warning) | `images-default` configured with no cron-triggered `images.resume` |
 | [`pipelines/media-delete-order`](#pipelines-media-delete-order) | source | auto (warning) / none (info) | an images cleanup step running before the media delete it follows from, or a folder delete not raising `media.deleted` |
-| [`runtime/authz-anonymous-floor`](#runtime-authz-anonymous-floor) | source | none (info) | `authz-roles` with a non-empty `anonymous` |
-| [`authz/anonymous-read-only`](#authz-anonymous-read-only) | load | manual (error) | an `authz-roles` `anonymous` entry that is not a `<name>.read` permission |
-| [`pipelines/field-step`](#pipelines-field-step) | boot | ask (no default) | a pipeline anonymous callers reach without `authz.fields` at its end, or without an anonymous field grant |
-| [`authz/field-grant-unknown`](#authz-field-grant-unknown) | boot | manual | a field grant or an `authz.fields` step that does not fit the declared output |
-| [`responses/anonymous-fields`](#responses-anonymous-fields) | load | none (info) | an HTTP pipeline anonymous callers reach and the members they stop receiving |
-| [`responses/thrown-error-text`](#responses-thrown-error-text) | load | none (info) | a file next to a local module matching on an answer's `error` text |
 | [`runtime/anonymous-media-list`](#runtime-anonymous-media-list) | source | none (info) | anonymous `media.read` granted while `anonymousList` stays `"ids"` |
-| [`imports/removed-export`](#imports-removed-export) | source | manual | an import or call of a `delivery-static` export removed in 6.0.0 |
-| [`imports/contract-helpers`](#imports-contract-helpers) | source | auto | an import of a contracts helper at its pre-6.0.0 path, moved under `helpers/*` |
-| [`types/breaking-signatures`](#types-breaking-signatures) | source | none (info), always | type-level members a hand-built implementation must add |
-| [`responses/breaking-step-shapes`](#responses-breaking-step-shapes) | source | none (info) | a pipeline running a step whose response or manifest shape changed |
-| [`responses/binary-cache-control`](#responses-binary-cache-control) | source | none (info) | a local module mentioning `cache-control` near a binary step result |
-| [`pipelines/images-plan`](#pipelines-images-plan) | source | manual (warning) | a pipeline calling `images.plan` directly |
 | [`data/translation-slug`](#data-translation-slug) | data | manual (error) | a stored translation of a routed type that is published without a slug of its own, or below a page without a slug in its locale |
 | [`data/media-layout`](#data-media-layout) | data | none (error / warning) | media or variant rows in the 5.x storage shape, found by the storage migrations `media-default` and `images-default` export; `kestrel upgrade migrate` converts them |
 | [`data/redirect-reserved-paths`](#data-redirect-reserved-paths) | data | manual (warning) | a stored `redirects-default` rule or automatic redirect whose source can match a reserved path (`/admin`, `/api`, `/media` unless `reservedPaths` says otherwise) |
 | [`data/site-media-leftovers`](#data-site-media-leftovers) | data | manual (warning) | a leftover 5.x static export copy next to the public copies `media.syncPublic` writes |
 | [`data/blobstore-tmp-suffix`](#data-blobstore-tmp-suffix) | data | none (info) | a stored filesystem-blobstore key already ending in `.kestrel-tmp` |
 | [`data/blobstore-scan-incomplete`](#data-blobstore-scan-incomplete) | data | manual (info or warning) | the blobstore-filesystem root or a directory below it could not be read, so the blob checks did not run in full |
-| [`steps/ctx-done-terminal-output`](#steps-ctx-done-terminal-output) | source | none (info) | a local module calling `ctx.done()` |
-| [`tests/run-pipeline-validates`](#tests-run-pipeline-validates) | source | none (info) | a file importing `testing/runPipeline` |
-| [`boot/dependency-cycle`](#boot-dependency-cycle) | boot | manual | a module dependency cycle |
-| [`runtime/restore-freshness`](#runtime-restore-freshness) | load | none (info) | `restoreOnStart` left on for `replication-sqlite`/`backup-blobstore` |
-| [`runtime/single-process`](#runtime-single-process) | load | none (info) | a `persistence-sqlite`, `replication-sqlite` or `backup-blobstore` entry, each of which takes the instance lock on its database file |
-| [`http/trusted-proxies`](#http-trusted-proxies) | load | none (info) | `http.trustProxy` or `http.trustedHeader` without `http.trustedProxies` |
 | [`pipelines/query-body-member`](#pipelines-query-body-member) | source | manual (warning) / none (info) | a step reading a member of its own input schema from the query without declaring it, every undeclared input member of a step on a `GET` or `HEAD` route, and an HTTP pipeline running `migrations.apply` |
-| [`runtime/sort-field-grant`](#runtime-sort-field-grant) | load | none (info) | an HTTP pipeline ending a list with `authz.fields:<resource>?shape=list`, and one running `content.list` |
 | [`runtime/user-cleanup-guard`](#runtime-user-cleanup-guard) | load | manual (warning) | an HTTP route running `audit.anonymize` or `revisions.reassignAuthor` without `authn.requireAbsentUser` before it |
 | [`delivery/dependents`](#delivery-dependents) | source | none (info) | `delivery-static` publishing on events without marking dependent outputs |
-| [`delivery/export-llms`](#delivery-export-llms) | load | auto / manual | a pipeline file naming the removed `delivery.exportLlms` |
-| [`delivery/site-url`](#delivery-site-url) | load | auto / manual | `delivery-static`'s `llms.siteUrl`, moved to a top-level `siteUrl` |
-| [`delivery/robots-policy`](#delivery-robots-policy) | load | manual (warning) | `delivery-static` without `robots.policy`, so robots.txt follows `NODE_ENV` |
 | [`delivery/restore-check`](#delivery-restore-check) | load | none (info) | a pipeline running `delivery.checkBuild` without the `checkRestored` step of a `replication-sqlite`/`backup-blobstore` on the persistence-sqlite file directly before it |
-| [`delivery/index-triggers`](#delivery-index-triggers) | load | auto (pipeline files + triggers) / manual | `dependencies.render: "events"` without the jobs that export the index files |
 | [`site/routed-slug-unique`](#site-routed-slug-unique) | load | auto (error / warning) | a `unique` slug field on a type in `site-default`'s `routes` |
-| [`site/path-wiring`](#site-path-wiring) | boot | manual | a routed write without `site.indexPath`/`site.announcePaths`, or a read with another `home`/`slugField` |
 | [`site/path-events`](#site-path-events) | load | manual (error / warning) | `routes` without an `events@1` provider, or without a pipeline on `site.pathsMoved` |
-| [`redirects/requires-persistence`](#redirects-requires-persistence) | load | manual | `redirects-default` without a `persistence@1` provider |
-| [`imports/redirects-impl`](#imports-redirects-impl) | load | none (info) | a local module importing `kestrel-redirects-default/impl` |
-| [`upgrade/from`](#updating-within-6x) | source | none (warning) | a `--from` above the engine's major, a `--from-host` without a host plugin, or a plugin rule's `since` that is not a version |
+| [`upgrade/from`](#updating-within-a-major) | source | none (warning) | a `--from` above the engine's major, a `--from-host` without a host plugin, or a plugin rule's `since` that is not a version |
 | [`deps/kestrel-range`](#deps-kestrel-range), `deps/mixed-majors`, `deps/pre-install` | source | auto / manual / none | a `@michaelthielemann/kestrel*` dependency range |
-| [`deps/zod-range`](#deps-zod-range) | source | auto | a `zod` dependency range that admits a release below 4.6.6 or another major |
-| [`zod/record-key`](#zod-record-key) | source | auto | a `z.record` call with only a value schema |
-| [`zod/object-default`](#zod-object-default) | source | auto / manual (warning) | an object or union schema's object-literal `.default({…})`; a default whose nested defaults zod 4 no longer fills |
 | [`zod/describe-order`](#zod-describe-order) | source | auto | a `.describe()` followed by `.strict()`, `.partial()`, `.or()` or another method that drops it |
 | [`scripts/kestrel-binaries`](#scripts-kestrel-binaries) | source | auto / manual (warning) | a `kestrel-openapi` or `kestrel-upgrade` command, or an unscoped `npx kestrel`, in `package.json` scripts or another project file |
 | [`deps/host-outdated`](#deps-host-outdated), `deps/host-refused` | source | manual | a direct dependency whose plugin is not built for this version, or whose `kestrel` field is refused |
@@ -638,115 +587,22 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`preview/edit-refused`](#preview-edit-refused) | boot | none (warning) | a boot-preview edit could not be verified (its target escaped the preview copy, or the copy could not reload) |
 | [`data/config-load-failed`](#data-config-load-failed) | data | manual | the module configs could be loaded neither from `kestrel.config.ts` nor through the host plugin, so the `data` command's checks that read them did not run |
 
-#### modules-event-delivery
-An event trigger or `events.emit` needs exactly one delivery module (`events-direct` or
-`events-queue`) configured next to `events-inmemory`. The fix inserts `events-direct`.
-
-#### modules-event-bus
-`events-queue` requires `events@1` instead of providing it; the fix inserts `events-inmemory` next
-to it.
-
-#### steps-removed
-A step removed in 6.0.0 (for example `media.folderItems`) is renamed to its replacement.
-
-#### pipelines-verified-user
-`revisions.reassignAuthor` now requires a preceding `authn.verifyUser` step naming the target; the
-fix inserts one when the pipeline's own trigger makes the right path unambiguous, asks when it does
-not, and stays manual without `authn-multi` configured.
-
-#### pipelines-require-role
-An account without a configured role may only sign out and read its own identity. With authz-roles,
-every pipeline that runs `authn.requireUser` must run `authz.requireRole` after it and before the
-first step outside `authn.*`, `authz.*` and `ratelimit.*`, or boot fails naming the pipeline. The fix
-inserts a missing step; a step that comes too late is reported for you to move. `authz.requireRole`
-only refuses an account without a role: the pipeline still needs an `authz.require:<permission>`
-step for what it does, which the fix leaves to you. A pipeline any signed-in account may run goes
-into authz-roles' `rolelessPipelines` instead (default `["me", "logout"]`).
-
-#### pipelines-public-write
-With authz-roles, a pipeline an HTTP trigger with a method other than `GET`, `HEAD` and `OPTIONS`
-(`POST`, `PUT`, `PATCH`, `DELETE`) runs is reported as a
-boot warning (`module-warning`, check `public-write`) when a caller without an identity gets through
-it: no step such as `authn.requireUser` requires a signed-in caller, and every `authz.require`
-permission it checks is one `anonymous` grants. `authz.fields` is no gate; it only cuts the answer.
-Run `authn.requireUser` and `authz.requireRole` before the first step that changes data, or name
-the pipeline in authz-roles' `publicWrites` when it is meant to be reachable without signing in,
-such as a login. When a module registers `ratelimit.check`, a pipeline in `publicWrites` that does
-not run it before its first step outside `ratelimit.*` is reported too (check
-`public-write-rate-limit`). The pipeline boots either way; the fix is left to you.
-
-The same rule reports a pipeline an HTTP trigger runs that needs a signed-in caller but runs no
-`authz.require` step (check `missing-permission`): `authz.requireRole` only refuses an account without a
-configured role, so every account with one may call it. Add `authz.require:<permission>` for what the
-pipeline does, or name the pipeline in authz-roles' `permissionlessPipelines` (default
-`["me", "logout"]`) when every signed-in account may run it. A pipeline in `rolelessPipelines` is
-listed in `permissionlessPipelines` as well.
-
-#### authz-media-list
-With an `authz@1` module, media-default lists media only for callers holding `listPermission`
-(default `media.list`). A role written in authz-roles' config that grants `media.read` without it
-would lose the media library; the fix adds the permission to that role's list. Roles granting `*` or
-`media.*` already hold it.
-
-#### steps-undeclared-output
-A step writes `result` without declaring `output`, `extendsOutput`, `extendsItems` or `binary:
-true`. Answering "yes" (a binary body) adds `binary: true`; "no" or no answer stays manual.
-
-#### steps-undeclared-required
-An output schema declares properties without saying which are always present. There is no safe
-default; the answer becomes the schema's `required` array, `"all"`, or `"none"`.
-
-#### steps-output-fold
-Two steps' output schemas contradict each other once folded (`extendsOutput`/`extendsItems`
-against a non-object schema, or a shape mismatch) — `boot()` names the exact step and schema path.
-
-#### steps-terminal-output
-A step declares `terminalOutput` without writing `result`, or together with a `binary` step in the
-same pipeline.
-
-#### pipelines-optional-read-order
-A step optionally reads a key only a *later* step in the same pipeline writes.
-
-#### pipelines-unwritten-optional-read
-A step optionally reads a key nothing writes and no trigger provides — almost always a typo.
-
 #### model-underscore-field
-A content type field name starts with `_`, which fails boot on 6.0.0. `data --db <file>` opens a
-copy of the store and, through `persistence@1`, counts non-null stored values for the field: one
-count per locale column for a localized field (`{ ne: null }` on `<field>__<locale>`), one count for
-an unlocalized field. `--out <report>.json` writes these counts alongside its other findings; feed
-that file back with `check --data-report <report>.json` / `fix --data-report <report>.json`:
+A content field name must not start with `_`. `data --db <file>` opens a copy of the store and,
+through `persistence@1`, counts non-null stored values under such a field: one
+count per locale column for a localized field (`{ ne: null }` on `<field>__<locale>`), one count for an unlocalized
+field. For a declared field `foo` it also counts the column of `_foo`, which a rename from `_foo`
+leaves behind. Every count that is not zero is reported as `data/underscore-field-stored`; a missing
+table or column is reported as not counted, never as `0`. `--out <report>.json` writes these counts
+alongside the other findings.
 
-- Zero everywhere — the rename is a data-verified auto edit, applied like any other automatic fix.
-  Zero only comes from a successful count against a column that already exists on an already-existing
-  table: a missing table, a missing column, or a count that itself fails is `null`, never `0`, and
-  behaves like no data report at all.
-- A stored value, or a `null`, in at least one locale — the rule still asks, with no default,
-  reporting what it saw so you can judge which locales need a migration.
-- No data report at all — the rule asks, with no default, and points at `kestrel upgrade data`.
-- The new name is already declared on the same type (`_foo` next to `foo`) — the rule never renames
-  onto it, whether the name is its own default or your answer: it asks again and names the clash,
-  offering no default. Two keys with one name in the model would let the later definition silently
-  replace the other. A field nothing uses is dropped by deleting it from the model in the config
-  yourself; there is no answer that removes it.
-- An explicit rename answer given without a data report proving the field empty is still applied,
-  naming the old column and how to check it. Nothing remembers this across runs by itself: on a
-  later `check`/`fix` run given `--data-report <report>.json`, the rule probes the *new* field name's
-  own old, underscore-prefixed column directly against that report's raw counts, so it warns again as
-  long as the old column still holds data — even though the field itself no longer starts with `_` —
-  but a run given no `--data-report` at all stays silent about it, the same as any other data-report
-  question. Run `kestrel upgrade data` again and pass its report to confirm the old column is empty.
+Rename a field that holds stored values in two phases instead of trusting a mechanical edit:
 
-Where a stored value can exist, rename it in two phases instead of trusting a mechanical edit:
-
-1. On the running 5.8.x instance, add the new field next to the old one and a `defineMigration`
-   that copies `_foo` to `foo`.
+1. Add the new field next to the old one and a `defineMigration` that copies `_foo` to `foo`.
 2. Deploy that change and let it apply to every stored document.
 3. Remove `_foo` from the config.
-4. Only then run this tool and upgrade to 6.0.0 — by that point the field no longer starts with `_`
-   and this rule has nothing to ask about.
 
-The same order serves any later rename of a model field, run on a release that has the warning. After
+After
 step 3, `persistence-sqlite` logs a warning at every start naming the old column and the number of
 values it still holds ("is not part of the schema but holds N values"); the data stays in place so that
 the previous release can still boot against the database and be rolled back to. Nothing in the content
@@ -756,17 +612,6 @@ empty the column directly on the database (`UPDATE "<table>" SET "<column>" = NU
 stopped and a backup taken), which gives up the rollback copy of those values. A column that was declared
 with another type than the stored one is reported the same way, once per start, and is not converted;
 a change between `string` and `json` is not reported, as both are `TEXT`.
-
-#### responses-delivery-members
-An HTTP-triggered pipeline running a delivery step answers with the 6.0.0 response shape:
-`delivery.publish` merges `{ document, delivery }` into `_delivery` instead of replacing the result
-with it, and a missing id is `400` instead of `500`. A pipeline that ran `delivery.exportLlms` runs
-`delivery.requestIndexes` instead (see [delivery-export-llms](#delivery-export-llms)), which adds
-nothing to the result, so the response no longer has an `llms` member.
-
-#### runtime-bus-handler-throws
-A local module subscribes to `events@1` with `.on(...)`. Under `events-direct`, a handler that
-throws now fails the emitting run with `500` instead of being logged and ignored.
 
 #### runtime-bus-subscriber-queue
 A local module subscribes to `events@1` with `.on(...)` for an event a trigger also listens to.
@@ -787,42 +632,9 @@ A module that computes event names from its config through `emitsFromConfig` is 
 it returns for the project's config count as declared, an answer never adds one of them to `emits`, and an info
 finding says that names built at run time (a template literal rather than a string) are not seen by this check.
 
-#### modules-delivery-media
-`delivery-static`'s `media` option (URL rewriting, copying media into the output prefix, reading
-`media_items`/`images_variants` directly) is removed in 6.0.0 — a config that still sets it fails
-validation. The fix removes `media`, sets `publicCopy: { prefix: <delivery-static's own prefix> }`
-on `media-default` and `images-default`, adds `reservedPaths: [<the old media.publicPath,
-normalised>]` to `delivery-static`, and carries a non-default `publicPath` over to both media
-modules. Falls back to manual, naming what it could not locate, when `reservedPaths` already has
-entries the tool cannot safely merge into, or `media-default` is not configured at all. It also
-falls back to manual, without guessing a value, when the old `media.publicPath`'s first segment is
-`api` or `admin` — many projects reserve both for their own API and admin UI, and this
-check cannot see where a given project actually mounts either one; pick a `publicPath` outside your
-own project's mounts by hand (commonly `/media`) and list it in `reservedPaths` alongside them.
-
 #### modules-media-public-path
 `images-default`'s `publicPath` must match `media-default`'s exactly — no trailing slash, which a
 5.x regex allowed on either. A mismatch answers 404 for every image variant path.
-
-#### modules-images-media-option
-`images-default`'s `media` option (`media.collection`, the collection it read `media-default`'s rows
-from) is removed in 6.0.0: `images-default` requires `media@1` and reads media only through it, and a
-config that still sets the option fails boot. The fix removes the option. It is an error when the
-collection is `media_items` (or unset), since `media-default` provides `media@1` already; a warning
-when it names another collection, since whichever module owns that store has to provide `media@1`
-now for `images-default` to boot. Without any `media@1` provider, boot reports
-`boot/missing-provider`.
-
-#### modules-images-render-timeout
-`images-default` holds a lease on a media item for `staleAfterMs` while it places, renders and writes
-its paths, and renews it before each write, so a render has to end before the lease runs out. From
-6.0.0 on its config fails validation with `renderTimeoutMs must be less than staleAfterMs` unless
-`renderTimeoutMs` (default 30000) is below `staleAfterMs` (default 60000). Both options exist in 5.8,
-so a project that set `staleAfterMs` to 30000 or less and left `renderTimeoutMs` at its default
-booted there and fails here. The finding names both values, defaults included; raise `staleAfterMs`
-above `renderTimeoutMs` or lower `renderTimeoutMs` below `staleAfterMs` by hand. When the boot tier
-runs and this is the only issue in `images/default`'s config, the finding stands in for that boot
-error, so `boot/invalid-module-config` is not listed for it as well.
 
 #### modules-references-media-target
 A `references-default` target `{ collection: "media_items" }` reads `media-default`'s collection
@@ -839,19 +651,6 @@ identity: null, params: {} }`), never as `media.updated`, which belongs to the p
 medium. A pipeline triggered by `media.updated` that should also follow variant changes, such as one
 running `delivery.markDependents:media`, needs a second trigger on `images.variantsChanged`; the info
 finding names the trigger to add for each such pipeline.
-
-#### pipelines-media-serve
-`publicCopy` set on `media-default` or `images-default` (including one `modules/delivery-media`'s
-fix is about to add) needs a pipeline running `media.serve` / `images.serve`, or boot fails. Auto
-when the project has a pipelines directory to scaffold into: creates `serveMediaFile.ts` /
-`serveImageVariant.ts` (steps `authn.identifyUser`, `authz.require:media.read`, the serve step and
-`authz.fields:mediaFile?shape=file`, whose grant `pipelines/field-step` proposes)
-next to the project's other pipeline files, and adds the matching HTTP trigger(s)
-(`GET <publicPath>/:id/:name` and `GET <publicPath>/:id/variants/:file`) in one edit; falls back to
-manual, naming the steps and triggers to add by hand, when the directory or the config file cannot
-be found — the write is refused outright if either target file already exists. A separate finding
-fires when `authz-roles` is configured but its `anonymous` grants do not include `media.read`, since
-a pipeline declaring its serve step's output public then fails boot too; this one stays manual.
 
 #### pipelines-media-repair
 `publicCopy` set needs a pipeline running `media.syncPublic` / `images.syncPublic`, or the public
@@ -882,154 +681,10 @@ read; manual otherwise. A separate, info-only finding fires when a pipeline runs
 `media.removeFolder` without `events.emit:media.deleted` afterwards, since a subscriber (a
 `delivery.markDependents:media` pipeline, for one) never sees the deleted ids.
 
-#### runtime-authz-anonymous-floor
-`authz-roles` with a non-empty `anonymous` list: a signed-in caller now also holds every permission
-`anonymous` grants, in `authz.require`, `can` and `describePipelineAccess` — a signed-in caller
-refused something an anonymous visitor could do before is served now.
-
-
-#### authz-anonymous-read-only
-`authz-roles`' `anonymous` list takes only read permissions, `<name>.read` such as `pages.read` or
-`media.read`. A wildcard (`"*"`, `"pages.*"`) or a permission that writes, manages or lists
-(`pages.write`, `users.manage`, `media.list`) fails boot and names the entry. The permissions in
-`anonymous` are held by every caller, signed in or not, so a broad entry there is a grant to the
-whole internet. Move the entry to a role in `roles`, and keep in `anonymous` only what a visitor
-without a session may read. The finding lists every entry that is refused and is always manual,
-because dropping an entry changes who can do what.
-
-#### pipelines-field-step
-Every pipeline an anonymous caller reaches over HTTP must end with `authz.fields:<resource>?shape=<shape>`,
-and `authz-roles`' `anonymousFields` must grant fields of that resource, or boot fails. The rule takes
-the pipelines and shapes from boot's own message and the resource from the step that reads the answer
-(`content.get`/`content.list`/`site.resolve:<type>` → `<type>`, `media.get`/`media.list` → `media`, a
-file step → `mediaFile`, `redirects.render` → `redirectRules`, `delivery.readIndexFile` → `indexFile`).
-It proposes the grants from the loaded project: `id` and every model field of a content type,
-`_locales` and `_translations` with locales, `_locale` and `_links` behind `site.resolve`, `redirect`
-behind `redirects.lookup`, `_paths` behind `site.attachPaths` or behind `site.resolve` of a type in
-`site-default`'s `routes`, `route.type` behind `site.route`; the public media fields, and `focus` and
-the variant fields behind `images.attach`; the file headers `cache-control`, `x-content-provenance`
-and, with `images-default`, `x-kestrel-variant`; the redirect rules' `from`, `pattern`, `target` and
-`status`; the index file headers `cache-control` and `etag`. It asks once, with no default, since every granted field is served to callers
-without a session: "yes" appends the step to each pipeline file and sets `anonymousFields` (existing
-grants kept), "manual" leaves both to you. A pipeline whose resource it cannot tell stays manual.
-
-#### authz-field-grant-unknown
-A grant names a field no pipeline of its resource declares, grants a resource no pipeline cuts, or an
-`authz.fields` step does not fit its pipeline (a step after it, a shape the declared output does not
-fit, an answer an earlier step ends the run with that the anonymous grant or a role's grant does not
-cover).
-Manual; the suggestion is the hint boot gives, for example `"variants" is a list, write
-"variants[].path"`.
-
-#### responses-anonymous-fields
-An HTTP pipeline that anonymous callers reach answers them only the fields `anonymousFields` grants once
-it ends with `authz.fields`. The finding names the members they stop receiving with the example's
-grants: `createdAt` and `updatedAt` of a document; `folder`, `createdAt`, `updatedAt`, and behind
-`images.attach` `available`, `variantCounts`, `framing` and each variant's `bytes` and `state` of a
-media item; any header of a file the grant does not name. Signed-in callers whose roles have no
-field grant keep the whole answer.
-
-#### responses-thrown-error-text
-A file next to a local module compares the `error` text of an answer (`res.error` with `toContain`,
-`includes` and the like). A step that throws now answers `"<pipeline>/<step>: unexpected <ErrorName>"`
-for every caller; its message and stack are in the log under the answer's `runId`. Match on `code` and
-`step`, or read the log. Answers a step fails on purpose with `ctx.fail` keep their message.
-
 #### runtime-anonymous-media-list
 `authz-roles` grants anonymous `media.read`, but `media-default`'s own `anonymousList` stays at its
 `"ids"` default: an anonymous caller can still only fetch media by explicit ids, not browse the full
 listing or folders (401). Set `anonymousList: "all"` to restore that too, if intended.
-
-#### imports-removed-export
-`rewriteMedia`, `MediaMatch`, `MediaConfig` and `contentTypeByExtension` are no longer exported from
-`kestrel-delivery-static/impl`, and the startup key migration `migrateKeys` no longer exists. Custom
-code importing any of the former, or calling the latter, needs a by-hand rewrite: reach a media file
-through the API's own `path` field and set `publicCopy` on the media modules for a static copy.
-
-#### imports-contract-helpers
-`content-locale`, `content-schema`, `mediaType`, `persistence.owned` and `steps` are runtime helpers
-of `@michaelthielemann/kestrel-contracts`, not frozen contracts, and import as
-`@michaelthielemann/kestrel-contracts/helpers/<name>`; the contracts package's own README lists
-exactly what is frozen and what is a helper. `events.envelope`, `stepSet`, `links`, `events.steps`,
-`persistence`, `renderer` and `migrations` split between the two: `stepSet`'s `StepSet` type,
-`links`'s `INTERNAL_REF`/`InternalRef`/`LinkTarget`, and `events.steps`'s own step-set declaration and
-shapes stay importable at their unchanged path, while a runtime function from the same old path
-(`defineStepSet`/`stepSets`, `collectInternalRefs`, `relaySummary`/`mergeRelayReport`) moves to
-`helpers/`. `events.envelope`'s own runtime functions
-(`eventEnvelope`/`parseEmitSpec`/`withEventIdentity`) move to `helpers/events.envelope` too, but its
-`EventEnvelope`/`EventIdentity` payload types move to a *different* top-level file, `events.steps`,
-next to the other frozen shapes of the step set they belong to — not left importable from
-`events.envelope` at all, since that path stops existing. `persistence`'s `fieldDefinition`,
-`renderer`'s `renderFailed` and `migrations`'s `migrationFailed` move to
-`helpers/persistence`/`helpers/renderer`/`helpers/migrations`; the contract's own interface and types
-stay.
-
-The rule scans every `.ts`/`.mts`/`.js`/`.mjs`/`.vue` file of the project (not an installed package's
-own); in a `.vue` file, only its `<script>`/`<script setup>` block(s) are read, never the template.
-`content-locale`, `content-schema`, `mediaType`, `persistence.owned` and `steps` move as a whole, so
-every import form is rewritten: a static `import`, a dynamic `import()`, `require()`, `vi.mock()`, a
-namespace import, a re-export. The other seven split between a name that stays and one that moves, so
-only a static `import`/`export { … } from` naming one of them is rewritten — split into two
-declarations when it mixes both. A namespace import, a default import, a side-effect import
-(`import "…"` alone), `export * from`/`export * as … from`, or a dynamic `import()`/`require()` naming
-one of these seven cannot be split by name, so the rule reports it as a manual finding naming the file
-instead of silently leaving it broken. A file (or, in a `.vue` file, one of its script blocks) the rule
-cannot parse at all is skipped with the same manual finding when its text still mentions
-`@michaelthielemann/kestrel-contracts/`, and silently otherwise — never aborting the rule for the rest
-of the project.
-
-#### types-breaking-signatures
-`Deps`, `Introspection`, `PipelineDefinition["steps"]`, `ModuleManifest`, `FakePersistence`,
-`Manifest`, `Kestrel["contracts"]`, `Media` and `Images` all gained required members or new ones
-worth knowing about — among them `createImages`'s required `deps.media`, `Media` extending
-`MediaFiles` and `MediaStatus`'s `removing`; only the consumer's own typecheck sees a violation in a hand-built
-implementation of one of them. The media trash adds to this: `MediaStatus` gains `trashed`, so an
-exhaustive `switch` over it needs the case; `MediaItem` gains `trashedAt` and `trashVersion`, and its
-`location` may be `null` (while the item is trashed), so code that reads `item.location` as a string
-needs a check; `Media` gains `trash`, `trashFolder`, `restore`, `listTrash`, `trashIds`,
-`selectTrash` and `purge`, and `Images` gains `hide`, `show` and `hidden`, which a hand-built test
-double of either must add. Removing upload metadata adds `sourceChecksum` to `MediaItem`: the sha256
-of the bytes as uploaded when removing their metadata changed them, `null` otherwise, which a
-hand-built item must set. Focus and crop add `setFraming` and `framingsOf` to `Images` and the
-fields `crop`, `renderedCrop`, `renders`, `originalWidth` and `originalHeight` to `Variant`, which a
-hand-built variant row must set (`""` or `null` for the centre, `0` or `null` for no render yet or
-unknown dimensions). `Planned`
-gains `crop`: a `Renderer` passed to `createImages` as `deps.render` must cut `planned.crop` from the
-original after its EXIF orientation before it resizes, or a framed size records a crop its bytes do
-not have.
-`ModuleDefinition["configSchema"]` and the `configSchema` that `defineModule` takes are
-zod 4 schemas (`ZodTypeAny` from `zod` `^4.6.6`); a schema built with zod 3 no longer typechecks
-there (see [`deps/zod-range`](#deps-zod-range)).
-
-#### responses-breaking-step-shapes
-A pipeline runs a step whose 6.0.0 response or manifest shape differs from 5.8's — `redirects.lookup`,
-`media.upload`, `media.get`, `media.list`, `media.update`, `media.listFolders`, `media.remove`,
-`media.removeFolder`, `media.renameFolder`, `media.reconcile`, `media.reconcileDelete`,
-`images.attach`, `images.serve`, `images.prune`, `images.generate`, `images.retryFailed`,
-`images.sync`, `images.readStatus`, `insights.readManifest` (a step description gains `narrows`) or
-`events.listDead`; the finding names which one and how.
-`media.upload`'s own change also covers the declared type: one that is not exactly one
-`type/subtype` (a list such as `image/png, text/html`, or an empty type) is refused with 415, and
-only its lower-cased `type/subtype` is stored, plus a `text/*` type's charset, so
-`allowedTypes`/`deniedTypes` match it without parameters (a parameterised type that passed a denylist
-before is now refused). The stored name's
-extension comes from that stored type, never from the uploaded name: a listed type keeps its own
-extension, and every other type — like an SVG that `sanitize.svg` did not clean in the same
-pipeline — is stored as `<name>.bin` and published as `application/octet-stream`.
-
-#### responses-binary-cache-control
-A local module mentions `cache-control` in its own source, near a binary step result: 5.x silently
-replaced a binary result's own `cache-control` header with `no-store`; 6.0.0 sends it as given. Info
-only — the finding just points at the module to review by hand.
-
-#### pipelines-images-plan
-A pipeline calls `images.plan` directly. Always manual: with direct event delivery,
-`images.generate` now plans internally, so a standalone `images.plan` step can usually be dropped;
-with queue delivery and lane-based bulk pipelines, split it into a main-lane `planImageVariants` and
-a `generateImageVariants` triggered on `images.planned` instead — which one applies depends on the
-project's delivery mode and whether it has adopted lanes, so this tool does not guess. Silent once a
-pipeline already does only the planning half and some pipeline triggered on `images.planned` does
-the generating half — that split is already correct, not something to review again.
 
 #### data-translation-slug
 In 6.0.0 a locale is served only through its own slug: a translation published without one has no path,
@@ -1098,46 +753,6 @@ not reported: there is nothing left over to find. Directories deeper in the blob
 read are skipped by `data/blobstore-tmp-suffix` and counted in one info finding that names the first
 cause.
 
-#### steps-ctx-done-terminal-output
-A local module calls `ctx.done()`. A step that ends the run this way without declaring
-`terminalOutput` now fails that run with `INTERNAL` in every mode; under `validateOutput`, one whose
-early result does not match its `terminalOutput` fails too. Boot cannot see the call by itself.
-
-#### tests-run-pipeline-validates
-A file imports `testing/runPipeline`, which now always validates `ctx.result` against the folded
-output schema; a test that produced an undeclared shape now fails.
-
-#### boot-dependency-cycle
-A module dependency cycle — `boot()` names the full cycle path.
-
-#### runtime-restore-freshness
-`replication-sqlite`/`backup-blobstore` now fail boot when the database file was created during
-this boot while a restore point exists, if `restoreOnStart` is on (the default).
-
-#### runtime-single-process
-`persistence-sqlite`, `replication-sqlite` and `backup-blobstore` take an instance lock on their
-database file at setup. The lock is a sidecar `<file>.instance` next to the database (for a SQLite
-`file:` URI, the file in its path, without the query), never a row inside it, so it does not travel with a replica, a snapshot or a backup. A second process that starts
-on the same file fails boot with `instance-locked`, naming the host, PID and start time of the
-process that holds the lock. A deploy that starts the new process before the old one has stopped
-fails the same way; stop the old process first. A lock left behind by a killed process is taken over
-60 s after its last heartbeat, at once when the process ran on the same machine in the same PID
-namespace. The finding appears once for each such module entry, and not for an entry whose database
-takes no lock (an in-memory or temporary database, for which the core's `instanceLockFile` returns
-`undefined`; the core README lists those names and URIs) or with `allowConcurrentProcesses: true`, the
-setting for several processes that share the file on purpose. The 5.x data is not changed by this: the first 6.0.0 start creates the
-sidecar. `kestrel upgrade data` and `kestrel upgrade migrate` neither take nor honour the lock, so a
-sidecar left next to a copy of the database does not stop them.
-
-#### http-trusted-proxies
-`http.trustProxy` or `http.trustedHeader` is set, but `http.trustedProxies` is not. Forwarding headers
-now count only from a peer in `trustedProxies`, which defaults to loopback (`127.0.0.0/8`, `::1`). A
-proxy that connects from another address — another host, a container network — is ignored, every
-request is attributed to the proxy's address (one rate-limit key for all clients, and an allowlist
-decides on the proxy), and the server logs `forwarding header from <peer> ignored` once per peer and
-hour. List the proxy's address or network in `http.trustedProxies`.
-
-
 #### pipelines-query-body-member
 A request's query and body are merged into one payload, but a step's `input` schema checks only the
 body. From 6.0.0 the runner answers `400 VALIDATION` (`details.problems` names the key) when the query
@@ -1164,19 +779,6 @@ that takes a body, a step that reads `ctx.payload.<member>` is refused the same 
 sends the member in the query, but the scan cannot see that. A second, informational finding names an
 HTTP pipeline that runs `migrations.apply`: send `dry` in the JSON body.
 
-#### runtime-sort-field-grant
-A list can be ordered by a field its caller never receives, which shows the order of what the field
-holds. From 6.0.0, a pipeline ending with `authz.fields:<resource>?shape=list` answers `400 VALIDATION`
-to a caller whose grant does not name the `sort` field whole: a hidden field, a member the grant names
-only in part, a name that is no member. `id`, `createdAt` and `updatedAt` stay sortable for every
-caller, and a caller whose roles have no field grant for the resource sorts by anything. Independent of
-grants, `content.list` answers `400` to a sort that names something that is no field of the type, such
-as `constructor` or `toString`. The finding names each HTTP pipeline that ends a list with
-`authz.fields:<resource>?shape=list`, whichever step produces the list, and each that runs `content.list`;
-a pipeline that lists media without `authz.fields` sorts as before. It cannot see the sort values your
-clients send. Check them, and add each field a public list is sorted by to the grant of the callers who
-sort by it.
-
 #### runtime-user-cleanup-guard
 `audit.anonymize` clears every trace of one user id from the audit log, and `revisions.reassignAuthor`
 rewrites the author of every revision of one id. Both act on whatever id they are given. An admin route
@@ -1194,50 +796,14 @@ started only by an event, such as the one on `user.deleted`, is not named.
 `delivery-static` publishes on events, but no pipeline runs `delivery.markDependents:<type>`, no cron runs
 `delivery.resumeStale`, or `dependencies.render` is `"events"` without a trigger that runs
 `delivery.republishOutput` on `delivery.outputStale` (boot fails in that last case). The jobs on
-`delivery.indexesStale` and `delivery.llmsStale` have their own rule,
-[delivery-index-triggers](#delivery-index-triggers). Without marking, a published page is re-rendered only
+`delivery.indexesStale` and `delivery.llmsStale` are not part of this check; with `dependencies.render:
+"events"` boot fails without them.
+Without marking, a published page is re-rendered only
 when it is saved itself; a change to the settings, a document it shows or a page it links to leaves its
 output stale. The `delivery-static` README ("Dependent outputs") shows the
 wiring for both render modes. Outputs rendered before the upgrade have no recorded dependencies and are
 re-rendered on every change until they render once; run "Publish all" (`delivery.publishAll`) or
 `delivery.checkBuild` once after upgrading to record them all.
-
-#### delivery-export-llms
-`delivery.exportLlms` is removed, and a pipeline that still names it fails at boot as an unknown step.
-The index files are no longer written inside the request that changed them: `delivery.requestIndexes`
-asks for their export, and the export runs later, in the background loop or as a queued job. The fix
-renames the step to `delivery.requestIndexes` wherever a page, a settings change or "Publish all" ran
-it. In a pipeline on `delivery.llmsStale` it becomes `delivery.exportLlmsFull`, the step that writes
-`llms-full.txt`. A file that holds both kinds of pipeline is left to you.
-
-#### delivery-site-url
-`delivery-static` takes `siteUrl` at the top level of its config, because llms.txt, sitemap.xml and
-robots.txt all use it. `llms.siteUrl` fails at boot. The fix moves the value as written, including an
-expression such as `process.env.SITE_URL`. When a top-level `siteUrl` is already set, the fix only
-removes `llms.siteUrl`. A value the tool cannot find as a property in the config file, for example
-one that comes from a variable or from host-supplied defaults, is left to you. Without `siteUrl` there
-is no sitemap.xml, and boot warns about it.
-
-#### delivery-robots-policy
-`delivery-static` writes `<prefix>robots.txt` and, with a `siteUrl`, `<prefix>sitemap.xml` (`sitemap`
-defaults to `true`), and overwrites a file of either name it finds there; while no page is listed (every
-page `noindex`, or nothing published) it removes a `<prefix>sitemap.xml` instead. Both files appear at the
-first export: the first `delivery.requestIndexes` (the pipeline that runs `delivery.checkBuild` at boot
-ends with it, see the `delivery-static` README) or the first `delivery.resumeStale` run of the `*/5`
-recovery cron. A project wired with neither gets them at the first editor save. Without `robots.policy`,
-robots.txt is `User-agent: *` and `Disallow: /` unless the process runs with `NODE_ENV=production`, which
-Kestrel itself never sets; boot logs a warning naming the choice. The rule reports a `delivery-static`
-entry without a policy and changes nothing, so every deployment of one config keeps that default: a
-staging instance stays closed to crawlers while production with `NODE_ENV=production` is open. Run
-production with `NODE_ENV=production`, or set `robots.policy` by hand: `"allow"` (what a site that served
-no robots.txt had), `"disallow"` for a site crawlers must not index, a value read per deployment from an
-environment variable, or `robots: false` to keep a robots.txt of your own, which the module then neither
-writes nor removes. With `sitemap: false` or without `siteUrl` the module writes no sitemap and
-removes only one that still holds what an earlier export of its own wrote, so a sitemap.xml of the
-site's own stays, also one uploaded in place of an exported one.
-`<prefix>llms.txt` is written on every export and overwrites a file of the site's own; without
-`llms.full` only an llms-full.txt that still holds what this version wrote is removed, and one an older version wrote stays
-until you delete it.
 
 #### delivery-orphan-removal
 Older versions could leave a page's HTML at its old path after a failed render followed by a slug
@@ -1291,18 +857,6 @@ under `prefix`: no status row owns them, so they are absent from `sitemap.xml` a
 cannot be unpublished. Remove them by hand; they are the `index.<ext>` keys under `prefix` at paths
 that no `delivery.readStatus` row reports.
 
-#### delivery-index-triggers
-With `dependencies.render: "events"`, boot fails unless a trigger runs `delivery.exportIndexes` on
-`delivery.indexesStale`, and, with `llms.full`, `delivery.exportLlmsFull` on `delivery.llmsStale`. The
-fix creates a `refreshIndexes` pipeline and, where needed, a `refreshLlms` pipeline next to the
-project's other pipeline files, and adds their event triggers. When a pipeline of that name already
-exists and runs the step, the fix only adds the trigger. When it runs something else, the fix is
-left to you. A pipeline on `delivery.llmsStale` that still runs `delivery.exportLlms` counts as wired,
-because [delivery-export-llms](#delivery-export-llms) renames its step. With `events-queue`, give
-`refreshIndexes` a lane of its own and both jobs a `delayMs` window, so the index files never wait
-behind a re-render backlog and one export follows a burst of saves (the `delivery-static` README,
-"Dependent outputs", shows the wiring).
-
 #### site-routed-slug-unique
 A type listed in `site-default`'s `routes` has a public path that is unique per locale, so its slug
 field need not be `unique`; a `unique` slug would reject the same slug under two parents without
@@ -1313,27 +867,10 @@ definition the tool cannot locate as an object literal is left to you. The findi
 `site/default` module when setup fails for this cause (the error case), so it is not reported a second
 time; the warning for a flat route names `content-default` and never hides another setup failure.
 
-#### site-path-wiring
-With `routes`, every pipeline that writes a routed type ends that write's atomic group with
-`site.indexPath:<type>` and runs `site.announcePaths` right after the group; a pipeline writing the
-single type named in `mounts` does the same with `site.indexMounts`. `site.resolve`,
-`site.resolveLinks`, `site.attachPaths` and `site.route` on a routed type name its route's `home`
-and `slugField` or leave them out. Boot names the pipeline and the missing step; add it by hand.
-
 #### site-path-events
 Routed mode needs an `events@1` provider to raise `site.pathsMoved`, and a pipeline on that event
 for anything to follow a path change: `["redirects.recordMoves", "redirects.export"]` for automatic
 redirects and `["delivery.markMoved"]` for re-rendering static outputs.
-
-#### redirects-requires-persistence
-`redirects-default` stores automatic redirects in its own collections and requires `persistence@1`;
-configure a persistence module next to it.
-
-#### imports-redirects-impl
-`createRedirects` from `kestrel-redirects-default/impl` is async and takes `db` next to `content`,
-`blobs` and `logger`, and `Redirects.validate` returns a `Promise<Result>` instead of throwing
-synchronously for anything but a malformed rule. Code calling them directly needs `await` and the
-new dependency.
 
 #### deps-kestrel-range
 A `@michaelthielemann/kestrel*` dependency is not on a 6.x range; `deps/mixed-majors` fires when
@@ -1359,62 +896,6 @@ is left alone. A short version counts there too: `npm:@michaelthielemann/kestrel
 and `owner/repo#v5.x` are reported. A range with no lower bound, such as `<6` or `<6.0.0`, admits older
 releases and is set to `^6.0.0`; `>=6.0.0 <7` is 6.x.
 
-#### deps-zod-range
-kestrel 6.0.0 depends on `zod` `^4.6.6` and reads a module's `configSchema` through zod 4's own
-definitions: its JSON Schema, its variables, its defaults and its secrets. A schema built with zod 3
-cannot be read that way, so a project that declares its own modules needs zod 4.6.6 or later; with
-`^4.6.6` the install resolves one copy for the project and kestrel. A module whose `configSchema`
-holds a node not built with zod 4.6.6 or a later 4.x fails boot with `invalid-config-schema`, naming
-that module, the path of the first such node and the zod version it reports. Every node counts, not
-only the root: a field, an array element, a union member or a lazy schema taken from another package
-and nested in the module's own `z.object()`. That covers a package that depends on zod 3 itself,
-and also one that depends on zod 3.25 and imports `zod/v4`: those schemas report zod 4.0.0 and keep
-their descriptions, the `"secret"` marks included, in a registry of their own that kestrel does not
-read. Such a package needs zod `^4.6.6` and `import { z } from "zod"`. The rule reads `zod` in `dependencies`, `devDependencies` and
-`peerDependencies` of the project's `package.json` and of every other `package.json` in the
-project outside `node_modules` and `dist`, such as the packages of a workspace, and sets every range
-whose lowest release is below 4.6.6, or on another major, to `^4.6.6`; the zod source rules below
-rewrite the schemas of the same packages. A range it cannot read as a version (`latest`,
-`catalog:`, `workspace:*`, an `npm:` alias) is left alone; with a pnpm catalog, raise `zod` in the
-catalog by hand. Like `deps/kestrel-range`, it reads only `package.json` files and runs even when
-the project could not load.
-
-#### zod-record-key
-zod 4's `z.record` takes the key schema as its first argument. The rule finds a `z.record(value)`
-with one argument in every `.ts`/`.mts`/`.js`/`.mjs` file of the project and inserts `z.string()`,
-the key zod 3 used, so `z.record(z.number())` becomes `z.record(z.string(), z.number())`. It follows
-the local name of the zod import (`import { z as schema } from "zod"`, `import * as schema from
-"zod"`); a `record` imported on its own, a `.vue` file and a file that does not parse are not
-rewritten, and the project's typecheck reports them.
-
-#### zod-object-default
-zod 3's `.default(value)` parsed `value` when the key was absent, so `z.object({ max:
-z.number().default(5) }).default({})` produced `{ max: 5 }`. zod 4's `.default()` returns the value
-as written, `{}` here; `.prefault()` parses it the way zod 3 did. The rule renames `.default` to
-`.prefault` where the argument is an object literal and the schema it is called on starts at
-`z.object`, `z.strictObject`, `z.looseObject`, `z.union`, `z.discriminatedUnion` or
-`z.intersection`, directly or through a variable declared in the same file
-(`const retry = z.object({ … }).strict()` and later `retry.default({})`). It is a warning: an
-object default that already spells out every nested value behaves the same either way, and the
-rename keeps it that way. A default given as a variable or a function, or on an array or a record,
-is not rewritten. It is reported as a manual warning with its line when the object schema declares
-nested defaults in the same file, as in `z.object({ perMinute: z.number().default(10), burst:
-z.number().default(5) }).default(DEFAULT_LIMITS)` with `DEFAULT_LIMITS = { perMinute: 10 }`, where
-zod 4 leaves `burst` undefined; and likewise when an array or record default holds object literals
-for objects that declare nested defaults, as in `z.array(z.object({ host: z.string(), port:
-z.number().default(25) })).default([{ host: "localhost" }])`, when a function returns such a
-literal (`.default(() => [{ host: "localhost" }])`) and when the value is not a literal
-(`.default([DEFAULT_SERVER])`). The rule finds nested defaults through the local variables the
-schema refers to, at any depth: `z.array(server)` with `const server = z.object({ …, port:
-z.number().default(25) })` counts, and so does `http.default(HTTP_DEFAULTS)` where `http` holds a
-`retry` object that declares its own defaults. Rename those to `.prefault()` where the value can
-leave out a key that has its own default. An object-literal `.default({…})` on a schema the rule
-cannot trace, one imported from another file or returned by a function, or one built with
-`z.preprocess`, `z.lazy`, `z.pipe`, `z.custom` or through `.pipe()` or `.transform()`, is reported
-as a manual warning with its line; rename it by hand when that schema is an object or a union of
-objects. An array or record whose element schema the rule cannot trace gets the same warning when
-its default holds objects or is not a literal.
-
 #### zod-describe-order
 zod 4's object methods `.strict()`, `.passthrough()`, `.strip()`, `.catchall()`, `.extend()`,
 `.safeExtend()`, `.merge()`, `.partial()`, `.required()`, `.pick()` and `.omit()` return a copy of
@@ -1428,44 +909,6 @@ that follows it: `z.object({ … }).strict().describe("secret")`,
 (`.optional()`, `.default()`, `.nullable()`) keeps the description and stays where it is. A schema
 held in a variable and given an object method elsewhere, `const smtp = base.describe("secret")` and
 later `smtp.strict()`, is not rewritten; keep `.describe()` the last call there by hand.
-
-#### zod-4-schemas
-What a module's own config schema may need beyond the rules above. The list is not complete:
-zod's [migration guide](https://zod.dev/v4/changelog) lists every change between zod 3 and zod 4.
-
-- Some schemas parse differently without a type error:
-  - `z.string().default("x").optional()` and `.partial()` over a key with a `.default()` fill that
-    default for an absent key, where zod 3 returned `undefined`.
-  - `z.record(z.enum(["a", "b"]), value)` requires every key of the enum, so a config that sets
-    only some of them fails boot; `z.partialRecord(z.enum(["a", "b"]), value)` accepts a subset as
-    zod 3's record did.
-  - `z.string().uuid()` accepts only RFC 9562 UUIDs and refuses an id such as
-    `12345678-1234-1234-1234-123456789012`; `z.guid()` accepts any id of that shape as zod 3's
-    `.uuid()` did.
-  - `.int()` refuses a number above `Number.MAX_SAFE_INTEGER`.
-  - `z.number()` refuses `Infinity` and `-Infinity`, which zod 3 accepted, so a config such as
-    `cacheTtlMs: Infinity` for "never expire" fails boot with `Invalid input: expected number,
-    received Infinity`. Use a large finite number, or accept `null` for that case through
-    `.nullable()`.
-
-- Error messages are zod 4's. A missing key reads `Invalid input: expected string, received
-  undefined` instead of `Required`, an unknown key `Unrecognized key: "name"` instead of
-  `Unrecognized key(s) in object: 'name'`. A test that matches on the text of an
-  `invalid config: …` boot error needs the new wording. An enum mismatch still reads
-  `Invalid enum value. Expected 'a' | 'b'`, because kestrel writes that line itself.
-- Issue codes are zod 4's. A secret path in a boot error reports only the code, which is
-  `invalid_value` where zod 3 said `invalid_enum_value` or `invalid_literal`, and `invalid_format`
-  where it said `invalid_string`.
-- A custom message is passed as a string or as `{ error: … }`, where `error` may be a function of
-  the issue. A function as the second argument of `.refine()`, zod 3's way to build the message
-  from the value, is ignored by zod 4, and the issue reads `Invalid input`.
-- `.strict()` and `.passthrough()` still work and are read as `additionalProperties: false` and
-  `true`; `z.strictObject()` and `z.looseObject()` are the zod 4 spellings and are read the same
-  way. `.describe("secret")` still marks a value secret, as long as no object method,
-  `.or()`, `.and()`, `.extract()`, `.exclude()` or `.rest()` follows it: each returns a schema
-  without the mark (see [`zod/describe-order`](#zod-describe-order)).
-- `.default()` on a schema with a `transform` takes the transformed output type; `.prefault()`
-  takes the input, as zod 3's `.default()` did.
 
 #### scripts-kestrel-binaries
 6.0.0 removes the `kestrel-openapi` and `kestrel-upgrade` binaries; both are subcommands of
@@ -1616,13 +1059,13 @@ use" below for the full plugin API surface.
 it against your own tooling before trusting the exit code. Exit codes: `0` nothing at or above
 `--fail-on` (default `error`), `1` at least one finding, `2` the tool could not run.
 
-## Testing before a 6.0.0 release
+## Testing before a release
 
 `check`/`fix` open the load and boot tiers only once the installed `@michaelthielemann/kestrel`
-reports major `6` — a package built from this branch but not yet published still carries its last
-released version, so testing against it sees the source tier only. Set
-`KESTREL_UPGRADE_FORCE_MAJOR=6` in the environment to make that check treat the installed major as
-`6` regardless of what `package.json` says, opening every tier the same way a real 6.0.0 install
+reports the engine's own major — a package built from a branch but not yet published still carries
+its last released version, so testing against it sees the source tier only. Set
+`KESTREL_UPGRADE_FORCE_MAJOR=<major>` in the environment to make that check treat the installed major
+as `<major>` regardless of what `package.json` says, opening every tier the same way a real install
 would. This is an environment escape hatch for `kestrel upgrade` when testing a not-yet-published
 build, never part of the plugin API: `RunUpgradeCliOptions`, `UpgradePlugin` and `Rule` are
 unaffected, and a caller of `runUpgradeCli` should rely on its project's real installed version
@@ -1742,7 +1185,7 @@ classification never imports a plugin.
   `ctx.project` has nothing to read when the project itself failed to load. A rule's optional
   `since` is the version of the host package whose change it checks for; `--from-host` then skips it
   for a project that already comes from that version or a later one (see
-  [Updating within 6.x](#updating-within-6x)). Available from plugin API `7`; an older engine runs
+  [Updating within 6.x](#updating-within-a-major)). Available from plugin API `7`; an older engine runs
   the rule regardless.
 - `locateSteps?`, `locateModelFields?` — locate a pipeline's step array(s) or a content type's fields
   object literal directly, for a project layout where a pipeline is not a

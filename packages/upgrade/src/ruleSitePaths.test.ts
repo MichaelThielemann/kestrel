@@ -9,7 +9,7 @@ import { applyEdits } from "./apply.ts";
 import { findAll, isAstNode, objectProperty } from "./ast.ts";
 import type { LoadedProject, RuleContext } from "./plugin.ts";
 import { readFileOrUndefined } from "./rules.ts";
-import { pathEventsRule, pathWiringRule, redirectsImplRule, redirectsPersistenceRule, routedSlugUniqueRule } from "./ruleSitePaths.ts";
+import { pathEventsRule, routedSlugUniqueRule } from "./ruleSitePaths.ts";
 
 let dir: string;
 beforeEach(async () => {
@@ -120,33 +120,5 @@ describe("site/path-events", () => {
     const definitions = [provider("events/inmemory", "events@1")];
     expect((await pathEventsRule.check(await context({ modules: [site], definitions })))[0]).toMatchObject({ severity: "warning", where: { module: site.use } });
     expect(await pathEventsRule.check(await context({ modules: [site], definitions, triggers: [{ event: "site.pathsMoved", pipeline: "pathsMovedRedirects" }] }))).toEqual([]);
-  });
-});
-
-describe("site/path-wiring", () => {
-  it("turns site-default's attach failure into a finding naming the missing step", async () => {
-    const reason = 'attach() threw: site/default: pipeline "updatePage": the atomic group with content.update:pages must end with site.indexPath:pages (it ends with content.update:pages)';
-    const findings = await pathWiringRule.check(await context({ errors: [{ code: "attach-failed", owner: "site/default", module: "site/default", reason }] }));
-    expect(findings).toHaveLength(1);
-    expect(findings[0]).toMatchObject({ rule: "site/path-wiring", message: reason, where: { module: "site/default" } });
-    expect(await pathWiringRule.check(await context({ errors: [{ code: "attach-failed", owner: "delivery/static", module: "delivery/static", reason: "something else" }] }))).toEqual([]);
-  });
-});
-
-describe("redirects/requires-persistence", () => {
-  const redirects = { use: "@michaelthielemann/kestrel-redirects-default", config: {} };
-
-  it("reports redirects-default without a persistence@1 provider, and is silent with one", async () => {
-    expect((await redirectsPersistenceRule.check(await context({ modules: [redirects] }))).map((f) => [f.rule, f.where.module])).toEqual([["redirects/requires-persistence", "redirects/default"]]);
-    expect(await redirectsPersistenceRule.check(await context({ modules: [redirects], definitions: [provider("persistence/sqlite", "persistence@1")] }))).toEqual([]);
-  });
-});
-
-describe("imports/redirects-impl", () => {
-  it("points a local module importing redirects-default's impl at the async createRedirects", async () => {
-    const file = join(dir, "custom.ts");
-    await writeFile(file, 'import { createRedirects } from "@michaelthielemann/kestrel-redirects-default/impl";\n');
-    const findings = await redirectsImplRule.check(await context({ moduleFiles: { "custom/redirects": file } }));
-    expect(findings.map((f) => [f.rule, f.severity])).toEqual([["imports/redirects-impl", "info"]]);
   });
 });

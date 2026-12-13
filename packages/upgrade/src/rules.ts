@@ -1,117 +1,21 @@
 import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { BACKEND_PACKAGE_NAMES } from "./backendPackages.ts";
-import { insertModuleListEntry, insertModulesTsEntry, renameStringLiterals } from "./edits.ts";
 import { isRecord } from "./guards.ts";
 import { removeDependency, setDependencyRange } from "./packageJson.ts";
-import type { Rule, RuleContext, SourceRule } from "./plugin.ts";
+import type { Rule, SourceRule } from "./plugin.ts";
 import type { Edit, Finding } from "./report.ts";
-import { combineEditParts, ENGINE_MAJOR, finding, KESTREL_RANGE, moduleEntry, packageJsonPath, upgradingDocs } from "./ruleHelpers.ts";
-import { bootWrapRules } from "./ruleBootWraps.ts";
-import { contractHelperImportsRule } from "./ruleContractHelpers.ts";
+import { ENGINE_MAJOR, finding, KESTREL_RANGE, packageJsonPath, upgradingDocs } from "./ruleHelpers.ts";
 import { DELIVERY_INDEX_RULES } from "./ruleDeliveryIndexes.ts";
 import { emitsRule, eventPayloadRule } from "./ruleEmitsEvents.ts";
-import { fieldGrantRules } from "./ruleFieldGrants.ts";
 import { HARDENING_RULES } from "./ruleHardening.ts";
 import { INFO_RULES } from "./ruleInfo.ts";
 import { mediaRules } from "./ruleMedia.ts";
 import { kestrelBinariesRule } from "./ruleBinaries.ts";
 import { queueOfferRule } from "./ruleQueueOffer.ts";
 import { SITE_PATH_RULES } from "./ruleSitePaths.ts";
-import { underscoreFieldRules } from "./ruleUnderscoreField.ts";
-import { verifiedUserRule } from "./ruleVerifiedUser.ts";
-import { mediaListRule } from "./ruleMediaList.ts";
-import { publicWriteRule } from "./rulePublicWrite.ts";
-import { requireRoleRule } from "./ruleRequireRole.ts";
-import { useToken } from "./useToken.ts";
-import { ZOD_RULES } from "./ruleZod.ts";
-
-function modulesTsEdits(ctx: RuleContext, packageName: string): Edit[] | undefined {
-  const file = join(dirname(ctx.project.configFile), "modules.ts");
-  const source = ctx.readFile(file);
-  if (source === undefined) return [];
-  return insertModulesTsEntry(file, source, packageName);
-}
-
-function addDeliveryModuleFinding(ctx: RuleContext, ruleId: string, anchor: { use: string }, position: "before" | "after", newUse: string, message: string, suggestion: string, docs: string): Finding {
-  const source = ctx.readFile(ctx.project.configFile);
-  const configEdit = source === undefined ? undefined : insertModuleListEntry(ctx.project.configFile, source, { anchorUse: anchor.use, position, use: newUse, config: "{}" });
-  const pkgFile = packageJsonPath(ctx);
-  const pkgSource = ctx.readFile(pkgFile);
-  const pkgEdit = pkgSource === undefined ? undefined : [setDependencyRange(pkgFile, pkgSource, "dependencies", newUse, KESTREL_RANGE)];
-  const { edits, missing } = combineEditParts({
-    "kestrel.config.ts's modules list": configEdit === undefined ? undefined : [configEdit],
-    "package.json's dependencies": pkgEdit,
-    "modules.ts's array": modulesTsEdits(ctx, newUse),
-  });
-  return finding(ruleId, ruleId, message, missing.length > 0 ? `${suggestion} by hand; could not locate: ${missing.join(", ")}` : suggestion, { file: ctx.project.configFile, module: anchor.use }, edits, docs);
-}
-
-export const eventDeliveryRule: Rule = {
-  id: "modules/event-delivery",
-  check(ctx) {
-    const modules = ctx.project.input.config.modules;
-    const bus = moduleEntry(ctx, "events-inmemory");
-    const hasDelivery = modules.some((m) => ["events-direct", "events-queue"].includes(useToken(m.use)));
-    if (!bus || hasDelivery) return [];
-    return [
-      addDeliveryModuleFinding(
-        ctx,
-        "modules/event-delivery",
-        bus,
-        "after",
-        "@michaelthielemann/kestrel-events-direct",
-        "an event trigger or events.emit needs exactly one delivery module (events-direct or events-queue) next to events-inmemory",
-        "add @michaelthielemann/kestrel-events-direct after kestrel-events-inmemory",
-        upgradingDocs("modules-event-delivery"),
-      ),
-    ];
-  },
-};
-
-export const eventBusRule: Rule = {
-  id: "modules/event-bus",
-  check(ctx) {
-    const modules = ctx.project.input.config.modules;
-    const queue = moduleEntry(ctx, "events-queue");
-    const hasBus = modules.some((m) => useToken(m.use) === "events-inmemory");
-    if (!queue || hasBus) return [];
-    return [
-      addDeliveryModuleFinding(
-        ctx,
-        "modules/event-bus",
-        queue,
-        "before",
-        "@michaelthielemann/kestrel-events-inmemory",
-        "events-queue requires events@1 instead of providing it; the bus module must be configured next to it",
-        "add @michaelthielemann/kestrel-events-inmemory before kestrel-events-queue",
-        upgradingDocs("modules-event-bus"),
-      ),
-    ];
-  },
-};
-
-const REMOVED_STEPS: Record<string, string> = { "media.folderItems": "media.listFolderItems" };
-
-export const removedStepsRule: Rule = {
-  id: "steps/removed",
-  since: "6.0.0",
-  check(ctx) {
-    const findings: Finding[] = [];
-    for (const { file, pipelines } of ctx.project.pipelineFiles) {
-      const source = ctx.readFile(file);
-      if (source === undefined) continue;
-      for (const [from, to] of Object.entries(REMOVED_STEPS)) {
-        const edits = renameStringLiterals(file, source, from, to);
-        if (edits.length === 0) continue;
-        const where = pipelines.length === 1 ? { file, pipeline: pipelines[0]! } : { file };
-        findings.push(finding(`steps/removed:${file}:${from}`, "steps/removed", `"${from}" was removed; "${to}" is the same handler`, `rename "${from}" to "${to}"`, where, edits, upgradingDocs("steps-removed")));
-      }
-    }
-    return findings;
-  },
-};
+import { zodDescribeOrderRule } from "./ruleZod.ts";
+import { JUMP_RULES } from "./jumpRules.ts";
 
 function kestrelDependencyRanges(source: string): Array<{ map: "dependencies" | "devDependencies" | "peerDependencies"; name: string; range: string }> {
   const pkg = boundaryCast<unknown>(JSON.parse(source), "json");
@@ -250,30 +154,26 @@ export const kestrelRangeRule: SourceRule = {
   },
 };
 
-export const DEFAULT_RULES: readonly Rule[] = [
-  eventDeliveryRule,
-  eventBusRule,
-  removedStepsRule,
+/**
+ * The rules that run on every check, whatever major the project comes from: each reports something a
+ * project can still get wrong on the current major, which boot alone does not report or fix.
+ */
+export const STANDING_RULES: readonly Rule[] = [
   kestrelRangeRule,
-  ...ZOD_RULES,
+  zodDescribeOrderRule,
   kestrelBinariesRule,
-  verifiedUserRule,
-  requireRoleRule,
-  publicWriteRule,
-  mediaListRule,
-  contractHelperImportsRule,
-  ...bootWrapRules,
-  ...underscoreFieldRules,
   emitsRule,
   eventPayloadRule,
   queueOfferRule,
   ...mediaRules,
-  ...fieldGrantRules,
   ...SITE_PATH_RULES,
   ...DELIVERY_INDEX_RULES,
   ...HARDENING_RULES,
   ...INFO_RULES,
 ];
+
+/** Every built-in rule: the standing rules and the jump rules for the next major. */
+export const DEFAULT_RULES: readonly Rule[] = [...STANDING_RULES, ...JUMP_RULES];
 
 export function readFileOrUndefined(file: string): string | undefined {
   try {

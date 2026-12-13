@@ -19,7 +19,7 @@ vi.mock("node:child_process", async (importOriginal) => {
 });
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const FIXTURE = join(HERE, "..", "__fixtures__", "minimal-5.8");
+const FIXTURE = join(HERE, "..", "__fixtures__", "minimal-6.0");
 
 interface Snapshot {
   [path: string]: { size: number; mtimeMs: number };

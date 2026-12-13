@@ -473,7 +473,7 @@ function underscoreFieldFindings(counts: Record<string, Record<string, number | 
       tier: "data",
       where: { path: key },
       message: `"${key}": ${describeCounts(perLocale)}`,
-      suggestion: "add a migration on the running 5.8.x instance (defineMigration) copying it to the new key before upgrading",
+      suggestion: "copy the stored values to the declared field with a migration (defineMigration), then empty the old column",
       fix: { kind: "none" },
       docs: upgradingDocs("model-underscore-field"),
     });

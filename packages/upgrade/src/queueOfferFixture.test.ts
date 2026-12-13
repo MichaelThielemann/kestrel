@@ -9,7 +9,7 @@ import type { UpgradeReport } from "./report.ts";
 import { createScratchCopy } from "./scratch.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const FIXTURE = join(HERE, "..", "__fixtures__", "queue-offer-5.8");
+const FIXTURE = join(HERE, "..", "__fixtures__", "queue-offer-6.0");
 const RUN_SETUP = ["--run-setup", "./notes.ts"];
 
 async function runJson(argv: string[]): Promise<{ code: number; report: UpgradeReport }> {
@@ -23,7 +23,7 @@ afterEach(async () => {
   for (const dir of cleanupDirs.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 
-describe("kestrel-upgrade against the queue-offer-5.8 fixture, with the installed major forced to 6", () => {
+describe("kestrel-upgrade against the queue-offer-6.0 fixture, with the installed major forced to 6", () => {
   it("runs the load and boot tiers and offers the queue switch once its own boot preview comes back clean", async () => {
     const { code, report } = await runJson(["check", "--root", FIXTURE, "--json", ...RUN_SETUP]);
     expect(report.tiers).toEqual({ source: "done", load: "done", boot: "done", data: "not-run" });
@@ -79,7 +79,7 @@ describe("kestrel-upgrade against the queue-offer-5.8 fixture, with the installe
   });
 });
 
-describe("kestrel-upgrade check against the queue-offer-5.8 fixture, with the installed major forced to 5", () => {
+describe("kestrel-upgrade check against the queue-offer-6.0 fixture, with the installed major forced to 5", () => {
   it("leaves the checked-in fixture on the source tier only", async () => {
     const lines: string[] = [];
     const code = await runCli(["check", "--root", FIXTURE, "--json"], { stdout: (line) => lines.push(line), stderr: () => undefined, forceInstalledMajor: 5 });

@@ -1,0 +1,19 @@
+{
+  "name": "upgrade-fixture-blobstore-s3",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@michaelthielemann/kestrel": "^6.0.0",
+    "@michaelthielemann/kestrel-backup-blobstore": "^6.0.0",
+    "@michaelthielemann/kestrel-blobstore-s3": "^6.0.0",
+    "@michaelthielemann/kestrel-content-default": "^6.0.0",
+    "@michaelthielemann/kestrel-delivery-static": "^6.0.0",
+    "@michaelthielemann/kestrel-events-inmemory": "^6.0.0",
+    "@michaelthielemann/kestrel-images-default": "^6.0.0",
+    "@michaelthielemann/kestrel-media-default": "^6.0.0",
+    "@michaelthielemann/kestrel-persistence-sqlite": "^6.0.0",
+    "@michaelthielemann/kestrel-renderer-plain": "^6.0.0",
+    "@michaelthielemann/kestrel-replication-sqlite": "^6.0.0",
+    "@michaelthielemann/kestrel-site-default": "^6.0.0"
+  }
+}

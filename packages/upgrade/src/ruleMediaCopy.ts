@@ -5,21 +5,16 @@ import { isRecord } from "./guards.ts";
 import type { Rule, RuleContext } from "./plugin.ts";
 import { combineEditParts, finding, hasModule, moduleEntry, upgradingDocs } from "./ruleHelpers.ts";
 
-export function publicCopyConfigured(ctx: RuleContext, token: string): boolean {
+function publicCopyConfigured(ctx: RuleContext, token: string): boolean {
   const entry = moduleEntry(ctx, token);
   return entry !== undefined && isRecord(entry.config) && isRecord(entry.config.publicCopy);
 }
 
-export function deliveryStaticHasOldMedia(ctx: RuleContext): boolean {
-  const entry = moduleEntry(ctx, "delivery-static");
-  return entry !== undefined && isRecord(entry.config) && isRecord(entry.config.media);
-}
-
-export function runsStep(ctx: RuleContext, step: string): boolean {
+function runsStep(ctx: RuleContext, step: string): boolean {
   return ctx.project.input.pipelines.some((def) => pipelineSteps(def.steps).some((s) => s.split(":")[0] === step));
 }
 
-export function pipelinesDirOf(ctx: RuleContext): string | undefined {
+function pipelinesDirOf(ctx: RuleContext): string | undefined {
   const first = ctx.project.pipelineFiles[0]?.file;
   return first === undefined ? undefined : dirname(first);
 }
@@ -54,9 +49,8 @@ function httpTriggerTaken(ctx: RuleContext, path: string): boolean {
 export const mediaRepairRule: Rule = {
   id: MEDIA_REPAIR_RULE_ID,
   check(ctx) {
-    const migrating = deliveryStaticHasOldMedia(ctx);
-    const mediaPublicCopy = publicCopyConfigured(ctx, "media-default") || migrating;
-    const imagesPublicCopy = hasModule(ctx, "images-default") && (publicCopyConfigured(ctx, "images-default") || migrating);
+    const mediaPublicCopy = publicCopyConfigured(ctx, "media-default");
+    const imagesPublicCopy = hasModule(ctx, "images-default") && publicCopyConfigured(ctx, "images-default");
     const wanted = [mediaPublicCopy && "media.syncPublic", imagesPublicCopy && "images.syncPublic"].filter((step) => step !== false);
     const syncSteps = wanted.filter((step) => !runsStep(ctx, step));
     if (syncSteps.length === 0) return [];

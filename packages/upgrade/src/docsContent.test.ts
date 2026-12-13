@@ -33,18 +33,11 @@ describe("the cutover docs state the real drain condition", () => {
   });
 });
 
-describe("the underscore-field docs describe the counted, data-verified behaviour", () => {
+describe("the underscore-field docs describe the counted data check", () => {
   it("describes counting stored values per locale column through persistence@1", () => {
     const section = underscoreFieldSection(readFileSync(DOCS_FILE, "utf8"));
     expect(section).toMatch(/persistence@1/);
     expect(section).toMatch(/count per locale column for a localized field/);
-  });
-
-  it("lists the model rule as ask / auto in the rule reference table", () => {
-    const markdown = readFileSync(DOCS_FILE, "utf8");
-    const row = markdown.split("\n").find((line) => line.includes("model/underscore-field"));
-    expect(row).toBeDefined();
-    expect(row).toContain("ask / auto");
   });
 });
 

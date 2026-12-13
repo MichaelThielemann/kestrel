@@ -42,7 +42,7 @@ async function fixWrite(plugins: readonly UpgradePlugin[] = []): Promise<Record<
 
 describe("deps/kestrel-range adds the kestrel CLI package", () => {
   it("puts it into dependencies of a backend project, next to the bumped ranges", async () => {
-    await writePackage({ dependencies: { "@michaelthielemann/kestrel": "^5.8.0", "@michaelthielemann/kestrel-events-direct": "^5.8.0" } });
+    await writePackage({ dependencies: { "@michaelthielemann/kestrel": "^6.0.0", "@michaelthielemann/kestrel-events-direct": "^5.8.0" } });
     const pkg = await fixWrite();
     expect(pkg.dependencies).toEqual({ "@michaelthielemann/kestrel": "^6.0.0", [CLI]: "^6.0.0", "@michaelthielemann/kestrel-events-direct": "^6.0.0" });
     expect(pkg.devDependencies).toBeUndefined();

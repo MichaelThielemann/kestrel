@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { runCli } from "./cli-run.ts";
 import { FLAGS } from "./flags.ts";
 
-const FIXTURE = join(dirname(fileURLToPath(import.meta.url)), "..", "__fixtures__", "verified-user-5.8");
+const FIXTURE = join(dirname(fileURLToPath(import.meta.url)), "..", "__fixtures__", "minimal-6.0");
 
 const cleanup: string[] = [];
 afterEach(async () => {

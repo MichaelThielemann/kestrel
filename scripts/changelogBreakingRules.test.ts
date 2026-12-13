@@ -7,9 +7,11 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 const MARK = /^ {2}Upgrade rule: (.+)$/;
 const VALUE = /^(?:none, by hand|`[^`]+`(?:, `[^`]+`)*)$/;
+const REFERENCE_FROM_MAJOR = 7;
 
 interface BreakingEntry {
   section: string;
+  inReference: boolean;
   line: number;
   lines: string[];
 }
@@ -29,6 +31,7 @@ function ruleIds(upgrading: string): Set<string> {
 function breakingEntries(changelog: string): BreakingEntry[] {
   const entries: BreakingEntry[] = [];
   let section: string | undefined;
+  let inReference = false;
   let breaking = false;
   let fenced = false;
   let current: BreakingEntry | undefined;
@@ -36,6 +39,7 @@ function breakingEntries(changelog: string): BreakingEntry[] {
     const heading = /^## (Unreleased|(\d+)\.\d+\.\d+\S*)/.exec(text);
     if (heading !== null && !fenced) {
       section = heading[1] === "Unreleased" || Number(heading[2]) >= 6 ? heading[1] : undefined;
+      inReference = heading[1] === "Unreleased" || Number(heading[2]) >= REFERENCE_FROM_MAJOR;
       breaking = false;
       current = undefined;
       return;
@@ -48,7 +52,7 @@ function breakingEntries(changelog: string): BreakingEntry[] {
     }
     if (section === undefined || !breaking) return;
     if (!fenced && /^[-*+] /.test(text)) {
-      current = { section, line: index + 1, lines: [] };
+      current = { section, inReference, line: index + 1, lines: [] };
       entries.push(current);
     }
     current?.lines.push(text);
@@ -64,7 +68,7 @@ function problems(changelog: string, ids: ReadonlySet<string>): string[] {
     const value = last === undefined ? null : MARK.exec(last)?.[1];
     if (value === null || value === undefined) found.push(`${where}: the entry does not end with "Upgrade rule: …"`);
     else if (!VALUE.test(value)) found.push(`${where}: "${value}" is neither rule ids in backticks nor "none, by hand"`);
-    else for (const id of value.matchAll(/`([^`]+)`/g)) if (!ids.has(id[1]!)) found.push(`${where}: "${id[1]}" is not in the rule reference`);
+    else if (entry.inReference) for (const id of value.matchAll(/`([^`]+)`/g)) if (!ids.has(id[1]!)) found.push(`${where}: "${id[1]}" is not in the rule reference`);
   }
   return found;
 }
@@ -72,10 +76,10 @@ function problems(changelog: string, ids: ReadonlySet<string>): string[] {
 const sampleIds = new Set(["deps/zod-range", "steps/removed"]);
 
 describe("breaking entries marked with their upgrade rule", () => {
-  it("marks every breaking entry of the 6.0.0 section and later with rules from the rule reference", () => {
+  it("marks every breaking entry of the 6.0.0 section and later, from 7.0.0 on with rules from the rule reference", () => {
     const changelog = readFileSync(join(root, "CHANGELOG.md"), "utf8");
     const ids = ruleIds(readFileSync(join(root, "docs", "upgrading.md"), "utf8"));
-    expect(ids.size).toBeGreaterThan(50);
+    expect(ids.size).toBeGreaterThan(20);
     expect(breakingEntries(changelog).filter((entry) => entry.section === "6.0.0").length).toBeGreaterThan(80);
     expect(problems(changelog, ids)).toEqual([]);
   });
@@ -145,6 +149,11 @@ describe("breaking entries marked with their upgrade rule", () => {
   it("fails a mark that is neither rule ids nor the by-hand form", () => {
     const changelog = ["## Unreleased", "### Breaking", "- One.", "", "  Upgrade rule: manual", "- Two.", "", "  Upgrade rule: steps/removed"].join("\n");
     expect(problems(changelog, sampleIds)).toHaveLength(2);
+  });
+
+  it("checks the mark of a 6.x entry but not whether its rules are still in the reference", () => {
+    const changelog = ["## 6.0.0 – 2026-11-16", "### Breaking", "- Gone.", "", "  Upgrade rule: `steps/gone`", "- Bad.", "", "  Upgrade rule: manual"].join("\n");
+    expect(problems(changelog, sampleIds)).toEqual(["6.0.0 line 6: \"manual\" is neither rule ids in backticks nor \"none, by hand\""]);
   });
 
   it("does not check the 5.x sections", () => {

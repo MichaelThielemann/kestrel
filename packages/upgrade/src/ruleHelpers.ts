@@ -11,6 +11,14 @@ export const ENGINE_MAJOR = 6;
 
 export const KESTREL_RANGE = `^${ENGINE_MAJOR}.0.0`;
 
+/** The oldest kestrel major this engine upgrades from. A project below it runs {@link previousCliCommand} first, the CLI that carries the rules for that jump. */
+export const SOURCE_MAJOR = 6;
+
+/** The command that upgrades a project below {@link SOURCE_MAJOR} to that major. */
+export function previousCliCommand(): string {
+  return `npx @michaelthielemann/kestrel-cli@${SOURCE_MAJOR} upgrade`;
+}
+
 const UPGRADING_DOCS_URL = "https://github.com/MichaelThielemann/kestrel/blob/main/docs/upgrading.md";
 
 /** An absolute link into `docs/upgrading.md`: the installed package ships no `docs/` for a repo-relative link to resolve against. */

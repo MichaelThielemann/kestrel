@@ -26,6 +26,7 @@ import { sandboxBootInput, type SandboxTable } from "./sandbox.ts";
 import { createScratchCopy, removeScratchCopy, type ScratchCopy } from "./scratch.ts";
 import { verifiesAfterEdit } from "./verify.ts";
 import { installedVersions, majorOf, toolVersion } from "./versions.ts";
+import { olderProjectRefusal } from "./sourceMajor.ts";
 import { refusalMessage, scanHosts, type HostScan } from "./hosts.ts";
 
 interface InternalRunOptions extends RunUpgradeCliOptions {
@@ -47,7 +48,7 @@ export interface InternalRuleContext extends RuleContext {
   previewDetails?: (edits: readonly Edit[]) => Promise<{ moduleUses?: readonly string[]; issues: readonly LoadIssue[]; failed?: LoadIssue } | undefined>;
   /** The active plugin's own `idempotentPipelines(project)` result, when it supplies the hook; `offer/event-queue` skips asking `idempotent:<pipeline>` for a name listed here. */
   vouchedIdempotentPipelines?: readonly string[];
-  /** The active plugin's own `mediaWiring(project)` result, when it supplies the hook; `modules/delivery-media` uses it instead of its own heuristic. */
+  /** The active plugin's own `mediaWiring(project)` result, when it supplies the hook; a rule uses it instead of its own heuristic. */
   hostMediaWiring?: MediaWiring;
 }
 
@@ -992,7 +993,7 @@ async function runFix(args: ParsedArgs, stdout: (line: string) => void, stderr: 
         humanLine("could not verify the boot result: the project itself did not load; resolve the load failure above, then run `check` again once its own fix (a dependency range bump, say) is installed");
         for (const f of adjustedFindings.filter((f) => isRawBootError(f) && f.fix.kind !== "auto")) humanLine(`  not verified: ${f.id}`);
       } else {
-        humanLine("could not verify the boot result: no boot check ran; upgrade @michaelthielemann/kestrel to 6 first, then run `fix` again to verify");
+        humanLine(`could not verify the boot result: no boot check ran; upgrade @michaelthielemann/kestrel to ${ENGINE_MAJOR} first, then run \`fix\` again to verify`);
         for (const f of adjustedFindings.filter((f) => isRawBootError(f) && f.fix.kind !== "auto")) humanLine(`  not verified: ${f.id}`);
       }
     }
@@ -1071,6 +1072,11 @@ export async function runCli(argv: readonly string[], options: InternalRunOption
   const args = parseArgs(rest);
   for (const warning of flagWarnings(command ?? "", args)) stderr(warning);
   try {
+    const refusal = ["check", "fix", "data", "migrate"].includes(command ?? "") ? olderProjectRefusal(resolve(stringFlag(args, "root") ?? "."), stringFlag(args, "from")) : undefined;
+    if (refusal !== undefined) {
+      stderr(refusal);
+      return 2;
+    }
     if (command === "check") return await runCheck(args, stdout, options);
     if (command === "fix") return await runFix(args, stdout, stderr, options);
     if (command === "data") return await runData(args, stdout, stderr, options);

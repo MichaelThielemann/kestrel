@@ -2,8 +2,8 @@
 
 Every entry under `### Breaking` of the 6.0.0 section and later ends with `Upgrade rule:` and the ids of the rules
 in the [rule reference](docs/upgrading.md#rule-reference) of `kestrel upgrade` that recognise the change, or with
-`Upgrade rule: none, by hand` when no rule does and the entry itself describes what to change. The ids are checked
-against the rule reference.
+`Upgrade rule: none, by hand` when no rule does and the entry itself describes what to change. The ids of the 7.0.0
+section and later are checked against the rule reference.
 
 ## Unreleased
 
@@ -135,6 +135,19 @@ against the rule reference.
   behaviour. The `site@1` contract
   suite seeds exactly such a save, so an implementation tested against it runs the suite with the check off, as
   `site-default` does.
+
+  Upgrade rule: none, by hand
+- `kestrel upgrade` upgrades from 6.x only. On a project below 6 (the installed `@michaelthielemann/kestrel`, the
+  range its `package.json` declares when nothing is installed, or `--from`) `check`, `fix`, `data` and `migrate`
+  exit with `2` and name `npx @michaelthielemann/kestrel-cli@6 upgrade`, which takes the project to 6.x first. The
+  rules for the jump from 5.8 to 6.0 are gone, among them `steps/removed`, `zod/record-key`, `zod/object-default`,
+  `deps/zod-range`, `model/underscore-field`, `pipelines/verified-user`, `pipelines/field-step`,
+  `delivery/export-llms`, `delivery/site-url`, `delivery/index-triggers`, `imports/removed-export`,
+  `imports/contract-helpers`, `types/breaking-signatures` and `responses/breaking-step-shapes`; each checked a 6.0
+  change that a project on 6.x already has, or that boot on 6.x reports by itself. The rules that report what a 6.x
+  project can still get wrong stay. An answers file kept from a run of the 6.x CLI can hold ids of the removed
+  rules' questions; they are now ignored with a warning instead of a note. Upgrade a 5.x project with the 6.x CLI
+  and `docs/upgrading.md` at the `v6.1.0` tag, then with this one.
 
   Upgrade rule: none, by hand
 

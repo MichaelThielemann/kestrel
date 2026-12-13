@@ -19,7 +19,7 @@ vi.mock("./scratch.ts", async () => {
 });
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const FIXTURE = join(HERE, "..", "__fixtures__", "minimal-5.8");
+const FIXTURE = join(HERE, "..", "__fixtures__", "minimal-6.0");
 
 describe("check and fix remove every scratch copy they create", () => {
   it("leaves no scratch directory behind after check completes", async () => {

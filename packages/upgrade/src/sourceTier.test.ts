@@ -7,6 +7,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { runCli } from "./cli-run.ts";
 import type { Rule, UpgradePlugin } from "./plugin.ts";
 import type { UpgradeReport } from "./report.ts";
+import { KESTREL_RANGE } from "./ruleHelpers.ts";
 
 let dir: string;
 beforeEach(async () => {
@@ -18,7 +19,7 @@ afterEach(async () => {
 
 describe("a needs: source rule runs even when the project itself never loaded", () => {
   it("bumps the dependency range with fix --write, for a backend project whose kestrel.config.ts throws on load", async () => {
-    await writeFile(join(dir, "package.json"), JSON.stringify({ name: "app", dependencies: { "@michaelthielemann/kestrel": "^5.8.0" } }, null, 2));
+    await writeFile(join(dir, "package.json"), JSON.stringify({ name: "app", dependencies: { "@michaelthielemann/kestrel": KESTREL_RANGE, "@michaelthielemann/kestrel-events-direct": "^5.8.0" } }, null, 2));
     await writeFile(join(dir, "kestrel.config.ts"), 'throw new Error("this project\'s own config throws on load");\n');
 
     const checkLines: string[] = [];
@@ -36,7 +37,7 @@ describe("a needs: source rule runs even when the project itself never loaded", 
     const code = await runCli(["fix", "--root", dir, "--write", "--yes"], { stdout: () => undefined, stderr: () => undefined });
     expect(code).toBe(1);
     const pkg = boundaryCast<{ dependencies: Record<string, string> }>(JSON.parse(readFileSync(join(dir, "package.json"), "utf8")), "json");
-    expect(pkg.dependencies["@michaelthielemann/kestrel"]).toBe("^6.0.0");
+    expect(pkg.dependencies["@michaelthielemann/kestrel-events-direct"]).toBe(KESTREL_RANGE);
   });
 
   it("still runs a plugin's own needs: source rule when the plugin's load() fails", async () => {
