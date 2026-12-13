@@ -19,7 +19,7 @@ export function createRendering(rt: Runtime) {
     const media = await rt.store.readMedia(mediaId);
     if (isErr(media)) return isErr(outcome) ? outcome : media;
     if (media.value !== null) return outcome;
-    const removed = await rt.engine.removeVariants(mediaId);
+    const removed = await rt.removal.removeVariants(mediaId);
     if (isErr(removed)) return removed;
     return ok(whenGone);
   }

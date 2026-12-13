@@ -218,7 +218,7 @@ export function createLeases(rt: Runtime) {
     const media = await rt.store.readMedia(mediaId);
     if (isErr(media)) return media;
     if (media.value === null) {
-      const removed = await rt.engine.removeVariants(mediaId);
+      const removed = await rt.removal.removeVariants(mediaId);
       return isErr(removed) ? removed : ok(undefined);
     }
     if (!eligible(media.value.contentType)) return ok(undefined);
