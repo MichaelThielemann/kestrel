@@ -13,9 +13,9 @@ const SECRET_NAME_PATTERN = /SECRET|TOKEN|PASSWORD|KEY|HASH/i;
 /** The salted fingerprint of a secret value as a recorded configuration and a backup manifest keep it. */
 export const fingerprintOf = (salt: string, value: string): string => createHash("sha256").update(salt + value).digest("hex");
 
-/** The names of environment variables whose values are kept only as fingerprints: those the host and `update.secretEnvNames` list. */
+/** The names of environment variables whose values are kept only as fingerprints: those the host lists as secret or as depended on by the stored data, and `update.secretEnvNames`. */
 export function secretEnvNames(host: HostFacts | undefined, update: UpdateSettings): Set<string> {
-  return new Set([...(host?.secretEnvNames ?? []), ...(update.secretEnvNames ?? [])]);
+  return new Set([...(host?.secretEnvNames ?? []), ...(host?.storedDataSecretEnvNames ?? []), ...(update.secretEnvNames ?? [])]);
 }
 
 /** Replaces the value of every secret variable in `env` by its fingerprint; a variable is secret by name, by a name the target already fingerprinted, or when it holds a credential of the tool. */

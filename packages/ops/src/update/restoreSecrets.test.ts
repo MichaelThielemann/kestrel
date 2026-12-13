@@ -48,6 +48,15 @@ describe("secret variables in a backup", () => {
     expect(manifest?.secrets?.salt).toMatch(/^[0-9a-f]{32}$/);
   });
 
+  it("fingerprints a variable only the host's stored-data list names, whatever its name looks like", async () => {
+    const s = await running({ SITE_NAME: "Studio", SEAL_PHRASE: "sealing-value" });
+    const ctx = await s.h.context({ command: "backup" });
+    ctx.host = { storedDataSecretEnvNames: ["SEAL_PHRASE"] };
+    const { id } = await backupOf(s, ctx);
+    const manifest = await readManifest(ctx, id);
+    expect(Object.keys(manifest?.secrets?.fingerprints ?? {})).toEqual(["SEAL_PHRASE"]);
+  });
+
   it("leaves the salt and the fingerprints out of the --json output of backup create and names the variables", async () => {
     const s = await running();
     let stdout = "";
