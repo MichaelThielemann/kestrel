@@ -421,6 +421,9 @@ An update to the next major runs that major's CLI, one major after the other.
 
 ## 6.x → 7.0
 
+`kestrel upgrade check --from 6.1.0` lists a 7.0 break that fails the boot as `boot/<code>`; the changes below are
+the ones a project has to act on. Each is also an entry under `### Breaking` of the changelog.
+
 ### Step schemas
 
 The validator behind every step's `input` and `query` evaluates `maxItems`, `maxProperties`,
@@ -448,10 +451,6 @@ property in an answer, accepted by 6.x, now fails boot; take the property out of
 is refused. Remove any other keyword, or express it with the supported ones (an `allOf` of object
 schemas becomes one schema with the merged `properties` and `required`) and check the rest in the
 step.
-## 6.x -> 7.0
-
-`kestrel upgrade check --from 6.1.0` lists a 7.0 break that fails the boot as `boot/<code>`; the changes below are
-the ones a project has to act on. Each is also an entry under `### Breaking` of the changelog.
 
 ### Step arguments of the `site.*` reads
 
