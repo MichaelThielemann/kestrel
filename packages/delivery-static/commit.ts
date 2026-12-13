@@ -140,8 +140,10 @@ export function createCommit(rt: Runtime) {
         const keys = Object.values(work.written);
         const removed = await rt.removal.removeFiles(work.renderPath, keys);
         if (isErr(removed)) {
-          logged("could not remove the files of a render that lost, the recovery pass removes them", { ...output, path: work.renderPath })(removed);
-          logged("could not record the files of a render that lost, they stay until removed by hand", { ...output, path: work.renderPath })(await rt.removal.recordLostRender(renderId, work.renderPath, keys));
+          const recorded = await rt.removal.recordLostRender(renderId, work.renderPath, keys);
+          const where = { ...output, path: work.renderPath };
+          if (isErr(recorded)) logger.error("delivery/static: could not remove the files of a render that lost and could not record them, they stay until removed by hand", { ...where, error: removed.error.message, recordError: recorded.error.message });
+          else logger.error("delivery/static: could not remove the files of a render that lost, the recovery pass removes them", { ...where, error: removed.error.message });
         }
       }
     }

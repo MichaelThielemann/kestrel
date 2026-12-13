@@ -616,7 +616,8 @@ The pass waits while delivered outputs are marked or rendering or a published do
 locale, lists them in `undelivered` of the result and of `delivery.readStaleStatus`, and runs once per database;
 afterwards only types and locales removed later are unpublished.
 
-Before switching, list what it will take offline, on a `persistence-sqlite` copy of the database:
+Before switching, run `kestrel upgrade data` on a copy of the database: [`data/undelivered-outputs`](#data-undelivered-outputs)
+names the count per type and locale of the rows that will go offline. To list them by hand on a `persistence-sqlite` copy:
 
 ```
 SELECT type, locale, COUNT(*) FROM delivery_publish_status WHERE state <> 'deleted' GROUP BY type, locale;
@@ -841,6 +842,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`data/json-body-limit`](#data-json-body-limit) | data | none (warning) | a stored document of a content collection whose columns add up to more than the JSON body limit (`http.maxJsonBodyBytes`, 1 MiB by default, or `http.maxBodyBytes` if smaller), which no editor can save from 7.0 on |
 | [`data/column-type`](#data-column-type) | data | none (error) | a field of the content model whose `persistence-sqlite` column is stored as the other kind of type, text against number, which 7.0 refuses to open |
 | [`data/password-hash`](#data-password-hash) | data | none (error / warning) | an `authn-multi` account whose stored password hash checks no password: a `scrypt$` hash with more than three parts, which can no longer sign in from 7.0 (error), or one that already fails on 6.x (warning) |
+| [`data/undelivered-outputs`](#data-undelivered-outputs) | data | none (warning) | a `delivery-static` status row that is not `deleted` and whose type is not in `types` or whose locale is not in the content model's `locales`, which the first `delivery.resumeStale` of 7.0 unpublishes |
 | [`steps/closed-event-input`](#steps-closed-event-input) | source | manual | an event-triggered pipeline's step closes its input schema |
 | [`modules/emits`](#modules-emits) | source | ask / auto / manual (warning) | a local module's heuristic `.emit(` calls, undeclared in `emits` |
 | [`modules/media-public-path`](#modules-media-public-path) | source | auto (warning) | `images-default`'s `publicPath` not matching `media-default`'s |
@@ -1327,6 +1329,18 @@ There is no fix. Raise `http.maxJsonBodyBytes` (and `maxBodyBytes` to at least t
 the document. A collection outside the content model is not measured; the query under
 [Request body limits](#request-body-limits) does the same for any `persistence-sqlite` table.
 
+#### data-undelivered-outputs
+`data/undelivered-outputs` reads the status rows of `delivery-static` (`delivery_publish_status`) that are not `deleted`
+and counts, per type and locale, those whose type is not a key of the configured `types` or whose locale is not one of
+the content model's `locales` (a model without locales delivers the locale `""`; without a content model only the types
+are compared). From 7.0 the first `delivery.resumeStale` unpublishes exactly these rows and removes their files after
+`claimTtlSeconds`, also when the type or locale was removed in an earlier version. One finding names the count per type
+and locale, up to ten groups. It reads the status table of the verified copy only, and reports nothing without the
+`delivery-static` module in the config or without the table.
+
+There is no fix. Add the type to `types` or the locale to the content model's `locales` before the update to keep those
+outputs online; otherwise they go offline, and `delivery.publishAll` for the type delivers its pages again.
+
 #### data-column-type
 `data/column-type` takes each field of the content model that has a storage type (`content-default` gives one for every
 field; a plugin's `dataModel` names it in `type`), looks up the column of that name in the table of its collection, one
@@ -1508,7 +1522,8 @@ plugin when that file does not load by itself (it reads environment variables th
 import only a host package resolves) or is absent. When neither loads, the checks that read a module
 config do not run, and this finding names the cause and each check with the modules whose config it
 reads: `data/redirect-reserved-paths` (`redirects-default`), `data/site-media-leftovers`
-(`blobstore-filesystem`, `delivery-static`), `data/blobstore-tmp-suffix` (`blobstore-filesystem`) and,
+(`blobstore-filesystem`, `delivery-static`), `data/blobstore-tmp-suffix` (`blobstore-filesystem`),
+`data/undelivered-outputs` (`delivery-static`) and,
 unless the host plugin provides a `dataModel` hook, the underscore-field count and
 `data/translation-slug` (`content-default`, `site-default`). A project with no `kestrel.config.ts` and
 no host plugin is unaffected; those checks simply have nothing to read. Error severity, with or without

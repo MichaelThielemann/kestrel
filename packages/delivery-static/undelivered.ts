@@ -55,6 +55,15 @@ export function createUndelivered(rt: Runtime) {
 
   const isOutside = (row: Pick<StatusRow, "type" | "locale">): boolean => !deliveredTypes.includes(row.type) || !deliveredLocales.includes(row.locale);
 
+  const countOutside = async (): Promise<Result<number, DeliveryError>> => {
+    const live = { state: { ne: "deleted" } };
+    const inside = await db.count(STATUS, { ...live, type: { in: deliveredTypes }, locale: { in: deliveredLocales } });
+    if (isErr(inside)) return err(dbFailure(inside.error));
+    const all = await db.count(STATUS, live);
+    if (isErr(all)) return err(dbFailure(all.error));
+    return ok(Math.max(0, all.value - inside.value));
+  };
+
   const retireUndelivered = async (): Promise<Result<UndeliveredCount[], DeliveryError>> => {
     const types = [...deliveredTypes].sort();
     const localeList = [...deliveredLocales].sort();
@@ -78,11 +87,9 @@ export function createUndelivered(rt: Runtime) {
     };
     let pending = 0;
     if (sweeping) {
-      const counted = await walkOutside((rows) => {
-        pending += rows.length;
-        return Promise.resolve(ok());
-      });
+      const counted = await countOutside();
       if (isErr(counted)) return counted;
+      pending = counted.value;
     } else {
       for (const filter of filters) {
         const counted = await db.count(STATUS, filter);

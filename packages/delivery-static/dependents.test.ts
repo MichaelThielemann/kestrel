@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Content, ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import { createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
@@ -945,7 +945,9 @@ describe("delivery/static dependencies: a render that loses its compare-and-swap
     held.release();
     expectOk(await rendering);
     blobs.failing = false;
-    expect(h.logger.errors.some((e) => e.includes("could not remove the files of a render that lost"))).toBe(true);
+    const lost = h.logger.errors.filter((e) => e.includes("a render that lost"));
+    expect(lost).toHaveLength(1);
+    expect(lost[0]).toContain("the recovery pass removes them");
     expect(expectOk(await h.db.count(STATE, { id: { like: "lost-render:%" } }))).toBe(1);
 
     expectOk(await h.delivery.resumeStale());
@@ -961,6 +963,27 @@ describe("delivery/static dependencies: a render that loses its compare-and-swap
     expect(h.html("/programm")).toBeNull();
     expect(h.html("/programm-neu")).toContain("Programm");
     expect(expectOk(await h.db.count(STATE, { id: { like: "lost-render:%" } }))).toBe(0);
+  });
+
+  it("a loser whose file cannot be removed and whose record cannot be written logs once, saying the files stay", async () => {
+    const blobs = switchableRemoves(memoryBlobs());
+    const fake = createFakePersistence();
+    const db: Persistence = { ...fake, createOne: (c, d) => (c === STATE && String(d.id).startsWith("lost-render:") ? Promise.resolve(err(failure("TRANSIENT", "state unavailable"))) : fake.createOne(c, d)) };
+    const h = await harness({ blobs, db });
+    const ids = await seed(h);
+    expectOk(await h.delivery.markDependents("speakers", [ids.grace]));
+    const held = h.reading.hold(ids.programm);
+    const rendering = h.delivery.republishOutput({ type: "pages", docId: ids.programm, locale: "de" });
+    await held.reached;
+    expectOk(await h.content.update("pages", ids.programm, { slug: "programm-neu" }, { locale: "de" }));
+    expectOk(await h.delivery.publish("pages", ids.programm));
+    blobs.failing = true;
+    held.release();
+    expectOk(await rendering);
+    const lost = h.logger.errors.filter((e) => e.includes("a render that lost"));
+    expect(lost).toHaveLength(1);
+    expect(lost[0]).toContain("they stay until removed by hand");
+    expect(lost[0]).not.toContain("the recovery pass removes them");
   });
 
   it("a recorded loser whose path an output owns by the next recovery pass removes nothing", async () => {
@@ -1768,6 +1791,21 @@ describe("delivery/static: outputs of types and locales that are no longer deliv
     expect(await h.marked()).toEqual([]);
     expect(expectOk(await h.delivery.resumeStale()).undelivered).toEqual([{ type: "posts", locale: "de", count: 1 }]);
     expect((await h.row(ids.programm, "de"))?.state).toBe("live");
+  });
+
+  it("a pass that waits for marked outputs counts the outputs outside the delivered set without reading the status rows", async () => {
+    const fake = createFakePersistence();
+    const blobs = memoryBlobs();
+    const before = await harness({ db: fake, blobs });
+    await seed(before);
+    await injectLive(before, liveRow("posts", "p1", "de", "/posts/eins"));
+    expectOk(await before.delivery.markAll("pages"));
+
+    const findMany = vi.spyOn(fake, "findMany");
+    const h = await harness({ db: fake, blobs });
+    for (let pass = 0; pass < 3; pass++) expect(expectOk(await h.delivery.resumeStale()).undelivered).toEqual([]);
+    expect(h.logger.infos.some((w) => w.includes("waits while delivered outputs are marked"))).toBe(true);
+    expect(findMany.mock.calls.filter(([collection, filter]) => collection === STATUS && Object.keys(filter).join() === "state")).toEqual([]);
   });
 
   it("the first pass on an empty database records the sweep without unpublishing anything", async () => {

@@ -20,6 +20,7 @@ import { jsonBodyLimitFindings } from "./dataJsonBodyLimit.ts";
 import { passwordHashFindings } from "./dataPasswordHash.ts";
 import { redirectReservedPathFindings } from "./dataRedirects.ts";
 import { reservedFieldCounts, reservedFieldFindings } from "./dataReservedFields.ts";
+import { undeliveredOutputFindings } from "./dataUndeliveredOutputs.ts";
 import { isRecord } from "./guards.ts";
 import type { DataContentField, DataContentModel, DataContentType, DataRoute, UpgradePlugin } from "./plugin.ts";
 import { detectPlugin } from "./pluginRules.ts";
@@ -179,6 +180,7 @@ const CONFIG_CHECKS: ReadonlyArray<{ rule: string; modules: readonly string[] }>
   { rule: "data/redirect-reserved-paths", modules: ["redirects-default"] },
   { rule: "data/site-media-leftovers", modules: ["blobstore-filesystem", "delivery-static"] },
   { rule: "data/blobstore-tmp-suffix", modules: ["blobstore-filesystem"] },
+  { rule: "data/undelivered-outputs", modules: ["delivery-static"] },
 ];
 
 const MODEL_CHECKS: ReadonlyArray<{ rule: string; modules: readonly string[] }> = [
@@ -676,6 +678,7 @@ export async function runDataStep(dbFile: string, root: string, plugins: readonl
     let fromPlugin: Finding[];
     let translationSlugs: Finding[];
     let redirectRules: Finding[];
+    let undelivered: Finding[];
     let mediaIds: Set<string>;
     let configs: ModuleConfigs;
     try {
@@ -693,13 +696,14 @@ export async function runDataStep(dbFile: string, root: string, plugins: readonl
       mediaLayout = await storageFindings(root, copy, db, plugins, configs);
       translationSlugs = await translationSlugFindings(db, contentModel);
       redirectRules = await redirectReservedPathFindings(db, configs.configs.get("redirects-default"));
+      undelivered = undeliveredOutputFindings(copy, configs.configs.get("delivery-static"), contentModel);
       fromPlugin = await pluginDataFindings(db, root, plugin, contentModel);
       mediaIds = await mediaIdsOf(db);
     } finally {
       db.close();
     }
     const blobs = await blobstoreFindings(root, configs, mediaIds);
-    const findings = [...queued.findings, ...underscoreFieldFindings(counts), ...reservedFieldFindings(reservedFields), ...bodyLimit, ...columnTypes, ...passwordHashes, ...mediaLayout, ...translationSlugs, ...redirectRules, ...blobs, ...dataModelIssues, ...fromPlugin];
+    const findings = [...queued.findings, ...underscoreFieldFindings(counts), ...reservedFieldFindings(reservedFields), ...bodyLimit, ...columnTypes, ...passwordHashes, ...mediaLayout, ...translationSlugs, ...redirectRules, ...undelivered, ...blobs, ...dataModelIssues, ...fromPlugin];
     const report: UpgradeReport = {
       schema: 1,
       tool: { name: "kestrel-upgrade", version: toolVersion() },

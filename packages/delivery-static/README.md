@@ -471,10 +471,10 @@ existed, such as the first pass after upgrading to 7.0) unpublishes every status
 outside the delivered types or locales, whenever it was removed; a site without locales delivers the locale `""`, so
 rows of a locale it had before lie outside. The pass waits as described below while delivered outputs are marked or
 rendering, and records the sweep as done only once it has run, so it runs once per database. Before the
-upgrade, list what it will take offline with
+upgrade, `kestrel upgrade data` lists what it will take offline (rule `data/undelivered-outputs`); by hand,
 `SELECT type, locale, COUNT(*) FROM delivery_publish_status WHERE state <> 'deleted' GROUP BY type, locale`
-on a `persistence-sqlite` database and compare it with `types` and the locales of the content model; add a type or
-locale back to keep its outputs online. When a type leaves `types` or a locale leaves `locales` after the set was recorded, the recovery
+on a `persistence-sqlite` database shows the same rows to compare with `types` and the locales of the content model.
+Add a type or locale back to keep its outputs online. When a type leaves `types` or a locale leaves `locales` after the set was recorded, the recovery
 pass turns every status row of that type or locale that is not `deleted` into a `deleted` row, and the tombstone sweep
 of a pass at least `claimTtlSeconds` later removes its files, except at a path a delivered output serves by then. Each
 pass counts the rows of the removed types and locales that are not `deleted` and reads them only when there are any,

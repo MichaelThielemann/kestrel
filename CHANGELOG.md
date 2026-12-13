@@ -17,9 +17,9 @@ section and later are checked against the rule reference.
   are marked or rendering or a published document has no output yet, runs once per database and leaves the check
   for removed types and locales unchanged afterwards. Before, an output of a type or locale removed before the first
   recorded set stayed online until it was removed by hand. Before the update, list the types and locales of the
-  status rows that are not `deleted` (see the delivery-static README) and add back a type or locale whose outputs
-  must stay online.
-  Upgrade rule: none, by hand
+  status rows that are not `deleted` with `kestrel upgrade data` and add back a type or locale whose outputs must
+  stay online.
+  Upgrade rule: `data/undelivered-outputs`
 - `core`, `h3`: `http.maxJsonBodyBytes` defaults to 1 MiB (1048576). Every request body that is not
   `multipart/form-data` above it answers 413 before the pipeline runs, on every route, also on a route whose pipeline
   reads files; multipart keeps `maxBodyBytes`, and the limit never exceeds `maxBodyBytes`. Before, such a body was
