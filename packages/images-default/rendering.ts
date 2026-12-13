@@ -1,0 +1,243 @@
+import type { MediaFile } from "@michaelthielemann/kestrel-contracts/media";
+import { contentMatchesMediaType } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
+import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
+import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
+import type { Runtime } from "./runtime.ts";
+import { cropOf, errorMessage, fileOf, NO_ATTEMPTS_LEFT, publicTypeOf, RENDERABLE, renderedCropOf, slotOf, TIMED_OUT } from "./helpers.ts";
+import type { Lease, Original, RenderSignals, Variant } from "./types.ts";
+import { PRUNED, VARIANTS } from "./collections.ts";
+import { parseCrop } from "./framing.ts";
+import { contentTypeOf, type Planned, type Rendered } from "./generate.ts";
+import { type Size, spec } from "./sizes.ts";
+
+export function createRendering(rt: Runtime) {
+  const { config, blobs, db, logger, renderImage, now, maxAttempts } = rt.env;
+  const { state } = rt;
+  const { removing } = state;
+
+  async function settleWrites<T>(mediaId: string, outcome: Result<T, KestrelError>, whenGone: T): Promise<Result<T, KestrelError>> {
+    const media = await rt.store.readMedia(mediaId);
+    if (isErr(media)) return isErr(outcome) ? outcome : media;
+    if (media.value !== null) return outcome;
+    const removed = await rt.engine.removeVariants(mediaId);
+    if (isErr(removed)) return removed;
+    return ok(whenGone);
+  }
+
+  async function renderWithin(original: Uint8Array, contentType: string, size: Size, planned: Planned): Promise<Result<Rendered, KestrelError>> {
+    if (!contentMatchesMediaType(original, contentType)) return err(failure("VALIDATION", `the original's content does not match its media type ${contentType}`));
+    const timedOut = (): Result<Rendered, KestrelError> => err(failure("TRANSIENT", `${TIMED_OUT} after ${config.renderTimeoutMs}ms`));
+    const settled = renderImage(original, size, planned, { timeoutSeconds: Math.max(1, Math.ceil(config.renderTimeoutMs / 1000)), limitInputPixels: config.limitInputPixels }).then(
+      (rendered) => ({ rendered }),
+      (cause: unknown) => ({ cause }),
+    );
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const expiry = new Promise<"timeout">((resolve) => {
+      timer = setTimeout(() => resolve("timeout"), config.renderTimeoutMs);
+    });
+    try {
+      const outcome = await Promise.race([settled, expiry]);
+      if (outcome === "timeout") return timedOut();
+      if ("cause" in outcome && outcome.cause instanceof Error && outcome.cause.message.startsWith("timeout")) return timedOut();
+      if ("cause" in outcome) return err(failure("VALIDATION", errorMessage(outcome.cause), { cause: outcome.cause }));
+      if (outcome.rendered.data.byteLength === 0) return err(failure("VALIDATION", "the render produced no bytes"));
+      return ok(outcome.rendered);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function renderable(row: Variant, size: Size): boolean {
+    return row.spec === spec(size) && RENDERABLE.has(row.state);
+  }
+
+  async function renderItem(lease: Lease, item: MediaFile, signals: RenderSignals): Promise<Result<Variant[], KestrelError>> {
+    const mediaId = item.id;
+    const { touch } = signals;
+    const stored = await rt.store.rowsOfItem(mediaId);
+    if (isErr(stored)) return stored;
+    const byName = stored.value;
+
+    let original: Original | null = null;
+    const missing = state.effective.filter((size) => !byName.has(size.name));
+    if (missing.length > 0) {
+      const dims = await rt.engine.originalDimensions(item);
+      if (isErr(dims)) return dims;
+      if (dims.value === null) {
+        const gone = await rt.engine.missingOriginal(item);
+        return isErr(gone) ? gone : ok([]);
+      }
+      const { decodable, ow, oh } = dims.value;
+      original = dims.value.original;
+      const framed = await rt.store.readFraming(mediaId);
+      if (isErr(framed)) return framed;
+      const fresh = await rt.engine.newRows(item, missing, decodable, ow, oh, framed.value);
+      if (isErr(fresh)) return fresh;
+      const created = await db.createMany<Variant>(VARIANTS, fresh.value);
+      if (isErr(created)) return created;
+      for (const row of created.value) {
+        const taken = await db.deleteMany(PRUNED, { slot: slotOf(item.id, fileOf(row)) });
+        if (isErr(taken)) return taken;
+      }
+      touch();
+      for (const row of created.value) byName.set(row.size, row);
+      if (!decodable) {
+        rt.leases.schedulePlacement(mediaId);
+        return ok(state.effective.flatMap((size) => byName.get(size.name) ?? []));
+      }
+    }
+
+    if (original === null && state.effective.some((size) => { const row = byName.get(size.name); return row !== undefined && renderable(row, size); })) {
+      const loaded = await rt.copies.loadOriginal(mediaId);
+      if (isErr(loaded)) return loaded;
+      if (loaded.value === null) {
+        const gone = await rt.engine.missingOriginal(item);
+        return isErr(gone) ? gone : ok([]);
+      }
+      original = loaded.value;
+    }
+
+    const results: Variant[] = [];
+    let stopped = false;
+    for (const size of state.effective) {
+      const row = byName.get(size.name);
+      if (row === undefined) continue;
+      if (original === null || stopped || !renderable(row, size) || removing.has(mediaId)) {
+        results.push(row);
+        continue;
+      }
+      const rendered = await renderVariant(lease, item, size, row, original, signals);
+      if (isErr(rendered)) {
+        if ([...byName.values()].some((stored) => stored.state === "planned")) rt.leases.schedulePlacement(mediaId);
+        return rendered;
+      }
+      if (rendered.value === "gone") continue;
+      if (rendered.value === null) {
+        results.push(row);
+        stopped = true;
+        continue;
+      }
+      results.push(rendered.value);
+      if (rendered.value.state !== "failed" && rendered.value.error?.startsWith(TIMED_OUT) === true) stopped = true;
+    }
+
+    if (results.some((row) => row.state === "planned")) rt.leases.schedulePlacement(mediaId);
+    return ok(results);
+  }
+
+  function failurePatch(row: Variant, attempts: number, message: string, landed: Partial<Variant>): Partial<Variant> {
+    return row.state === "planned" ? { error: message } : { state: attempts >= maxAttempts ? "failed" : "error", attempts, error: message, updatedAt: now(), ...landed };
+  }
+
+  function logFailure(row: Variant, size: Size): void {
+    if (row.state === "error") logger.error(`images: variant ${size.name} for media/${row.mediaId} failed, attempt ${row.attempts}`, { mediaId: row.mediaId, size: size.name, error: row.error });
+    if (row.state === "failed") logger.error(`images: variant ${size.name} for media/${row.mediaId} gave up after ${row.attempts} attempts`, { mediaId: row.mediaId, size: size.name, error: row.error });
+  }
+
+  async function recordFailure(row: Variant, size: Size, attempts: number, message: string, landed: Partial<Variant> = {}): Promise<Result<Variant | null, KestrelError>> {
+    const recorded = await rt.leases.updateAsRead(row, failurePatch(row, attempts, message, landed));
+    if (isErr(recorded) || recorded.value === null) return recorded;
+    logFailure(recorded.value, size);
+    return recorded;
+  }
+
+  async function writeRender(lease: Lease, row: Variant, rendered: Rendered, original: Original): Promise<Result<"written" | "lost" | { landed: KestrelError }, KestrelError>> {
+    const previous = config.publicCopy !== undefined && row.bytes > 0 ? await blobs.get(row.key) : ok(null);
+    if (isErr(previous)) return previous;
+    const stored = await blobs.put(row.key, rendered.data, { contentType: rendered.contentType });
+    if (isErr(stored)) return stored;
+    if (config.publicCopy === undefined) return ok("written");
+    const copied = await rt.copies.putCopy(lease.mediaId, fileOf(row), rendered.data, publicTypeOf(rendered.contentType));
+    if (!isErr(copied)) return ok("written");
+    const restored = previous.value === null ? await blobs.remove(row.key) : await blobs.put(row.key, previous.value, { contentType: contentTypeOf(row.format) });
+    const recopied = isErr(restored)
+      ? await rt.copies.putCopy(lease.mediaId, fileOf(row), rendered.data, publicTypeOf(rendered.contentType))
+      : previous.value === null
+        ? await rt.copies.putCopy(lease.mediaId, fileOf(row), original.data, original.publishedType)
+        : await rt.copies.putCopy(lease.mediaId, fileOf(row), previous.value, publicTypeOf(contentTypeOf(row.format)));
+    if (isErr(restored)) logger.error(`images: the earlier bytes of ${fileOf(row)} could not be put back after its public copy failed`, { mediaId: row.mediaId, error: restored.error.message });
+    if (isErr(recopied)) logger.error(`images: the public copy of ${fileOf(row)} could not be written after its first write failed`, { mediaId: row.mediaId, error: recopied.error.message });
+    const kept = await rt.leases.wroteHeld(lease);
+    if (!isErr(kept) && !kept.value) return ok("lost");
+    return isErr(restored) ? ok({ landed: copied.error }) : err(copied.error);
+  }
+
+  async function dropStaleRender(item: MediaFile, row: Variant, original: Original): Promise<Result<null | "gone", KestrelError>> {
+    const file = fileOf(row);
+    const owner = await rt.store.ownerOf(item.id, file);
+    if (isErr(owner)) return owner;
+    if (owner.value.row !== null) {
+      const handed = await rt.leases.handBack(item.id, true);
+      return isErr(handed) ? handed : ok(null);
+    }
+    const droppedBlob = await blobs.remove(row.key);
+    if (isErr(droppedBlob)) return droppedBlob;
+    if (config.publicCopy === undefined) return ok("gone");
+    if (owner.value.retired !== null) {
+      const put = await rt.copies.putCopy(item.id, file, original.data, original.publishedType);
+      return isErr(put) ? put : ok("gone");
+    }
+    const droppedCopy = await blobs.remove(rt.copies.copyKey(item.id, file));
+    return isErr(droppedCopy) ? droppedCopy : ok("gone");
+  }
+
+  async function recordWriteFailure(item: MediaFile, size: Size, row: Variant, original: Original, attempts: number, failed: KestrelError, landed: Rendered | null, signals: RenderSignals): Promise<Result<Variant | null | "gone", KestrelError>> {
+    const renders = (row.renders ?? 0) + 1;
+    const recorded = await recordFailure(row, size, attempts, failed.message, landed === null ? {} : { bytes: landed.data.byteLength, renderedCrop: cropOf(row), renders });
+    if (isErr(recorded)) return recorded;
+    if (recorded.value === null) {
+      const dropped = await dropStaleRender(item, row, original);
+      if (isErr(dropped) || dropped.value === "gone") return dropped;
+    } else if (landed !== null && row.state !== "planned" && (renders >= 2 || cropOf(row) !== renderedCropOf(row))) signals.recrop();
+    return err(failed);
+  }
+
+  async function countAttempt(row: Variant, size: Size): Promise<Result<Variant | null, KestrelError>> {
+    if (row.attempts >= maxAttempts) {
+      const abandoned = await rt.leases.updateAsRead(row, { state: "failed", error: NO_ATTEMPTS_LEFT, updatedAt: now() });
+      if (isErr(abandoned) || abandoned.value === null) return abandoned;
+      logFailure(abandoned.value, size);
+      return abandoned;
+    }
+    return rt.leases.updateAsRead(row, { attempts: row.attempts + 1 });
+  }
+
+  async function refundAttempt(counted: Variant, row: Variant): Promise<Result<null, KestrelError>> {
+    if (counted.attempts === row.attempts) return ok(null);
+    const refunded = await rt.leases.updateAsRead(counted, { attempts: row.attempts });
+    return isErr(refunded) ? refunded : ok(null);
+  }
+
+  async function renderVariant(lease: Lease, item: MediaFile, size: Size, read: Variant, original: Original, signals: RenderSignals): Promise<Result<Variant | null | "gone", KestrelError>> {
+    let row = read;
+    if (read.state !== "planned") {
+      const counted = await countAttempt(read, size);
+      if (isErr(counted) || counted.value === null) return isErr(counted) ? counted : ok(null);
+      if (counted.value.state === "failed") return counted;
+      row = counted.value;
+    }
+    const attempts = row.state === "planned" ? row.attempts + 1 : row.attempts;
+    const attempt = await renderWithin(original.data, item.contentType, size, { width: row.width, height: row.height, format: row.format, crop: parseCrop(row.crop) });
+    if (isErr(attempt)) return recordFailure(row, size, attempts, attempt.error.message);
+
+    const may = await rt.leases.mayWrite(lease, true);
+    if (isErr(may) || !may.value) return isErr(may) ? may : refundAttempt(row, read);
+    signals.touch();
+    const rendered = attempt.value;
+    const written = await writeRender(lease, row, rendered, original);
+    if (isErr(written)) return recordWriteFailure(item, size, row, original, attempts, written.error, null, signals);
+    if (written.value === "lost") return refundAttempt(row, read);
+    if (written.value !== "written") return recordWriteFailure(item, size, row, original, attempts, written.value.landed, rendered, signals);
+    const kept = await rt.leases.wroteHeld(lease);
+    if (isErr(kept) || !kept.value) return isErr(kept) ? kept : refundAttempt(row, read);
+
+    const renders = (row.renders ?? 0) + 1;
+    const committed = await rt.leases.updateAsRead(row, { state: "done", bytes: rendered.data.byteLength, attempts, error: null, updatedAt: now(), renderedCrop: cropOf(row), renders });
+    if (isErr(committed)) return committed;
+    if (committed.value === null) return dropStaleRender(item, row, original);
+    if (renders >= 2 || cropOf(row) !== renderedCropOf(row)) signals.recrop();
+    return committed;
+  }
+
+  return { settleWrites, renderItem };
+}
