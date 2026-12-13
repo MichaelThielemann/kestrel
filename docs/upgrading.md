@@ -728,6 +728,14 @@ after the machine's time, where 6.x restored it and reported the boot warning `g
 clocks of the machines that write the replica are right before the switch. When the start refuses, correct the
 clock, or move the named generation out of `<prefix>gen/` to start from the one before it.
 
+### backup-blobstore: `source` is required
+
+An entry of `backup-blobstore` without `source` stops the start (`invalid-module-config`); 6.x uploaded `file` itself
+and logged a warning. Add a step `persistence.snapshot:<path>` before `backup.run` in the pipeline that backs up, and
+set `source` to `<path>`: next to a running `persistence-sqlite` database the `-wal` file is not part of the file
+itself, so a copy of it can lose transactions or be unusable. `backup.run` answers 500 and uploads nothing when
+`source` names `file` itself and `<file>-wal` holds data.
+
 ### A storage fault makes the instance not ready
 
 `persistence-sqlite` turns `reportStorageFaults` on by default: after a call failed with a full disk, an I/O error,

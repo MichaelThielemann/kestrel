@@ -14,7 +14,7 @@ import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 export const configSchema = z
   .object({
     file: z.string().min(1),
-    source: z.string().min(1).optional(),
+    source: z.string().min(1).describe("The file backup.run uploads: a snapshot written by persistence.snapshot:<path> before it, so the copy is consistent while the database runs"),
     key: z.string().min(1),
     restoreOnStart: z.boolean().default(true),
     versions: z.number().int().min(0).default(24),
@@ -26,11 +26,8 @@ type BackupInstance = Backup & { lock: ProcessLock; reportedRestoreAt: () => num
 
 const NO_VERSIONS = "backup/blobstore: `restoreOnStart` is on with `versions: 0`, so a `backup.run` that stops between the upload of the backup and of its checksum leaves a backup that the start on an empty disk refuses, and no version exists to repair it from; the boot error names a repair in the store. A `backup.run` from an empty database replaces the only backup. Keep at least one version, whose checksum lets the start check the backup";
 
-const NO_SOURCE = "backup/blobstore: no `source` is set, so the file itself is uploaded; next to a running WAL database its -wal file is not part of the upload and the backup can lose transactions or be unusable. Set `source` to a snapshot written by `persistence.snapshot:<path>` before `backup.run`";
-
 async function start(cfg: Config, deps: Deps): Promise<Backup & { reportedRestoreAt: () => number | null }> {
   const blobs = deps.get(BLOBSTORE);
-  if (cfg.source === undefined) logWarn(deps.logger, NO_SOURCE, { file: cfg.file });
   if (cfg.restoreOnStart && cfg.versions === 0) logWarn(deps.logger, NO_VERSIONS, { file: cfg.file, key: cfg.key });
   const bootStartedAt = deps.bootStartedAt ?? Date.now();
   const record = (): void => markRestoredThisBoot(cfg.file, bootStartedAt, true);
@@ -101,7 +98,7 @@ export default defineModule({
       writes: ["result._databaseRestoredAt"],
       extendsOutput: { type: "object", properties: { _databaseRestoredAt: { type: ["number", "null"] } }, required: ["_databaseRestoredAt"] },
     },
-    run: { effect: "write", summary: "Back up the file", reads: [], writes: ["result"], output: { type: "object", properties: { key: { type: "string" }, size: { type: "number" }, versions: { type: "array", items: { type: "string" } } }, required: ["key", "size", "versions"] } },
+    run: { effect: "write", summary: "Back up the file", reads: [], writes: ["result"], errors: { 500: "no source is configured and the -wal file of file holds data, so nothing was uploaded" }, output: { type: "object", properties: { key: { type: "string" }, size: { type: "number" }, versions: { type: "array", items: { type: "string" } } }, required: ["key", "size", "versions"] } },
     restore: {
       effect: "write",
       summary: "Stage the latest or a chosen version next to the file; applied on the next start on the same disk, lost on an ephemeral disk",

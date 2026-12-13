@@ -1,0 +1,12 @@
+{
+  "name": "upgrade-fixture-backup-source",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@michaelthielemann/kestrel": "^6.1.0",
+    "@michaelthielemann/kestrel-backup-blobstore": "^6.1.0",
+    "@michaelthielemann/kestrel-blobstore-s3": "^6.1.0",
+    "@michaelthielemann/kestrel-events-inmemory": "^6.1.0",
+    "@michaelthielemann/kestrel-persistence-sqlite": "^6.1.0"
+  }
+}

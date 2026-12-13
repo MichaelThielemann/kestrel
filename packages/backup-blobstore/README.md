@@ -1,10 +1,10 @@
 # backup/blobstore
 Copies one local file (typically a SQLite snapshot) to `blobstore@1` and restores it to `file`.
-`source` (default: `file`) is what gets uploaded – point it at the snapshot written by
-`persistence.snapshot:<source>` so the backup is transactionally consistent. Without `source`, the
-file itself is uploaded byte for byte; next to a running `persistence-sqlite` database, which runs
-in WAL mode, the transactions still in `<file>-wal` are not part of that copy, so the backup can
-lose them or be unusable, and setup logs a warning. With
+`source` is required: it is what gets uploaded, the snapshot written by `persistence.snapshot:<source>`, so
+the backup is transactionally consistent. The file of a running `persistence-sqlite` database is not a
+consistent copy: it runs in WAL mode, and the transactions still in `<file>-wal` are not part of it. A
+`source` that names `file` itself, or a `createBackupBlobstore` caller that leaves it out, gets
+`Err(INTERNAL)` from `backup()` while `<file>-wal` holds data, with nothing uploaded. With
 `restoreOnStart` (default) the file is restored during setup when it is missing – for hosts with
 ephemeral disks such as Cloud Foundry. This module declares `before: [persistence@1]`, so it is set
 up before `persistence-sqlite` by declaration, regardless of where either module sits in
@@ -96,7 +96,8 @@ here and not there the mismatch shows only after this module has run without a l
 process that holds one, and it may have applied a pending restore or restored a missing file.
 
 Every step returns a `Result`. A blobstore `Err` (`Err(TRANSIENT)`, 503, `retryable`) passes
-through unchanged; a backup without a checksum or one that does not match it is `Err(CONFLICT)`, `backup.restore` with an unknown or missing backup key is `Err(NOT_FOUND)`
+through unchanged; `backup.run` answers `Err(INTERNAL)` (500, not retryable, nothing uploaded) when no snapshot is
+the source and the `-wal` file next to the database holds data; a backup without a checksum or one that does not match it is `Err(CONFLICT)`, `backup.restore` with an unknown or missing backup key is `Err(NOT_FOUND)`
 (`no backup at <key>`), an unrecognised `key` in the payload is `Err(VALIDATION)`.
 `restoreWhenMissing`/`applyPendingRestore` (called from `setup`) still throw on a real blobstore or
 filesystem failure – a boot error, not a request.
@@ -104,7 +105,7 @@ filesystem failure – a boot error, not a request.
 | Step | reads | writes | errors |
 |---|---|---|---|
 | `backup.checkRestored` | – | `result._databaseRestoredAt` | – |
-| `backup.run` | – | `result` | `TRANSIENT` |
+| `backup.run` | – | `result` | `INTERNAL`, `TRANSIENT` |
 | `backup.restore` | – | `result` | `VALIDATION`, `NOT_FOUND`, `TRANSIENT` |
 | `backup.listVersions` | – | `result` | `TRANSIENT` |
 
@@ -119,7 +120,7 @@ Not included: continuous replication (see `replication-sqlite`), restore without
 | Config | Type | Required | Default |
 |---|---|---|---|
 | `file` | string | yes | – |
-| `source` | string | no | – |
+| `source` | string | yes | – |
 | `key` | string | yes | – |
 | `restoreOnStart` | boolean | no | `true` |
 | `versions` | integer | no | `24` |
@@ -128,7 +129,7 @@ Not included: continuous replication (see `replication-sqlite`), restore without
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|
 | `backup.checkRestored` | When the latest restore of the file was a prepared restore or a restore of a missing file from a periodic backup, by this module or another one (adds `_databaseRestoredAt`, the start of the boot that wrote it or null, to the result) | – | `result._databaseRestoredAt` | – | { _databaseRestoredAt: number \| null, … } | – | – | no |
-| `backup.run` | Back up the file | – | `result` | – | { key: string, size: number, versions: string[], … } | – | – | no |
+| `backup.run` | Back up the file | – | `result` | – | { key: string, size: number, versions: string[], … } | 500 no source is configured and the -wal file of file holds data, so nothing was uploaded | – | no |
 | `backup.restore` | Stage the latest or a chosen version next to the file; applied on the next start on the same disk, lost on an ephemeral disk | – | `result` | { key?: string } | { key: string, size: number, file: string, pending: true, appliedOnRestart: true, … } | 400 unknown version; 404 no backup; 409 the backup has no checksum or does not match it | – | no |
 | `backup.listVersions` | List backup versions | – | `result` | – | { versions: string[], … } | – | – | no |
 

@@ -1,12 +1,13 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { dirname, resolve } from "node:path";
 import type { Blobstore, BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 
 export interface Config {
   file: string;
+  /** The file `backup()` uploads, a snapshot written by `persistence.snapshot:<path>`. Without it, or naming `file` itself, `backup()` uploads `file` and refuses while `<file>-wal` holds data. */
   source?: string | undefined;
   key: string;
   restoreOnStart: boolean;
@@ -14,7 +15,8 @@ export interface Config {
 }
 
 export interface Backup {
-  backup(): Promise<Result<{ key: string; size: number; versions: string[] }, BlobstoreError>>;
+  /** `INTERNAL` when `source` is missing or names `file` and `<file>-wal` holds data, since the file alone is then not a consistent copy of the database; nothing is uploaded. */
+  backup(): Promise<Result<{ key: string; size: number; versions: string[] }, BlobstoreError | KestrelError<"INTERNAL">>>;
   /** A backup without a checksum, such as one a release before 6.1 wrote, or one that does not match its checksum on a second read either is refused with `CONFLICT`; one that changed while it was read with `TRANSIENT`. `key` itself also passes with the checksum of the newest version. */
   prepareRestore(key?: string): Promise<Result<{ prepared: true; key: string; size: number; file: string }, KestrelError<"NOT_FOUND" | "TRANSIENT" | "CONFLICT">>>;
   /** Downloads the latest backup when the file is missing; `beforeCommit` runs after the download, before the download takes the place of the file. Throws, leaving no file, when the backup matches neither its checksum nor the one of the newest version; the error names how to repair the store without a running app. */
@@ -171,6 +173,10 @@ export function createBackupBlobstore(config: Config, blobs: Blobstore, now: () 
   return {
     key: config.key,
     async backup() {
+      if (config.source === undefined || resolve(config.source) === resolve(config.file)) {
+        const pending = await sizeOf(`${config.file}-wal`);
+        if (pending > 0) return err(failure("INTERNAL", `backup/blobstore: ${config.file}-wal holds ${pending} bytes, so ${config.file} alone is not a consistent copy of the database and nothing was uploaded. Set \`source\` to a snapshot written by \`persistence.snapshot:<path>\` before \`backup.run\``, { details: { file: config.file, walBytes: pending } }));
+      }
       const data = new Uint8Array(await readFile(config.source ?? config.file));
       if (config.versions > 0) {
         const putVersion = await putAfterChecksum(versionKey(config.key, now()), data);
@@ -214,6 +220,15 @@ export function createBackupBlobstore(config: Config, blobs: Blobstore, now: () 
 
 function isErrno(cause: unknown): cause is NodeJS.ErrnoException {
   return cause instanceof Error;
+}
+
+async function sizeOf(file: string): Promise<number> {
+  try {
+    return (await stat(file)).size;
+  } catch (err) {
+    if (isErrno(err) && err.code === "ENOENT") return 0;
+    throw err;
+  }
 }
 
 export async function exists(file: string): Promise<boolean> {

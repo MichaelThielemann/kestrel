@@ -68,7 +68,7 @@ function deps(blobs: Blobstore, root: string, bootStartedAt: number = Date.now()
 }
 
 function skippedConfig(file: string) {
-  return { file, key: "backups/db", restoreOnStart: true, versions: 0 };
+  return { file, source: `${file}.snapshot`, key: "backups/db", restoreOnStart: true, versions: 0 };
 }
 
 function infoLogger(): { infos: { message: string; data?: Record<string, unknown> }[]; logger: Logger } {

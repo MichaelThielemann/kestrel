@@ -262,7 +262,7 @@ describe("the 5.8.1 upgrade fixture restored into an empty directory", () => {
       config: {
         modules: [
           { use: "./blobs", config: { root: blobRoot } },
-          { use: "@michaelthielemann/kestrel-backup-blobstore", config: { file, key: "backups/kestrel.db" } },
+          { use: "@michaelthielemann/kestrel-backup-blobstore", config: { file, source: join(work, "snapshot.db"), key: "backups/kestrel.db" } },
           { use: "@michaelthielemann/kestrel-persistence-sqlite", config: { file } },
         ],
         triggers: [],

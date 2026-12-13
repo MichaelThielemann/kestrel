@@ -323,6 +323,14 @@ section and later are checked against the rule reference.
   with their exact name; `importUser` still compares names as stored. A host or script that creates accounts whose
   names differ only by letter case must give them distinct names.
   Upgrade rule: none, by hand
+- `backup-blobstore`: `source` is required. A module entry without it fails `boot()` with `invalid-module-config`; 6.x
+  uploaded `file` itself and logged one warning at setup, which is gone. Next to a running `persistence-sqlite` the
+  `-wal` file is not part of that upload, so the copy can lose transactions or be unusable: write a snapshot with
+  `persistence.snapshot:<path>` before `backup.run` and set `source` to `<path>`. `backup()` of `kestrel-backup-blobstore/impl`
+  answers `INTERNAL` (500, not retryable) and uploads nothing when `source` is missing or names `file` and `<file>-wal`
+  holds data; its error type is now `BlobstoreError | KestrelError<"INTERNAL">`, so does `backup.run`, which declares
+  the 500.
+  Upgrade rule: `boot/<code>`
 
 ### Added
 

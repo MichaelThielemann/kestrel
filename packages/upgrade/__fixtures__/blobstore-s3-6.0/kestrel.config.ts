@@ -12,7 +12,7 @@ export default defineConfig({
     { use: "@michaelthielemann/kestrel-images-default", config: {} },
     { use: "@michaelthielemann/kestrel-delivery-static", config: { types: {} } },
     { use: "@michaelthielemann/kestrel-replication-sqlite", config: { file: "./data/replica.db" } },
-    { use: "@michaelthielemann/kestrel-backup-blobstore", config: { file: "./data/kestrel.db", key: "kestrel-backup" } },
+    { use: "@michaelthielemann/kestrel-backup-blobstore", config: { file: "./data/kestrel.db", source: "./data/snapshot.db", key: "kestrel-backup" } },
   ],
   triggers: [],
 });
