@@ -43,12 +43,6 @@ function pipelinesRunning(ctx: RuleContext, step: string): string[] {
   return ctx.project.input.pipelines.filter((def) => pipelineSteps(def.steps).some((s) => s.split(":")[0] === step)).map((def) => def.name);
 }
 
-function anonymousGrants(ctx: RuleContext, permission: string): boolean {
-  const authz = moduleEntry(ctx, "authz-roles");
-  if (authz === undefined || !isRecord(authz.config) || !Array.isArray(authz.config.anonymous)) return false;
-  return authz.config.anonymous.some((p) => p === permission || p === "*");
-}
-
 const IMAGES_RESUME_CRON_RULE_ID = "pipelines/images-resume-cron";
 
 /** `pipelines/images-resume-cron`: images-default's availability now depends on the background repair pass (`images.resume`) running on a schedule. */
@@ -126,29 +120,6 @@ export const mediaDeleteOrderRule: Rule = {
   },
 };
 
-const ANONYMOUS_MEDIA_LIST_RULE_ID = "runtime/anonymous-media-list";
-
-/** `runtime/anonymous-media-list`: an anonymous `media.read` grant no longer opens listing and folders — media-default's own `anonymousList: "all"` does that now. */
-export const anonymousMediaListRule: Rule = {
-  id: ANONYMOUS_MEDIA_LIST_RULE_ID,
-  check(ctx) {
-    if (!anonymousGrants(ctx, "media.read")) return [];
-    const mediaDefault = moduleEntry(ctx, "media-default");
-    if (mediaDefault === undefined) return [];
-    const anonymousList = stringConfig(mediaDefault.config, "anonymousList") ?? "ids";
-    if (anonymousList === "all") return [];
-    return [
-      infoFinding(
-        ANONYMOUS_MEDIA_LIST_RULE_ID,
-        ANONYMOUS_MEDIA_LIST_RULE_ID,
-        'authz-roles grants anonymous media.read, but media-default\'s anonymousList is "ids" (the default): an anonymous caller can still only fetch media by explicit ids, not list or browse folders (401)',
-        'set media-default\'s anonymousList to "all" to let anonymous callers list and browse folders too, or leave it as is if that is intended',
-        { module: mediaDefault.use },
-        upgradingDocs("runtime-anonymous-media-list"),
-      ),
-    ];
-  },
-};
 const MEDIA_COLLECTION = "media_items";
 
 const REFERENCES_MEDIA_TARGET_RULE_ID = "modules/references-media-target";
@@ -182,35 +153,10 @@ export const referencesMediaTargetRule: Rule = {
   },
 };
 
-const IMAGES_VARIANTS_CHANGED_RULE_ID = "events/images-variants-changed";
-
-/** `events/images-variants-changed`: images-default announces a changed variant set as its own event, `images.variantsChanged`, never as `media.updated`. */
-export const imagesVariantsChangedRule: Rule = {
-  id: IMAGES_VARIANTS_CHANGED_RULE_ID,
-  check(ctx) {
-    if (!hasModule(ctx, "images-default")) return [];
-    const triggers = ctx.project.input.config.triggers.flatMap((t) => ("event" in t ? [t] : []));
-    const onVariants = new Set(triggers.filter((t) => t.event === "images.variantsChanged").map((t) => t.pipeline));
-    const pipelines = [...new Set(triggers.filter((t) => t.event === "media.updated" && !onVariants.has(t.pipeline)).map((t) => t.pipeline))];
-    return pipelines.map((pipeline) =>
-      infoFinding(
-        `${IMAGES_VARIANTS_CHANGED_RULE_ID}:${pipeline}`,
-        IMAGES_VARIANTS_CHANGED_RULE_ID,
-        `pipeline "${pipeline}" runs on media.updated; images-default announces that an item's variants changed (placed, a size added or changed, a size pruned, a re-crop rendered, the focus changed, or any render that gave a variant a new ?v= (a changed size or format, a repair by images.resume, images.retryFailed, a size registered again after a prune)) as images.variantsChanged, never as media.updated`,
-        `if "${pipeline}" should also react to variant changes (it re-renders pages that show media, for one), add the trigger { event: "images.variantsChanged", pipeline: "${pipeline}" }`,
-        { pipeline },
-        upgradingDocs("events-images-variants-changed"),
-      ),
-    );
-  },
-};
-
 export const mediaRules: readonly Rule[] = [
   referencesMediaTargetRule,
-  imagesVariantsChangedRule,
   mediaPublicPathRule,
   mediaRepairRule,
   imagesResumeCronRule,
   mediaDeleteOrderRule,
-  anonymousMediaListRule,
 ];

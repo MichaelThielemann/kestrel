@@ -143,7 +143,8 @@ section and later are checked against the rule reference.
   rules for the jump from 5.8 to 6.0 are gone, among them `steps/removed`, `zod/record-key`, `zod/object-default`,
   `deps/zod-range`, `model/underscore-field`, `pipelines/verified-user`, `pipelines/field-step`,
   `delivery/export-llms`, `delivery/site-url`, `delivery/index-triggers`, `imports/removed-export`,
-  `imports/contract-helpers`, `types/breaking-signatures` and `responses/breaking-step-shapes`; each checked a 6.0
+  `imports/contract-helpers`, `types/breaking-signatures`, `responses/breaking-step-shapes`,
+  `runtime/anonymous-media-list` and `events/images-variants-changed`; each checked a 6.0
   change that a project on 6.x already has, or that boot on 6.x reports by itself. The rules that report what a 6.x
   project can still get wrong stay. An answers file kept from a run of the 6.x CLI can hold ids of the removed
   rules' questions; they are now ignored with a warning instead of a note. Upgrade a 5.x project with the 6.x CLI

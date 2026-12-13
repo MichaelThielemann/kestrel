@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -9,7 +9,7 @@ import type { ModelFieldsLocator, StepListLocator } from "./edits.ts";
 import type { LoadedProject, RuleContext } from "./plugin.ts";
 import { upgradingDocs } from "./ruleHelpers.ts";
 import { readFileOrUndefined } from "./rules.ts";
-import { busSubscriberQueueRule, deliveryDependentsRule } from "./ruleInfo.ts";
+import { busSubscriberQueueRule, ctxDoneTerminalOutputRule, deliveryDependentsRule, trustedProxiesRule } from "./ruleInfo.ts";
 import { emitsRule, eventPayloadRule } from "./ruleEmitsEvents.ts";
 
 function fakeModule(name: string, emits: readonly string[] = []): ModuleDefinition {
@@ -246,5 +246,52 @@ describe("info rules", () => {
       pipelines: [...publishing.pipelines, { name: "pageDependents", steps: ["delivery.markDependents:pages"] }, { name: "resumeStalePages", steps: ["delivery.resumeStale"] }, { name: "republishOutput", steps: ["delivery.republishOutput"] }],
     });
     expect(await deliveryDependentsRule.check(contextFor(p))).toEqual([]);
+  });
+  async function withHttp(http: unknown): Promise<LoadedProject> {
+    const p = await project({});
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion
+    return { ...p, input: { ...p.input, config: { ...p.input.config, http: http as never } } };
+  }
+
+  it("http/trusted-proxies names a forwarding policy that relies on the loopback default", async () => {
+    for (const http of [{ trustProxy: true }, { trustedHeader: "x-real-ip" }]) {
+      const findings = await trustedProxiesRule.check(contextFor(await withHttp(http)));
+      expect(findings).toHaveLength(1);
+      expect(findings[0]?.severity).toBe("info");
+      expect(findings[0]?.message).toContain("trustedProxies");
+      expect(findings[0]?.docs).toBe(upgradingDocs("http-trusted-proxies"));
+    }
+  });
+
+  it("http/trusted-proxies stays quiet without a forwarding policy or with trustedProxies set", async () => {
+    for (const http of [undefined, null, {}, { trustProxy: false }, { trustProxy: true, trustedProxies: ["10.0.0.0/8"] }]) {
+      expect(await trustedProxiesRule.check(contextFor(await withHttp(http)))).toEqual([]);
+    }
+  });
+
+  it("steps/ctx-done-terminal-output fires for a local module calling ctx.done(", async () => {
+    const file = join(dir, "notes.ts");
+    await writeFile(file, 'steps: () => ({ create: async (ctx) => ctx.done({ id: "x" }) })\n');
+    const p = await project({ moduleFiles: { "notes/local": file } });
+    const findings = await ctxDoneTerminalOutputRule.check(contextFor(p));
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.message).toContain("terminalOutput");
+    expect(findings[0]?.docs).toBe(upgradingDocs("steps-ctx-done-terminal-output"));
+  });
+
+  it("steps/ctx-done-terminal-output stays quiet for a module that never calls ctx.done(", async () => {
+    const file = join(dir, "notes.ts");
+    await writeFile(file, "steps: () => ({ create: async (ctx) => ok(ctx) })\n");
+    const p = await project({ moduleFiles: { "notes/local": file } });
+    expect(await ctxDoneTerminalOutputRule.check(contextFor(p))).toEqual([]);
+  });
+
+  it("steps/ctx-done-terminal-output stays quiet for an installed package's own file, reached through a pnpm-style node_modules layout", async () => {
+    const pkgDir = join(dir, "node_modules", ".pnpm", "@michaelthielemann+kestrel-events-direct@6.0.0", "node_modules", "@michaelthielemann", "kestrel-events-direct");
+    await mkdir(join(pkgDir, "dist"), { recursive: true });
+    const file = join(pkgDir, "dist", "index.js");
+    await writeFile(file, 'exports.steps = () => ({ create: async (ctx) => ctx.done({ id: "x" }) });\n');
+    const p = await project({ moduleFiles: { "events/direct": file } });
+    expect(await ctxDoneTerminalOutputRule.check(contextFor(p))).toEqual([]);
   });
 });

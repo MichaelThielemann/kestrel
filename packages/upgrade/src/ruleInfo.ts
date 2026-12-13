@@ -52,4 +52,30 @@ export const deliveryDependentsRule: Rule = {
   },
 };
 
-export const INFO_RULES: readonly Rule[] = [busSubscriberQueueRule, deliveryDependentsRule];
+/** `steps/ctx-done-terminal-output`: a local module calling `ctx.done()` needs `terminalOutput` on that step's `describe()` entry; boot cannot detect a missing one. */
+export const ctxDoneTerminalOutputRule: Rule = {
+  id: "steps/ctx-done-terminal-output",
+  check(ctx) {
+    const findings: Finding[] = [];
+    for (const [moduleName, file] of localModuleFiles(ctx)) {
+      const source = ctx.readFile(file);
+      if (source === undefined || !source.includes("ctx.done(")) continue;
+      findings.push(infoFinding(`steps/ctx-done-terminal-output:${moduleName}`, "steps/ctx-done-terminal-output", `module "${moduleName}" calls ctx.done(); a step that ends the run this way without declaring terminalOutput fails that run in every mode, one whose early result does not match its terminalOutput fails under validateOutput, and boot cannot see either by itself`, "add terminalOutput (the same schema as output when the early result has that shape) to every step that calls ctx.done()", { file, module: moduleName }, upgradingDocs("steps-ctx-done-terminal-output")));
+    }
+    return findings;
+  },
+};
+
+/** `http/trusted-proxies`: forwarding headers count only from `http.trustedProxies`, which defaults to loopback, so a proxy on another address makes every request look like it came from the proxy. */
+export const trustedProxiesRule: Rule = {
+  id: "http/trusted-proxies",
+  check(ctx) {
+    const http: unknown = ctx.project.input.config.http;
+    if (!isRecord(http) || http.trustedProxies !== undefined) return [];
+    const policy = http.trustProxy === true ? "http.trustProxy" : typeof http.trustedHeader === "string" ? "http.trustedHeader" : undefined;
+    if (policy === undefined) return [];
+    return [infoFinding("http/trusted-proxies", "http/trusted-proxies", `${policy} is set without http.trustedProxies; forwarding headers count only from a peer in trustedProxies, which defaults to loopback, so a proxy connecting from any other address is ignored and every request is attributed to the proxy`, "if the proxy does not connect over loopback, list its address or network in http.trustedProxies; a warning in the log names each peer whose forwarding headers were ignored", { file: ctx.project.configFile }, upgradingDocs("http-trusted-proxies"))];
+  },
+};
+
+export const INFO_RULES: readonly Rule[] = [busSubscriberQueueRule, deliveryDependentsRule, ctxDoneTerminalOutputRule, trustedProxiesRule];

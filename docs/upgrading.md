@@ -565,11 +565,9 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`modules/emits`](#modules-emits) | source | ask / auto / manual (warning) | a local module's heuristic `.emit(` calls, undeclared in `emits` |
 | [`modules/media-public-path`](#modules-media-public-path) | source | auto (warning) | `images-default`'s `publicPath` not matching `media-default`'s |
 | [`modules/references-media-target`](#modules-references-media-target) | source | auto (warning) / none (info) | a `references-default` target reading `media_items`, or any other collection, directly |
-| [`events/images-variants-changed`](#events-images-variants-changed) | source | none (info) | a pipeline on `media.updated` that does not also listen to `images.variantsChanged` |
 | [`pipelines/media-repair`](#pipelines-media-repair) | source | auto (info) | `publicCopy` set with no pipeline running the public-copy repair |
 | [`pipelines/images-resume-cron`](#pipelines-images-resume-cron) | source | manual (warning) | `images-default` configured with no cron-triggered `images.resume` |
 | [`pipelines/media-delete-order`](#pipelines-media-delete-order) | source | auto (warning) / none (info) | an images cleanup step running before the media delete it follows from, or a folder delete not raising `media.deleted` |
-| [`runtime/anonymous-media-list`](#runtime-anonymous-media-list) | source | none (info) | anonymous `media.read` granted while `anonymousList` stays `"ids"` |
 | [`data/translation-slug`](#data-translation-slug) | data | manual (error) | a stored translation of a routed type that is published without a slug of its own, or below a page without a slug in its locale |
 | [`data/media-layout`](#data-media-layout) | data | none (error / warning) | media or variant rows in the 5.x storage shape, found by the storage migrations `media-default` and `images-default` export; `kestrel upgrade migrate` converts them |
 | [`data/redirect-reserved-paths`](#data-redirect-reserved-paths) | data | manual (warning) | a stored `redirects-default` rule or automatic redirect whose source can match a reserved path (`/admin`, `/api`, `/media` unless `reservedPaths` says otherwise) |
@@ -579,6 +577,8 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`pipelines/query-body-member`](#pipelines-query-body-member) | source | manual (warning) / none (info) | a step reading a member of its own input schema from the query without declaring it, every undeclared input member of a step on a `GET` or `HEAD` route, and an HTTP pipeline running `migrations.apply` |
 | [`runtime/user-cleanup-guard`](#runtime-user-cleanup-guard) | load | manual (warning) | an HTTP route running `audit.anonymize` or `revisions.reassignAuthor` without `authn.requireAbsentUser` before it |
 | [`delivery/dependents`](#delivery-dependents) | source | none (info) | `delivery-static` publishing on events without marking dependent outputs |
+| [`steps/ctx-done-terminal-output`](#steps-ctx-done-terminal-output) | source | none (info) | a local module calling `ctx.done()` |
+| [`http/trusted-proxies`](#http-trusted-proxies) | source | none (info) | `http.trustProxy` or `http.trustedHeader` set without `http.trustedProxies` |
 | [`delivery/restore-check`](#delivery-restore-check) | load | none (info) | a pipeline running `delivery.checkBuild` without the `checkRestored` step of a `replication-sqlite`/`backup-blobstore` on the persistence-sqlite file directly before it |
 | [`site/routed-slug-unique`](#site-routed-slug-unique) | load | auto (error / warning) | a `unique` slug field on a type in `site-default`'s `routes` |
 | [`site/path-events`](#site-path-events) | load | manual (error / warning) | `routes` without an `events@1` provider, or without a pipeline on `site.pathsMoved` |
@@ -655,14 +655,6 @@ dangling reference instead of an existing one. A target on any other collection 
 finding: `{ collection }` is meant for a collection the project owns itself, and data another module
 owns is read through that module's contract.
 
-#### events-images-variants-changed
-`images-default` announces that an item's variants changed — it placed the item, a size was added or
-changed, a size was pruned, a re-crop or another render that changed a variant's `?v=` is at its path, or the focus changed — as its own event `images.variantsChanged` (`{ id: null, ids,
-identity: null, params: {} }`), never as `media.updated`, which belongs to the pipeline that edits a
-medium. A pipeline triggered by `media.updated` that should also follow variant changes, such as one
-running `delivery.markDependents:media`, needs a second trigger on `images.variantsChanged`; the info
-finding names the trigger to add for each such pipeline.
-
 #### pipelines-media-repair
 `publicCopy` set needs a pipeline running `media.syncPublic` / `images.syncPublic`, or the public
 copy tree drifts from what is stored without ever repairing itself. Auto when the project has a
@@ -691,11 +683,6 @@ public copy or a private blob behind. Auto-swaps the two steps' own text in plac
 read; manual otherwise. A separate, info-only finding fires when a pipeline runs
 `media.removeFolder` without `events.emit:media.deleted` afterwards, since a subscriber (a
 `delivery.markDependents:media` pipeline, for one) never sees the deleted ids.
-
-#### runtime-anonymous-media-list
-`authz-roles` grants anonymous `media.read`, but `media-default`'s own `anonymousList` stays at its
-`"ids"` default: an anonymous caller can still only fetch media by explicit ids, not browse the full
-listing or folders (401). Set `anonymousList: "all"` to restore that too, if intended.
 
 #### data-translation-slug
 In 6.0.0 a locale is served only through its own slug: a translation published without one has no path,
@@ -815,6 +802,21 @@ output stale. The `delivery-static` README ("Dependent outputs") shows the
 wiring for both render modes. Outputs rendered before the upgrade have no recorded dependencies and are
 re-rendered on every change until they render once; run "Publish all" (`delivery.publishAll`) or
 `delivery.checkBuild` once after upgrading to record them all.
+
+#### steps-ctx-done-terminal-output
+A local module calls `ctx.done()`. A step that ends the run this way without declaring
+`terminalOutput` fails that run with `INTERNAL` in every mode; under `validateOutput`, one whose
+early result does not match its `terminalOutput` fails too. Boot cannot see the call by itself, so
+the rule names every local module whose source calls it. Declare `terminalOutput` on each such step's
+`describe()` entry, with the same schema as `output` when the early result has that shape.
+
+#### http-trusted-proxies
+`http.trustProxy` or `http.trustedHeader` is set, but `http.trustedProxies` is not. Forwarding headers
+count only from a peer in `trustedProxies`, which defaults to loopback (`127.0.0.0/8`, `::1`). A
+proxy that connects from another address — another host, a container network — is ignored, every
+request is attributed to the proxy's address (one rate-limit key for all clients, and an allowlist
+decides on the proxy), and the server logs `forwarding header from <peer> ignored` once per peer and
+hour. List the proxy's address or network in `http.trustedProxies`.
 
 #### delivery-orphan-removal
 Older versions could leave a page's HTML at its old path after a failed render followed by a slug

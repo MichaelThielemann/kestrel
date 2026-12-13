@@ -7,7 +7,7 @@ import { applyEdits } from "./apply.ts";
 import type { LoadedProject, RuleContext } from "./plugin.ts";
 import { upgradingDocs } from "./ruleHelpers.ts";
 import { readFileOrUndefined } from "./rules.ts";
-import { anonymousMediaListRule, imagesResumeCronRule, imagesVariantsChangedRule, mediaDeleteOrderRule, mediaPublicPathRule, referencesMediaTargetRule } from "./ruleMedia.ts";
+import { imagesResumeCronRule, mediaDeleteOrderRule, mediaPublicPathRule, referencesMediaTargetRule } from "./ruleMedia.ts";
 import { mediaRepairRule } from "./ruleMediaCopy.ts";
 
 interface ModuleSpec {
@@ -51,7 +51,6 @@ function contextFor(p: LoadedProject): RuleContext {
 }
 const MEDIA_DEFAULT = "@michaelthielemann/kestrel-media-default";
 const IMAGES_DEFAULT = "@michaelthielemann/kestrel-images-default";
-const AUTHZ_ROLES = "@michaelthielemann/kestrel-authz-roles";
 const REFERENCES = "@michaelthielemann/kestrel-references-default";
 
 function applied(p: LoadedProject, edits: Parameters<typeof applyEdits>[1]): string {
@@ -327,36 +326,6 @@ describe("pipelines/media-delete-order", () => {
   });
 });
 
-describe("runtime/anonymous-media-list", () => {
-  it("does not fire without authz-roles granting anonymous media.read", async () => {
-    const p = await project([{ use: MEDIA_DEFAULT, config: {} }]);
-    expect(await anonymousMediaListRule.check(contextFor(p))).toEqual([]);
-  });
-
-  it("does not fire without media-default configured", async () => {
-    const p = await project([{ use: AUTHZ_ROLES, config: { anonymous: ["media.read"] } }]);
-    expect(await anonymousMediaListRule.check(contextFor(p))).toEqual([]);
-  });
-
-  it("does not fire once anonymousList is set to all", async () => {
-    const p = await project([
-      { use: MEDIA_DEFAULT, config: { anonymousList: "all" } },
-      { use: AUTHZ_ROLES, config: { anonymous: ["media.read"] } },
-    ]);
-    expect(await anonymousMediaListRule.check(contextFor(p))).toEqual([]);
-  });
-
-  it("fires when anonymous grants media.read but anonymousList stays the ids default", async () => {
-    const p = await project([
-      { use: MEDIA_DEFAULT, config: {} },
-      { use: AUTHZ_ROLES, config: { anonymous: ["media.read"] } },
-    ]);
-    const findings = await anonymousMediaListRule.check(contextFor(p));
-    expect(findings).toHaveLength(1);
-    expect(findings[0]?.severity).toBe("info");
-  });
-});
-
 describe("modules/references-media-target", () => {
   it("does not fire without references-default, or for a content target", async () => {
     expect(await referencesMediaTargetRule.check(contextFor(await project([{ use: MEDIA_DEFAULT, config: {} }])))).toEqual([]);
@@ -387,28 +356,5 @@ describe("modules/references-media-target", () => {
     expect(findings).toHaveLength(1);
     expect(findings[0]?.severity).toBe("info");
     expect(findings[0]?.message).toContain("shop_products");
-  });
-});
-
-describe("events/images-variants-changed", () => {
-  it("does not fire without images-default, or when the pipeline also listens to images.variantsChanged", async () => {
-    const triggers = [{ event: "media.updated", pipeline: "mediaDependents" }];
-    expect(await imagesVariantsChangedRule.check(contextFor(await project([{ use: MEDIA_DEFAULT, config: {} }], { triggers })))).toEqual([]);
-    const both = [...triggers, { event: "images.variantsChanged", pipeline: "mediaDependents" }];
-    expect(await imagesVariantsChangedRule.check(contextFor(await project([{ use: IMAGES_DEFAULT, config: {} }], { triggers: both })))).toEqual([]);
-  });
-
-  it("notes each pipeline on media.updated that does not also listen to images.variantsChanged", async () => {
-    const triggers = [
-      { event: "media.updated", pipeline: "mediaDependents" },
-      { event: "media.updated", pipeline: "auditMedia" },
-      { event: "images.variantsChanged", pipeline: "auditMedia" },
-    ];
-    const findings = await imagesVariantsChangedRule.check(contextFor(await project([{ use: IMAGES_DEFAULT, config: {} }], { triggers })));
-    expect(findings).toHaveLength(1);
-    expect(findings[0]).toMatchObject({ rule: "events/images-variants-changed", severity: "info", where: { pipeline: "mediaDependents" }, docs: upgradingDocs("events-images-variants-changed") });
-    expect(findings[0]?.suggestion).toContain('{ event: "images.variantsChanged", pipeline: "mediaDependents" }');
-    expect(findings[0]?.message).toContain("a re-crop rendered, the focus changed");
-    expect(findings[0]?.message).toContain("any render that gave a variant a new ?v= (a changed size or format, a repair by images.resume, images.retryFailed, a size registered again after a prune)");
   });
 });
