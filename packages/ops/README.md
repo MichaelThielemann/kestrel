@@ -47,6 +47,15 @@ failure, such as a frozen backup whose app does not become ready again), usage e
 entry that cannot be written after the work is done is a warning on stderr and changes neither the document
 nor the exit code.
 
+Every rebuild of a replica generation (a backup, a restore, the plan and the loss reports of an update) checks the
+snapshot and segments against their checksums. A generation whose `sealed.json` names a Kestrel version is rebuilt
+only from objects with a checksum and refused otherwise; in any other generation, which a release before 6.1 or a
+placement wrote, an object without a checksum is applied unchecked, while every checksum that exists is still
+checked. Such a rebuild is reported once per generation and run on stderr (`generation <name> was rebuilt with <n>
+object(s) that carry no checksum, …`), and the `--json` document carries `uncheckedRebuilds: [{ generation, count
+}]`, `count` being the most objects one rebuild of the generation applied unchecked; the field is absent when every
+object was checked.
+
 ## kestrel.environments.json
 One file in the project root describes every environment. It holds no secret values, only where they come
 from.
@@ -385,7 +394,8 @@ starts the app. Its `kestrel-ops/restore@1` document carries `point` (`generatio
 A promoted generation is a `VACUUM INTO` copy without `-wal`, named `gen/<yyyymmddThhmmssZ>/snapshot.db` by
 the store's time rounded up to the next second and at least one second after the newest generation. That
 plain time name is listed and restored by every replication runtime, which takes the newest generation by
-name. Next to it, written after the snapshot as the last file of the placement, `origin.json` (`{ kind,
+name. Its checksum `snapshot.db.sha256` is written before the snapshot. Next to it, written after the snapshot as
+the last file of the placement, `origin.json` (`{ kind,
 source, requestedAt, nonce }`, `requestedAt` as ISO 8601) lets a runtime that understands it
 report the restore through `replication.checkRestored`, so `delivery.checkBuild` renders every output again,
 and acknowledge it with an `applied.json` in the promoted generation carrying the same nonce once the run that

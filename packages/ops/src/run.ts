@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { createBackup, listBackups, prune, unpin, verifyBackup } from "./backup.ts";
 import { projectFacts } from "./bundle.ts";
-import { messageOf, type OpsContext } from "./context.ts";
+import { messageOf, type OpsContext, type UncheckedRebuild } from "./context.ts";
 import { resolveCredential, type CommandRunner } from "./credentials.ts";
 import { ENVIRONMENTS_FILE, environmentProblems, loadEnvironments, updateSettings, type Environment, type StorageConfig } from "./environments.ts";
 import { OpsError } from "./errors.ts";
@@ -310,6 +310,8 @@ export interface ContextRequest {
   project: OpsContext["project"];
   redactor: Redactor;
   out: Output;
+  /** Collects the generations the command rebuilds without a checksum; default a new list. */
+  uncheckedRebuilds?: UncheckedRebuild[];
 }
 
 /** A context for one command and what the command releases when it ends. */
@@ -367,6 +369,7 @@ export async function openContext(options: RunOptions, request: ContextRequest):
       project: request.project,
       poll: options.poll ?? {},
       readyTimeoutMs: options.readyTimeoutMs ?? updateSettings(environment).readyTimeoutSeconds * 1000,
+      uncheckedRebuilds: request.uncheckedRebuilds ?? [],
     };
     const opened = workspace;
     return {
@@ -395,8 +398,9 @@ export async function runOps(argv: readonly string[], options: RunOptions = {}):
   const stderr = options.stderr ?? ((t: string) => process.stderr.write(t));
   const json = argv.includes("--json");
   const out = createOutput(redactor, stdout, stderr, json);
+  const uncheckedRebuilds: UncheckedRebuild[] = [];
   const emit = (name: string, payload: Record<string, unknown>): void => {
-    if (json) stdout(redactor.document({ schema: `kestrel-ops/${name}@1`, ...payload }, 2) + "\n");
+    if (json) stdout(redactor.document({ schema: `kestrel-ops/${name}@1`, ...payload, ...(uncheckedRebuilds.length > 0 ? { uncheckedRebuilds } : {}) }, 2) + "\n");
   };
   let cmd: Command;
   let parsed: Parsed;
@@ -434,6 +438,7 @@ export async function runOps(argv: readonly string[], options: RunOptions = {}):
       project: options.project ?? (cmd.name === "backup-create" || cmd.name === "restore" || cmd.name === "restore-at" ? projectFacts(root) : { versions: {}, lockfileSha256: null }),
       redactor,
       out,
+      uncheckedRebuilds,
     });
     ctx = opened.ctx;
     const { journal } = ctx;

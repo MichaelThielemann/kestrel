@@ -86,11 +86,11 @@ describe("promote", () => {
     expect(promoted.nonce).toMatch(/^[0-9a-f]{32}$/);
   });
 
-  it("writes the snapshot first, then its checksum, and origin.json last, with requestedAt as ISO 8601", async () => {
+  it("writes the checksum first, then the snapshot, and origin.json last, with requestedAt as ISO 8601", async () => {
     const bucket = new MemoryBucket("order");
     const promoted = await promote(input(bucket));
     const base = `database/gen/${promoted.generation}/`;
-    expect(bucket.writes.filter((w) => w.key.startsWith(base)).map((w) => w.key.slice(base.length))).toEqual(["snapshot.db", "snapshot.db.sha256", "origin.json"]);
+    expect(bucket.writes.filter((w) => w.key.startsWith(base)).map((w) => w.key.slice(base.length))).toEqual(["snapshot.db.sha256", "snapshot.db", "origin.json"]);
     const origin: unknown = JSON.parse(new TextDecoder().decode(bucket.objects.get(`${base}origin.json`)?.data));
     expect(Reflect.get(Object(origin), "requestedAt")).toBe("2026-11-14T12:00:00.250Z");
   });

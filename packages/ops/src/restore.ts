@@ -1,7 +1,7 @@
 import { closeSync, existsSync, mkdirSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { acceptSeal, createBackup, entryCountMismatch, readManifest, verifyBackup, type BackupMode } from "./backup.ts";
-import { messageOf, recordQuietly, runtimeVersion, startTarget, stopTarget, type OpsContext } from "./context.ts";
+import { messageOf, recordQuietly, reportUnchecked, runtimeVersion, startTarget, stopTarget, type OpsContext } from "./context.ts";
 import { OpsError } from "./errors.ts";
 import { fixedLines, fixedText, literal } from "./redact.ts";
 import { Interrupted } from "./interrupt.ts";
@@ -206,7 +206,7 @@ export async function readCurrent(ctx: OpsContext, stoppedAt: number): Promise<C
   await acceptSeal(ctx, seal, stoppedAt);
   const file = ctx.workspace.path("current.db");
   try {
-    await buildDatabase(ctx.app, prefix, seal.listed, file);
+    reportUnchecked(ctx, await buildDatabase(ctx.app, prefix, seal.listed, file));
   } catch (cause) {
     if (cause instanceof OpsError) return { kind: "unreadable", reason: cause.message, unfinished };
     throw cause;
@@ -455,6 +455,7 @@ export async function restoreToLocal(ctx: OpsContext, options: LocalRestoreOptio
     const chosen = await replicaPoint(ctx, options.point);
     for (const line of cutWarnings(chosen)) ctx.out.warn(line);
     const built = await buildDatabase(ctx.app, ctx.env.app.replicaPrefix, buildable(chosen), source, chosen.at ?? undefined);
+    reportUnchecked(ctx, built);
     ctx.out.info(fixedText`generation ${literal(built.generation)} rebuilt up to ${literal(new Date(built.at).toISOString())} (${built.segments} segment(s))`);
   } else if (options.backupId === null) {
     const gens = await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll);
@@ -462,7 +463,7 @@ export async function restoreToLocal(ctx: OpsContext, options: LocalRestoreOptio
     for (const name of unfinished) ctx.out.warn(`generation ${name} is an unfinished placement of a restore that failed (a snapshot without origin.json); the copy holds the generation before it`);
     const newest = gens[gens.length - unfinished.length - 1];
     if (!newest) throw new OpsError(`the replica under ${ctx.env.app.replicaPrefix} has no generation${unfinished.length > 0 ? " besides the unfinished placement" : ""}`, 1, ctx.env.app.replicaPrefix);
-    await buildDatabase(ctx.app, ctx.env.app.replicaPrefix, await completeGeneration(ctx.app, ctx.env.app.replicaPrefix, newest, ctx.poll), source);
+    reportUnchecked(ctx, await buildDatabase(ctx.app, ctx.env.app.replicaPrefix, await completeGeneration(ctx.app, ctx.env.app.replicaPrefix, newest, ctx.poll), source));
   } else {
     const manifest = await readManifest(ctx, options.backupId);
     if (manifest === null) throw new OpsError(`backup ${options.backupId} does not exist or is incomplete`, 1, options.backupId);

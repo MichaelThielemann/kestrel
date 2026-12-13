@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { messageOf } from "../context.ts";
+import { messageOf, type UncheckedRebuild } from "../context.ts";
 import { projectFacts, releaseVersions, writeBundle } from "../bundle.ts";
 import { updateSettings } from "../environments.ts";
 import { OpsError } from "../errors.ts";
@@ -125,8 +125,9 @@ export async function runUpdate(argv: readonly string[], options: RunOptions = {
   const stderr = options.stderr ?? ((t: string) => process.stderr.write(t));
   const json = argv.includes("--json");
   const out = createOutput(redactor, stdout, stderr, json);
+  const uncheckedRebuilds: UncheckedRebuild[] = [];
   const emit = (schema: string, payload: Record<string, unknown>): void => {
-    if (json) stdout(redactor.document({ schema: `kestrel-ops/${schema}@1`, ...payload }, 2) + "\n");
+    if (json) stdout(redactor.document({ schema: `kestrel-ops/${schema}@1`, ...payload, ...(uncheckedRebuilds.length > 0 ? { uncheckedRebuilds } : {}) }, 2) + "\n");
   };
   if (argv[0] === "--help" || argv[0] === "-h" || argv[0] === "help") {
     stdout(`${UPDATE_USAGE}\n`);
@@ -161,7 +162,7 @@ export async function runUpdate(argv: readonly string[], options: RunOptions = {
     }
     const { envName, environment } = selectEnvironment(root, flagValue(parsed, "--env"));
     const project = options.project ?? projectFacts(root);
-    opened = await openContext(options, { envName, environment, root, runId, writing: sub !== "status", answersFile: flagValue(parsed, "--answers"), yes: parsed.flags.has("--yes"), keep: parsed.flags.has("--keep"), project, redactor, out });
+    opened = await openContext(options, { envName, environment, root, runId, writing: sub !== "status", answersFile: flagValue(parsed, "--answers"), yes: parsed.flags.has("--yes"), keep: parsed.flags.has("--keep"), project, redactor, out, uncheckedRebuilds });
     const base = opened.ctx;
     const target = base.target;
     if (!isUpdateTarget(target)) throw new OpsError(fixedText`the target adapter ${environment.target.adapter} of ${literal(envName)} cannot run an update: it does not stage, swap and verify a release`, 2, "target");

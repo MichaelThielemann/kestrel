@@ -307,14 +307,23 @@ export function updateEndToEnd(fresh: () => ScenarioStore): void {
   for (const ready of ["ready", "not-ready"] as const) {
     const ending = ready === "ready" ? "verifies the new release" : "after a failed verification starts 6.0.1 only on the cutover state promoted again";
     scenarioTest(`hops from the 6.0.1 fixture: prepare plans the storage migrations, deploy converts a copy of the cutover database and ${ending}`, async (task) => {
-      const s = await scenario(task, { version: "6.0.1", renders: false }, { version: "7.0.0", modules: true, ready }, { fixture: PREVIOUS_RELEASE });
+      const s = await scenario(task, { version: "6.0.1", renders: false, kestrelVersion: null, checksums: false }, { version: "7.0.0", modules: true, ready }, { fixture: PREVIOUS_RELEASE });
       const prepared = await s.update(["prepare"]);
       expectOk(prepared);
       const planned = boundaryCast<{ storage: Array<{ id: string }> }>(Reflect.get(Object(prepared.json.receipt), "plan"), "json").storage.map((m) => m.id);
+      expect(prepared.stderr).toContain("object(s) that carry no checksum");
       const deployed = await s.update(["deploy"]);
       const run = await s.run(ids(deployed));
       const migrated = run.records.find((r) => r.phase === "contentMigrations" && r.step === "storage-migrations" && r.state === "done");
       for (const id of planned) expect(JSON.stringify(migrated?.data)).toContain(id);
+      const unchecked = deployed.stderr.split("\n").filter((line) => line.includes("carry no checksum"));
+      expect(unchecked).toHaveLength(1);
+      const rebuilt: unknown = deployed.json.uncheckedRebuilds;
+      if (!Array.isArray(rebuilt) || rebuilt.length !== 1) throw new Error(`one unchecked rebuild expected, got ${JSON.stringify(rebuilt)}`);
+      const generation: unknown = Reflect.get(Object(rebuilt[0]), "generation");
+      const count: unknown = Reflect.get(Object(rebuilt[0]), "count");
+      expect(count).toBeGreaterThan(0);
+      expect(unchecked[0]).toContain(`generation ${String(generation)} was rebuilt with `);
       const logo = previousRelease.media.logo;
       if (logo === undefined) throw new Error("the fixture has no logo");
       expect(await s.store.head(logo.key)).not.toBeNull();

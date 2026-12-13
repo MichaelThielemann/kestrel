@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { acceptSeal, createBackup, readManifest, readSeal } from "../backup.ts";
-import { messageOf, recordQuietly, startTarget, stopTarget } from "../context.ts";
+import { messageOf, recordQuietly, reportUnchecked, startTarget, stopTarget } from "../context.ts";
 import { OpsError } from "../errors.ts";
 import { fromJsonl, hex, keys, parseJsonOrNull, type BlobEntry, type DerivedEntry, type Manifest, type SealState, type SiteEntry } from "../layout.ts";
 import { buildDatabase, completeGeneration, markerKey, promote, readAcknowledgement, refuseRuntimeBefore6, stableGenerations, type Promoted } from "../replica.ts";
@@ -386,7 +386,7 @@ async function liveLoss(ctx: UpdateContext, manifest: Manifest): Promise<LossRep
     const newest = (await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll)).at(-1);
     if (newest === undefined) return null;
     const current = ctx.workspace.path("current.db");
-    await buildDatabase(ctx.app, ctx.env.app.replicaPrefix, await completeGeneration(ctx.app, ctx.env.app.replicaPrefix, newest, ctx.poll), current);
+    reportUnchecked(ctx, await buildDatabase(ctx.app, ctx.env.app.replicaPrefix, await completeGeneration(ctx.app, ctx.env.app.replicaPrefix, newest, ctx.poll), current));
     const cutover = ctx.workspace.path("cutover.db");
     await downloadDb(ctx, manifest, cutover);
     return lossReport(current, cutover, manifest.source.lastFrameAt ?? manifest.createdAt);
@@ -404,9 +404,9 @@ async function writesSinceStart(ctx: UpdateContext, promoted: string, since: num
     const newest = gens.at(-1);
     if (placed === undefined || newest === undefined) throw new Error(`the promoted generation ${promoted} is not in the replica any more`);
     const current = ctx.workspace.path("current.db");
-    await buildDatabase(ctx.app, prefix, await completeGeneration(ctx.app, prefix, newest, ctx.poll), current);
+    reportUnchecked(ctx, await buildDatabase(ctx.app, prefix, await completeGeneration(ctx.app, prefix, newest, ctx.poll), current));
     const start = ctx.workspace.path("promoted.db");
-    await buildDatabase(ctx.app, prefix, await completeGeneration(ctx.app, prefix, placed, ctx.poll), start);
+    reportUnchecked(ctx, await buildDatabase(ctx.app, prefix, await completeGeneration(ctx.app, prefix, placed, ctx.poll), start));
     return lossReport(current, start, since);
   } catch (cause) {
     ctx.out.warn(`what the new release wrote since its start could not be read: ${messageOf(cause)}`);

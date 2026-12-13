@@ -1,4 +1,4 @@
-import { recordQuietly, runtimeVersion, stopTarget, type OpsContext } from "./context.ts";
+import { recordQuietly, reportUnchecked, runtimeVersion, stopTarget, type OpsContext } from "./context.ts";
 import { OpsError } from "./errors.ts";
 import { parseJsonOrNull } from "./layout.ts";
 import { buildable, cutWarnings, replicaPoint, type PointTarget, type ReplicaPoint } from "./point.ts";
@@ -149,6 +149,7 @@ async function restoreStopped(ctx: OpsContext, target: PointTarget, confirmed: R
   if (chosen.cut.join(",") !== confirmed.cut.join(",")) throw new OpsError(`the replica changed while the app stopped: generation ${chosen.generation.name} now lacks segment number(s) ${chosen.cut.join(", ") || "none"} right after the point, not ${confirmed.cut.join(", ") || "none"}; run the restore again`, 1, flagOf(target));
   const restoredDb = ctx.workspace.path("point.db");
   const built = await buildDatabase(ctx.app, ctx.env.app.replicaPrefix, buildable(chosen), restoredDb, chosen.at ?? undefined);
+  reportUnchecked(ctx, built);
   const point: RestoredPoint = { generation: built.generation, requestedAt: chosen.at, lastFrameAt: built.at, segments: built.segments };
   const time = new Date(built.at).toISOString();
   ctx.out.info(fixedText`generation ${literal(built.generation)} rebuilt up to ${literal(time)} (${built.segments} segment(s))`);

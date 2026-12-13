@@ -41,6 +41,27 @@ export interface OpsContext {
   poll: PollOptions;
   /** How long a start waits for the app's readiness check: `update.readyTimeoutSeconds` of the environment. */
   readyTimeoutMs: number;
+  /** The generations this run rebuilt with objects that carry no checksum; `--json` prints them as `uncheckedRebuilds`. */
+  uncheckedRebuilds?: UncheckedRebuild[];
+}
+
+/** A replica generation rebuilt with objects that carry no checksum, as releases before 6.1 wrote them. */
+export interface UncheckedRebuild {
+  generation: string;
+  /** The most snapshot and segments one rebuild of the generation applied without a checksum. */
+  count: number;
+}
+
+/** Reports a rebuild that applied objects without a checksum: one warning per generation and run, and an entry in {@link OpsContext.uncheckedRebuilds}. */
+export function reportUnchecked(ctx: OpsContext, built: { generation: string; unverified: number }): void {
+  if (built.unverified === 0) return;
+  const known = ctx.uncheckedRebuilds?.find((entry) => entry.generation === built.generation);
+  if (known !== undefined) {
+    known.count = Math.max(known.count, built.unverified);
+    return;
+  }
+  ctx.uncheckedRebuilds?.push({ generation: built.generation, count: built.unverified });
+  ctx.out.warn(`generation ${built.generation} was rebuilt with ${built.unverified} object(s) that carry no checksum, as a release before 6.1 wrote them, so they were not checked`);
 }
 
 /** The replication runtime version a target reports, or null when it cannot tell. */

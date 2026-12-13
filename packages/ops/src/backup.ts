@@ -1,6 +1,6 @@
 import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
-import { messageOf, REPLICATION_PACKAGE, runtimeVersion, startTarget, stopTarget, type OpsContext } from "./context.ts";
+import { messageOf, REPLICATION_PACKAGE, reportUnchecked, runtimeVersion, startTarget, stopTarget, type OpsContext } from "./context.ts";
 import { OpsError } from "./errors.ts";
 import { fixedLines, fixedText, literal } from "./redact.ts";
 import { openRuns, listRuns, RUN_STALE_MS } from "./journal.ts";
@@ -185,7 +185,7 @@ async function writeBackup(ctx: OpsContext, options: BackupOptions, mode: Exclud
   let db: Manifest["db"] = null;
   if (seal !== null) {
     const built = ctx.workspace.path(`${id}.source.db`);
-    await buildDatabase(ctx.app, app.replicaPrefix, seal.listed, built);
+    reportUnchecked(ctx, await buildDatabase(ctx.app, app.replicaPrefix, seal.listed, built));
     dbFile = ctx.workspace.path(`${id}.db`);
     vacuumInto(built, dbFile);
     const integrity = integrityCheck(dbFile);

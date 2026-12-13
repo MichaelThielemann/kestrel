@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
+import { BLOBSTORE, type Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { CONTENT, type Content, type ContentDocument, type ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import { ok as okResult } from "@michaelthielemann/kestrel-contracts/errors";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
@@ -11,7 +11,7 @@ import { SITE, type Site } from "@michaelthielemann/kestrel-contracts/site";
 import { createFakePersistence, matchesFilter } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import deliveryModule, { configSchema as deliveryConfig } from "@michaelthielemann/kestrel-delivery-static";
 import replicationModule, { configSchema as replicationConfig } from "@michaelthielemann/kestrel-replication-sqlite";
-import { createReplicationSqlite, restoreFromBlobs, type Replication } from "@michaelthielemann/kestrel-replication-sqlite/impl";
+import { checksumDocument, createReplicationSqlite, restoreFromBlobs, type Replication } from "@michaelthielemann/kestrel-replication-sqlite/impl";
 import type { Introspection, Manifest, RunObserver } from "@michaelthielemann/kestrel";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Contract } from "@michaelthielemann/kestrel/defineContract";
@@ -42,6 +42,8 @@ export interface FakeAppOptions {
   runtime: string;
   /** The version of `@michaelthielemann/kestrel` the app runs, which its seals and acknowledgements name; default `runtime`. null seals without it, as a runtime that does not know the field. */
   kestrelVersion?: string | null;
+  /** Whether the app writes the checksums of the replica and refuses to restore an object without one, as releases from 6.1 on do; default true. */
+  checksums?: boolean;
 }
 
 const TABLES = [
@@ -74,6 +76,19 @@ const PLAIN_RENDERER: Renderer = {
   formats: () => ["html"],
   render: async (input) => okResult({ data: `<h1>${String(input.document.title)}</h1>`, contentType: "text/html", extension: "html" }),
 };
+
+function withoutChecksums(blobs: Blobstore): Blobstore {
+  return {
+    ...blobs,
+    put: async (key, data, options) => (key.endsWith(".sha256") ? okResult(undefined) : blobs.put(key, data, options)),
+    get: async (key) => {
+      const read = await blobs.get(key);
+      if (!key.endsWith(".sha256") || isErr(read) || read.value !== null) return read;
+      const object = await blobs.get(key.slice(0, -".sha256".length));
+      return isErr(object) || object.value === null ? read : okResult(checksumDocument(object.value));
+    },
+  };
+}
 
 function providers(entries: ReadonlyArray<readonly [Contract<unknown>, unknown]>): Deps {
   const byName = new Map(entries.map(([contract, value]) => [contract.name, value]));
@@ -158,7 +173,7 @@ export class FakeApp implements Target {
   }
 
   private async startThroughModule(): Promise<void> {
-    const blobs = blobstoreOf(this.options.store);
+    const blobs = this.options.checksums === false ? withoutChecksums(blobstoreOf(this.options.store)) : blobstoreOf(this.options.store);
     const newest = (await listGenerations(this.options.store, this.options.prefixes.replica)).at(-1);
     const deps: Deps = { ...providers([[BLOBSTORE, blobs]]), bootStartedAt: Date.now() };
     const instance = boundaryCast<Replication>(await replicationModule.setup(replicationConfig.parse(this.replicationSettings()), deps), "host");

@@ -112,13 +112,16 @@ export function blobstoreOf(store: ObjectStore): Blobstore {
  * Rebuilds the database of `generation` from its snapshot and exactly the segments that listing shows into `outFile`,
  * which passes `quick_check`. A later listing that lags behind cannot drop a segment; a listing with a gap in its
  * segment numbers, a listed object that reads as missing and a database that fails `quick_check` are refused with an
- * {@link OpsError}, as is an object that does not match its checksum; one without a checksum, as releases before 6.1
- * wrote them, is rebuilt unchecked. A store operation that throws, such as a timeout or an interruption, is thrown unchanged; of several, the one of the segment listed first.
+ * {@link OpsError}, as is an object that does not match its checksum. A generation whose `sealed.json` names a Kestrel
+ * version is rebuilt only from objects with a checksum; in any other generation, as releases before 6.1 and placements
+ * wrote them, an object without a checksum is applied unchecked and counted in `unverified`. A store operation that throws, such as a timeout or an interruption, is thrown unchanged; of several, the one of the segment listed first.
  * With `at`, only the segments up to the first one stamped after it in key order are applied, and only a gap below
  * that first later segment's number is refused; `at` is then the time of the last segment applied, or of the
  * snapshot when none was.
  */
-export async function buildDatabase(store: ObjectStore, prefix: string, generation: Generation, outFile: string, at?: number): Promise<{ generation: string; at: number; segments: number }> {
+export async function buildDatabase(store: ObjectStore, prefix: string, generation: Generation, outFile: string, at?: number): Promise<{ generation: string; at: number; segments: number; unverified: number }> {
+  const sealed = await store.get(markerKey(prefix, generation.name, "sealed"));
+  const strict = sealFrom(sealed === null ? null : parseJsonOrNull(sealed))?.kestrelVersion !== undefined;
   const gap = missingSegments(generation, at === undefined ? numbered(generation) : numberedBefore(generation, at));
   if (gap.length > 0) throw new OpsError(at === undefined ? gapMessage(generation, gap) : gapUntilMessage(generation, gap, at), 1, `${prefix}gen/${generation.name}`);
   const listed = [generation.snapshot, ...generation.segments].filter((info): info is ObjectInfo => info !== null).map((info) => ({ key: info.key, size: info.size }));
@@ -135,13 +138,13 @@ export async function buildDatabase(store: ObjectStore, prefix: string, generati
     },
   };
   const blobs: Blobstore = { ...blobstoreOf(reads), list: async () => ok(listed) };
-  const result = await restoreFromBlobs(blobs, prefix, at === undefined ? { generation: generation.name } : { generation: generation.name, at }, outFile, undefined, undefined, { acceptMissingChecksums: true });
+  const result = await restoreFromBlobs(blobs, prefix, at === undefined ? { generation: generation.name } : { generation: generation.name, at }, outFile, undefined, undefined, strict ? {} : { acceptMissingChecksums: true });
   const order = new Map(listed.map((info, index) => [info.key, index]));
   const first = thrown.reduce<{ key: string; cause: unknown } | undefined>((lowest, next) => (lowest === undefined || (order.get(next.key) ?? 0) < (order.get(lowest.key) ?? 0) ? next : lowest), undefined);
   if (first !== undefined) throw first.cause;
   if (isErr(result) && result.error.details?.diskFull === true) throw new Error(result.error.message, { cause: result.error });
   if (isErr(result)) throw new OpsError(`cannot rebuild generation ${generation.name}: ${result.error.message}`, 1, `${prefix}gen/${generation.name}`);
-  return result.value;
+  return { generation: result.value.generation, at: result.value.at, segments: result.value.segments, unverified: result.value.unverified.length };
 }
 
 export { markerKey };
@@ -385,8 +388,8 @@ export async function promote(input: PromoteInput): Promise<Promoted> {
     const origin: Origin = { ...input.origin, requestedAt: new Date(input.clock()).toISOString(), nonce: hex(16) };
     const base = `${input.prefix}gen/${generation}/`;
     await input.beforePlace?.(generation);
-    await input.store.put(`${base}snapshot.db`, bytes, { contentType: "application/vnd.sqlite3" });
     await input.store.put(checksumKey(`${base}snapshot.db`), checksumDocument(bytes), { contentType: "application/json" });
+    await input.store.put(`${base}snapshot.db`, bytes, { contentType: "application/vnd.sqlite3" });
     await input.store.put(markerKey(input.prefix, generation, "origin"), jsonBytes(origin), { contentType: "application/json" });
     const sleep = input.poll?.sleep ?? defaultSleep;
     for (let i = 0; ; i++) {

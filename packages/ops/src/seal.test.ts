@@ -147,6 +147,62 @@ describe("seal with a segment count", () => {
   });
 });
 
+describe("checksums of a rebuild", () => {
+  async function stoppedReplica(name: string, change: (store: ReturnType<typeof memoryStore>, generation: string) => Promise<void>): Promise<{ build: () => Promise<{ unverified: number }>; dispose: () => Promise<void> }> {
+    const store = memoryStore(new MemoryBucket(name));
+    const h = createHarness({ store });
+    await h.app.start();
+    await h.app.seed();
+    await h.app.stop();
+    const newest = (await listGenerations(store, PREFIXES.replica)).at(-1);
+    const first = newest?.segments[0];
+    if (!newest || !first) throw new Error("a generation with segments expected");
+    await store.delete(`${first.key}.sha256`);
+    await change(store, newest.name);
+    const listed = (await listGenerations(store, PREFIXES.replica)).at(-1) ?? newest;
+    return { build: () => buildDatabase(store, PREFIXES.replica, listed, join(h.root, "built.db")), dispose: () => h.dispose() };
+  }
+
+  it("refuses a generation whose seal names a Kestrel version when one of its objects has no checksum", async () => {
+    const r = await stoppedReplica("strict-seal", async () => {});
+    try {
+      await expect(r.build()).rejects.toThrow("has no checksum");
+    } finally {
+      await r.dispose();
+    }
+  });
+
+  it("rebuilds a generation whose seal names no Kestrel version, and one without a seal, counting the objects without a checksum", async () => {
+    const withoutVersion = await stoppedReplica("seal-without-version", async (store, generation) => {
+      const key = `${PREFIXES.replica}gen/${generation}/sealed.json`;
+      const seal: unknown = JSON.parse(new TextDecoder().decode((await store.get(key)) ?? new Uint8Array()));
+      await store.put(key, jsonBytes({ ...Object(seal), kestrelVersion: undefined }));
+    });
+    const unsealed = await stoppedReplica("unsealed", async (store, generation) => {
+      await store.delete(`${PREFIXES.replica}gen/${generation}/sealed.json`);
+    });
+    try {
+      expect((await withoutVersion.build()).unverified).toBe(1);
+      expect((await unsealed.build()).unverified).toBe(1);
+    } finally {
+      await withoutVersion.dispose();
+      await unsealed.dispose();
+    }
+  });
+
+  it("still refuses an object that does not match its checksum in a generation without a seal", async () => {
+    const r = await stoppedReplica("unsealed-mismatch", async (store, generation) => {
+      await store.delete(`${PREFIXES.replica}gen/${generation}/sealed.json`);
+      await store.put(`${PREFIXES.replica}gen/${generation}/snapshot.db.sha256`, jsonBytes({ sha256: "0".repeat(64), size: 1 }));
+    });
+    try {
+      await expect(r.build()).rejects.toThrow("does not match its checksum");
+    } finally {
+      await r.dispose();
+    }
+  });
+});
+
 describe("segment numbers", () => {
   const fast = { delayMs: 1, attempts: 20, sleep: async () => {} };
   const gen = "20261114T120000Z";

@@ -7,7 +7,7 @@ import { failure, err, isErr, ok } from "@michaelthielemann/kestrel-contracts/er
 import { runShapeMigrations, type BlobOps, type ModuleRun, type ModuleStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
 import { PERSISTENCE_PACKAGE, SANITIZE_SVG_PACKAGE } from "../bundle.ts";
-import { REPLICATION_PACKAGE } from "../context.ts";
+import { REPLICATION_PACKAGE, reportUnchecked } from "../context.ts";
 import { OpsError } from "../errors.ts";
 import { fixedText } from "../redact.ts";
 import { refuseUnfinishedPlacement } from "../placements.ts";
@@ -28,7 +28,7 @@ export async function replicaCopy(ctx: UpdateContext, file: string): Promise<str
   const newest = gens.at(-1);
   if (newest === undefined) throw new OpsError(`the replica under ${prefix} has no generation`, 1, prefix);
   await refuseUnfinishedPlacement(ctx, gens);
-  await buildDatabase(ctx.app, prefix, await completeGeneration(ctx.app, prefix, newest, ctx.poll), file);
+  reportUnchecked(ctx, await buildDatabase(ctx.app, prefix, await completeGeneration(ctx.app, prefix, newest, ctx.poll), file));
   return file;
 }
 
