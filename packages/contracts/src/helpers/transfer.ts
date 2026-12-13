@@ -39,6 +39,7 @@ export function actorSteps(load: (userId: string) => Promise<Result<Identity | n
 /** The `describe` entries of the steps {@link actorSteps} builds. */
 export const actorStepDescriptions: Readonly<Record<keyof ActorSteps, StepDescription>> = {
   identifyActor: {
+    effect: "read",
     summary: "Identify the user an event run acts for (actor.userId) with the account's current claims; refuses any trigger but an event, and an unknown or deactivated account",
     reads: ["actor"],
     writes: ["identity"],

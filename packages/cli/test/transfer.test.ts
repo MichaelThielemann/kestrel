@@ -112,7 +112,7 @@ async function server(options: { mfa?: boolean; blockFields?: string[]; jobSteps
         { use: "blobstore", config: {} },
         { use: "content", config: { locales: ["de", "en"], defaultLocale: "de", types: { pages: PAGES } } },
         { use: "references", config: { targets: { pages: { content: "pages" } } } },
-        { use: "authz", config: { roles: { admin: ["pages.*", "users.*"] } } },
+        { use: "authz", config: { roles: { admin: ["pages.*", "users.*"] }, publicWrites: options.mfa === true ? ["login", "setupSecondFactor"] : ["login"] } },
         { use: "authn", config: {} },
         ...(options.mfa === true ? [{ use: "mfa", config: { issuer: "Example", secretKey: SECRET_KEY } }] : []),
         { use: "events", config: {} },

@@ -297,6 +297,7 @@ export default defineModule({
 
   describe: () => ({
     publish: (type: string) => ({
+      effect: "write" as const,
       summary: `Render and store published locales of a ${type} (adds \`_delivery\` to the result)`,
       reads: ["result.id?", "payload"],
       writes: ["result._delivery"],
@@ -305,20 +306,23 @@ export default defineModule({
       errors: { 400: "no document id in the result or the event payload" },
     }),
     unpublish: (type: string) => ({
+      effect: "write" as const,
       summary: `Remove rendered output of a ${type}`,
       reads: ["params.id", "payload"],
       writes: [],
       input: ENVELOPE_INPUT,
       errors: { 400: "no document id in params or the event payload" },
     }),
-    readStatus: (type: string) => ({ summary: `Publish status per locale of a ${type}`, reads: ["params.id"], writes: ["result"], output: { type: "array", items: STATUS_SCHEMA }, errors: { 400: "missing id" }, atomicSafe: true }),
+    readStatus: (type: string) => ({ effect: "read" as const, summary: `Publish status per locale of a ${type}`, reads: ["params.id"], writes: ["result"], output: { type: "array", items: STATUS_SCHEMA }, errors: { 400: "missing id" }, atomicSafe: true }),
     publishAll: (type: string) => ({
+      effect: "write" as const,
       summary: `Re-render every ${type}`,
       reads: [],
       writes: ["result"],
       output: { type: "object", properties: { documents: { type: "number" }, live: { type: "number" }, errors: { type: "number" } }, required: ["documents", "live", "errors"] },
     }),
     exportIndexes: {
+      effect: "write",
       summary: "Write sitemap.xml, robots.txt and llms.txt from the outputs that serve a file (live or error) of every delivered type, skipping noindex pages (adds `_indexes: { entries }` to the result)",
       reads: [],
       writes: ["result._indexes"],
@@ -326,6 +330,7 @@ export default defineModule({
       errors: { 503: "a file could not be written or a dependency failed" },
     },
     exportLlmsFull: {
+      effect: "write",
       summary: "Write llms-full.txt from the stored HTML of the same entries when `llms.full` is set (adds `_llmsFull: { entries }` to the result)",
       reads: [],
       writes: ["result._llmsFull"],
@@ -333,6 +338,7 @@ export default defineModule({
       errors: { 503: "the file could not be written or a dependency failed" },
     },
     markDependents: (type: string) => ({
+      effect: "write" as const,
       summary: `Mark every published output whose last render read the changed ${type} (payload id and ids) for a re-render, and start it outside the request (adds \`_dependents: { marked }\` to the result)`,
       reads: ["payload"],
       writes: ["result._dependents"],
@@ -341,6 +347,7 @@ export default defineModule({
       errors: { 503: "the marks or their jobs could not be written" },
     }),
     markMoved: {
+      effect: "write",
       summary: "Mark the outputs of every delivered locale of every document in payload.moves (site.pathsMoved) and every output linking to one of them for a re-render at its new path, and start it outside the request (adds `_moved: { marked }` to the result)",
       reads: ["payload"],
       writes: ["result._moved"],
@@ -349,6 +356,7 @@ export default defineModule({
       errors: { 400: "payload.moves is missing or malformed", 503: "the marks or their jobs could not be written" },
     },
     markAll: (type: string) => ({
+      effect: "write" as const,
       summary: `Mark every ${type} output for a re-render in the background, including documents that were never delivered (adds \`marked\` to the result)`,
       reads: [],
       writes: ["result"],
@@ -356,6 +364,7 @@ export default defineModule({
       errors: { 503: "the marks or their jobs could not be written" },
     }),
     checkBuild: {
+      effect: "write",
       summary: "Mark every delivered output for a re-render when payload.build differs from the stored build or result._databaseRestoredAt, set by an earlier step, names a database restore not handled yet, then store both",
       reads: ["payload", "result._databaseRestoredAt?"],
       writes: ["result"],
@@ -364,6 +373,7 @@ export default defineModule({
       errors: { 400: "payload.build is missing", 503: "the marks could not be written; the build is not stored" },
     },
     republishOutput: {
+      effect: "write",
       summary: "Render one marked output (payload type, docId, locale) under a claim; a failed render is recorded on the output and answered as an error so the event delivery retries it",
       reads: ["payload"],
       writes: ["result"],
@@ -372,24 +382,28 @@ export default defineModule({
       errors: { 400: "payload needs type, docId and locale", 503: "the render failed or another render holds the output" },
     },
     requestIndexes: {
+      effect: "write",
       summary: "Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full`) without running it here",
       reads: [],
       writes: [],
       errors: { 503: 'with dependencies.render "events": the export request could not be queued' },
     },
     resumeStale: {
+      effect: "write",
       summary: "Release expired render claims, unpublish the outputs of types and locales that are no longer delivered, remove old tombstones and orphaned dependency sets, start the re-renders a stopped process or a lost job left marked, and ask for an index export",
       reads: [],
       writes: ["result"],
       output: { type: "object", properties: { released: { type: "integer" }, swept: { type: "integer" }, dispatched: { type: "integer" }, aged: { type: "integer" }, orphans: { type: "integer" }, undelivered: UNDELIVERED_COUNTS }, required: ["released", "swept", "dispatched", "aged", "orphans", "undelivered"] },
     },
     retryStale: {
+      effect: "write",
       summary: "Reset the attempts of every output whose re-render failed maxAttempts times and start it again (adds `retried` to the result)",
       reads: [],
       writes: ["result"],
       extendsOutput: { type: "object", properties: { retried: { type: "integer" } }, required: ["retried"] },
     },
     readStaleStatus: {
+      effect: "read",
       summary: "How many outputs wait for a re-render, failed it, are rendering or have unknown dependencies, the oldest mark, the renders this process abandoned at the timeout, the last index and llms-full.txt exports, and the outputs unpublished because their type or locale is no longer delivered",
       reads: [],
       writes: ["result"],
@@ -397,6 +411,7 @@ export default defineModule({
       atomicSafe: true,
     },
     readIndexFile: (name: string) => ({
+      effect: "read" as const,
       summary: `Answer ${name} as the last export stored it under the prefix, with the content type the export writes it with, its sha256 as ETag and \`cache-control: no-cache\`; no permission check (the file is public) and it never starts an export`,
       reads: [],
       writes: ["result"],

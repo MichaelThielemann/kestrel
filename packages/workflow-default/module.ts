@@ -261,6 +261,7 @@ export default defineModule({
 
   describe: () => ({
     guard: (arg: string) => ({
+      effect: "read" as const,
       summary: `Before a content write of ${parseStepArgument(arg).target}: refuse a change of the workflow state, keep the stored state on a restore or an import, start a migrated document in the file's state only where the job's creator may move it there and report every state not kept, and refuse to remove a live translation`,
       reads: parseStepArgument(arg).raw.origin === "import" ? ["params.id?", "params.locale?", "payload", "revisionParent?", "identity?", "transferJob?"] : ["params.id?", "params.locale?", "payload", "revisionParent?"],
       writes: ["payload?"],
@@ -269,6 +270,7 @@ export default defineModule({
       atomicSafe: true,
     }),
     apply: (arg: string) => ({
+      effect: "write" as const,
       summary: `Run the transition named by ?transition= on a ${parseStepArgument(arg).target} document: check staleness, state and conditions, write the state, record the history entry under _workflow`,
       reads: ["params.id", "identity"],
       writes: ["result"],
@@ -279,6 +281,7 @@ export default defineModule({
       atomicSafe: true,
     }),
     status: (arg: string) => ({
+      effect: "read" as const,
       summary: `The workflow state of a ${parseStepArgument(arg).target} document and locale, the transitions it allows for the caller and its schedules`,
       reads: ["params.id", "identity"],
       writes: ["result"],
@@ -288,6 +291,7 @@ export default defineModule({
       atomicSafe: true,
     }),
     history: (arg: string) => ({
+      effect: "read" as const,
       summary: `The transitions of a ${parseStepArgument(arg).target} document and locale, newest first`,
       reads: ["params.id"],
       writes: ["result"],
@@ -297,6 +301,7 @@ export default defineModule({
       atomicSafe: true,
     }),
     schedule: (arg: string) => ({
+      effect: "write" as const,
       summary: `Plan the transition named by ?transition= on a ${parseStepArgument(arg).target} document for a later time, replacing an earlier plan of it`,
       reads: ["params.id", "identity"],
       writes: ["result"],
@@ -307,6 +312,7 @@ export default defineModule({
       atomicSafe: true,
     }),
     unschedule: (arg: string) => ({
+      effect: "write" as const,
       summary: `Remove the plan of the transition named by ?transition= on a ${parseStepArgument(arg).target} document`,
       reads: ["params.id"],
       writes: ["result"],
@@ -316,6 +322,7 @@ export default defineModule({
       atomicSafe: true,
     }),
     emitDue: {
+      effect: "write",
       summary: "Claim the due schedules and raise workflow.due once per schedule, each on its own; a failed delivery is listed in failed and runs again once its claim expired; mark a schedule into the live state that is too late as missed",
       reads: [],
       writes: ["result"],
@@ -323,6 +330,7 @@ export default defineModule({
       atomicSafe: false,
     },
     applyScheduled: (arg: string) => ({
+      effect: "write" as const,
       summary: `On workflow.due for ${parseStepArgument(arg).target}: run the planned transition with the planner as scheduledBy and delete the schedule, or mark it missed`,
       reads: ["payload"],
       writes: ["result"],
@@ -333,6 +341,7 @@ export default defineModule({
       atomicSafe: true,
     }),
     remove: (arg: string) => ({
+      effect: "write" as const,
       summary: `After a ${parseStepArgument(arg).target} document or translation was removed: drop its history and schedules`,
       reads: ["params.id", "params.locale?"],
       writes: [],
@@ -341,6 +350,7 @@ export default defineModule({
       atomicSafe: true,
     }),
     reassignActor: {
+      effect: "write",
       summary: "Replace the account in `params.id` or the event payload's `id` in workflow history and schedules with the `verifiedUser` a preceding step verified, or with the anonymous actor",
       reads: ["params.id", "payload", "verifiedUser"],
       writes: ["result"],

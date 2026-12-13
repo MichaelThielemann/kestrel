@@ -150,6 +150,7 @@ export default defineModule({
       const placeholder = bucket === "<arg>";
       const devices = !placeholder && limit.deviceBucketOf(bucket) !== undefined;
       return {
+        effect: "write" as const,
         summary: `Rate limit bucket ${bucket}, counted by ${kind === "ip" ? "client address" : kind}${devices ? "; a device with a valid device cookie for the account is counted in its own budget instead" : ""}`,
         reads: kind === "identity" ? ["identity"] : ["ip?", "payload.username?", "payload.email?", "headers.cookie?"],
         writes: devices || (placeholder && limit.countsDevices) ? ["knownDevice?"] : [],
@@ -158,11 +159,12 @@ export default defineModule({
       };
     },
     rememberDevice: (bucket: string) => ({
+      effect: "none" as const,
       summary: `After a successful sign-in: hand the device a signed device cookie bound to the account name as entered, when the body field bucket ${bucket} reads names the signed-in account (compared like the bucket's key, ignoring case, width and surrounding spaces), so the device's next sign-ins to that account count against its own budget`,
       reads: ["identity", "payload.username?", "payload.email?"],
       writes: ["responseCookies?"],
       input: { type: "object", properties: { username: { type: "string", maxLength: MAX_ACCOUNT_NAME }, email: { type: "string", maxLength: MAX_ACCOUNT_NAME } }, additionalProperties: true },
     }),
-    sweep: { summary: "Drop expired rate-limit windows", reads: [], writes: ["result"], output: { type: "object", properties: { removed: { type: "number" } }, required: ["removed"] } },
+    sweep: { effect: "write", summary: "Drop expired rate-limit windows", reads: [], writes: ["result"], output: { type: "object", properties: { removed: { type: "number" } }, required: ["removed"] } },
   }),
 });

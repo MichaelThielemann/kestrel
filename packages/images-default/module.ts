@@ -314,13 +314,14 @@ export default defineModule({
   teardown: (images) => images.close(),
 
   describe: (images) => ({
-    register: { summary: "Replace the sizes registered by this instance – code-declared sizes are held in memory, never stored", reads: [], writes: ["result"], input: { type: "object", properties: { sizes: { type: "array", items: SIZE_INPUT_SCHEMA } }, required: ["sizes"], additionalProperties: false }, output: { type: "array", items: SIZE_SCHEMA }, errors: { 400: "empty list or invalid size definition", 409: "a size collides with a config size" } },
-    listSizes: { summary: "Effective sizes (defaults/config merged with the sizes registered in this process)", reads: [], writes: ["result"], output: { type: "array", items: SIZE_SCHEMA } },
-    plan: { summary: "Decide every effective size's format, extension, dimensions and path for one media item (id from params.id or payload.id), or for each id in payload.ids, and make its public copies answer with the original's bytes; never renders", reads: [], writes: ["result"], input: GENERATE_INPUT_SCHEMA, output: { oneOf: [{ type: "object", properties: { id: { type: "string" } }, required: ["id"] }, { type: "object", properties: { ids: { type: "array", items: { type: "string" } } }, required: ["ids"] }] }, errors: { 400: "missing media id" } },
-    generate: { summary: "Generate variants for one media item (id from params.id or payload.id), or for each id in payload.ids (unknown ids are skipped)", reads: [], writes: ["result"], input: GENERATE_INPUT_SCHEMA, output: { oneOf: [{ type: "object", properties: { id: { type: "string" }, variants: { type: "array", items: VARIANT_SCHEMA } }, required: ["id", "variants"] }, { type: "object", properties: { items: { type: "array", items: { type: "object", properties: { id: { type: "string" }, variants: { type: "array", items: VARIANT_SCHEMA } }, required: ["id", "variants"] } } }, required: ["items"] }] }, errors: { 400: "missing media id", 404: "media item not found or not ready" } },
-    sync: { summary: "Start a sync job, or resume a paused/error/stale one", reads: [], writes: ["result"], output: JOB_SCHEMA, errors: { 409: "a fresh job is already running" } },
-    resume: { summary: "Place and render any item left unfinished (a repair pass), then resume a paused/error/stale sync job, or no-op (for cron)", reads: [], writes: ["result"], output: { oneOf: [JOB_SCHEMA, { type: "null" }] }, errors: { 409: "images are shutting down" } },
+    register: { effect: "write", summary: "Replace the sizes registered by this instance – code-declared sizes are held in memory, never stored", reads: [], writes: ["result"], input: { type: "object", properties: { sizes: { type: "array", items: SIZE_INPUT_SCHEMA } }, required: ["sizes"], additionalProperties: false }, output: { type: "array", items: SIZE_SCHEMA }, errors: { 400: "empty list or invalid size definition", 409: "a size collides with a config size" } },
+    listSizes: { effect: "read", summary: "Effective sizes (defaults/config merged with the sizes registered in this process)", reads: [], writes: ["result"], output: { type: "array", items: SIZE_SCHEMA } },
+    plan: { effect: "write", summary: "Decide every effective size's format, extension, dimensions and path for one media item (id from params.id or payload.id), or for each id in payload.ids, and make its public copies answer with the original's bytes; never renders", reads: [], writes: ["result"], input: GENERATE_INPUT_SCHEMA, output: { oneOf: [{ type: "object", properties: { id: { type: "string" } }, required: ["id"] }, { type: "object", properties: { ids: { type: "array", items: { type: "string" } } }, required: ["ids"] }] }, errors: { 400: "missing media id" } },
+    generate: { effect: "write", summary: "Generate variants for one media item (id from params.id or payload.id), or for each id in payload.ids (unknown ids are skipped)", reads: [], writes: ["result"], input: GENERATE_INPUT_SCHEMA, output: { oneOf: [{ type: "object", properties: { id: { type: "string" }, variants: { type: "array", items: VARIANT_SCHEMA } }, required: ["id", "variants"] }, { type: "object", properties: { items: { type: "array", items: { type: "object", properties: { id: { type: "string" }, variants: { type: "array", items: VARIANT_SCHEMA } }, required: ["id", "variants"] } } }, required: ["items"] }] }, errors: { 400: "missing media id", 404: "media item not found or not ready" } },
+    sync: { effect: "write", summary: "Start a sync job, or resume a paused/error/stale one", reads: [], writes: ["result"], output: JOB_SCHEMA, errors: { 409: "a fresh job is already running" } },
+    resume: { effect: "write", summary: "Place and render any item left unfinished (a repair pass), then resume a paused/error/stale sync job, or no-op (for cron)", reads: [], writes: ["result"], output: { oneOf: [JOB_SCHEMA, { type: "null" }] }, errors: { 409: "images are shutting down" } },
     retryFailed: {
+      effect: "write",
       summary: "Put every variant that gave up after maxAttempts back to pending with a fresh attempt budget – all of them, or one media item's (id from params.id or payload.id) – and start the work that regenerates them",
       reads: [],
       writes: ["result"],
@@ -328,8 +329,9 @@ export default defineModule({
       output: { type: "object", properties: { variants: { type: "number" }, media: { type: "number" }, job: { oneOf: [JOB_SCHEMA, { type: "null" }] } }, required: ["variants", "media", "job"] },
       errors: { 404: "media item not found or not ready", 409: "images are shutting down" },
     },
-    prune: { summary: "Delete the variants of sizes that are no longer declared together with their paths (blob, row, public copy and retired paths), which then answer 404", reads: [], writes: ["result"], input: { type: "object", properties: { sizes: { type: "array", items: { type: "string" } } }, required: ["sizes"], additionalProperties: false }, output: { type: "object", properties: { sizes: { type: "number" }, variants: { type: "number" } }, required: ["sizes", "variants"] }, errors: { 400: "missing sizes, or a name is still declared or has neither variants nor retired paths" } },
+    prune: { effect: "write", summary: "Delete the variants of sizes that are no longer declared together with their paths (blob, row, public copy and retired paths), which then answer 404", reads: [], writes: ["result"], input: { type: "object", properties: { sizes: { type: "array", items: { type: "string" } } }, required: ["sizes"], additionalProperties: false }, output: { type: "object", properties: { sizes: { type: "number" }, variants: { type: "number" } }, required: ["sizes", "variants"] }, errors: { 400: "missing sizes, or a name is still declared or has neither variants nor retired paths" } },
     readStatus: {
+      effect: "read",
       summary: "Sizes with usage/variant counts, current job, the variants that gave up with their last error, and sizes whose variants are left over from a size the code no longer declares",
       reads: [],
       writes: ["result"],
@@ -345,11 +347,12 @@ export default defineModule({
         required: ["sizes", "job", "orphaned", "registrySeen", "failed"],
       },
     },
-    remove: { summary: "Delete one media item's variants and retired paths (blob + rows)", reads: ["params.id"], writes: [], errors: { 400: "missing id" } },
-    removeMany: { summary: "Delete variants for every id in result.ids (from media.listFolderItems, media.removeFolder or media.purge)", reads: ["result.ids"], writes: [] },
-    hideMany: { summary: "Hide the variants of every id in result.ids (from media.trash or media.trashFolder): their public copies are removed and their paths are neither served, exported nor copied again until images.showMany, while rows and stored variants stay; raises no images.variantsChanged; with result.trashVersions (from the same steps), an id whose variants a later move already showed is left alone", reads: ["result.ids", "result.trashVersions?"], writes: [] },
-    showMany: { summary: "Show the variants of every id in result.ids again (from media.restore) and write their public copies; raises no images.variantsChanged; with result.trashVersions, an id whose variants a later move already hid stays hidden", reads: ["result.ids", "result.trashVersions?"], writes: [] },
+    remove: { effect: "write", summary: "Delete one media item's variants and retired paths (blob + rows)", reads: ["params.id"], writes: [], errors: { 400: "missing id" } },
+    removeMany: { effect: "write", summary: "Delete variants for every id in result.ids (from media.listFolderItems, media.removeFolder or media.purge)", reads: ["result.ids"], writes: [] },
+    hideMany: { effect: "write", summary: "Hide the variants of every id in result.ids (from media.trash or media.trashFolder): their public copies are removed and their paths are neither served, exported nor copied again until images.showMany, while rows and stored variants stay; raises no images.variantsChanged; with result.trashVersions (from the same steps), an id whose variants a later move already showed is left alone", reads: ["result.ids", "result.trashVersions?"], writes: [] },
+    showMany: { effect: "write", summary: "Show the variants of every id in result.ids again (from media.restore) and write their public copies; raises no images.variantsChanged; with result.trashVersions, an id whose variants a later move already hid stays hidden", reads: ["result.ids", "result.trashVersions?"], writes: [] },
     setFraming: {
+      effect: "write",
       summary: "Replace the framing of one media item (params.id): a focus rectangle and manual crops keyed by reduced ratio, normalised to 0..1 on the oriented original; an empty one removes it. Re-plans the item, so each cover size whose crop changes renders again at its path while the old variant keeps being served; raises images.variantsChanged when the focus changes",
       reads: ["params.id"],
       writes: ["result"],
@@ -358,6 +361,7 @@ export default defineModule({
       errors: { 400: "missing id, or an invalid focus or crop", 404: "media item not found, not ready, hidden or without variants" },
     },
     attach: {
+      effect: "read",
       summary: "Add available, variants[], variantCounts, focus and framing to a media item or list (result.id or result.items); a variant whose path has no object yet is never listed, a hidden item lists no variants and is not available, and framing.ratios has one entry per ratio of the cover sizes",
       reads: ["result"],
       writes: ["result.available?", "result.variants?", "result.variantCounts?", "result.focus?", "result.framing?"],
@@ -365,6 +369,7 @@ export default defineModule({
     },
     serve: images.publicCopyEnabled()
       ? {
+          effect: "read",
           summary: SERVE_SUMMARY,
           reads: ["params.id", "params.file"],
           writes: ["result"],
@@ -373,6 +378,7 @@ export default defineModule({
           anonymous: "required" as const,
         }
       : {
+          effect: "read",
           summary: SERVE_SUMMARY,
           reads: ["params.id", "params.file"],
           writes: ["result"],
@@ -380,11 +386,12 @@ export default defineModule({
           errors: SERVE_ERRORS,
         },
     syncPublic: {
+      effect: "write",
       summary: "Reconcile the public copies of every ready item's variants and retired paths with the stored rows: place missing sizes, write missing or mismatched copies, and remove copies of deleted or hidden items and foreign files (adds _publicVariants: { written, removed, planned, missing } to the result)",
       reads: [],
       writes: ["result._publicVariants"],
       extendsOutput: { type: "object", properties: { _publicVariants: PUBLIC_SYNC_SCHEMA }, required: ["_publicVariants"] },
     },
-    export: (dir: string) => ({ summary: `Copy every done variant of a ready, not hidden media item to ${dir}/<folder>/<filename>.<size>.<ext>`, reads: [], writes: ["result.variants"], extendsOutput: { type: "object", properties: { variants: { type: "object", properties: { written: { type: "number" }, skipped: { type: "number" } }, required: ["written", "skipped"] } }, required: ["variants"] } }),
+    export: (dir: string) => ({ effect: "write" as const, summary: `Copy every done variant of a ready, not hidden media item to ${dir}/<folder>/<filename>.<size>.<ext>`, reads: [], writes: ["result.variants"], extendsOutput: { type: "object", properties: { variants: { type: "object", properties: { written: { type: "number" }, skipped: { type: "number" } }, required: ["written", "skipped"] } }, required: ["variants"] } }),
   }),
 });

@@ -37,10 +37,25 @@ export type JsonSchema = Record<string, unknown>;
 /** A context key optionally followed by dotted sub-keys; a trailing "?" marks a conditional write. */
 export type ContextPath = string;
 
+/** What a step does outside the run's context; see {@link StepDescription.effect}. */
+export type StepEffect = "none" | "read" | "write";
+
+/** The values {@link StepEffect} takes. */
+export const STEP_EFFECTS: readonly StepEffect[] = ["none", "read", "write"];
+
 export interface StepDescription {
   summary: string;
   reads: readonly ContextPath[];
   writes: readonly ContextPath[];
+  /**
+   * What the step does outside the run's context. `none`: it touches nothing beyond the context and its module's
+   * configuration. `read`: it reads state (stored data, files, the instance's own state, a remote system) and
+   * changes none. `write`: it creates, changes or removes state, or makes something else do so: it emits or
+   * relays an event, starts work, changes a remote system or counts the request towards a limit. Resolving a
+   * session is a read, also where the lookup extends the session it found. A step without the field counts as
+   * `write` wherever a reader needs to know; boot rejects any other value.
+   */
+  effect?: StepEffect;
   input?: JsonSchema;
   output?: JsonSchema;
   /** Merges into the currently active output schema (properties + required union) instead of replacing it; becomes the output if there was none yet. */

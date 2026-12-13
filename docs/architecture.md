@@ -138,10 +138,11 @@ In both cases: only pipelines with a trigger are reachable from outside.
    `stop()`. `insights/default` is the module that uses `describe`/`observe`; `authz/roles`
    checks there that every pipeline running an `anonymous: "required"` step lets anonymous callers
    through, and that every pipeline an anonymous caller reaches over HTTP ends with `authz.fields`
-   and fits the field grants; it warns through `warn()` about a write pipeline a caller without
-   an identity gets through that its `publicWrites` does not name, and about an HTTP pipeline
-   that needs a signed-in caller but runs no `authz.require` step that its
-   `permissionlessPipelines` does not name.
+   and fits the field grants, and that no HTTP pipeline its `publicWrites` does not name lets a
+   caller without an identity reach a step whose `effect` is `write` or missing; it warns through
+   `warn()` about an HTTP pipeline that needs a signed-in caller but runs no `authz.require` step
+   that its `permissionlessPipelines` does not name, and about an exception list entry that names
+   no pipeline.
 
 If any step fails: abort with `KestrelBootError { module, reason }`.
 

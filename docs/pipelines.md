@@ -564,9 +564,19 @@ export interface StepDescription {
   summary: string;
   reads: readonly ContextPath[];
   writes: readonly ContextPath[];
+  effect?: "none" | "read" | "write";
   // … input?, output?, extendsOutput?, extendsItems?, query?, errors?, security?, multipart?, binary?
 }
 ```
+
+`effect` says what the step does outside the run's context: `none` touches nothing beyond the context
+and its module's configuration, `read` reads state (stored data, files, the instance's own state, a
+remote system) and changes none, `write` creates, changes or removes state or makes something else do
+so: it emits or relays an event, starts work, changes a remote system or counts the request towards a
+limit (`ratelimit.check`). Resolving a session is a read, also where the lookup extends the session.
+Every step of every kestrel module declares it. A step without it counts as `write` wherever a reader
+needs to know: `authz-roles` refuses to boot a pipeline an HTTP trigger runs in which a caller without
+an identity reaches such a step (see its README). Boot refuses any other value with `invalid-effect`.
 
 A `ContextPath` is a context key, optionally followed by dotted sub-keys
 (`^[a-zA-Z][A-Za-z0-9]*(\.[A-Za-z0-9_-]+)*\??$`); a trailing `?` is allowed in both `reads` and

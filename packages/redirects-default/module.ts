@@ -127,6 +127,7 @@ export default defineModule({
 
   describe: (redirects) => ({
     validate: {
+      effect: "read",
       summary: "Compile the redirect rules of the payload; VALIDATION names the offending row, also for a rule that redirects into an active automatic redirect and for rules that redirect in a loop",
       reads: [],
       writes: [],
@@ -134,6 +135,7 @@ export default defineModule({
       errors: { 400: "Row N: <reason>; details carries { row, field, reason, path? }" },
     },
     recordMoves: {
+      effect: "write",
       summary: "Apply site.pathsMoved moves to the automatic-redirect state: per document the highest seq wins, a tie inside one run favours the destination path",
       reads: ["payload"],
       writes: ["result.autoRedirects"],
@@ -142,6 +144,7 @@ export default defineModule({
       errors: { 400: "payload.moves is missing or malformed" },
     },
     lookup: {
+      effect: "read",
       summary: "End the pipeline with { redirect: { to, status } } on an editor rule or an automatic redirect (a moved document's old path); pass through otherwise",
       reads: ["params.path"],
       writes: ["result?"],
@@ -153,6 +156,7 @@ export default defineModule({
       },
     },
     match: {
+      effect: "read",
       summary: "Answer { matches, skippedRules }: per path in payload.paths the editor rule that redirects it, or null; tests the rules in the payload when it carries them, the stored rules otherwise, and applies the reserved paths, the skipped rows and the matching of redirects.lookup",
       reads: ["payload"],
       writes: ["result"],
@@ -165,19 +169,22 @@ export default defineModule({
       errors: { 400: "payload.paths is missing, not a list of strings or longer than 1000; the rules in the payload are not a list" },
     },
     export: {
+      effect: "write",
       summary: "Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result)",
       reads: [],
       writes: ["result.redirects"],
       extendsOutput: { type: "object", properties: { redirects: { type: "object", properties: { rules: { type: "integer" }, skipped: { type: "array", items: { type: "string" } }, skippedRules: { type: "array", items: SKIPPED_RULE_SCHEMA } }, required: ["rules", "skipped", "skippedRules"] } }, required: ["redirects"] },
     },
-    render: { summary: "The compiled redirect list (same content as redirects.json)", reads: [], writes: ["result"], output: { type: "array", items: RULE_SCHEMA } },
+    render: { effect: "read", summary: "The compiled redirect list (same content as redirects.json)", reads: [], writes: ["result"], output: { type: "array", items: RULE_SCHEMA } },
     listAuto: {
+      effect: "read",
       summary: "Effective automatic redirects (a moved document's old path, sorted by from)",
       reads: [],
       writes: ["result"],
       output: { type: "array", items: AUTO_REDIRECT_SCHEMA },
     },
     removeAuto: {
+      effect: "write",
       summary: "Turn the automatic redirect at params.path into a removed tombstone; a replay of the move that created it cannot restore it",
       reads: ["params.path"],
       writes: [],

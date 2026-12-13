@@ -24,7 +24,7 @@ export const configSchema = z
     anonymousFields: fieldGrants.default({}),
     fields: z.record(z.string(), fieldGrants).default({}),
     rolelessPipelines: z.array(z.string().min(1)).default([...DEFAULT_ROLELESS_PIPELINES]).describe("Pipelines that need a signed-in caller but serve an account without a configured role; every other such pipeline must run authz.requireRole"),
-    publicWrites: z.array(z.string().min(1)).default([]).describe("Pipelines an HTTP trigger with a method other than GET, HEAD and OPTIONS runs that are meant to be reachable without signing in; every other such pipeline without a gate is reported as a boot warning"),
+    publicWrites: z.array(z.string().min(1)).default([]).describe("Pipelines an HTTP trigger runs that are meant to let a caller without an identity change state, such as a login; boot fails for every other pipeline an HTTP trigger runs in which such a caller reaches a step that writes"),
     permissionlessPipelines: z.array(z.string().min(1)).default([...DEFAULT_ROLELESS_PIPELINES]).describe("Pipelines an HTTP trigger runs that need a signed-in caller and may run without an authz.require step, so that any account with a configured role may call them; every other such pipeline is reported as a boot warning"),
   })
   .strict()
@@ -118,14 +118,16 @@ export default defineModule({
   }),
 
   describe: (authz: AuthzRoles) => ({
-    require: (permission: string) => ({ summary: `Requires permission ${permission}`, reads: [], writes: [], security: "required" as const, errors: { 401: "not authenticated", 403: `missing permission ${permission}` } }),
+    require: (permission: string) => ({ effect: "none" as const, summary: `Requires permission ${permission}`, reads: [], writes: [], security: "required" as const, errors: { 401: "not authenticated", 403: `missing permission ${permission}` } }),
     requireRole: {
+      effect: "none",
       summary: "Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names",
       reads: ["identity?"],
       writes: [],
       errors: { 401: "not authenticated", 403: "this account has no role" },
     },
     describePipelineAccess: {
+      effect: "none",
       summary: "Per booted pipeline, whether the caller passes its authz.require steps",
       reads: ["identity?"],
       writes: ["result.pipelineAccess"],
@@ -136,6 +138,7 @@ export default defineModule({
       },
     },
     listRoles: {
+      effect: "none",
       summary: "The configured role names, in config order",
       reads: [],
       writes: ["result.roles"],
@@ -146,10 +149,11 @@ export default defineModule({
       const resource = target?.resource ?? arg;
       const summary = `Keep only the ${resource} fields the caller may see: anonymousFields.${resource} without an identity or a configured role; otherwise everything when one of its roles has no field grant for ${resource}, else the union of its roles' grants and the anonymous one`;
       const errors = { 403: `no field grant on ${resource} for a caller without an identity or a configured role` };
-      if (target === undefined) return { summary, reads: ["identity?", "result?"], writes: ["result?"], errors };
+      if (target === undefined) return { effect: "none" as const, summary, reads: ["identity?", "result?"], writes: ["result?"], errors };
       const narrows = { shape: target.shape, answers: authz.answersOf(target.resource) };
-      if (target.shape !== "list") return { summary, reads: ["identity?", "result?"], writes: ["result?"], errors, narrows };
+      if (target.shape !== "list") return { effect: "none" as const, summary, reads: ["identity?", "result?"], writes: ["result?"], errors, narrows };
       return {
+        effect: "none" as const,
         summary: `${summary}; a caller kept to a grant may sort only by a field it names whole or by id, createdAt and updatedAt, and may search only the fields it names whole when the listing before this step reports the fields it searched`,
         reads: ["identity?", "result?", "payload.sort?", "searchedFields?"],
         writes: ["result?"],
@@ -159,6 +163,7 @@ export default defineModule({
       };
     },
     validateRoles: (path: string) => ({
+      effect: "none" as const,
       summary: `Validate the role names at payload.${path} against the configured roles; an absent value passes. authz.validateRoles:roles reads payload.roles, the shape authn.createUser and authn.updateUser accept`,
       reads: [`payload.${path}`],
       writes: [],

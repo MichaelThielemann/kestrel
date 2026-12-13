@@ -170,8 +170,8 @@ const CROSS_ORIGIN = "a state-changing request authenticated by the session cook
 
 /** The `describe` entries of the steps `sessionSteps` builds. */
 export const sessionStepDescriptions: Readonly<Record<keyof SessionSteps, StepDescription>> = {
-  identifyUser: { summary: "Identify the caller if a valid token is present; a state-changing request authenticated by the session cookie must come from the same origin", reads: [], writes: ["token?", "identity?"], security: "optional", errors: { 403: CROSS_ORIGIN } },
-  requireUser: { summary: "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin", reads: [], writes: ["token", "identity"], security: "required", errors: { 401: "not authenticated", 403: CROSS_ORIGIN } },
-  loadIdentity: { summary: "Current identity", reads: ["identity"], writes: ["result"], output: IDENTITY_SCHEMA, errors: { 401: "not authenticated" } },
-  logout: { summary: "End the current session and remove the session cookie", reads: ["token"], writes: ["responseHeaders", "result"], output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] }, errors: { 401: "not authenticated" } },
+  identifyUser: { effect: "read", summary: "Identify the caller if a valid token is present; a state-changing request authenticated by the session cookie must come from the same origin", reads: [], writes: ["token?", "identity?"], security: "optional", errors: { 403: CROSS_ORIGIN } },
+  requireUser: { effect: "read", summary: "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin", reads: [], writes: ["token", "identity"], security: "required", errors: { 401: "not authenticated", 403: CROSS_ORIGIN } },
+  loadIdentity: { effect: "none", summary: "Current identity", reads: ["identity"], writes: ["result"], output: IDENTITY_SCHEMA, errors: { 401: "not authenticated" } },
+  logout: { effect: "write", summary: "End the current session and remove the session cookie", reads: ["token"], writes: ["responseHeaders", "result"], output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] }, errors: { 401: "not authenticated" } },
 };

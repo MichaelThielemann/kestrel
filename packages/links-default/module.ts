@@ -101,10 +101,10 @@ export default defineModule({
   }),
 
   describe: (links) => ({
-    extract: (type: string) => ({ summary: `Index external links of ${type}`, reads: ["result.id"], writes: [], atomicSafe: true }),
-    unextract: (type: string) => ({ summary: `Drop indexed links of ${type}`, reads: ["params.id"], writes: [], errors: { 400: "missing id" }, atomicSafe: true }),
-    check: { summary: "Check due links", reads: [], writes: ["result"], output: { type: "object", properties: { urls: { type: "number" }, checked: { type: "number" }, broken: { type: "number" }, skipped: { type: "number" } }, required: ["urls", "checked", "broken", "skipped"] } },
-    report: { summary: "Broken links; with reportVerb only those of collections the caller may <fromType>.<reportVerb>", reads: links.reportAccess === undefined ? [] : ["identity?"], writes: ["result"], query: { type: { type: "string" } }, output: { type: "array", items: ENTRY }, errors: { 400: "unknown type" }, atomicSafe: true },
-    rebuild: { summary: "Rebuild the link index", reads: [], writes: ["result"], output: { type: "object", properties: { documents: { type: "number" }, entries: { type: "number" } }, required: ["documents", "entries"] } },
+    extract: (type: string) => ({ effect: "write" as const, summary: `Index external links of ${type}`, reads: ["result.id"], writes: [], atomicSafe: true }),
+    unextract: (type: string) => ({ effect: "write" as const, summary: `Drop indexed links of ${type}`, reads: ["params.id"], writes: [], errors: { 400: "missing id" }, atomicSafe: true }),
+    check: { effect: "write", summary: "Check due links", reads: [], writes: ["result"], output: { type: "object", properties: { urls: { type: "number" }, checked: { type: "number" }, broken: { type: "number" }, skipped: { type: "number" } }, required: ["urls", "checked", "broken", "skipped"] } },
+    report: { effect: "read", summary: "Broken links; with reportVerb only those of collections the caller may <fromType>.<reportVerb>", reads: links.reportAccess === undefined ? [] : ["identity?"], writes: ["result"], query: { type: { type: "string" } }, output: { type: "array", items: ENTRY }, errors: { 400: "unknown type" }, atomicSafe: true },
+    rebuild: { effect: "write", summary: "Rebuild the link index", reads: [], writes: ["result"], output: { type: "object", properties: { documents: { type: "number" }, entries: { type: "number" } }, required: ["documents", "entries"] } },
   }),
 });

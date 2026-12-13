@@ -24,6 +24,7 @@ export type BootErrorCode =
   | "steps-threw"
   | "invalid-read-path"
   | "invalid-write-path"
+  | "invalid-effect"
   | "step-not-function"
   | "step-registered-twice"
   | "step-undescribed"

@@ -160,7 +160,7 @@ export default defineModule({
   }),
 
   describe: () => ({
-    readManifest: { summary: "The static manifest of this instance: modules, contracts, config schemas, steps, pipelines, triggers and boot warnings", reads: [], writes: ["result"], output: MANIFEST_SCHEMA },
-    readStats: { summary: "Live counters of this process: runs, pipelines, steps, events, and the most recent failed runs", reads: [], writes: ["result"], output: STATS_SCHEMA },
+    readManifest: { effect: "read", summary: "The static manifest of this instance: modules, contracts, config schemas, steps, pipelines, triggers and boot warnings", reads: [], writes: ["result"], output: MANIFEST_SCHEMA },
+    readStats: { effect: "read", summary: "Live counters of this process: runs, pipelines, steps, events, and the most recent failed runs", reads: [], writes: ["result"], output: STATS_SCHEMA },
   }),
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { boot as bootKestrel, defineModule } from "@michaelthielemann/kestrel";
+import { boot as bootKestrel, defineModule, KestrelBootError } from "@michaelthielemann/kestrel";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Identity } from "@michaelthielemann/kestrel-contracts/authn";
 import type { Context, Step } from "@michaelthielemann/kestrel/context";
@@ -154,7 +154,7 @@ function identityModule(identity: Identity) {
       return {};
     },
     steps: () => ({ set: async (ctx: Context) => ok({ ...ctx, identity }) }),
-    describe: () => ({ set: { summary: "sets a fixed identity", reads: [], writes: ["identity"] } }),
+    describe: () => ({ set: { effect: "none", summary: "sets a fixed identity", reads: [], writes: ["identity"] } }),
   });
 }
 
@@ -167,7 +167,7 @@ const customGateModule = defineModule({
     return {};
   },
   steps: () => ({ gate: async (ctx: Context) => ok(ctx) }),
-  describe: () => ({ gate: { summary: "a gate authz/roles knows nothing about", reads: [], writes: [] } }),
+  describe: () => ({ gate: { effect: "none", summary: "a gate authz/roles knows nothing about", reads: [], writes: [] } }),
 });
 
 const ROLES = { chef: ["*"], autor: ["pages.*"] };
@@ -383,19 +383,22 @@ function recordsModule() {
         return ok(ctx);
       },
       bundle: async (ctx: Context) => ok({ ...ctx, result: { id: "b1", secret: "s3cret", items: [{ label: "a", note: "x" }, { label: "b", note: "y" }], total: 2 } }),
+      remove: async (ctx: Context) => ok({ ...ctx, result: { id: RECORD.id } }),
       signIn: async (ctx: Context) => {
         const role = ctx.headers["x-role"];
         return ok(role === undefined ? ctx : { ...ctx, identity: { id: "u", claims: { roles: role.split(",") } } });
       },
     }),
     describe: () => ({
-      get: { summary: "one record", reads: [], writes: ["result"], output: ITEM_SCHEMA },
-      list: { summary: "records", reads: [], writes: ["result"], output: { type: "object", properties: { items: { type: "array", items: ITEM_SCHEMA }, total: { type: "number" }, cursor: { type: "string" } }, required: ["items", "total"] } },
-      searchList: { summary: "records, reporting the fields payload.search names as searched", reads: [], writes: ["result", "searchedFields?"], output: { type: "object", properties: { items: { type: "array", items: ITEM_SCHEMA }, total: { type: "number" }, cursor: { type: "string" } }, required: ["items", "total"] } },
-      signIn: { summary: "signs in the x-role header's roles", reads: [], writes: ["identity?"] },
-      stop: { summary: "ends the run with the answer so far, declaring no early answer", reads: ["result"], writes: [] },
-      tamper: { summary: "puts a secret back into the answer in place, declaring no write", reads: ["result"], writes: [] },
+      get: { effect: "read", summary: "one record", reads: [], writes: ["result"], output: ITEM_SCHEMA },
+      list: { effect: "read", summary: "records", reads: [], writes: ["result"], output: { type: "object", properties: { items: { type: "array", items: ITEM_SCHEMA }, total: { type: "number" }, cursor: { type: "string" } }, required: ["items", "total"] } },
+      searchList: { effect: "read", summary: "records, reporting the fields payload.search names as searched", reads: [], writes: ["result", "searchedFields?"], output: { type: "object", properties: { items: { type: "array", items: ITEM_SCHEMA }, total: { type: "number" }, cursor: { type: "string" } }, required: ["items", "total"] } },
+      remove: { effect: "write", summary: "removes a record", reads: [], writes: ["result"], output: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } },
+      signIn: { effect: "none", summary: "signs in the x-role header's roles", reads: [], writes: ["identity?"] },
+      stop: { effect: "none", summary: "ends the run with the answer so far, declaring no early answer", reads: ["result"], writes: [] },
+      tamper: { effect: "none", summary: "puts a secret back into the answer in place, declaring no write", reads: ["result"], writes: [] },
       bundle: {
+        effect: "read",
         summary: "one record whose items member is a list",
         reads: [],
         writes: ["result"],
@@ -648,7 +651,7 @@ function requireUserModule() {
       return {};
     },
     steps: () => ({ requireUser: async (ctx: Context) => (ctx.identity ? ok(ctx) : ctx.fail("UNAUTHENTICATED", "not authenticated")) }),
-    describe: () => ({ requireUser: { summary: "requires a signed-in caller", reads: ["identity?"], writes: [], security: "required" as const } }),
+    describe: () => ({ requireUser: { effect: "read", summary: "requires a signed-in caller", reads: ["identity?"], writes: [], security: "required" as const } }),
   });
 }
 
@@ -666,27 +669,48 @@ async function bootRecordsSignedIn(authzConfig: Record<string, unknown>, pipelin
   });
 }
 
-describe("authz/roles: a write pipeline without a gate is a boot warning", () => {
-  const pipelines = [definePipeline({ name: "removeRecord", steps: ["records.signIn", "authz.require:records.read", "records.get", "authz.fields:records?shape=item"] })];
-  const bootWrites = (authzConfig: Record<string, unknown>) =>
+describe("authz/roles: a pipeline whose write step a caller without an identity reaches stops boot", () => {
+  const bootWrites = (authzConfig: Record<string, unknown>, steps: string[], route = "DELETE /records/:id") =>
     bootKestrel({
-      config: { modules: [{ use: "./records.ts", config: {} }, { use: "@michaelthielemann/kestrel-authz-roles", config: authzConfig }], triggers: [{ http: "DELETE /records/:id", pipeline: "removeRecord" }], http: null },
-      modules: [recordsModule(), module],
-      pipelines,
+      config: { modules: [{ use: "./records.ts", config: {} }, { use: "./authn.ts", config: {} }, { use: "@michaelthielemann/kestrel-authz-roles", config: authzConfig }], triggers: [{ http: route, pipeline: "removeRecord" }], http: null },
+      modules: [recordsModule(), requireUserModule(), module],
+      pipelines: [definePipeline({ name: "removeRecord", steps })],
       logger: silentLogger,
     });
   const grants = { roles: { editor: ["*"] }, anonymous: ["records.read"], anonymousFields: { records: ["id"] } };
+  const open = ["records.signIn", "authz.require:records.read", "records.remove", "authz.fields:records?shape=item"];
 
-  it("lands in kestrel.warnings and describe().warnings as a module-warning of authz/roles", async () => {
-    const kestrel = await bootWrites(grants);
-    expect(kestrel.warnings).toMatchObject([{ code: "module-warning", module: "authz/roles", check: "public-write", pipeline: "removeRecord" }]);
-    expect(kestrel.describe().warnings).toEqual(kestrel.warnings);
-    await kestrel.stop();
+  it("fails with attach-failed naming the module, the pipeline and the step", async () => {
+    const failure = await bootWrites(grants, open).then(
+      () => undefined,
+      (err: unknown) => err,
+    );
+    expect(failure).toBeInstanceOf(KestrelBootError);
+    expect(failure).toMatchObject({ code: "attach-failed", module: "authz/roles" });
+    expect(String(failure)).toContain('pipeline "removeRecord" (DELETE /records/:id) lets a caller without an identity reach records.remove, which writes');
   });
 
-  it("is gone once publicWrites names the pipeline", async () => {
-    const kestrel = await bootWrites({ ...grants, publicWrites: ["removeRecord"] });
-    expect(kestrel.warnings).toEqual([]);
+  it("fails for a GET route too", async () => {
+    await expect(bootWrites(grants, open, "GET /records/:id")).rejects.toThrow(/lets a caller without an identity reach records\.remove/);
+  });
+
+  it("boots once publicWrites names the pipeline, or a gate stands before the write step", async () => {
+    const listed = await bootWrites({ ...grants, publicWrites: ["removeRecord"] }, open);
+    expect(listed.warnings).toEqual([]);
+    await listed.stop();
+    const gated = await bootWrites({ roles: { editor: ["*"] }, anonymous: ["records.read"] }, ["records.signIn", "authn.requireUser", "authz.requireRole", "authz.require:records.read", "records.remove"]);
+    await gated.stop();
+  });
+
+  it("fails when the gate comes only after the write step", async () => {
+    await expect(bootWrites({ roles: { editor: ["*"] }, anonymous: ["records.read"] }, ["records.signIn", "records.remove", "authn.requireUser", "authz.requireRole", "authz.require:records.read"])).rejects.toThrow(/lets a caller without an identity reach records\.remove/);
+  });
+});
+
+describe("authz/roles: an exception list entry naming no booted pipeline is a boot warning", () => {
+  it("lands in kestrel.warnings as a module-warning of authz/roles", async () => {
+    const kestrel = await bootRecordsSignedIn({ roles: { editor: ["*"] }, publicWrites: ["getRecrod"] }, [definePipeline({ name: "getRecord", steps: ["records.signIn", "authn.requireUser", "authz.requireRole", "authz.require:records.read", "records.get"] })]);
+    expect(kestrel.warnings).toMatchObject([{ code: "module-warning", module: "authz/roles", check: "unknown-pipeline", pipeline: "getRecrod" }]);
     await kestrel.stop();
   });
 });

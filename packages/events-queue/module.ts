@@ -220,18 +220,19 @@ export default defineModule({
   }),
 
   describe: () => ({
-    emit: (spec: string) => ({ summary: `Queue event "${spec}" for the subscribed handler pipelines; the worker delivers it after this run`, reads: [], writes: [], errors: { 503: "the event could not be persisted" }, atomicSafe: true }),
-    readQueueStatus: { summary: "Queue counters per state, the oldest pending event, the worker state of this process, and pending/running/oldestPendingAt per configured lane", reads: [], writes: ["result"], output: STATUS_SCHEMA, atomicSafe: true },
-    readDeliveryStatus: { summary: "Dead-letter rows of the queue across every process: deliveries that used up maxAttempts and wait for events.retryDead", reads: [], writes: ["result"], output: DELIVERY_STATUS_SCHEMA, errors: { 503: "the queue could not be read" }, atomicSafe: true },
-    listDead: { summary: "Dead-letter events, most recently failed first", reads: [], writes: ["result"], query: { limit: { type: "integer", minimum: 1, maximum: MAX_LIST_LIMIT } }, output: DEAD_SCHEMA, atomicSafe: true },
+    emit: (spec: string) => ({ effect: "write" as const, summary: `Queue event "${spec}" for the subscribed handler pipelines; the worker delivers it after this run`, reads: [], writes: [], errors: { 503: "the event could not be persisted" }, atomicSafe: true }),
+    readQueueStatus: { effect: "read", summary: "Queue counters per state, the oldest pending event, the worker state of this process, and pending/running/oldestPendingAt per configured lane", reads: [], writes: ["result"], output: STATUS_SCHEMA, atomicSafe: true },
+    readDeliveryStatus: { effect: "read", summary: "Dead-letter rows of the queue across every process: deliveries that used up maxAttempts and wait for events.retryDead", reads: [], writes: ["result"], output: DELIVERY_STATUS_SCHEMA, errors: { 503: "the queue could not be read" }, atomicSafe: true },
+    listDead: { effect: "read", summary: "Dead-letter events, most recently failed first", reads: [], writes: ["result"], query: { limit: { type: "integer", minimum: 1, maximum: MAX_LIST_LIMIT } }, output: DEAD_SCHEMA, atomicSafe: true },
     retryDead: (arg: string) =>
       arg === "one"
-        ? { summary: "Requeue the dead-letter event named by params.id", reads: ["params.id"], writes: ["result"], output: COUNT("retried"), errors: { 400: "missing id", 404: "no dead event with that id" }, atomicSafe: true }
-        : { summary: "Requeue every dead-letter event", reads: [], writes: ["result"], output: COUNT("retried"), atomicSafe: true },
-    listRunning: { summary: "Events a worker claimed and has not finished, across every process, oldest lock first; startedAt is null while the run has not started", reads: [], writes: ["result"], query: { limit: { type: "integer", minimum: 1, maximum: MAX_LIST_LIMIT } }, output: RUNNING_SCHEMA, atomicSafe: true },
-    abandon: { summary: "Move the pending or running event named by params.id to the dead-letter state, where events.retryDead can requeue it", reads: ["params.id"], writes: ["result"], output: COUNT("abandoned"), errors: { 400: "missing id", 404: "no pending or running event with that id" }, atomicSafe: true },
-    purgeDone: { summary: "Delete delivered events older than retentionDays", reads: [], writes: ["result"], output: COUNT("removed"), atomicSafe: true },
+        ? { effect: "write" as const, summary: "Requeue the dead-letter event named by params.id", reads: ["params.id"], writes: ["result"], output: COUNT("retried"), errors: { 400: "missing id", 404: "no dead event with that id" }, atomicSafe: true }
+        : { effect: "write" as const, summary: "Requeue every dead-letter event", reads: [], writes: ["result"], output: COUNT("retried"), atomicSafe: true },
+    listRunning: { effect: "read", summary: "Events a worker claimed and has not finished, across every process, oldest lock first; startedAt is null while the run has not started", reads: [], writes: ["result"], query: { limit: { type: "integer", minimum: 1, maximum: MAX_LIST_LIMIT } }, output: RUNNING_SCHEMA, atomicSafe: true },
+    abandon: { effect: "write", summary: "Move the pending or running event named by params.id to the dead-letter state, where events.retryDead can requeue it", reads: ["params.id"], writes: ["result"], output: COUNT("abandoned"), errors: { 400: "missing id", 404: "no pending or running event with that id" }, atomicSafe: true },
+    purgeDone: { effect: "write", summary: "Delete delivered events older than retentionDays", reads: [], writes: ["result"], output: COUNT("removed"), atomicSafe: true },
     relay: {
+      effect: "write",
       summary: "Deliver the events this run queued, before the response; whatever is left over stays for the worker (adds `_events` to the result)",
       reads: [],
       writes: ["result._events"],

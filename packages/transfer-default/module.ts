@@ -390,6 +390,7 @@ export default defineModule({
 
   describe: () => ({
     createUpload: {
+      effect: "write",
       summary: "Open an upload of a transfer file for the caller: its total size in bytes and its SHA-256; the parts follow with transfer.uploadPart",
       reads: ["identity", "body"],
       writes: ["result"],
@@ -398,6 +399,7 @@ export default defineModule({
       errors: { 400: "missing or malformed size or sha256", 409: "the caller has maxOpenUploads uploads open", 413: "the size exceeds maxArchiveBytes" },
     },
     uploadPart: {
+      effect: "write",
       summary: "Append part number `part` (from 0, in order, one file per part) to the caller's upload params.id; the part that completes the declared size checks the whole file against its SHA-256",
       reads: ["params.id", "identity", "payload", "files"],
       writes: ["result"],
@@ -407,6 +409,7 @@ export default defineModule({
       errors: { 400: "missing id or part, not exactly one file, an empty part, or a file that fails its SHA-256 (the upload is then failed)", 404: "no upload params.id of the caller", 409: "a part out of order, or an upload that takes no more parts", 413: "the part goes past the declared size" },
     },
     stage: {
+      effect: "write",
       summary: "Read the caller's complete upload params.id as a transfer file (ZIP archive or JSON) with every safety check of the format and stage one entry per document locale, media item, framing and user; a refused file fails the job and names the reason",
       reads: ["params.id", "identity"],
       writes: ["result"],
@@ -414,6 +417,7 @@ export default defineModule({
       errors: { 400: "the file is refused: details.reason names why (archive, format, format-version, invalid-entry, duplicate-id, checksum, limit)", 404: "no upload params.id of the caller", 409: "the upload is not complete or is staged already", 415: "the file is neither a ZIP archive nor JSON" },
     },
     job: {
+      effect: "read",
       summary: "A transfer job: its phase, sizes, the manifest of a staged file and its counts per area, or why it failed",
       reads: ["params.id"],
       writes: ["result"],
@@ -421,12 +425,14 @@ export default defineModule({
       errors: { 400: "missing id", 404: "no such job" },
     },
     sweep: {
+      effect: "write",
       summary: "Remove uploads older than uploadTtlSeconds, finished, failed or cancelled exports older than exportTtlSeconds, and staged, checked, finished or cancelled jobs older than jobRetentionDays, with their parts, entries and staged files; at most 100 per run",
       reads: [],
       writes: ["result"],
       output: { type: "object", properties: { removed: { type: "integer" } }, required: ["removed"] },
     },
     check: {
+      effect: "write",
       summary: "Start the check pass of the caller's staged (or already checked) job params.id: mode migration keeps the file's ids, import gives new ones. Every entry runs its check pipeline once, as the caller, and writes nothing; transfer.advance raises the entries. omitHiddenBlocks (default false) drops the hidden blocks of the incoming documents from the blockFields each collection's export route names, as if the file were marked. For a collection the file marks as lacking hidden blocks, or whose hidden blocks omitHiddenBlocks drops, it counts the hidden blocks each stored document holds in those fields",
       reads: ["params.id", "identity", "body"],
       writes: ["result"],
@@ -435,6 +441,7 @@ export default defineModule({
       errors: { 400: "missing id or mode, an omitHiddenBlocks that is not a boolean, or omitHiddenBlocks when no collection of the file has an export route that names blockFields (`details.reason` `omit-hidden-blocks`)", 404: "no job params.id of the caller", 409: "the job is neither staged nor checked" },
     },
     confirm: {
+      effect: "write",
       summary: "Start the import of the checked job params.id; only the user who created the job may. conflictMode skip (default) leaves changed and conflicting entries alone, overwrite writes over them, stop refuses to start while the check found any; includeBroken imports entries whose links or media ids point at nothing; removeHiddenBlocks, only with overwrite, lets it write over stored documents whose hidden blocks the file lacks, which it otherwise skips (reason hidden-blocks)",
       reads: ["params.id", "identity", "body"],
       writes: ["result"],
@@ -443,6 +450,7 @@ export default defineModule({
       errors: { 400: "missing id, an invalid conflictMode, includeBroken or removeHiddenBlocks, or removeHiddenBlocks with a conflictMode other than overwrite", 403: "the caller did not create the job (`details.reason` `creator`)", 404: "no such job", 409: "the job is not checked, or stop mode and the check found conflicting, changed or invalid entries (`details.reason` `stop`)" },
     },
     cancel: {
+      effect: "write",
       summary: "Cancel the job params.id, an import that is staged, checked or in its check pass or import, or an export that is reading or packing: no further entry or chunk runs; what an import wrote stays, and the export's creator may start another",
       reads: ["params.id"],
       writes: ["result"],
@@ -450,6 +458,7 @@ export default defineModule({
       errors: { 400: "missing id", 404: "no such job", 409: "the job is past cancelling" },
     },
     retry: {
+      effect: "write",
       summary: "Schedule the failed entries of the finished job params.id again; only the user who created the job may",
       reads: ["params.id", "identity"],
       writes: ["result"],
@@ -457,6 +466,7 @@ export default defineModule({
       errors: { 400: "missing id", 403: "the caller did not create the job (`details.reason` `creator`)", 404: "no such job", 409: "the job is not finished or has no failed entries" },
     },
     report: {
+      effect: "read",
       summary: "One page of the report of job params.id, in entry order: per entry its area, ids, a label, the check verdict, the outcome and why, the passes it ran, its attempts and the failure",
       reads: ["params.id", "query"],
       writes: ["result"],
@@ -465,6 +475,7 @@ export default defineModule({
       errors: { 400: "missing id, or an invalid limit or offset", 404: "no such job" },
     },
     readJob: (kind: string) => ({
+      effect: "read" as const,
       summary: `A transfer job of kind ${kind}: its phase, sizes, the manifest of a staged file and its counts per area, or why it failed; a job of the other kind answers like an unknown id`,
       reads: ["params.id"],
       writes: ["result"],
@@ -472,6 +483,7 @@ export default defineModule({
       errors: { 400: "missing id", 404: `no such job, or a job that is not of kind ${kind}` },
     }),
     cancelJob: (kind: string) => ({
+      effect: "write" as const,
       summary: `Cancel the job params.id of kind ${kind}, as transfer.cancel does; a job of the other kind answers like an unknown id and stays as it is`,
       reads: ["params.id"],
       writes: ["result"],
@@ -479,6 +491,7 @@ export default defineModule({
       errors: { 400: "missing id", 404: `no such job, or a job that is not of kind ${kind}`, 409: "the job is past cancelling" },
     }),
     readReport: (kind: string) => ({
+      effect: "read" as const,
       summary: `One page of the report of job params.id of kind ${kind}, as transfer.report answers it; a job of the other kind answers like an unknown id`,
       reads: ["params.id", "query"],
       writes: ["result"],
@@ -487,12 +500,14 @@ export default defineModule({
       errors: { 400: "missing id, or an invalid limit or offset", 404: `no such job, or a job that is not of kind ${kind}` },
     }),
     advance: {
+      effect: "write",
       summary: "Move every running job on: release entries whose run reported nothing for stuckAfterSeconds, raise up to raiseBatch entries of the current pass and wave through events@1, complete the check pass, plan the import, start the relink pass and finish jobs; raise the next chunk of every export and pack an export whose reads are done",
       reads: [],
       writes: ["result"],
       output: { type: "object", properties: { jobs: { type: "integer" } }, required: ["jobs"] },
     },
     loadEntry: (route: string) => ({
+      effect: "write" as const,
       summary: `Load the entry the event of import route ${route} names (data jobId, entry, pass, nonce, generation) into body, payload, query, params and files as a request would carry it, claim it for this run, and write the job's creator to actor, the job's mode and its report to transferJob and the ids to rewrite to remap. Refuses any trigger but the route's own events; ends the run at once with an empty answer, which any field grant covers, for a cancelled job, a settled entry, a claim another run holds and a change to the importing account itself; the job's entries and report tell why`,
       reads: ["payload"],
       writes: ROUTE_WRITES,
@@ -501,6 +516,7 @@ export default defineModule({
       errors: { 403: "not an event of this route, an unknown job or entry, a wrong nonce, or an entry not scheduled for this pass" },
     }),
     startExport: {
+      effect: "write",
       summary: "Start an export for the caller: the collections named in content, media and users, in the locales named (all locales of the content model when none are). omitHiddenBlocks (default false) leaves the hidden blocks out of the blockFields of each chosen collection that names them and marks those collections in the manifest. transfer.advance reads it chunk by chunk through the export pipelines, as the caller, and packs it into an archive in parts",
       reads: ["identity", "body"],
       writes: ["result"],
@@ -509,6 +525,7 @@ export default defineModule({
       errors: { 400: "nothing chosen, a collection, media or users no export pipeline reads, a locale the site does not have, or omitHiddenBlocks without a chosen collection whose export route names blockFields", 409: "an export of the caller is still running (`details.reason` `limit`)" },
     },
     exportPart: {
+      effect: "read",
       summary: "Part `part` (from 0, default 0) of the caller's finished export params.id as binary; the header x-kestrel-parts and the job's parts, size and sha256 tell how many parts there are and what the whole file must match",
       reads: ["params.id", "identity", "payload"],
       writes: ["result"],
@@ -517,6 +534,7 @@ export default defineModule({
       errors: { 400: "missing id or a malformed part", 403: "the caller did not start the export (`details.reason` `creator`)", 404: "no such export, or no such part", 409: "the export is not finished (`details.reason` `phase`)" },
     },
     loadExportChunk: (pipeline: string) => ({
+      effect: "write" as const,
       summary: `Load the chunk of an export the event of export pipeline ${pipeline} names (data jobId, nonce, generation), claim it for this run, and write the export's creator to actor and the chunk's limit, offset and locale to query and payload, as a list request would carry them. Refuses any trigger but the pipeline's own events; ends the run at once with an empty answer, which any field grant covers, for a cancelled or finished export, an event another one replaced and a claim another run holds`,
       reads: ["payload"],
       writes: ["actor", "query", "payload", "result?"],
@@ -525,12 +543,14 @@ export default defineModule({
       errors: { 403: "not an event of this pipeline, an unknown export, a wrong nonce, or a chunk of another pipeline" },
     }),
     appendExport: {
+      effect: "write",
       summary: "Add the items the read steps answered (a page, a list or one document), as cut for the caller, to the export whose chunk this run holds, with the file of every media item loaded through media@1, and move the export on to its next chunk; writes nothing on the context, so it may follow authz.fields",
       reads: ["result"],
       writes: [],
       errors: { 409: "the run holds no chunk of an export" },
     },
     recordCheck: {
+      effect: "write",
       summary: "Record the verdict of the check steps (importCheck) and the references found (foundRefs) on the entry this check run holds",
       reads: ["importCheck?", "foundRefs?"],
       writes: [],

@@ -164,6 +164,7 @@ export default defineModule({
 
   describe: () => ({
     check: {
+      effect: "write",
       summary: "After authn.login: check the second factor with payload.code (a time-based or a recovery code). A refusal ends the session the login opened; a code that confirms a new factor adds result.recoveryCodes, shown once. From a known device, wrong codes neither count towards nor wait for the factor's lock; they count towards a lock of the known devices' path, knownDeviceMaxFailures in a row for knownDeviceLockSeconds. A device counts as known only once its knownDevice.id passed a check of this factor; a reset forgets these devices",
       reads: ["identity", "token", "knownDevice?"],
       writes: ["result?"],
@@ -172,6 +173,7 @@ export default defineModule({
       errors: { 401: "the code is wrong or used (`UNAUTHENTICATED`), a code is needed (`SECOND_FACTOR_REQUIRED`), or the account must set up a second factor first (`SECOND_FACTOR_SETUP_REQUIRED`)", 429: "too many wrong codes in a row; the factor, or for a known device the known devices' path, is locked for a while (`RATE_LIMITED`)" },
     },
     startSetup: {
+      effect: "write",
       summary: "Check the password through authn@1 and start setting up a second factor: answers the new secret and its otpauth URI to the caller it identified; the next login with a code for it confirms it",
       reads: [],
       writes: ["identity", "result"],
@@ -180,6 +182,7 @@ export default defineModule({
       errors: { 401: "invalid credentials", 403: "the account needs the enrollment code a reset issued (`ENROLLMENT_CODE_REQUIRED`, `details.enrollmentCodeGiven` false when the body carried none)", 409: "the account already has a second factor" },
     },
     reset: {
+      effect: "write",
       summary: "Remove another user's second factor and answer the one-time enrollment code its owner needs to set up a new one; run it after a step that ends that user's sessions",
       reads: ["identity?", "params.id"],
       writes: ["result"],
@@ -187,6 +190,7 @@ export default defineModule({
       errors: { 400: "the caller's own account" },
     },
     forget: {
+      effect: "write",
       summary: "Remove the second factor of the user in params.id or the event payload's id, e.g. on user.deleted",
       reads: ["params.id?", "payload.id?"],
       writes: [],
@@ -194,12 +198,14 @@ export default defineModule({
       errors: { 400: "no user id" },
     },
     listEnrolled: {
+      effect: "read",
       summary: "The ids of the users with a confirmed second factor",
       reads: [],
       writes: ["result"],
       output: { type: "array", items: { type: "string" } },
     },
     listFactorStates: {
+      effect: "read",
       summary: "The second-factor state of every user with a stored factor, by user id: confirmed, pending (set up or reset, not confirmed yet) or none; a user missing from it has none. The step checks no permission itself: a pipeline puts authz.require:users.manage in front of it",
       reads: [],
       writes: ["result"],

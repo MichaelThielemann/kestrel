@@ -44,6 +44,7 @@ export default defineModule({
 
   describe: () => ({
     svg: {
+      effect: "none",
       summary: "Sanitize uploaded SVG files, also SVG content declared as another image type (scripts, handlers, external references removed)",
       reads: ["files"],
       writes: ["files"],

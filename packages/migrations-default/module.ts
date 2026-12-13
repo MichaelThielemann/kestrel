@@ -94,12 +94,14 @@ export default defineModule({
 
   describe: () => ({
     list: {
+      effect: "read",
       summary: "Applied migrations (ledger, oldest first) and still-pending migrations (config order)",
       reads: [],
       writes: ["result"],
       output: { type: "object", properties: { applied: { type: "array", items: LEDGER_SCHEMA }, pending: { type: "array", items: PENDING_SCHEMA } }, required: ["applied", "pending"] },
     },
     apply: {
+      effect: "write",
       summary: "Apply every pending migration; body.dry === true reports the changes without writing",
       reads: [],
       writes: ["result"],
@@ -108,6 +110,7 @@ export default defineModule({
       errors: { 409: "another apply() is already running", 500: "a migration failed (message names the migration, document and locale)" },
     },
     upgrade: (collection: string) => ({
+      effect: "read" as const,
       summary: `Run the ${collection} revision a restore put into the body through every migration of ${collection} applied since that revision was recorded, in config order, and write the result to body and payload`,
       reads: ["params.id", "body", "revisionParent"],
       writes: ["body", "payload"],

@@ -135,7 +135,7 @@ describe("mfa/totp at boot", () => {
         modules: [
           { use: "@michaelthielemann/kestrel-persistence-sqlite", config: { file: ":memory:" } },
           { use: "@michaelthielemann/kestrel-authn-multi", config: {} },
-          { use: "@michaelthielemann/kestrel-authz-roles", config: { roles: { admin: ["*"] }, rolelessPipelines: ["reset"] } },
+          { use: "@michaelthielemann/kestrel-authz-roles", config: { roles: { admin: ["*"] }, rolelessPipelines: ["reset"], publicWrites: ["login", "setup"] } },
           { use: "@michaelthielemann/kestrel-mfa-totp", config: { secretKey: KEY } },
         ],
         triggers: [{ http: "POST /login", pipeline: "login" }, { http: "POST /login/second-factor", pipeline: "setup" }, { http: "DELETE /users/:id/second-factor", pipeline: "reset" }],

@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import type { BootCheck, BootProblem, BootWarning, ModuleDefinition, PipelineDefinition } from "@michaelthielemann/kestrel";
+import type { BootCheck, BootProblem, BootWarning, ModuleDefinition, PipelineDefinition, StepDescriptions } from "@michaelthielemann/kestrel";
+import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { applyEdits } from "./apply.ts";
 import type { ModelFieldsLocator, StepListLocator } from "./edits.ts";
 import type { LoadedProject, RuleContext } from "./plugin.ts";
@@ -11,6 +12,8 @@ import { upgradingDocs } from "./ruleHelpers.ts";
 import { readFileOrUndefined } from "./rules.ts";
 import { busSubscriberQueueRule, ctxDoneTerminalOutputRule, deliveryDependentsRule, trustedProxiesRule } from "./ruleInfo.ts";
 import { emitsRule, eventPayloadRule } from "./ruleEmitsEvents.ts";
+import { stepEffectRule } from "./ruleStepEffect.ts";
+import { publicWriteRule } from "./rulePublicWrite.ts";
 
 function fakeModule(name: string, emits: readonly string[] = []): ModuleDefinition {
   return { name, provides: [], requires: [], emits, configSchema: z.object({}), async setup() { return {}; } };
@@ -293,5 +296,86 @@ describe("info rules", () => {
     await writeFile(file, 'exports.steps = () => ({ create: async (ctx) => ctx.done({ id: "x" }) });\n');
     const p = await project({ moduleFiles: { "events/direct": file } });
     expect(await ctxDoneTerminalOutputRule.check(contextFor(p))).toEqual([]);
+  });
+});
+
+describe("pipelines/public-write", () => {
+  const warning = (check: string, pipeline: string, module = "authz/roles"): BootWarning => ({ code: "module-warning", message: `authz/roles: ${check} ${pipeline}`, module, check, pipeline });
+
+  it("turns authz-roles' public-write warnings into manual boot-tier errors and its rate-limit warnings into warnings, naming the pipeline and its file", async () => {
+    const file = join(dir, "pipelines.ts");
+    await writeFile(file, 'definePipeline({ name: "removePage", steps: ["content.remove:pages"] });\n');
+    const p = await project({ pipelines: [{ name: "removePage", steps: ["content.remove:pages"] }, { name: "login", steps: ["authn.login"] }], pipelineFiles: { removePage: file } });
+    const check: BootCheck = { errors: [], warnings: [warning("public-write", "removePage"), warning("public-write-rate-limit", "login")], notChecked: [] };
+    const findings = await publicWriteRule.check(contextFor(p, { check }));
+    expect(findings.map((f) => [f.id, f.severity, f.tier, f.fix.kind])).toEqual([
+      ["pipelines/public-write:public-write:removePage", "error", "boot", "manual"],
+      ["pipelines/public-write:public-write-rate-limit:login", "warning", "boot", "manual"],
+    ]);
+    expect(findings[0]?.where).toEqual({ module: "authz/roles", pipeline: "removePage", file });
+    expect(findings[0]?.message).toBe("authz/roles: public-write removePage");
+    expect(findings[0]?.suggestion).toContain("publicWrites");
+    expect(findings[0]?.suggestion).toContain("authn.requireUser and authz.requireRole");
+    expect(findings[1]?.suggestion).toBe('put ratelimit.check:<bucket> first in "login"');
+    expect(findings[0]?.docs).toBe(upgradingDocs("pipelines-public-write"));
+  });
+
+  it("lists a missing-permission warning with the permission hint and the same docs anchor", async () => {
+    const p = await project({ pipelines: [{ name: "listUsers", steps: ["authn.requireUser", "authz.requireRole"] }] });
+    const check: BootCheck = { errors: [], warnings: [warning("missing-permission", "listUsers")], notChecked: [] };
+    const findings = await publicWriteRule.check(contextFor(p, { check }));
+    expect(findings.map((f) => [f.id, f.severity, f.tier, f.fix.kind])).toEqual([["pipelines/public-write:missing-permission:listUsers", "warning", "boot", "manual"]]);
+    expect(findings[0]?.suggestion).toBe('add authz.require:<permission> for what "listUsers" does, or name the pipeline in authz-roles\' permissionlessPipelines when every signed-in account may run it');
+    expect(findings[0]?.docs).toBe(upgradingDocs("pipelines-public-write"));
+  });
+
+  it("lists an exception list entry that names no pipeline as a warning", async () => {
+    const p = await project({ pipelines: [{ name: "login", steps: ["authn.login"] }] });
+    const check: BootCheck = { errors: [], warnings: [warning("unknown-pipeline", "logn")], notChecked: [] };
+    const findings = await publicWriteRule.check(contextFor(p, { check }));
+    expect(findings.map((f) => [f.id, f.severity, f.fix.kind])).toEqual([["pipelines/public-write:unknown-pipeline:logn", "warning", "manual"]]);
+    expect(findings[0]?.suggestion).toBe('correct the entry "logn" to the name of a pipeline, or remove it');
+  });
+
+  it("ignores another module's warnings, an unknown check and other codes", async () => {
+    const p = await project({});
+    const check: BootCheck = { errors: [], warnings: [warning("public-write", "x", "other/module"), warning("constructor", "x"), { code: "unemitted-event", message: "m", pipeline: "x", event: "e" }], notChecked: [] };
+    expect(await publicWriteRule.check(contextFor(p, { check }))).toEqual([]);
+  });
+});
+
+describe("steps/effect", () => {
+  const stepModule = (describe: () => Record<string, unknown>): ModuleDefinition => ({
+    name: "archive/local",
+    provides: [],
+    requires: [],
+    configSchema: z.object({}),
+    setup: async () => ({}),
+    steps: () => ({}),
+    describe: () => boundaryCast<StepDescriptions>(describe(), "host"),
+  });
+
+  it("names every step of a project module without an effect as a warning, and one with an unknown effect as an error", async () => {
+    const file = join(dir, "archive.ts");
+    const mod = stepModule(() => ({
+      append: { summary: "a", reads: [], writes: [] },
+      read: { summary: "r", reads: [], writes: [], effect: "read" },
+      tag: (arg: string) => ({ summary: arg, reads: [], writes: [] }),
+      drop: { summary: "d", reads: [], writes: [], effect: "delete" },
+    }));
+    const p = await project({ modules: [mod], moduleFiles: { "archive/local": file } });
+    const findings = await stepEffectRule.check(contextFor(p));
+    expect(findings.map((f) => [f.id, f.severity, f.fix.kind])).toEqual([
+      ["steps/effect:archive.append", "warning", "manual"],
+      ["steps/effect:archive.tag", "warning", "manual"],
+      ["steps/effect:archive.drop", "error", "manual"],
+    ]);
+    expect(findings[0]?.where).toEqual({ module: "archive/local", file });
+    expect(findings[0]?.docs).toBe(upgradingDocs("steps-effect"));
+  });
+
+  it("leaves out modules that are no project file", async () => {
+    const p = await project({ modules: [stepModule(() => ({ append: { summary: "a", reads: [], writes: [] } }))] });
+    expect(await stepEffectRule.check(contextFor(p))).toEqual([]);
   });
 });

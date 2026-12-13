@@ -206,9 +206,10 @@ function describeContent(content: ContentInstance) {
   };
 
   return {
-    validate: (arg: string) => ({ summary: `Validate a ${typeOf(arg)} payload`, reads: [], writes: [], input: writeSchema(typeOf(arg), "create"), query: localeQuery(), errors: { 400: "validation failed" }, atomicSafe: true }),
-    create: (arg: string) => ({ summary: `Create a ${typeOf(arg)}`, reads: [], writes: ["result"], input: writeSchema(typeOf(arg), "create"), query: localeQuery(), output: docSchema(typeOf(arg)), errors: { 400: "validation failed", 409: "a document with that id already exists" }, atomicSafe: true }),
+    validate: (arg: string) => ({ effect: "none" as const, summary: `Validate a ${typeOf(arg)} payload`, reads: [], writes: [], input: writeSchema(typeOf(arg), "create"), query: localeQuery(), errors: { 400: "validation failed" }, atomicSafe: true }),
+    create: (arg: string) => ({ effect: "write" as const, summary: `Create a ${typeOf(arg)}`, reads: [], writes: ["result"], input: writeSchema(typeOf(arg), "create"), query: localeQuery(), output: docSchema(typeOf(arg)), errors: { 400: "validation failed", 409: "a document with that id already exists" }, atomicSafe: true }),
     createWithId: (arg: string) => ({
+      effect: "write" as const,
       summary: `Create a ${typeOf(arg)} under params.id, which must be a lower-case UUID; otherwise exactly content.create`,
       reads: ["params.id"],
       writes: ["result"],
@@ -219,6 +220,7 @@ function describeContent(content: ContentInstance) {
       atomicSafe: true,
     }),
     planImport: (arg: string) => ({
+      effect: "read" as const,
       summary: `Compare a ${typeOf(arg)} to import with the stored document of params.id, else with the one holding the same value in a unique field, and write the verdict to importCheck; writes nothing else`,
       reads: model.types[typeOf(arg)]?.kind === "single" ? [] : ["params.id"],
       writes: ["importCheck"],
@@ -227,8 +229,9 @@ function describeContent(content: ContentInstance) {
       errors: { 400: "validation failed, an unknown locale, or params.id is not a lower-case UUID" },
       atomicSafe: true,
     }),
-    set: (arg: string) => ({ summary: `Replace the ${typeOf(arg)} document`, reads: [], writes: ["result"], input: writeSchema(typeOf(arg), "create"), query: writeQuery(), output: docSchema(typeOf(arg)), errors: { 400: "validation failed", 409: STALE }, atomicSafe: true }),
+    set: (arg: string) => ({ effect: "write" as const, summary: `Replace the ${typeOf(arg)} document`, reads: [], writes: ["result"], input: writeSchema(typeOf(arg), "create"), query: writeQuery(), output: docSchema(typeOf(arg)), errors: { 400: "validation failed", 409: STALE }, atomicSafe: true }),
     get: (arg: string) => ({
+      effect: "read" as const,
       summary: `One ${typeOf(arg)} document`,
       reads: model.types[typeOf(arg)]?.kind === "single" ? [] : ["params.id"],
       writes: ["result"],
@@ -238,6 +241,7 @@ function describeContent(content: ContentInstance) {
       atomicSafe: true,
     }),
     list: (arg: string) => ({
+      effect: "read" as const,
       summary: `List ${typeOf(arg)}`,
       reads: [],
       writes: ["result"],
@@ -246,9 +250,10 @@ function describeContent(content: ContentInstance) {
       errors: { 400: "invalid limit, offset, sort or locale" },
       atomicSafe: true,
     }),
-    update: (arg: string) => ({ summary: `Update a ${typeOf(arg)}`, reads: ["params.id"], writes: ["result"], input: writeSchema(typeOf(arg), "update"), query: writeQuery(), output: docSchema(typeOf(arg)), errors: { 400: "validation failed", 404: "not found", 409: STALE }, atomicSafe: true }),
-    remove: (arg: string) => ({ summary: `Delete a ${typeOf(arg)}`, reads: ["params.id"], writes: ["result"], output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] }, errors: { 400: "missing id" }, atomicSafe: true }),
+    update: (arg: string) => ({ effect: "write" as const, summary: `Update a ${typeOf(arg)}`, reads: ["params.id"], writes: ["result"], input: writeSchema(typeOf(arg), "update"), query: writeQuery(), output: docSchema(typeOf(arg)), errors: { 400: "validation failed", 404: "not found", 409: STALE }, atomicSafe: true }),
+    remove: (arg: string) => ({ effect: "write" as const, summary: `Delete a ${typeOf(arg)}`, reads: ["params.id"], writes: ["result"], output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] }, errors: { 400: "missing id" }, atomicSafe: true }),
     removeTranslation: (arg: string) => ({
+      effect: "write" as const,
       summary: `Remove one translation of a ${typeOf(arg)} (locale from the route or ?locale=); the document stays in its other locales`,
       reads: ["params.id"],
       writes: ["result"],
@@ -257,7 +262,7 @@ function describeContent(content: ContentInstance) {
       errors: { 400: "unknown or missing locale", 404: "document or translation not found", 409: `last translation – remove the document; or ${STALE}` },
       atomicSafe: true,
     }),
-    describeModel: { summary: "The content model: locales, default locale and every type with its fields", reads: [], writes: ["result"], output: MODEL_SCHEMA, atomicSafe: true },
+    describeModel: { effect: "none" as const, summary: "The content model: locales, default locale and every type with its fields", reads: [], writes: ["result"], output: MODEL_SCHEMA, atomicSafe: true },
   };
 }
 

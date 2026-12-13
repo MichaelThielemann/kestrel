@@ -53,7 +53,6 @@ longer reads a running release below 6. Then follow the steps below from 6.x;
 <a id="pipelines-images-plan"></a>
 <a id="pipelines-media-serve"></a>
 <a id="pipelines-optional-read-order"></a>
-<a id="pipelines-public-write"></a>
 <a id="pipelines-require-role"></a>
 <a id="pipelines-unwritten-optional-read"></a>
 <a id="pipelines-verified-user"></a>
@@ -742,6 +741,19 @@ foreign file; turn it on only where the restart rebuilds the database, such as a
 Apart from `restartOnStorageFault`, nothing asks for a restart after a storage fault: `restartRequired` stays
 `false`, and the call that failed still answers `500` (`INTERNAL`). Once the disk has room again, restart the
 instance yourself; behind a readiness probe it stays out of rotation until then.
+### Step effects
+
+Every step declares `effect` in its `describe()` entry: `"none"`, `"read"` or `"write"`. The kestrel modules
+declare it for every step; a step of your own modules, or of a module from another author, that leaves it out counts
+as a write. There is no setting in the config that overrides a step's effect: the author of the module adds it.
+`steps/effect` lists the steps of the project's own modules that leave it out.
+
+### Write pipelines without sign-in
+
+With authz-roles, a pipeline an HTTP trigger runs, whatever its method, fails the boot when a caller without an
+identity reaches a step that writes before any step that requires a signed-in caller or a permission `anonymous`
+lacks. Gate it, or name it in `publicWrites` (a login, the second-factor setup). `pipelines/public-write` lists
+every such pipeline.
 
 ## Rule reference
 
@@ -755,6 +767,8 @@ old entry's `defaults`, because they belong to the module being removed.
 
 | Rule id | Tier | Fix | What it checks |
 |---|---|---|---|
+| [`pipelines/public-write`](#pipelines-public-write) | boot | manual (error / warning) | a pipeline on a trigger other than GET, HEAD and OPTIONS that a caller without an identity reaches, not in authz-roles' `publicWrites` (error); a listed one without a registered `ratelimit.check` first; a signed-in pipeline without an `authz.require` step, not in `permissionlessPipelines`; an exception list entry naming no pipeline |
+| [`steps/effect`](#steps-effect) | source | manual (warning / error) | a step of a project module whose `describe()` entry declares no `effect`, or one other than `none`, `read` and `write` |
 | [`runtime/bus-subscriber-queue`](#runtime-bus-subscriber-queue) | source | none (info) | a local `events.on` subscriber under `events-queue` |
 | [`data/queue-unfanned`](#cutover), [`data/queue-dead-unassigned`](#cutover) | data | none (warning / info) | stored queue rows the `data` command finds |
 | [`data/underscore-field-stored`](#model-underscore-field) | data | none (warning) | the `data` command counted a stored value under a `_`-prefixed content field |
@@ -799,6 +813,42 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`plugin/hook-failed`](#plugin-hook-failed) | source | manual | a plugin hook (`dataModel`) or a rule's own `check()` threw instead of returning |
 | [`preview/edit-refused`](#preview-edit-refused) | boot | none (warning) | a boot-preview edit could not be verified (its target escaped the preview copy, or the copy could not reload) |
 | [`data/config-load-failed`](#data-config-load-failed) | data | manual | the module configs could be loaded neither from `kestrel.config.ts` nor through the host plugin, so the `data` command's checks that read them did not run |
+
+#### pipelines-public-write
+With authz-roles, a pipeline an HTTP trigger with a method other than `GET`, `HEAD` and `OPTIONS`
+(`POST`, `PUT`, `PATCH`, `DELETE`) runs is reported by a 6.x authz-roles as a boot warning
+(`module-warning`, check `public-write`) when a caller without an identity gets through it: no step such as
+`authn.requireUser` requires a signed-in caller, and every `authz.require` permission it checks is one
+`anonymous` grants. `authz.fields` is no gate; it only cuts the answer. From 7.0.0 on authz-roles refuses to
+boot such a pipeline, so the rule lists each warning as an error. The 7.0 check is narrower in one way and wider
+in two: it looks at the steps that write (`StepDescription.effect`, see [`steps/effect`](#steps-effect)), so a
+`POST` pipeline that only reads passes; it covers every method, `GET` included; and the gate must come before the
+first step that writes. Run `authn.requireUser` and `authz.requireRole` before that step, or name the pipeline in
+authz-roles' `publicWrites` when it is meant to be reachable without signing in, such as a login and, with
+mfa-totp, its setup pipeline. When a module registers `ratelimit.check`, a pipeline in `publicWrites` that does
+not run it before its first step outside `ratelimit.*` is reported as a warning (check
+`public-write-rate-limit`). The fix is left to you.
+
+The same rule reports a pipeline an HTTP trigger runs that needs a signed-in caller but runs no
+`authz.require` step (check `missing-permission`): `authz.requireRole` only refuses an account without a
+configured role, so every account with one may call it. Add `authz.require:<permission>` for what the
+pipeline does, or name the pipeline in authz-roles' `permissionlessPipelines` (default
+`["me", "logout"]`) when every signed-in account may run it. A pipeline in `rolelessPipelines` is
+listed in `permissionlessPipelines` as well.
+
+An entry of `publicWrites`, `rolelessPipelines` or `permissionlessPipelines` that names no booted pipeline is a
+boot warning of authz-roles 7.x (check `unknown-pipeline`), which the rule lists too: correct the name or remove
+the entry.
+
+#### steps-effect
+From 7.0.0 on every `describe()` entry carries `effect`: `"none"` for a step that touches nothing beyond the run's
+context and its module's configuration, `"read"` for one that reads stored state and changes none, `"write"` for
+one that creates, changes or removes state or makes something else do so (emits or relays an event, starts work,
+changes a remote system, counts the request towards a limit). Resolving a session counts as a read. A step without
+the field counts as a write: authz-roles refuses to boot a pipeline an HTTP trigger runs in which a caller without
+an identity reaches it (see [`pipelines/public-write`](#pipelines-public-write)). Boot refuses any other value
+with `invalid-effect`. The rule lists each step of the project's own modules that declares no effect (warning) or
+another value (error); which one fits is yours to decide.
 
 #### model-underscore-field
 A content field name must not start with `_`. `data --db <file>` opens a copy of the store and,

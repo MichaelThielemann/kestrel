@@ -114,14 +114,16 @@ export default defineModule({
   }),
 
   describe: () => ({
-    checkpoint: { summary: "Fold the write-ahead log into the main database file", reads: [], writes: [] },
+    checkpoint: { effect: "write", summary: "Fold the write-ahead log into the main database file", reads: [], writes: [] },
     snapshot: (file: string) => ({
+      effect: "write" as const,
       summary: `Write a transactionally consistent copy of the database to ${file}`,
       reads: [],
       writes: ["result"],
       output: { type: "object", properties: { file: { type: "string" } }, required: ["file"] },
     }),
     createOne: (collection: string) => ({
+      effect: "write" as const,
       summary: `Create one ${collection} document from the payload`,
       reads: [],
       writes: ["result"],
@@ -130,6 +132,7 @@ export default defineModule({
       errors: { 409: "a document with that id or a unique value already exists" },
     }),
     findOne: (collection: string) => ({
+      effect: "read" as const,
       summary: `Read the ${collection} document named by params.id`,
       reads: ["params.id"],
       writes: ["result"],
@@ -137,12 +140,14 @@ export default defineModule({
       errors: { 404: "no such document" },
     }),
     findMany: (collection: string) => ({
+      effect: "read" as const,
       summary: `List every ${collection} document`,
       reads: [],
       writes: ["result"],
       output: { type: "object", properties: { items: { type: "array", items: { type: "object" } }, total: { type: "number" } }, required: ["items", "total"] },
     }),
     updateOne: (collection: string) => ({
+      effect: "write" as const,
       summary: `Patch the ${collection} document named by params.id from the payload`,
       reads: ["params.id"],
       writes: ["result"],
@@ -151,6 +156,7 @@ export default defineModule({
       errors: { 400: "missing id", 404: "no such document", 409: "a unique value already exists" },
     }),
     deleteOne: (collection: string) => ({
+      effect: "write" as const,
       summary: `Delete the ${collection} document named by params.id`,
       reads: ["params.id"],
       writes: ["result"],

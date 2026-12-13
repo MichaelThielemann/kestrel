@@ -38,8 +38,8 @@ const testAuthn = defineModule({
     return { requireUser: identify, loadIdentity: identify };
   },
   describe: () => ({
-    requireUser: { summary: "a signed-in caller from the x-user header", reads: [], writes: ["identity"] },
-    loadIdentity: { summary: "the same caller, under another name", reads: [], writes: ["identity"] },
+    requireUser: { effect: "read", summary: "a signed-in caller from the x-user header", reads: [], writes: ["identity"] },
+    loadIdentity: { effect: "read", summary: "the same caller, under another name", reads: [], writes: ["identity"] },
   }),
 });
 
@@ -52,7 +52,7 @@ const testRestore = defineModule({
     return {};
   },
   steps: () => ({ snapshot: async (ctx: Context) => ok({ ...ctx, payload: { ...ctx.body }, revisionParent: "r-1" }) }),
-  describe: () => ({ snapshot: { summary: "puts the body on the context as a restored snapshot", reads: [], writes: ["payload", "revisionParent"], input: { type: "object", additionalProperties: true } } }),
+  describe: () => ({ snapshot: { effect: "none", summary: "puts the body on the context as a restored snapshot", reads: [], writes: ["payload", "revisionParent"], input: { type: "object", additionalProperties: true } } }),
 });
 
 const reported: TransferReportLine[] = [];
@@ -74,7 +74,7 @@ const testJob = defineModule({
       return ok({ ...ctx, ...identity, payload, transferJob: { mode: "migration" as const, report: (line: TransferReportLine) => void reported.push(line) } });
     },
   }),
-  describe: () => ({ migration: { summary: "marks the run as one of a migration job, acting for the x-user header when it is set and putting the x-status header into the payload past the input schema", reads: [], writes: ["transferJob", "identity?", "payload?"] } }),
+  describe: () => ({ migration: { effect: "none", summary: "marks the run as one of a migration job, acting for the x-user header when it is set and putting the x-status header into the payload past the input schema", reads: [], writes: ["transferJob", "identity?", "payload?"] } }),
 });
 
 const PAGES = {

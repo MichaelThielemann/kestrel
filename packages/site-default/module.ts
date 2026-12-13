@@ -88,6 +88,7 @@ function describeSite(site: SiteDefault) {
       const output = documentSchema(model, typeOf(arg), { siteFields: true });
       const properties = isRecord(output.properties) ? output.properties : {};
       return {
+        effect: "read" as const,
         summary: `Resolve a site path to a ${typeOf(arg)} document${arg.includes("prefixPrimary=true") ? " (every locale prefixed)" : " (default locale unprefixed)"}`,
         reads: ["params.path"],
         writes: ["result"],
@@ -96,6 +97,7 @@ function describeSite(site: SiteDefault) {
       };
     },
     resolveLinks: (arg: string) => ({
+      effect: "read" as const,
       summary: `Replace internal kestrel:<type>:<id> references in the ${typeOf(arg)} document with public paths (_links map added)`,
       reads: ["result"],
       writes: ["result"],
@@ -107,6 +109,7 @@ function describeSite(site: SiteDefault) {
       },
     }),
     indexPath: (arg: string) => ({
+      effect: "write" as const,
       summary: `Recompute the public paths of the saved ${arg} (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group`,
       reads: ["result.id?", "params.id?", "params.locale?", "payload.locale?"],
       writes: [],
@@ -114,8 +117,9 @@ function describeSite(site: SiteDefault) {
       errors: { 400: "the path is reserved or starts with a locale code, or the written locale is published without a slug of its own", 409: "another document holds the path", 503: "the store is unavailable" },
       atomicSafe: true,
     }),
-    announcePaths: { summary: `After the write's atomic group: ${MOVES_SUMMARY}; never fails the run`, reads: [], writes: [] },
+    announcePaths: { effect: "write" as const, summary: `After the write's atomic group: ${MOVES_SUMMARY}; never fails the run`, reads: [], writes: [] },
     resumePaths: {
+      effect: "write" as const,
       summary: `Announce path changes a run left unannounced (${MOVES_SUMMARY}) and prune announced ones older than 7 days`,
       reads: [],
       writes: ["result"],
@@ -123,6 +127,7 @@ function describeSite(site: SiteDefault) {
       errors: { 503: "the store is unavailable" },
     },
     planRebuild: {
+      effect: "read" as const,
       summary: "Recompute every routed document's paths from content@1 outside any group (adds `rebuild` to the result)",
       reads: [],
       writes: ["result.rebuild"],
@@ -130,6 +135,7 @@ function describeSite(site: SiteDefault) {
       errors: { 503: "the store is unavailable" },
     },
     applyRebuild: {
+      effect: "write" as const,
       summary: "Write the planned paths inside one atomic group; saves committed since the plan are recomputed there",
       reads: ["result.rebuild"],
       writes: ["result"],
@@ -145,6 +151,7 @@ function describeSite(site: SiteDefault) {
       atomicSafe: true,
     },
     indexMounts: {
+      effect: "write" as const,
       summary: "Validate the stored mount assignment and move every document of each collection whose mount page changed; last step of the settings write's atomic group",
       reads: [],
       writes: [],
@@ -152,6 +159,7 @@ function describeSite(site: SiteDefault) {
       atomicSafe: true,
     },
     readTree: (arg: string) => ({
+      effect: "read" as const,
       summary: `Every ${arg} with its parent, label, valid paths and live state per locale`,
       reads: [],
       writes: ["result"],
@@ -159,12 +167,14 @@ function describeSite(site: SiteDefault) {
       errors: { 503: "the store is unavailable" },
     }),
     route: (arg: string) => ({
+      effect: "read" as const,
       summary: `End the run with { route: { type } } when params.path is reachable and belongs to a routed collection other than ${typeOf(arg)}; pass through otherwise`,
       reads: ["params.path"],
       writes: ["result?"],
       terminalOutput: { type: "object", properties: { route: { type: "object", properties: { type: { type: "string" } }, required: ["type"], additionalProperties: false } }, required: ["route"], additionalProperties: false },
     }),
     previewPath: (arg: string) => ({
+      effect: "read" as const,
       summary: `The public path a ${arg} would get for payload { id?, locale?, slug, parent? }, whether it is reachable and what keeps the path from being served; writes nothing`,
       reads: [],
       writes: ["result"],
@@ -185,6 +195,7 @@ function describeSite(site: SiteDefault) {
       errors: { 400: "slug is missing", 503: "the store is unavailable" },
     }),
     planImport: (arg: string) => ({
+      effect: "read" as const,
       summary: `The public path a ${arg} entry to import would get, from its slug, parent and locale as site.previewPath computes it, and what blocks it, written to importCheck.path; a taken, reserved or locale path also sets importCheck.status to conflict (reason path). Writes nothing else`,
       reads: ["params.id?", "importCheck?"],
       writes: ["importCheck"],
@@ -193,12 +204,14 @@ function describeSite(site: SiteDefault) {
       atomicSafe: true,
     }),
     omitHiddenBlocks: (arg: string) => ({
+      effect: "none" as const,
       summary: `Leave every hidden block (hidden: true) and its subtree out of ${parseStepArgument(arg).raw.field ?? "the named fields"} of the ${typeOf(arg)} result, one document or each item of a list; everything else passes through`,
       reads: ["result"],
       writes: ["result"],
       extendsItems: { type: "object", properties: {}, required: [] },
     }),
     attachPaths: (arg: string) => ({
+      effect: "read" as const,
       summary: `Add _paths (locale → path) to the ${typeOf(arg)} result${arg.includes("reachable") ? ", reachable paths only" : ", every valid path including drafts"}`,
       reads: ["result"],
       writes: ["result"],

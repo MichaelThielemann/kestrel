@@ -263,6 +263,24 @@ section and later are checked against the rule reference.
   (`INTERNAL`), and nothing asks for the restart once the disk has room again: restart the instance yourself.
 
   Upgrade rule: none, by hand
+- `core`: `StepDescription` has the field `effect` (`"none"`, `"read"` or `"write"`): what a step does outside the
+  run's context. Every step of every kestrel module declares it. A step without it counts as `write` wherever a
+  reader needs to know, which today is `authz-roles` (below); boot fails with the new code `invalid-effect` for any
+  other value. Add `effect` to every `describe()` entry of your own modules: `"none"` for a step that touches
+  nothing beyond the context, `"read"` for one that reads stored state, `"write"` for one that changes state or makes
+  something else change it (emits an event, starts work, counts a request towards a limit).
+  Upgrade rule: `steps/effect`
+- `authz-roles`: **a pipeline in which a caller without an identity reaches a step that writes fails boot**
+  (`attach-failed`, module `authz/roles`), naming the pipeline, its routes and the step. It was the boot warning
+  `public-write`. The check covers every pipeline an HTTP trigger runs, `GET` included, and every step whose `effect`
+  is `write` or missing; it passes when a step that requires a signed-in caller, or an `authz.require` with a
+  permission `anonymous` lacks, comes before the first such step, or when `publicWrites` names the pipeline. A gate
+  after the write step no longer counts, and a `POST` pipeline that only reads, such as a search, needs no entry in
+  `publicWrites` any more. Put `authn.requireUser` and `authz.requireRole` before the step, or add the pipeline to
+  `publicWrites` when it is meant to be reachable without signing in, such as a login (with `mfa-totp`, its setup
+  pipeline as well). In `./impl`, `publicWriteProblems` and `anonymousWrite` hold the rule, and
+  `publicWriteWarnings` answers only `public-write-rate-limit`.
+  Upgrade rule: `pipelines/public-write`
 
 ### Added
 
@@ -314,6 +332,9 @@ section and later are checked against the rule reference.
 - `persistence-sqlite`: `restartOnStorageFault` (default `false`, needs `reportStorageFaults`) reports an I/O error
   and a corrupt or foreign database file with `restartRequired: true`, so a liveness probe restarts the process; for
   a disk on which a restart rebuilds the database, such as an ephemeral disk with replication `restoreOnStart`.
+- `authz-roles`: at `attach()` a boot warning (`module-warning`, check `unknown-pipeline`) for every entry of
+  `publicWrites`, `rolelessPipelines` and `permissionlessPipelines` that names no booted pipeline; the default entries
+  `me` and `logout` are left out. `unknownPipelineWarnings` in `./impl` exposes the rule.
 
 ### Changed
 

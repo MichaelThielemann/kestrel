@@ -51,14 +51,16 @@ export default defineModule({
   }),
 
   describe: () => ({
-    emit: (spec: string) => ({ summary: `Emit event "${spec}" to every subscribed handler pipeline and wait for them`, reads: [], writes: [], errors: { 500: "a subscribed handler failed" } }),
+    emit: (spec: string) => ({ effect: "write" as const, summary: `Emit event "${spec}" to every subscribed handler pipeline and wait for them`, reads: [], writes: [], errors: { 500: "a subscribed handler failed" } }),
     relay: {
+      effect: "read",
       summary: "Report how the events this run raised were delivered (adds `_events` to the result)",
       reads: [],
       writes: ["result._events"],
       extendsOutput: RELAY_SCHEMA,
     },
     readDeliveryStatus: {
+      effect: "read",
       summary: "Failed deliveries of the process that answers, since it started; inline delivery never retries, so each one is final",
       reads: [],
       writes: ["result"],

@@ -294,6 +294,7 @@ export default defineModule({
 
   describe: () => ({
     login: {
+      effect: "write",
       summary: "Log in with credentials; the token comes back in the body and in an HttpOnly session cookie",
       reads: [],
       writes: ["token", "identity", "responseHeaders", "result"],
@@ -303,6 +304,7 @@ export default defineModule({
     },
     ...sessionStepDescriptions,
     loadSession: {
+      effect: "read",
       summary: "The caller's session times: seconds until its fixed end, the idle limit, and seconds until the idle limit ends it (both null without idleTimeoutSeconds); the step itself moves no clock",
       reads: ["token"],
       writes: ["result"],
@@ -310,6 +312,7 @@ export default defineModule({
       errors: { 401: "not authenticated" },
     },
     verifyUser: (path: string) => ({
+      effect: "read" as const,
       summary: `Verify the user reference at payload.${path}: it must be a user id, { id }, or null. Writes its canonical { id, name } to verifiedUser, or null when there was none to verify. authn.verifyUser:reassignTo reads payload.reassignTo; authn.verifyUser:result.reassignTo reads payload.result.reassignTo, the shape an event hands over`,
       reads: [`payload.${path}`],
       writes: ["verifiedUser"],
@@ -318,6 +321,7 @@ export default defineModule({
       atomicSafe: true,
     }),
     requireAbsentUser: {
+      effect: "read",
       summary: "Require that params.id is the id of no user, active or not; the guard of the routes that clean up after a deleted user. An id that is not a UUID, the form of every user id, is refused",
       reads: ["params.id"],
       writes: [],
@@ -325,6 +329,7 @@ export default defineModule({
       atomicSafe: true,
     },
     createUser: {
+      effect: "write",
       summary: "Create a user",
       reads: [],
       writes: ["result"],
@@ -334,6 +339,7 @@ export default defineModule({
     },
     ...actorStepDescriptions,
     importUser: {
+      effect: "write",
       summary: "Create the user of an imported entry under params.id, deactivated and with a password nobody knows; an administrator sets a password and activates it. Only a lower-case UUID is accepted as id",
       reads: ["params.id"],
       writes: ["result"],
@@ -342,6 +348,7 @@ export default defineModule({
       errors: { 400: "the id is not a lower-case UUID, or the name or a role is empty", 409: "the id is taken (`details.reason` `exists`) or another user has the name (`username`)" },
     },
     planImport: {
+      effect: "read",
       summary: "Compare an imported user with the stored user of params.id, else with the one of the same name as stored (trimmed, NFC), and write the verdict to importCheck; writes nothing else",
       reads: ["params.id"],
       writes: ["importCheck"],
@@ -349,12 +356,14 @@ export default defineModule({
       errors: { 400: "the id is not a lower-case UUID, or the name or a role is empty" },
     },
     listUsers: {
+      effect: "read",
       summary: "List users",
       reads: [],
       writes: ["result"],
       output: { type: "array", items: { type: "object", properties: { id: { type: "string" }, username: { type: "string" }, roles: { type: "array", items: { type: "string" } }, active: { type: "boolean" }, createdAt: { type: "number" } }, required: ["id", "username", "roles", "active", "createdAt"] } },
     },
     getUser: {
+      effect: "read",
       summary: "One user",
       reads: ["params.id"],
       writes: ["result"],
@@ -362,6 +371,7 @@ export default defineModule({
       errors: { 404: "user not found" },
     },
     updateUser: {
+      effect: "write",
       summary: "Rename a user or set their roles (a role change ends their sessions)",
       reads: ["params.id"],
       writes: ["result"],
@@ -371,6 +381,7 @@ export default defineModule({
       atomicSafe: true,
     },
     deleteUser: {
+      effect: "write",
       summary: "Delete a user and their sessions for good; `reassignTo` names the active user their authored history moves to, without it the history is anonymised",
       reads: ["identity", "params.id", "payload.reassignTo"],
       writes: ["result"],
@@ -388,6 +399,7 @@ export default defineModule({
       atomicSafe: true,
     },
     setPassword: {
+      effect: "write",
       summary: "Set another user's password (ends their sessions); one's own password changes only through changePassword",
       reads: ["identity?", "params.id"],
       writes: ["result"],
@@ -396,6 +408,7 @@ export default defineModule({
       errors: { 400: "password missing or too short, or the caller's own account", 404: "user not found" },
     },
     changePassword: {
+      effect: "write",
       summary: "Change own password",
       reads: ["identity"],
       writes: ["result"],
@@ -404,6 +417,7 @@ export default defineModule({
       errors: { 400: "wrong current password, missing fields, or new one too short", 401: "not authenticated" },
     },
     deactivateUser: {
+      effect: "write",
       summary: "Deactivate a user (ends their sessions)",
       reads: ["params.id"],
       writes: ["result"],
@@ -412,14 +426,16 @@ export default defineModule({
       atomicSafe: true,
     },
     activateUser: {
+      effect: "write",
       summary: "Activate a user",
       reads: ["params.id"],
       writes: ["result"],
       output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
       errors: { 404: "user not found" },
     },
-    cleanupSessions: { summary: "Remove expired sessions", reads: [], writes: ["result"], output: { type: "object", properties: { removed: { type: "number" } }, required: ["removed"] } },
+    cleanupSessions: { effect: "write", summary: "Remove expired sessions", reads: [], writes: ["result"], output: { type: "object", properties: { removed: { type: "number" } }, required: ["removed"] } },
     endSessions: {
+      effect: "write",
       summary: "End every session of the user in params.id, e.g. after its second factor was reset; the caller's own id is refused",
       reads: ["params.id"],
       writes: ["result"],
@@ -427,12 +443,14 @@ export default defineModule({
       errors: { 400: "the caller's own id" },
     },
     requireRecentAuth: (arg: string) => ({
+      effect: "read" as const,
       summary: `Require that the session's password was checked within the last ${arg} seconds, at login or through authn.confirmPassword; otherwise 403 REAUTH_REQUIRED`,
       reads: ["token"],
       writes: [],
       errors: { 401: "not authenticated", 403: "the last password check is older than the window (`REAUTH_REQUIRED`)" },
     }),
     confirmPassword: {
+      effect: "write",
       summary: "Confirm the caller's password; marks the session as freshly authenticated for authn.requireRecentAuth",
       reads: ["token"],
       writes: ["result"],

@@ -1,5 +1,5 @@
 import { isStepFactory, type Step, type StepFactory, type StepMap } from "./context.ts";
-import type { StepDescription, StepDescriptions } from "./defineModule.ts";
+import { STEP_EFFECTS, type StepDescription, type StepDescriptions } from "./defineModule.ts";
 import { KestrelBootError, isKestrelBootError, type BootErrorCode } from "./errors.ts";
 import { throwSink, type Sink } from "./sink.ts";
 
@@ -49,7 +49,7 @@ function validPath(path: string): boolean {
   return CONTEXT_PATH.test(path.split(PLACEHOLDER_ARG).join("arg"));
 }
 
-function checkPaths(sink: Sink, owner: string, name: string, description: StepDescription): boolean {
+function checkDescription(sink: Sink, owner: string, name: string, description: StepDescription): boolean {
   let ok = true;
   for (const path of description.reads) {
     if (validPath(path)) continue;
@@ -59,6 +59,11 @@ function checkPaths(sink: Sink, owner: string, name: string, description: StepDe
   for (const path of description.writes) {
     if (validPath(path)) continue;
     sink.fail("invalid-write-path", owner, `step "${name}" declares an invalid write path "${path}"`, { step: name, path });
+    ok = false;
+  }
+  const effect: unknown = description.effect;
+  if (effect !== undefined && !STEP_EFFECTS.some((value) => value === effect)) {
+    sink.fail("invalid-effect", owner, `step "${name}" declares effect ${JSON.stringify(effect)}; write "none", "read" or "write"`, { step: name });
     ok = false;
   }
   return ok;
@@ -111,13 +116,13 @@ export class StepRegistry {
           this.unregistered.add(name);
           continue;
         }
-        if (!checkPaths(sink, owner, name, placeholder)) {
+        if (!checkDescription(sink, owner, name, placeholder)) {
           this.unregistered.add(name);
           continue;
         }
         this.entries.set(name, { owner, factory: true, fn, describe });
       } else {
-        if (!checkPaths(sink, owner, name, describe)) {
+        if (!checkDescription(sink, owner, name, describe)) {
           this.unregistered.add(name);
           continue;
         }
@@ -197,6 +202,6 @@ function firstPathProblem(owner: string, name: string, description: StepDescript
       problem ??= new KestrelBootError(problemOwner, reason, code);
     },
   };
-  checkPaths(sink, owner, name, description);
+  checkDescription(sink, owner, name, description);
   return problem;
 }

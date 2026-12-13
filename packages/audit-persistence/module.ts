@@ -197,10 +197,11 @@ export default defineModule({
   }),
 
   describe: () => ({
-    record: { summary: "Persist an audit log entry for an emitted event; its log line's category is security for an event named auth.*, access.* or user.*, change for every other", reads: ["payload"], writes: [], input: { type: "object", additionalProperties: true } },
-    recordAs: (category: string) => ({ summary: `Persist an audit log entry for an emitted event, as audit.record does, with the log line's category ${category} (security or change)`, reads: ["payload"], writes: [], input: { type: "object", additionalProperties: true } }),
-    recordActor: { summary: "Persist an audit log entry for an emitted event with its caller and address but without its params and id, so it names no one the event was about", reads: ["payload"], writes: [], input: { type: "object", additionalProperties: true } },
+    record: { effect: "write", summary: "Persist an audit log entry for an emitted event; its log line's category is security for an event named auth.*, access.* or user.*, change for every other", reads: ["payload"], writes: [], input: { type: "object", additionalProperties: true } },
+    recordAs: (category: string) => ({ effect: "write" as const, summary: `Persist an audit log entry for an emitted event, as audit.record does, with the log line's category ${category} (security or change)`, reads: ["payload"], writes: [], input: { type: "object", additionalProperties: true } }),
+    recordActor: { effect: "write", summary: "Persist an audit log entry for an emitted event with its caller and address but without its params and id, so it names no one the event was about", reads: ["payload"], writes: [], input: { type: "object", additionalProperties: true } },
     recordModuleEvent: (userMember: string) => ({
+      effect: "write" as const,
       summary: `Persist an audit log entry for an event a module declares in its emits and raises with its own data, without an event envelope: the event named by the trigger, the time of recording, the acting user from ${userMember}, and as params the other members that are strings (at most 256 characters), numbers, booleans or plain objects of counts (as JSON); its log line's category is that of audit.record`,
       reads: ["payload"],
       writes: [],
@@ -208,6 +209,7 @@ export default defineModule({
       errors: { 400: `a run no event started, event data with an event envelope, or without a user id in ${userMember}` },
     }),
     anonymize: {
+      effect: "write",
       summary: "Strip the user in `params.id` or the event payload's `id` from every audit entry: their identity id, every param holding it and their id in `params.ids` go, and in a run started by an event also the login name in `payload.result.username` from sign-in entries; the event, its time and the other params stay",
       reads: ["params.id", "payload"],
       writes: ["result"],
@@ -216,6 +218,7 @@ export default defineModule({
       errors: { 400: "no user id, or an id that is not a UUID" },
     },
     list: {
+      effect: "read",
       summary: "List audit entries newest first, filtered by the exact `event`, the acting `identityId` and the span `from`–`to` of `at` in milliseconds, both bounds included",
       reads: ["payload"],
       writes: ["result"],
@@ -253,6 +256,7 @@ export default defineModule({
       errors: { 400: `a limit outside 1–${LIST_MAX}, a negative or fractional offset, from or to that is no time in milliseconds, from after to` },
     },
     prune: {
+      effect: "write",
       summary: "Remove every audit entry older than the configured `retentionDays`",
       reads: [],
       writes: ["result"],

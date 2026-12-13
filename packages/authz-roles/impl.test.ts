@@ -4,7 +4,7 @@ import { authzContractTests } from "@michaelthielemann/kestrel-contracts/authz.c
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { createContext } from "@michaelthielemann/kestrel/context";
 import type { Deps } from "@michaelthielemann/kestrel/defineModule";
-import { anonymousCan, anonymousPipelines, answersOf, assertAnonymousAccess, createAuthzRoles, fieldGrantProblems, fieldSet, matches, missingPermissionWarnings, publicWriteWarnings, requiredPermissions, type Config, type GateWarning } from "./impl.ts";
+import { anonymousCan, anonymousPipelines, anonymousWrite, answersOf, assertAnonymousAccess, createAuthzRoles, fieldGrantProblems, fieldSet, matches, missingPermissionWarnings, publicWriteProblems, publicWriteWarnings, requiredPermissions, unknownPipelineWarnings, type Config, type GateWarning } from "./impl.ts";
 import module from "./module.ts";
 
 const config = { roles: { admin: ["*"], editor: ["pages.*", "media.read"] }, roleClaim: "roles", anonymous: ["pages.read"] };
@@ -234,7 +234,7 @@ describe("fieldSet", () => {
 function described(spec: string, description: Partial<PipelineManifest["steps"][number]["description"]> = {}): PipelineManifest["steps"][number] {
   const colon = spec.indexOf(":");
   const name = colon === -1 ? spec : spec.slice(0, colon);
-  return { spec, name, module: name.split(".")[0] ?? "", description: { summary: "", reads: [], writes: [], ...description } };
+  return { spec, name, module: name.split(".")[0] ?? "", description: { summary: "", reads: [], writes: [], effect: "read", ...description } };
 }
 
 const MEDIA_ITEM = {
@@ -450,50 +450,92 @@ describe("fieldGrantProblems", () => {
   });
 });
 
-describe("publicWriteWarnings", () => {
+describe("publicWriteProblems", () => {
   const config: Config = { roles: { editor: ["pages.*"] }, roleClaim: "roles", anonymous: ["pages.read"] };
   const signedIn = described("authn.requireUser", { writes: ["identity"], security: "required" });
-  const removeRevision = described("revisions.remove:pages", { writes: [] });
-  const removePage = described("content.remove:pages", { writes: ["result"], output: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } });
-  const login = described("authn.login", { writes: ["identity", "result"], output: { type: "object", properties: { token: { type: "string" } }, required: ["token"] } });
-  const limit = described("ratelimit.check:login", { writes: [] });
+  const requireRole = described("authz.requireRole", { reads: ["identity?"], writes: [], effect: "none" });
+  const removeRevision = described("revisions.remove:pages", { writes: [], effect: "write" });
+  const removePage = described("content.remove:pages", { writes: ["result"], effect: "write", output: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } });
+  const login = described("authn.login", { writes: ["identity", "result"], effect: "write", output: { type: "object", properties: { token: { type: "string" } }, required: ["token"] } });
+  const search = described("content.list:pages", { writes: ["result"] });
+  const unlabelled: PipelineManifest["steps"][number] = { spec: "archive.append", name: "archive.append", module: "archive", description: { summary: "", reads: [], writes: [] } };
 
-  function writeManifest(pipelines: Array<[string, Array<PipelineManifest["steps"][number]>]>, method = "DELETE", rateLimit = false): Manifest {
-    return {
-      ...fieldManifest(pipelines, []),
-      steps: rateLimit ? [{ name: "ratelimit.check", module: "ratelimit/memory", factory: true, description: { summary: "", reads: [], writes: [] } }] : [],
-      triggers: { http: pipelines.map(([pipeline]) => ({ method, path: `/api/${pipeline}/:id`, pipeline })), events: [], crons: [] },
-    };
+  function writeManifest(pipelines: Array<[string, Array<PipelineManifest["steps"][number]>]>, method = "DELETE"): Manifest {
+    return { ...fieldManifest(pipelines, []), triggers: { http: pipelines.map(([pipeline]) => ({ method, path: `/api/${pipeline}/:id`, pipeline })), events: [], crons: [] } };
   }
 
-  const expected = (pipeline: string, route: string): GateWarning => ({
-    check: "public-write",
-    pipeline,
-    message: `authz/roles: pipeline "${pipeline}" (${route}) lets a caller without an identity through: no step requires a signed-in caller, and no authz.require checks a permission anonymous lacks – run authn.requireUser and authz.requireRole before its first step that changes data, or name the pipeline in publicWrites when it is meant to be reachable without signing in`,
-  });
+  const expected = (pipeline: string, route: string, step: string, effect = "writes") =>
+    `authz/roles: pipeline "${pipeline}" (${route}) lets a caller without an identity reach ${step}, which ${effect} – run authn.requireUser and authz.requireRole before that step, or name the pipeline in publicWrites when it is meant to be reachable without signing in`;
 
-  it("reports a DELETE pipeline without a gate, also one that writes no result or ends with authz.fields behind an anonymous permission", () => {
+  it("names a DELETE pipeline whose write step a caller without an identity reaches, also behind an anonymous permission and before authz.fields", () => {
     const manifest = writeManifest([
       ["removeRevision", [removeRevision]],
       ["removePage", [identify, gate("pages.read"), removePage, fields("pages?shape=item")]],
     ]);
-    expect(publicWriteWarnings(config, manifest)).toEqual([expected("removeRevision", "DELETE /api/removeRevision/:id"), expected("removePage", "DELETE /api/removePage/:id")]);
+    expect(publicWriteProblems(config, manifest)).toEqual([expected("removeRevision", "DELETE /api/removeRevision/:id", "revisions.remove:pages"), expected("removePage", "DELETE /api/removePage/:id", "content.remove:pages")]);
   });
 
-  it("reports every method but GET, HEAD and OPTIONS", () => {
-    for (const method of ["POST", "PUT", "PATCH", "DELETE", "PROPFIND"]) expect(publicWriteWarnings(config, writeManifest([["removeRevision", [removeRevision]]], method)).map((w) => w.pipeline)).toEqual(["removeRevision"]);
-    for (const method of ["GET", "HEAD", "OPTIONS"]) expect(publicWriteWarnings(config, writeManifest([["removeRevision", [removeRevision]]], method))).toEqual([]);
+  it("refuses the pipeline at attach with every other problem, and boots it once publicWrites names it", () => {
+    const manifest = writeManifest([["removeRevision", [removeRevision]]]);
+    const introspection = { describe: () => manifest, observe: () => () => {}, health: () => ({ ok: true, restartRequired: false, modules: [] }) };
+    expect(() => createAuthzRoles(config).attach(introspection)).toThrow(expected("removeRevision", "DELETE /api/removeRevision/:id", "revisions.remove:pages"));
+    expect(() => createAuthzRoles({ ...config, publicWrites: ["removeRevision"] }).attach(introspection)()).not.toThrow();
   });
 
-  it("reports nothing for a pipeline that requires a signed-in caller or a permission anonymous lacks, or that publicWrites names", () => {
+  it("checks every method, GET included, and only pipelines an HTTP trigger runs", () => {
+    for (const method of ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"]) expect(publicWriteProblems(config, writeManifest([["removeRevision", [removeRevision]]], method))).toHaveLength(1);
+    expect(publicWriteProblems(config, fieldManifest([["removeRevision", [removeRevision]]], []))).toEqual([]);
+  });
+
+  it("leaves out a pipeline that only reads, whatever its method", () => {
+    expect(publicWriteProblems(config, writeManifest([["searchPages", [identify, gate("pages.read"), search, fields("pages?shape=list")]]], "POST"))).toEqual([]);
+  });
+
+  it("counts a step without an effect as a write", () => {
+    expect(publicWriteProblems(config, writeManifest([["append", [identify, unlabelled]]], "GET"))).toEqual([expected("append", "GET /api/append/:id", "archive.append", "declares no effect, which counts as a write")]);
+  });
+
+  it("passes a pipeline whose gate stands before its first write step: a signed-in caller or a permission anonymous lacks", () => {
     const manifest = writeManifest([
-      ["signedIn", [signedIn, described("authz.requireRole", { reads: ["identity?"], writes: [] }), removePage]],
+      ["signedIn", [signedIn, requireRole, removePage]],
       ["permission", [gate("pages.write"), removePage]],
-      ["login", [login]],
     ]);
-    expect(publicWriteWarnings({ ...config, publicWrites: ["login"] }, manifest)).toEqual([]);
-    expect(publicWriteWarnings(config, manifest).map((w) => w.pipeline)).toEqual(["login"]);
+    expect(publicWriteProblems(config, manifest)).toEqual([]);
   });
+
+  it("names a pipeline whose gate comes only after a write step, and checks every write step, not the first one alone", () => {
+    const manifest = writeManifest([
+      ["lateGate", [removePage, signedIn, requireRole]],
+      ["lateGrant", [identify, removeRevision, gate("pages.write")]],
+      ["afterLogin", [login, removePage]],
+    ]);
+    expect(publicWriteProblems(config, manifest)).toEqual([
+      expected("lateGate", "DELETE /api/lateGate/:id", "content.remove:pages"),
+      expected("lateGrant", "DELETE /api/lateGrant/:id", "revisions.remove:pages"),
+      expected("afterLogin", "DELETE /api/afterLogin/:id", "authn.login"),
+    ]);
+  });
+
+  it("finds the first write step a caller without an identity reaches, or none", () => {
+    const pipeline = (steps: Array<PipelineManifest["steps"][number]>): PipelineManifest => ({ name: "p", steps });
+    expect(anonymousWrite(config, pipeline([identify, removeRevision, removePage]))?.spec).toBe("revisions.remove:pages");
+    expect(anonymousWrite(config, pipeline([signedIn, removePage]))).toBeUndefined();
+    expect(anonymousWrite(config, pipeline([identify, search]))).toBeUndefined();
+  });
+});
+
+describe("publicWriteWarnings", () => {
+  const config: Config = { roles: { editor: ["pages.*"] }, roleClaim: "roles", anonymous: ["pages.read"] };
+  const login = described("authn.login", { writes: ["identity", "result"], effect: "write" });
+  const limit = described("ratelimit.check:login", { writes: [], effect: "write" });
+
+  function writeManifest(pipelines: Array<[string, Array<PipelineManifest["steps"][number]>]>, rateLimit: boolean): Manifest {
+    return {
+      ...fieldManifest(pipelines, []),
+      steps: rateLimit ? [{ name: "ratelimit.check", module: "ratelimit/memory", factory: true, description: { summary: "", reads: [], writes: [], effect: "write" } }] : [],
+      triggers: { http: pipelines.map(([pipeline]) => ({ method: "POST", path: `/api/${pipeline}`, pipeline })), events: [], crons: [] },
+    };
+  }
 
   it("reports a publicWrites pipeline without ratelimit.check before its first step outside ratelimit, only when a module registers ratelimit.check", () => {
     const pipelines: Array<[string, Array<PipelineManifest["steps"][number]>]> = [
@@ -502,20 +544,39 @@ describe("publicWriteWarnings", () => {
       ["late", [login, limit]],
     ];
     const listed = { ...config, publicWrites: ["login", "limited", "late"] };
-    expect(publicWriteWarnings(listed, writeManifest(pipelines, "POST"))).toEqual([]);
-    const warnings = publicWriteWarnings(listed, writeManifest(pipelines, "POST", true));
+    expect(publicWriteWarnings(listed, writeManifest(pipelines, false))).toEqual([]);
+    const warnings = publicWriteWarnings(listed, writeManifest(pipelines, true));
     expect(warnings.map((w) => [w.check, w.pipeline])).toEqual([["public-write-rate-limit", "login"], ["public-write-rate-limit", "late"]]);
     expect(warnings[0]?.message).toBe('authz/roles: pipeline "login" is in publicWrites but does not run ratelimit.check before its first step outside ratelimit – put ratelimit.check:<bucket> first, so that a caller without an identity cannot repeat it without limit');
   });
 
   it("reports the warnings through warn from attach, and attaches without warn", () => {
-    const manifest = writeManifest([["removeRevision", [removeRevision]]]);
+    const manifest = writeManifest([["login", [login]]], true);
     const reported: unknown[] = [];
-    const authz = createAuthzRoles(config);
+    const authz = createAuthzRoles({ ...config, publicWrites: ["login"] });
     const introspection = { describe: () => manifest, observe: () => () => {}, health: () => ({ ok: true, restartRequired: false, modules: [] }) };
     authz.attach({ ...introspection, warn: (warning) => reported.push(warning) })();
-    expect(reported).toEqual([expected("removeRevision", "DELETE /api/removeRevision/:id")]);
+    expect(reported).toEqual(publicWriteWarnings({ ...config, publicWrites: ["login"] }, manifest));
+    expect(reported).toHaveLength(1);
     expect(() => authz.attach(introspection)()).not.toThrow();
+  });
+});
+
+describe("unknownPipelineWarnings", () => {
+  const config: Config = { roles: { editor: ["pages.*"] }, roleClaim: "roles", anonymous: [] };
+  const manifest = { pipelines: [{ name: "login", steps: [] }, { name: "me", steps: [] }] };
+
+  it("names every entry of publicWrites, rolelessPipelines and permissionlessPipelines that no booted pipeline has", () => {
+    const warnings = unknownPipelineWarnings({ ...config, publicWrites: ["login", "logn"], rolelessPipelines: ["me", "mee"], permissionlessPipelines: ["me", "logout", "profile"] }, manifest);
+    expect(warnings).toEqual([
+      { check: "unknown-pipeline", pipeline: "logn", message: 'authz/roles: publicWrites names "logn", which is no booted pipeline – correct the name or remove the entry' },
+      { check: "unknown-pipeline", pipeline: "mee", message: 'authz/roles: rolelessPipelines names "mee", which is no booted pipeline – correct the name or remove the entry' },
+      { check: "unknown-pipeline", pipeline: "profile", message: 'authz/roles: permissionlessPipelines names "profile", which is no booted pipeline – correct the name or remove the entry' },
+    ]);
+  });
+
+  it("leaves out the default entries me and logout, booted or not", () => {
+    expect(unknownPipelineWarnings({ ...config, rolelessPipelines: ["me", "logout"], permissionlessPipelines: ["logout"] }, { pipelines: [] })).toEqual([]);
   });
 });
 
@@ -523,7 +584,7 @@ describe("missingPermissionWarnings", () => {
   const config: Config = { roles: { editor: ["pages.*"] }, roleClaim: "roles", anonymous: ["pages.read"] };
   const signedIn = described("authn.requireUser", { writes: ["identity"], security: "required" });
   const requireRole = described("authz.requireRole", { reads: ["identity?"], writes: [] });
-  const changeUsers = described("authn.createUser", { writes: ["result"] });
+  const changeUsers = described("authn.createUser", { writes: ["result"], effect: "write" });
 
   function routed(pipelines: Array<[string, Array<PipelineManifest["steps"][number]>]>, http = pipelines.map(([name]) => name)): Manifest {
     return {

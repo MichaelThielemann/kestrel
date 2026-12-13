@@ -34,20 +34,23 @@ every signed-in account may run, such as changing one's own password, go into
 `permissionlessPipelines` (default `["me", "logout"]`; a project that sets it lists those two as
 well). The pipeline boots either way. `missingPermissionWarnings` in `./impl` exposes the same rule.
 
-**Write pipelines without sign-in.** At `attach()` this module reports a boot warning
-(`module-warning`, check `public-write`, in `kestrel.warnings`) for every pipeline an HTTP trigger
-with a method other than `GET`, `HEAD` and `OPTIONS` (`POST`, `PUT`, `PATCH`, `DELETE`) runs that a caller without an identity gets through: no step
-other than an `authz.*` one declares `security: "required"`, and `anonymous` grants every
-`authz.require` permission it checks. What the pipeline writes does not matter, and `authz.fields`
-is no gate: it only cuts the answer. Such a pipeline either runs `authn.requireUser` and
-`authz.requireRole` before the step that changes data, or `publicWrites` names it (default `[]`):
-the list of write pipelines that are reachable without signing in on purpose, such as a login or
-setting up a second factor. A pipeline in `publicWrites` needs a rate limit, in the application or
-at the edge. When a module registers `ratelimit.check`, a pipeline in `publicWrites` that does not
-run it before its first step outside `ratelimit.*` is reported too (check
-`public-write-rate-limit`); without such a module nothing is reported for it. Both are warnings: the
-pipeline boots. `publicWriteWarnings` in `./impl` exposes the same rules, and `kestrel upgrade`'s
-`pipelines/public-write` lists them.
+**Write pipelines without sign-in.** At `attach()` boot fails (`attach-failed`) for every pipeline an HTTP
+trigger runs, whatever its method, in which a caller without an identity reaches a step that writes: a step whose
+`effect` (`StepDescription`) is `write`, or that declares no `effect`, with no step before it that declares
+`security: "required"` (other than an `authz.*` one) or runs `authz.require` with a permission `anonymous` lacks.
+A gate after the writing step does not count, and `authz.fields` is no gate: it only cuts the answer. A pipeline
+that only reads passes, whatever its method. Such a pipeline either runs `authn.requireUser` and `authz.requireRole`
+before the step that changes data, or `publicWrites` names it (default `[]`): the list of pipelines that are meant
+to let a caller without an identity change state, such as a login or setting up a second factor. A pipeline in
+`publicWrites` needs a rate limit, in the application or at the edge. When a module registers `ratelimit.check`, a
+pipeline in `publicWrites` that does not run it before its first step outside `ratelimit.*` is reported as a boot
+warning (`module-warning`, check `public-write-rate-limit`); without such a module nothing is reported for it.
+`publicWriteProblems`, `anonymousWrite` and `publicWriteWarnings` in `./impl` expose the same rules, and
+`kestrel upgrade`'s `pipelines/public-write` lists them.
+
+**Exception lists.** An entry of `publicWrites`, `rolelessPipelines` or `permissionlessPipelines` that names no
+booted pipeline, such as a misspelt name, is a boot warning (check `unknown-pipeline`); the default entries `me`
+and `logout` are left out. `unknownPipelineWarnings` in `./impl` exposes the rule.
 Step: `authz.require:<permission>` – passes without identity if `anonymous` grants it, else
 `UNAUTHENTICATED`; `FORBIDDEN` when neither the identity's roles nor `anonymous` grant the permission.
 Step: `authz.describePipelineAccess` – writes `result.pipelineAccess`: for every booted pipeline,

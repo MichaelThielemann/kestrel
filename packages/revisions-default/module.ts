@@ -236,6 +236,7 @@ export default defineModule({
 
   describe: (revisions) => ({
     record: (arg: string) => ({
+      effect: "write" as const,
       summary: `Record the saved ${parseStepArgument(arg).target} document from the result as a revision; its parent is the head, or the revision a restore put on the context${parseStepArgument(arg).raw.author === undefined ? "" : `; a run without identity is recorded with the author "${parseStepArgument(arg).raw.author}"`}`,
       reads: ["result", "revisionParent?"],
       writes: [],
@@ -244,6 +245,7 @@ export default defineModule({
       atomicSafe: true,
     }),
     list: (collection: string) => ({
+      effect: "read" as const,
       summary: `Revisions of one ${collection} document and locale, newest first and without snapshots`,
       reads: ["params.id"],
       writes: ["result"],
@@ -253,6 +255,7 @@ export default defineModule({
       atomicSafe: true,
     }),
     read: (collection: string) => ({
+      effect: "read" as const,
       summary: `One revision of a ${collection} document including its snapshot and, where the content model is known, the dry run of its restore under \`restore\``,
       reads: ["params.id", "params.revisionId"],
       writes: ["result"],
@@ -261,6 +264,7 @@ export default defineModule({
       atomicSafe: true,
     }),
     restore: (collection: string) => ({
+      effect: "read" as const,
       summary: `Put a ${collection} revision's snapshot into the body, so the steps behind it save it like any other write and branch the history at that revision; fields the model has dropped since are left out`,
       reads: ["params.id", "params.revisionId"],
       writes: ["body", "payload", "revisionParent", "restoreReport?"],
@@ -268,6 +272,7 @@ export default defineModule({
       atomicSafe: true,
     }),
     reportRestore: {
+      effect: "none",
       summary: "Add what the restore of this run left out to the result as `restore`; without a known content model the result stays as it is",
       reads: ["restoreReport?"],
       writes: ["result.restore?"],
@@ -275,6 +280,7 @@ export default defineModule({
       atomicSafe: true,
     },
     label: (collection: string) => ({
+      effect: "write" as const,
       summary: `Name a ${collection} revision, or clear its name with null; a labelled revision is never pruned`,
       reads: ["params.id", "params.revisionId"],
       writes: ["result"],
@@ -284,6 +290,7 @@ export default defineModule({
       atomicSafe: true,
     }),
     reassignAuthor: {
+      effect: "write",
       summary:
         "Replace the author of every revision written by the user in `params.id` or the event payload's `id`, with the canonical `{ id, name }` a preceding step's `verifiedUser` (e.g. `authn.verifyUser`) verified. Without a target, the anonymous author `{ id: null, name: null }`",
       reads: ["params.id", "payload", "verifiedUser"],
@@ -293,8 +300,8 @@ export default defineModule({
       errors: { 400: "no user id, or the former author again" },
       atomicSafe: true,
     },
-    prune: { summary: "Apply the retention rules to every recorded document and locale", reads: [], writes: ["result"], output: REPORT_SCHEMA, atomicSafe: true },
-    remove: (collection: string) => ({ summary: `Drop every revision of a ${collection} document, in every locale`, reads: ["params.id"], writes: [], errors: { 400: "missing id" }, atomicSafe: true }),
-    removeTranslation: (collection: string) => ({ summary: `Drop the revisions of one locale of a ${collection} document`, reads: ["params.id"], writes: [], query: LOCALE_QUERY, errors: { 400: "missing id" }, atomicSafe: true }),
+    prune: { effect: "write", summary: "Apply the retention rules to every recorded document and locale", reads: [], writes: ["result"], output: REPORT_SCHEMA, atomicSafe: true },
+    remove: (collection: string) => ({ effect: "write" as const, summary: `Drop every revision of a ${collection} document, in every locale`, reads: ["params.id"], writes: [], errors: { 400: "missing id" }, atomicSafe: true }),
+    removeTranslation: (collection: string) => ({ effect: "write" as const, summary: `Drop the revisions of one locale of a ${collection} document`, reads: ["params.id"], writes: [], query: LOCALE_QUERY, errors: { 400: "missing id" }, atomicSafe: true }),
   }),
 });

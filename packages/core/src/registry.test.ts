@@ -134,6 +134,24 @@ describe("StepRegistry", () => {
     expect(() => r.register("a/x", "a", { s: pass }, { s: { summary: "s", reads: ["result identity"], writes: [] } })).toThrow(/invalid read path "result identity"/);
   });
 
+  it("accepts each declared effect and a description without one", () => {
+    const r = new StepRegistry();
+    r.register("a/x", "a", { n: pass, r: pass, w: pass, u: pass }, { n: { ...flat("n"), effect: "none" }, r: { ...flat("r"), effect: "read" }, w: { ...flat("w"), effect: "write" }, u: flat("u") });
+    expect(r.names().sort()).toEqual(["a.n", "a.r", "a.u", "a.w"]);
+  });
+
+  it("rejects an effect other than none, read and write naming module and step", () => {
+    const r = new StepRegistry();
+    expect(() => r.register("a/x", "a", { s: pass }, { s: Object.assign(flat("s"), { effect: "writes" }) })).toThrow(/\[a\/x\] step "a\.s" declares effect "writes"; write "none", "read" or "write"/);
+  });
+
+  it("checks the effect of a factory description when it is built", () => {
+    const r = new StepRegistry();
+    const effectOf = (arg: string): StepDescription => Object.assign(flat(arg), { effect: arg === PLACEHOLDER_ARG ? "none" : "delete" });
+    r.register("a/x", "a", { withArg: stepFactory((arg: string) => async (ctx: Context) => ok({ ...ctx, result: arg })) }, { withArg: effectOf });
+    expect(() => r.resolve("a.withArg:pages", "pipelines/p")).toThrow(/\[a\/x\] step "a\.withArg:pages" declares effect "delete"/);
+  });
+
   it("checks the path grammar of a factory description when it is built", () => {
     const r = new StepRegistry();
     r.register("a/x", "a", { withArg: stepFactory((arg: string) => async (ctx: Context) => ok({ ...ctx, result: arg })) }, { withArg: (arg) => ({ summary: arg, reads: arg === PLACEHOLDER_ARG ? [] : [`payload.${arg}!`], writes: [] }) });

@@ -203,6 +203,7 @@ export default defineModule({
 
   describe: (refs) => ({
     check: (type: string) => ({
+      effect: "read" as const,
       summary: `Referenced ids of ${type} must exist, and a referenced media file must have a type its field accepts`,
       reads: [],
       writes: [],
@@ -211,6 +212,7 @@ export default defineModule({
       atomicSafe: true,
     }),
     remap: (type: string) => ({
+      effect: "read" as const,
       summary: `Rewrite every reference of a ${type} entry in body and payload to the id remap.ids gives for <target>:<old id>, at the positions references.index indexes; write every reference found before the rewrite to foundRefs, and each field remap.defer names that the entry holds as null`,
       reads: ["remap?", "body", "payload"],
       writes: ["body", "payload", "foundRefs"],
@@ -218,10 +220,11 @@ export default defineModule({
       errors: { 400: "remap.defer names a field that is not an optional ref field, or a new id in remap.ids is not a lower-case UUID" },
       atomicSafe: true,
     }),
-    index: (type: string) => ({ summary: `Index the references of a ${type} document`, reads: ["result.id"], writes: [], atomicSafe: true }),
-    unindex: (type: string) => ({ summary: `Drop indexed references of a ${type} document`, reads: ["params.id"], writes: [], errors: { 400: "missing id" }, atomicSafe: true }),
-    guard: (target: string) => ({ summary: `Refuse deletion while ${target} is referenced`, reads: ["params.id"], writes: [], errors: { 400: "missing id", 409: "still referenced" }, atomicSafe: true }),
+    index: (type: string) => ({ effect: "write" as const, summary: `Index the references of a ${type} document`, reads: ["result.id"], writes: [], atomicSafe: true }),
+    unindex: (type: string) => ({ effect: "write" as const, summary: `Drop indexed references of a ${type} document`, reads: ["params.id"], writes: [], errors: { 400: "missing id" }, atomicSafe: true }),
+    guard: (target: string) => ({ effect: "read" as const, summary: `Refuse deletion while ${target} is referenced`, reads: ["params.id"], writes: [], errors: { 400: "missing id", 409: "still referenced" }, atomicSafe: true }),
     referrers: (target: string) => ({
+      effect: "read" as const,
       summary: `Documents referencing a ${target}`,
       reads: ["params.id"],
       writes: ["result"],
@@ -230,6 +233,7 @@ export default defineModule({
       atomicSafe: true,
     }),
     referrersMany: (target: string) => ({
+      effect: "read" as const,
       summary: `Documents referencing each of up to 200 ${target} ids`,
       reads: [],
       writes: ["result"],
@@ -238,15 +242,17 @@ export default defineModule({
       errors: { 400: "missing ids or more than 200 ids" },
       atomicSafe: true,
     }),
-    guardAll: (target: string) => ({ summary: `Refuse while any of result.ids of ${target} is referenced`, reads: ["result.ids"], writes: [], errors: { 409: "still referenced" } }),
+    guardAll: (target: string) => ({ effect: "read" as const, summary: `Refuse while any of result.ids of ${target} is referenced`, reads: ["result.ids"], writes: [], errors: { 409: "still referenced" } }),
     dropReferenced: (target: string) => ({
+      effect: "read" as const,
       summary: `Keep only the ${target} ids in result.ids that nothing references and add each referenced one to result.skipped as { id, reason: "referenced" }, so a following delete leaves it alone`,
       reads: ["result.ids", "result.skipped?"],
       writes: ["result.ids", "result.skipped"],
       extendsOutput: { type: "object", properties: { ids: { type: "array", items: { type: "string" } }, skipped: { type: "array", items: { type: "object", properties: { id: { type: "string" }, reason: { type: "string" } }, required: ["id", "reason"] } } }, required: ["ids", "skipped"] },
     }),
-    scan: { summary: "Re-check every reference", reads: [], writes: ["result"], output: { type: "object", properties: { checked: { type: "number" }, broken: { type: "number" } }, required: ["checked", "broken"] } },
+    scan: { effect: "write", summary: "Re-check every reference", reads: [], writes: ["result"], output: { type: "object", properties: { checked: { type: "number" }, broken: { type: "number" } }, required: ["checked", "broken"] } },
     report: {
+      effect: "read",
       summary: "Broken references; with reportVerb only those of collections the caller may <fromType>.<reportVerb>",
       reads: refs.reportAccess === undefined ? [] : ["identity?"],
       writes: ["result"],
@@ -262,6 +268,6 @@ export default defineModule({
       },
       atomicSafe: true,
     },
-    rebuild: { summary: "Rebuild the reference index", reads: [], writes: ["result"], output: { type: "object", properties: { documents: { type: "number" }, entries: { type: "number" } }, required: ["documents", "entries"] } },
+    rebuild: { effect: "write", summary: "Rebuild the reference index", reads: [], writes: ["result"], output: { type: "object", properties: { documents: { type: "number" }, entries: { type: "number" } }, required: ["documents", "entries"] } },
   }),
 });
