@@ -12,7 +12,7 @@ export { DEFAULT_LIMIT_INPUT_PIXELS };
 export async function createImages(config: Config, deps: ImagesDeps, now: () => number = Date.now): Promise<Images> {
   const rt = new Runtime(await prepareEnv(config, deps, now));
 
-  Object.defineProperty(rt.engine.api, IDLE_HOOK, { value: rt.engine.settleBackground, enumerable: false });
+  Object.defineProperty(rt.engine.api, IDLE_HOOK, { value: rt.leases.settleBackground, enumerable: false });
 
   return rt.engine.api;
 }

@@ -11,7 +11,7 @@ import { eligible } from "./generate.ts";
 export function createLeases(rt: Runtime) {
   const { config, db, logger, now, writerId } = rt.env;
   const { state } = rt;
-  const { placingQueue, calls, itemTails } = state;
+  const { placingQueue, calls, itemTails, detections } = state;
 
   const notifyIdle = (): void => {
     const waiters = state.idleWaiters;
@@ -271,5 +271,15 @@ export function createLeases(rt: Runtime) {
     inBackground(mediaId, "placement", () => withItem(mediaId, async () => ok(undefined), async () => ok(undefined)));
   }
 
-  return { notifyIdle, idle, idlePlacing, idleItems, exclusive, tracked, shuttingDown, askUnlessAsked, leaveRequest, handBack, mayWrite, wroteHeld, putCopyHeld, updateAsRead, withItem, converge, schedulePlacement };
+  async function settleBackground(): Promise<void> {
+    for (;;) {
+      await Promise.all([...detections]);
+      await idle();
+      await idlePlacing();
+      await idleItems();
+      if (detections.size === 0 && !state.loopActive && placingQueue.size === 0 && itemTails.size === 0) return;
+    }
+  }
+
+  return { notifyIdle, idle, idlePlacing, idleItems, exclusive, tracked, shuttingDown, askUnlessAsked, leaveRequest, handBack, mayWrite, wroteHeld, putCopyHeld, updateAsRead, withItem, converge, schedulePlacement, settleBackground };
 }
