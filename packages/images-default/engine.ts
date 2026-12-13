@@ -1,203 +1,13 @@
-import type { MediaFile } from "@michaelthielemann/kestrel-contracts/media";
-import type { KestrelError } from "@michaelthielemann/kestrel/errors";
-import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
+import { isErr } from "@michaelthielemann/kestrel/result";
 import type { Runtime } from "./runtime.ts";
-import type { CopyOutcome, Hidden, Images, Job, Retired, Variant } from "./types.ts";
-import { errorMessage, fileOf, trashVersionOf } from "./helpers.ts";
-import { HIDDEN, JOBS, RETIRED, VARIANTS } from "./collections.ts";
-import { ELIGIBLE } from "./generate.ts";
+import type { Images, Job } from "./types.ts";
+import { errorMessage } from "./helpers.ts";
+import { JOBS } from "./collections.ts";
 
 export function createEngine(rt: Runtime) {
-  const { config, blobs, db, logger, now } = rt.env;
+  const { config, db, logger, now } = rt.env;
   const { state } = rt;
   const { placingQueue, calls, itemTails, detections } = state;
-
-  const syncPublic: Images["syncPublic"] = async () => {
-    if (config.publicCopy === undefined) return ok({ written: 0, removed: 0, planned: 0, missing: 0 });
-    let written = 0;
-    let removed = 0;
-    let planned = 0;
-    let missing = 0;
-
-    const ready = new Map<string, MediaFile>();
-    const snapshot = await rt.store.eachMediaFile(ELIGIBLE, async (file) => {
-      ready.set(file.id, file);
-      return ok(undefined);
-    });
-    if (isErr(snapshot)) return snapshot;
-
-    const hidden = new Set<string>();
-    const suspects = new Set<string>();
-    const surveyedHidden = await rt.store.eachRow<Hidden>(HIDDEN, { hidden: true }, async (row) => {
-      hidden.add(row.mediaId);
-      if (!ready.has(row.mediaId)) suspects.add(row.mediaId);
-      return ok(undefined);
-    });
-    if (isErr(surveyedHidden)) return surveyedHidden;
-    const sizesOf = new Map<string, Set<string>>();
-    const unplaced = new Set<string>();
-    let renderOutstanding = false;
-    const surveyed = await rt.store.eachRow<Variant>(VARIANTS, {}, async (row) => {
-      if (!ready.has(row.mediaId)) {
-        suspects.add(row.mediaId);
-        return ok(undefined);
-      }
-      const names = sizesOf.get(row.mediaId) ?? new Set<string>();
-      names.add(row.size);
-      sizesOf.set(row.mediaId, names);
-      if (row.state === "planned") unplaced.add(row.mediaId);
-      if (row.state === "pending" || row.state === "error") renderOutstanding = true;
-      return ok(undefined);
-    });
-    if (isErr(surveyed)) return surveyed;
-    const surveyedRetired = await rt.store.eachRow<Retired>(RETIRED, {}, async (row) => {
-      if (!ready.has(row.mediaId)) suspects.add(row.mediaId);
-      return ok(undefined);
-    });
-    if (isErr(surveyedRetired)) return surveyedRetired;
-
-    for (const mediaId of suspects) {
-      const dropped = await rt.removal.removeCopiesOfGoneItem(mediaId);
-      if (isErr(dropped)) return dropped;
-    }
-
-    const names = state.effective.map((size) => size.name);
-    const changedIds: string[] = [];
-    for (const mediaId of ready.keys()) {
-      const have = sizesOf.get(mediaId);
-      if (!unplaced.has(mediaId) && names.every((name) => have?.has(name) === true)) continue;
-      const placed = await rt.planning.planOne(mediaId);
-      if (isErr(placed)) {
-        if (placed.error.retryable) {
-          rt.store.raiseVariantsChanged(changedIds);
-          return placed;
-        }
-        logger.error(`images: public-copy sync could not place media/${mediaId}`, { mediaId, error: placed.error.message });
-        missing += 1;
-        continue;
-      }
-      if (placed.value.changed) {
-        planned += 1;
-        renderOutstanding = true;
-        changedIds.push(mediaId);
-      }
-    }
-    rt.store.raiseVariantsChanged(changedIds);
-
-    const tree = rt.copies.publicTree();
-    const listed = await blobs.list(tree);
-    if (isErr(listed)) return listed;
-    const files = new Map<string, { mediaId: string; file: string; size: number }>();
-    for (const info of listed.value) {
-      const parts = info.key.slice(tree.length).split("/");
-      if (parts.length !== 3 || parts[1] !== "variants" || parts[0] === "" || parts[2] === "") continue;
-      files.set(info.key, { mediaId: parts[0]!, file: parts[2]!, size: info.size });
-    }
-    const privateListedAt = now();
-    const privateListed = await blobs.list(config.prefix);
-    if (isErr(privateListed)) return privateListed;
-    const privateSizes = new Map(privateListed.value.map((info) => [info.key, info.size]));
-
-    const owned = new Set<string>();
-    const ensureCopy = async (media: MediaFile, file: string, expectedSize: number | null | undefined): Promise<Result<void, KestrelError>> => {
-      const key = rt.copies.copyKey(media.id, file);
-      owned.add(key);
-      const entry = files.get(key);
-      if (entry !== undefined && (expectedSize === null || expectedSize === undefined || entry.size === expectedSize)) return ok(undefined);
-      const kept = await rt.leases.withItem(media.id, (lease) => rt.copies.writeOwnedCopy(lease, media, file, entry?.size), async (): Promise<Result<CopyOutcome, KestrelError>> => ok("skipped"));
-      if (isErr(kept)) return kept;
-      if (kept.value === "written") written += 1;
-      if (kept.value === "missing") missing += 1;
-      return ok(undefined);
-    };
-    const copiedRows = await rt.store.eachRow<Variant>(VARIANTS, {}, async (row) => {
-      const media = ready.get(row.mediaId);
-      if (media === undefined || row.state === "planned" || hidden.has(row.mediaId)) return ok(undefined);
-      if (row.bytes > 0 && row.updatedAt < privateListedAt && privateSizes.get(row.key) !== row.bytes && names.includes(row.size)) {
-        const requeued = await rt.leases.withItem(row.mediaId, (lease) => rt.copies.requeueUnrecorded(lease, row.id), async () => ok(false));
-        if (isErr(requeued)) return requeued;
-        if (requeued.value) renderOutstanding = true;
-      }
-      return ensureCopy(media, fileOf(row), row.bytes > 0 ? (privateSizes.get(row.key) ?? media.size) : media.size);
-    });
-    if (isErr(copiedRows)) return copiedRows;
-    const copiedRetired = await rt.store.eachRow<Retired>(RETIRED, {}, async (row) => {
-      const media = ready.get(row.mediaId);
-      if (media === undefined || hidden.has(row.mediaId) || owned.has(rt.copies.copyKey(row.mediaId, row.file))) return ok(undefined);
-      if (privateSizes.has(`${config.prefix}${row.mediaId}/${row.file}`)) {
-        const dropped = await rt.leases.withItem(row.mediaId, () => rt.copies.removeRetiredRender(row.mediaId, row.file), async () => ok(undefined));
-        if (isErr(dropped)) return dropped;
-      }
-      return ensureCopy(media, row.file, media.size);
-    });
-    if (isErr(copiedRetired)) return copiedRetired;
-
-    for (const [key, entry] of files) {
-      if (owned.has(key)) continue;
-      const dropped = await rt.leases.withItem(entry.mediaId, (lease) => rt.copies.removeForeignCopy(lease, key, entry.file), async () => ok(false));
-      if (isErr(dropped)) return dropped;
-      if (dropped.value) removed += 1;
-    }
-
-    if (renderOutstanding) {
-      const started = await rt.sync.beginSync(false);
-      if (isErr(started) && started.error.code !== "CONFLICT") logger.error("images: public-copy sync could not start a sync job", { error: started.error.message });
-    }
-    return ok({ written, removed, planned, missing });
-  };
-
-  const hide: Images["hide"] = async (mediaIds, versions) => {
-    const versionOf = (mediaId: string): number | undefined => trashVersionOf(versions, mediaId);
-    for (const mediaId of new Set(mediaIds)) {
-      const media = await rt.store.readMedia(mediaId);
-      if (isErr(media)) return media;
-      if (media.value === null) continue;
-      if (config.publicCopy === undefined) {
-        const marked = await rt.store.markHidden(mediaId, true, versionOf(mediaId));
-        if (isErr(marked)) return marked;
-        continue;
-      }
-      const asked = await rt.leases.askUnlessAsked(mediaId);
-      if (isErr(asked)) return asked;
-      const marked = await rt.store.markHidden(mediaId, true, versionOf(mediaId));
-      if (isErr(marked)) return marked;
-      const withdraw = async (): Promise<Result<number, KestrelError>> => {
-        const still = await rt.store.isHidden(mediaId);
-        if (isErr(still)) return still;
-        return still.value ? rt.copies.removeAllCopies(mediaId) : ok(0);
-      };
-      const withdrawn = await rt.leases.withItem(mediaId, withdraw, withdraw, { asked: asked.value });
-      if (isErr(withdrawn)) return withdrawn;
-    }
-    return ok(undefined);
-  };
-
-  const show: Images["show"] = async (mediaIds, versions) => {
-    const versionOf = (mediaId: string): number | undefined => trashVersionOf(versions, mediaId);
-    for (const mediaId of new Set(mediaIds)) {
-      if (config.publicCopy === undefined) {
-        const unmarked = await rt.store.markHidden(mediaId, false, versionOf(mediaId));
-        if (isErr(unmarked)) return unmarked;
-        continue;
-      }
-      const asked = await rt.leases.askUnlessAsked(mediaId);
-      if (isErr(asked)) return asked;
-      const unmarked = await rt.store.markHidden(mediaId, false, versionOf(mediaId));
-      if (isErr(unmarked)) return unmarked;
-      const rewritten = await rt.leases.withItem(
-        mediaId,
-        async (lease): Promise<Result<void, KestrelError>> => {
-          const hidden = await rt.store.isHidden(mediaId);
-          if (isErr(hidden)) return hidden;
-          return hidden.value ? ok(undefined) : rt.copies.writeCopiesOf(mediaId, lease);
-        },
-        async () => ok(undefined),
-        { asked: asked.value, takeIfLetGo: true },
-      );
-      if (isErr(rewritten)) return rewritten;
-    }
-    return ok(undefined);
-  };
 
   const attach: Images["attach"] = (kestrel) => {
     const detecting = rt.removal.removeRowsOfGoneItems()
@@ -246,7 +56,7 @@ export function createEngine(rt: Runtime) {
     }
   };
 
-  const api: Images = { register: rt.admin.register, sizes: rt.admin.sizes, exists: rt.admin.exists, plan: rt.planning.planIds, generate: rt.planning.generate, sync: rt.admin.sync, resume: rt.admin.resume, retryFailed: rt.admin.retryFailed, prune: rt.admin.prune, status: rt.admin.status, remove: rt.admin.remove, variantsOf: rt.store.variantsOf, variantCounts: rt.store.variantCounts, read: rt.serving.read, exportTo: rt.serving.exportTo, publicPath: rt.serving.publicPath, publicCopyEnabled: rt.serving.publicCopyEnabled, syncPublic, hide, show, hidden: rt.store.hiddenAmong, setFraming: rt.admin.setFraming, framingsOf: rt.store.framingsOf, attach, close };
+  const api: Images = { register: rt.admin.register, sizes: rt.admin.sizes, exists: rt.admin.exists, plan: rt.planning.planIds, generate: rt.planning.generate, sync: rt.admin.sync, resume: rt.admin.resume, retryFailed: rt.admin.retryFailed, prune: rt.admin.prune, status: rt.admin.status, remove: rt.admin.remove, variantsOf: rt.store.variantsOf, variantCounts: rt.store.variantCounts, read: rt.serving.read, exportTo: rt.serving.exportTo, publicPath: rt.serving.publicPath, publicCopyEnabled: rt.serving.publicCopyEnabled, syncPublic: rt.publicCopy.syncPublic, hide: rt.publicCopy.hide, show: rt.publicCopy.show, hidden: rt.store.hiddenAmong, setFraming: rt.admin.setFraming, framingsOf: rt.store.framingsOf, attach, close };
 
   async function settleBackground(): Promise<void> {
     for (;;) {
