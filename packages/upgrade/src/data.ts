@@ -15,11 +15,12 @@ import { err, failure } from "@michaelthielemann/kestrel-contracts/errors";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { trackTempDir, untrackTempDir } from "./cleanup.ts";
 import { countColumn, existingColumns } from "./dataColumns.ts";
+import { columnTypeFindings, storageTypeOf } from "./dataColumnType.ts";
 import { jsonBodyLimitFindings } from "./dataJsonBodyLimit.ts";
 import { redirectReservedPathFindings } from "./dataRedirects.ts";
 import { reservedFieldCounts, reservedFieldFindings } from "./dataReservedFields.ts";
 import { isRecord } from "./guards.ts";
-import type { DataContentModel, DataRoute, UpgradePlugin } from "./plugin.ts";
+import type { DataContentField, DataContentModel, DataContentType, DataRoute, UpgradePlugin } from "./plugin.ts";
 import { detectPlugin } from "./pluginRules.ts";
 import { loadIssuesAsFindings } from "./project.ts";
 import type { Finding, UpgradeReport } from "./report.ts";
@@ -138,11 +139,14 @@ async function queueFindings(db: Persistence): Promise<{ findings: Finding[]; er
 
 function contentDefaultModel(config: unknown): DataContentModel | undefined {
   if (!isRecord(config) || !isRecord(config.types)) return undefined;
-  const types: Record<string, { fields: Record<string, { localized?: boolean }> }> = {};
+  const types: Record<string, DataContentType> = {};
   for (const [typeName, type] of Object.entries(config.types)) {
     if (!isRecord(type) || !isRecord(type.fields)) continue;
-    const fields: Record<string, { localized?: boolean }> = {};
-    for (const [field, def] of Object.entries(type.fields)) fields[field] = { localized: isRecord(def) && def.localized === true };
+    const fields: Record<string, DataContentField> = {};
+    for (const [field, def] of Object.entries(type.fields)) {
+      const stored = storageTypeOf(isRecord(def) ? def.type : def);
+      fields[field] = { localized: isRecord(def) && def.localized === true, ...(stored === undefined ? {} : { type: stored }) };
+    }
     types[typeName] = { fields };
   }
   const locales = config.locales;
@@ -664,6 +668,7 @@ export async function runDataStep(dbFile: string, root: string, plugins: readonl
     let counts: Record<string, Record<string, number | null>>;
     let reservedFields: Record<string, Record<string, number | null>>;
     let bodyLimit: Finding[];
+    let columnTypes: Finding[];
     let mediaLayout: Finding[];
     let dataModelIssues: Finding[];
     let fromPlugin: Finding[];
@@ -681,6 +686,7 @@ export async function runDataStep(dbFile: string, root: string, plugins: readonl
       counts = contentModel === undefined ? {} : await underscoreFieldCounts(copy, db, contentModel);
       reservedFields = contentModel === undefined ? {} : await reservedFieldCounts(copy, db, contentModel);
       bodyLimit = jsonBodyLimitFindings(copy, contentModel, configs.bodyLimits);
+      columnTypes = columnTypeFindings(copy, contentModel);
       mediaLayout = await storageFindings(root, copy, db, plugins, configs);
       translationSlugs = await translationSlugFindings(db, contentModel);
       redirectRules = await redirectReservedPathFindings(db, configs.configs.get("redirects-default"));
@@ -690,7 +696,7 @@ export async function runDataStep(dbFile: string, root: string, plugins: readonl
       db.close();
     }
     const blobs = await blobstoreFindings(root, configs, mediaIds);
-    const findings = [...queued.findings, ...underscoreFieldFindings(counts), ...reservedFieldFindings(reservedFields), ...bodyLimit, ...mediaLayout, ...translationSlugs, ...redirectRules, ...blobs, ...dataModelIssues, ...fromPlugin];
+    const findings = [...queued.findings, ...underscoreFieldFindings(counts), ...reservedFieldFindings(reservedFields), ...bodyLimit, ...columnTypes, ...mediaLayout, ...translationSlugs, ...redirectRules, ...blobs, ...dataModelIssues, ...fromPlugin];
     const report: UpgradeReport = {
       schema: 1,
       tool: { name: "kestrel-upgrade", version: toolVersion() },

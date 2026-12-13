@@ -253,9 +253,9 @@ section and later are checked against the rule reference.
   Look for the warning `is declared as … but stored as …` in the log of the running 6.x instance and, for each field
   it names, declare the field with its stored type again or rename it in two phases. `createPersistenceSqlite` takes
   `incompatibleColumns: "warn"` for a tool that reads a copy with partial schemas; `kestrel upgrade data` and
-  `migrate` pass it.
+  `migrate` pass it. `kestrel upgrade data` lists each such field of the content model before the update.
 
-  Upgrade rule: none, by hand
+  Upgrade rule: `data/column-type`
 - `persistence-sqlite`: `reportStorageFaults` defaults to `true`: after a call failed with a full disk, an I/O error,
   a corrupt or foreign database file or a read-only database, `health()` reports `ok: false` until the process
   restarts, so a readiness probe takes the instance out of rotation where it stayed ready. A platform that restarts
@@ -312,6 +312,13 @@ section and later are checked against the rule reference.
 
 ### Added
 
+- `persistence-sqlite`: `@michaelthielemann/kestrel-persistence-sqlite/impl` exports `incompatibleColumns`, the check
+  behind the `CONFLICT` of `ensureCollection`, with `IncompatibleColumn`, `TableColumn` and `COLUMN_TYPE`, the SQLite
+  type of each field type. `kestrel-upgrade` depends on the package and runs the check on the stored columns.
+- `content-default`: `FIELD_STORAGE`, the `persistence@1` type each content field type is stored as, is exported from
+  `@michaelthielemann/kestrel-content-default/impl`.
+- `upgrade`: `DataContentField` of a plugin's `dataModel` takes `type`, the `persistence@1` type the field is stored
+  as; `kestrel upgrade data` compares it with the stored column of a `persistence-sqlite` collection.
 - `upgrade`: `SourceRuleContext` and `RuleContext` carry `from`, the version `--from` names, for a rule whose finding depends on it.
 - `core`: `jsonBodyLimit(maxBodyBytes?, maxJsonBodyBytes?)` returns the limit the HTTP trigger applies to a body that
   is not `multipart/form-data`, the smaller of the two with their configuration defaults, and

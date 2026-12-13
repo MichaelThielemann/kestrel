@@ -24,6 +24,9 @@
     },
     {
       "path": "../authz-roles"
+    },
+    {
+      "path": "../persistence-sqlite"
     }
   ]
 }

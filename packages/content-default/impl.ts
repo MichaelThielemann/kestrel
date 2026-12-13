@@ -20,7 +20,8 @@ export const RESERVED_FIELDS: ReadonlySet<string> = new Set(["sortable", "filter
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const ISO_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const STORAGE: Record<FieldType, StorageType> = { text: "string", richtext: "string", slug: "string", enum: "string", ref: "string", number: "number", date: "number", boolean: "boolean", json: "json" };
+/** The `persistence@1` type each content field type is stored as. */
+export const FIELD_STORAGE: Record<FieldType, StorageType> = { text: "string", richtext: "string", slug: "string", enum: "string", ref: "string", number: "number", date: "number", boolean: "boolean", json: "json" };
 
 function isCalendarDay(day: string): boolean {
   const ms = Date.parse(day);
@@ -90,7 +91,7 @@ export function validateModel(model: ContentModel): void {
       const def = contentFieldDefinition(raw);
       if (RESERVED.has(field) || field.startsWith("_") || field.includes("__")) throw new Error(`content/default: field name "${field}" of "${name}" is reserved – names starting with "_" belong to the system`);
       if (RESERVED_FIELDS.has(field)) throw new Error(`content/default: field name "${field}" of "${name}" is reserved – "${field}" is reserved for a step argument of content.list`);
-      if (!(def.type in STORAGE)) throw new Error(`content/default: unknown field type "${String(def.type)}" in "${name}.${field}"`);
+      if (!(def.type in FIELD_STORAGE)) throw new Error(`content/default: unknown field type "${String(def.type)}" in "${name}.${field}"`);
       if (def.type === "enum" && (def.options === undefined || def.options.length === 0)) throw new Error(`content/default: enum "${name}.${field}" needs options`);
       if (def.type === "ref" && (def.to === undefined || def.to === "")) throw new Error(`content/default: ref "${name}.${field}" needs a target (to)`);
       if (def.localized && locales.length === 0) throw new Error(`content/default: "${name}.${field}" is localized but the model declares no locales`);
@@ -164,7 +165,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     const schema: Schema = { createdAt: "number", updatedAt: "number" };
     for (const [field, raw] of Object.entries(type.fields)) {
       const def = contentFieldDefinition(raw);
-      const stored = def.unique ? { type: STORAGE[def.type], unique: true } : STORAGE[def.type];
+      const stored = def.unique ? { type: FIELD_STORAGE[def.type], unique: true } : FIELD_STORAGE[def.type];
       if (def.localized) for (const locale of locales) schema[column(field, def, locale)] = stored;
       else schema[field] = stored;
     }

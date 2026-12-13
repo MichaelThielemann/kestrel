@@ -62,6 +62,7 @@
   "dependencies": {
     "@babel/parser": "^7.26.0",
     "@michaelthielemann/kestrel-authz-roles": "workspace:^",
+    "@michaelthielemann/kestrel-persistence-sqlite": "workspace:^",
     "zod": "^4.6.6"
   },
   "devDependencies": {
@@ -76,7 +77,6 @@
     "@michaelthielemann/kestrel-events-queue": "workspace:*",
     "@michaelthielemann/kestrel-images-default": "workspace:*",
     "@michaelthielemann/kestrel-media-default": "workspace:*",
-    "@michaelthielemann/kestrel-persistence-sqlite": "workspace:*",
     "@michaelthielemann/kestrel-renderer-plain": "workspace:*",
     "@michaelthielemann/kestrel-replication-sqlite": "workspace:*",
     "@michaelthielemann/kestrel-site-default": "workspace:*",

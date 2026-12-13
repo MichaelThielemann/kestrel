@@ -12,6 +12,8 @@ import { fieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/pe
 import type { Document, FieldDefinition, FieldType, Filter, FindManyOptions, NewDocument, Page, PageWithoutTotal, Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence";
 
 import { incompatibleColumns, incompatibleError, warnSchemaDrift, type IncompatibleColumn, type TableColumn } from "./schemaDrift.ts";
+
+export { incompatibleColumns, type IncompatibleColumn, type TableColumn };
 import { storageFaultOf, type StorageFault, type StorageFaultClass } from "./storageFault.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
@@ -60,7 +62,8 @@ const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const OPERATORS: Record<Op, string> = { eq: "=", ne: "!=", gt: ">", gte: ">=", lt: "<", lte: "<=", in: "IN", like: "LIKE" };
 
 const STATEMENT_CACHE_LIMIT = 256;
-const COLUMN_TYPE: Record<FieldType, string> = { string: "TEXT", number: "REAL", boolean: "INTEGER", json: "TEXT" };
+/** The SQLite column type `ensureCollection` declares for each field type. */
+export const COLUMN_TYPE: Record<FieldType, string> = { string: "TEXT", number: "REAL", boolean: "INTEGER", json: "TEXT" };
 
 function quote(identifier: string, what: string): string {
   if (!IDENTIFIER.test(identifier)) throw new Error(`persistence/sqlite: invalid ${what} "${identifier}"`);

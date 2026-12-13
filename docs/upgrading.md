@@ -714,8 +714,9 @@ on with `versions: 0`.
 `persistence-sqlite` refuses a field declared as a number or boolean whose existing column is stored as text, or a
 field declared as text or JSON whose column is stored as a number, where 6.x logged a warning at every start
 ("is declared as REAL but stored as TEXT") and went on. The module that declares the field fails to boot. Before the
-switch, look for that warning in the log of the running 6.x instance, or run `kestrel upgrade data`, whose finding
-names the collection, the field and the declared and stored type of each such field. For each field, either declare the
+switch, look for that warning in the log of the running 6.x instance, or run `kestrel upgrade data`, whose
+[`data/column-type`](#data-column-type) finding names the collection, the field and the declared and stored type of
+each such field. For each field, either declare the
 field with its stored type again, or, to keep the new type, rename it in two phases as described under
 [model-underscore-field](#model-underscore-field): add a new field with the new type, copy the values over with a
 migration, then remove the old field.
@@ -801,6 +802,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`data/underscore-field-stored`](#model-underscore-field) | data | none (warning) | the `data` command counted a stored value under a `_`-prefixed content field |
 | [`data/reserved-field-stored`](#data-reserved-field-stored) | data | none (warning) | the `data` command counted a stored value under a field named `sortable` or `filter` |
 | [`data/json-body-limit`](#data-json-body-limit) | data | none (warning) | a stored document of a content collection whose columns add up to more than the JSON body limit (`http.maxJsonBodyBytes`, 1 MiB by default, or `http.maxBodyBytes` if smaller), which no editor can save from 7.0 on |
+| [`data/column-type`](#data-column-type) | data | none (error) | a field of the content model whose `persistence-sqlite` column is stored as the other kind of type, text against number, which 7.0 refuses to open |
 | [`steps/closed-event-input`](#steps-closed-event-input) | source | manual | an event-triggered pipeline's step closes its input schema |
 | [`modules/emits`](#modules-emits) | source | ask / auto / manual (warning) | a local module's heuristic `.emit(` calls, undeclared in `emits` |
 | [`modules/media-public-path`](#modules-media-public-path) | source | auto (warning) | `images-default`'s `publicPath` not matching `media-default`'s |
@@ -1273,6 +1275,16 @@ There is no fix. Raise `http.maxJsonBodyBytes` (and `maxBodyBytes` to at least t
 the document. A collection outside the content model is not measured; the query under
 [Request body limits](#request-body-limits) does the same for any `persistence-sqlite` table.
 
+#### data-column-type
+`data/column-type` takes each field of the content model that has a storage type (`content-default` gives one for every
+field; a plugin's `dataModel` names it in `type`), looks up the column of that name in the table of its collection, one
+column per locale for a localized field, and asks `persistence-sqlite` itself whether the stored column type is of the
+other kind: text against number, by SQLite's affinity rules. Every column it would refuse at the start is one error with
+the collection, the field, the declared type and the stored one. A different type of the same kind, such as `INTEGER`
+for `REAL`, a column without a type, a field without a column and a column outside the model are not listed. The tool
+reads the verified copy only. There is no fix: [declare the field with its stored type again, or move the values to a
+new field](#a-field-whose-column-has-a-type-of-the-other-kind-stops-the-start).
+
 #### deps-kestrel-range
 A `@michaelthielemann/kestrel*` dependency is not on a 6.x range; `deps/mixed-majors` fires when
 some are on 6.x and others are not, and `deps/pre-install` when the 5.x packages are still
@@ -1599,7 +1611,7 @@ classification never imports a plugin.
   the exact built-in search runs for that target instead — a plugin's locator only needs to answer for
   the layouts it actually recognizes.
 - `dataModel?(root): Promise<DataContentModel | undefined>` — supplies the content model the `data`
-  command's underscore-field counter needs (`types`, each with a `fields` map of `{ localized? }`,
+  command's underscore-field counter needs (`types`, each with a `fields` map of `{ localized?, type? }`,
   plus optional `locales`, `defaultLocale`, `routes`, `mounts`, `use` and `file`; `routes` names the
   types whose paths come from a slug per locale, with `slugField`, `liveWhen`, `parentField` and
   `mount`, and `mounts` where the pages of mounted types are assigned, for `data/translation-slug`), for
