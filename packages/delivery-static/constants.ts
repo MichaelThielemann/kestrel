@@ -32,6 +32,7 @@ export const RESTORE = "restore";
 export const ORPHAN_CANDIDATES = "orphans:candidates";
 export const INDEXES_OUTCOME = "export:indexes";
 export const LLMS_FULL_OUTCOME = "export:llmsFull";
+export const LOST_RENDER = "lost-render:";
 export const DELIVERED_CONFIG = "delivered-config";
 export const DELIVERED_SWEEP = 1;
 export const INDEX_FILE = /^index\.([A-Za-z0-9]+)(?:\.gz)?$/;

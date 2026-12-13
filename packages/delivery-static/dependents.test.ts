@@ -172,6 +172,17 @@ function failingRemoveOnce(blobs: ReturnType<typeof memoryBlobs>, key: string): 
   };
 }
 
+function switchableRemoves(blobs: ReturnType<typeof memoryBlobs>): ReturnType<typeof memoryBlobs> & { failing: boolean } {
+  const switchable = {
+    ...blobs,
+    failing: false,
+    async remove(key: string) {
+      return switchable.failing ? err(failure("TRANSIENT", "disk unavailable")) : blobs.remove(key);
+    },
+  };
+  return switchable;
+}
+
 function lockableBlobs(): ReturnType<typeof memoryBlobs> & { lock(): void; unlock(): void } {
   const blobs = memoryBlobs();
   let locked = false;
@@ -918,6 +929,64 @@ describe("delivery/static dependencies: a render that loses its compare-and-swap
     expect(h.html("/programm")).toBeNull();
     expect(h.html("/programm-neu")).toContain("Programm");
     expect((await h.row(ids.programm))).toMatchObject({ state: "live", path: "/programm-neu" });
+  });
+
+  it("a loser whose file cannot be removed leaves it recorded: the next recovery pass removes it once a claim period has passed", async () => {
+    const blobs = switchableRemoves(memoryBlobs());
+    const h = await harness({ blobs });
+    const ids = await seed(h);
+    expectOk(await h.delivery.markDependents("speakers", [ids.grace]));
+    const held = h.reading.hold(ids.programm);
+    const rendering = h.delivery.republishOutput({ type: "pages", docId: ids.programm, locale: "de" });
+    await held.reached;
+    expectOk(await h.content.update("pages", ids.programm, { slug: "programm-neu" }, { locale: "de" }));
+    expectOk(await h.delivery.publish("pages", ids.programm));
+    blobs.failing = true;
+    held.release();
+    expectOk(await rendering);
+    blobs.failing = false;
+    expect(h.logger.errors.some((e) => e.includes("could not remove the files of a render that lost"))).toBe(true);
+    expect(expectOk(await h.db.count(STATE, { id: { like: "lost-render:%" } }))).toBe(1);
+
+    expectOk(await h.delivery.resumeStale());
+    expect(expectOk(await h.db.count(STATE, { id: { like: "lost-render:%" } }))).toBe(1);
+    h.advance(CLAIM_TTL_MS);
+    blobs.failing = true;
+    expectOk(await h.delivery.resumeStale());
+    expect(h.html("/programm")).not.toBeNull();
+    expect(expectOk(await h.db.count(STATE, { id: { like: "lost-render:%" } }))).toBe(1);
+    expect(h.logger.errors.some((e) => e.includes("the next recovery pass tries again"))).toBe(true);
+    blobs.failing = false;
+    expectOk(await h.delivery.resumeStale());
+    expect(h.html("/programm")).toBeNull();
+    expect(h.html("/programm-neu")).toContain("Programm");
+    expect(expectOk(await h.db.count(STATE, { id: { like: "lost-render:%" } }))).toBe(0);
+  });
+
+  it("a recorded loser whose path an output owns by the next recovery pass removes nothing", async () => {
+    const blobs = switchableRemoves(memoryBlobs());
+    const h = await harness({ blobs });
+    const ids = await seed(h);
+    expectOk(await h.delivery.markDependents("speakers", [ids.grace]));
+    const held = h.reading.hold(ids.programm);
+    const rendering = h.delivery.republishOutput({ type: "pages", docId: ids.programm, locale: "de" });
+    await held.reached;
+    expectOk(await h.content.update("pages", ids.programm, { slug: "programm-neu" }, { locale: "de" }));
+    expectOk(await h.delivery.publish("pages", ids.programm));
+    blobs.failing = true;
+    held.release();
+    expectOk(await rendering);
+    blobs.failing = false;
+    expect(expectOk(await h.db.count(STATE, { id: { like: "lost-render:%" } }))).toBe(1);
+
+    const other = await h.page({ slug: "programm", title: "Programm zwei", status: "published", body: [] });
+    expectOk(await h.delivery.publish("pages", other));
+    expect(h.html("/programm")).toContain("Programm zwei");
+    h.advance(CLAIM_TTL_MS);
+    expectOk(await h.delivery.resumeStale());
+    expect(h.html("/programm")).toContain("Programm zwei");
+    expect((await h.row(other))?.state).toBe("live");
+    expect(expectOk(await h.db.count(STATE, { id: { like: "lost-render:%" } }))).toBe(0);
   });
 
   it("a newer render of the same path won: the loser may have overwritten it, so the output is marked again", async () => {

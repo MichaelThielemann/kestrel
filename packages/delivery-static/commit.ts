@@ -136,7 +136,14 @@ export function createCommit(rt: Runtime) {
     if (Object.keys(work.written).length > 0 && work.renderPath !== null && !(stillServed && current.path === work.renderPath)) {
       const owned = await rt.removal.pathOwned(work.renderPath);
       if (isErr(owned)) return owned;
-      if (!owned.value) logged("could not remove the files of a render that lost", { ...output, path: work.renderPath })(await rt.removal.removeFiles(work.renderPath, Object.values(work.written)));
+      if (!owned.value) {
+        const keys = Object.values(work.written);
+        const removed = await rt.removal.removeFiles(work.renderPath, keys);
+        if (isErr(removed)) {
+          logged("could not remove the files of a render that lost, the recovery pass removes them", { ...output, path: work.renderPath })(removed);
+          logged("could not record the files of a render that lost, they stay until removed by hand", { ...output, path: work.renderPath })(await rt.removal.recordLostRender(renderId, work.renderPath, keys));
+        }
+      }
     }
     await dropOwnSet();
     if (stillServed) {

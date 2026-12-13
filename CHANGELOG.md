@@ -476,6 +476,10 @@ section and later are checked against the rule reference.
 
 ### Fixed
 
+- `delivery-static`: when a render loses to a newer write and the blob store cannot remove the files it wrote, the
+  removal is recorded in `delivery_state` and `delivery.resumeStale` repeats it a `claimTtlSeconds` later, unless an
+  output owns the path by then. Before, only an error was logged and the files stayed at a path no status row
+  holds.
 - `transfer-default`: the manifest summary of `transfer.cancel` names every job it cancels, exports included.
 - `replication-sqlite`: a first `sync()` or a `snapshot()` whose snapshot was reading the database when the
   replication closed, and a `seal()` that starts or waits for the WAL copy-back after the replication closed, no

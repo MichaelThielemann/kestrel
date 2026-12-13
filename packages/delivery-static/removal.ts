@@ -1,12 +1,13 @@
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
-import type { DeliveryError, PendingRemoval, StatusRow } from "./types.ts";
-import { MARKABLE, PATH_CHANGE, STATUS } from "./constants.ts";
+import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import type { DeliveryError, PendingRemoval, StateRow, StatusRow } from "./types.ts";
+import { LOST_RENDER, MARKABLE, PATH_CHANGE, ROW_PAGE, STATE, STATUS } from "./constants.ts";
 import { keyFor, transientOnly } from "./helpers.ts";
 import type { Runtime } from "./runtime.ts";
 
 export function createRemoval(rt: Runtime) {
-  const { config, blobs, db, logger, claimTtlMs } = rt.env;
+  const { config, blobs, db, logger, now, claimTtlMs } = rt.env;
   const { dbFailure, pagedRows } = rt.base;
 
   const removeKeys = async (keys: readonly string[]): Promise<Result<void, DeliveryError>> => {
@@ -83,7 +84,7 @@ export function createRemoval(rt: Runtime) {
     return failed;
   };
 
-  const resumePending = async (at: number): Promise<Result<void, DeliveryError>> =>
+  const resumeRowRemovals = async (at: number): Promise<Result<void, DeliveryError>> =>
     pagedRows({ pendingRemoval: { ne: null }, updatedAt: { lte: at - claimTtlMs } }, async (rows) => {
       for (const row of rows) {
         const entries = pendingOf(row);
@@ -98,5 +99,51 @@ export function createRemoval(rt: Runtime) {
       return ok();
     });
 
-  return { removeKeys, afterRemoval, legacyKeysFor, underPath, pathOwned, keysUnderOwnPath, recordedKeys, ownedKeys, removeStaleKeys, removeFiles, pendingOf, leftBehind, removePending, resumePending };
+  const recordLostRender = async (renderId: string, path: string, keys: readonly string[]): Promise<Result<void, DeliveryError>> => {
+    const created = await db.createOne<StateRow>(STATE, { id: `${LOST_RENDER}${renderId}`, value: JSON.stringify({ path, keys }), seq: null, updatedAt: now() });
+    return isErr(created) && created.error.code !== "CONFLICT" ? err(dbFailure(created.error)) : ok();
+  };
+
+  const parseLostRender = (value: string | null): { path: string; keys: string[] } | null => {
+    if (value === null) return null;
+    try {
+      const parsed: unknown = JSON.parse(value);
+      if (!isRecord(parsed) || typeof parsed.path !== "string" || !Array.isArray(parsed.keys) || !parsed.keys.every((key) => typeof key === "string")) return null;
+      return { path: parsed.path, keys: parsed.keys };
+    } catch {
+      return null;
+    }
+  };
+
+  const resumeLostRenders = async (at: number): Promise<Result<void, DeliveryError>> => {
+    for (let offset = 0; ; ) {
+      const page = await db.findMany<StateRow>(STATE, { id: { like: `${LOST_RENDER}%` }, updatedAt: { lte: at - claimTtlMs } }, { sort: { id: "asc" }, limit: ROW_PAGE, offset, withTotal: false });
+      if (isErr(page)) return err(dbFailure(page.error));
+      let kept = 0;
+      for (const row of page.value.items) {
+        const entry = parseLostRender(row.value);
+        const removed = entry === null ? ok() : await removeStaleKeys(entry.path, entry.keys);
+        if (isErr(removed)) {
+          logger.error("delivery/static: could not remove the files of a render that lost, the next recovery pass tries again", { path: entry?.path, error: removed.error.message });
+          kept += 1;
+          continue;
+        }
+        const cleared = await db.deleteMany(STATE, { id: row.id });
+        if (isErr(cleared)) {
+          logger.error("delivery/static: could not record that the files of a render that lost are removed, the next recovery pass removes them again", { id: row.id, error: cleared.error.message });
+          kept += 1;
+        }
+      }
+      if (page.value.items.length < ROW_PAGE) return ok();
+      offset += kept;
+    }
+  };
+
+  const resumePending = async (at: number): Promise<Result<void, DeliveryError>> => {
+    const rows = await resumeRowRemovals(at);
+    if (isErr(rows)) return rows;
+    return resumeLostRenders(at);
+  };
+
+  return { removeKeys, afterRemoval, legacyKeysFor, underPath, pathOwned, keysUnderOwnPath, recordedKeys, ownedKeys, removeStaleKeys, removeFiles, pendingOf, leftBehind, removePending, recordLostRender, resumePending };
 }

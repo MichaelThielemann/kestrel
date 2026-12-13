@@ -357,7 +357,9 @@ render abandoned at the timeout is never written, but keeps its memory until it 
 **Concurrent renders, unpublish, crashes.** Every status write compares and increments the row's `version`, so an
 older render never overwrites a newer write. A render that loses removes the files it wrote, unless an output is
 live at that path, and marks its output again whenever that output is still `live` or `error`, so the newer write
-is always followed by a render of the current content. `delivery.unpublish` leaves a `deleted` row for every locale
+is always followed by a render of the current content. When the blob store cannot remove the files of a render that
+lost, a row in `delivery_state` holds the path and keys, and `delivery.resumeStale` removes them once
+`claimTtlSeconds` have passed, unless an output owns the path by then. `delivery.unpublish` leaves a `deleted` row for every locale
 (also one that was never rendered), which blocks a render still in flight, and which `delivery.resumeStale` removes
 after `claimTtlSeconds`; reads never return it.
 
