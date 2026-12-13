@@ -9,8 +9,26 @@ export const OPS_PACKAGE = "@michaelthielemann/kestrel-ops";
 
 type Runner = (argv: readonly string[]) => Promise<number>;
 
-const WITH_HOST_FACTS = new Set(["backup", "restore"]);
 const isHelp = (argv: readonly string[]): boolean => argv.includes("--help") || argv.includes("-h");
+
+const VALUE_FLAGS = new Set(["--env", "--kind", "--backup", "--to", "--answers", "--at", "--generation"]);
+
+function operands(argv: readonly string[]): string[] {
+  const found: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i] ?? "";
+    if (VALUE_FLAGS.has(arg)) i += 1;
+    else if (!arg.startsWith("--")) found.push(arg);
+  }
+  return found;
+}
+
+function readsHostFacts(command: string, argv: readonly string[]): boolean {
+  if (command === "backup") return operands(argv)[0] === "create";
+  if (command !== "restore") return false;
+  const flags = new Set(argv);
+  return flags.has("--backup") && !flags.has("--to") && !flags.has("--at") && !flags.has("--generation");
+}
 
 interface LoadedOps {
   version: string;
@@ -59,7 +77,7 @@ export async function runOpsCommand(command: "status" | "backup" | "restore" | "
     return 2;
   }
   if (command !== "update") {
-    if (!WITH_HOST_FACTS.has(command) || isHelp(argv)) return ops.runOps([command, ...argv]);
+    if (!readsHostFacts(command, argv) || isHelp(argv)) return ops.runOps([command, ...argv]);
     const facts = await hostFacts(process.cwd());
     if (!facts.ok) {
       process.stderr.write(`kestrel ${command}: ${facts.message}\n`);

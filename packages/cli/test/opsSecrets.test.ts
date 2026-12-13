@@ -61,7 +61,7 @@ afterEach(async () => {
   removeDir(dir);
 });
 
-function writeProject(bound: string[]): void {
+function writeProject(bound: string[], host: { plugin?: string; engine?: string } = {}): void {
   const modules = join(dir, "node_modules");
   mkdirSync(join(modules, "@michaelthielemann"), { recursive: true });
   symlinkSync(join(REPO, "packages", "ops"), join(modules, "@michaelthielemann", "kestrel-ops"), "dir");
@@ -69,10 +69,10 @@ function writeProject(bound: string[]): void {
   mkdirSync(target, { recursive: true });
   writeFileSync(join(target, "package.json"), JSON.stringify({ name: "example-target", version: "1.0.0", type: "module", main: "index.mjs" }));
   writeFileSync(join(target, "index.mjs"), TARGET);
-  const host = join(modules, "example-host");
-  mkdirSync(host, { recursive: true });
-  writeFileSync(join(host, "package.json"), JSON.stringify({ name: "example-host", version: "1.0.0", type: "module", kestrel: { plugin: "./plugin.mjs", pluginApi: 6, engine: `^${cliMajor()}.0.0` } }));
-  writeFileSync(join(host, "plugin.mjs"), hostPlugin(bound));
+  const hostDir = join(modules, "example-host");
+  mkdirSync(hostDir, { recursive: true });
+  writeFileSync(join(hostDir, "package.json"), JSON.stringify({ name: "example-host", version: "1.0.0", type: "module", kestrel: { plugin: "./plugin.mjs", pluginApi: 6, engine: host.engine ?? `^${cliMajor()}.0.0` } }));
+  writeFileSync(join(hostDir, "plugin.mjs"), host.plugin ?? hostPlugin(bound));
   writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "example-site", private: true, dependencies: { "example-host": "1.0.0", "@michaelthielemann/kestrel-ops": "*" } }));
   mkdirSync(join(dir, "marks"), { recursive: true });
   const environment = {
@@ -129,3 +129,26 @@ describe("kestrel restore against the keys the host plugin names", () => {
   }, 120_000);
 });
 
+const REFUSED_PLUGIN = "export default 5;\n";
+
+describe("kestrel backup and restore with a host plugin that is is refused", () => {
+  it("stops restore --backup before it changes anything when the host plugin is refused", async () => {
+    writeProject([KEY], { plugin: REFUSED_PLUGIN });
+    const result = await restore();
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain("refused as a kestrel plugin");
+    expect(existsSync(join(dir, "marks", "stopped"))).toBe(false);
+  }, 120_000);
+
+  it("does not let a refused host plugin block backup list or the restore forms that never read host facts", async () => {
+    writeProject([KEY], { plugin: REFUSED_PLUGIN });
+    const list = await runCli(["backup", "list", "--env", "prod"], { cwd: dir, nodeArgs: TRANSFORM, env: env() });
+    expect(list.stderr).not.toContain("refused as a kestrel plugin");
+    expect(list.code).toBe(0);
+    expect(list.stdout).toContain(BACKUP);
+    for (const argv of [["restore", "--at", "2026-10-01T00:00:00Z", "--env", "prod", "--yes"], ["restore", "--to", "local", join(dir, "copy"), "--backup", BACKUP, "--env", "prod", "--yes"]]) {
+      const result = await runCli(argv, { cwd: dir, nodeArgs: TRANSFORM, env: env() });
+      expect(result.stderr, argv.join(" ")).not.toContain("refused as a kestrel plugin");
+    }
+  }, 120_000);
+});
