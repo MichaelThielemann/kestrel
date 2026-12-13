@@ -24,11 +24,14 @@ export const configSchema = z
 
 type BackupInstance = Backup & { lock: ProcessLock; reportedRestoreAt: () => number | null; logger: Logger };
 
+const NO_VERSIONS = "backup/blobstore: `restoreOnStart` is on with `versions: 0`, so a `backup.run` that stops between the upload of the backup and of its checksum leaves a backup that the start on an empty disk refuses until the next `backup.run`; keep at least one version, whose checksum lets the start check the backup";
+
 const NO_SOURCE = "backup/blobstore: no `source` is set, so the file itself is uploaded; next to a running WAL database its -wal file is not part of the upload and the backup can lose transactions or be unusable. Set `source` to a snapshot written by `persistence.snapshot:<path>` before `backup.run`";
 
 async function start(cfg: Config, deps: Deps): Promise<Backup & { reportedRestoreAt: () => number | null }> {
   const blobs = deps.get(BLOBSTORE);
   if (cfg.source === undefined) logWarn(deps.logger, NO_SOURCE, { file: cfg.file });
+  if (cfg.restoreOnStart && cfg.versions === 0) logWarn(deps.logger, NO_VERSIONS, { file: cfg.file, key: cfg.key });
   const bootStartedAt = deps.bootStartedAt ?? Date.now();
   const record = (): void => markRestoredThisBoot(cfg.file, bootStartedAt, true);
   const applied = await applyPendingRestore(cfg.file, record);

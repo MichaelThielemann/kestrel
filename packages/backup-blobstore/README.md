@@ -48,19 +48,24 @@ version, `backup.listVersions` lists them.
 **Checksums.** Every backup and every version gets a checksum next to it, `<key>-sha256` for `<key>` and
 `<key>-sha256.<iso-time>` for `<key>.<iso-time>`, holding `{ "sha256": <hex>, "size": <bytes> }`; they sit outside
 the `<key>.` prefix the versions are listed by, and the rotation removes a version's checksum with it. `backup.run`
-removes the checksum of `<key>` before it uploads `<key>` again and writes the new one after it, so an upload that
-fails half way leaves a backup without a checksum, never one with the checksum of the backup before; the checksum of
-a version is written before the version. A restore,
+writes, in this order, the checksum of the new version, the version, `<key>` and the checksum of `<key>`. A restore,
 `backup.restore` as well as the restore of a missing file under `restoreOnStart`, compares the downloaded backup with
-its checksum before anything is written next to `file`. A backup that differs, or a checksum that cannot be read, is
-read again with its checksum: when they still differ, the restore is refused with `Err(CONFLICT)` (not retryable)
-naming both keys; when the second reads match, a backup ran at the same time and the restore is refused with
-`Err(TRANSIENT)`. A backup without a checksum, as releases before 6.1 wrote them and as `backup.run` leaves one that
-stopped half way, is refused with `Err(CONFLICT)` carrying `details.missing: true`; a checksum missing at the first
-read is read once more first. At the start each is a boot error, and no file is created; the next `backup.run`
-writes the backup with its checksum again. The checksum
-guards against a damaged or cut-off upload, not against someone who can write to the blobstore: they can replace the
-checksum along with the backup.
+its checksum before anything is written next to `file`. `<key>` passes when it matches its own checksum or, when that
+checksum is missing or differs, the checksum of the newest version: a `backup.run` that stopped after its upload of
+`<key>` leaves the checksum of the backup before next to it, and the version it wrote first vouches for the new bytes.
+A backup that passes neither, or a checksum that cannot be read, is read again with its checksum: when they still
+differ, the restore is refused with `Err(CONFLICT)` (not retryable) naming both keys; when the second reads pass, a
+backup ran at the same time and the restore is refused with `Err(TRANSIENT)`. A backup without a checksum, as
+releases before 6.1 wrote them, is refused with `Err(CONFLICT)` carrying `details.missing: true`; a checksum missing
+at the first read is read once more first. At the start each is a boot error, and no file is created; the error
+names a way that needs no running app: copy the newest version that matches its checksum over `<key>`, and its
+checksum over `<key>-sha256`. On a running app the next `backup.run` writes the backup with its checksum again.
+
+With `versions: 0` there is no version to vouch for `<key>`: a `backup.run` that stops between its upload of `<key>`
+and of its checksum leaves a backup that the start refuses until the next `backup.run`, and a restore that reads
+between the two uploads is refused the same way. Setup warns when `restoreOnStart` is on with `versions: 0`. The
+checksum guards against a damaged or cut-off upload, not against someone who can write to the blobstore: they can
+replace the checksum along with the backup.
 
 `backup.restore` never writes over the running database. It downloads the blob to
 `<file>.restore-pending` and then writes the marker `<file>.restore-marker` containing the key;

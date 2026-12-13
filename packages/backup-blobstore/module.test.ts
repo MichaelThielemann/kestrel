@@ -147,6 +147,14 @@ describe("backup/blobstore source warning", () => {
   it("stays quiet when a source is set", async () => {
     expect(await setupWith({ source: "snapshot.db" })).toEqual([]);
   });
+
+  it("warns once at setup when restoreOnStart is on with versions: 0, since a stopped run leaves a backup the start refuses", async () => {
+    const warnings = await setupWith({ source: "snapshot.db", restoreOnStart: true, versions: 0 });
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("`versions: 0`");
+    expect(await setupWith({ source: "snapshot.db", restoreOnStart: false, versions: 0 })).toEqual([]);
+    expect(await setupWith({ source: "snapshot.db", restoreOnStart: true, versions: 1 })).toEqual([]);
+  });
 });
 
 describe("backup/blobstore checkRestored", () => {

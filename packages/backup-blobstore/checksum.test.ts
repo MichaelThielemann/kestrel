@@ -187,25 +187,45 @@ describe("backup/blobstore checksums", () => {
     expect(sums).toHaveLength(2);
   });
 
-  it("leaves a backup whose checksum upload failed without a checksum, never with the one of the backup before, and refuses to restore it", async () => {
+  it("leaves a backup whose checksum upload failed with the checksum of the backup before, restores it through its newest version, and without versions refuses it until the next backup", async () => {
     const dir = await workDir();
     const source = join(dir, "src.db");
-    await writeFile(source, "first");
+    for (const versions of [1, 0]) {
+      await writeFile(source, "first");
+      const blobs = store();
+      let clock = Date.UTC(2026, 0, 1);
+      const backup = createBackupBlobstore({ file: source, key: KEY, restoreOnStart: false, versions }, blobs, () => (clock += 1000));
+      expectOk(await backup.backup());
+      await writeFile(source, "second");
+      blobs.failPut(checksumKey(KEY, KEY));
+      expectErr(await backup.backup(), "TRANSIENT");
+      expect(new TextDecoder().decode(blobs.blobs.get(KEY))).toBe("second");
+      expect(readJson(blobs.blobs.get(checksumKey(KEY, KEY)))).toEqual(checksumOf(encode("first")));
+      const file = join(dir, `restored-${versions}.db`);
+      const restore = createBackupBlobstore({ file, key: KEY, restoreOnStart: true, versions }, blobs);
+      if (versions === 0) {
+        await expect(restore.restoreWhenMissing()).rejects.toThrow(`${KEY} does not match its checksum`);
+        expect(await exists(file)).toBe(false);
+        expectOk(await backup.backup());
+      }
+      expect(await restore.restoreWhenMissing()).toEqual({ restored: true, key: KEY, size: 6 });
+      expect(await readFile(file, "utf8")).toBe("second");
+    }
+  });
+
+  it("names, when the start refuses the backup, a copy of the newest version that matches its checksum and nothing that needs a running app", async () => {
+    const dir = await workDir();
     const blobs = store();
-    const backup = createBackupBlobstore({ file: source, key: KEY, restoreOnStart: false, versions: 0 }, blobs);
-    expectOk(await backup.backup());
-    await writeFile(source, "second");
-    blobs.failPut(checksumKey(KEY, KEY));
-    expectErr(await backup.backup(), "TRANSIENT");
-    expect(new TextDecoder().decode(blobs.blobs.get(KEY))).toBe("second");
-    expect(blobs.blobs.has(checksumKey(KEY, KEY))).toBe(false);
-    const file = join(dir, "restored.db");
-    const restore = createBackupBlobstore({ file, key: KEY, restoreOnStart: true, versions: 0 }, blobs);
-    await expect(restore.restoreWhenMissing()).rejects.toThrow(`${KEY} has no checksum`);
-    expect(await exists(file)).toBe(false);
-    expectOk(await backup.backup());
-    expect(await restore.restoreWhenMissing()).toEqual({ restored: true, key: KEY, size: 6 });
-    expect(await readFile(file, "utf8")).toBe("second");
+    blobs.blobs.set(KEY, encode("legacy"));
+    const restore = createBackupBlobstore({ file: join(dir, "kestrel.db"), key: KEY, restoreOnStart: true, versions: 2 }, blobs);
+    const error = await restore.restoreWhenMissing().then(
+      () => null,
+      (cause: unknown) => (cause instanceof Error ? cause.message : String(cause)),
+    );
+    expect(error).toContain(`copy the newest version ${KEY}.<time> that matches its checksum over ${KEY}, and its checksum ${KEY}-sha256.<time> over ${KEY}-sha256`);
+    expect(error).not.toContain("run backup.run again");
+    const staged = expectErr(await restore.prepareRestore(), "CONFLICT");
+    expect(staged.message).toContain("run backup.run again");
   });
 
   it("checks the restore of a backup this release wrote", async () => {
@@ -237,4 +257,133 @@ describe("backup/blobstore checksums", () => {
     expect(await exists(join(dir, "kestrel.db"))).toBe(false);
     expect(warnings.filter((message) => message.includes("no checksum"))).toEqual([]);
   });
+
+  describe("a backup that stops after each store operation in turn", () => {
+    function stopping(inner: Blobstore, after: number): Blobstore & { operations: () => number } {
+      let done = 0;
+      const stopped = (): boolean => {
+        if (done >= after) return true;
+        done += 1;
+        return false;
+      };
+      const refused = err(failure("TRANSIENT", "the process stopped"));
+      return {
+        operations: () => done,
+        put: async (key, data, options) => (stopped() ? refused : inner.put(key, data, options)),
+        get: (key) => inner.get(key),
+        remove: async (key) => (stopped() ? refused : inner.remove(key)),
+        move: async (from, to) => (stopped() ? refused : inner.move(from, to)),
+        list: async (prefix) => (stopped() ? refused : inner.list(prefix)),
+      };
+    }
+
+    for (const versions of [2, 0]) {
+      it(`restores the previous or the new bytes into a missing file, never unchecked ones, with versions: ${versions}`, async () => {
+        const dir = await workDir();
+        const source = join(dir, "src.db");
+        let clock = Date.UTC(2026, 0, 1);
+        const seeded = async (): Promise<ReturnType<typeof store>> => {
+          const blobs = store();
+          for (const text of ["zero", "first"]) {
+            await writeFile(source, text);
+            expectOk(await createBackupBlobstore({ file: source, key: KEY, restoreOnStart: false, versions }, blobs, () => (clock += 1000)).backup());
+          }
+          await writeFile(source, "second");
+          return blobs;
+        };
+        const full = stopping(await seeded(), Number.POSITIVE_INFINITY);
+        expectOk(await createBackupBlobstore({ file: source, key: KEY, restoreOnStart: false, versions }, full, () => (clock += 1000)).backup());
+        const operations = full.operations();
+        expect(operations).toBeGreaterThan(versions === 0 ? 2 : 4);
+        const outcomes = new Set<string>();
+        for (let after = 0; after <= operations; after++) {
+          const blobs = await seeded();
+          const run = await createBackupBlobstore({ file: source, key: KEY, restoreOnStart: false, versions }, stopping(blobs, after), () => (clock += 1000)).backup();
+          if (after < operations) expectErr(run, "TRANSIENT");
+          const file = join(dir, `restored-${versions}-${after}.db`);
+          const restored = await createBackupBlobstore({ file, key: KEY, restoreOnStart: true, versions }, blobs)
+            .restoreWhenMissing()
+            .then(
+              async () => readFile(file, "utf8"),
+              (cause: unknown) => {
+                expect(cause instanceof Error ? cause.message : "").toContain("To start, copy the newest version");
+                return "refused";
+              },
+            );
+          if (restored === "refused") expect(await exists(file)).toBe(false);
+          outcomes.add(restored);
+        }
+        expect([...outcomes].sort()).toEqual(versions === 0 ? ["first", "refused", "second"] : ["first", "second"]);
+      });
+    }
+
+    it("lets a restore that runs during a backup that keeps versions restore the previous or the new bytes, or answer TRANSIENT", async () => {
+      const dir = await workDir();
+      const source = join(dir, "src.db");
+      let clock = Date.UTC(2026, 0, 1);
+      const outcomes = new Set<string>();
+      for (const versions of [1, 2]) {
+        for (let pauseBackup = 0; pauseBackup <= 8; pauseBackup++) {
+          for (let pauseRestore = 0; pauseRestore <= 8; pauseRestore++) {
+            const blobs = store();
+            await writeFile(source, "first");
+            expectOk(await createBackupBlobstore({ file: source, key: KEY, restoreOnStart: false, versions }, blobs, () => (clock += 1000)).backup());
+            await writeFile(source, "second");
+            const backupGate = paused(blobs, pauseBackup);
+            const restoreGate = paused(blobs, pauseRestore);
+            const backup = createBackupBlobstore({ file: source, key: KEY, restoreOnStart: false, versions }, backupGate.store, () => (clock += 1000)).backup();
+            await Promise.race([backupGate.reached, backup]);
+            const file = join(dir, `live-${versions}-${pauseBackup}-${pauseRestore}.db`);
+            const restore = createBackupBlobstore({ file, key: KEY, restoreOnStart: false, versions }, restoreGate.store).prepareRestore();
+            await Promise.race([restoreGate.reached, restore]);
+            backupGate.resume();
+            expectOk(await backup);
+            restoreGate.resume();
+            const result = await restore;
+            if (result.ok) {
+              const staged = await readFile(pendingRestoreFile(file), "utf8");
+              expect(["first", "second"]).toContain(staged);
+              outcomes.add(staged);
+            } else {
+              expect(result.error.code, result.error.message).toBe("TRANSIENT");
+              outcomes.add("TRANSIENT");
+            }
+          }
+        }
+      }
+      expect(outcomes.has("first")).toBe(true);
+      expect(outcomes.has("second")).toBe(true);
+    });
+  });
 });
+
+function paused(inner: Blobstore, after: number): { store: Blobstore; reached: Promise<void>; resume: () => void } {
+  let done = 0;
+  let reach = (): void => {};
+  let resume = (): void => {};
+  const reached = new Promise<void>((resolve) => {
+    reach = resolve;
+  });
+  const resumed = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  const gate = async <T>(run: () => Promise<T>): Promise<T> => {
+    if (done === after) {
+      reach();
+      await resumed;
+    }
+    done += 1;
+    return run();
+  };
+  return {
+    reached,
+    resume,
+    store: {
+      put: (key, data, options) => gate(() => inner.put(key, data, options)),
+      get: (key) => gate(() => inner.get(key)),
+      remove: (key) => gate(() => inner.remove(key)),
+      move: (from, to) => gate(() => inner.move(from, to)),
+      list: (prefix) => gate(() => inner.list(prefix)),
+    },
+  };
+}
