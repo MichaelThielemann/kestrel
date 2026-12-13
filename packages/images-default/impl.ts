@@ -169,10 +169,6 @@ export interface PublicSync {
   missing: number;
 }
 
-export interface PruneOptions {
-  removePaths?: boolean;
-}
-
 export interface Images {
   register(sizes: unknown): Promise<Result<SizeRow[], KestrelError>>;
   sizes(): Promise<SizeRow[]>;
@@ -182,8 +178,8 @@ export interface Images {
   sync(): Promise<Result<Job, KestrelError>>;
   resume(): Promise<Result<Job | null, KestrelError>>;
   retryFailed(mediaId?: string): Promise<Result<RetiredFailures, KestrelError>>;
-  /** Retires the variants of undeclared sizes; with `removePaths` it deletes their paths instead: the row, the private blob, the public copy and every retired path of the size. */
-  prune(names: string[], options?: PruneOptions): Promise<Result<{ sizes: number; variants: number }, KestrelError>>;
+  /** Deletes the variants of undeclared sizes with their paths: the row, the private blob, the public copy and every retired path of the size. The paths then answer 404. */
+  prune(names: string[]): Promise<Result<{ sizes: number; variants: number }, KestrelError>>;
   status(): Promise<Result<ImagesStatus, KestrelError>>;
   remove(mediaId: string): Promise<Result<number, KestrelError>>;
   variantsOf(mediaIds: string[]): Promise<Result<Map<string, Variant[]>, KestrelError>>;
@@ -1670,42 +1666,6 @@ export async function createImages(config: Config, deps: { blobs: Blobstore; db:
     return ok(removed);
   }
 
-  async function retireVariant(variantId: string): Promise<Result<Variant | null, KestrelError>> {
-    const found = await db.findOne<Variant>(VARIANTS, { id: variantId });
-    if (isErr(found)) return found;
-    const variant = found.value;
-    if (variant === null) return ok(null);
-    const mediaId = variant.mediaId;
-    const file = fileOf(variant);
-    const media = await readMedia(mediaId);
-    if (isErr(media)) return media;
-    if (media.value === null) {
-      const removed = await removeVariants(mediaId);
-      return isErr(removed) ? removed : ok(variant);
-    }
-    const retired = await db.createOne<Retired>(RETIRED, { mediaId, file, slot: slotOf(mediaId, file), retiredAt: now() });
-    if (isErr(retired) && retired.error.code !== "CONFLICT") return retired;
-    let wrote = false;
-    const outcome = await (async (): Promise<Result<Variant, KestrelError>> => {
-      const dropped = await db.deleteOne(VARIANTS, variant.id);
-      if (isErr(dropped)) return dropped;
-      if (config.publicCopy !== undefined) {
-        const original = await loadOriginal(mediaId);
-        if (isErr(original)) return original;
-        if (original.value !== null) {
-          const overwritten = await putCopy(mediaId, file, original.value.data, original.value.publishedType);
-          if (isErr(overwritten)) return overwritten;
-          wrote = overwritten.value;
-        }
-      }
-      const droppedBlob = await blobs.remove(variant.key);
-      if (isErr(droppedBlob)) return droppedBlob;
-      return ok(variant);
-    })();
-    if (!wrote) return outcome;
-    return settleWrites<Variant | null>(mediaId, outcome, variant);
-  }
-
   async function deleteVariantPaths(variantId: string): Promise<Result<Variant | null, KestrelError>> {
     const found = await db.findOne<Variant>(VARIANTS, { id: variantId });
     if (isErr(found)) return found;
@@ -1997,7 +1957,7 @@ export async function createImages(config: Config, deps: { blobs: Blobstore; db:
       return ok({ variants: resetCount, media: affected.size, job: running.value });
     },
 
-    async prune(names, options = {}) {
+    async prune(names) {
       const uniqueNames = [...new Set(names)];
       const declared = new Set(effective.map((size) => size.name));
       for (const name of uniqueNames) {
@@ -2017,7 +1977,7 @@ export async function createImages(config: Config, deps: { blobs: Blobstore; db:
           for (const variant of page.value.items) {
             const known = affectedIds.has(variant.mediaId);
             affectedIds.add(variant.mediaId);
-            const retired = await exclusive(variant.mediaId, () => (options.removePaths === true ? deleteVariantPaths(variant.id) : retireVariant(variant.id)));
+            const retired = await exclusive(variant.mediaId, () => deleteVariantPaths(variant.id));
             if (isErr(retired)) {
               raiseVariantsChanged([...affectedIds]);
               return retired;

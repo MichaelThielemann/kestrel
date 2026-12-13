@@ -534,8 +534,8 @@
                 "reject",
                 "store"
               ],
-              "default": "store",
-              "description": "What media.upload does, while stripImageMetadata is on, with an image whose metadata it cannot remove (AVIF, HEIC, HEIF, TIFF, JPEG XL, or a JPEG, PNG, WebP or GIF that cannot be read to its end): \"store\" (default) stores it as sent and keeps its metadata, \"reject\" refuses it with UNSUPPORTED; an item that is already stored is answered as before"
+              "default": "reject",
+              "description": "What media.upload does, while stripImageMetadata is on, with an image whose metadata it cannot remove (AVIF, HEIC, HEIF, TIFF, JPEG XL, or a JPEG, PNG, WebP or GIF that cannot be read to its end): \"reject\" (default) refuses it with UNSUPPORTED, \"store\" stores it as sent and keeps its metadata; an item that is already stored is answered as before"
             },
             "trashRetentionDays": {
               "type": "integer",
@@ -742,9 +742,9 @@
             "secret": false,
             "set": false,
             "status": "default",
-            "value": "store",
+            "value": "reject",
             "redacted": false,
-            "default": "store"
+            "default": "reject"
           },
           {
             "path": "trashRetentionDays",
@@ -915,7 +915,7 @@
             "limitInputPixels": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "default": 268402689,
+              "default": 50000000,
               "description": "The most pixels (width times height) an original may have for images-default to decode it; a larger original cannot be decoded and its variants fail"
             },
             "storageMigrations": {
@@ -1036,9 +1036,9 @@
             "secret": false,
             "set": false,
             "status": "default",
-            "value": 268402689,
+            "value": 50000000,
             "redacted": false,
-            "default": 268402689
+            "default": 50000000
           },
           {
             "path": "storageMigrations",
@@ -9985,7 +9985,7 @@
       "module": "images/default",
       "factory": false,
       "description": {
-        "summary": "Retire the variants of sizes that are no longer declared: their paths keep answering with the original's bytes until the item is deleted; with removePaths the paths are deleted too and answer 404",
+        "summary": "Delete the variants of sizes that are no longer declared together with their paths (blob, row, public copy and retired paths), which then answer 404",
         "reads": [],
         "writes": [
           "result"
@@ -9998,9 +9998,6 @@
               "items": {
                 "type": "string"
               }
-            },
-            "removePaths": {
-              "type": "boolean"
             }
           },
           "required": [
@@ -30932,7 +30929,7 @@
           "name": "images.prune",
           "module": "images/default",
           "description": {
-            "summary": "Retire the variants of sizes that are no longer declared: their paths keep answering with the original's bytes until the item is deleted; with removePaths the paths are deleted too and answer 404",
+            "summary": "Delete the variants of sizes that are no longer declared together with their paths (blob, row, public copy and retired paths), which then answer 404",
             "reads": [],
             "writes": [
               "result"
@@ -30945,9 +30942,6 @@
                   "items": {
                     "type": "string"
                   }
-                },
-                "removePaths": {
-                  "type": "boolean"
                 }
               },
               "required": [

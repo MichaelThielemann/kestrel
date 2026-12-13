@@ -515,13 +515,12 @@ describe("images/default variants[].crop in images.attach", () => {
     for (const open of [first, images]) await open.close();
   });
 
-  it("keeps the listing, the origin and the public copy on the listed crop at a pruned size whose row delete failed, and retires the path on a retry", async () => {
+  it("keeps the listing of a size whose row delete failed on the listed crop, and removes the paths on a retry", async () => {
     const w = await world();
     const full = await w.open([THUMB, SQUARE]);
     expectOk(await full.setFraming("m1", RIGHT_CROP));
     expectOk(await full.generate("m1"));
     const before = (await attached(full)).get("square")!;
-    const rendered = await renderedBytes(full, "m1", "square.webp");
 
     const small = await w.open([THUMB]);
     const deleteOne = w.db.deleteOne.bind(w.db);
@@ -536,22 +535,16 @@ describe("images/default variants[].crop in images.attach", () => {
     const pruned = await small.prune(["square"]);
     expect(pruned.ok).toBe(false);
     expect((await attached(small)).get("square")).toEqual(before);
-    expect(await renderedBytes(small, "m1", "square.webp")).toEqual(rendered);
-    expect(w.blobs.blobs.get("site/media/m1/variants/square.webp")!.data).toEqual(rendered);
-
-    expectOk(await small.syncPublic());
-    expect(w.blobs.blobs.get("site/media/m1/variants/square.webp")!.data).toEqual(rendered);
 
     expectOk(await small.prune(["square"]));
     expect((await attached(small)).has("square")).toBe(false);
-    const served = expectOk(await small.read("m1", "square.webp"))!;
-    expect(served.fallback).toBe(true);
-    expect(w.blobs.blobs.get("site/media/m1/variants/square.webp")!.data).toEqual(served.data);
+    expect(expectOk(await small.read("m1", "square.webp"))).toBeNull();
+    expect(w.blobs.blobs.has("site/media/m1/variants/square.webp")).toBe(false);
     expect(w.blobs.blobs.has("media-variants/m1/square.webp")).toBe(false);
     for (const open of [full, small]) await open.close();
   });
 
-  it("raises images.variantsChanged for every item a failed prune took the size from, and syncPublic writes the original over the copy it left", async () => {
+  it("raises images.variantsChanged for every item a failed prune touched, and a retry removes the rest", async () => {
     const w = await world();
     w.media.add({ id: "m2", contentType: "image/jpeg", data: expectOk(await w.media.load("m1"))!.data, filename: "second.jpg", createdAt: 1000 });
     const full = await w.open([THUMB, SQUARE]);
@@ -564,26 +557,23 @@ describe("images/default variants[].crop in images.attach", () => {
     let squareCopies = 0;
     const broken: Blobstore = {
       ...w.blobs,
-      put: async (key, data, options) => (key.startsWith("site/") && key.endsWith("/square.webp") && (squareCopies += 1) === 2 ? err(failure("TRANSIENT", "copy store unavailable")) : w.blobs.put(key, data, options)),
+      remove: async (key) => (key.startsWith("site/") && key.endsWith("/square.webp") && (squareCopies += 1) === 3 ? err(failure("TRANSIENT", "copy store unavailable")) : w.blobs.remove(key)),
     };
     const small = await w.open([THUMB], render, { blobs: broken });
     w.events.emitted.length = 0;
     expect((await small.prune(["square"])).ok).toBe(false);
     const ids = w.events.emitted.filter(({ name }) => name === "images.variantsChanged").flatMap(({ ids }) => boundaryCast<string[]>(ids, "host"));
     expect(ids.sort()).toEqual(["m1", "m2"]);
-    for (const id of ["m1", "m2"]) expect((await attached(small, id)).has("square")).toBe(false);
-    expect((await small.prune(["square"])).ok).toBe(false);
-
-    expectOk(await small.syncPublic());
-    const original = expectOk(await w.media.load("m1"))!.data;
+    expect(expectOk(await small.prune(["square"]))).toEqual({ sizes: 1, variants: 1 });
     for (const id of ["m1", "m2"]) {
-      expect(w.blobs.blobs.get(`site/media/${id}/variants/square.webp`)!.data).toEqual(original);
+      expect((await attached(small, id)).has("square")).toBe(false);
+      expect(w.blobs.blobs.has(`site/media/${id}/variants/square.webp`)).toBe(false);
       expect(w.blobs.blobs.has(`media-variants/${id}/square.webp`)).toBe(false);
     }
     await small.close();
   });
 
-  it("goes on with the items a failed prune did not reach on a retry, and syncPublic writes the original over the copy of the item that failed", async () => {
+  it("goes on with the items a failed prune did not reach on a retry", async () => {
     const w = await world();
     w.media.add({ id: "m2", contentType: "image/jpeg", data: expectOk(await w.media.load("m1"))!.data, filename: "second.jpg", createdAt: 1000 });
     const full = await w.open([THUMB, SQUARE]);
@@ -597,39 +587,34 @@ describe("images/default variants[].crop in images.attach", () => {
     let failed: string | null = null;
     const broken: Blobstore = {
       ...w.blobs,
-      put: async (key, data, options) => {
+      remove: async (key) => {
         if (key.startsWith("site/") && key.endsWith("/square.webp") && (squareCopies += 1) === 1) {
           failed = key;
           return err(failure("TRANSIENT", "copy store unavailable"));
         }
-        return w.blobs.put(key, data, options);
+        return w.blobs.remove(key);
       },
     };
     const small = await w.open([THUMB], render, { blobs: broken });
     w.events.emitted.length = 0;
     expect((await small.prune(["square"])).ok).toBe(false);
     const failedId = ["m1", "m2"].find((id) => failed === `site/media/${id}/variants/square.webp`)!;
-    const otherId = failedId === "m1" ? "m2" : "m1";
     expect(w.events.emitted).toEqual([{ name: "images.variantsChanged", ids: [failedId] }]);
-    expect((await attached(small, failedId)).has("square")).toBe(false);
-    expect((await attached(small, otherId)).has("square")).toBe(true);
+    for (const id of ["m1", "m2"]) expect((await attached(small, id)).has("square")).toBe(true);
 
     w.events.emitted.length = 0;
-    expect(expectOk(await small.prune(["square"]))).toEqual({ sizes: 1, variants: 1 });
-    expect(w.events.emitted).toEqual([{ name: "images.variantsChanged", ids: [otherId] }]);
-    expect((await attached(small, otherId)).has("square")).toBe(false);
-    expect((await small.prune(["square"])).ok).toBe(false);
-
-    expectOk(await small.syncPublic());
-    const original = expectOk(await w.media.load("m1"))!.data;
+    expect(expectOk(await small.prune(["square"]))).toEqual({ sizes: 1, variants: 2 });
+    expect(w.events.emitted).toHaveLength(1);
+    expect(boundaryCast<string[]>(w.events.emitted[0]!.ids, "host").sort()).toEqual(["m1", "m2"]);
     for (const id of ["m1", "m2"]) {
-      expect(w.blobs.blobs.get(`site/media/${id}/variants/square.webp`)!.data).toEqual(original);
+      expect((await attached(small, id)).has("square")).toBe(false);
+      expect(w.blobs.blobs.has(`site/media/${id}/variants/square.webp`)).toBe(false);
       expect(w.blobs.blobs.has(`media-variants/${id}/square.webp`)).toBe(false);
     }
     await small.close();
   });
 
-  it("raises images.variantsChanged when a prune fails to remove the private render, and syncPublic removes it", async () => {
+  it("raises images.variantsChanged when a prune fails to remove the private render, and a retry removes it", async () => {
     const w = await world();
     const full = await w.open([THUMB, SQUARE]);
     expectOk(await full.setFraming("m1", RIGHT_CROP));
@@ -651,16 +636,12 @@ describe("images/default variants[].crop in images.attach", () => {
     w.events.emitted.length = 0;
     expect((await small.prune(["square"])).ok).toBe(false);
     expect(w.events.emitted).toEqual([{ name: "images.variantsChanged", ids: ["m1"] }]);
-    const served = expectOk(await small.read("m1", "square.webp"))!;
-    expect(served.fallback).toBe(true);
-    expect(w.blobs.blobs.get("site/media/m1/variants/square.webp")!.data).toEqual(served.data);
     expect(w.blobs.blobs.has("media-variants/m1/square.webp")).toBe(true);
 
-    w.events.emitted.length = 0;
-    expect(expectOk(await small.syncPublic())).toMatchObject({ written: 0 });
+    expect(expectOk(await small.prune(["square"]))).toEqual({ sizes: 1, variants: 1 });
     expect(w.blobs.blobs.has("media-variants/m1/square.webp")).toBe(false);
-    expect(w.blobs.blobs.get("site/media/m1/variants/square.webp")!.data).toEqual(served.data);
-    expect(w.events.emitted).toEqual([]);
+    expect(w.blobs.blobs.has("site/media/m1/variants/square.webp")).toBe(false);
+    expect(expectOk(await small.read("m1", "square.webp"))).toBeNull();
     await small.close();
   });
 

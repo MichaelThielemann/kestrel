@@ -261,7 +261,7 @@ describe("images/default hidden items", () => {
     await wider.close();
   });
 
-  it("retiring a size of a hidden item writes no copy at the retired path until the item is shown", async () => {
+  it("pruning a size of a hidden item leaves no copy and no path of it, also after the item is shown", async () => {
     const w = await world();
     const before = await rendered(w);
     expectOk(await before.hide(["a"]));
@@ -269,14 +269,14 @@ describe("images/default hidden items", () => {
 
     const narrowed = await w.open([THUMB]);
     expectOk(await narrowed.prune(["hero"]));
-    expect(expectOk(await w.db.count(RETIRED, { mediaId: "a" }))).toBe(1);
+    expect(expectOk(await w.db.count(RETIRED, { mediaId: "a" }))).toBe(0);
     expect(copiesOf(w.blobs, "a")).toEqual([]);
-    expect(w.blobs.blobs.get("site/media/b/variants/hero.jpg")?.data).toEqual(w.original);
+    expect(w.blobs.blobs.has("site/media/b/variants/hero.jpg")).toBe(false);
     expect(expectOk(await narrowed.read("a", "hero.jpg"))).toBeNull();
 
     expectOk(await narrowed.show(["a"]));
-    expect(w.blobs.blobs.get("site/media/a/variants/hero.jpg")?.data).toEqual(w.original);
-    expect(expectOk(await narrowed.read("a", "hero.jpg"))).toMatchObject({ variant: "original", fallback: true });
+    expect(w.blobs.blobs.has("site/media/a/variants/hero.jpg")).toBe(false);
+    expect(expectOk(await narrowed.read("a", "hero.jpg"))).toBeNull();
     await narrowed.close();
   });
 
@@ -307,8 +307,11 @@ describe("images/default hidden items", () => {
     const before = await rendered(w);
     expectOk(await before.hide(["a"]));
     await before.close();
-    const images = await w.open([THUMB]);
-    expectOk(await images.prune(["hero"]));
+    const images = await w.open([THUMB, { ...HERO, format: "webp" }]);
+    expectOk(await images.plan(["a"]));
+    expectOk(await images.generate("a"));
+    await whenIdle(images);
+    expect(expectOk(await w.db.count(RETIRED, { mediaId: "a", file: "hero.jpg" }))).toBe(1);
     await w.blobs.put("site/media/a/variants/thumb.webp", RENDERED, { contentType: "image/webp" });
     await w.blobs.put("site/media/a/variants/hero.jpg", w.original, { contentType: "image/jpeg" });
 
@@ -319,7 +322,7 @@ describe("images/default hidden items", () => {
     expect(synced.written).toBe(0);
     expect(copiesOf(w.blobs, "a")).toEqual([]);
     expect(copiesOf(w.blobs, "b")).toEqual(["site/media/b/variants/hero.jpg", "site/media/b/variants/thumb.webp"]);
-    expect(expectOk(await w.db.count(VARIANTS, { mediaId: "a" }))).toBe(1);
+    expect(expectOk(await w.db.count(VARIANTS, { mediaId: "a" }))).toBe(2);
     await images.close();
   });
 

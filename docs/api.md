@@ -729,9 +729,9 @@ database: variants for a size nobody declares any more are reported under `orpha
 | GET | `/admin/images/sizes` | – | effective sizes (defaults/config merged with registered ones) (`images.read`) |
 | POST | `/admin/images/sync` | – | starts or resumes a sync job, keeps running in the background; `{ id, state, total, done, failed, cursor, startedAt, updatedAt, finishedAt, error }` (`images.manage`); 409 `images: sync job <id> is running` if a fresh job is already running |
 | GET | `/admin/images/status` | – | status of all sizes, the sync job, orphaned sizes and failed variants, see below (`images.read`) |
-| POST | `/admin/images/prune` | `{ sizes: [name], removePaths?: boolean }` | deletes the variants (blob + row) for the named *orphaned* sizes and retires their paths, which keep answering the original; with `removePaths: true` it also deletes the public copy and every retired path of the size, which then answer 404; `{ sizes, variants }` (`images.manage`); 400 if a name is still declared or has no variants, or `removePaths` is not a boolean |
+| POST | `/admin/images/prune` | `{ sizes: [name] }` | deletes the variants (blob + row), the public copy and every retired path of the named *orphaned* sizes, so their paths answer 404; `{ sizes, variants }` (`images.manage`); 400 if a name is still declared or has no variants |
 | POST | `/admin/images/retry-failed` | `{ id? }` | puts every variant that gave up back to `pending` with `attempts: 0` — all of them, or with `id` only that media item's — and does the work (the sizes of an original that cannot be decoded stay `failed` with `cannot decode` and are not counted): for one item right away (`job: null`), for all of them by starting a sync job from the first media item; `{ variants, media, job }`, `{ variants: 0, media: 0, job: null }` when nothing had given up (`images.manage`); 404 for an `id` that is unknown or not ready |
-| GET | `/media/:id/variants/:file` | – | variant image bytes; 404 only when `:file` is neither a size this item currently has nor a size it once had before a format change or a prune retired it, or the medium is unknown; otherwise, whenever no render is at that path yet — not planned, still pending, erroring, or permanently `failed` after `maxAttempts` tries — the original's own bytes and type are served instead, with header `x-kestrel-variant: original`; always `Cache-Control: no-store` (`media.read`, `identifyUser`) |
+| GET | `/media/:id/variants/:file` | – | variant image bytes; 404 only when `:file` is neither a size this item currently has nor a size it once had before a format change retired it, or the medium is unknown; otherwise, whenever no render is at that path yet — not planned, still pending, erroring, or permanently `failed` after `maxAttempts` tries — the original's own bytes and type are served instead, with header `x-kestrel-variant: original`; always `Cache-Control: no-store` (`media.read`, `identifyUser`) |
 
 **GET `/admin/images/status`** returns `{ sizes: [{ …size, source, used, variants: { done, pending,
 error, failed } }], job, orphaned: { sizes: [name], variants: n }, registrySeen, failed:
@@ -781,14 +781,12 @@ an item with no eligible variants (not an image, SVG, GIF), the same as an empty
 lets a client tell "no variants apply" apart from "still generating" without polling `variants[]`
 itself.
 
-A size whose format changes, and a size that is pruned, keep their old path answering with the
-original's bytes until the item itself is deleted — nothing that ever linked the old path is left
-with a dangling link, even without a republish. A prune with `removePaths: true` is the exception:
-it deletes the public copy and the retired paths of the size, so those paths answer 404 and free their storage;
-a copy a browser or CDN already cached keeps answering until its entry expires. A prune that fails partway leaves
-the path answering the original until the same request is repeated.
-Paths retired by earlier prunes, or by a format change of a size that has no variant row left, stay until the
-item is deleted.
+A size whose format changes keeps its old path answering with the original's bytes until the item itself
+is deleted — nothing that ever linked the old path is left with a dangling link, even without a republish.
+A prune is the exception: it deletes the public copy and the retired paths of the size, so those paths answer 404 and free their storage;
+a copy a browser or CDN already cached keeps answering until its entry expires. A prune that fails partway
+is finished by repeating the same request.
+Paths retired by a format change of a size that has no variant row left stay until the item is deleted.
 
 A render that hangs is given up on after `renderTimeoutMs` (default 30000) and counts as a normal
 failed attempt (`render timed out after <n>ms`); the render itself cannot be aborted, so it is left
@@ -798,7 +796,7 @@ its attempt before it starts, and a variant whose attempts are used up then beco
 `no attempts left; the last render did not finish`. An orderly shutdown waits for the render in flight and costs
 nothing extra. After `maxAttempts` failures the
 variant is `failed` and no longer retried — `POST /admin/images/retry-failed` is the way back. An original
-with more pixels than `limitInputPixels` (default 268402689) is not decoded: its variants are `failed` with
+with more pixels than `limitInputPixels` (default 50000000) is not decoded: its variants are `failed` with
 `cannot decode`.
 There is deliberately no cancel for a running sync job: it holds nothing, writes one idempotent
 variant at a time and stops at the end of the library; shutdown pauses it at its cursor.

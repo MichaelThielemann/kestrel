@@ -204,7 +204,10 @@ class Run {
         const size = this.pick(this.sizes);
         this.sizes = this.sizes.filter((s) => s.name !== size.name);
         await this.deploy();
-        if (expectOk(await this.db.count(VARIANTS, { size: size.name })) > 0) expectOk(await this.images.prune([size.name]));
+        if (expectOk(await this.db.count(VARIANTS, { size: size.name })) > 0) {
+          expectOk(await this.images.prune([size.name]));
+          for (const seen of this.everListed.values()) for (const file of seen) if (file.slice(0, file.lastIndexOf(".")) === size.name) seen.delete(file);
+        }
         return;
       }
       case "mediaSync":
@@ -277,7 +280,7 @@ class Run {
   }
 }
 
-describe("images/default publicCopy: a listed path answers until its item is deleted", { timeout: 60_000 }, () => {
+describe("images/default publicCopy: a listed path answers until its size is pruned or its item is deleted", { timeout: 60_000 }, () => {
   const SEEDS = 40;
   const STEPS = 60;
   for (let seed = 1; seed <= SEEDS; seed++) {

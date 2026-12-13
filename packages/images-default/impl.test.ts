@@ -450,7 +450,7 @@ describe("images/default images.variantsChanged outside an upload", () => {
     const { db, open } = await threeRendered();
     const narrowed = await open([THUMB]);
     expect(expectOk(await narrowed.prune(["hero"]))).toEqual({ sizes: 1, variants: 3 });
-    expect(expectOk(await db.count(RETIRED, {}))).toBe(3);
+    expect(expectOk(await db.count(RETIRED, {}))).toBe(0);
   });
 
   it("a rejected emit is logged with the ids and the prune stands", async () => {
@@ -463,13 +463,13 @@ describe("images/default images.variantsChanged outside an upload", () => {
     await new Promise((resolve) => setImmediate(resolve));
     expect(logged.some((entry) => entry.message === "images: images.variantsChanged was rejected by a subscriber" && Array.isArray(entry.ids) && entry.ids.length === 3)).toBe(true);
     expect(expectOk(await db.count(VARIANTS, { size: "hero" }))).toBe(0);
-    expect(expectOk(await db.count(RETIRED, {}))).toBe(3);
-    expect(blobs.blobs.has("site/media/a/variants/hero.jpg")).toBe(true);
+    expect(expectOk(await db.count(RETIRED, {}))).toBe(0);
+    expect(blobs.blobs.has("site/media/a/variants/hero.jpg")).toBe(false);
   });
 });
 
 describe("images/default prune and remove", () => {
-  it("prune retires the size, keeps the path answering with the original, and removes the private blob and row", async () => {
+  it("prune removes the row, the private blob and the path of the size", async () => {
     const { images, db, blobs, media } = await make({ publicCopy: { prefix: "site/" } }, undefined, fixedRenderer);
     const id = addMedia(media, "m1", await jpeg(2000, 1000));
     expectOk(await images.generate(id));
@@ -481,11 +481,11 @@ describe("images/default prune and remove", () => {
     expectOk(await narrowed.prune(["thumb"]));
     expect((expectOk(await narrowed.variantsOf([id])).get(id) ?? []).some((r) => r.size === "thumb")).toBe(false);
     expect(blobs.blobs.has(before.key)).toBe(false);
-    const served = expectOk(await narrowed.read(id, `thumb.${before.format}`));
-    expect(served?.variant).toBe("original");
+    expect(expectOk(await narrowed.read(id, `thumb.${before.format}`))).toBeNull();
+    expect(blobs.blobs.has(`site/media/${id}/variants/thumb.${before.format}`)).toBe(false);
   });
 
-  describe("with removePaths", () => {
+  describe("prune removes the paths", () => {
     const A_ORIGINAL = { name: "a", width: 100, fit: "inside", format: "original", quality: 82 } as const;
     const A_WEBP = { ...A_ORIGINAL, format: "webp" } as const;
     const B = { name: "b", width: 200, fit: "inside", format: "webp", quality: 82 } as const;
@@ -506,7 +506,7 @@ describe("images/default prune and remove", () => {
       const treeBefore = copies(blobs, id);
       events.emitted.length = 0;
       const narrowed = await open([B]);
-      expect(expectOk(await narrowed.prune(["a"], { removePaths: true }))).toEqual({ sizes: 1, variants: 1 });
+      expect(expectOk(await narrowed.prune(["a"]))).toEqual({ sizes: 1, variants: 1 });
       expect(expectOk(await db.count(VARIANTS, { size: "a" }))).toBe(0);
       expect(expectOk(await db.count(RETIRED, {}))).toBe(0);
       expect(blobs.blobs.has(before.key)).toBe(false);
@@ -526,7 +526,7 @@ describe("images/default prune and remove", () => {
       expectOk(await db.createOne<Retired>(RETIRED, { mediaId: id, file: "b.png", slot: `${id}/b.png`, retiredAt: 1 }));
       expectOk(await blobs.put(`site/media/${id}/variants/b.png`, new Uint8Array([1]), { contentType: "image/png" }));
       const narrowed = await open([B]);
-      expectOk(await narrowed.prune(["a"], { removePaths: true }));
+      expectOk(await narrowed.prune(["a"]));
       expect(expectOk(await db.findMany<Retired>(RETIRED, {})).items.map((row) => row.file)).toEqual(["b.png"]);
       expect(copies(blobs, id).map((key) => key.slice(key.lastIndexOf("/") + 1))).toEqual(["b.png", "b.webp"]);
       for (const file of ["a.jpg", "a.webp"]) expect(expectOk(await narrowed.read(id, file))).toBeNull();
@@ -539,7 +539,7 @@ describe("images/default prune and remove", () => {
       expectOk(await reformed.plan([id]));
       expectOk(await reformed.generate(id));
       const narrowed = await open([B]);
-      expectOk(await narrowed.prune(["a"], { removePaths: true }));
+      expectOk(await narrowed.prune(["a"]));
       expect(expectOk(await db.count(RETIRED, {}))).toBe(0);
       expect([...blobs.blobs.keys()].filter((key) => key.includes("/a."))).toEqual([]);
       for (const file of ["a.jpg", "a.webp"]) expect(expectOk(await narrowed.read(id, file))).toBeNull();
@@ -551,10 +551,10 @@ describe("images/default prune and remove", () => {
       const remove = blobs.remove.bind(blobs);
       let failing = true;
       blobs.remove = async (key) => (failing && key.startsWith("site/") ? err(failure("TRANSIENT", "down")) : remove(key));
-      expectErr(await narrowed.prune(["a"], { removePaths: true }), "TRANSIENT");
+      expectErr(await narrowed.prune(["a"]), "TRANSIENT");
       expect(expectOk(await db.count(VARIANTS, { size: "a" }))).toBe(1);
       failing = false;
-      expect(expectOk(await narrowed.prune(["a"], { removePaths: true }))).toEqual({ sizes: 1, variants: 1 });
+      expect(expectOk(await narrowed.prune(["a"]))).toEqual({ sizes: 1, variants: 1 });
       expect(copies(blobs, id).map((key) => key.slice(key.lastIndexOf("/") + 1))).toEqual(["b.webp"]);
       expect(expectOk(await narrowed.read(id, "a.jpg"))).toBeNull();
     });
@@ -579,7 +579,7 @@ describe("images/default prune and remove", () => {
         },
       };
       const narrowed = await createImages({ ...baseConfig, publicCopy: { prefix: "site/" }, sizes: [B] }, { blobs: stalling, db, media, logger: noLogger, render: fixedRenderer }, () => 1000);
-      const pruning = narrowed.prune(["a"], { removePaths: true });
+      const pruning = narrowed.prune(["a"]);
       await reached;
       expect(copies(blobs, id).some((key) => key.endsWith("/a.jpg"))).toBe(false);
       expectOk(await other.syncPublic());
@@ -590,18 +590,11 @@ describe("images/default prune and remove", () => {
       expect([...blobs.blobs.keys()].filter((key) => key.startsWith("media-variants/") && key.includes("/a."))).toEqual([]);
     });
 
-    it("without the option the path keeps answering the original", async () => {
-      const { id, open } = await rendered();
-      const narrowed = await open([B]);
-      expectOk(await narrowed.prune(["a"]));
-      expect(expectOk(await narrowed.read(id, "a.jpg"))?.variant).toBe("original");
-    });
-
     it("still refuses a declared size and a size without variants", async () => {
       const { open } = await rendered();
       const narrowed = await open([B]);
-      expectErr(await narrowed.prune(["b"], { removePaths: true }), "VALIDATION");
-      expectErr(await narrowed.prune(["zz"], { removePaths: true }), "VALIDATION");
+      expectErr(await narrowed.prune(["b"]), "VALIDATION");
+      expectErr(await narrowed.prune(["zz"]), "VALIDATION");
     });
   });
 
@@ -705,7 +698,7 @@ describe("images/default placeholder types", () => {
   const HERO_ORIGINAL = { name: "hero", width: 200, fit: "inside" as const, format: "original" as const, quality: 82 };
   const THUMB_WEBP = { name: "thumb", width: 100, fit: "inside" as const, format: "webp" as const, quality: 82 };
 
-  it("placeholders, retired paths and the served fallback carry the type the provider publishes the original with", async () => {
+  it("placeholders and the served fallback carry the type the provider publishes the original with", async () => {
     const { images, blobs, db, media } = await make({ publicCopy: { prefix: "site/" }, sizes: [HERO_ORIGINAL, THUMB_WEBP] });
     const id = addMedia(media, "m1", await jpeg(400, 300), { publishedType: "image/x-provider-type" });
     expectOk(await images.plan([id]));
@@ -721,10 +714,6 @@ describe("images/default placeholder types", () => {
     expectOk(await reformed.generate(id));
     expect(blobs.blobs.get(`site/media/${id}/variants/thumb.webp`)?.contentType).toBe("image/webp");
 
-    const narrowed = await createImages({ ...baseConfig, publicCopy: { prefix: "site/" }, sizes: [{ ...HERO_ORIGINAL, format: "webp" }] }, { blobs, db, media, logger: noLogger, render: fixedRenderer }, () => 1000);
-    expectOk(await narrowed.prune(["thumb"]));
-    expect(blobs.blobs.get(`site/media/${id}/variants/thumb.webp`)?.contentType).toBe("image/x-provider-type");
-    expect(expectOk(await narrowed.read(id, "thumb.webp"))).toMatchObject({ contentType: "image/x-provider-type", fallback: true });
   });
 });
 

@@ -601,6 +601,25 @@ A `:param` no longer matches a segment that decodes to `.`, `..`, or a value hol
 no longer matches a segment holding `\` or NUL; such a request answers `404`. A percent-encoded `/` was refused
 before. A project whose routes only receive ids, slugs and file names sees no change.
 
+### Media and images
+
+- **`unstrippableImages` defaults to `"reject"`** (`media-default`). While `stripImageMetadata` is on, an upload of an
+  AVIF, HEIC, HEIF, TIFF or JPEG XL image, or of a JPEG, PNG, WebP or GIF that cannot be read to its end, is refused
+  with `UNSUPPORTED` (415), so a phone's HEIC that was stored before is now an error for the editor who uploads it.
+  Items already stored stay as they are. To keep the earlier behaviour set `unstrippableImages: "store"` in the
+  config of `media/default`; the README of `media-default`, section "Images whose metadata cannot be removed", has
+  the details.
+- **`limitInputPixels` defaults to `50000000`** (`images-default`). The earlier default was the image library's own
+  limit, `268402689`. An original with more pixels fails to decode: a new upload gets `failed` variants with
+  `cannot decode`, and an existing item gets them the next time it is planned again (a new size, a changed spec,
+  format or framing). Look for originals above 50 megapixels before the update, or set
+  `limitInputPixels: 268402689` to keep the earlier limit.
+- **`images.prune` always removes the paths.** `POST /admin/images/prune` takes only `{ sizes }`; a body with
+  `removePaths` answers `400`. A pruned size no longer leaves its paths answering the original: the variant row, the
+  private blob, the public copy and the retired paths of the size are deleted, and the paths answer `404`. Pages that
+  were published with a link to a pruned path show a broken image until they are published again. A client of the
+  endpoint, such as an admin front end written for an earlier release, must drop `removePaths` from its request.
+
 ## Rule reference
 
 Every finding's `docs` field links to one of the anchors below.

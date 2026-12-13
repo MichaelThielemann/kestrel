@@ -76,7 +76,22 @@ section and later are checked against the rule reference.
   Use `findSchemaKeywordProblems(schema, side)` and `SchemaKeywordProblem`; `side` (`"input"` or `"output"`) says whether the schema
   describes a request (`input`, `query`) or an answer, because `readOnly` and `writeOnly` are accepted on one side
   only. It also reports a supported keyword whose value cannot be evaluated.
-
+  Upgrade rule: none, by hand
+- `media-default`: `unstrippableImages` defaults to `"reject"`. While `stripImageMetadata` is on, `media.upload`
+  refuses an AVIF, HEIC, HEIF, TIFF or JPEG XL image, and a JPEG, PNG, WebP or GIF that cannot be read to its end,
+  with `UNSUPPORTED` (415) instead of storing it with its metadata. To keep storing such files as they are sent, set
+  `unstrippableImages: "store"`. Items stored earlier are not touched.
+  Upgrade rule: none, by hand
+- `images-default`: `limitInputPixels` defaults to `50000000` (50 megapixels) instead of the image library's own limit
+  of `268402689`. An original with more pixels is not decoded: new uploads of that size get variants that are `failed`
+  with `cannot decode`, and so does an existing one the next time it is planned again (a new size, a changed spec,
+  format or framing). To keep the earlier limit, set `limitInputPixels: 268402689`.
+  Upgrade rule: none, by hand
+- `images-default`: `images.prune` (`POST /admin/images/prune`) always deletes the paths of a pruned size: the variant
+  row, the private blob, the public copy and every retired path of the size. They answer `404` and no longer the
+  original's bytes. The input field `removePaths` is gone; a request that names it answers `400`, so a client that
+  sent `removePaths: true` must drop the field. Pages published earlier that link a pruned path show a broken image
+  until they are published again. A size registered again after a prune renders at its plain path, without `?v=`.
   Upgrade rule: none, by hand
 - `site-default`: **the boot check of the `site.*` read steps reads a key given twice at its last entry.** The steps
   filter on the last entry of a key that the argument names more than once, and the check of `site.resolve`,

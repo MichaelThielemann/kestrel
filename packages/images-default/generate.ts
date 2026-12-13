@@ -37,8 +37,8 @@ export interface Planned {
   crop?: PixelCrop | null;
 }
 
-/** The image library's own limit, 16383 x 16383 pixels: the number of pixels above which an original is not opened. */
-export const DEFAULT_LIMIT_INPUT_PIXELS = 268_402_689;
+/** The default for `limitInputPixels`: the number of pixels above which an original is not opened, 50 megapixels. The image library's own limit is 268402689 (16383 x 16383). */
+export const DEFAULT_LIMIT_INPUT_PIXELS = 50_000_000;
 
 export interface RenderOptions {
   /** Whole seconds after which the image library abandons the render and it rejects with a message starting `timeout`. */

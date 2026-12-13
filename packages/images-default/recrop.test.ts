@@ -500,7 +500,7 @@ describe("images/default ?v= of a re-rendered variant", () => {
     for (const images of [planner, later]) await images.close();
   });
 
-  it("gives a size registered again after a prune a query on its first render, since its path held bytes before", async () => {
+  it("gives a size registered again after a prune its plain path, since the prune removed everything at it", async () => {
     const w = await world();
     const images = await w.open([THUMB, SQUARE]);
     expectOk(await images.generate("m1"));
@@ -513,7 +513,7 @@ describe("images/default ?v= of a re-rendered variant", () => {
     expectOk(await grown.plan(["m1"]));
     expectOk(await grown.generate("m1"));
     expect((await rowsBySize(w)).get("square")).toMatchObject({ state: "done" });
-    expect(await squarePath(w, grown)).toMatch(VERSIONED_SQUARE);
+    expect(await squarePath(w, grown)).toBe(SQUARE_PATH);
     for (const open of [images, narrowed, grown]) await open.close();
   });
 
@@ -566,7 +566,7 @@ describe("images/default ?v= of a re-rendered variant", () => {
     for (const open of [images, original, back]) await open.close();
   });
 
-  it("gives a format change back to a path a pruned size rendered before a query on its first render there", async () => {
+  it("gives a format change back to a path a pruned size rendered before its plain path, since the prune removed it", async () => {
     const w = await world();
     const images = await w.open([THUMB, SQUARE]);
     expectOk(await images.generate("m1"));
@@ -583,7 +583,7 @@ describe("images/default ?v= of a re-rendered variant", () => {
     expectOk(await back.generate("m1"));
 
     expect((await rowsBySize(w)).get("square")).toMatchObject({ state: "done", format: "webp" });
-    expect(await squarePath(w, back)).toMatch(VERSIONED_SQUARE);
+    expect(await squarePath(w, back)).toBe(SQUARE_PATH);
     for (const open of [images, narrowed, original, back]) await open.close();
   });
 
@@ -1895,7 +1895,7 @@ describe("images/default writes of a holder whose item or row changed meanwhile"
     }
   });
 
-  it("a render that finishes after another process pruned its size leaves the original's bytes at the retired path and answers the item", async () => {
+  it("a render that finishes after another process pruned its size leaves nothing at the pruned path and answers the item", async () => {
     const w = await world();
     const g = gate();
     let holding = true;
@@ -1917,10 +1917,9 @@ describe("images/default writes of a holder whose item or row changed meanwhile"
     expectOk(await generating);
     await whenIdle(declaring);
 
-    const original = expectOk(await w.media.load("m1"))!.data;
-    expect(w.blobs.blobs.get("site/media/m1/variants/square.webp")?.data).toEqual(original);
+    expect(w.blobs.blobs.has("site/media/m1/variants/square.webp")).toBe(false);
     expect([...w.blobs.blobs.keys()].filter((key) => key.startsWith("media-variants/m1/square"))).toEqual([]);
-    expect(expectOk(await narrowed.read("m1", "square.webp"))).toMatchObject({ variant: "original" });
+    expect(expectOk(await narrowed.read("m1", "square.webp"))).toBeNull();
     expect([...(await rowsBySize(w)).keys()]).toEqual(["thumb"]);
     for (const images of [declaring, narrowed]) await images.close();
   });
@@ -2264,8 +2263,7 @@ describe("images/default work a call leaves unfinished", () => {
     const answered = expectOk(await generating);
     expect(answered.map((row) => [row.size, row.state])).toEqual([["thumb", "done"]]);
     expect([...(await rowsBySize(w)).values()].map((row) => [row.size, row.state])).toEqual([["thumb", "done"]]);
-    const original = expectOk(await w.media.load("m1"))!.data;
-    expect(w.blobs.blobs.get("site/media/m1/variants/square.webp")?.data).toEqual(original);
+    expect(w.blobs.blobs.has("site/media/m1/variants/square.webp")).toBe(false);
     for (const images of [declaring, narrowed]) await images.close();
   });
 
@@ -2336,7 +2334,7 @@ describe("images/default writes racing a lease-free prune or a request left on a
     return w.db.updateMany<ItemLease>(ITEMS, { mediaId: "m1" }, { writer: "", writerUntil: 0 });
   }
 
-  it("a public copy of a row that another process prunes while the copy is written ends with the original's bytes at the retired path", async () => {
+  it("a public copy of a row that another process prunes while the copy is written ends with no copy at the pruned path", async () => {
     for (const writer of ["images.showMany", "images.syncPublic"] as const) {
       const w = await world();
       const paused = pauseFirstPut(w, "site/media/m1/variants/square.webp");
@@ -2354,14 +2352,13 @@ describe("images/default writes racing a lease-free prune or a request left on a
       expect((await writing).ok).toBe(true);
       await whenIdle(declaring);
 
-      const original = expectOk(await w.media.load("m1"))!.data;
-      expect(w.blobs.blobs.get("site/media/m1/variants/square.webp")?.data).toEqual(original);
-      expect(expectOk(await narrowed.read("m1", "square.webp"))).toMatchObject({ variant: "original" });
+      expect(w.blobs.blobs.has("site/media/m1/variants/square.webp")).toBe(false);
+      expect(expectOk(await narrowed.read("m1", "square.webp"))).toBeNull();
       for (const images of [declaring, narrowed]) await images.close();
     }
   });
 
-  it("a re-render whose public copy fails while another process prunes its size leaves no bytes at the private path and the original in the public copy", async () => {
+  it("a re-render whose public copy fails while another process prunes its size leaves no bytes at the private path and no public copy", async () => {
     const w = await world();
     const g = gate();
     let pausePrivate = false;
@@ -2393,9 +2390,8 @@ describe("images/default writes racing a lease-free prune or a request left on a
     expectOk(await generating);
     await whenIdle(declaring);
 
-    const original = expectOk(await w.media.load("m1"))!.data;
     expect(w.blobs.blobs.has("media-variants/m1/square.webp")).toBe(false);
-    expect(w.blobs.blobs.get("site/media/m1/variants/square.webp")?.data).toEqual(original);
+    expect(w.blobs.blobs.has("site/media/m1/variants/square.webp")).toBe(false);
     for (const images of [declaring, narrowed]) await images.close();
   });
 

@@ -280,20 +280,20 @@ describe("images/default publicCopy: images.syncPublic against the lifecycle", {
   const prune: Op = async (w) => {
     expectOk(await w.deleter.prune(["hero"]));
   };
-  const answersEveryPath = async (w: World, label: string): Promise<void> => {
+  const answersListedPathsOnly = async (w: World, label: string): Promise<void> => {
     await holdsCopyTree(w, label);
-    for (const file of ["thumb.webp", "hero.jpg"]) {
-      expect(w.blobs.blobs.has(`site/media/${w.id}/variants/${file}`), `${label}: ${file}`).toBe(true);
-      expect(expectOk(await w.writer.read(w.id, file)), `${label}: ${file}`).not.toBeNull();
-    }
+    expect(w.blobs.blobs.has(`site/media/${w.id}/variants/thumb.webp`), `${label}: thumb.webp`).toBe(true);
+    expect(expectOk(await w.writer.read(w.id, "thumb.webp")), `${label}: thumb.webp`).not.toBeNull();
+    expect(w.blobs.blobs.has(`site/media/${w.id}/variants/hero.jpg`), `${label}: hero.jpg`).toBe(false);
+    expect(expectOk(await w.writer.read(w.id, "hero.jpg")), `${label}: hero.jpg`).toBeNull();
   };
 
-  it("a prune keeps every listed path answering whichever gap of the sync it lands in", async () => {
-    await forEveryGap(prunable, syncByWriter, prune, answersEveryPath);
+  it("a prune leaves no copy of the pruned size and keeps the listed paths answering whichever gap of the sync it lands in", async () => {
+    await forEveryGap(prunable, syncByWriter, prune, answersListedPathsOnly);
   });
 
-  it("a sync keeps every listed path answering whichever gap of a prune it lands in", async () => {
-    await forEveryGap(prunable, prune, syncByWriter, answersEveryPath);
+  it("a sync writes no copy of the pruned size and keeps the listed paths answering whichever gap of a prune it lands in", async () => {
+    await forEveryGap(prunable, prune, syncByWriter, answersListedPathsOnly);
   });
 
   async function reformattable(): Promise<World> {
@@ -485,7 +485,7 @@ describe("images/default publicCopy: a TRANSIENT failure at each call of a delet
     );
   });
 
-  it("images.prune keeps every pruned path answering, and a retry finishes it", async () => {
+  it("images.prune leaves no path of the pruned size once retried", async () => {
     await failEachCallThenRetry(
       async () => withInstances(await renderedPlain(), [THUMB]),
       (w) => w.deleter.prune(["hero"]),
@@ -495,8 +495,8 @@ describe("images/default publicCopy: a TRANSIENT failure at each call of a delet
       async (w, label) => {
         await holdsCopyTree(w, label);
         expect(expectOk(await w.db.count(VARIANTS, { size: "hero" })), label).toBe(0);
-        expect(w.blobs.blobs.has(`site/media/${w.id}/variants/hero.jpg`), label).toBe(true);
-        expect(expectOk(await w.writer.read(w.id, "hero.jpg"))?.variant, label).toBe("original");
+        expect(w.blobs.blobs.has(`site/media/${w.id}/variants/hero.jpg`), label).toBe(false);
+        expect(expectOk(await w.writer.read(w.id, "hero.jpg")), label).toBeNull();
       },
     );
   });

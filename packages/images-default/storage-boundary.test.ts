@@ -174,7 +174,7 @@ async function runLifecycle(opener: Opener, cardRenders: boolean): Promise<void>
   second.attach(introspection);
   await whenIdle(second);
   expect(expectOk(await second.prune(["hero", "card"]))).toEqual({ sizes: 2, variants: 4 });
-  expect(expectOk(await second.read(library.jpeg, "hero.jpg"))).toMatchObject({ variant: "original" });
+  expect(expectOk(await second.read(library.jpeg, "hero.jpg"))).toBeNull();
   expectOk(await second.resume());
   await whenIdle(second);
   expect(expectOk(await second.syncPublic())).toMatchObject({ missing: 0 });

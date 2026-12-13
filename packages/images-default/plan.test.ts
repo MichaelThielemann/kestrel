@@ -84,6 +84,12 @@ describe("plannedDimensions", () => {
 });
 
 describe("orientedOriginalDimensions", () => {
+  it("reads no original above the default of 50 megapixels, unless the limit is raised to the image library's own", async () => {
+    const data = await sharp({ create: { width: 8000, height: 6300, channels: 3, background: "#336699" } }).png().toBuffer();
+    expect(await orientedOriginalDimensions(data)).toBeNull();
+    expect(await orientedOriginalDimensions(data, 268_402_689)).toEqual({ width: 8000, height: 6300 });
+  }, 30_000);
+
   it("reads plain width and height with no orientation tag", async () => {
     const data = await sharp({ create: { width: 300, height: 200, channels: 3, background: "#000" } }).jpeg().toBuffer();
     expect(await orientedOriginalDimensions(data)).toEqual({ width: 300, height: 200 });

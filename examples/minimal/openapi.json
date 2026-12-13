@@ -497,7 +497,7 @@
     "/admin/images/prune": {
       "post": {
         "operationId": "pruneImages",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission images.manage → Retire the variants of sizes that are no longer declared: their paths keep answering with the original's bytes until the item is deleted; with removePaths the paths are deleted too and answer 404",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission images.manage → Delete the variants of sizes that are no longer declared together with their paths (blob, row, public copy and retired paths), which then answer 404",
         "tags": [
           "admin"
         ],
@@ -603,9 +603,6 @@
                     "items": {
                       "type": "string"
                     }
-                  },
-                  "removePaths": {
-                    "type": "boolean"
                   }
                 },
                 "required": [

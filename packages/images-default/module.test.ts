@@ -99,12 +99,12 @@ function addImage(media: FakeMedia, id: string, data: Uint8Array, contentType = 
 describe("images/default configSchema", () => {
   it("applies defaults", () => {
     const parsed = configSchema.parse({});
-    expect(parsed).toEqual({ prefix: "media-variants/", publicPath: "/media", chunk: 20, staleAfterMs: 60000, maxAttempts: 5, renderTimeoutMs: 30000, limitInputPixels: 268402689, storageMigrations: "check" });
+    expect(parsed).toEqual({ prefix: "media-variants/", publicPath: "/media", chunk: 20, staleAfterMs: 60000, maxAttempts: 5, renderTimeoutMs: 30000, limitInputPixels: 50000000, storageMigrations: "check" });
     expect(parsed.publicCopy).toBeUndefined();
   });
 
   it("accepts a positive whole limitInputPixels and rejects anything else", () => {
-    expect(configSchema.parse({ limitInputPixels: 50_000_000 }).limitInputPixels).toBe(50_000_000);
+    expect(configSchema.parse({ limitInputPixels: 60_000_000 }).limitInputPixels).toBe(60_000_000);
     for (const bad of [0, -1, 1.5, "50000000"]) expect(configSchema.safeParse({ limitInputPixels: bad }).success).toBe(false);
   });
 
@@ -584,7 +584,7 @@ describe("images/default steps via runPipeline", () => {
     expect(res.code).toBe("VALIDATION");
   });
 
-  it("prune: retires an orphaned size's variants and reports the counts", async () => {
+  it("prune: deletes an orphaned size's variants and reports the counts", async () => {
     const { images, media } = await makeInstance();
     expectOk(await images.register([{ name: "card", width: 480 }]));
     addImage(media, "a", await jpeg(600, 400));
@@ -595,19 +595,28 @@ describe("images/default steps via runPipeline", () => {
     expect(res.result).toEqual({ sizes: 1, variants: 1 });
   });
 
-  it("prune: removePaths removes the paths of the size and must be a boolean", async () => {
+  it("prune: removes the variants of an orphaned size with their paths, so the paths answer nothing", async () => {
+    const { images, media, db } = await makeInstance();
+    expectOk(await images.register([{ name: "card", width: 480 }, { name: "wide", width: 960 }]));
+    addImage(media, "a", await jpeg(1200, 800));
+    expectOk(await images.generate("a"));
+    expectOk(await images.register([{ name: "other", width: 100 }]));
+    const res = await runPipeline(pipeline("images.prune"), { body: { sizes: ["card"] } }, { modules: [{ module, instance: images }] });
+    expect(res.status).toBe(200);
+    expect(res.result).toEqual({ sizes: 1, variants: 1 });
+    expect(expectOk(await db.count(RETIRED, {}))).toBe(0);
+    expect(expectOk(await images.read("a", "card.jpg"))).toBeNull();
+  });
+
+  it("prune: refuses a request that still names removePaths and removes nothing", async () => {
     const { images, media, db } = await makeInstance();
     expectOk(await images.register([{ name: "card", width: 480 }]));
     addImage(media, "a", await jpeg(600, 400));
     expectOk(await images.generate("a"));
     expectOk(await images.register([{ name: "other", width: 100 }]));
-    const bad = await runPipeline(pipeline("images.prune"), { body: { sizes: ["card"], removePaths: "yes" } }, { modules: [{ module, instance: images }] });
-    expect(bad.status).toBe(400);
-    expect(bad.code).toBe("VALIDATION");
     const res = await runPipeline(pipeline("images.prune"), { body: { sizes: ["card"], removePaths: true } }, { modules: [{ module, instance: images }] });
-    expect(res.status).toBe(200);
-    expect(res.result).toEqual({ sizes: 1, variants: 1 });
-    expect(expectOk(await db.count(RETIRED, {}))).toBe(0);
+    expect(res.status).toBe(400);
+    expect(expectOk(await db.count(VARIANTS, { size: "card" }))).toBe(1);
   });
 
   it("retryFailed: reports variant, media and job counts through the runner", async () => {
