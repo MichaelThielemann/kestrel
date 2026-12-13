@@ -1309,14 +1309,10 @@ describe("boot", () => {
     await kestrel.start();
   });
 
-  it("boots a cron expression outside the documented syntax and warns with cron and pipeline", async () => {
-    const warnings: Array<{ message: string; data: Record<string, unknown> | undefined }> = [];
-    const logger = { ...silentLogger, warn: (message: string, data?: Record<string, unknown>) => warnings.push({ message, data }) };
-    kestrel = await boot({ config: { ...baseConfig, triggers: [{ cron: "-30 3 * * *", pipeline: "onCreated" }] }, modules, pipelines, logger });
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]?.message).toMatch(/cron "-30 3 \* \* \*" for pipeline "onCreated": minute "-30"/);
-    expect(warnings[0]?.message).toMatch(/next major version.*invalid-trigger/);
-    expect(warnings[0]?.data).toEqual({ cron: "-30 3 * * *", pipeline: "onCreated" });
+  it("refuses a cron expression outside the documented syntax with invalid-trigger", async () => {
+    const failed = boot({ config: { ...baseConfig, triggers: [{ cron: "-30 3 * * *", pipeline: "onCreated" }] }, modules, pipelines, logger: silentLogger });
+    await expect(failed).rejects.toMatchObject({ code: "invalid-trigger" });
+    await expect(failed).rejects.toThrow(/invalid trigger for "onCreated".*minute "-30"/);
   });
 
   it("rejects a pipeline whose step reads what only an optional write may provide", async () => {
@@ -1821,9 +1817,7 @@ describe("boot", () => {
     }
   });
 
-  it("warns when run() is called after stop() and still runs the pipeline", async () => {
-    const warnings: Array<{ message: string; data: Record<string, unknown> | undefined }> = [];
-    const logger = { ...silentLogger, warn: (message: string, data?: Record<string, unknown>) => warnings.push({ message, data }) };
+  it("answers run() after stop() with 503 TRANSIENT without running a step, and still throws for an unknown pipeline", async () => {
     let ran = 0;
     const mod = defineModule({
       name: "late/step",
@@ -1840,16 +1834,19 @@ describe("boot", () => {
       config: { modules: [{ use: "./late", config: {} }], triggers: [], http: null },
       modules: [mod],
       pipelines: [definePipeline({ name: "late", steps: ["late.go"] })],
-      logger,
+      logger: silentLogger,
     });
-    await instance.stop();
-    expect(warnings).toEqual([]);
-    const result = await instance.run("late", { trigger: { kind: "event", name: "page.created" } });
-    expect(result.status).toBe(200);
+    const before = await instance.run("late", { trigger: { kind: "event", name: "page.created" } });
+    expect(before.status).toBe(200);
     expect(ran).toBe(1);
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]?.message).toMatch(/pipeline "late".*after stop\(\)/);
-    expect(warnings[0]?.data).toEqual({ pipeline: "late" });
+    await instance.stop();
+    const first = await instance.run("late", { trigger: { kind: "event", name: "page.created" } });
+    const second = await instance.run("late", { trigger: { kind: "event", name: "page.created" } });
+    expect(first).toMatchObject({ status: 503, code: "TRANSIENT", retryable: true });
+    expect(first.error).toMatch(/pipeline "late".*stop\(\)/);
+    expect(first.runId).not.toBe(second.runId);
+    expect(first.step).toBeUndefined();
+    expect(ran).toBe(1);
     expect(() => instance.run("unknown", { trigger: { kind: "event", name: "page.created" } })).toThrow(/unknown pipeline "unknown"/);
   });
 

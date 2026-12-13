@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { AtomicScope } from "./atomic.ts";
@@ -12,7 +13,7 @@ import { eventsFromConfig, warnUnemittedEvents } from "./emits.ts";
 import { buildManifest, type Manifest } from "./describe.ts";
 import { pipelineSteps, type PipelineDefinition } from "./definePipeline.ts";
 import { resolveEntries } from "./resolveEntries.ts";
-import { KestrelBootError, isKestrelBootError } from "./errors.ts";
+import { KestrelBootError, failure, isKestrelBootError } from "./errors.ts";
 import { consoleLogger, logWarn, type Logger } from "./logger.ts";
 import { createObserverHub } from "./observer.ts";
 import { PLACEHOLDER_ARG, StepRegistry, type ResolvedStep, type Steps } from "./registry.ts";
@@ -24,7 +25,6 @@ import { CONTEXT_KEYS, satisfied, stripOptional, writeRoot } from "./writes.ts";
 import { describeConfigIssue, effectiveModuleConfig, unionIssues, zodSchemaProblem, type ConfigDefaults } from "./zodSchema.ts";
 import { sortModules } from "./sort.ts";
 import { createCronEntry, startCron, type CronEntry } from "./triggers/cron.ts";
-import { cronSyntaxProblems } from "./triggers/cronMatch.ts";
 import { createAllowlist } from "./triggers/allowlist.ts";
 import { createHttpServer, listen, parseRoute, routePattern, type Route } from "./triggers/http.ts";
 
@@ -585,9 +585,6 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
       if ("http" in t) route = parseRoute(t.http, t.pipeline);
       else if (!("event" in t)) {
         crons.push(createCronEntry(t.cron, t.pipeline));
-        for (const problem of cronSyntaxProblems(t.cron)) {
-          logWarn(logger, `cron "${t.cron}" for pipeline "${t.pipeline}": ${problem}; the next major version refuses this expression at boot with invalid-trigger`, { cron: t.cron, pipeline: t.pipeline });
-        }
       }
     } catch (err) {
       sink.fail("invalid-trigger", CORE, `invalid trigger for "${t.pipeline}": ${err instanceof Error ? err.message : String(err)}`);
@@ -695,6 +692,11 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
   return { introspection, contracts, steps, pipelines, routes, crons, events, eventHook, atomicScope, warnings, config, root, hub, stoppers, runs };
 }
 
+function tornDownResult(pipeline: string): RunResult {
+  const error = failure("TRANSIENT", `pipeline "${pipeline}" did not run: stop() has completed and the modules are torn down`);
+  return { runId: randomUUID(), status: error.status, error: error.message, code: error.code, retryable: error.retryable };
+}
+
 export async function boot(input: BootInput): Promise<Kestrel> {
   const logger = input.logger ?? consoleLogger;
   const state: EngineState = { ordered: [], instances: new Map(), notChecked: [] };
@@ -714,7 +716,7 @@ export async function boot(input: BootInput): Promise<Kestrel> {
   const run = (name: string, ctxInput: ContextInput): Promise<RunResult> => {
     const pipeline = pipelines.get(name);
     if (!pipeline) throw new Error(`unknown pipeline "${name}"`);
-    if (torndown) logWarn(logger, `run() of pipeline "${name}" after stop(): its modules are torn down`, { pipeline: name });
+    if (torndown) return Promise.resolve(tornDownResult(name));
     return runs.track(() => runPipeline(pipeline, ctxInput, logger, hub.observer, { validateOutput, stepLog: config.stepLog, ...(atomicScope === undefined ? {} : { atomicScope }) }), name);
   };
   const triggers: Triggers = { http: routes, events, crons };

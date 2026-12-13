@@ -148,16 +148,17 @@ Three forms, all equal-standing inputs to the same runner:
 - **http** — `<METHOD> <path>` with `GET|POST|PUT|PATCH|DELETE`. `:name` captures one segment,
   `*name` as the last segment captures the rest of the path; exact routes beat wildcards. Per
   segment the order is literal, then `:param`, then the end of the route, then `*rest`, so a literal
-  route wins whenever it was registered. A `:param` is exactly one segment: a percent-encoded `/` in
-  it does not match. Route parameters arrive as `ctx.params`.
+  route wins whenever it was registered. A `:param` is exactly one segment: a segment that decodes to `.`
+  or `..`, or one holding a percent-encoded `/`, `\` or NUL, does not match, and neither does a
+  `*rest` segment holding one of those three characters. Route parameters arrive as `ctx.params`.
 - **event** — needs a module providing the event trigger hook (`events-direct` or
   `events-queue`; the bus module `events-inmemory` provides `events@1` but no hook); without one,
   configured event triggers abort the boot. An event that nothing emits is a boot warning, not an
   error.
 - **cron** — five fields (minute, hour, day of month, month, day of week) with `*`, lists, ranges
   and `/step`. Numbers are decimal digits only, a range is `a-b` with a number on both sides, and
-  an entry has at most one `/step`; any other form (`-5`, `1-2-3`, `0x1`, `+5`, `*/5/3`) logs a
-  warning at boot naming the field, and the next major version refuses it with `invalid-trigger`.
+  an entry has at most one `/step`; any other form (`-5`, `1-2-3`, `0x1`, `+5`, `*/5/3`) stops the boot with
+  `invalid-trigger`, the message naming the field and the part.
   The scheduler ticks once a minute; if the previous run of that pipeline is still going, the tick
   is skipped and logged as a warning, or as an error naming the pipeline and its run time once that
   run has been going for `longRunThresholdMs`. A run past that threshold also appears in

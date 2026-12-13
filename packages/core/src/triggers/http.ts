@@ -86,10 +86,18 @@ function sortedBySpecificity(routes: readonly Route[]): readonly Route[] {
   return sorted;
 }
 
+const PATH_CONTROL = /[/\\\0]/;
+
+function hasPathControl(decoded: string): boolean {
+  return PATH_CONTROL.test(decoded);
+}
+
 /**
  * The route a request path matches and its decoded params. Per segment a literal beats a `:param`, which beats the
  * end of a route, which beats a `*rest`. The order is computed once per `routes` array and kept while its length
  * stays the same; an array that grew or shrank is sorted again, an element overwritten in place goes unnoticed.
+ * A `:param` does not match a segment that decodes to `.`, `..` or a value holding `/`, `\` or NUL; a `*rest` does
+ * not match a segment holding `/`, `\` or NUL.
  */
 export function matchRoute(routes: readonly Route[], method: string, pathname: string): { route: Route; params: Record<string, string> } | undefined {
   const parts = pathname === "/" ? [] : pathname.replace(/\/+$/, "").slice(1).split("/");
@@ -103,13 +111,13 @@ export function matchRoute(routes: readonly Route[], method: string, pathname: s
     for (const [i, seg] of route.segments.entries()) {
       if (i === wildcard) {
         const rest = parts.slice(i).map(decodeSegment);
-        if (rest.some((p) => p === undefined || p.includes("/"))) ok = false;
+        if (rest.some((p) => p === undefined || hasPathControl(p))) ok = false;
         else params[seg.slice(1)] = rest.join("/");
         break;
       }
       const raw = parts[i];
       const part = raw === undefined ? undefined : decodeSegment(raw);
-      if (part === undefined || (seg.startsWith(":") && part.includes("/"))) ok = false;
+      if (part === undefined || (seg.startsWith(":") && (hasPathControl(part) || part === "." || part === ".."))) ok = false;
       else if (seg.startsWith(":")) params[seg.slice(1)] = part;
       else if (seg !== part) ok = false;
       if (!ok) break;

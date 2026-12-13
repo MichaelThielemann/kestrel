@@ -257,9 +257,10 @@ export default defineConfig({
 
 Routes: `:name` captures one segment, `*name` as the last segment captures the rest of the
 path (possibly empty); exact routes win over wildcards, and per segment the order is literal,
-`:param`, end of route, `*rest`. A percent-encoded `/` inside a segment never matches, neither in a
+`:param`, end of route, `*rest`. A percent-encoded `/`, `\` or NUL inside a segment never matches, neither in a
 `:param` nor in the `*rest` part, because it would make the rest of the path indistinguishable from a
-deeper one. `use` is a package name or a
+deeper one or reach a file system or shell as a separator; a `:param` does not match a segment that
+decodes to `.` or `..` either. `use` is a package name or a
 relative path; the default export must be a `defineModule()`. Only installed or listed
 modules are active — Kestrel brings nothing along implicitly.
 

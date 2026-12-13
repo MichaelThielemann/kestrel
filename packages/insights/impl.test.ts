@@ -8,6 +8,8 @@ import { insightsContractTests } from "@michaelthielemann/kestrel-contracts/insi
 import { createInsights, percentile } from "./impl.ts";
 import module from "./module.ts";
 
+let gate: Promise<void> = Promise.resolve();
+
 const probe = defineModule({
   name: "probe/test",
   provides: [],
@@ -22,11 +24,16 @@ const probe = defineModule({
     boom: async () => {
       throw new Error("bug");
     },
+    hold: async (ctx: Context) => {
+      await gate;
+      return ok({ ...ctx, result: "ok" });
+    },
   }),
   describe: () => ({
     pass: { summary: "pass", reads: [], writes: ["result"], output: { type: "string" } },
     deny: { summary: "deny", reads: [], writes: [] },
     boom: { summary: "boom", reads: [], writes: [] },
+    hold: { summary: "wait for the test gate", reads: [], writes: ["result"], output: { type: "string" } },
   }),
 });
 
@@ -41,7 +48,7 @@ async function booted(): Promise<Kestrel> {
       http: null,
     },
     modules: [probe, module],
-    pipelines: [definePipeline({ name: "pass", steps: ["probe.pass"] }), definePipeline({ name: "deny", steps: ["probe.deny"] }), definePipeline({ name: "boom", steps: ["probe.boom"] })],
+    pipelines: [definePipeline({ name: "pass", steps: ["probe.pass"] }), definePipeline({ name: "deny", steps: ["probe.deny"] }), definePipeline({ name: "boom", steps: ["probe.boom"] }), definePipeline({ name: "hold", steps: ["probe.hold"] })],
     logger: silentLogger,
   });
 }
@@ -201,8 +208,16 @@ describe("insights aggregation", () => {
     const kestrel = await booted();
     const attached = boundaryCast<ReturnType<typeof createInsights>>(kestrel.contracts.get(module.provides[0]!), "host");
     expect(attached.manifest().modules.map((m) => m.name)).toEqual(["probe/test", "insights/default"]);
-    await kestrel.stop();
-    await kestrel.run("pass", { trigger: http });
+    let release = () => {};
+    gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const running = kestrel.run("hold", { trigger: http });
+    expect(await kestrel.stop({ timeoutMs: 20 })).toEqual({ drained: false });
+    release();
+    expect((await running).status).toBe(200);
+    expect(attached.stats().runs.total).toBe(0);
+    expect(await kestrel.run("pass", { trigger: http })).toMatchObject({ status: 503, code: "TRANSIENT" });
     expect(attached.stats().runs.total).toBe(0);
   });
 });

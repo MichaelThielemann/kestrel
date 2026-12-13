@@ -86,11 +86,28 @@ describe("http routes", () => {
     expect(matchRoute(wild, "GET", "/site/a/b")?.params).toEqual({ path: "a/b" });
   });
 
+  it("a wildcard tail whose decoded segment holds a backslash or NUL does not match", () => {
+    const wild = [parseRoute("GET /site/*path", "resolve")];
+    expect(matchRoute(wild, "GET", "/site/a/..%5Cb")).toBeUndefined();
+    expect(matchRoute(wild, "GET", "/site/a%5cb")).toBeUndefined();
+    expect(matchRoute(wild, "GET", "/site/a%00b")).toBeUndefined();
+    expect(matchRoute(wild, "GET", "/site/a/b")?.params).toEqual({ path: "a/b" });
+  });
+
   it("a param whose decoded value holds a separator does not match", () => {
     const media = [parseRoute("GET /media/:id/file", "readFile")];
     expect(matchRoute(media, "GET", "/media/a%2Fb/file")).toBeUndefined();
     expect(matchRoute(media, "GET", "/media/a%2fb/file")).toBeUndefined();
     expect(matchRoute(media, "GET", "/media/abc/file")?.params).toEqual({ id: "abc" });
+  });
+
+  it("a param whose decoded value holds a backslash or NUL, or is a dot segment, does not match", () => {
+    const media = [parseRoute("GET /media/:id/file", "readFile")];
+    for (const path of ["/media/a%5Cb/file", "/media/a%5cb/file", "/media/a%00b/file", "/media/%2e/file", "/media/%2e%2e/file", "/media/../file"]) {
+      expect(matchRoute(media, "GET", path), path).toBeUndefined();
+    }
+    expect(matchRoute(media, "GET", "/media/a.b/file")?.params).toEqual({ id: "a.b" });
+    expect(matchRoute(media, "GET", "/media/.../file")?.params).toEqual({ id: "..." });
   });
 
   it("recognizes literal and encoded dot segments, not dots inside a segment or in the query", () => {

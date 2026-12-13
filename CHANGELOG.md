@@ -7,6 +7,24 @@ against the rule reference.
 
 ## Unreleased
 
+### Breaking
+
+- `kestrel.run()` after `stop()` has finished answers with status `503`, code `TRANSIENT`, `retryable: true` and a new
+  `runId`, and runs no step; it used to log a warning and run the pipeline against modules that were already torn down.
+  An unknown pipeline name still throws, and a run that starts while `stop()` is still draining is accepted as before.
+  A host that calls `run()` after `stop()` must stop doing so or handle the `503`.
+  Upgrade rule: none, by hand
+- A cron expression outside the documented syntax stops the boot with `invalid-trigger` instead of logging a warning
+  and being read differently: numbers are decimal digits only, a range is `a-b` with a number on both sides, and an
+  entry has at most one `/step`. `-30 3 * * *` was read as `0-30`, `1-2-3` and `0x1` as something else; write the
+  intended range, for example `0-30 3 * * *`. Every expression that booted without a warning boots unchanged.
+  Upgrade rule: none, by hand
+- A `:param` route segment no longer matches a segment that decodes to `.` or `..`, or one holding `\` or NUL, and a
+  `*rest` segment no longer matches one holding `\` or NUL; the request answers `404` on the core server and in the
+  h3 adapter, as a percent-encoded `/` already did. A route that captured such a value to use it as a file name or
+  key must validate it itself before this change matters; no valid configuration changes.
+  Upgrade rule: none, by hand
+
 ### Added
 
 - `transfer-default`: steps `transfer.readJob:<kind>`, `transfer.readReport:<kind>` and `transfer.cancelJob:<kind>`,

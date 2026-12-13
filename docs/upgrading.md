@@ -1775,3 +1775,29 @@ writes edits with, so it never needs a second copy of this engine's own edit mac
   `stringValue`, and the `AstNode` type — the AST reading primitives `locateSteps` and
   `locateModelFields` are written with; a babel AST node read generically (`type`, `start`, `end`),
   never depending on a more specific shape.
+
+## 6.x -> 7.0
+
+No rule of `kestrel upgrade` covers the changes below yet; each one needs a look at the project by hand.
+
+### Calls to `run()` after `stop()`
+
+`kestrel.run()` after `stop()` has finished returns `{ status: 503, code: "TRANSIENT", retryable: true }` and
+runs no step. Before, it logged a warning and ran the pipeline against modules that were already torn down.
+Search for `.run(` calls that can outlive the shutdown, such as timers, signal handlers and queue consumers of
+the host, and stop them before `stop()` or treat the `503` as the end of the work. Runs that start while `stop()`
+is still draining are accepted as before.
+
+### Cron expressions
+
+A cron trigger outside the documented syntax no longer boots; the boot fails with `invalid-trigger` and a message
+naming the field and the part. In 6.x the same expression booted with a warning and was read differently, for
+example `-30 3 * * *` as `0-30 3 * * *`. Look in the log of the running 6.x process for the warning
+`cron "<expression>" for pipeline "<name>"` and write the intended expression, or run
+`kestrel check` against the 7.0 packages, which lists every expression that fails.
+
+### Route parameters
+
+A `:param` no longer matches a segment that decodes to `.`, `..`, or a value holding `\` or NUL, and a `*rest`
+no longer matches a segment holding `\` or NUL; such a request answers `404`. A percent-encoded `/` was refused
+before. A project whose routes only receive ids, slugs and file names sees no change.

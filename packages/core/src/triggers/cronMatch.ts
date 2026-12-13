@@ -59,9 +59,9 @@ function partProblem(part: string): string | undefined {
 }
 
 /**
- * The parts of a five-field expression that `parseCron` accepts but reads differently from the
- * documented syntax (decimal numbers, `a-b`, at most one `/step`), one message per part naming
- * the field. A wrong field count yields none, since `parseCron` rejects it.
+ * The parts of a five-field expression outside the documented syntax (decimal numbers, `a-b`,
+ * at most one `/step`), one message per part naming the field. A wrong field count yields none,
+ * since `parseCron` rejects it for that reason.
  */
 export function cronSyntaxProblems(expression: string): string[] {
   const fields = expression.trim().split(/\s+/);
@@ -82,6 +82,8 @@ export function parseCron(expression: string): CronSpec {
   if (minute === undefined || hour === undefined || dayOfMonth === undefined || month === undefined || dayOfWeek === undefined || rest.length > 0) {
     throw new Error(`cron expression "${expression}" must have 5 fields`);
   }
+  const syntax = cronSyntaxProblems(expression);
+  if (syntax.length > 0) throw new Error(`cron expression "${expression}" is outside the documented syntax: ${syntax.join("; ")}`);
   const [minuteRange, hourRange, dayOfMonthRange, monthRange, dayOfWeekRange] = RANGES;
   const parsed = {
     minute: parseField(minute, ...minuteRange),

@@ -203,7 +203,8 @@ describe("attach hook", () => {
     expect(stepsSeen).toBe(1);
     await kestrel.stop();
     expect(detached).toBe(true);
-    await kestrel.run("ping", { trigger: { kind: "http", name: "GET /ping" } });
+    const afterStop = await kestrel.run("ping", { trigger: { kind: "http", name: "GET /ping" } });
+    expect(afterStop).toMatchObject({ status: 503, code: "TRANSIENT", retryable: true });
     expect(stepsSeen).toBe(1);
   });
 

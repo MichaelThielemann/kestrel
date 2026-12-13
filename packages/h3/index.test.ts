@@ -225,6 +225,12 @@ describe("kestrel-h3", () => {
     expect(await rawGet(base, "/echo/ab")).toBe(200);
   });
 
+  it("answers 404 to an encoded backslash or NUL inside a param", async () => {
+    const base = await serve();
+    expect(await rawGet(base, "/echo/a%5Cb")).toBe(404);
+    expect(await rawGet(base, "/echo/a%00b")).toBe(404);
+  });
+
   it("answers 415 to a body that is not declared as JSON", async () => {
     const base = await serve();
     const plain = await fetch(`${base}/echo`, { method: "POST", headers: { "content-type": "text/plain" }, body: JSON.stringify({ a: 1 }) });

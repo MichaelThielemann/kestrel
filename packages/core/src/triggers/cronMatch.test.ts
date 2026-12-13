@@ -41,6 +41,23 @@ describe("cron", () => {
     expect(() => parseCron("5-1 * * * *")).toThrow();
   });
 
+  it("throws for every form outside the documented syntax, naming the field and the part", () => {
+    const cases: Array<[string, RegExp]> = [
+      ["-5 * * * *", /minute "-5"/],
+      ["0- * * * *", /minute "0-"/],
+      ["1-2-3 * * * *", /minute "1-2-3"/],
+      ["0x1 * * * *", /minute "0x1"/],
+      ["1e1 * * * *", /minute "1e1"/],
+      ["+5 * * * *", /minute "\+5"/],
+      ["*/0x5 * * * *", /minute "\*\/0x5"/],
+      ["*/5/3 * * * *", /minute "\*\/5\/3"/],
+      ["0 3 * * -1", /day of week "-1"/],
+    ];
+    for (const [expression, problem] of cases) {
+      expect(() => parseCron(expression), expression).toThrow(problem);
+    }
+  });
+
   it("names one problem with its field for each form outside the documented syntax", () => {
     const cases: Array<[string, RegExp]> = [
       ["-5 * * * *", /^minute "-5": /],
