@@ -9,7 +9,7 @@ All packages share one version and are published together from the workspace.
    install on top of the existing lockfile keeps every version it already pins, advisories included, as long as that
    version still satisfies its range and the overrides, and an installed `node_modules` does the same without a
    lockfile. The new lockfile goes into the release commit.
-2. `pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm test:s3` (`test:s3` builds the pinned MinIO release from source on
+2. `pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm api:check && pnpm test:s3` (`test:s3` builds the pinned MinIO release from source on
    first use, starts it in Podman or, with `KESTREL_S3_CONTAINER_RUNTIME=docker`, Docker, and runs the S3 suites that `pnpm test`
    skips)
 3. `./scripts/smoke-consumer.sh` – installs the packed tarballs into a throwaway project outside the

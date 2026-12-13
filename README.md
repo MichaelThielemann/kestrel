@@ -100,7 +100,16 @@ pnpm start            # boots examples/minimal
 pnpm build            # emits dist/ (js + d.ts) for every package via tsc -b
 pnpm docs:generate    # rewrites the generated README sections and examples/minimal/manifest.json; CI runs docs:check
 pnpm storage:check    # compares the collections the modules create with fixtures/storage-shapes.json
+pnpm api:check        # compares the export maps, the contract files, the example manifest and openapi.json with the last tag
 ```
+
+`pnpm api:check` lists what was removed or changed since the newest `v*` tag in the `exports` and
+`publishConfig.exports` of every package, in the files at the top of `packages/contracts/src` (compared without
+comments and formatting), in `examples/minimal/manifest.json` (versions and descriptions left out) and in
+`examples/minimal/openapi.json` (descriptions left out). It fails unless the major version of `packages/core` is
+higher than the tag's or `## Unreleased` in `CHANGELOG.md` has a `### Breaking` entry. What was only added is
+listed as a note; a minor release may bring it. CI runs it in the `api-surface` job, which checks out the full
+history with the tags.
 
 Inside the workspace, packages resolve to their TypeScript sources; `publishConfig` switches the
 exports to `dist/` on publish. `./scripts/smoke-consumer.sh <hash>` packs everything and boots a

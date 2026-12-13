@@ -20,7 +20,8 @@
     "docs:generate": "node --disable-warning=ExperimentalWarning scripts/docs.ts",
     "contracts:freeze": "node --disable-warning=ExperimentalWarning scripts/contractsFreeze.ts",
     "docs:check": "node --disable-warning=ExperimentalWarning scripts/docs.ts --check",
-    "storage:check": "node --disable-warning=ExperimentalWarning scripts/storageCheck.ts"
+    "storage:check": "node --disable-warning=ExperimentalWarning scripts/storageCheck.ts",
+    "api:check": "node --disable-warning=ExperimentalWarning scripts/apiSurfaceCheck.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

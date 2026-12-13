@@ -143,6 +143,12 @@ describe("the ci workflow", () => {
     expect(published).toMatch(/- run: pnpm install --frozen-lockfile\n\s+- run: pnpm test:published-runtime/);
   });
 
+  it("compares the public surface with the last tag in a job that checks out the full history after it stops persisting the token", () => {
+    const surface = job(ci, "api-surface");
+    expect(surface).toMatch(/actions\/checkout@[0-9a-f]{40}.*\n\s+with:\n\s+persist-credentials: false\n\s+fetch-depth: 0\n/);
+    expect(surface).toMatch(/- run: pnpm install --frozen-lockfile\n\s+- run: pnpm api:check$/m);
+  });
+
   it("runs the S3 suites against MinIO in a job of its own, which fails rather than skips without an endpoint", () => {
     const s3 = job(ci, "s3");
     expect(s3).toMatch(/runs-on: ubuntu-latest/);
