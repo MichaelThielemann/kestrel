@@ -4,7 +4,7 @@ import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/test
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Contract } from "@michaelthielemann/kestrel/defineContract";
-import type { Deps, Introspection } from "@michaelthielemann/kestrel/defineModule";
+import type { AttachContext, Deps, Introspection, ModuleWarningInput } from "@michaelthielemann/kestrel/defineModule";
 import type { Manifest, RunEndEvent, RunObserver } from "@michaelthielemann/kestrel";
 import { isStepFactory } from "@michaelthielemann/kestrel/context";
 import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
@@ -501,6 +501,42 @@ describe("audit/persistence list", () => {
     const { list } = await seeded();
     for (const query of [{ limit: "0" }, { limit: "201" }, { limit: "x" }, { offset: "-1" }, { offset: "1.5" }, { from: "yesterday" }, { to: "" }, { from: "3000", to: "2000" }, { event: ["a", "b"] }])
       expect(await list(query)).toMatchObject({ status: 400, code: "VALIDATION" });
+  });
+});
+
+describe("audit/persistence retention warning", () => {
+  const day = 24 * 60 * 60 * 1000;
+
+  async function warned(config: Record<string, unknown>, ages: number[]) {
+    const db = createFakePersistence();
+    const seeded = await createAuditPersistence(db);
+    for (const [index, age] of ages.entries()) expectOk(await seeded.record({ eventId: `e${index}`, event: "auth.loggedIn", at: Date.now() - age * day, identityId: null, params: {} }));
+    const reported: ModuleWarningInput[] = [];
+    const instance = await module.setup(module.configSchema.parse(config), makeDeps(db));
+    const kestrel: AttachContext = {
+      describe: () => EMPTY_MANIFEST,
+      observe: () => () => {},
+      health: () => ({ ok: true, restartRequired: false, modules: [] }),
+      warn: (warning) => { reported.push(warning); },
+    };
+    const detach = module.attach?.(instance, kestrel);
+    if (typeof detach === "function") detach();
+    return reported;
+  }
+
+  it("warns with the count when retentionDays is not set and entries older than the default exist, also without security events", async () => {
+    for (const config of [{}, { securityEvents: false }]) {
+      const reported = await warned(config, [10, 91, 400]);
+      expect(reported.map((warning) => warning.check)).toEqual(["retention"]);
+      expect(reported[0]?.message).toContain("2 audit entries are older");
+      expect(reported[0]?.message).toContain("audit.prune removes them at its next run");
+    }
+  });
+
+  it("stays silent when no entry is older than the default, and when retentionDays is set", async () => {
+    expect(await warned({}, [10, 89])).toEqual([]);
+    expect(await warned({ retentionDays: 365 }, [10, 91, 400])).toEqual([]);
+    expect(await warned({ retentionDays: 90 }, [400])).toEqual([]);
   });
 });
 

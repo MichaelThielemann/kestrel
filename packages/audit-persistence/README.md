@@ -83,7 +83,10 @@ the attempted usernames included: run it behind `authn.requireUser` and a permis
 **Retention.** `retentionDays` (default 90) is how long an entry is kept. `audit.prune` deletes
 everything older than that and reports `{ removed }`. Wire it to a cron trigger; the module prunes nothing on its
 own. Set `retentionDays` to the period your own policy names; a prune with the default deletes every entry older
-than 90 days, so a project that kept more has to say so before it wires the cron.
+than 90 days, so a project that kept more has to say so before it wires the cron. While `retentionDays` is not set
+and entries older than the default exist, the module reports the boot warning `retention` (in `kestrel.warnings`, the
+manifest and `kestrel check`) with their count and that `audit.prune` removes them at its next run; it ends once none
+is older.
 
 An event redelivered with the same `eventId` is skipped: `record` looks the id up before inserting.
 `persistence@1` has no unique constraint, so the check is a read followed by a write — two
@@ -97,7 +100,7 @@ unavailable; it never fails otherwise.
 
 | Config | Type | Required | Default |
 |---|---|---|---|
-| `retentionDays` | integer | no | `90` |
+| `retentionDays` | integer | no | – |
 | `securityEvents` | boolean | no | `true` |
 | `recordAttemptedUsername` | boolean | no | `true` |
 | `failedSteps` | array | no | `["authn.login","authn.confirmPassword","authn.changePassword","mfa.check","mfa.startSetup"]` |

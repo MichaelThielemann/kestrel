@@ -60,6 +60,8 @@ export interface Audit {
    * Returns how many entries changed; a second call for the same user changes nothing and returns 0.
    */
   anonymize(identityId: string, username?: string): Promise<Result<number, PersistenceError>>;
+  /** How many entries are older than `days` days, the ones `prune(days)` would remove. */
+  countOlderThan(days: number): Promise<Result<number, PersistenceError>>;
   /** Removes every entry older than `retentionDays` days and returns how many were removed. */
   prune(retentionDays: number): Promise<Result<number, PersistenceError>>;
   /** One page of the entries `query` matches, newest first, with the number of all matches. */
@@ -163,6 +165,10 @@ export async function createAuditPersistence(db: Persistence, now: () => number 
       const rows = from === undefined ? page.value.items : page.value.items.filter((row) => row.at >= from);
       const items = rows.map((row) => ({ id: row.id, eventId: row.eventId, event: row.event, at: row.at, identityId: row.identityId, ip: row.ip, params: row.params }));
       return ok({ items, total: Math.max(0, page.value.total - earlier) });
+    },
+
+    async countOlderThan(days) {
+      return db.count(COLLECTION, { at: { lt: now() - days * DAY_MS } });
     },
 
     async prune(retentionDays) {
