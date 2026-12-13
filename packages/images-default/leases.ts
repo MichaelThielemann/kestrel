@@ -1,0 +1,275 @@
+import { randomUUID } from "node:crypto";
+import type { Filter } from "@michaelthielemann/kestrel-contracts/persistence";
+import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
+import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
+import type { Runtime } from "./runtime.ts";
+import type { ItemLease, Lease, Variant } from "./types.ts";
+import { errorMessage, UNDECODABLE } from "./helpers.ts";
+import { ITEMS, VARIANTS } from "./collections.ts";
+import { eligible } from "./generate.ts";
+
+export function createLeases(rt: Runtime) {
+  const { config, db, logger, now, writerId } = rt.env;
+  const { state } = rt;
+  const { placingQueue, calls, itemTails } = state;
+
+  const notifyIdle = (): void => {
+    const waiters = state.idleWaiters;
+    state.idleWaiters = [];
+    for (const resolve of waiters) resolve();
+  };
+
+  const idle = (): Promise<void> => (state.loopActive ? new Promise((resolve) => state.idleWaiters.push(resolve)) : Promise.resolve());
+
+  async function idlePlacing(): Promise<void> {
+    while (placingQueue.size > 0) await Promise.allSettled([...placingQueue]);
+  }
+
+  async function idleItems(): Promise<void> {
+    while (itemTails.size > 0) await Promise.all([...itemTails.values()]);
+  }
+
+  function exclusive<T>(mediaId: string, work: () => Promise<T>): Promise<T> {
+    const previous = itemTails.get(mediaId) ?? Promise.resolve();
+    const run = previous.then(work);
+    const tail = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    itemTails.set(mediaId, tail);
+    void tail.then(() => {
+      if (itemTails.get(mediaId) === tail) itemTails.delete(mediaId);
+    });
+    return run;
+  }
+
+  function tracked<T>(work: Promise<T>): Promise<T> {
+    calls.add(work);
+    const forget = (): void => {
+      calls.delete(work);
+    };
+    work.then(forget, forget);
+    return work;
+  }
+
+  function shuttingDown(): Result<never, KestrelError> {
+    return err(failure("CONFLICT", "images: images are shutting down"));
+  }
+
+  async function acquire(mediaId: string): Promise<Result<Lease | null, KestrelError>> {
+    state.claims += 1;
+    const token = `${writerId}/${state.claims}`;
+    const at = now();
+    const found = await db.findOne<ItemLease>(ITEMS, { mediaId });
+    if (isErr(found)) return found;
+    const row = found.value;
+    if (row === null) {
+      const created = await db.createOne<ItemLease>(ITEMS, { mediaId, writer: token, writerUntil: at + config.staleAfterMs, request: "", redo: false, updatedAt: at });
+      if (!isErr(created)) return ok({ mediaId, token, request: "", redo: false });
+      return created.error.code === "CONFLICT" ? ok(null) : created;
+    }
+    if (row.writer !== "" && row.writerUntil >= at) return ok(null);
+    const taken = await db.updateMany<ItemLease>(ITEMS, { id: row.id, writer: row.writer, writerUntil: row.writerUntil, request: row.request }, { writer: token, writerUntil: at + config.staleAfterMs, updatedAt: at });
+    if (isErr(taken)) return taken;
+    return ok(taken.value === 1 ? { mediaId, token, request: row.request, redo: row.redo } : null);
+  }
+
+  async function ask(mediaId: string, redo = false): Promise<Result<string, KestrelError>> {
+    const mark = { request: randomUUID(), updatedAt: now() };
+    const asked = await db.updateMany<ItemLease>(ITEMS, { mediaId }, redo ? { ...mark, redo: true } : mark);
+    return isErr(asked) ? asked : ok(mark.request);
+  }
+
+  async function askUnlessAsked(mediaId: string): Promise<Result<string | undefined, KestrelError>> {
+    const mark = { request: randomUUID(), updatedAt: now() };
+    const asked = await db.updateMany<ItemLease>(ITEMS, { mediaId, request: "" }, mark);
+    if (isErr(asked)) return asked;
+    return ok(asked.value === 1 ? mark.request : undefined);
+  }
+
+  async function leaveRequest(mediaId: string): Promise<Result<void, KestrelError>> {
+    const asked = await askUnlessAsked(mediaId);
+    if (isErr(asked)) return asked;
+    if (asked.value !== undefined) return ok(undefined);
+    const found = await db.findOne<ItemLease>(ITEMS, { mediaId });
+    if (isErr(found)) return found;
+    if (found.value !== null) return ok(undefined);
+    const created = await db.createOne<ItemLease>(ITEMS, { mediaId, writer: "", writerUntil: 0, request: randomUUID(), redo: false, updatedAt: now() });
+    return isErr(created) && created.error.code !== "CONFLICT" ? created : ok(undefined);
+  }
+
+  async function renew(lease: Lease): Promise<Result<"held" | "requested" | "lost", KestrelError>> {
+    const until = now() + config.staleAfterMs;
+    const renewed = await db.updateMany<ItemLease>(ITEMS, { mediaId: lease.mediaId, writer: lease.token, request: lease.request }, { writerUntil: until });
+    if (isErr(renewed)) return renewed;
+    if (renewed.value === 1) return ok("held");
+    const extended = await db.updateMany<ItemLease>(ITEMS, { mediaId: lease.mediaId, writer: lease.token }, { writerUntil: until });
+    if (isErr(extended)) return extended;
+    return ok(extended.value === 1 ? "requested" : "lost");
+  }
+
+  async function handBack(mediaId: string, redo: boolean): Promise<Result<void, KestrelError>> {
+    const asked = await ask(mediaId, redo);
+    if (isErr(asked)) return asked;
+    scheduleConverge(mediaId);
+    return ok(undefined);
+  }
+
+  async function mayWrite(lease: Lease, yieldToRequest: boolean): Promise<Result<boolean, KestrelError>> {
+    const hold = await renew(lease);
+    if (isErr(hold)) return hold;
+    if (hold.value === "held" || (hold.value === "requested" && !yieldToRequest)) return ok(true);
+    if (hold.value === "lost") {
+      const handed = await handBack(lease.mediaId, false);
+      if (isErr(handed)) return handed;
+    }
+    return ok(false);
+  }
+
+  async function wroteHeld(lease: Lease): Promise<Result<boolean, KestrelError>> {
+    const hold = await renew(lease);
+    if (isErr(hold)) return hold;
+    if (hold.value !== "lost") return ok(true);
+    const handed = await handBack(lease.mediaId, true);
+    return isErr(handed) ? handed : ok(false);
+  }
+
+  async function putCopyHeld(lease: Lease, file: string, data: Uint8Array, contentType: string): Promise<Result<boolean | "lost", KestrelError>> {
+    const may = await mayWrite(lease, false);
+    if (isErr(may) || !may.value) return isErr(may) ? may : ok("lost");
+    const put = await rt.engine.putCopy(lease.mediaId, file, data, contentType);
+    if (isErr(put)) return put;
+    const kept = await wroteHeld(lease);
+    return isErr(kept) ? kept : put;
+  }
+
+  function asRead(row: Variant): Filter {
+    return { id: row.id, key: row.key, spec: row.spec, state: row.state, crop: row.crop ?? null, attempts: row.attempts, renders: row.renders ?? null };
+  }
+
+  async function updateAsRead(row: Variant, patch: Partial<Variant>): Promise<Result<Variant | null, KestrelError>> {
+    const updated = await db.updateMany<Variant>(VARIANTS, asRead(row), patch);
+    if (isErr(updated)) return updated;
+    return ok(updated.value === 1 ? { ...row, ...patch } : null);
+  }
+
+  function withItem<T>(mediaId: string, work: (lease: Lease) => Promise<Result<T, KestrelError>>, handOver: () => Promise<Result<T, KestrelError>>, options: { serveLater?: boolean; asked?: string | undefined; takeIfLetGo?: boolean } = {}): Promise<Result<T, KestrelError>> {
+    return exclusive(mediaId, async (): Promise<Result<T, KestrelError>> => {
+      const lease = await acquire(mediaId);
+      if (isErr(lease)) return lease;
+      if (lease.value === null) {
+        const handed = await handOver();
+        if (isErr(handed)) return handed;
+        const asked = await ask(mediaId);
+        if (isErr(asked) || options.takeIfLetGo !== true) return isErr(asked) ? asked : handed;
+        const again = await acquire(mediaId);
+        if (isErr(again) || again.value === null) return isErr(again) ? again : handed;
+        return settleLease(again.value, handed, options.serveLater === true, true);
+      }
+      const held = lease.value;
+      const owed = held.request !== "" && held.request !== options.asked;
+      return settleLease(held, await work(held), options.serveLater === true, owed);
+    });
+  }
+
+  async function letGo<T>(lease: Lease, outcome: Result<T, KestrelError>, keepAsking: boolean): Promise<Result<T, KestrelError>> {
+    const released = { writer: "", writerUntil: 0, updatedAt: now() };
+    const left = await db.updateMany<ItemLease>(ITEMS, { mediaId: lease.mediaId, writer: lease.token }, keepAsking && lease.request === "" ? { ...released, request: randomUUID() } : released);
+    if (isErr(left)) logger.error(`images: could not release media/${lease.mediaId}`, { mediaId: lease.mediaId, error: left.error.message });
+    return outcome;
+  }
+
+  async function settleLease<T>(lease: Lease, done: Result<T, KestrelError>, serveLater: boolean, owedAtStart: boolean): Promise<Result<T, KestrelError>> {
+    if (isErr(done)) {
+      const found = await db.findOne<ItemLease>(ITEMS, { mediaId: lease.mediaId });
+      const asked = !isErr(found) && found.value !== null && found.value.writer === lease.token && found.value.request !== lease.request;
+      const left = await letGo<T>(lease, done, done.error.code !== "NOT_FOUND" && done.error.code !== "VALIDATION");
+      if (asked) scheduleConverge(lease.mediaId);
+      return left;
+    }
+    let owed = owedAtStart;
+    for (;;) {
+      if (!owed) {
+        const released = await db.updateMany<ItemLease>(ITEMS, { mediaId: lease.mediaId, writer: lease.token, request: lease.request }, { writer: "", writerUntil: 0, request: "", redo: false, updatedAt: now() });
+        if (isErr(released)) return letGo(lease, done, true);
+        if (released.value === 1) return done;
+      }
+      const found = await db.findOne<ItemLease>(ITEMS, { mediaId: lease.mediaId });
+      if (isErr(found)) return letGo(lease, done, true);
+      if (found.value === null || found.value.writer !== lease.token) return done;
+      lease.request = found.value.request;
+      lease.redo = found.value.redo;
+      owed = false;
+      if (state.closed || serveLater) {
+        const left = await letGo(lease, done, true);
+        scheduleConverge(lease.mediaId);
+        return left;
+      }
+      const converged = await converge(lease);
+      if (isErr(converged)) {
+        logger.error(`images: media/${lease.mediaId} could not be placed and rendered again`, { mediaId: lease.mediaId, error: converged.error.message });
+        return letGo(lease, done, true);
+      }
+    }
+  }
+
+  async function converge(lease: Lease): Promise<Result<void, KestrelError>> {
+    const mediaId = lease.mediaId;
+    const media = await rt.engine.readMedia(mediaId);
+    if (isErr(media)) return media;
+    if (media.value === null) {
+      const removed = await rt.engine.removeVariants(mediaId);
+      return isErr(removed) ? removed : ok(undefined);
+    }
+    if (!eligible(media.value.contentType)) return ok(undefined);
+    if (lease.redo) {
+      const stored = await rt.engine.rowsOfItem(mediaId);
+      if (isErr(stored)) return stored;
+      const written = [...stored.value.values()].filter((row) => row.error !== UNDECODABLE).map((row) => row.id);
+      const requeued = written.length === 0 ? ok(0) : await db.updateMany<Variant>(VARIANTS, { id: { in: written }, state: { in: ["done", "error", "failed"] }, size: { in: state.effective.map((size) => size.name) } }, { state: "pending", attempts: 0, error: null, updatedAt: now() });
+      if (isErr(requeued)) return requeued;
+    }
+    const placed = await rt.engine.planItem(mediaId, lease);
+    if (isErr(placed)) return placed;
+    if (placed.value.changed) rt.engine.raiseVariantsChanged([mediaId]);
+    const rendered = await rt.engine.generateOnce(mediaId, lease);
+    if (isErr(rendered)) return rendered;
+    if (config.publicCopy === undefined) return ok(undefined);
+    const hidden = await rt.engine.isHidden(mediaId);
+    if (isErr(hidden)) return hidden;
+    if (!hidden.value) return rt.engine.writeCopiesOf(mediaId, lease);
+    const withdrawn = await rt.engine.removeAllCopies(mediaId);
+    return isErr(withdrawn) ? withdrawn : ok(undefined);
+  }
+
+  function inBackground(mediaId: string, what: string, work: () => Promise<Result<unknown, KestrelError>>): void {
+    if (state.closed) return;
+    const promise = new Promise<void>((resolve) => {
+      setImmediate(() => {
+        void work()
+          .then((done) => {
+            if (isErr(done)) logger.error(`images: background ${what} for ${mediaId} failed`, { mediaId, error: done.error.message });
+          })
+          .catch((cause: unknown) => {
+            logger.error(`images: background ${what} for ${mediaId} failed`, { mediaId, error: errorMessage(cause) });
+          })
+          .then(() => resolve());
+      });
+    });
+    placingQueue.add(promise);
+    void promise.finally(() => placingQueue.delete(promise));
+  }
+
+  function schedulePlacement(mediaId: string): void {
+    inBackground(mediaId, "placement", async () => {
+      const placed = await rt.engine.planIds([mediaId]);
+      return isErr(placed) ? placed : rt.engine.generate(mediaId);
+    });
+  }
+
+  function scheduleConverge(mediaId: string): void {
+    inBackground(mediaId, "placement", () => withItem(mediaId, async () => ok(undefined), async () => ok(undefined)));
+  }
+
+  return { notifyIdle, idle, idlePlacing, idleItems, exclusive, tracked, shuttingDown, askUnlessAsked, leaveRequest, handBack, mayWrite, wroteHeld, putCopyHeld, updateAsRead, withItem, converge, schedulePlacement };
+}
