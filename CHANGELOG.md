@@ -14,8 +14,8 @@ section and later are checked against the rule reference.
   reads files; multipart keeps `maxBodyBytes`, and the limit never exceeds `maxBodyBytes`. Before, such a body was
   limited by `maxBodyBytes` (10 MiB). To restore that, set `http.maxJsonBodyBytes` to the value of `maxBodyBytes`, or
   pass `maxJsonBodyBytes` to `createKestrelHandler` in the same way. A document larger than the limit can no longer be
-  saved through a JSON route; `docs/upgrading.md` shows how to find the largest stored one.
-  Upgrade rule: none, by hand
+  saved through a JSON route; `kestrel upgrade data` lists the stored documents above the limit.
+  Upgrade rule: `data/json-body-limit`
 - `h3`: a streamed request body that is not `multipart/form-data` must arrive in full within 30 s, or the handler
   answers 408 `request timeout` without running the pipeline. The new option `jsonBodyReadTimeoutMs` sets that
   deadline and never exceeds `bodyReadTimeoutMs` when that is set; `bodyReadTimeoutMs` keeps its meaning (every body)

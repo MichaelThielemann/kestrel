@@ -587,9 +587,10 @@ any step runs.
 
 `transfer-default` admits an import entry of up to 8 MiB (`maxEntryBytes`), so an import can store a document that no
 editor can save any more, because saving sends the whole document as one JSON body. `kestrel check` does not read stored
-documents, so it cannot report them. To find the largest documents of a collection with `persistence-sqlite`, run this against a copy of the
-database (here the collection `pages`; the byte count is the stored size of every field, close to the size of the
-JSON body an editor sends):
+documents; `kestrel upgrade data --db <copy>` does and reports every collection of the content model with a document above
+1 MiB as [`data/json-body-limit`](#data-json-body-limit). To measure by hand instead, for example a table outside the
+content model, run this against a copy of the database (here the collection `pages`; the byte count is the stored size of
+every field, close to the size of the JSON body an editor sends):
 
 ```
 cols=$(sqlite3 <copy> "select group_concat('coalesce(length(cast(\"'||name||'\" as blob)),0)', '+') from pragma_table_info('pages') where name <> 'id'")
@@ -758,6 +759,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`data/queue-unfanned`](#cutover), [`data/queue-dead-unassigned`](#cutover) | data | none (warning / info) | stored queue rows the `data` command finds |
 | [`data/underscore-field-stored`](#model-underscore-field) | data | none (warning) | the `data` command counted a stored value under a `_`-prefixed content field |
 | [`data/reserved-field-stored`](#data-reserved-field-stored) | data | none (warning) | the `data` command counted a stored value under a field named `sortable` or `filter` |
+| [`data/json-body-limit`](#data-json-body-limit) | data | none (warning) | a stored document of a content collection whose columns add up to more than `http.maxJsonBodyBytes` (1 MiB), which no editor can save from 7.0 on |
 | [`steps/closed-event-input`](#steps-closed-event-input) | source | manual | an event-triggered pipeline's step closes its input schema |
 | [`modules/emits`](#modules-emits) | source | ask / auto / manual (warning) | a local module's heuristic `.emit(` calls, undeclared in `emits` |
 | [`modules/media-public-path`](#modules-media-public-path) | source | auto (warning) | `images-default`'s `publicPath` not matching `media-default`'s |
@@ -1129,6 +1131,20 @@ named `sortable` or `filter` in the content model, the `data` command counts the
 `persistence@1`, one count per locale column for a localized field, and reports every count that is not zero as a
 warning. A column the table does not have is left out. Copy the values to the renamed field with a migration before the
 update; a stored value under the old name is not read by 7.0.
+
+#### data-json-body-limit
+`data/json-body-limit` sums, for every collection of the content model, the stored size of every column of each row
+(`length` of the value as bytes, a localized field counted once per locale column) and reports the collections that hold
+a document above 1 MiB (`http.maxJsonBodyBytes`, the 7.0 default). One finding per collection names the number of
+documents and the largest ten with their `id` and size. Saving such a document sends it whole as one JSON body, which
+7.0 answers with 413 before the pipeline runs; `transfer-default` admits entries of up to 8 MiB, so an import can have
+stored one. The sum is close to the size of that body, not equal to it. The rule measures against 1 MiB and does not read
+the project's own `http.maxJsonBodyBytes`, so a project that already raised it reads the sizes against its value. The
+tool reads the verified copy only.
+
+There is no fix. Raise `http.maxJsonBodyBytes` (and `maxBodyBytes` to at least that value) before the update, or shrink
+the document. A collection outside the content model is not measured; the query under
+[Request body limits](#request-body-limits) does the same for any `persistence-sqlite` table.
 
 #### deps-kestrel-range
 A `@michaelthielemann/kestrel*` dependency is not on a 6.x range; `deps/mixed-majors` fires when
