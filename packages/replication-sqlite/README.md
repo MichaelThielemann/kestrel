@@ -166,6 +166,9 @@ that is done, so `persistence/sqlite`, which is set up after this module, finds 
 is done; until then a commit on another connection may copy the WAL back itself, on its own thread, while
 the check, the first snapshot and a seal wait for it.
 
+Each of these worker threads keeps the process alive until it ends, like a pending file read: a script that
+awaits `sync()`, `seal()` or `settled()` and has nothing else running gets the answer instead of ending first.
+
 If an upload fails after a checkpoint, the frames stay in memory and go out first on the next run;
 a new snapshot supersedes them, as does the snapshot a restarted process takes on its first sync.
 A `replication.sync` called before a running one has started reading returns that run's result;

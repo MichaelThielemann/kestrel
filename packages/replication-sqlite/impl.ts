@@ -681,7 +681,6 @@ function prepareCopyBack(file: string): Promise<CopyBack | null> {
   } catch {
     return Promise.resolve(null);
   }
-  worker.unref();
   const done = new Promise<void>((resolve) => {
     worker.once("error", () => resolve());
     worker.once("exit", () => resolve());
@@ -751,7 +750,6 @@ function restartOnWorker(file: string): { done: Promise<boolean>; cancel: () => 
   } catch {
     return { done: Promise.resolve(false), cancel };
   }
-  worker.unref();
   const done = new Promise<boolean>((resolve) => {
     worker.once("message", (restarted: unknown) => resolve(restarted === true));
     worker.once("error", () => resolve(false));

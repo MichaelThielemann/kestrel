@@ -453,6 +453,9 @@ section and later are checked against the rule reference.
 - `replication-sqlite`: a first `sync()` or a `snapshot()` whose snapshot was reading the database when the
   replication closed, and a `seal()` that starts or waits for the WAL copy-back after the replication closed, no
   longer reject with `database is not open`; they end with a `TRANSIENT` error like a `sync()` closed meanwhile.
+- `replication-sqlite`: the worker threads that copy the WAL back and retry a missed `wal_checkpoint(RESTART)` keep
+  the process alive until they end. A process with nothing else running, such as a script that awaits `sync()` at
+  its top level, ended while a sync, a snapshot or a seal waited for such a worker, and the call never settled.
 - `replication-sqlite`: before the first generation the WAL stays bounded beside a writer on another connection or
   thread that holds the write lock almost all the time. The `wal_checkpoint(RESTART)` of the periodic check took
   the write lock only if it was free at that instant and otherwise waited for the next check, so the WAL could grow
