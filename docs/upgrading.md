@@ -1110,8 +1110,10 @@ warns. 7.0 refuses it in every model.
 
 There is no fix. The code is also part of the URL prefixes and `?locale=` values the site serves, and for a localized
 field of a `persistence-sqlite` collection it names the stored columns `<field>__<locale>`, so renaming it means moving
-those values to the new column too. A code that is not a plain string in the config literal, or a `content-default`
-config that is not written inline, is not read; the 7.0 boot refuses it and `boot/<code>` lists it.
+those values to the new column too. The rule reads only the `config` literal of the entry, not the `defaults` that lie
+under it, unlike the rest of the rule reference. A code that is not a plain string in the config literal, that a host's
+`defaults` supply, or a `content-default` config that is not written inline, is not read; the 7.0 boot refuses it and
+`boot/<code>` lists it.
 
 #### model-reserved-field-name
 `model/reserved-field-name` reads the `content-default` entry of the module list in every `kestrel.config.*` and reports
@@ -1122,8 +1124,10 @@ of `content.list` and `filter` is reserved for one, so the model is refused.
 There is no fix, because renaming the field in the config leaves its stored column behind and the values with it. Rename
 the field, then move the stored values: for a `persistence-sqlite` collection that is a new column and an `UPDATE` that
 copies the old one, or a `defineMigration` on the running release. `data --db <file>` counts the stored values of such a
-field as `data/reserved-field-stored`, also after the rename, while the old column is still in the table; a field that is
-declared elsewhere than inline in `kestrel.config.*` is found by the counter through the loaded config, not by the rule.
+field as `data/reserved-field-stored`, also after the rename, while the old column is still in the table. The rule reads
+only the `config` literal of the entry, not the `defaults` that lie under it, unlike the rest of the rule reference; a
+field declared in `defaults` or elsewhere than inline in `kestrel.config.*` is found by the counter through the loaded
+config, not by the rule.
 
 #### data-reserved-field-stored
 `data/reserved-field-stored` is the count behind [`model/reserved-field-name`](#model-reserved-field-name): for each
