@@ -270,7 +270,7 @@ describe("every step that reads the payload declares its schema", () => {
   });
 });
 
-const FOLDS_INTO_RESULT = "merges its output into the result object an earlier step may have left and starts from an empty object when there is none; declaring result? would make a pipeline whose first result writer comes after this step fail the boot check optional-read-order";
+const FOLDS_INTO_RESULT = "merges its output into the result object an earlier step may have left and starts from an empty object when there is none, and reads no field of it; declaring result? would make a pipeline whose first result writer comes after this step fail the boot check optional-read-order";
 const ENVELOPE_RESULT = "takes the document id, the ids and, when the spec asks for it, the whole answer from the result an earlier step left for the event envelope, and leaves them out when there is none; declaring result? would make a pipeline whose first result writer comes after this step fail the boot check optional-read-order";
 const APPENDS_COOKIES = "appends to the cookies an earlier step may have set; declaring responseCookies? would make a pipeline whose first cookie writer comes after this step fail the boot check optional-read-order";
 
