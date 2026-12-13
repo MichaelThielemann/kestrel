@@ -128,7 +128,9 @@ removed field, a type change or a uniqueness change. The check also fails on a `
 covers no change, on a `migrated` entry naming an unknown or not newer migration, on a collection whose owning
 package is not the one the lock names, and on a workspace version newer than the lock's.
 `pnpm storage:check --write` rewrites the lock with the current shapes, the workspace version and empty `migrated`
-and `additive` lists, and writes nothing while a change is unjustified.
+and `additive` lists, and writes nothing while a change is unjustified or while the workspace is still at the
+lock's version and a collection differs from the lock: between two releases the lock keeps describing the published
+release, so the `migrated` or `additive` entry that justifies the change stays until the version bump.
 
 Each storage migration is named in `CHANGELOG.md`, in the section of the release its `introducedIn` names
 (`## Unreleased` while that section does not exist yet), by a line `Storage migration: <id>`, for example

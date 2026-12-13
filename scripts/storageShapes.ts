@@ -266,9 +266,24 @@ export function checkStorage(input: CheckInput): CheckResult {
   return { ok: problems.length === 0, justified, unjustified, problems };
 }
 
-/** The lock `--write` writes: the recording at the workspace version with no additive or migrated entries, or the refusals when a change is unjustified. */
+/**
+ * The lock `--write` writes: the recording at the workspace version with no additive or migrated entries, or the
+ * refusals when a change is unjustified or when the workspace is still at the lock's version. In that case the lock
+ * describes a published release and rewriting it would drop the entry that justifies the change.
+ */
 export function nextLock(input: CheckInput): { lock: StorageLock } | { refused: string[] } {
   const result = checkStorage(input);
   if (result.unjustified.length > 0) return { refused: result.unjustified };
+  if (compareVersions(input.workspaceVersion, input.lock.version) === 0) {
+    const changes = diffShapes(input.lock.collections, input.recording);
+    if (changes.length > 0) {
+      return {
+        refused: [
+          ...changes.map((change) => `${describeChange(change)} changes a collection the lock holds for ${input.lock.version}, the workspace's version`),
+          `keep the justifying migrated or additive entry in ${LOCK_FILE} until the version is bumped; run ${WRITE_COMMAND} only with the bump`,
+        ],
+      };
+    }
+  }
   return { lock: { version: input.workspaceVersion, collections: sortedKeys(input.recording), additive: [], migrated: [] } };
 }

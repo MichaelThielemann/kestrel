@@ -109,6 +109,19 @@ describe("storage-shape check of a changed recording", () => {
     expect(readFileSync(path, "utf8")).toBe(before);
   });
 
+  it("--write refuses a justified change at the lock's version and leaves the lock with its entry", async () => {
+    const path = lockCopy((lock) => lock.additive.push({ collection: "images_sizes", fields: ["label"], note: "optional label" }));
+    const before = readFileSync(path, "utf8");
+    const report = await runStorageCheck({ recording: added(), migrations, lockPath: path, write: true });
+    expect(report).toMatchObject({ ok: false, wrote: false });
+    expect(report.lines).toEqual([
+      expect.stringContaining('collection "images_sizes" (images-default): added field "label"'),
+      expect.stringContaining("until the version is bumped"),
+      `${LOCK_FILE} was not written`,
+    ]);
+    expect(readFileSync(path, "utf8")).toBe(before);
+  });
+
   it("--write rewrites a lock whose changes are justified, at the workspace version and without additive entries", async () => {
     const path = lockCopy((lock) => lock.additive.push({ collection: "images_sizes", fields: ["label"], note: "optional label" }));
     const report = await runStorageCheck({ recording: added(), migrations, lockPath: path, write: true, version: nextPatch(version()) });

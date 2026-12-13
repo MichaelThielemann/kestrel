@@ -146,6 +146,16 @@ describe("nextLock", () => {
     expect(nextLock(input(structuredClone({ ...LOCKED, others: collection("others-default", { label: { type: "number" } }) })))).toEqual({ refused: [expect.stringContaining('collection "others" (others-default): changed type "label"')] });
   });
 
+  it("refuses a justified change while the workspace is still at the lock's version, naming the change and the way out", () => {
+    const current: Recording = { ...structuredClone(LOCKED), fresh: collection("fresh-default", {}) };
+    const next = nextLock(input(current, { additive: [{ collection: "fresh", note: "new" }] }));
+    expect(next).toEqual({ refused: [expect.stringContaining('collection "fresh" (fresh-default): added collection'), expect.stringContaining("until the version is bumped")] });
+  });
+
+  it("writes an unchanged recording at the lock's version", () => {
+    expect(nextLock(input(structuredClone(LOCKED)))).toEqual({ lock: { version: "6.0.1", collections: LOCKED, additive: [], migrated: [] } });
+  });
+
   it("writes the recording at the workspace version with no additive or migrated entries", () => {
     const current: Recording = { ...structuredClone(LOCKED), fresh: collection("fresh-default", {}) };
     const next = nextLock(input(current, { additive: [{ collection: "fresh", note: "new" }] }, { workspaceVersion: "6.1.0" }));
