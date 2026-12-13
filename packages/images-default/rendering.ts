@@ -61,17 +61,17 @@ export function createRendering(rt: Runtime) {
     let original: Original | null = null;
     const missing = state.effective.filter((size) => !byName.has(size.name));
     if (missing.length > 0) {
-      const dims = await rt.engine.originalDimensions(item);
+      const dims = await rt.planning.originalDimensions(item);
       if (isErr(dims)) return dims;
       if (dims.value === null) {
-        const gone = await rt.engine.missingOriginal(item);
+        const gone = await rt.planning.missingOriginal(item);
         return isErr(gone) ? gone : ok([]);
       }
       const { decodable, ow, oh } = dims.value;
       original = dims.value.original;
       const framed = await rt.store.readFraming(mediaId);
       if (isErr(framed)) return framed;
-      const fresh = await rt.engine.newRows(item, missing, decodable, ow, oh, framed.value);
+      const fresh = await rt.planning.newRows(item, missing, decodable, ow, oh, framed.value);
       if (isErr(fresh)) return fresh;
       const created = await db.createMany<Variant>(VARIANTS, fresh.value);
       if (isErr(created)) return created;
@@ -91,7 +91,7 @@ export function createRendering(rt: Runtime) {
       const loaded = await rt.copies.loadOriginal(mediaId);
       if (isErr(loaded)) return loaded;
       if (loaded.value === null) {
-        const gone = await rt.engine.missingOriginal(item);
+        const gone = await rt.planning.missingOriginal(item);
         return isErr(gone) ? gone : ok([]);
       }
       original = loaded.value;

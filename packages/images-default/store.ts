@@ -228,7 +228,7 @@ export function createStore(rt: Runtime) {
       const tally: VariantCounts = { done: 0, pending: 0, error: 0, failed: 0 };
       for (const size of state.effective) {
         const row = byName.get(size.name);
-        const cut = formatCrop(rt.engine.plannedCrop(size, sized, stored?.width ?? 0, stored?.height ?? 0, framing));
+        const cut = formatCrop(rt.planning.plannedCrop(size, sized, stored?.width ?? 0, stored?.height ?? 0, framing));
         if (row !== undefined && row.state === "done" && row.spec === spec(size) && cropOf(row) === renderedCropOf(row) && renderedCropOf(row) === cut) tally.done += 1;
         else if (row !== undefined && row.state === "error") tally.error += 1;
         else if (row !== undefined && row.state === "failed") tally.failed += 1;

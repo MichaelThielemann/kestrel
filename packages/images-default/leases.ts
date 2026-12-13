@@ -11,7 +11,6 @@ import { eligible } from "./generate.ts";
 export function createLeases(rt: Runtime) {
   const { config, db, logger, now, writerId } = rt.env;
   const { state } = rt;
-
   const { placingQueue, calls, itemTails } = state;
 
   const notifyIdle = (): void => {
@@ -230,10 +229,10 @@ export function createLeases(rt: Runtime) {
       const requeued = written.length === 0 ? ok(0) : await db.updateMany<Variant>(VARIANTS, { id: { in: written }, state: { in: ["done", "error", "failed"] }, size: { in: state.effective.map((size) => size.name) } }, { state: "pending", attempts: 0, error: null, updatedAt: now() });
       if (isErr(requeued)) return requeued;
     }
-    const placed = await rt.engine.planItem(mediaId, lease);
+    const placed = await rt.planning.planItem(mediaId, lease);
     if (isErr(placed)) return placed;
     if (placed.value.changed) rt.store.raiseVariantsChanged([mediaId]);
-    const rendered = await rt.engine.generateOnce(mediaId, lease);
+    const rendered = await rt.planning.generateOnce(mediaId, lease);
     if (isErr(rendered)) return rendered;
     if (config.publicCopy === undefined) return ok(undefined);
     const hidden = await rt.store.isHidden(mediaId);
@@ -263,8 +262,8 @@ export function createLeases(rt: Runtime) {
 
   function schedulePlacement(mediaId: string): void {
     inBackground(mediaId, "placement", async () => {
-      const placed = await rt.engine.planIds([mediaId]);
-      return isErr(placed) ? placed : rt.engine.generate(mediaId);
+      const placed = await rt.planning.planIds([mediaId]);
+      return isErr(placed) ? placed : rt.planning.generate(mediaId);
     });
   }
 
