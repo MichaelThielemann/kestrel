@@ -108,7 +108,7 @@ export function createUndelivered(rt: Runtime) {
     const retired = new Map<string, UndeliveredCount>();
     const strayTypes = new Set<string>();
     const strayLocales = new Set<string>();
-    const walked = pending === 0 ? ok() : await walkOutside(async (rows) => {
+    const walked = pending === 0 && !sweeping ? ok() : await walkOutside(async (rows) => {
       for (const row of rows) {
         if (sweeping) {
           if (!deliveredTypes.includes(row.type)) strayTypes.add(row.type);

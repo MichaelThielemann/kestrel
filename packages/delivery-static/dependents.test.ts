@@ -1808,6 +1808,23 @@ describe("delivery/static: outputs of types and locales that are no longer deliv
     expect(findMany.mock.calls.filter(([collection, filter]) => collection === STATUS && Object.keys(filter).join() === "state")).toEqual([]);
   });
 
+  it("the sweep walks the status rows even when the two counts race to zero, so an output outside the delivered set does not stay online", async () => {
+    const fake = createFakePersistence();
+    const blobs = memoryBlobs();
+    const before = await harness({ db: fake, blobs });
+    await seed(before);
+    await injectLive(before, liveRow("posts", "p1", "de", "/posts/eins"));
+
+    const count = fake.count.bind(fake);
+    vi.spyOn(fake, "count").mockImplementation(async (collection, filter) => {
+      if (collection !== STATUS || Object.keys(filter ?? {}).join() !== "state") return count(collection, filter);
+      return count(STATUS, { state: { ne: "deleted" }, type: { in: ["pages"] } });
+    });
+    const h = await harness({ db: fake, blobs });
+    expect(expectOk(await h.delivery.resumeStale()).undelivered).toEqual([{ type: "posts", locale: "de", count: 1 }]);
+    expect(await recordedSet(h)).toMatchObject({ struckTypes: ["posts"], sweep: 1 });
+  });
+
   it("the first pass on an empty database records the sweep without unpublishing anything", async () => {
     const h = await harness();
     expect(expectOk(await h.delivery.resumeStale()).undelivered).toEqual([]);
