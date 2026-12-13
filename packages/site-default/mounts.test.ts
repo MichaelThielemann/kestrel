@@ -173,7 +173,7 @@ describe("site/default mounted collections: segments only from slugs of the same
     expectOk(await s.mount(blog));
     const post = await s.create("posts", { slug: "hallo" });
     const error = expectErr(await s.content.update("posts", post, { slug: "hello", title: "Hello", status: "published" }, { locale: "en" }), "VALIDATION");
-    expect(error.details?.fields).toEqual([{ field: "slug", message: expect.stringContaining("the pages document above it") as unknown }]);
+    expect(error.details?.fields).toEqual([{ field: "slug", message: expect.stringContaining("the pages document above it") as unknown, reason: "parentWithoutSlug", locale: "en", ancestor: { type: "pages", id: blog } }]);
     expect(s.paths.pathsOf("posts", post, "reachable")).toEqual({ de: "/blog/hallo", en: null });
   });
 
@@ -184,7 +184,7 @@ describe("site/default mounted collections: segments only from slugs of the same
     expectOk(await s.mount(news));
     await s.create("posts", { slug: "hallo" }, { slug: "hello" });
     const error = expectErr(await s.mount(archiv), "VALIDATION");
-    expect(error.details?.fields).toEqual([{ field: "mounts", message: expect.stringContaining("posts (en) is published below") as unknown }]);
+    expect(error.details?.fields).toEqual([{ field: "mounts", message: expect.stringContaining("posts (en) is published below") as unknown, reason: "publishedBelowLosePath", affected: [{ type: "posts", locale: "en" }] }]);
     expect(await s.resolve("posts", "en/news/hello")).not.toBeNull();
   });
 });

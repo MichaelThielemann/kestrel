@@ -128,7 +128,24 @@ path, locale, occupant type, id and title, or `VALIDATION` with `details.fields`
 never print a document title, so a caller that may not read the occupant can pass them on). Each field error of a
 path that cannot be claimed carries, next to `field` and `message`, the code `reason` (`taken`, `reserved` or
 `locale`), the `path` and `locale` it concerns, and the value its message names: `segment`, the locale code that
-starts the path, for `locale`, and `reservedPath`, the reserved path it lies under, for `reserved`. It writes the changed rows and records
+starts the path, for `locale`, and `reservedPath`, the reserved path it lies under, for `reserved`. Every other `VALIDATION`
+field error of a save carries a `reason` too, with the values its message names (document ids, never titles):
+
+| `reason` | Field | Extra members |
+|---|---|---|
+| `ownParent` | parent | – |
+| `parentMissing` | parent | `parent: { type, id }` |
+| `homeHasNoChildren` | parent | `parent: { type, id }`, the home page |
+| `homeHasNoParent` | parent | – |
+| `cycle` | parent | `parent: { type, id }`, the page that lies below this one |
+| `tooDeep` | parent | `maxDepth` |
+| `parentWithoutSlug` | parent, else slug | `locale`, `ancestor: { type, id }` of the nearest page above without a slug in that locale (absent when none is found) |
+| `publishedBelowLosePath` | parent or slug | `affected: [{ type, locale }]` |
+| `cascadeTooLarge` | slug, parent or the status field | `cost`, `maxCascade` |
+| `ownSlugMissing` | slug | `locale` |
+| `translationIncomplete` | slug | `locale` |
+
+It writes the changed rows and records
 the run's moves. It also rejects, with `VALIDATION` on the slug field, a save that leaves the written
 locale (`params.locale`, else `payload.locale`, else the default locale) passing `liveWhen` with a
 translation there but no slug of its own: a translation cannot be published without its own slug. A

@@ -139,6 +139,13 @@ against the rule reference.
 
 ### Added
 
+- `site-default`: every `VALIDATION` field error of a save that `site.indexPath` refuses carries a stable `reason` code
+  and the values its message names, as `taken`, `reserved` and `locale` did: `ownParent`, `parentMissing`,
+  `homeHasNoChildren`, `homeHasNoParent`, `cycle`, `tooDeep`, `parentWithoutSlug` (with `locale` and the nearest
+  `ancestor` page without a slug), `publishedBelowLosePath` (with `affected`), `cascadeTooLarge` (with `cost` and
+  `maxCascade`), `ownSlugMissing` and `translationIncomplete` (both with `locale`). A client can translate every
+  refusal without comparing texts. The values are ids and plain numbers, never a title. The package README lists
+  the codes with their members.
 - `transfer-default`: steps `transfer.readJob:<kind>`, `transfer.readReport:<kind>` and `transfer.cancelJob:<kind>`,
   the kind `import` or `export`, for a project that grants exports and imports separately. Each acts as
   `transfer.job`, `transfer.report` or `transfer.cancel` on a job of its kind and answers a job of the other kind with
@@ -158,6 +165,9 @@ against the rule reference.
 
 ### Changed
 
+- `site-default`: the messages of the parent-field refusals no longer print a document id: `a page cannot be its own
+  parent`, `the parent does not exist or has no path` and `that parent lies below this page and would make a cycle`.
+  The page they concern is the `parent` member of the field error.
 - `audit-persistence`: `audit.anonymize` also drops a stored param that carries the user's id as a JSON string, such
   as a key of a JSON param, so it removes more from entries already stored than before.
 

@@ -78,6 +78,45 @@ export interface PathFieldError {
   reservedPath?: string;
 }
 
+/** The reason codes of a refused save that is not about a taken, reserved or locale-shadowed path. */
+export type PathRefusalCode =
+  | "ownParent"
+  | "parentMissing"
+  | "homeHasNoChildren"
+  | "homeHasNoParent"
+  | "cycle"
+  | "tooDeep"
+  | "parentWithoutSlug"
+  | "publishedBelowLosePath"
+  | "cascadeTooLarge"
+  | "ownSlugMissing"
+  | "translationIncomplete";
+
+/**
+ * A field error of a save that cannot be indexed for another reason than a path that cannot be claimed: the `reason`
+ * code and the values its message names, never a document title.
+ *
+ * - `ownParent`, `homeHasNoParent`: no values.
+ * - `parentMissing`, `homeHasNoChildren`, `cycle`: `parent`, the page the save names as parent.
+ * - `tooDeep`: `maxDepth`.
+ * - `parentWithoutSlug`: `locale`, and `ancestor`, the nearest page above that has no slug in that locale (absent when none is found).
+ * - `publishedBelowLosePath`: `affected`, the type and locale of each document published below that would lose its path.
+ * - `cascadeTooLarge`: `cost`, the paths the save moves, and `maxCascade`.
+ * - `ownSlugMissing`, `translationIncomplete`: `locale`, the locale the save publishes (`""` without locales).
+ */
+export interface PathRefusal {
+  field: string;
+  message: string;
+  reason: PathRefusalCode;
+  locale?: string;
+  parent?: { type: string; id: string };
+  ancestor?: { type: string; id: string };
+  maxDepth?: number;
+  affected?: Array<{ type: string; locale: string }>;
+  cost?: number;
+  maxCascade?: number;
+}
+
 /** A tail two or more documents want, or one no document may take, as a rebuild reports it. */
 export interface RebuildConflict {
   path: string;

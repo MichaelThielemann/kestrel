@@ -37,7 +37,7 @@ describe("site/default routed paths with requireTranslatedFields (the default): 
     const { content } = await routedSite({ model: MODEL, routes });
     const page = expectOk(await content.create("pages", { slug: "seite", title: "Seite", status: "published" }, { locale: "de" }));
     const error = expectErr(await content.update("pages", page.id, { slug: "page", status: "published" }, { locale: "en" }), "VALIDATION");
-    expect(error.details?.fields).toEqual([{ field: "slug", message: expect.stringMatching(/^publishing in "en".*title.*remove the slug/) as unknown }]);
+    expect(error.details?.fields).toEqual([{ field: "slug", message: expect.stringMatching(/^publishing in "en".*title.*remove the slug/) as unknown, reason: "translationIncomplete", locale: "en" }]);
     const stored = expectOk(await content.get("pages", page.id, { locale: "en" }));
     expect(stored).toMatchObject({ slug: null, status: null });
   });
@@ -78,7 +78,7 @@ describe("site/default routed paths with requireTranslatedFields (the default): 
     const page = expectOk(await content.create("pages", { slug: "seite", title: "Seite", status: "draft" }, { locale: "de" }));
     expectOk(await content.update("pages", page.id, { slug: "page" }, { locale: "en" }));
     const error = expectErr(await content.update("pages", page.id, { status: "published" }, { locale: "de" }), "VALIDATION");
-    expect(error.details?.fields).toEqual([{ field: "slug", message: expect.stringContaining('"en"') as unknown }]);
+    expect(error.details?.fields).toEqual([{ field: "slug", message: expect.stringContaining('"en"') as unknown, reason: "translationIncomplete", locale: "en" }]);
   });
 
   it("keeps saving the other locales of a document whose live translation was stored without a title", async () => {

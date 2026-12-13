@@ -33,6 +33,7 @@ import {
   type Formatter,
   type MetaRow,
   type PathFieldError,
+  type PathRefusal,
   type PathReasonDetail,
   type RebuildConflict,
   type RunRow,
@@ -399,8 +400,9 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     return moves;
   }
 
-  function fieldError(field: string, message: string): Abort {
-    return new Abort(failure("VALIDATION", message, { details: { fields: [{ field, message }] } }));
+  function fieldError(field: string, message: string, reason: PathRefusal["reason"], values: Omit<PathRefusal, "field" | "message" | "reason"> = {}): Abort {
+    const refusal: PathRefusal = { field, message, reason, ...values };
+    return new Abort(failure("VALIDATION", message, { details: { fields: [refusal] } }));
   }
 
   function descendants(bases: readonly Base[], mounts: Mounts, roots: readonly string[]): Set<string> {
@@ -423,15 +425,15 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     return out;
   }
 
-  function ancestorWithoutSlug(rows: ReadonlyMap<string, DocRow>, row: DocRow, mounts: Mounts): string {
+  function ancestorWithoutSlug(rows: ReadonlyMap<string, DocRow>, row: DocRow, mounts: Mounts): { type: string; id: string } | undefined {
     for (let at: DocRow | undefined = row, guard = 0; at && guard <= config.maxDepth; guard++) {
       const source = prefixSource(format, at, mounts);
       if (source === undefined) break;
       const above = rows.get(`${source}/${row.locale}`);
-      if (!above || above.own === null) return `the ${source.slice(0, source.indexOf("/"))} document above it`;
+      if (!above || above.own === null) return { type: source.slice(0, source.indexOf("/")), id: source.slice(source.indexOf("/") + 1) };
       at = above;
     }
-    return "a page above it";
+    return undefined;
   }
 
   function refuseLostPaths(rows: readonly DocRow[], current: readonly DocRow[], mounts: Mounts, moving: ReadonlySet<string>, saved: { key: string; locale: string; field: string } | undefined, field: string): void {
@@ -446,10 +448,12 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     const self = saved === undefined ? undefined : lost.find((r) => docKey(r.type, r.docId) === saved.key);
     if (self && saved) {
       const where = self.locale === "" ? "" : ` in "${self.locale}"`;
-      throw fieldError(saved.field, `publishing${where} needs a slug${where} on ${ancestorWithoutSlug(byId, self, mounts)}; a path takes its segments only from slugs of its own locale`);
+      const ancestor = ancestorWithoutSlug(byId, self, mounts);
+      throw fieldError(saved.field, `publishing${where} needs a slug${where} on ${ancestor === undefined ? "a page above it" : `the ${ancestor.type} document above it`}; a path takes its segments only from slugs of its own locale`, "parentWithoutSlug", { locale: self.locale, ...(ancestor === undefined ? {} : { ancestor }) });
     }
     const named = lost.map((r) => `${r.type} (${r.locale === "" ? "no locale" : r.locale})`);
-    throw fieldError(field, `${[...new Set(named)].join(", ")} ${lost.length === 1 ? "is" : "are"} published below and would lose ${lost.length === 1 ? "its" : "their"} path; give the page a slug in that locale or withdraw them first`);
+    const affected = [...new Map(lost.map((r) => [`${r.type}\u0000${r.locale}`, { type: r.type, locale: r.locale }])).values()];
+    throw fieldError(field, `${[...new Set(named)].join(", ")} ${lost.length === 1 ? "is" : "are"} published below and would lose ${lost.length === 1 ? "its" : "their"} path; give the page a slug in that locale or withdraw them first`, "publishedBelowLosePath", { affected });
   }
 
   function cascadeCost(change: Diff, rows: readonly DocRow[], saved: { key: string } | undefined): number {
@@ -488,7 +492,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     const cost = cascadeCost(change, rows, saved);
     if (cost > config.maxCascade) {
       const stall = `this change moves ${cost} paths (documents × locales), more than the limit of ${config.maxCascade} (config key maxCascade, preset option paths.maxCascade); a larger change blocks every request while it runs`;
-      throw fieldError(cascade.field, stall);
+      throw fieldError(cascade.field, stall, "cascadeTooLarge", { cost, maxCascade: config.maxCascade });
     }
     return apply(change, runId, true);
   }
@@ -512,7 +516,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     if (!base || !base.live || base.own !== null) return;
     if (!(await hasTranslation(type, id, base.locale))) return;
     const where = base.locale === "" ? "" : ` in "${base.locale}"`;
-    throw fieldError(route.slugField, `publishing${where} needs a slug of its own${base.locale === "" ? "" : " in that locale"}`);
+    throw fieldError(route.slugField, `publishing${where} needs a slug of its own${base.locale === "" ? "" : " in that locale"}`, "ownSlugMissing", { locale: base.locale });
   }
 
   async function refuseLiveWithoutTitle(type: string, id: string, fresh: readonly Base[], written: string, current: readonly DocRow[], route: Route): Promise<void> {
@@ -521,7 +525,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     for (const base of candidates) {
       const translations = need(await content.get(type, id, localeOption(base.locale)), "content@1")?._translations;
       if (translations?.[base.locale] !== false) continue;
-      throw fieldError(route.slugField, `publishing in "${base.locale}" with its own slug needs the required translated fields of that locale, the title among them; add them or remove the slug there`);
+      throw fieldError(route.slugField, `publishing in "${base.locale}" with its own slug needs the required translated fields of that locale, the title among them; add them or remove the slug there`, "translationIncomplete", { locale: base.locale });
     }
   }
 
@@ -546,16 +550,17 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     const parent = fresh?.[0]?.parent ?? null;
     if (fresh && route.parentField !== null && parent !== null) {
       const field = route.parentField;
-      if (parent === id) throw fieldError(field, `${type}/${id} cannot be its own parent`);
+      const parentRef = { type, id: parent };
+      if (parent === id) throw fieldError(field, "a page cannot be its own parent", "ownParent");
       const parentRow = rowOf(type, parent);
-      if (!parentRow) throw fieldError(field, `the parent ${type}/${parent} does not exist or has no path`);
-      if (parentRow.parent === null && parentRow.tail === "") throw fieldError(field, "the home page cannot have subpages");
+      if (!parentRow) throw fieldError(field, "the parent does not exist or has no path", "parentMissing", { parent: parentRef });
+      if (parentRow.parent === null && parentRow.tail === "") throw fieldError(field, "the home page cannot have subpages", "homeHasNoChildren", { parent: parentRef });
       const ownDefault = fresh.find((b) => b.locale === defaultLocale)?.own ?? null;
-      if (ownDefault !== null && ownDefault === route.home) throw fieldError(field, "the home page cannot have a parent");
+      if (ownDefault !== null && ownDefault === route.home) throw fieldError(field, "the home page cannot have a parent", "homeHasNoParent");
       let depth = 1;
       for (let at: string | null = parent; at !== null; at = rowOf(type, at)?.parent ?? null) {
-        if (at === id) throw fieldError(field, `${type}/${parent} lies below ${type}/${id}; that parent would make a cycle`);
-        if (++depth > config.maxDepth) throw fieldError(field, `the parent chain would be deeper than ${config.maxDepth} (maxDepth)`);
+        if (at === id) throw fieldError(field, "that parent lies below this page and would make a cycle", "cycle", { parent: parentRef });
+        if (++depth > config.maxDepth) throw fieldError(field, `the parent chain would be deeper than ${config.maxDepth} (maxDepth)`, "tooDeep", { maxDepth: config.maxDepth });
       }
     }
 

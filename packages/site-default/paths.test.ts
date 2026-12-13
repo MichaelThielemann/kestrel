@@ -421,7 +421,7 @@ describe("site/default routed paths: a translation without a slug of its own", (
     const { content } = await routedSite({ model: MODEL });
     const page = expectOk(await content.create("pages", { slug: "sommerfest", title: "Sommerfest", status: "draft" }));
     const error = expectErr(await content.update("pages", page.id, { title: "Summer party", status: "published" }, { locale: "en" }), "VALIDATION");
-    expect(error.details?.fields).toEqual([{ field: "slug", message: expect.stringContaining("en") as unknown }]);
+    expect(error.details?.fields).toEqual([{ field: "slug", message: expect.stringContaining("en") as unknown, reason: "ownSlugMissing", locale: "en" }]);
   });
 
   it("refuses to clear the slug of a published translation", async () => {

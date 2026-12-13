@@ -75,9 +75,9 @@ describe("site/default nested pages: parent rules", () => {
     const a = await s.page({ slug: "a" });
     const b = await s.page({ slug: "b", parent: a });
     const self = expectErr(await s.content.update("pages", a, { parent: a }), "VALIDATION");
-    expect(self.details).toEqual({ fields: [{ field: "parent", message: `pages/${a} cannot be its own parent` }] });
+    expect(self.details).toEqual({ fields: [{ field: "parent", message: "a page cannot be its own parent", reason: "ownParent" }] });
     const cycle = expectErr(await s.content.update("pages", a, { parent: b }), "VALIDATION");
-    expect(cycle.details?.fields).toEqual([{ field: "parent", message: `pages/${b} lies below pages/${a}; that parent would make a cycle` }]);
+    expect(cycle.details?.fields).toEqual([{ field: "parent", message: "that parent lies below this page and would make a cycle", reason: "cycle", parent: { type: "pages", id: b } }]);
     const c = await s.page({ slug: "c", parent: b });
     expectErr(await s.content.update("pages", a, { parent: c }), "VALIDATION");
     expect(expectOk(await s.content.get("pages", a))?.parent).toBeNull();
@@ -90,7 +90,7 @@ describe("site/default nested pages: parent rules", () => {
     const b = await s.page({ slug: "b", parent: a });
     const c = await s.page({ slug: "c", parent: b });
     const error = expectErr(await s.content.create("pages", { slug: "d", title: "D", status: "published", parent: c }), "VALIDATION");
-    expect(error.details).toEqual({ fields: [{ field: "parent", message: "the parent chain would be deeper than 3 (maxDepth)" }] });
+    expect(error.details).toEqual({ fields: [{ field: "parent", message: "the parent chain would be deeper than 3 (maxDepth)", reason: "tooDeep", maxDepth: 3 }] });
     expect(await s.resolve("a/b/c/d")).toBeNull();
     expect(expectOk(await s.content.list("pages", {})).total).toBe(3);
   });
@@ -98,9 +98,17 @@ describe("site/default nested pages: parent rules", () => {
   it("rejects a missing parent and the home page as a parent", async () => {
     const s = await site();
     const home = await s.page({ slug: "home" });
-    expectErr(await s.content.create("pages", { slug: "x", title: "X", status: "published", parent: "missing" }), "VALIDATION");
+    const missing = expectErr(await s.content.create("pages", { slug: "x", title: "X", status: "published", parent: "missing" }), "VALIDATION");
+    expect(missing.details).toEqual({ fields: [{ field: "parent", message: "the parent does not exist or has no path", reason: "parentMissing", parent: { type: "pages", id: "missing" } }] });
     const error = expectErr(await s.content.create("pages", { slug: "x", title: "X", status: "published", parent: home }), "VALIDATION");
-    expect(error.details).toEqual({ fields: [{ field: "parent", message: "the home page cannot have subpages" }] });
+    expect(error.details).toEqual({ fields: [{ field: "parent", message: "the home page cannot have subpages", reason: "homeHasNoChildren", parent: { type: "pages", id: home } }] });
+  });
+
+  it("rejects a parent on the home page with the code homeHasNoParent", async () => {
+    const s = await site();
+    const a = await s.page({ slug: "a" });
+    const error = expectErr(await s.content.create("pages", { slug: "home", title: "Home", status: "published", parent: a }), "VALIDATION");
+    expect(error.details).toEqual({ fields: [{ field: "parent", message: "the home page cannot have a parent", reason: "homeHasNoParent" }] });
   });
 
   it("refuses to delete a page with subpages and names them", async () => {
@@ -162,7 +170,7 @@ describe("site/default nested pages: moving a section", () => {
     expectOk(await s.content.update("pages", root, { slug: "wurzel-2" }));
     await s.page({ slug: "k3", parent: root });
     const error = expectErr(await s.content.update("pages", root, { slug: "wurzel-3" }), "VALIDATION");
-    expect(error.details?.fields).toEqual([{ field: "slug", message: expect.stringContaining("more than the limit of 4 (config key maxCascade") as unknown }]);
+    expect(error.details?.fields).toEqual([{ field: "slug", message: expect.stringContaining("more than the limit of 4 (config key maxCascade") as unknown, reason: "cascadeTooLarge", cost: 5, maxCascade: 4 }]);
     expect(await s.resolve("wurzel-2")).toBe(root);
   });
 
@@ -177,7 +185,7 @@ describe("site/default nested pages: moving a section", () => {
       expectOk(await s.content.update("pages", root, { slug: "wurzel-2" }));
       await s.page({ slug: "k3", parent: root });
       const error = expectErr(await s.content.update("pages", root, { slug: "wurzel-3" }), "VALIDATION");
-      expect(error.details?.fields).toEqual([{ field: "slug", message: expect.stringContaining("moves 5 paths") as unknown }]);
+      expect(error.details?.fields).toEqual([{ field: "slug", message: expect.stringContaining("moves 5 paths") as unknown, reason: "cascadeTooLarge", cost: 5, maxCascade: 4 }]);
       expect(await s.resolve("wurzel-2")).toBe(root);
     } finally {
       vi.useRealTimers();
@@ -230,7 +238,7 @@ describe("site/default nested pages: path segments come only from slugs of the s
     const p = expectOk(await s.content.create("pages", { slug: "geheim", title: "Geheimer Titel", status: "draft" })).id;
     const child = await s.page({ slug: "kind", parent: p });
     const error = expectErr(await s.content.update("pages", child, { slug: "kid", title: "Kid", status: "published" }, { locale: "en" }), "VALIDATION");
-    expect(error.details?.fields).toEqual([{ field: "parent", message: expect.stringContaining("the pages document above it") as unknown }]);
+    expect(error.details?.fields).toEqual([{ field: "parent", message: expect.stringContaining("the pages document above it") as unknown, reason: "parentWithoutSlug", locale: "en", ancestor: { type: "pages", id: p } }]);
     expectOk(await s.content.update("pages", child, { slug: "kid", title: "Kid", status: "draft" }, { locale: "en" }));
     expect(s.paths.pathsOf("pages", child, "valid")).toEqual({ de: "/geheim/kind", en: null });
     expectOk(await s.content.update("pages", p, { slug: "secret", title: "Secret", status: "draft" }, { locale: "en" }));
@@ -244,7 +252,7 @@ describe("site/default nested pages: path segments come only from slugs of the s
     const p = await s.page({ slug: "p" }, { slug: "p-en" });
     await s.page({ slug: "c", parent: p }, { slug: "c-en" });
     const cleared = expectErr(await s.content.update("pages", p, { slug: null, status: "draft" }, { locale: "en" }), "VALIDATION");
-    expect(cleared.details?.fields).toEqual([{ field: "slug", message: expect.stringContaining("pages (en) is published below") as unknown }]);
+    expect(cleared.details?.fields).toEqual([{ field: "slug", message: expect.stringContaining("pages (en) is published below") as unknown, reason: "publishedBelowLosePath", affected: [{ type: "pages", locale: "en" }] }]);
     expectErr(await s.content.removeTranslation("pages", p, "en"), "VALIDATION");
     expect(await s.resolve("en/p-en/c-en")).not.toBeNull();
   });
