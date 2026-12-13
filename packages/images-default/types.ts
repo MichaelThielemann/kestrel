@@ -1,0 +1,215 @@
+import type { Introspection } from "@michaelthielemann/kestrel";
+import type { Document } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { KestrelError } from "@michaelthielemann/kestrel/errors";
+import type { Result } from "@michaelthielemann/kestrel/result";
+import type { z } from "zod";
+import type { FramingView } from "./framed.ts";
+import type { Framing, Rect } from "./framing.ts";
+import type { SizeRow } from "./sizes.ts";
+import type { configSchema } from "./module.ts";
+
+export type Config = Omit<z.output<typeof configSchema>, "storageMigrations">;
+
+export type VariantState = "planned" | "pending" | "done" | "error" | "failed";
+
+export interface Variant extends Document {
+  mediaId: string;
+  size: string;
+  /** `<mediaId>/<size>`; unique, so the store holds at most one row per item and size. */
+  slot: string;
+  spec: string;
+  width: number;
+  height: number;
+  format: string;
+  key: string;
+  /** The byte size of the render at `key`; `0` while the row has none, and its path then answers the original's bytes even if `key` holds a render. */
+  bytes: number;
+  state: VariantState;
+  error: string | null;
+  attempts: number;
+  updatedAt: number;
+  /** The crop the row renders with, as `"left,top,width,height"` on the oriented original; `""` or `null` cuts from the centre. */
+  crop: string | null;
+  /** The crop of the bytes the last finished render left at the path, in the form of `crop`; `""` or `null` for the centre or no render yet. */
+  renderedCrop: string | null;
+  /** How many renders of the row left their bytes at its path (marked `done`, or a failed attempt whose bytes could not be taken back), counting one more when the row was placed at a path that held bytes before, raised to at least `2` when `syncPublic` rewrites a public copy of another byte size, and raised by one when `syncPublic` finds other bytes at its key than the row records and renders it again; `0` or `null` for none. From `2` on, the variant's public URL carries `?v=`. */
+  renders: number | null;
+  /** The width of the original after its EXIF orientation, as the row was planned; `0` or `null` when it is not known. */
+  originalWidth: number | null;
+  /** The height of the original after its EXIF orientation, as the row was planned; `0` or `null` when it is not known. */
+  originalHeight: number | null;
+}
+
+export interface Retired extends Document {
+  mediaId: string;
+  file: string;
+  /** `<mediaId>/<file>`; unique, so a file is retired at most once. */
+  slot: string;
+  retiredAt: number;
+}
+
+/** A path `images.prune` removed: it answers nothing, and only remembers that it held bytes, so a size registered again at it starts its render count at one. */
+export interface Pruned extends Document {
+  mediaId: string;
+  file: string;
+  /** `<mediaId>/<file>`; unique. */
+  slot: string;
+  prunedAt: number;
+}
+
+/** Whether a media item's variants are hidden: without public copies, not served and not exported until it is shown again. */
+export interface Hidden extends Document {
+  mediaId: string;
+  hidden: boolean;
+  /** The trash version of the move that set `hidden`; a hide or show with a lower version is ignored. */
+  version: number;
+  updatedAt: number;
+}
+
+/** The framing of one media item, with the oriented dimensions of the original it was set on. */
+export interface FramingRow extends Document {
+  mediaId: string;
+  focus: Rect | null;
+  crops: Record<string, Rect>;
+  width: number;
+  height: number;
+  updatedAt: number;
+}
+
+/** The lease on one media item: only its holder places, renders or writes the paths of the item's variants. */
+export interface ItemLease extends Document {
+  mediaId: string;
+  /** The holder, or `""` while nobody holds the item. */
+  writer: string;
+  /** Until when the holder's lease runs; a lease past this time can be taken over. */
+  writerUntil: number;
+  /** `""`, or the mark of a request the holder has to serve by placing and rendering the item again before it lets go. */
+  request: string;
+  /** Whether a holder lost the lease while it wrote, so every rendered size of the item renders again. */
+  redo: boolean;
+  updatedAt: number;
+}
+
+export interface Job extends Document {
+  state: "running" | "paused" | "done" | "error";
+  total: number;
+  done: number;
+  failed: number;
+  cursor: string;
+  startedAt: number;
+  updatedAt: number;
+  finishedAt: number | null;
+  error: string | null;
+}
+
+export interface FailedVariant {
+  mediaId: string;
+  size: string;
+  attempts: number;
+  error: string | null;
+  updatedAt: number;
+}
+
+/** Effective sizes tallied by state for one media item; a `planned` row counts as pending. All zero for a non-eligible item. */
+export interface VariantCounts {
+  done: number;
+  pending: number;
+  error: number;
+  failed: number;
+}
+
+export interface ImagesStatus {
+  sizes: Array<SizeRow & { used: boolean; variants: { done: number; pending: number; error: number; failed: number } }>;
+  job: Job | null;
+  orphaned: { sizes: string[]; variants: number };
+  registrySeen: boolean;
+  failed: { variants: number; recent: FailedVariant[] };
+}
+
+export interface VariantBlob {
+  data: Uint8Array;
+  contentType: string;
+  fallback: boolean;
+  variant: "done" | "original";
+}
+
+export interface RetiredFailures {
+  variants: number;
+  media: number;
+  job: Job | null;
+}
+
+export interface PublicSync {
+  written: number;
+  removed: number;
+  planned: number;
+  missing: number;
+}
+
+export interface Images {
+  register(sizes: unknown): Promise<Result<SizeRow[], KestrelError>>;
+  sizes(): Promise<SizeRow[]>;
+  exists(mediaId: string): Promise<Result<boolean, KestrelError>>;
+  plan(mediaIds: string[]): Promise<Result<void, KestrelError>>;
+  generate(mediaId: string): Promise<Result<Variant[], KestrelError>>;
+  sync(): Promise<Result<Job, KestrelError>>;
+  resume(): Promise<Result<Job | null, KestrelError>>;
+  retryFailed(mediaId?: string): Promise<Result<RetiredFailures, KestrelError>>;
+  /** Deletes the variants of undeclared sizes with their paths: the row, the private blob, the public copy and every retired path of the size. The paths then answer 404. */
+  prune(names: string[]): Promise<Result<{ sizes: number; variants: number }, KestrelError>>;
+  status(): Promise<Result<ImagesStatus, KestrelError>>;
+  remove(mediaId: string): Promise<Result<number, KestrelError>>;
+  variantsOf(mediaIds: string[]): Promise<Result<Map<string, Variant[]>, KestrelError>>;
+  variantCounts(mediaIds: string[]): Promise<Result<Map<string, VariantCounts>, KestrelError>>;
+  read(mediaId: string, file: string): Promise<Result<VariantBlob | null, KestrelError>>;
+  exportTo(dir: string): Promise<Result<{ written: number; skipped: number }, KestrelError>>;
+  /** The variant's public URL, `<publicPath>/<id>/variants/<file>`; from the row's second finished render on (`renders` from `2` on, a count a format change keeps, or raises by one when the new path held bytes before, and that `syncPublic` raises when it rewrites a public copy of another byte size or renders a row again whose key holds other bytes), followed by `?v=<token>`, which no other render of that path is given. */
+  publicPath(mediaId: string, variant: Variant): string;
+  publicCopyEnabled(): boolean;
+  syncPublic(): Promise<Result<PublicSync, KestrelError>>;
+  /** Withdraws the public copies of each known item's variants and retired paths; they are not served, exported or copied again until {@link Images.show}. Rows and private variants stay. Unknown ids are ignored. With `versions` (the media item's trash version per id), an id whose last hide or show carried a higher version is left alone, so the move that happened last decides; an entry that is not a whole number of at least zero counts as missing. */
+  hide(mediaIds: string[], versions?: Readonly<Record<string, number>>): Promise<Result<void, KestrelError>>;
+  /** Lifts {@link Images.hide} and writes the public copies of each item again; `versions` as for {@link Images.hide}. */
+  show(mediaIds: string[], versions?: Readonly<Record<string, number>>): Promise<Result<void, KestrelError>>;
+  /** The ids among `mediaIds` that are hidden. */
+  hidden(mediaIds: string[]): Promise<Result<Set<string>, KestrelError>>;
+  /** Replaces the framing of an eligible, ready, not hidden item (`NOT_FOUND` otherwise; `VALIDATION` for an invalid one, see `parseFraming`) and re-plans the item: each `cover` size whose crop changes renders again at its path. An empty framing removes the stored one. */
+  setFraming(mediaId: string, input: unknown): Promise<Result<{ id: string; framing: Framing }, KestrelError>>;
+  /** The framing of each id with one entry per ratio of the effective `cover` sizes; an id without a stored framing gets the empty one. */
+  framingsOf(mediaIds: string[]): Promise<Result<Map<string, FramingView>, KestrelError>>;
+  attach(kestrel: Introspection): void;
+  close(): Promise<void>;
+}
+
+export type NewVariant = Pick<Variant, "mediaId" | "size" | "slot" | "spec" | "width" | "height" | "format" | "key" | "bytes" | "state" | "error" | "attempts" | "updatedAt" | "crop" | "renderedCrop" | "renders" | "originalWidth" | "originalHeight">;
+
+export interface Lease {
+  mediaId: string;
+  token: string;
+  request: string;
+  redo: boolean;
+}
+
+export type CopyOutcome = "written" | "skipped" | "missing";
+
+
+export interface Content {
+  data: Uint8Array;
+  contentType: string;
+  rendered: boolean;
+}
+
+export interface Owner {
+  row: Variant | null;
+  retired: Retired | null;
+}
+
+export interface RenderSignals {
+  touch: () => void;
+  recrop: () => void;
+}
+
+export interface Original {
+  data: Uint8Array;
+  publishedType: string;
+}

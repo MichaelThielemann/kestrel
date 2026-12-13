@@ -1,0 +1,112 @@
+import { publicFormOf } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
+import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
+import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
+import type { Variant, VariantState } from "./types.ts";
+import type { Framing, Rect } from "./framing.ts";
+import { type Size, sizeSchema } from "./sizes.ts";
+
+export const DEFAULT_MAX_ATTEMPTS = 5;
+export const DEFAULT_RENDER_TIMEOUT_MS = 30000;
+
+export const FAILURE_SAMPLE = 20;
+export const PLACEMENT_CONCURRENCY = 4;
+export const REPAIR_SAMPLE = 200;
+export const NEW_ITEM_WINDOW_MS = 24 * 60 * 60 * 1000;
+export const PAGE = 500;
+export const EVENT_CHUNK = 200;
+export const VARIANTS_CHANGED = "images.variantsChanged";
+export const UNDECODABLE = "cannot decode";
+export const TIMED_OUT = "render timed out";
+export const NO_ATTEMPTS_LEFT = "no attempts left; the last render did not finish";
+export const RENDERABLE: ReadonlySet<VariantState> = new Set<VariantState>(["planned", "pending", "error"]);
+
+export function publicTypeOf(contentType: string): string {
+  return publicFormOf(contentType).contentType;
+}
+
+export function errorMessage(cause: unknown): string {
+  return cause instanceof Error ? cause.message : String(cause);
+}
+
+export function parseSize(raw: unknown): Result<Size, KestrelError> {
+  const parsed = sizeSchema.safeParse(raw);
+  if (parsed.success) return ok(parsed.data);
+  const issue = parsed.error.issues[0];
+  return err(failure("VALIDATION", `images: ${issue?.path.join(".") ?? "size"}: ${issue?.message ?? "invalid size"}`));
+}
+
+export function fileOf(variant: Pick<Variant, "key">): string {
+  const slash = variant.key.lastIndexOf("/");
+  return slash === -1 ? variant.key : variant.key.slice(slash + 1);
+}
+
+export function slotOf(mediaId: string, name: string): string {
+  return `${mediaId}/${name}`;
+}
+
+export function sizeNameOf(file: string): string {
+  const dot = file.indexOf(".");
+  return dot === -1 ? file : file.slice(0, dot);
+}
+
+export function takeTurns(lists: string[][], limit: number): string[] {
+  const ids = new Set<string>();
+  for (let i = 0; ids.size < limit && lists.some((list) => i < list.length); i += 1) {
+    for (const list of lists) {
+      const id = list[i];
+      if (id !== undefined && ids.size < limit) ids.add(id);
+    }
+  }
+  return [...ids];
+}
+
+export async function pool<T>(tasks: Array<() => Promise<Result<T, KestrelError>>>, limit: number): Promise<Result<T[], KestrelError>> {
+  const results: T[] = [];
+  let index = 0;
+  let failureError: KestrelError | undefined;
+  async function worker(): Promise<void> {
+    for (;;) {
+      const i = index++;
+      if (i >= tasks.length || failureError !== undefined) return;
+      const outcome = await tasks[i]!();
+      if (isErr(outcome)) {
+        failureError = outcome.error;
+        return;
+      }
+      results.push(outcome.value);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, tasks.length) }, () => worker()));
+  return failureError !== undefined ? err(failureError) : ok(results);
+}
+
+export function cropOf(row: Pick<Variant, "crop">): string {
+  return row.crop ?? "";
+}
+
+export function renderedCropOf(row: Pick<Variant, "renderedCrop">): string {
+  return row.renderedCrop ?? "";
+}
+
+export function versionToken(id: string, renders: number): string {
+  let hash = 0x811c9dc5;
+  for (const char of `${id}:${renders}`) {
+    hash ^= char.charCodeAt(0);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(36);
+}
+
+export function sameRect(a: Rect | null, b: Rect | null): boolean {
+  if (a === null || b === null) return a === b;
+  return a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
+}
+
+export function isEmptyFraming(framing: Framing): boolean {
+  return framing.focus === null && Object.keys(framing.crops).length === 0;
+}
+
+export function trashVersionOf(versions: Readonly<Record<string, number>> | undefined, mediaId: string): number | undefined {
+  const version = versions?.[mediaId];
+  return version !== undefined && Number.isSafeInteger(version) && version >= 0 ? version : undefined;
+}
