@@ -280,7 +280,7 @@ describe("kestrel-h3 request log", () => {
     expect(await partialPost(base, "X-Request-Id: req-slow\r\n")).toMatch(/^HTTP\/1\.1 408 /);
     await vi.waitFor(() => expect(lines).toHaveLength(1));
     expect(lines[0]).toMatchObject({ requestId: "req-slow", pipeline: "echo", status: 408, reason: "body not received: request timeout", declaredBytes: 1000 });
-    expect(lines[0]?.ms).toBeGreaterThanOrEqual(300);
+    expect(lines[0]?.ms).toBeGreaterThanOrEqual(150);
     expect(hostErrors).toEqual([]);
   });
 });

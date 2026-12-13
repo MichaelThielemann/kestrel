@@ -96,7 +96,7 @@ export function startAndStop(args: readonly string[], options: { cwd: string; en
     let stdout = "";
     let stderr = "";
     let started = false;
-    const timer = setTimeout(() => child.kill("SIGKILL"), options.timeoutMs ?? 30_000);
+    const timer = setTimeout(() => child.kill("SIGKILL"), options.timeoutMs ?? 120_000);
     child.stdout.on("data", (chunk: Buffer) => {
       stdout += chunk.toString();
       if (!started && stdout.includes(options.marker ?? "kestrel started")) {

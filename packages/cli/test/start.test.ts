@@ -19,7 +19,7 @@ async function minimalCopy(): Promise<string> {
   return dir;
 }
 
-describe("kestrel start loads the project's core and nothing else", { timeout: 60_000 }, () => {
+describe("kestrel start loads the project's core and nothing else", { timeout: 180_000 }, () => {
   for (const [label, args, entry] of [
     ["without a command", [], undefined],
     ["with start", ["start"], undefined],

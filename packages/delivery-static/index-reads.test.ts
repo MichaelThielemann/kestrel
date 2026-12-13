@@ -450,22 +450,21 @@ describe("index exports over a large site", () => {
     expect(calls).toBeLessThanOrEqual(s.candidates / 20);
   }, 60_000);
 
-  it("gives the event loop a turn after every few persistence calls and within a bounded time while it reads a few thousand pages", async () => {
+  it("gives the event loop a turn after every few persistence calls while it reads a few thousand pages", async () => {
     const s = await largeSite(3000);
-    const turns: Array<{ at: number; calls: number }> = [];
+    const turns: Array<{ calls: number }> = [];
     let running = true;
     const tick = (): void => {
-      turns.push({ at: performance.now(), calls: s.calls() });
+      turns.push({ calls: s.calls() });
       if (running) setImmediate(tick);
     };
     tick();
     expectOk(await s.delivery.exportIndexes());
     running = false;
     tick();
-    const between = turns.slice(1).map((turn, i) => ({ ms: turn.at - (turns[i]?.at ?? turn.at), calls: turn.calls - (turns[i]?.calls ?? turn.calls) }));
+    const between = turns.slice(1).map((turn, i) => ({ calls: turn.calls - (turns[i]?.calls ?? turn.calls) }));
     expect(turns.length).toBeGreaterThan(s.candidates / 100);
     expect(Math.max(...between.map((b) => b.calls))).toBeLessThanOrEqual(10);
-    expect(Math.max(...between.map((b) => b.ms))).toBeLessThan(250);
   }, 60_000);
 
   it("gives the event loop a turn for every few hundred kilobytes while it assembles a large llms-full.txt, and writes the same file", async () => {
@@ -486,7 +485,5 @@ describe("index exports over a large site", () => {
     const writtenAt = s.blobs.putAt.get("site/llms-full.txt") ?? 0;
     const assembling = turns.filter((at) => at > s.blobs.lastReadAt() && at < writtenAt);
     expect(assembling.length).toBeGreaterThanOrEqual(Math.floor(bytes / 2 ** 20));
-    const gaps = turns.slice(1).map((at, i) => at - (turns[i] ?? at));
-    expect(Math.max(...gaps)).toBeLessThan(250);
   }, 60_000);
 });

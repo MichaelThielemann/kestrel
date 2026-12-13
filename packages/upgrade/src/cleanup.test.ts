@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { spawn } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { spawn, type ChildProcess } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -14,34 +14,37 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-describe("trackTempDir", () => {
-  it("removes the tracked directory when the process receives SIGINT", async () => {
-    const scriptFile = join(dir, "script.mjs");
-    const trackedDirFile = join(dir, "tracked-dir.txt");
-    const cleanupModule = join(import.meta.dirname, "cleanup.ts");
-    await writeFile(
-      scriptFile,
-      `
-import { mkdtemp, writeFile } from "node:fs/promises";
+async function trackingChild(name: string): Promise<{ child: ChildProcess; targetDir: string }> {
+  const scriptFile = join(dir, `${name}.mjs`);
+  const cleanupModule = join(import.meta.dirname, "cleanup.ts");
+  await writeFile(
+    scriptFile,
+    `
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { trackTempDir } from ${JSON.stringify(cleanupModule)};
 const target = await mkdtemp(join(tmpdir(), "kestrel-upgrade-cleanup-target-"));
 trackTempDir(target);
-await writeFile(${JSON.stringify(trackedDirFile)}, target);
+process.stdout.write(target + "\\n");
 setInterval(() => {}, 1000);
 `,
-    );
-    const child = spawn(process.execPath, [scriptFile], { stdio: "ignore" });
-    await new Promise<void>((resolvePromise) => {
-      const check = setInterval(() => {
-        if (existsSync(trackedDirFile)) {
-          clearInterval(check);
-          resolvePromise();
-        }
-      }, 20);
+  );
+  const child = spawn(process.execPath, [scriptFile], { stdio: ["ignore", "pipe", "inherit"] });
+  const targetDir = await new Promise<string>((resolvePromise, reject) => {
+    let out = "";
+    child.stdout?.on("data", (chunk: Buffer) => {
+      out += chunk.toString();
+      if (out.includes("\n")) resolvePromise(out.trim());
     });
-    const targetDir = (await readFile(trackedDirFile, "utf8")).trim();
+    child.once("exit", () => reject(new Error("the child exited before it tracked its directory")));
+  });
+  return { child, targetDir };
+}
+
+describe("trackTempDir", () => {
+  it("removes the tracked directory when the process receives SIGINT", async () => {
+    const { child, targetDir } = await trackingChild("sigint");
     expect(existsSync(targetDir)).toBe(true);
     child.kill("SIGINT");
     await new Promise<void>((resolvePromise) => child.once("exit", () => resolvePromise()));
@@ -49,32 +52,7 @@ setInterval(() => {}, 1000);
   });
 
   it("terminates via the signal's own default disposition rather than a hardcoded exit code, so SIGHUP is reported as SIGHUP", async () => {
-    const scriptFile = join(dir, "sighup-script.mjs");
-    const trackedDirFile = join(dir, "tracked-dir-sighup.txt");
-    const cleanupModule = join(import.meta.dirname, "cleanup.ts");
-    await writeFile(
-      scriptFile,
-      `
-import { mkdtemp, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { trackTempDir } from ${JSON.stringify(cleanupModule)};
-const target = await mkdtemp(join(tmpdir(), "kestrel-upgrade-cleanup-target-sighup-"));
-trackTempDir(target);
-await writeFile(${JSON.stringify(trackedDirFile)}, target);
-setInterval(() => {}, 1000);
-`,
-    );
-    const child = spawn(process.execPath, [scriptFile], { stdio: "ignore" });
-    await new Promise<void>((resolvePromise) => {
-      const check = setInterval(() => {
-        if (existsSync(trackedDirFile)) {
-          clearInterval(check);
-          resolvePromise();
-        }
-      }, 20);
-    });
-    const targetDir = (await readFile(trackedDirFile, "utf8")).trim();
+    const { child, targetDir } = await trackingChild("sighup");
     child.kill("SIGHUP");
     const [code, signal] = await new Promise<[number | null, NodeJS.Signals | null]>((resolvePromise) => {
       child.once("exit", (c, s) => resolvePromise([c, s]));

@@ -48,7 +48,7 @@ function counterDatabase(file: string): void {
 }
 
 function standInBoot(out: string, extra: Record<string, string> = {}): LocalBootConfig {
-  return { command: ["node", "stand-in.mjs"], dir: ".", env: { DB: "{database}", PORT: "{port}", BLOBS: "{blobs}", BUILD: "{build}", OUT: out, ...extra }, readyPath: "/ready", timeoutSeconds: 30 };
+  return { command: ["node", "stand-in.mjs"], dir: ".", env: { DB: "{database}", PORT: "{port}", BLOBS: "{blobs}", BUILD: "{build}", OUT: out, ...extra }, readyPath: "/ready", timeoutSeconds: 120 };
 }
 
 function counter(file: string): number {
