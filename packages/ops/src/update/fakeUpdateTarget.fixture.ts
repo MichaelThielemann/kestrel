@@ -6,7 +6,7 @@ import { OpsError } from "../errors.ts";
 import { hex } from "../layout.ts";
 import type { ObjectStore } from "../store.ts";
 import type { TargetFacts, TargetStatus } from "../target.ts";
-import type { ConfigurationRestore, CrashEvent, DropletInfo, ReadyProbe, RecordedConfiguration, ReleaseSource, RevisionInfo, StagedDroplet, TargetPreflight, UpdateTarget } from "./target.ts";
+import type { ConfigurationRestore, CrashEvent, DropletInfo, ReadyProbe, RecordedConfiguration, ReleaseSource, RevisionInfo, SecretComparison, StagedDroplet, TargetPreflight, UpdateTarget } from "./target.ts";
 
 /** How a release of the stand-in app behaves once started. */
 export interface FakeRelease {
@@ -253,6 +253,15 @@ export class FakeUpdateTarget implements UpdateTarget {
       if (value === null) delete this.configuration.env[name];
       else this.configuration.env[name] = value;
     }
+  }
+
+  async compareSecrets(salt: string, fingerprints: Readonly<Record<string, string>>): Promise<SecretComparison> {
+    const result: SecretComparison = { unchanged: [], differing: [] };
+    for (const [name, expected] of Object.entries(fingerprints)) {
+      const now = this.configuration.env[name];
+      (now !== undefined && fingerprint(salt, now) === expected ? result.unchanged : result.differing).push(name);
+    }
+    return result;
   }
 
   async restoreConfiguration(recorded: RecordedConfiguration): Promise<ConfigurationRestore> {

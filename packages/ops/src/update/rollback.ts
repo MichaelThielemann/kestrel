@@ -18,6 +18,7 @@ import { stoppedAfterRollback } from "./status.ts";
 import type { ConfigurationRestore, RecordedConfiguration } from "./target.ts";
 import { OPEN_STATES, UPDATE_EXIT, type DerivedReport, type RollbackReason, type RollbackResult, type RollbackStep, type UpdateContext, type UpdateExitCode, type UpdateOutcome, type UpdateRecord, type UpdateRun, type UpdateRunState } from "./types.ts";
 import { fixedLines, fixedText, literal } from "../redact.ts";
+import { secretEnvNames } from "../secrets.ts";
 
 const DELIVERY_PASSES = 5;
 
@@ -521,7 +522,7 @@ export async function guardRollback(ctx: UpdateContext, run: UpdateRun, manifest
         }
       }
     }
-    const safety = await createBackup(ctx, { kind: "pre-restore", mode: { kind: "stopped", seal, stoppedAt: stop.stoppedAt }, pinFor: ctx.run.id });
+    const safety = await createBackup(ctx, { kind: "pre-restore", mode: { kind: "stopped", seal, stoppedAt: stop.stoppedAt }, pinFor: ctx.run.id, secretNames: secretEnvNames(ctx.host, ctx.update) });
     ctx.out.info(fixedText`pre-restore backup ${literal(safety.id)} written and verified`);
     await ctx.journal.record(ROLLBACK_GUARD_STEP, "done", { phase: "rollback", backupId: safety.id });
     return { ok: true };

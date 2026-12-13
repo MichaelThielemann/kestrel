@@ -355,6 +355,7 @@ export async function openContext(options: RunOptions, request: ContextRequest):
       backups: interruptible(backups, interrupt),
       location: environment.backups.prefix,
       target,
+      host: options.host ?? {},
       out: request.out,
       answers: { answers: readAnswers(request.answersFile), yes: request.yes, ...(prompt ? { prompt } : {}) },
       clock,

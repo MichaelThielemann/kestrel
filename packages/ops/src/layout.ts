@@ -107,6 +107,12 @@ export interface Manifest {
   major?: number;
   node: string;
   lockfileSha256: string | null;
+  /**
+   * Salted sha256 fingerprints of the app's secret environment variables, taken like the recorded configuration of an
+   * update deploy, so a restore can warn when a key differs from the backup's. Absent when the target does not read
+   * the app's variables or reading them failed.
+   */
+  secrets?: { salt: string; fingerprints: Record<string, string> };
   /** Null for a backup taken while the replica could not be read: it holds originals and delivery keys only. */
   db: { bytes: number; sha256: string; integrity: string; rows: Record<string, number> } | null;
   /** `mismatchAtBackup` lists originals a `pre-restore` backup found not hashing to the checksum of their row, with the sha256 it found; every other kind of backup stops on such an original. */

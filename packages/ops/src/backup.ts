@@ -11,6 +11,7 @@ import { replicaAge, type ReplicaAge } from "./freshness.ts";
 import { BACKUP_KINDS, backupId, fromJsonl, jsonBytes, keys, parseBackupId, parseJson, parseJsonOrNull, stamp, toJsonl, type BackupKind, type BlobEntry, type DerivedEntry, type Manifest, type SiteEntry } from "./layout.ts";
 import { placedUnstarted, refuseUnfinishedPlacement } from "./placements.ts";
 import { confirm } from "./questions.ts";
+import { recordSecrets } from "./secrets.ts";
 import { buildDatabase, completeGeneration, majorOf, refuseRuntimeBefore6, sealOf, stableGenerations, type SealReport } from "./replica.ts";
 import { UPDATE_PIN_PREFIX } from "./update/layout.ts";
 import { obsoleteSavedCode } from "./update/savedCode.ts";
@@ -38,6 +39,8 @@ export interface BackupOptions {
    * that names none (a 6.0 runtime wrote it), and none without a seal.
    */
   major?: number;
+  /** Names of environment variables whose values the manifest keeps only as fingerprints. Default: the host's and the environment's `update.secretEnvNames`. */
+  secretNames?: ReadonlySet<string>;
 }
 
 /** A written and verified backup. */
@@ -235,6 +238,7 @@ async function writeBackup(ctx: OpsContext, options: BackupOptions, mode: Exclud
   await recordRecent(ctx, id);
   const versions = options.versions ?? { ...ctx.project.versions, ...facts.packages };
   const major = options.major ?? (kestrelMajorOf(versions) === null && seal?.seal != null ? (majorOf(seal.seal.kestrelVersion ?? null) ?? 6) : null);
+  const secrets = await recordSecrets(ctx, options.secretNames);
   const manifest: Manifest = {
     schema: "kestrel-ops/backup@1",
     id,
@@ -248,6 +252,7 @@ async function writeBackup(ctx: OpsContext, options: BackupOptions, mode: Exclud
     ...(major === null ? {} : { major }),
     node: process.version,
     lockfileSha256: ctx.project.lockfileSha256,
+    ...(secrets === undefined ? {} : { secrets }),
     db,
     blobs: { count: blobs.length, bytes: blobs.reduce((n, b) => n + b.size, 0), missingAtBackup: missing, mismatchAtBackup: [...mismatched].map(([key, found]) => ({ key, sha256: found })) },
     site: { prefix: app.deliveryPrefix, count: site.length, bytes: site.reduce((n, s) => n + s.size, 0), pathsSha256: sha256(site.map((s) => s.key).join("\n")) },

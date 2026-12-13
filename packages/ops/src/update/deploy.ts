@@ -1,10 +1,10 @@
-import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, writeFileSync } from "node:fs";
 import { acceptSeal, createBackup, precopy, readManifest } from "../backup.ts";
 import { messageOf, stopTarget } from "../context.ts";
 import { OpsError } from "../errors.ts";
 import { Interrupted } from "../interrupt.ts";
 import { hex, keys, unstamp } from "../layout.ts";
+import { maskSecretEnv, secretEnvNames } from "../secrets.ts";
 import { recordPlacement } from "../placements.ts";
 import { fixedText, literal, type Redactor } from "../redact.ts";
 import { confirm } from "../questions.ts";
@@ -73,8 +73,6 @@ async function acceptImplicitly(ctx: UpdateContext, runId: string): Promise<void
   ctx.out.info(fixedText`update run ${literal(runId)} is accepted by this deploy${pinned && earlier.cutoverBackup !== null ? fixedText`; its cutover backup ${literal(earlier.cutoverBackup)} stays pinned until kestrel update cleanup --env ${literal(ctx.envName)} --run ${literal(runId)}` : literal("")}`);
 }
 
-const SECRET_NAME_PATTERN = /SECRET|TOKEN|PASSWORD|KEY|HASH/i;
-
 function fingerprintSecrets(redactor: Redactor, recorded: RecordedConfiguration, secretNames: ReadonlySet<string>): RecordedConfiguration {
   const verbatim: Array<[string, string, string | null]> = [
     ["start command", "command", recorded.command],
@@ -83,9 +81,7 @@ function fingerprintSecrets(redactor: Redactor, recorded: RecordedConfiguration,
   for (const [field, element, value] of verbatim) {
     if (value !== null && redactor.holds(value)) throw new OpsError(fixedText`the ${literal(field)} of the app holds a credential of the tool; the recorded configuration would keep it in the backup location, and a rollback restores it verbatim, so no fingerprint can stand in for it; move the credential into an environment variable of the app and deploy again`, 2, element);
   }
-  const env: RecordedConfiguration["env"] = {};
-  for (const [name, value] of Object.entries(recorded.env)) env[name] = "value" in value && (redactor.holds(value.value) || secretNames.has(name) || SECRET_NAME_PATTERN.test(name)) ? { fingerprint: createHash("sha256").update(recorded.salt + value.value).digest("hex") } : value;
-  return { ...recorded, env };
+  return { ...recorded, env: maskSecretEnv(redactor, recorded, secretNames) };
 }
 
 async function putOnce(ctx: UpdateContext, key: string, text: string): Promise<void> {
@@ -146,7 +142,7 @@ export async function deploy(ctx: UpdateContext): Promise<UpdateOutcome> {
 
     step = "configuration";
     const droplet = await ctx.target.currentDroplet();
-    const secretNames = new Set([...(ctx.host.secretEnvNames ?? []), ...(ctx.update.secretEnvNames ?? [])]);
+    const secretNames = secretEnvNames(ctx.host, ctx.update);
     const recorded = fingerprintSecrets(ctx.redactor, await ctx.target.readConfiguration(secretNames), secretNames);
     const key = updateKeys.configuration(ctx.envName, ctx.run.id);
     await putOnce(ctx, ctx.location + key, ctx.redactor.document(recorded, 2) + "\n");
@@ -210,7 +206,7 @@ async function afterStop(ctx: UpdateContext, flow: Flow, entry: Entry): Promise<
       const running = { ...ctx, project: { versions: flow.from ?? {}, lockfileSha256: null } };
       const cutoverMajor = flow.from !== null || seal.seal === null ? null : (majorOf(seal.seal.kestrelVersion ?? null) ?? 6);
       if (flow.from === null && cutoverMajor === null) ctx.out.warn(fixedText`the running versions are unknown, and the stopped replica carries no seal that tells the major of the release that wrote the stored data; the cutover backup records neither, so prune cannot keep it as the newest backup of its major`);
-      const backup = await createBackup(running, { kind: "cutover", mode: { kind: "stopped", seal, stoppedAt: flow.stoppedAt }, versions: flow.from ?? {}, ...(cutoverMajor === null ? {} : { major: cutoverMajor }), ...(flow.pin ? { pinFor: UPDATE_PIN_PREFIX + ctx.run.id } : {}) });
+      const backup = await createBackup(running, { kind: "cutover", secretNames: secretEnvNames(ctx.host, ctx.update), mode: { kind: "stopped", seal, stoppedAt: flow.stoppedAt }, versions: flow.from ?? {}, ...(cutoverMajor === null ? {} : { major: cutoverMajor }), ...(flow.pin ? { pinFor: UPDATE_PIN_PREFIX + ctx.run.id } : {}) });
       flow.cutoverBackup = backup.id;
       await record(ctx, "cutover-backup", "done", { backupId: backup.id, pinned: flow.pin });
       ctx.out.info(fixedText`cutover backup ${literal(backup.id)} written and verified${flow.pin ? literal(", pinned until update cleanup") : literal("")}`);

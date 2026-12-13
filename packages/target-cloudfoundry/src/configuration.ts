@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { resolve } from "node:path";
-import type { ConfigurationRestore, RecordedConfiguration } from "@michaelthielemann/kestrel-ops";
+import type { ConfigurationRestore, RecordedConfiguration, SecretComparison } from "@michaelthielemann/kestrel-ops";
 import { curlWithBody } from "./droplets.ts";
 import { appManifest } from "./manifest.ts";
 import { get, reads } from "./reads.ts";
@@ -57,6 +57,17 @@ export async function readConfiguration(session: CfSession, secretNames: Readonl
     command: web.command ?? null,
     instances: web.instances,
   };
+}
+
+/** Compares the current variables with salted fingerprints without changing the app; a variable the app no longer has differs. */
+export async function compareSecrets(session: CfSession, salt: string, fingerprints: Readonly<Record<string, string>>): Promise<SecretComparison> {
+  const current = await variables(session);
+  const result: SecretComparison = { unchanged: [], differing: [] };
+  for (const [name, expected] of Object.entries(fingerprints)) {
+    const now = current[name];
+    (now !== undefined && fingerprint(salt, now) === expected ? result.unchanged : result.differing).push(name);
+  }
+  return result;
 }
 
 /**

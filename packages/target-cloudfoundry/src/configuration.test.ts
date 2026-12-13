@@ -83,6 +83,21 @@ describe("the configuration of a Cloud Foundry app", { timeout: 60_000 }, () => 
     for (const call of cf.calls.filter((c) => c[0] === "curl" && c.includes("-d"))) expect(call[call.indexOf("-d") + 1]).toMatch(/^@\//);
   });
 
+  it("compares secret variables with salted fingerprints without changing the app, running or stopped", async () => {
+    const t = await target();
+    const recorded = await t.readConfiguration(new Set(["API_TOKEN"]));
+    const fingerprints = Object.fromEntries(Object.entries(recorded.env).flatMap(([name, value]) => ("fingerprint" in value ? [[name, value.fingerprint]] : [])));
+    expect(await t.compareSecrets?.(recorded.salt, fingerprints)).toEqual({ unchanged: ["API_TOKEN", "DEVICE_KEY"], differing: [] });
+    const app = cf.app(API.name);
+    app.env.API_TOKEN = ROTATED;
+    delete app.env.DEVICE_KEY;
+    const before = { ...app.env };
+    expect(await t.compareSecrets?.(recorded.salt, fingerprints)).toEqual({ unchanged: [], differing: ["API_TOKEN", "DEVICE_KEY"] });
+    expect(app.env).toEqual(before);
+    expect(fake.bodies.filter((b) => b.method !== "GET")).toEqual([]);
+    expect(argvText()).not.toContain(ROTATED);
+  });
+
   it("restores the platform's detected start command when the recorded one is null", async () => {
     const app = cf.app(API.name);
     fake.process(app).command = null;

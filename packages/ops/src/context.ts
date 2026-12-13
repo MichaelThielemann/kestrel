@@ -7,6 +7,7 @@ import type { Redactor } from "./redact.ts";
 import type { PollOptions } from "./replica.ts";
 import type { ObjectStore } from "./store.ts";
 import type { Target, TargetFacts } from "./target.ts";
+import type { HostFacts } from "./update/types.ts";
 import type { Workspace } from "./workspace.ts";
 
 /** The package whose version decides whether a replica is sealed at teardown. */
@@ -23,6 +24,8 @@ export interface OpsContext {
   /** The backup location's prefix in {@link OpsContext.backups}. */
   location: string;
   target: Target;
+  /** Facts the host project contributes to an update; its secret variable names also decide which values a backup fingerprints. */
+  host?: HostFacts;
   out: Output;
   answers: AnswerSource;
   clock: () => number;

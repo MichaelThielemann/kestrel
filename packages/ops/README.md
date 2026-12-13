@@ -280,7 +280,11 @@ backup exists. A running scheduled backup or update, whose lock beats, is no pro
    major is the one the versions in its manifest name, else its recorded `major`; the running one is the one the
    newest deploy run of the update journal left running (its target versions once verified, its starting versions
    or its cutover backup's major once rolled back or aborted), else the one the target reports. When either is
-   unknown, the restore warns and goes on.
+   unknown, the restore warns and goes on. Before the stop it also compares the app's secret environment variables
+   with the salted fingerprints `backup create` recorded in the manifest (`secrets`) and warns for every variable whose
+   value differs or is gone, such as a rotated `KESTREL_MFA_KEY`: the restored second factors and device cookies are
+   unreadable then. A backup without fingerprints, or a target that cannot compare them, is reported as not
+   checkable; a target that cannot read the app's variables, such as `local`, records and compares nothing.
 2. The stopped replica is rebuilt and compared with the backup. The report counts, per table, the rows the
    restore drops, reverts and brings back, the audit entries the backup does not hold, and the access changes: users
    created, deleted or deactivated, changed roles and reset second factors. A restore that would bring back

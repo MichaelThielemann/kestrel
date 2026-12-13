@@ -4,7 +4,7 @@ import { z } from "zod";
 import { commandRunner, OpsError, Redactor, resolveCredential, type TargetDeps, type TargetFacts, type TargetFactory, type TargetStatus, type UpdateTarget } from "@michaelthielemann/kestrel-ops";
 import { cfRunner, CfUnfinished, type CfResult, type CfRunner } from "./cf.ts";
 import { parseConfig, type CloudFoundryConfig } from "./config.ts";
-import { readConfiguration, restoreConfiguration } from "./configuration.ts";
+import { compareSecrets, readConfiguration, restoreConfiguration } from "./configuration.ts";
 import { deleteDroplet, listDroplets, listRevisions, restoreDroplet, saveDroplet } from "./droplets.ts";
 import { appManifest, withManifestFiles } from "./manifest.ts";
 import { installedPackages } from "./packages.ts";
@@ -379,6 +379,7 @@ export async function targetOnRunner(raw: Record<string, unknown>, deps: TargetD
     preflight: () => preflight(session),
     stage: (release) => stagePackage(session, release),
     readConfiguration: (secretNames) => readConfiguration(session, secretNames),
+    compareSecrets: (salt, fingerprints) => compareSecrets(session, salt, fingerprints),
     restoreConfiguration: (recorded) => restoreConfiguration(session, recorded),
     probeReady: () => probeReady(session),
     crashEvents: (since) => crashEvents(session, since),

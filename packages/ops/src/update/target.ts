@@ -95,6 +95,14 @@ export interface ConfigurationRestore {
   unrestorable: string[];
 }
 
+/** The secret variables of a recorded fingerprint set, sorted by whether the app still holds the value that was fingerprinted. */
+export interface SecretComparison {
+  /** Variables whose current value matches the fingerprint. */
+  unchanged: string[];
+  /** Variables whose current value does not match the fingerprint, or that the app no longer has. */
+  differing: string[];
+}
+
 /** What a target reports before an update touches it, read without refusing. */
 export interface TargetPreflight {
   /** The desired instance count of the app's process; an update needs 1. */
@@ -142,6 +150,12 @@ export interface UpdateTarget extends Target {
    * its sources but not with their values, or null when the target applies no configuration of the release.
    */
   checkReleaseConfiguration?(release: ReleaseSource, options: { resolveSources: boolean }): Promise<{ fingerprint: string | null }>;
+  /**
+   * Compares the app's current variables with `fingerprints`, each a hex sha256 of `salt` followed by the value of the
+   * variable of that name, without changing the app. A target without it leaves a restore unable to check the secret
+   * variables of a backup.
+   */
+  compareSecrets?(salt: string, fingerprints: Readonly<Record<string, string>>): Promise<SecretComparison>;
   /** Puts a recorded configuration back verbatim, without asking; refuses unless the app is stopped. */
   restoreConfiguration(recorded: RecordedConfiguration): Promise<ConfigurationRestore>;
   /** One readiness check of the running app. */
