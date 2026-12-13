@@ -1487,6 +1487,15 @@
                 "logout"
               ],
               "description": "Pipelines an HTTP trigger runs that need a signed-in caller and may run without an authz.require step, so that any account with a configured role may call them; every other such pipeline is reported as a boot warning"
+            },
+            "unlimitedPublicWrites": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "default": [],
+              "description": "Pipelines in publicWrites that run without ratelimit.check up front on purpose, because something in front of the server limits them; while a module registers ratelimit.check, boot fails for every other pipeline in publicWrites that does not run it before its first step outside ratelimit"
             }
           },
           "required": [
@@ -1672,6 +1681,17 @@
               "me",
               "logout"
             ]
+          },
+          {
+            "path": "unlimitedPublicWrites",
+            "type": "array",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": [],
+            "redacted": false,
+            "default": []
           }
         ]
       },

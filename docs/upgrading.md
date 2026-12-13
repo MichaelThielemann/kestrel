@@ -744,16 +744,27 @@ instance yourself; behind a readiness probe it stays out of rotation until then.
 ### Step effects
 
 Every step declares `effect` in its `describe()` entry: `"none"`, `"read"` or `"write"`. The kestrel modules
-declare it for every step; a step of your own modules, or of a module from another author, that leaves it out counts
-as a write. There is no setting in the config that overrides a step's effect: the author of the module adds it.
-`steps/effect` lists the steps of the project's own modules that leave it out.
+declare it for every step; a step that leaves it out counts as a write. For your own modules, add it;
+`steps/effect` lists the steps of the project's own modules that leave it out. For a module from another author,
+that author has to add it in a release of the module: there is no setting in the config that overrides a step's
+effect. Until then, a pipeline in which a caller without an identity reaches such a step needs a gate in front of
+it or an entry in `publicWrites`.
 
 ### Write pipelines without sign-in
 
-With authz-roles, a pipeline an HTTP trigger runs, whatever its method, fails the boot when a caller without an
-identity reaches a step that writes before any step that requires a signed-in caller or a permission `anonymous`
-lacks. Gate it, or name it in `publicWrites` (a login, the second-factor setup). `pipelines/public-write` lists
-every such pipeline.
+With authz-roles, a pipeline an HTTP trigger runs, whatever its method, fails the boot (`attach-failed`, module
+`authz/roles`) when a caller without an identity reaches a step that writes, or declares no effect, before any step
+that requires a signed-in caller or a permission `anonymous` lacks. A gate after that step does not count; a `POST`
+pipeline that only reads passes. Gate it, or name it in `publicWrites` when it is meant to be reachable without
+signing in (a login, the second-factor setup). `pipelines/public-write` lists every such pipeline.
+
+### Rate limit on public writes
+
+While a module registers `ratelimit.check` (`ratelimit-memory`, for example), a pipeline in `publicWrites` that does
+not run it before its first step outside `ratelimit.*` fails the boot as well; 6.x warned with
+`public-write-rate-limit`. Put `ratelimit.check:<bucket>` first, or, when something in front of the server limits
+the pipeline, name it in authz-roles' new list `unlimitedPublicWrites`. Without such a module nothing changes.
+`pipelines/public-write` lists every such pipeline.
 
 ### Second factor at sign-in
 
@@ -778,7 +789,7 @@ old entry's `defaults`, because they belong to the module being removed.
 
 | Rule id | Tier | Fix | What it checks |
 |---|---|---|---|
-| [`pipelines/public-write`](#pipelines-public-write) | boot | manual (error / warning) | a pipeline on a trigger other than GET, HEAD and OPTIONS that a caller without an identity reaches, not in authz-roles' `publicWrites` (error); a listed one without a registered `ratelimit.check` first; a signed-in pipeline without an `authz.require` step, not in `permissionlessPipelines`; an exception list entry naming no pipeline |
+| [`pipelines/public-write`](#pipelines-public-write) | boot | manual (error / warning) | with authz-roles, a pipeline an HTTP trigger runs, whatever its method, in which a caller without an identity reaches a step that writes or declares no `effect` before a gate, not in `publicWrites` (error); while a module registers `ratelimit.check`, a pipeline in `publicWrites` that does not run it first, not in `unlimitedPublicWrites` (error); an exception list entry naming no pipeline (warning) |
 | [`pipelines/mfa-check`](#pipelines-mfa-check) | load | auto / manual | `authn.login` without `mfa.check` right after it, with mfa-totp |
 | [`steps/effect`](#steps-effect) | source | manual (warning / error) | a step of a project module whose `describe()` entry declares no `effect`, or one other than `none`, `read` and `write` |
 | [`authn/password-hash`](#authn-password-hash) | load | manual | a three-part `scrypt$` hash in authn-single's `passwordHash` or authn-multi's `bootstrap.passwordHash` that checks no password or has further parts |
@@ -829,30 +840,29 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`data/config-load-failed`](#data-config-load-failed) | data | manual | the module configs could be loaded neither from `kestrel.config.ts` nor through the host plugin, so the `data` command's checks that read them did not run |
 
 #### pipelines-public-write
-With authz-roles, a pipeline an HTTP trigger with a method other than `GET`, `HEAD` and `OPTIONS`
-(`POST`, `PUT`, `PATCH`, `DELETE`) runs is reported by a 6.x authz-roles as a boot warning
-(`module-warning`, check `public-write`) when a caller without an identity gets through it: no step such as
-`authn.requireUser` requires a signed-in caller, and every `authz.require` permission it checks is one
-`anonymous` grants. `authz.fields` is no gate; it only cuts the answer. From 7.0.0 on authz-roles refuses to
-boot such a pipeline, so the rule lists each warning as an error. The 7.0 check is narrower in one way and wider
-in two: it looks at the steps that write (`StepDescription.effect`, see [`steps/effect`](#steps-effect)), so a
-`POST` pipeline that only reads passes; it covers every method, `GET` included; and the gate must come before the
-first step that writes. Run `authn.requireUser` and `authz.requireRole` before that step, or name the pipeline in
-authz-roles' `publicWrites` when it is meant to be reachable without signing in, such as a login and, with
-mfa-totp, its setup pipeline. When a module registers `ratelimit.check`, a pipeline in `publicWrites` that does
-not run it before its first step outside `ratelimit.*` is reported as a warning (check
-`public-write-rate-limit`). The fix is left to you.
+From 7.0.0 on authz-roles refuses to boot (`attach-failed`, module `authz/roles`) a pipeline an HTTP trigger runs,
+whatever its method, in which a caller without an identity reaches a step that writes before a gate: a step whose
+`effect` is `write` or missing (see [`steps/effect`](#steps-effect)), with no step before it that requires a
+signed-in caller, such as `authn.requireUser`, and no `authz.require` before it with a permission `anonymous`
+lacks. `authz.fields` is no gate; it only cuts the answer. Compared with the 6.x boot warning `public-write`, which
+looked at `POST`, `PUT`, `PATCH` and `DELETE` routes only, the check now covers `GET` routes too, a gate after the
+write step no longer counts, and a pipeline that only reads passes whatever its method. Run `authn.requireUser` and
+`authz.requireRole` before that step, or name the pipeline in authz-roles' `publicWrites` when it is meant to be
+reachable without signing in, such as a login and, with mfa-totp, its setup pipeline.
 
-The same rule reports a pipeline an HTTP trigger runs that needs a signed-in caller but runs no
-`authz.require` step (check `missing-permission`): `authz.requireRole` only refuses an account without a
-configured role, so every account with one may call it. Add `authz.require:<permission>` for what the
-pipeline does, or name the pipeline in authz-roles' `permissionlessPipelines` (default
-`["me", "logout"]`) when every signed-in account may run it. A pipeline in `rolelessPipelines` is
-listed in `permissionlessPipelines` as well.
+While a module registers `ratelimit.check`, authz-roles also refuses to boot a pipeline in `publicWrites` that does
+not run `ratelimit.check` before its first step outside `ratelimit.*`; 6.x warned (`public-write-rate-limit`). Put
+`ratelimit.check:<bucket>` first, or name the pipeline in `unlimitedPublicWrites` when something in front of the
+server, such as a proxy, limits it. Without such a module nothing is reported.
 
-An entry of `publicWrites`, `rolelessPipelines` or `permissionlessPipelines` that names no booted pipeline is a
-boot warning of authz-roles 7.x (check `unknown-pipeline`), which the rule lists too: correct the name or remove
-the entry.
+The rule computes both from the checked manifest and the authz-roles config, and reads them from the boot error of
+an installed 7.x authz-roles and from the boot warnings of a 6.x one. A 6.x manifest declares no `effect`, so
+before the update the rule lists only what 6.x warned about; run it again after the update for the full list. Each
+is an error, and the fix is left to you.
+
+An entry of `publicWrites`, `rolelessPipelines`, `permissionlessPipelines` or `unlimitedPublicWrites` that names no
+booted pipeline, and an entry of `unlimitedPublicWrites` that `publicWrites` does not name, is a boot warning of
+authz-roles 7.x (check `unknown-pipeline`), which the rule lists as a warning: correct the name or remove the entry.
 
 #### pipelines-mfa-check
 With mfa-totp, every pipeline that runs `authn.login` must run `mfa.check` as the very next step; from 7.0.0 on

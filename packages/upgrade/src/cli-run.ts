@@ -18,7 +18,7 @@ import { mergeUnsetEnv, startEnvRecording, type UnsetEnvRead } from "./envReads.
 import { loadBackendProject, loadIssuesAsFindings, unsetEnvFinding, type LoadIssue, type LoadResult } from "./project.ts";
 import type { AskFix, LoadedProject, MediaWiring, Rule, RuleContext, RunUpgradeCliOptions, SourceRuleContext, SwitchEditsResult, UpgradePlugin } from "./plugin.ts";
 import { detectPlugin, mergeRules, mergeSandboxEntries } from "./pluginRules.ts";
-import { renderHuman, summarize, whereOf, type Edit, type Finding, type Severity, type UpgradeReport } from "./report.ts";
+import { everyLineReported, renderHuman, summarize, whereOf, type Edit, type Finding, type Severity, type UpgradeReport } from "./report.ts";
 import { DEFAULT_RULES, readFileOrUndefined } from "./rules.ts";
 import { fromWarningFinding, isFromVersion, type RuleRange } from "./ruleSince.ts";
 import { ENGINE_MAJOR, hookFailedFinding, KESTREL_RANGE, packageJsonPath, ruleCheckFailedFinding, upgradingDocs, verifyEditsWith, type VerifyEditsResult } from "./ruleHelpers.ts";
@@ -563,7 +563,7 @@ async function buildReport(root: string, entry: string | undefined, options: Bui
       const claimed = new Set(findings.map((f) => `${f.where.module ?? ""}|${f.where.pipeline ?? ""}|${f.where.step ?? ""}`));
       for (const problem of bootCheck.errors) {
         const key = `${problem.module ?? ""}|${problem.pipeline ?? ""}|${problem.step ?? ""}`;
-        if (claimed.has(key) && key !== "||") continue;
+        if ((claimed.has(key) && key !== "||") || everyLineReported(findings, problem)) continue;
         findings.push(bootErrorFinding(problem));
       }
       for (const item of bootCheck.notChecked) {

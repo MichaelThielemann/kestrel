@@ -948,6 +948,9 @@ importers:
       '@babel/parser':
         specifier: ^7.26.0
         version: 7.29.18
+      '@michaelthielemann/kestrel-authz-roles':
+        specifier: workspace:^
+        version: link:../authz-roles
       zod:
         specifier: ^4.6.6
         version: 4.6.7
@@ -955,9 +958,6 @@ importers:
       '@michaelthielemann/kestrel':
         specifier: workspace:*
         version: link:../core
-      '@michaelthielemann/kestrel-authz-roles':
-        specifier: workspace:*
-        version: link:../authz-roles
       '@michaelthielemann/kestrel-backup-blobstore':
         specifier: workspace:*
         version: link:../backup-blobstore

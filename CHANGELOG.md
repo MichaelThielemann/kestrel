@@ -268,7 +268,8 @@ section and later are checked against the rule reference.
   reader needs to know, which today is `authz-roles` (below); boot fails with the new code `invalid-effect` for any
   other value. Add `effect` to every `describe()` entry of your own modules: `"none"` for a step that touches
   nothing beyond the context, `"read"` for one that reads stored state, `"write"` for one that changes state or makes
-  something else change it (emits an event, starts work, counts a request towards a limit).
+  something else change it (emits an event, starts work, counts a request towards a limit). A module from another
+  author gets `effect` from that author, in a release of the module; no config setting overrides a step's effect.
   Upgrade rule: `steps/effect`
 - `authz-roles`: **a pipeline in which a caller without an identity reaches a step that writes fails boot**
   (`attach-failed`, module `authz/roles`), naming the pipeline, its routes and the step. It was the boot warning
@@ -278,8 +279,15 @@ section and later are checked against the rule reference.
   after the write step no longer counts, and a `POST` pipeline that only reads, such as a search, needs no entry in
   `publicWrites` any more. Put `authn.requireUser` and `authz.requireRole` before the step, or add the pipeline to
   `publicWrites` when it is meant to be reachable without signing in, such as a login (with `mfa-totp`, its setup
-  pipeline as well). In `./impl`, `publicWriteProblems` and `anonymousWrite` hold the rule, and
-  `publicWriteWarnings` answers only `public-write-rate-limit`.
+  pipeline as well). In `./impl`, `publicWriteProblems` and `anonymousWrite` hold the rule.
+  Upgrade rule: `pipelines/public-write`
+- `authz-roles`: **while a module registers `ratelimit.check`, a pipeline in `publicWrites` that does not run it
+  before its first step outside `ratelimit.*` fails boot** (`attach-failed`, module `authz/roles`); it was the boot
+  warning `public-write-rate-limit`. Put `ratelimit.check:<bucket>` first, or name the pipeline in the new config list
+  `unlimitedPublicWrites` when something in front of the server limits it. Without such a module nothing is reported.
+  `publicWriteWarnings` is gone from `./impl`; `publicWriteRateLimitProblems` holds the rule and
+  `rateLimitedUpFront` the test for a leading `ratelimit.check`, and `GateWarning.check` no longer has the value
+  `public-write-rate-limit`.
   Upgrade rule: `pipelines/public-write`
 - `mfa-totp`: a pipeline that runs `authn.login` without `mfa.check` as the very next step fails boot
   (`attach-failed`, module `mfa/totp`); it was a logged warning. Put `mfa.check` directly after `authn.login`.
@@ -352,11 +360,15 @@ section and later are checked against the rule reference.
   and a corrupt or foreign database file with `restartRequired: true`, so a liveness probe restarts the process; for
   a disk on which a restart rebuilds the database, such as an ephemeral disk with replication `restoreOnStart`.
 - `authz-roles`: at `attach()` a boot warning (`module-warning`, check `unknown-pipeline`) for every entry of
-  `publicWrites`, `rolelessPipelines` and `permissionlessPipelines` that names no booted pipeline; the default entries
+  `publicWrites`, `rolelessPipelines`, `permissionlessPipelines` and `unlimitedPublicWrites` that names no booted
+  pipeline, and for every entry of `unlimitedPublicWrites` that `publicWrites` does not name; the default entries
   `me` and `logout` are left out. `unknownPipelineWarnings` in `./impl` exposes the rule.
 
 ### Changed
 
+- `upgrade`: a boot error whose every line a rule's finding for the same module carries as its message is no longer
+  reported again as `boot/<code>`. The package depends on `@michaelthielemann/kestrel-authz-roles`, whose rules
+  `pipelines/public-write` runs on the checked manifest.
 - `upgrade`: the `docs` link of a finding points at `docs/upgrading.md` of the release tag of the engine that
   reports it (`blob/v<version>/`) instead of `main`, so it still leads to the rule's section after a later major
   drops it. The guide on `main` keeps the anchors the 6.x CLI links to and sends them to the guide at `v6.1.0`.

@@ -42,15 +42,18 @@ A gate after the writing step does not count, and `authz.fields` is no gate: it 
 that only reads passes, whatever its method. Such a pipeline either runs `authn.requireUser` and `authz.requireRole`
 before the step that changes data, or `publicWrites` names it (default `[]`): the list of pipelines that are meant
 to let a caller without an identity change state, such as a login or setting up a second factor. A pipeline in
-`publicWrites` needs a rate limit, in the application or at the edge. When a module registers `ratelimit.check`, a
-pipeline in `publicWrites` that does not run it before its first step outside `ratelimit.*` is reported as a boot
-warning (`module-warning`, check `public-write-rate-limit`); without such a module nothing is reported for it.
-`publicWriteProblems`, `anonymousWrite` and `publicWriteWarnings` in `./impl` expose the same rules, and
-`kestrel upgrade`'s `pipelines/public-write` lists them.
+`publicWrites` needs a rate limit, in the application or in front of the server. While a module registers
+`ratelimit.check` (such as `ratelimit-memory`), boot fails (`attach-failed`) for a pipeline in `publicWrites` that
+does not run it before its first step outside `ratelimit.*`: put `ratelimit.check:<bucket>` first, or name the
+pipeline in `unlimitedPublicWrites` (default `[]`) when something in front of the server, such as a proxy, limits
+it. Without such a module nothing is reported for it. `publicWriteProblems`, `anonymousWrite`,
+`publicWriteRateLimitProblems` and `rateLimitedUpFront` in `./impl` expose the same rules, and `kestrel upgrade`'s
+`pipelines/public-write` lists them.
 
-**Exception lists.** An entry of `publicWrites`, `rolelessPipelines` or `permissionlessPipelines` that names no
-booted pipeline, such as a misspelt name, is a boot warning (check `unknown-pipeline`); the default entries `me`
-and `logout` are left out. `unknownPipelineWarnings` in `./impl` exposes the rule.
+**Exception lists.** An entry of `publicWrites`, `rolelessPipelines`, `permissionlessPipelines` or
+`unlimitedPublicWrites` that names no booted pipeline, such as a misspelt name, and an entry of
+`unlimitedPublicWrites` that `publicWrites` does not name, is a boot warning (check `unknown-pipeline`); the
+default entries `me` and `logout` are left out. `unknownPipelineWarnings` in `./impl` exposes the rule.
 Step: `authz.require:<permission>` – passes without identity if `anonymous` grants it, else
 `UNAUTHENTICATED`; `FORBIDDEN` when neither the identity's roles nor `anonymous` grant the permission.
 Step: `authz.describePipelineAccess` – writes `result.pipelineAccess`: for every booted pipeline,
@@ -145,6 +148,7 @@ Not included: ownership/resource checks (the `resource` argument is ignored), ro
 | `rolelessPipelines` | array | no | `["me","logout"]` |
 | `publicWrites` | array | no | `[]` |
 | `permissionlessPipelines` | array | no | `["me","logout"]` |
+| `unlimitedPublicWrites` | array | no | `[]` |
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|

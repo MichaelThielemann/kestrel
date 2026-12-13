@@ -3,11 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import type { BootCheck, BootProblem, BootWarning, ModuleDefinition, PipelineDefinition, StepDescriptions } from "@michaelthielemann/kestrel";
+import type { BootCheck, BootProblem, BootWarning, Manifest, ModuleDefinition, PipelineDefinition, PipelineStepManifest, StepDescription, StepDescriptions, StepManifest } from "@michaelthielemann/kestrel";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { applyEdits } from "./apply.ts";
 import type { ModelFieldsLocator, StepListLocator } from "./edits.ts";
 import type { LoadedProject, RuleContext } from "./plugin.ts";
+import type { Finding } from "./report.ts";
 import { upgradingDocs } from "./ruleHelpers.ts";
 import { readFileOrUndefined } from "./rules.ts";
 import { busSubscriberQueueRule, ctxDoneTerminalOutputRule, deliveryDependentsRule, trustedProxiesRule } from "./ruleInfo.ts";
@@ -302,47 +303,135 @@ describe("info rules", () => {
 });
 
 describe("pipelines/public-write", () => {
-  const warning = (check: string, pipeline: string, module = "authz/roles"): BootWarning => ({ code: "module-warning", message: `authz/roles: ${check} ${pipeline}`, module, check, pipeline });
+  const AUTHZ_USE = "@michaelthielemann/kestrel-authz-roles";
+  const authz = (config: Record<string, unknown> = {}) => ({ use: AUTHZ_USE, config: { roles: { editor: ["*"] }, anonymous: ["records.read"], ...config } });
+  const step = (spec: string, description: Partial<StepDescription> = {}): PipelineStepManifest => ({ spec, name: spec.split(":")[0]!, module: `${spec.split(".")[0]!}/test`, description: { summary: spec, reads: [], writes: [], ...description } });
+  const identify = step("records.signIn", { effect: "none" });
+  const read = step("records.get", { effect: "read" });
+  const write = step("records.remove", { effect: "write" });
+  const undeclared = step("records.legacy");
+  const gate = step("authn.requireUser", { effect: "read", security: "required" });
+  const limit = step("ratelimit.check:login", { effect: "write" });
 
-  it("turns authz-roles' public-write warnings into manual boot-tier errors and its rate-limit warnings into warnings, naming the pipeline and its file", async () => {
+  function manifestOf(pipelines: Array<[name: string, route: string, steps: PipelineStepManifest[]]>, rateLimit = false): Manifest {
+    const all = pipelines.flatMap(([, , steps]) => steps);
+    const steps = [...new Map(all.map((s): [string, StepManifest] => [s.name, { name: s.name, module: s.module, factory: false, description: s.description }])).values()];
+    return {
+      core: { version: "7.0.0" },
+      contracts: [],
+      modules: [],
+      steps: rateLimit ? [...steps, { name: "ratelimit.check", module: "ratelimit/memory", factory: true, description: { summary: "", reads: [], writes: [], effect: "write" } }] : steps.filter((s) => s.name !== "ratelimit.check"),
+      pipelines: pipelines.map(([name, , steps]) => ({ name, steps })),
+      triggers: { http: pipelines.map(([pipeline, route]) => ({ method: route.split(" ")[0]!, path: route.split(" ")[1]!, pipeline })), events: [], crons: [] },
+      warnings: [],
+    };
+  }
+
+  const checked = (manifest: Manifest, errors: BootProblem[] = [], warnings: BootWarning[] = []): BootCheck => ({ errors, warnings, notChecked: [], manifest });
+  const rows = (findings: readonly Finding[]) => findings.map((f) => [f.id, f.severity, f.tier, f.fix.kind]);
+
+  it("reports a GET pipeline that reaches a write step or a step without an effect, and one whose gate comes after the write, as errors naming the pipeline and its file", async () => {
     const file = join(dir, "pipelines.ts");
-    await writeFile(file, 'definePipeline({ name: "removePage", steps: ["content.remove:pages"] });\n');
-    const p = await project({ pipelines: [{ name: "removePage", steps: ["content.remove:pages"] }, { name: "login", steps: ["authn.login"] }], pipelineFiles: { removePage: file } });
-    const check: BootCheck = { errors: [], warnings: [warning("public-write", "removePage"), warning("public-write-rate-limit", "login")], notChecked: [] };
-    const findings = await publicWriteRule.check(contextFor(p, { check }));
-    expect(findings.map((f) => [f.id, f.severity, f.tier, f.fix.kind])).toEqual([
-      ["pipelines/public-write:public-write:removePage", "error", "boot", "manual"],
-      ["pipelines/public-write:public-write-rate-limit:login", "warning", "boot", "manual"],
+    await writeFile(file, 'definePipeline({ name: "removeOnGet", steps: ["records.signIn", "records.remove"] });\n');
+    const p = await project({ configModules: [authz()], pipelineFiles: { removeOnGet: file } });
+    const manifest = manifestOf([
+      ["removeOnGet", "GET /records/remove", [identify, write]],
+      ["legacyOnGet", "GET /records/legacy", [undeclared]],
+      ["lateGate", "DELETE /records/:id", [write, gate]],
+      ["gated", "DELETE /records/gated/:id", [gate, write]],
     ]);
-    expect(findings[0]?.where).toEqual({ module: "authz/roles", pipeline: "removePage", file });
-    expect(findings[0]?.message).toBe("authz/roles: public-write removePage");
-    expect(findings[0]?.suggestion).toContain("publicWrites");
+    const findings = await publicWriteRule.check(contextFor(p, { check: checked(manifest) }));
+    expect(rows(findings)).toEqual([
+      ["pipelines/public-write:public-write:removeOnGet", "error", "boot", "manual"],
+      ["pipelines/public-write:public-write:legacyOnGet", "error", "boot", "manual"],
+      ["pipelines/public-write:public-write:lateGate", "error", "boot", "manual"],
+    ]);
+    expect(findings[0]?.where).toEqual({ module: "authz/roles", pipeline: "removeOnGet", file });
+    expect(findings[0]?.message).toContain('pipeline "removeOnGet" (GET /records/remove) lets a caller without an identity reach records.remove, which writes');
+    expect(findings[1]?.message).toContain("reach records.legacy, which declares no effect, which counts as a write");
     expect(findings[0]?.suggestion).toContain("authn.requireUser and authz.requireRole");
-    expect(findings[1]?.suggestion).toBe('put ratelimit.check:<bucket> first in "login"');
+    expect(findings[0]?.suggestion).toContain("publicWrites");
     expect(findings[0]?.docs).toBe(upgradingDocs("pipelines-public-write"));
   });
 
-  it("lists a missing-permission warning with the permission hint and the same docs anchor", async () => {
-    const p = await project({ pipelines: [{ name: "listUsers", steps: ["authn.requireUser", "authz.requireRole"] }] });
-    const check: BootCheck = { errors: [], warnings: [warning("missing-permission", "listUsers")], notChecked: [] };
-    const findings = await publicWriteRule.check(contextFor(p, { check }));
-    expect(findings.map((f) => [f.id, f.severity, f.tier, f.fix.kind])).toEqual([["pipelines/public-write:missing-permission:listUsers", "warning", "boot", "manual"]]);
-    expect(findings[0]?.suggestion).toBe('add authz.require:<permission> for what "listUsers" does, or name the pipeline in authz-roles\' permissionlessPipelines when every signed-in account may run it');
-    expect(findings[0]?.docs).toBe(upgradingDocs("pipelines-public-write"));
+  it("reports nothing for a POST pipeline that only reads, a GET pipeline that reads, or a pipeline publicWrites names", async () => {
+    const manifest = manifestOf([
+      ["search", "POST /records/search", [identify, read]],
+      ["readRecord", "GET /records/:id", [identify, read]],
+      ["removeRecord", "DELETE /records/:id", [identify, write]],
+    ]);
+    const p = await project({ configModules: [authz({ publicWrites: ["removeRecord"] })] });
+    expect(await publicWriteRule.check(contextFor(p, { check: checked(manifest) }))).toEqual([]);
+  });
+
+  it("reports a publicWrites pipeline without ratelimit.check up front as an error while a module registers it, unless unlimitedPublicWrites names it", async () => {
+    const pipelines: Array<[string, string, PipelineStepManifest[]]> = [
+      ["login", "POST /login", [write]],
+      ["limitedLogin", "POST /login/limited", [limit, write]],
+    ];
+    const listed = authz({ publicWrites: ["login", "limitedLogin"] });
+    const p = await project({ configModules: [listed] });
+    const findings = await publicWriteRule.check(contextFor(p, { check: checked(manifestOf(pipelines, true)) }));
+    expect(rows(findings)).toEqual([["pipelines/public-write:public-write-rate-limit:login", "error", "boot", "manual"]]);
+    expect(findings[0]?.message).toContain("put ratelimit.check:<bucket> first, or name the pipeline in unlimitedPublicWrites when something in front of the server limits it");
+    expect(findings[0]?.suggestion).toBe('put ratelimit.check:<bucket> first in "login", or name the pipeline in authz-roles\' unlimitedPublicWrites when something in front of the server limits it');
+    const named = await project({ configModules: [authz({ publicWrites: ["login", "limitedLogin"], unlimitedPublicWrites: ["login"] })] });
+    expect(await publicWriteRule.check(contextFor(named, { check: checked(manifestOf(pipelines, true)) }))).toEqual([]);
+    expect(await publicWriteRule.check(contextFor(p, { check: checked(manifestOf(pipelines, false)) }))).toEqual([]);
+  });
+
+  it("computes no public-write from a manifest whose steps declare no effect, and lists the boot warnings of a 6.x authz-roles as errors", async () => {
+    const bare = (s: PipelineStepManifest): PipelineStepManifest => ({ ...s, description: { summary: s.spec, reads: [], writes: [] } });
+    const manifest = manifestOf([
+      ["readRecord", "GET /records/:id", [bare(identify), bare(read)]],
+      ["removeRecord", "DELETE /records/:id", [bare(identify), bare(write)]],
+    ]);
+    const p = await project({ configModules: [authz()] });
+    const warnings: BootWarning[] = [
+      { code: "module-warning", module: "authz/roles", check: "public-write", pipeline: "removeRecord", message: "authz/roles: removeRecord lets a caller without an identity through" },
+      { code: "module-warning", module: "authz/roles", check: "public-write-rate-limit", pipeline: "login", message: "authz/roles: login skips ratelimit.check" },
+    ];
+    const findings = await publicWriteRule.check(contextFor(p, { check: checked(manifest, [], warnings) }));
+    expect(rows(findings)).toEqual([
+      ["pipelines/public-write:public-write:removeRecord", "error", "boot", "manual"],
+      ["pipelines/public-write:public-write-rate-limit:login", "error", "boot", "manual"],
+    ]);
+    expect(findings[0]?.message).toBe("authz/roles: removeRecord lets a caller without an identity through");
+  });
+
+  it("reads authz-roles' attach-failed lines when there is no manifest, one finding per line it knows, its message the line", async () => {
+    const p = await project({ configModules: [authz()] });
+    const lines = [
+      'authz/roles: pipeline "removeRecord" (DELETE /records/:id) lets a caller without an identity reach records.remove, which writes – run authn.requireUser and authz.requireRole before that step, or name the pipeline in publicWrites when it is meant to be reachable without signing in',
+      'authz/roles: pipeline "login" is in publicWrites but does not run ratelimit.check before its first step outside ratelimit, so a caller without an identity can repeat it without limit – put ratelimit.check:<bucket> first, or name the pipeline in unlimitedPublicWrites when something in front of the server limits it',
+      'authz/roles: pipeline "listUsers" needs a signed-in caller (authn.requireUser) but does not run authz.requireRole after it',
+    ];
+    const error: BootProblem = { code: "attach-failed", owner: "authz/roles", module: "authz/roles", reason: `attach() threw: ${lines.join("\n")}` };
+    const findings = await publicWriteRule.check(contextFor(p, { check: bootCheck([error]) }));
+    expect(rows(findings)).toEqual([
+      ["pipelines/public-write:public-write:removeRecord", "error", "boot", "manual"],
+      ["pipelines/public-write:public-write-rate-limit:login", "error", "boot", "manual"],
+    ]);
+    expect(findings.map((f) => f.message)).toEqual(lines.slice(0, 2));
   });
 
   it("lists an exception list entry that names no pipeline as a warning", async () => {
     const p = await project({ pipelines: [{ name: "login", steps: ["authn.login"] }] });
-    const check: BootCheck = { errors: [], warnings: [warning("unknown-pipeline", "logn")], notChecked: [] };
-    const findings = await publicWriteRule.check(contextFor(p, { check }));
-    expect(findings.map((f) => [f.id, f.severity, f.fix.kind])).toEqual([["pipelines/public-write:unknown-pipeline:logn", "warning", "manual"]]);
+    const warning: BootWarning = { code: "module-warning", module: "authz/roles", check: "unknown-pipeline", pipeline: "logn", message: 'authz/roles: publicWrites names "logn", which is no booted pipeline' };
+    const findings = await publicWriteRule.check(contextFor(p, { check: bootCheck([], [warning]) }));
+    expect(rows(findings)).toEqual([["pipelines/public-write:unknown-pipeline:logn", "warning", "boot", "manual"]]);
     expect(findings[0]?.suggestion).toBe('correct the entry "logn" to the name of a pipeline, or remove it');
   });
 
-  it("ignores another module's warnings, an unknown check and other codes", async () => {
+  it("ignores another module's warnings and errors, an unknown check and other codes", async () => {
     const p = await project({});
-    const check: BootCheck = { errors: [], warnings: [warning("public-write", "x", "other/module"), warning("constructor", "x"), { code: "unemitted-event", message: "m", pipeline: "x", event: "e" }], notChecked: [] };
-    expect(await publicWriteRule.check(contextFor(p, { check }))).toEqual([]);
+    const warnings: BootWarning[] = [
+      { code: "module-warning", module: "other/module", check: "public-write", pipeline: "x", message: "m" },
+      { code: "module-warning", module: "authz/roles", check: "missing-permission", pipeline: "x", message: "m" },
+      { code: "unemitted-event", message: "m", pipeline: "x", event: "e" },
+    ];
+    const error: BootProblem = { code: "attach-failed", owner: "other/module", module: "other/module", reason: 'attach() threw: authz/roles: pipeline "x" (GET /x) lets a caller without an identity reach x.y, which writes' };
+    expect(await publicWriteRule.check(contextFor(p, { check: bootCheck([error], warnings) }))).toEqual([]);
   });
 });
 

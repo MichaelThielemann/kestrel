@@ -26,6 +26,7 @@ export const configSchema = z
     rolelessPipelines: z.array(z.string().min(1)).default([...DEFAULT_ROLELESS_PIPELINES]).describe("Pipelines that need a signed-in caller but serve an account without a configured role; every other such pipeline must run authz.requireRole"),
     publicWrites: z.array(z.string().min(1)).default([]).describe("Pipelines an HTTP trigger runs that are meant to let a caller without an identity change state, such as a login; boot fails for every other pipeline an HTTP trigger runs in which such a caller reaches a step that writes"),
     permissionlessPipelines: z.array(z.string().min(1)).default([...DEFAULT_ROLELESS_PIPELINES]).describe("Pipelines an HTTP trigger runs that need a signed-in caller and may run without an authz.require step, so that any account with a configured role may call them; every other such pipeline is reported as a boot warning"),
+    unlimitedPublicWrites: z.array(z.string().min(1)).default([]).describe("Pipelines in publicWrites that run without ratelimit.check up front on purpose, because something in front of the server limits them; while a module registers ratelimit.check, boot fails for every other pipeline in publicWrites that does not run it before its first step outside ratelimit"),
   })
   .strict()
   .superRefine((config, issues) => {

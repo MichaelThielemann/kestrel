@@ -139,7 +139,9 @@ In both cases: only pipelines with a trigger are reachable from outside.
    checks there that every pipeline running an `anonymous: "required"` step lets anonymous callers
    through, and that every pipeline an anonymous caller reaches over HTTP ends with `authz.fields`
    and fits the field grants, and that no HTTP pipeline its `publicWrites` does not name lets a
-   caller without an identity reach a step whose `effect` is `write` or missing; it warns through
+   caller without an identity reach a step whose `effect` is `write` or missing, and, while a
+   module registers `ratelimit.check`, that every pipeline in `publicWrites` its
+   `unlimitedPublicWrites` does not name runs that step first; it warns through
    `warn()` about an HTTP pipeline that needs a signed-in caller but runs no `authz.require` step
    that its `permissionlessPipelines` does not name, and about an exception list entry that names
    no pipeline. `mfa/totp` refuses a pipeline that runs `authn.login` without `mfa.check` right

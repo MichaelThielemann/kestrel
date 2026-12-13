@@ -4,7 +4,7 @@ import { authzContractTests } from "@michaelthielemann/kestrel-contracts/authz.c
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { createContext } from "@michaelthielemann/kestrel/context";
 import type { Deps } from "@michaelthielemann/kestrel/defineModule";
-import { anonymousCan, anonymousPipelines, anonymousWrite, answersOf, assertAnonymousAccess, createAuthzRoles, fieldGrantProblems, fieldSet, matches, missingPermissionWarnings, publicWriteProblems, publicWriteWarnings, requiredPermissions, unknownPipelineWarnings, type Config, type GateWarning } from "./impl.ts";
+import { anonymousCan, anonymousPipelines, anonymousWrite, answersOf, assertAnonymousAccess, createAuthzRoles, fieldGrantProblems, fieldSet, matches, missingPermissionWarnings, publicWriteProblems, publicWriteRateLimitProblems, rateLimitedUpFront, requiredPermissions, unknownPipelineWarnings, type Config, type GateWarning } from "./impl.ts";
 import module from "./module.ts";
 
 const config = { roles: { admin: ["*"], editor: ["pages.*", "media.read"] }, roleClaim: "roles", anonymous: ["pages.read"] };
@@ -524,12 +524,17 @@ describe("publicWriteProblems", () => {
   });
 });
 
-describe("publicWriteWarnings", () => {
+describe("publicWriteRateLimitProblems", () => {
   const config: Config = { roles: { editor: ["pages.*"] }, roleClaim: "roles", anonymous: ["pages.read"] };
   const login = described("authn.login", { writes: ["identity", "result"], effect: "write" });
   const limit = described("ratelimit.check:login", { writes: [], effect: "write" });
+  const pipelines: Array<[string, Array<PipelineManifest["steps"][number]>]> = [
+    ["login", [login]],
+    ["limited", [limit, login]],
+    ["late", [login, limit]],
+  ];
 
-  function writeManifest(pipelines: Array<[string, Array<PipelineManifest["steps"][number]>]>, rateLimit: boolean): Manifest {
+  function writeManifest(rateLimit: boolean): Manifest {
     return {
       ...fieldManifest(pipelines, []),
       steps: rateLimit ? [{ name: "ratelimit.check", module: "ratelimit/memory", factory: true, description: { summary: "", reads: [], writes: [], effect: "write" } }] : [],
@@ -538,27 +543,29 @@ describe("publicWriteWarnings", () => {
   }
 
   it("reports a publicWrites pipeline without ratelimit.check before its first step outside ratelimit, only when a module registers ratelimit.check", () => {
-    const pipelines: Array<[string, Array<PipelineManifest["steps"][number]>]> = [
-      ["login", [login]],
-      ["limited", [limit, login]],
-      ["late", [login, limit]],
-    ];
     const listed = { ...config, publicWrites: ["login", "limited", "late"] };
-    expect(publicWriteWarnings(listed, writeManifest(pipelines, false))).toEqual([]);
-    const warnings = publicWriteWarnings(listed, writeManifest(pipelines, true));
-    expect(warnings.map((w) => [w.check, w.pipeline])).toEqual([["public-write-rate-limit", "login"], ["public-write-rate-limit", "late"]]);
-    expect(warnings[0]?.message).toBe('authz/roles: pipeline "login" is in publicWrites but does not run ratelimit.check before its first step outside ratelimit – put ratelimit.check:<bucket> first, so that a caller without an identity cannot repeat it without limit');
+    expect(publicWriteRateLimitProblems(listed, writeManifest(false))).toEqual([]);
+    const problems = publicWriteRateLimitProblems(listed, writeManifest(true));
+    expect(problems.map((line) => /pipeline "([^"]+)"/.exec(line)?.[1])).toEqual(["login", "late"]);
+    expect(problems[0]).toBe('authz/roles: pipeline "login" is in publicWrites but does not run ratelimit.check before its first step outside ratelimit, so a caller without an identity can repeat it without limit – put ratelimit.check:<bucket> first, or name the pipeline in unlimitedPublicWrites when something in front of the server limits it');
   });
 
-  it("reports the warnings through warn from attach, and attaches without warn", () => {
-    const manifest = writeManifest([["login", [login]]], true);
-    const reported: unknown[] = [];
-    const authz = createAuthzRoles({ ...config, publicWrites: ["login"] });
+  it("leaves out a pipeline unlimitedPublicWrites names", () => {
+    const problems = publicWriteRateLimitProblems({ ...config, publicWrites: ["login", "limited", "late"], unlimitedPublicWrites: ["login"] }, writeManifest(true));
+    expect(problems.map((line) => /pipeline "([^"]+)"/.exec(line)?.[1])).toEqual(["late"]);
+  });
+
+  it("stops attach with every such pipeline, and attaches once each is limited or named", () => {
+    const manifest = writeManifest(true);
     const introspection = { describe: () => manifest, observe: () => () => {}, health: () => ({ ok: true, restartRequired: false, modules: [] }) };
-    authz.attach({ ...introspection, warn: (warning) => reported.push(warning) })();
-    expect(reported).toEqual(publicWriteWarnings({ ...config, publicWrites: ["login"] }, manifest));
-    expect(reported).toHaveLength(1);
-    expect(() => authz.attach(introspection)()).not.toThrow();
+    expect(() => createAuthzRoles({ ...config, publicWrites: ["login", "limited", "late"] }).attach(introspection)).toThrow(/pipeline "login" is in publicWrites[^\n]*\n[^\n]*pipeline "late" is in publicWrites/);
+    expect(() => createAuthzRoles({ ...config, publicWrites: ["login", "limited", "late"], unlimitedPublicWrites: ["login", "late"] }).attach(introspection)()).not.toThrow();
+  });
+
+  it("tells ratelimit.check up front from one after the first other step", () => {
+    expect(rateLimitedUpFront([{ name: "ratelimit.peek" }, { name: "ratelimit.check" }, { name: "authn.login" }])).toBe(true);
+    expect(rateLimitedUpFront([{ name: "authn.login" }, { name: "ratelimit.check" }])).toBe(false);
+    expect(rateLimitedUpFront([])).toBe(false);
   });
 });
 
@@ -572,6 +579,14 @@ describe("unknownPipelineWarnings", () => {
       { check: "unknown-pipeline", pipeline: "logn", message: 'authz/roles: publicWrites names "logn", which is no booted pipeline – correct the name or remove the entry' },
       { check: "unknown-pipeline", pipeline: "mee", message: 'authz/roles: rolelessPipelines names "mee", which is no booted pipeline – correct the name or remove the entry' },
       { check: "unknown-pipeline", pipeline: "profile", message: 'authz/roles: permissionlessPipelines names "profile", which is no booted pipeline – correct the name or remove the entry' },
+    ]);
+  });
+
+  it("names an entry of unlimitedPublicWrites that no booted pipeline has or that publicWrites does not name", () => {
+    const warnings = unknownPipelineWarnings({ ...config, publicWrites: ["login"], unlimitedPublicWrites: ["login", "me", "logn"] }, manifest);
+    expect(warnings).toEqual([
+      { check: "unknown-pipeline", pipeline: "logn", message: 'authz/roles: unlimitedPublicWrites names "logn", which is no booted pipeline – correct the name or remove the entry' },
+      { check: "unknown-pipeline", pipeline: "me", message: 'authz/roles: unlimitedPublicWrites names "me", which publicWrites does not name – add it to publicWrites as well, or remove the entry' },
     ]);
   });
 

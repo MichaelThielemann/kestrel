@@ -22,6 +22,8 @@ export interface Config {
   publicWrites?: readonly string[];
   /** Pipelines that need a signed-in caller and may run without an `authz.require` step: any account with a configured role may call them; every other such pipeline an HTTP trigger runs is reported. */
   permissionlessPipelines?: readonly string[];
+  /** Pipelines in `publicWrites` that run without `ratelimit.check` up front on purpose, because something in front of the server limits them; see {@link publicWriteRateLimitProblems}. */
+  unlimitedPublicWrites?: readonly string[];
 }
 
 /** The pipelines open to any signed-in account unless config says otherwise: reading one's own identity and signing out. */
@@ -313,7 +315,7 @@ export function fieldGrantProblems(config: Config, manifest: Pick<Manifest, "pip
 
 /** A condition `attach` reports as a boot warning; `check` names the check that found it. */
 export interface GateWarning {
-  check: "public-write-rate-limit" | "missing-permission" | "unknown-pipeline";
+  check: "missing-permission" | "unknown-pipeline";
   pipeline: string;
   message: string;
 }
@@ -372,28 +374,36 @@ export function publicWriteProblems(config: Config, manifest: Pick<Manifest, "pi
   return problems;
 }
 
-/**
- * `public-write-rate-limit`: when a module registers `ratelimit.check`, one warning per pipeline in `publicWrites`
- * that does not run it before its first step outside `ratelimit.*`.
- */
-export function publicWriteWarnings(config: Config, manifest: Pick<Manifest, "pipelines" | "steps">): GateWarning[] {
-  if (!manifest.steps.some((step) => step.name === "ratelimit.check")) return [];
-  const listed = new Set(config.publicWrites ?? []);
-  const warnings: GateWarning[] = [];
-  for (const pipeline of manifest.pipelines) {
-    if (!listed.has(pipeline.name)) continue;
-    const firstWork = pipeline.steps.findIndex((step) => !step.name.startsWith("ratelimit."));
-    const leading = firstWork === -1 ? pipeline.steps : pipeline.steps.slice(0, firstWork);
-    if (!leading.some((step) => step.name === "ratelimit.check")) {
-      warnings.push({ check: "public-write-rate-limit", pipeline: pipeline.name, message: `authz/roles: pipeline "${pipeline.name}" is in publicWrites but does not run ratelimit.check before its first step outside ratelimit – put ratelimit.check:<bucket> first, so that a caller without an identity cannot repeat it without limit` });
-    }
+/** Whether `steps` run `ratelimit.check` before their first step outside `ratelimit.*`. */
+export function rateLimitedUpFront(steps: ReadonlyArray<{ name: string }>): boolean {
+  for (const step of steps) {
+    if (step.name === "ratelimit.check") return true;
+    if (!step.name.startsWith("ratelimit.")) return false;
   }
-  return warnings;
+  return false;
 }
 
 /**
- * `unknown-pipeline`: one warning per entry of `publicWrites`, `rolelessPipelines` and `permissionlessPipelines`
- * that names no booted pipeline, such as a misspelt name. The default entries `me` and `logout` are left out.
+ * `public-write-rate-limit`: when a module registers `ratelimit.check`, one problem per booted pipeline in
+ * `publicWrites` that does not run it before its first step outside `ratelimit.*` ({@link rateLimitedUpFront}),
+ * unless config names it in `unlimitedPublicWrites`. Without such a module nothing is reported.
+ */
+export function publicWriteRateLimitProblems(config: Config, manifest: Pick<Manifest, "pipelines" | "steps">): string[] {
+  if (!manifest.steps.some((step) => step.name === "ratelimit.check")) return [];
+  const listed = new Set(config.publicWrites ?? []);
+  const unlimited = new Set(config.unlimitedPublicWrites ?? []);
+  const problems: string[] = [];
+  for (const pipeline of manifest.pipelines) {
+    if (!listed.has(pipeline.name) || unlimited.has(pipeline.name) || rateLimitedUpFront(pipeline.steps)) continue;
+    problems.push(`authz/roles: pipeline "${pipeline.name}" is in publicWrites but does not run ratelimit.check before its first step outside ratelimit, so a caller without an identity can repeat it without limit – put ratelimit.check:<bucket> first, or name the pipeline in unlimitedPublicWrites when something in front of the server limits it`);
+  }
+  return problems;
+}
+
+/**
+ * `unknown-pipeline`: one warning per entry of `publicWrites`, `rolelessPipelines`, `permissionlessPipelines` and
+ * `unlimitedPublicWrites` that names no booted pipeline, such as a misspelt name, and per entry of
+ * `unlimitedPublicWrites` that `publicWrites` does not name. The default entries `me` and `logout` are left out.
  */
 export function unknownPipelineWarnings(config: Config, manifest: Pick<Manifest, "pipelines">): GateWarning[] {
   const booted = new Set(manifest.pipelines.map((pipeline) => pipeline.name));
@@ -401,6 +411,7 @@ export function unknownPipelineWarnings(config: Config, manifest: Pick<Manifest,
     ["publicWrites", config.publicWrites ?? [], []],
     ["rolelessPipelines", config.rolelessPipelines ?? [], DEFAULT_ROLELESS_PIPELINES],
     ["permissionlessPipelines", config.permissionlessPipelines ?? [], DEFAULT_ROLELESS_PIPELINES],
+    ["unlimitedPublicWrites", config.unlimitedPublicWrites ?? [], []],
   ];
   const warnings: GateWarning[] = [];
   for (const [list, names, defaults] of lists) {
@@ -408,6 +419,11 @@ export function unknownPipelineWarnings(config: Config, manifest: Pick<Manifest,
       if (booted.has(name) || defaults.includes(name)) continue;
       warnings.push({ check: "unknown-pipeline", pipeline: name, message: `authz/roles: ${list} names "${name}", which is no booted pipeline – correct the name or remove the entry` });
     }
+  }
+  const listed = new Set(config.publicWrites ?? []);
+  for (const name of new Set(config.unlimitedPublicWrites ?? [])) {
+    if (!booted.has(name) || listed.has(name)) continue;
+    warnings.push({ check: "unknown-pipeline", pipeline: name, message: `authz/roles: unlimitedPublicWrites names "${name}", which publicWrites does not name – add it to publicWrites as well, or remove the entry` });
   }
   return warnings;
 }
@@ -440,7 +456,7 @@ export interface AuthzRoles extends Authz {
   fieldsFor(identity: Identity | undefined, resource: string): "all" | FieldTree | undefined;
   /** See {@link answersOf}. */
   answersOf(resource: string): Record<string, string[]>;
-  /** Checks the booted pipelines: reports {@link publicWriteWarnings}, {@link missingPermissionWarnings} and {@link unknownPipelineWarnings} through `kestrel.warn` and throws on every other problem, {@link publicWriteProblems} included, one per line. */
+  /** Checks the booted pipelines: reports {@link missingPermissionWarnings} and {@link unknownPipelineWarnings} through `kestrel.warn` and throws on every other problem, {@link publicWriteProblems} and {@link publicWriteRateLimitProblems} included, one per line. */
   attach(kestrel: AttachContext): Detach;
   /** Per booted pipeline: `granted` when the caller passes every `authz.require` step, `denied` when it fails one, `unknown` when the pipeline has none. Without an identity the `anonymous` grants decide, as in `authz.require`; a signed-in caller holds its roles' grants and the `anonymous` ones. */
   describePipelineAccess(identity: Identity | undefined): Record<string, PipelineVerdict>;
@@ -483,9 +499,9 @@ export function createAuthzRoles(config: Config): AuthzRoles {
     },
     attach(kestrel) {
       const manifest = kestrel.describe();
-      for (const warning of [...publicWriteWarnings(config, manifest), ...missingPermissionWarnings(config, manifest), ...unknownPipelineWarnings(config, manifest)]) kestrel.warn?.(warning);
+      for (const warning of [...missingPermissionWarnings(config, manifest), ...unknownPipelineWarnings(config, manifest)]) kestrel.warn?.(warning);
       assertAnonymousAccess(config, manifest);
-      const problems = [...publicWriteProblems(config, manifest), ...roleGateProblems(config, manifest), ...fieldGrantProblems(config, manifest)];
+      const problems = [...publicWriteProblems(config, manifest), ...publicWriteRateLimitProblems(config, manifest), ...roleGateProblems(config, manifest), ...fieldGrantProblems(config, manifest)];
       if (problems.length > 0) throw new Error(problems.join("\n"));
       gates = new Map(manifest.pipelines.map((p): [string, readonly string[]] => [p.name, requiredPermissions(p)]));
       return () => {

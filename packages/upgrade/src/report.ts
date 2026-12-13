@@ -65,6 +65,14 @@ export function whereOf(fields: MaybeLocation): FindingLocation {
   return Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
 }
 
+/** Whether every line of `problem`'s reason, past a leading `attach() threw: `, is the message of a finding for the same module, so the findings already say all it says. */
+export function everyLineReported(findings: readonly Finding[], problem: { module?: string; reason: string }): boolean {
+  const module = problem.module;
+  if (module === undefined) return false;
+  const messages = new Set(findings.filter((f) => f.where.module === module).map((f) => f.message));
+  return problem.reason.replace(/^attach\(\) threw: /, "").split("\n").every((line) => messages.has(line));
+}
+
 export function summarize(findings: readonly Finding[]): UpgradeReport["summary"] {
   const summary = { error: 0, warning: 0, info: 0, auto: 0, ask: 0, manual: 0 };
   for (const f of findings) {

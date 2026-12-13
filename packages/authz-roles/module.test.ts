@@ -707,6 +707,62 @@ describe("authz/roles: a pipeline whose write step a caller without an identity 
   });
 });
 
+function rateLimitModule() {
+  return defineModule({
+    name: "ratelimit/stub",
+    provides: [],
+    requires: [],
+    configSchema: z.object({}).strict(),
+    async setup() {
+      return {};
+    },
+    steps: () => ({ check: async (ctx: Context) => ok(ctx) }),
+    describe: () => ({ check: { effect: "write", summary: "counts the request towards a limit", reads: [], writes: [] } }),
+  });
+}
+
+describe("authz/roles: a publicWrites pipeline without ratelimit.check up front stops boot while a module registers it", () => {
+  const bootPublic = (authzConfig: Record<string, unknown>, steps: string[], withLimiter = true) =>
+    bootKestrel({
+      config: {
+        modules: [{ use: "./records.ts", config: {} }, ...(withLimiter ? [{ use: "./ratelimit.ts", config: {} }] : []), { use: "@michaelthielemann/kestrel-authz-roles", config: authzConfig }],
+        triggers: [{ http: "POST /records", pipeline: "addRecord" }],
+        http: null,
+      },
+      modules: [recordsModule(), ...(withLimiter ? [rateLimitModule()] : []), module],
+      pipelines: [definePipeline({ name: "addRecord", steps })],
+      logger: silentLogger,
+    });
+  const grants = { roles: { editor: ["*"] }, anonymousFields: { records: ["id"] }, publicWrites: ["addRecord"] };
+  const unlimited = ["records.remove", "authz.fields:records?shape=item"];
+
+  it("fails with attach-failed naming the pipeline and both ways out", async () => {
+    const failure = await bootPublic(grants, unlimited).then(
+      () => undefined,
+      (err: unknown) => err,
+    );
+    expect(failure).toBeInstanceOf(KestrelBootError);
+    expect(failure).toMatchObject({ code: "attach-failed", module: "authz/roles" });
+    expect(String(failure)).toContain('pipeline "addRecord" is in publicWrites but does not run ratelimit.check before its first step outside ratelimit');
+    expect(String(failure)).toContain("put ratelimit.check:<bucket> first, or name the pipeline in unlimitedPublicWrites when something in front of the server limits it");
+  });
+
+  it("boots once ratelimit.check comes first or unlimitedPublicWrites names the pipeline", async () => {
+    const limited = await bootPublic(grants, ["ratelimit.check", ...unlimited]);
+    expect(limited.warnings).toEqual([]);
+    await limited.stop();
+    const named = await bootPublic({ ...grants, unlimitedPublicWrites: ["addRecord"] }, unlimited);
+    expect(named.warnings).toEqual([]);
+    await named.stop();
+  });
+
+  it("boots without a warning when no module registers ratelimit.check", async () => {
+    const kestrel = await bootPublic(grants, unlimited, false);
+    expect(kestrel.warnings).toEqual([]);
+    await kestrel.stop();
+  });
+});
+
 describe("authz/roles: an exception list entry naming no booted pipeline is a boot warning", () => {
   it("lands in kestrel.warnings as a module-warning of authz/roles", async () => {
     const kestrel = await bootRecordsSignedIn({ roles: { editor: ["*"] }, publicWrites: ["getRecrod"] }, [definePipeline({ name: "getRecord", steps: ["records.signIn", "authn.requireUser", "authz.requireRole", "authz.require:records.read", "records.get"] })]);
