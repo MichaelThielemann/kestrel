@@ -1,5 +1,5 @@
 import { loadHostPlugins, refusalMessage, scanHosts, selectHostPlugin } from "@michaelthielemann/kestrel-upgrade/hosts";
-import { PLUGIN_API_VERSION, type OpsFacts } from "@michaelthielemann/kestrel-upgrade/plugin";
+import { PLUGIN_API_VERSION, type OpsFacts, type OutdatedHost } from "@michaelthielemann/kestrel-upgrade/plugin";
 import { cliVersion } from "./usage.ts";
 
 /** The facts a project's host plugin contributes to the operations commands. */
@@ -15,8 +15,8 @@ async function inDirectory<T>(dir: string, body: () => Promise<T>): Promise<T> {
   }
 }
 
-/** The ops facts of the host plugin active for the project at `root`: none when the project has no host plugin, a message when a host plugin is refused or ambiguous. */
-export async function hostFacts(root: string): Promise<{ ok: true; facts: HostFacts } | { ok: false; message: string }> {
+/** The ops facts of the host plugin active for the project at `root`: none when the project has no host plugin, a message when a host plugin is refused or ambiguous. A host plugin built for another kestrel-cli is never loaded and contributes no facts; it is listed in `outdated`. */
+export async function hostFacts(root: string): Promise<{ ok: true; facts: HostFacts; outdated: OutdatedHost[] } | { ok: false; message: string }> {
   const version = cliVersion();
   const hosts = scanHosts(root, { cliVersion: version });
   if (hosts.refused.length > 0) return { ok: false, message: hosts.refused.map(refusalMessage).join("\n") };
@@ -27,6 +27,6 @@ export async function hostFacts(root: string): Promise<{ ok: true; facts: HostFa
     if (!selection.ok) return selection;
     const facts = (await selection.active?.plugin.ops?.(root)) ?? {};
     const { localBootEnv, secretEnvNames, storedDataSecretEnvNames, contentMigrations } = facts;
-    return { ok: true as const, facts: { ...(localBootEnv === undefined ? {} : { localBootEnv }), ...(secretEnvNames === undefined ? {} : { secretEnvNames }), ...(storedDataSecretEnvNames === undefined ? {} : { storedDataSecretEnvNames }), ...(contentMigrations === undefined ? {} : { contentMigrations }) } };
+    return { ok: true as const, outdated: hosts.outdated, facts: { ...(localBootEnv === undefined ? {} : { localBootEnv }), ...(secretEnvNames === undefined ? {} : { secretEnvNames }), ...(storedDataSecretEnvNames === undefined ? {} : { storedDataSecretEnvNames }), ...(contentMigrations === undefined ? {} : { contentMigrations }) } };
   });
 }

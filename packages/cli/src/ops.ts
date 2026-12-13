@@ -83,6 +83,13 @@ export async function runOpsCommand(command: "status" | "backup" | "restore" | "
       process.stderr.write(`kestrel ${command}: ${facts.message}\n`);
       return 2;
     }
+    for (const host of facts.outdated) {
+      if (command === "restore") {
+        process.stderr.write(`kestrel restore: ${host.message}; its stored-data keys are unknown, so this restore cannot tell whether a differing key would lock the project out\n`);
+        return 2;
+      }
+      process.stderr.write(`kestrel backup: ${host.message}; the backup goes on without that host's facts\n`);
+    }
     return ops.runOps([command, ...argv], { host: facts.facts });
   }
   if (ops.runUpdate === null) {

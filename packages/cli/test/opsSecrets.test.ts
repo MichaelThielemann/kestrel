@@ -131,7 +131,7 @@ describe("kestrel restore against the keys the host plugin names", () => {
 
 const REFUSED_PLUGIN = "export default 5;\n";
 
-describe("kestrel backup and restore with a host plugin that is is refused", () => {
+describe("kestrel backup and restore with a host plugin that is refused or built for another kestrel", () => {
   it("stops restore --backup before it changes anything when the host plugin is refused", async () => {
     writeProject([KEY], { plugin: REFUSED_PLUGIN });
     const result = await restore();
@@ -150,5 +150,21 @@ describe("kestrel backup and restore with a host plugin that is is refused", () 
       const result = await runCli(argv, { cwd: dir, nodeArgs: TRANSFORM, env: env() });
       expect(result.stderr, argv.join(" ")).not.toContain("refused as a kestrel plugin");
     }
+  }, 120_000);
+
+  it("stops restore --backup naming the host and its unknown stored-data keys when the host plugin is built for another kestrel", async () => {
+    writeProject([KEY], { engine: "^1.0.0" });
+    const result = await restore();
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain("example-host");
+    expect(result.stderr).toContain("stored-data keys are unknown");
+    expect(existsSync(join(dir, "marks", "stopped"))).toBe(false);
+  }, 120_000);
+
+  it("names a host plugin built for another kestrel and goes on with backup create", async () => {
+    writeProject([KEY], { engine: "^1.0.0" });
+    const result = await runCli(["backup", "create", "--env", "prod"], { cwd: dir, nodeArgs: TRANSFORM, env: env() });
+    expect(result.stderr).toContain("example-host");
+    expect(result.stderr).toContain("goes on without that host's facts");
   }, 120_000);
 });
