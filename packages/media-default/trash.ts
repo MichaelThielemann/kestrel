@@ -46,7 +46,7 @@ export function createTrash(rt: Runtime) {
     if (isErr(inSubtree)) return inSubtree;
     const movable = inSubtree.value.filter((item) => isReady(item) || item.status === TRASHED).map((item) => item.id);
     if (!exists.value && movable.length === 0) return ok(null);
-    const trashed = await rt.engine.api.trash(movable);
+    const trashed = await trash(movable);
     if (isErr(trashed)) return trashed;
     for (const item of inSubtree.value) {
       if (isReady(item) || !isLive(item) || item.location === null) continue;
