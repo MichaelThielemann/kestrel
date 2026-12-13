@@ -10,56 +10,18 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { logWarn } from "@michaelthielemann/kestrel/logger";
 import { noteRead } from "@michaelthielemann/kestrel/reads";
 import type { Runtime } from "./runtime.ts";
+import { AVAILABLE, COLLECTION, FOLDERS, IDS_CHUNK, LEGACY_KEYS, LIVE, MAX_SCAN_LIMIT, MEDIA_READ_TYPE, NAMING_STEPS, READY, REMOVING, SCAN_PAGE, STRIP_STORED_PAGE, STRIPPABLE_TYPES, SVG, TEXT_FIELDS, TRASHED, UNSTRIPPABLE_TYPES } from "./constants.ts";
 import type { Media, MediaError, MediaItem, MetadataStatus, MoveFailures, MoveOutcome, PreparedUpload, RestoreOutcome, StripStoredOutcome, Texts, TrashedItem, TrashOutcome, Upload, UploadedFile } from "./types.ts";
-import { AVAILABLE, COLLECTION, FOLDERS, IDS_CHUNK, LEGACY_KEYS, LIVE, MAX_SCAN_LIMIT, MAX_SUFFIX, MEDIA_READ_TYPE, NAMING_STEPS, READY, REMOVING, SCAN_PAGE, STRIP_STORED_PAGE, STRIPPABLE_TYPES, SVG, TEXT_FIELDS, TRASHED, UNSTRIPPABLE_TYPES } from "./constants.ts";
 import { checkPlainText, countableByStore, exportTargetPath, isLive, isNamingStep, isReady, isUploadStep, keyFor, matchesMediaKind, mediaFileOf, metadataStateOf, parentsOf, parseProvenance, safeFolder, sortItems, transientOnly, unsanitisedUpload, unstrippableMessage } from "./helpers.ts";
 import { imageSize } from "./imageSize.ts";
 import { searchMatches } from "./searchTexts.ts";
 import { stripImageMetadata } from "./stripMetadata.ts";
 import { nextTextOrigins, parseTextOriginPatch } from "./textOrigin.ts";
-import { canonicalIdOf, isCanonicalKey, nameFor, publicTreeOf, publicUrlOf, publishedFileOf, safeName, suffixedName } from "./names.ts";
+import { canonicalIdOf, isCanonicalKey, nameFor, publicTreeOf, publicUrlOf, publishedFileOf, safeName } from "./names.ts";
 
 export function createEngine(rt: Runtime) {
   const { config, blobs, db, logger, now, fallbackLocale, retentionMs } = rt.env;
   const { sanitizedRuns } = rt.state;
-
-  const removeItem = async (id: string): Promise<Result<void, MediaError>> => {
-    const found = await db.findOne<MediaItem>(COLLECTION, { id });
-    if (isErr(found)) return found;
-    if (found.value !== null) {
-      const item = found.value;
-      if (item.status !== REMOVING) {
-        const ended = await db.updateMany(COLLECTION, { id }, { status: REMOVING });
-        if (isErr(ended)) return ended;
-      }
-      if (config.publicCopy !== undefined) {
-        const droppedCopy = await blobs.remove(rt.locations.copyKey(id, publishedFileOf(item).name));
-        if (isErr(droppedCopy)) return droppedCopy;
-      }
-      const droppedBlob = await blobs.remove(item.key);
-      if (isErr(droppedBlob)) return droppedBlob;
-      const deleted = await db.deleteOne(COLLECTION, id);
-      if (isErr(deleted)) return deleted;
-    }
-    if (config.publicCopy !== undefined) {
-      const treePrefix = `${publicTreeOf(config)}${id}/`;
-      const listedCopy = await blobs.list(treePrefix);
-      if (isErr(listedCopy)) return listedCopy;
-      for (const info of listedCopy.value) {
-        if (info.key.slice(treePrefix.length).includes("/")) continue;
-        const removed = await blobs.remove(info.key);
-        if (isErr(removed)) return removed;
-      }
-    }
-    const privatePrefix = `${config.prefix}${id}/`;
-    const listedBlob = await blobs.list(privatePrefix);
-    if (isErr(listedBlob)) return listedBlob;
-    for (const info of listedBlob.value) {
-      const removed = await blobs.remove(info.key);
-      if (isErr(removed)) return removed;
-    }
-    return ok();
-  };
 
   async function startup(): Promise<void> {
     if (config.publicCopy !== undefined) {
@@ -94,121 +56,13 @@ export function createEngine(rt: Runtime) {
     }
     for (const id of interrupted) {
       try {
-        const finished = await removeItem(id);
+        const finished = await rt.removal.removeItem(id);
         if (isErr(finished)) logger.error("media/default: could not finish an interrupted delete at start", { id, error: finished.error.message });
       } catch (cause) {
         logger.error("media/default: could not finish an interrupted delete at start", { id, error: causeText(cause) });
       }
     }
   }
-
-  const dropCopy = async (item: MediaItem): Promise<Result<void, MediaError>> => {
-    if (config.publicCopy === undefined) return ok();
-    return blobs.remove(rt.locations.copyKey(item.id, publishedFileOf(item).name));
-  };
-
-  const writeCopy = async (id: string): Promise<Result<void, MediaError>> => {
-    if (config.publicCopy === undefined) return ok();
-    const row = await rt.rows.readyRow(id);
-    if (isErr(row) || row.value === null) return isErr(row) ? row : ok();
-    const item = row.value;
-    const original = await blobs.get(item.key);
-    if (isErr(original)) return original;
-    if (original.value === null) {
-      logger.error(`media/default: blob ${item.key} for ${item.id} is missing, its public copy was not written`, { id: item.id, key: item.key });
-      return ok();
-    }
-    const key = rt.locations.copyKey(item.id, publishedFileOf(item).name);
-    const put = await blobs.put(key, original.value, { contentType: rt.locations.publishedTypeOf(item) });
-    if (isErr(put)) return put;
-    const still = await rt.rows.readyRow(id);
-    if (isErr(still)) return still;
-    return still.value === null ? blobs.remove(key) : ok();
-  };
-
-  const bringBackInto = async (read: MediaItem): Promise<Result<{ filename: string; version: number } | { changed: MediaItem } | null, MediaError>> => {
-    const current = await db.findOne<MediaItem>(COLLECTION, { id: read.id });
-    if (isErr(current)) return current;
-    if (current.value?.status !== TRASHED) return ok(null);
-    const item = current.value;
-    const folderReady = await rt.locations.ensureFolder(item.folder);
-    if (isErr(folderReady)) return folderReady;
-    for (let attempt = 1; attempt <= MAX_SUFFIX; attempt += 1) {
-      const filename = attempt === 1 ? item.filename : suffixedName(item.filename, attempt);
-      const location = keyFor(item.folder, filename);
-      const released = await rt.locations.releaseFailed(location);
-      if (isErr(released)) return released;
-      const taken = await rt.locations.locationTaken(location, item.id);
-      if (isErr(taken)) return taken;
-      if (taken.value) continue;
-      const version = (item.trashVersion ?? 0) + 1;
-      const restored = await db.updateMany<Document>(COLLECTION, { id: item.id, status: TRASHED, folder: item.folder, trashVersion: item.trashVersion }, { status: "ready", trashedAt: null, location, filename, updatedAt: now(), trashVersion: version });
-      if (isErr(restored)) {
-        if (restored.error.code === "CONFLICT") continue;
-        return restored;
-      }
-      if (restored.value > 0) return ok({ filename, version });
-      const again = await db.findOne<MediaItem>(COLLECTION, { id: item.id });
-      if (isErr(again)) return again;
-      return ok(again.value?.status === TRASHED ? { changed: again.value } : null);
-    }
-    return err(rt.locations.locationConflict(keyFor(item.folder, item.filename)));
-  };
-
-  const bringBack = async (read: MediaItem): Promise<Result<{ filename: string; version: number } | null, MediaError>> => {
-    let item = read;
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      const back = await bringBackInto(item);
-      if (isErr(back)) return back;
-      const outcome = back.value;
-      if (outcome === null || !("changed" in outcome)) return ok(outcome);
-      item = outcome.changed;
-    }
-    return err(failure("TRANSIENT", `media/default: ${read.id} kept changing while it was restored – restore it again`));
-  };
-
-  const trashOne = async (id: string): Promise<Result<{ item: MediaItem; version: number; unchanged: boolean } | null, MediaError>> => {
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      const found = await db.findOne<MediaItem>(COLLECTION, { id });
-      if (isErr(found)) return found;
-      const item = found.value;
-      if (item === null || (!isReady(item) && item.status !== TRASHED)) return ok(null);
-      if (item.status === TRASHED) return ok({ item, version: item.trashVersion ?? 0, unchanged: true });
-      const at = now();
-      const version = (item.trashVersion ?? 0) + 1;
-      const moved = await db.updateMany<Document>(COLLECTION, { id, ...READY, trashVersion: item.trashVersion }, { status: TRASHED, trashedAt: at, location: null, updatedAt: at, trashVersion: version });
-      if (isErr(moved)) return moved;
-      if (moved.value > 0) return ok({ item, version, unchanged: false });
-    }
-    return err(failure("TRANSIENT", `media/default: ${id} kept changing while it was trashed – trash it again`));
-  };
-
-  const moveToFolder = async (read: MediaItem, folder: string): Promise<Result<void, MediaError>> => {
-    let item: MediaItem | null = read;
-    for (let attempt = 0; attempt < 3 && item !== null && item.status !== REMOVING; attempt += 1) {
-      const moved: Result<number, MediaError> = item.status === TRASHED
-        ? await db.updateMany<Document>(COLLECTION, { id: item.id, status: TRASHED }, { folder })
-        : await db.updateMany<Document>(COLLECTION, { id: item.id, ...LIVE }, { folder, location: keyFor(folder, item.filename), updatedAt: now() });
-      if (isErr(moved) || moved.value > 0) return isErr(moved) ? moved : ok();
-      const again: Result<MediaItem | null, MediaError> = await db.findOne<MediaItem>(COLLECTION, { id: item.id });
-      if (isErr(again)) return again;
-      item = again.value;
-    }
-    return ok();
-  };
-
-  const finishRemoving = async (items: readonly MediaItem[]): Promise<Result<MediaItem[], MediaError>> => {
-    const present: MediaItem[] = [];
-    for (const item of items) {
-      if (item.status !== REMOVING) {
-        present.push(item);
-        continue;
-      }
-      const finished = await removeItem(item.id);
-      if (isErr(finished)) return finished;
-    }
-    return ok(present);
-  };
 
   const sha256 = (data: Uint8Array): string => createHash("sha256").update(data).digest("hex");
 
@@ -234,7 +88,7 @@ export function createEngine(rt: Runtime) {
     const recorded = await db.updateMany<Document>(COLLECTION, { id: item.id, ...READY, key: item.key }, { size: stripped.data.byteLength, checksum: cleaned, sourceChecksum: origin === cleaned ? null : origin, updatedAt: now(), metadataState: "cleaned" });
     if (isErr(recorded)) return recorded;
     if (recorded.value === 0) return err(failure("CONFLICT", `media/default: ${item.id} changed while its metadata was removed – run it again`));
-    const copied = await writeCopy(item.id);
+    const copied = await rt.removal.writeCopy(item.id);
     return ok({ copyError: isErr(copied) ? copied.error : null, changed: true });
   };
 
@@ -461,7 +315,7 @@ export function createEngine(rt: Runtime) {
     const existing = found.value;
     if (existing === null) return ok(null);
     if (existing.status === REMOVING) {
-      const finished = await removeItem(id);
+      const finished = await rt.removal.removeItem(id);
       return isErr(finished) ? finished : ok(null);
     }
     if (existing.status === TRASHED) return ok(null);
@@ -618,7 +472,7 @@ export function createEngine(rt: Runtime) {
     if (targetExists.value) return err(failure("CONFLICT", `media/default: folder ${target.value} already exists`));
     const inSubtree = await rt.rows.subtreeItems(source.value);
     if (isErr(inSubtree)) return inSubtree;
-    const found = await finishRemoving(inSubtree.value);
+    const found = await rt.removal.finishRemoving(inSubtree.value);
     if (isErr(found)) return found;
     const retarget = (folder: string): string => target.value + folder.slice(source.value.length);
     const live = found.value.filter(isLive);
@@ -627,7 +481,7 @@ export function createEngine(rt: Runtime) {
       if (isErr(free)) return free;
     }
     for (const item of found.value) {
-      const moved = await moveToFolder(item, retarget(item.folder));
+      const moved = await rt.removal.moveToFolder(item, retarget(item.folder));
       if (isErr(moved)) return moved;
     }
     const page = await db.findMany<{ id: string; path: string }>(FOLDERS, { path: source.value }, { limit: 1 });
@@ -679,7 +533,7 @@ export function createEngine(rt: Runtime) {
     const ids: string[] = [];
     for (const item of found.value) {
       if (item.status === TRASHED) continue;
-      const removed = await removeItem(item.id);
+      const removed = await rt.removal.removeItem(item.id);
       if (isErr(removed)) return removed;
       ids.push(item.id);
     }
@@ -702,7 +556,7 @@ export function createEngine(rt: Runtime) {
     const outcome: MoveOutcome = { ids: [], unchanged: [], skipped: [], trashVersions: {} };
     let firstError: MediaError | null = null;
     for (const id of new Set(ids)) {
-      const moved = await trashOne(id);
+      const moved = await rt.removal.trashOne(id);
       if (isErr(moved)) {
         firstError ??= moved.error;
         noteFailure(outcome, "failed", id, moved.error);
@@ -715,12 +569,12 @@ export function createEngine(rt: Runtime) {
       if (moved.value.unchanged) outcome.unchanged.push(id);
       outcome.ids.push(id);
       outcome.trashVersions[id] = moved.value.version;
-      const dropped = await dropCopy(moved.value.item);
+      const dropped = await rt.removal.dropCopy(moved.value.item);
       if (isErr(dropped)) {
         noteFailure(outcome, "copyFailed", id, dropped.error);
         continue;
       }
-      const restoredMeanwhile = await writeCopy(id);
+      const restoredMeanwhile = await rt.removal.writeCopy(id);
       if (isErr(restoredMeanwhile)) noteFailure(outcome, "copyFailed", id, restoredMeanwhile.error);
     }
     return outcome.ids.length === 0 && firstError !== null ? err(firstError) : ok(outcome);
@@ -781,7 +635,7 @@ export function createEngine(rt: Runtime) {
       }
       let version = item.trashVersion ?? 0;
       if (item.status === TRASHED) {
-        const back = await bringBack(item);
+        const back = await rt.removal.bringBack(item);
         if (isErr(back)) {
           failed(id, back.error);
           continue;
@@ -805,7 +659,7 @@ export function createEngine(rt: Runtime) {
       } else outcome.unchanged.push(id);
       outcome.ids.push(id);
       outcome.trashVersions[id] = version;
-      const copied = await writeCopy(id);
+      const copied = await rt.removal.writeCopy(id);
       if (isErr(copied)) noteFailure(outcome, "copyFailed", id, copied.error);
     }
     return outcome.ids.length === 0 && firstError !== null ? err(firstError) : ok(outcome);
@@ -866,7 +720,7 @@ export function createEngine(rt: Runtime) {
           continue;
         }
       }
-      const removed = await removeItem(id);
+      const removed = await rt.removal.removeItem(id);
       if (isErr(removed)) return removed;
       outcome.ids.push(id);
     }
@@ -1017,7 +871,7 @@ export function createEngine(rt: Runtime) {
         }
       }
       if (status === "removing") {
-        const finished = await removeItem(item.id);
+        const finished = await rt.removal.removeItem(item.id);
         if (isErr(finished)) return finished;
         if (depth1.delete(rt.locations.copyKey(item.id, publishedFileOf(item).name))) removed += 1;
         return ok();
@@ -1071,7 +925,7 @@ export function createEngine(rt: Runtime) {
       const after = await rt.rows.readyRow(entry.id);
       if (isErr(after)) return after;
       if (after.value !== null && rt.locations.copyKey(entry.id, publishedFileOf(after.value).name) === key) {
-        const rewritten = await writeCopy(entry.id);
+        const rewritten = await rt.removal.writeCopy(entry.id);
         if (isErr(rewritten)) return rewritten;
         continue;
       }
@@ -1186,7 +1040,7 @@ export function createEngine(rt: Runtime) {
     return ok({ written, skipped, missing, conflicts });
   };
 
-  const api: Media = { upload, uploadWithId, planImport, get, list, byIds, folders, update, read, serveFile, file, files, load, scan, count, remove: removeItem, createFolder, renameFolder, folderItems, removeFolder, trash, trashFolder, restore, listTrash, trashIds, selectTrash, purge, stripStored, metadataStatus, reconcile, syncPublic, toPublicItem, publicCopyEnabled, anonymousListAllowed, listLimits, sanitizesSvg, attach, exportTo };
+  const api: Media = { upload, uploadWithId, planImport, get, list, byIds, folders, update, read, serveFile, file, files, load, scan, count, remove: rt.removal.removeItem, createFolder, renameFolder, folderItems, removeFolder, trash, trashFolder, restore, listTrash, trashIds, selectTrash, purge, stripStored, metadataStatus, reconcile, syncPublic, toPublicItem, publicCopyEnabled, anonymousListAllowed, listLimits, sanitizesSvg, attach, exportTo };
 
-  return { removeItem, startup, api };
+  return { startup, api };
 }

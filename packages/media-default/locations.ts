@@ -25,7 +25,7 @@ export function createLocations(rt: Runtime) {
     if (isErr(row)) return row;
     if (row.value === null || row.value.id === exceptId) return ok(false);
     if (row.value.status !== REMOVING) return ok(true);
-    const finished = await rt.engine.removeItem(row.value.id);
+    const finished = await rt.removal.removeItem(row.value.id);
     return isErr(finished) ? finished : ok(false);
   };
 
@@ -50,7 +50,7 @@ export function createLocations(rt: Runtime) {
     if (isErr(row)) return row;
     if (row.value === null) return ok();
     const item = row.value;
-    if (item.status === REMOVING) return rt.engine.removeItem(item.id);
+    if (item.status === REMOVING) return rt.removal.removeItem(item.id);
     if (item.status === "uploading") {
       if (now() - item.updatedAt < config.uploadStaleAfterMs) return ok();
       const abandoned = await db.updateMany<MediaItem>(COLLECTION, { id: item.id, status: "uploading" }, { status: "failed", updatedAt: now() });
