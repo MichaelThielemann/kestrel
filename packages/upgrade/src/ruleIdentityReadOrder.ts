@@ -1,19 +1,26 @@
-import type { Manifest, PipelineStepManifest } from "@michaelthielemann/kestrel";
+import { checkDataflow, isKestrelBootError, ok, type Manifest, type PipelineManifest, type PipelineStepManifest, type ResolvedStep, type Step } from "@michaelthielemann/kestrel";
 import type { Rule } from "./plugin.ts";
 import type { Finding, Severity } from "./report.ts";
 import { fileForPipeline, upgradingDocs } from "./ruleHelpers.ts";
 
 const RULE_ID = "pipelines/identity-read-order";
 
-const DECLARED_FROM_7: Readonly<Record<string, string>> = {
-  "authz.require": "identity",
-  "revisions.record": "identity",
-  "events.emit": "identity",
-  "mfa.startSetup": "identity",
-  "authn.deactivateUser": "identity",
-  "authn.endSessions": "identity",
-  "authn.changePassword": "token",
-};
+interface DeclaredRead {
+  module: string;
+  step: string;
+  key: string;
+}
+
+const DECLARED_FROM_7: readonly DeclaredRead[] = [
+  { module: "authz/roles", step: "authz.require", key: "identity" },
+  { module: "revisions/default", step: "revisions.record", key: "identity" },
+  { module: "events/direct", step: "events.emit", key: "identity" },
+  { module: "events/queue", step: "events.emit", key: "identity" },
+  { module: "mfa/totp", step: "mfa.startSetup", key: "identity" },
+  { module: "authn/multi", step: "authn.deactivateUser", key: "identity" },
+  { module: "authn/multi", step: "authn.endSessions", key: "identity" },
+  { module: "authn/multi", step: "authn.changePassword", key: "token" },
+];
 
 function writesKey(writes: readonly string[], key: string): boolean {
   return writes.some((write) => {
@@ -23,7 +30,20 @@ function writesKey(writes: readonly string[], key: string): boolean {
 }
 
 function keyRead(step: PipelineStepManifest): string | undefined {
-  return Object.hasOwn(DECLARED_FROM_7, step.name) ? DECLARED_FROM_7[step.name] : undefined;
+  return DECLARED_FROM_7.find((declared) => declared.module === step.module && declared.step === step.name)?.key;
+}
+
+const neverRun: Step = async (ctx) => ok(ctx);
+
+function failsReadOrder(pipeline: PipelineManifest, index: number, key: string): boolean {
+  const steps: ResolvedStep[] = pipeline.steps.map((step, i) => ({ name: step.name, fn: neverRun, description: { ...step.description, reads: i === index ? [`${key}?`] : [] } }));
+  try {
+    checkDataflow({ name: pipeline.name, steps }, [], false, false);
+    return false;
+  } catch (error) {
+    if (isKestrelBootError(error) && error.code === "optional-read-order") return true;
+    throw error;
+  }
 }
 
 function registeredWriters(manifest: Manifest, key: string): boolean {
@@ -32,11 +52,11 @@ function registeredWriters(manifest: Manifest, key: string): boolean {
 
 /**
  * The steps that declare from 7.0.0 on the context key they read: `identity?` for `authz.require`, `revisions.record`,
- * `events.emit`, `mfa.startSetup`, `authn.deactivateUser` and `authn.endSessions`, `token?` for `authn.changePassword`.
- * A pipeline that runs such a step before the step that writes the key fails the 7.x boot with `optional-read-order`
- * (error); a pipeline that runs one while no registered step writes the key gets the boot warning
- * `unwritten-optional-read` (warning). Both are computed from the checked manifest, so they show before the update too,
- * and are left to the author.
+ * `events.emit`, `mfa.startSetup`, `authn.deactivateUser` and `authn.endSessions`, `token?` for `authn.changePassword`,
+ * each only from the module that ships it. A pipeline in which the boot data-flow check refuses that read, because a
+ * later step writes the key and no earlier one does, fails the 7.x boot with `optional-read-order` (error); a pipeline
+ * that runs one while no registered step writes the key gets the boot warning `unwritten-optional-read` (warning). Both
+ * are computed from the checked manifest, so they show before the update too, and are left to the author.
  */
 export const identityReadOrderRule: Rule = {
   id: RULE_ID,
@@ -63,7 +83,7 @@ export const identityReadOrderRule: Rule = {
       pipeline.steps.forEach((step, i) => {
         const key = keyRead(step);
         if (key === undefined) return;
-        const writer = pipeline.steps.slice(i + 1).find((later) => writesKey(later.description.writes, key));
+        const writer = failsReadOrder(pipeline, i, key) ? pipeline.steps.slice(i + 1).find((later) => writesKey(later.description.writes, key)) : undefined;
         if (writer !== undefined) {
           add(
             pipeline.name,

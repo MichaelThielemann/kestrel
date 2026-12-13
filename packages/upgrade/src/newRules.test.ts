@@ -444,7 +444,8 @@ describe("pipelines/public-write", () => {
 });
 
 describe("pipelines/identity-read-order", () => {
-  const step = (spec: string, writes: string[] = []): PipelineStepManifest => ({ spec, name: spec.split(":")[0]!, module: `${spec.split(".")[0]!}/test`, description: { summary: spec, reads: [], writes } });
+  const SHIPPED: Record<string, string> = { authz: "authz/roles", revisions: "revisions/default", events: "events/queue", mfa: "mfa/totp", authn: "authn/multi" };
+  const step = (spec: string, writes: string[] = [], module = SHIPPED[spec.split(".")[0]!] ?? "app/test"): PipelineStepManifest => ({ spec, name: spec.split(":")[0]!, module, description: { summary: spec, reads: [], writes } });
   const identify = step("authn.identifyUser", ["identity?"]);
   const requireUser = step("authn.requireUser", ["token", "identity"]);
 
@@ -485,6 +486,23 @@ describe("pipelines/identity-read-order", () => {
     const findings = await identityReadOrderRule.check(contextFor(p, { check: checked(manifest) }));
     expect(rows(findings)).toEqual([["pipelines/identity-read-order:unwritten:notify:events.emit:pages.saved", "warning", "boot", "manual"]]);
     expect(findings[0]?.message).toContain("no registered step writes identity; boot warns with unwritten-optional-read");
+  });
+
+  it("finds nothing where an earlier step already wrote the key, even when a later step writes it again", async () => {
+    const p = await project({});
+    const manifest = manifestOf([
+      ["setup", [requireUser, step("events.emit:account.setup"), step("mfa.startSetup", ["identity", "result"])]],
+      ["optional", [identify, step("authz.require:pages.write"), requireUser]],
+    ]);
+    expect(await identityReadOrderRule.check(contextFor(p, { check: checked(manifest) }))).toEqual([]);
+  });
+
+  it("finds nothing for a step of the same name that a project module registers", async () => {
+    const p = await project({});
+    const manifest = manifestOf([["own", [step("authz.require:pages.write", [], "app/authz"), step("events.emit:pages.saved", [], "app/events"), identify]]]);
+    expect(await identityReadOrderRule.check(contextFor(p, { check: checked(manifest) }))).toEqual([]);
+    const shipped = manifestOf([["shipped", [step("events.emit:pages.saved", [], "events/direct"), identify]]]);
+    expect(rows(await identityReadOrderRule.check(contextFor(p, { check: checked(shipped) })))).toEqual([["pipelines/identity-read-order:order:shipped:events.emit:pages.saved", "error", "boot", "manual"]]);
   });
 
   it("finds nothing without a manifest, and nothing for a step that only shares a prefix with a listed one", async () => {

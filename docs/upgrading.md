@@ -901,8 +901,9 @@ From 7.0.0 on `authz.require`, `revisions.record`, `events.emit`, `mfa.startSetu
 `authn.endSessions` declare `identity?` in their `describe().reads`, and `authn.changePassword` declares `token?`.
 Each read them before as well, without declaring it, so the boot could not check the order: `authz.require` before
 `authn.identifyUser` answered `401` to every caller, and `revisions.record` before it recorded revisions without an
-author. Now boot refuses a pipeline that runs such a step before the step that writes the key with
-`optional-read-order`. The rule lists each such step as an error; move the writing step, such as
+author. Now boot refuses a pipeline that runs such a step before the step that writes the key, unless a step in
+front of it writes the key already, with `optional-read-order`. The rule lists each such step as an error and leaves
+out a step of the same name that a project module registers; move the writing step, such as
 `authn.identifyUser` or `authn.requireUser`, in front of it. A pipeline that runs such a step in a project where no
 registered step writes the key boots with the warning `unwritten-optional-read`, which the rule lists as a warning;
 add a module whose steps write the key, such as an authn module, or accept the warning. Both are computed from the

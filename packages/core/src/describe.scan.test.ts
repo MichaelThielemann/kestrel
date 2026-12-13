@@ -11,7 +11,6 @@ interface StepFacts {
   contextReads: Set<string>;
   contextPassedTo: Set<string>;
   declaredReads: Set<string>;
-  foldedRoots: Set<string>;
   declared: boolean;
   literalInputWithoutAdditionalProperties: boolean;
 }
@@ -206,21 +205,9 @@ function declaredReads(entry: ts.Node | undefined): Set<string> {
   return roots;
 }
 
-function foldedRoots(entry: ts.Node | undefined): Set<string> {
-  const roots = new Set<string>();
-  const visit = (node: ts.Node): void => {
-    const text = ts.isStringLiteralLike(node) ? node.text : ts.isTemplateExpression(node) ? node.head.text : undefined;
-    if (text?.includes(".")) roots.add(writeRoot(text));
-    ts.forEachChild(node, visit);
-  };
-  const writes = objectProperties(entry).get("writes");
-  if (writes !== undefined) visit(writes);
-  return roots;
-}
-
 function undeclaredReads(facts: StepFacts): string[] {
   const exempt = new Set<string>([...CONTEXT_KEYS, ...CONTEXT_METHODS]);
-  return [...facts.contextReads].filter((key) => !exempt.has(key) && !facts.declaredReads.has(key) && !facts.foldedRoots.has(key)).sort();
+  return [...facts.contextReads].filter((key) => !exempt.has(key) && !facts.declaredReads.has(key)).sort();
 }
 
 function readsPayload(handler: ts.Node, source: ts.SourceFile, helpers: Set<string>): boolean {
@@ -252,7 +239,6 @@ function scanSource(file: string, text: string): Scan {
       contextReads: reads.keys,
       contextPassedTo: reads.passedTo,
       declaredReads: declaredReads(entry),
-      foldedRoots: foldedRoots(entry),
       declared: hasKey(entry, "input") || hasKey(entry, "query"),
       literalInputWithoutAdditionalProperties: literalInputLacksAdditionalProperties(entry),
     });
@@ -296,10 +282,27 @@ const UNDECLARED_READ_EXCEPTIONS = new Map<string, string>([
   ...exceptions(ENVELOPE_RESULT, "result", ["events-direct/emit", "events-queue/emit"]),
   ...exceptions(APPENDS_COOKIES, "responseCookies", ["ratelimit-memory/rememberDevice"]),
   ...exceptions(FOLDS_INTO_RESULT, "result", [
+    "authz-roles/describePipelineAccess",
+    "authz-roles/listRoles",
+    "backup-blobstore/checkRestored",
+    "delivery-static/exportIndexes",
+    "delivery-static/exportLlmsFull",
     "delivery-static/markAll",
+    "delivery-static/markDependents",
+    "delivery-static/markMoved",
     "delivery-static/republishOutput",
     "delivery-static/retryStale",
+    "events-direct/relay",
+    "events-queue/relay",
+    "images-default/export",
+    "images-default/syncPublic",
+    "media-default/syncPublic",
     "mfa-totp/check",
+    "redirects-default/export",
+    "redirects-default/recordMoves",
+    "replication-sqlite/checkRestored",
+    "revisions-default/reportRestore",
+    "site-default/planRebuild",
   ]),
 ]);
 
@@ -311,7 +314,7 @@ function undeclaredReadKeys(dir: string, result: Scan): string[] {
   return [...result.facts].flatMap(([step, facts]) => undeclaredReads(facts).map((key) => `${dir}/${step}:${key}`));
 }
 
-describe("every context key a step reads is declared in describe().reads, written below by the step itself, or excepted with a reason", () => {
+describe("every context key a step reads is declared in describe().reads or excepted with a reason", () => {
   for (const { dir, scan: result } of scans) {
     if (result.scanned && !result.hasSteps) continue;
     it(`${dir}`, () => {
@@ -370,19 +373,6 @@ export default defineModule({
     expect(undeclaredReads(dotted.facts.get("create")!)).toEqual([]);
     const templated = scanSource("templated.ts", text("[`result.${path}`]", "async (ctx: Context) => ok({ ...ctx, result: ctx.result })"));
     expect(undeclaredReads(templated.facts.get("create")!)).toEqual([]);
-  });
-
-  it("accepts the read of a key the step writes a path below, as the fold into it", () => {
-    const text = (writes: string) => `export default defineModule({
-  name: "a/b",
-  steps: () => ({ create: async (ctx: Context) => ok({ ...ctx, result: { ...ctx.result, roles: [] } }) }),
-  describe: () => ({ create: { summary: "create", reads: [], writes: ${writes} } }),
-});
-`;
-    expect(undeclaredReads(scanSource("below.ts", text('["result.roles"]')).facts.get("create")!)).toEqual([]);
-    expect(undeclaredReads(scanSource("templated-below.ts", text("[`result.${name}`]")).facts.get("create")!)).toEqual([]);
-    expect(undeclaredReads(scanSource("whole.ts", text('["result"]')).facts.get("create")!)).toEqual(["result"]);
-    expect(undeclaredReads(scanSource("optional-whole.ts", text('["result?"]')).facts.get("create")!)).toEqual(["result"]);
   });
 
   it("ignores the always-present keys and the context methods", () => {
