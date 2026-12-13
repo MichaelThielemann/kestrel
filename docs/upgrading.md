@@ -676,27 +676,39 @@ differing key is only a warning, and without `storedDataSecretEnvNames` every di
 7.0 carry no fingerprints and are reported as not checkable.
 ### Restores need a checksum
 
-From 7.0, `replication-sqlite` and `backup-blobstore` refuse to restore a snapshot, WAL segment or backup that has
-no SHA-256 checksum next to it. 6.1 writes one next to everything it uploads; 6.0 and earlier wrote none. A start on
+From 7.0, `replication-sqlite` and `backup-blobstore` refuse to restore a snapshot, WAL segment or backup that has no
+SHA-256 checksum next to it. 6.1 writes one next to everything it uploads; 6.0 and earlier wrote none. A start on
 an empty disk that finds only objects without a checksum fails to boot, and `replication.prepareRestore` and
-`backup.restore` answer `409`.
+`backup.restore` answer `409`. What to do before the switch depends on how the project runs:
 
-Before the switch to 7.0, with the project running 6.1:
+- **Deployed with `kestrel-ops`:** nothing. The update rebuilds the 6.0 replica, checking every checksum that
+  exists and reporting the objects it applied unchecked, and promotes a generation with a checksum, which 7.0 starts
+  from. A generation whose `sealed.json` names a Kestrel version, which 6.1 and later write, is rebuilt only from
+  checked objects.
+- **Without `kestrel-ops`, on a disk whose database file survives the start:** start 7.0, then call
+  `replication.snapshot` and `backup.run` once. The start does not restore anything, and an app that writes nothing
+  starts no new generation, so without the call the replica and the backup stay without checksums.
+- **Without `kestrel-ops`, on a disk that is empty at every start:** move to 6.1 first and call
+  `replication.snapshot` and `backup.run` once there; then switch to 7.0.
 
-1. Call `replication.snapshot` once, so the newest generation of the replica carries checksums. Every later sync of
-   6.1 or 7.0 ships segments with checksums.
-2. Call `backup.run` once, so the backup under `key` carries a checksum. Versions that 6.0 wrote stay without one
-   and can no longer be restored with `backup.restore`.
+Generations and versions written before these steps stay in the store until retention removes them. A point in time
+before the switch is restored with `kestrel restore --at` of `kestrel-ops`, which rebuilds such a generation
+unchecked and reports it, not with `replication.prepareRestore`, which refuses it. When a start of 7.0 refuses an
+object without a checksum, its boot error names these ways; none of them needs the 7.0 app to run. For
+`backup-blobstore` it also names a repair in the store: copy the newest version `<key>.<time>` that matches its
+checksum over `<key>`, and its checksum `<key>-sha256.<time>` over `<key>-sha256`.
 
-A project on 6.0 moves to 6.1 first and takes both steps there. Generations and versions written before them stay
-in the store until retention removes them; a point-in-time restore into such a generation is refused.
+With `versions: 0`, `backup-blobstore` has no version to check `<key>` against when a `backup.run` stopped between
+its upload of `<key>` and of the checksum, and the start refuses that backup until the next `backup.run`. Setup warns
+when `restoreOnStart` is on with `versions: 0`.
 
 ### A field whose column has a type of the other kind stops the start
 
 `persistence-sqlite` refuses a field declared as a number or boolean whose existing column is stored as text, or a
 field declared as text or JSON whose column is stored as a number, where 6.x logged a warning at every start
 ("is declared as REAL but stored as TEXT") and went on. The module that declares the field fails to boot. Before the
-switch, look for that warning in the log of the running 6.x instance. For each field it names, either declare the
+switch, look for that warning in the log of the running 6.x instance, or run `kestrel upgrade data`, whose finding
+names the collection, the field and the declared and stored type of each such field. For each field, either declare the
 field with its stored type again, or, to keep the new type, rename it in two phases as described under
 [model-underscore-field](#model-underscore-field): add a new field with the new type, copy the values over with a
 migration, then remove the old field.
@@ -719,6 +731,10 @@ again while the disk stays full; let it restart only on `restartRequired`, which
 full is no longer recorded. The new `restartOnStorageFault` asks for a restart on an I/O error or a corrupt or
 foreign file; turn it on only where the restart rebuilds the database, such as an ephemeral disk with replication
 `restoreOnStart`.
+
+Apart from `restartOnStorageFault`, nothing asks for a restart after a storage fault: `restartRequired` stays
+`false`, and the call that failed still answers `500` (`INTERNAL`). Once the disk has room again, restart the
+instance yourself; behind a readiness probe it stays out of rotation until then.
 
 ## Rule reference
 

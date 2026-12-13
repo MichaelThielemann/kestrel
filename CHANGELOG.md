@@ -224,11 +224,14 @@ section and later are checked against the rule reference.
 - `replication-sqlite`, `backup-blobstore`: a restore refuses a snapshot, WAL segment or backup that has no checksum
   next to it, as releases before 6.1 wrote them, with `CONFLICT` (`details.missing: true`) instead of restoring it
   with a warning in the log. This covers the rebuild of a missing file at the start (a boot error that writes no
-  file), `replication.prepareRestore` and `backup.restore`. Before moving a project to 7.0, run it on 6.1 until its
-  newest replica generation and its newest backup were written by 6.1: call `replication.snapshot` and `backup.run`
-  once there. A project on 6.0 that starts 7.0 on an empty disk otherwise fails to boot. `restoreFromBlobs` of
-  `kestrel-replication-sqlite/impl` takes `{ acceptMissingChecksums: true }` as a new last argument to restore such
-  a replica and name its objects in `unverified`; the rebuilds of `kestrel-ops` pass it. The results of
+  file), `replication.prepareRestore` and `backup.restore`. A project deployed with `kestrel-ops` needs nothing
+  first: the update rebuilds the 6.0 replica and promotes a generation with a checksum. Without `kestrel-ops`, a
+  project whose database file survives the start calls `replication.snapshot` and `backup.run` once after the
+  switch; one on a disk that is empty at every start moves to 6.1 first and calls both there, since 7.0 on an empty
+  disk otherwise fails to boot. A point in time before the switch is restored with `kestrel restore --at` of
+  `kestrel-ops`. `restoreFromBlobs` of `kestrel-replication-sqlite/impl` takes `{ acceptMissingChecksums: true }` as a
+  new last argument to restore such a replica and name its objects in `unverified`, still checking every checksum
+  that exists; `kestrel-ops` passes it for a generation whose `sealed.json` names no Kestrel version. The results of
   `prepareRestore` and `restoreWhenMissing` of `kestrel-backup-blobstore/impl` no longer carry `verified`.
 
   Upgrade rule: none, by hand
@@ -253,7 +256,8 @@ section and later are checked against the rule reference.
   a corrupt or foreign database file or a read-only database, `health()` reports `ok: false` until the process
   restarts, so a readiness probe takes the instance out of rotation where it stayed ready. A platform that restarts
   on a failed readiness check restarts again and again on a full disk; let it restart only on `restartRequired`,
-  or set `reportStorageFaults: false` to keep the old behaviour.
+  or set `reportStorageFaults: false` to keep the old behaviour. The call that failed still answers `500`
+  (`INTERNAL`), and nothing asks for the restart once the disk has room again: restart the instance yourself.
 
   Upgrade rule: none, by hand
 
@@ -312,6 +316,16 @@ section and later are checked against the rule reference.
   before the object, so a process that stops between the two uploads leaves no such object without a checksum. When
   the checksum of a snapshot or segment cannot be written, the object is not uploaded and the sync fails, where the
   object was shipped and its checksum written at the next sync.
+- `backup-blobstore`: `backup.run` keeps the checksum of `<key>` until it writes the new one, writing the checksum of
+  the new version, the version, `<key>` and the checksum of `<key>` in this order, where it removed the checksum of
+  `<key>` first. A restore of `<key>` passes when it matches its own checksum or the checksum of the newest
+  version, so a run that stopped after its upload of `<key>` leaves a backup the start restores. The boot error for a
+  backup it refuses names a repair in the store that needs no running app. Setup warns when `restoreOnStart` is on
+  with `versions: 0`, where a run that stops between its two uploads leaves a backup the start refuses.
+- `ops`: a promotion writes the checksum of its snapshot before the snapshot. A rebuild of a replica generation
+  whose `sealed.json` names a Kestrel version refuses an object without a checksum; any other generation is rebuilt
+  as before. A rebuild that applied objects without a checksum is reported once per generation on stderr and under
+  `uncheckedRebuilds` (`generation`, `count`) in the `--json` document.
 - `audit-persistence`: `audit.anonymize` also drops a stored param that carries the user's id as a JSON string, such
   as a key of a JSON param, so it removes more from entries already stored than before.
 - `persistence-sqlite`: a `snapshot()` whose copy finds its target disk full no longer records a storage fault, so
