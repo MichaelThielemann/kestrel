@@ -668,13 +668,12 @@ source is not part of the project it checks.
 ### kestrel-ops: restore asks when a key of the stored data differs from the backup's
 
 `kestrel backup create` records salted fingerprints of the app's secret environment variables in the manifest, and
-`kestrel restore --backup` warns before it stops the app when one of them differs from the running configuration, as
-after a change of `KESTREL_MFA_KEY` or `KESTREL_DEVICE_KEY`. A differing key the host names in the new
-`storedDataSecretEnvNames` of its `ops` hook (the keys that seal second factors and known devices) stops the
-restore unless the answer `secrets-changed` accepts it, which `--yes` never gives: a script that restores a backup
-after such a key changed has to supply it in its answers file. A host plugin names the variables in
-`storedDataSecretEnvNames`; without it every differing key is only a warning. Backups written before 7.0 carry no
-fingerprints and are reported as not checkable.
+`kestrel restore --backup` compares them with the running configuration before it stops the app. A differing key the
+host names in the new `storedDataSecretEnvNames` of its `ops` hook (the keys that seal second factors and known
+devices) makes the restore ask: it stops unless the answer `secrets-changed` accepts it, which `--yes` never gives, so
+a script that restores a backup after such a key changed has to supply the answer in its answers file. Any other
+differing key is only a warning, and without `storedDataSecretEnvNames` every differing key is. Backups written before
+7.0 carry no fingerprints and are reported as not checkable.
 
 ## Rule reference
 
