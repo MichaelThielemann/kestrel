@@ -8,6 +8,7 @@ import { requestToken, type SessionCookieOptions } from "@michaelthielemann/kest
 import { isGeneratedId } from "@michaelthielemann/kestrel-contracts/helpers/transfer";
 import type { ImportCheck } from "@michaelthielemann/kestrel-contracts/transferContext";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
+import { backfillUsernameKeys, canonicalName, foldName, isNameConflict, pickUser, usernameTaken } from "./names.ts";
 
 export { hashPassword, verifyPassword, verifyPasswordAsync } from "@michaelthielemann/kestrel-contracts/helpers/password";
 
@@ -155,50 +156,6 @@ function checkRoles(roles: readonly string[]): Result<void, KestrelError<"VALIDA
   return roles.every((role) => role.trim() !== "") ? ok() : err(failure("VALIDATION", "authn/multi: a role must not be empty"));
 }
 
-function canonicalName(name: string): string {
-  return name.normalize("NFC").trim();
-}
-
-function foldName(name: string): string {
-  return canonicalName(name).toLowerCase();
-}
-
-function usernameTaken(message: string): KestrelError<"CONFLICT"> {
-  return failure("CONFLICT", message, { details: { field: "username" } });
-}
-
-function isNameConflict(error: KestrelError): boolean {
-  return error.code === "CONFLICT" && (error.details?.field === "username" || error.details?.field === "usernameKey");
-}
-
-async function backfillUsernameKeys(db: Persistence): Promise<void> {
-  const all = await db.findMany<User>(USERS, {}, { sort: { username: "asc" }, withTotal: false });
-  if (isErr(all)) throw new Error(`authn/multi: setup failed: ${all.error.message}`);
-  const byKey = new Map<string, User[]>();
-  for (const user of all.value.items) byKey.set(foldName(user.username), [...(byKey.get(foldName(user.username)) ?? []), user]);
-  const clashes = [...byKey.values()].filter((users) => users.length > 1);
-  if (clashes.length > 0) {
-    const listed = clashes.map((users) => users.map((user) => `"${user.username}" (${user.id})`).join(" and ")).join("; ");
-    throw new Error(`authn/multi: setup refused: stored account names differ only by letter case, Unicode form or surrounding spaces, which this release refuses to store side by side: ${listed}. Start the release that wrote them, rename or delete all but one account of each group, then start this release; \`kestrel upgrade data\` lists them as data/username-fold`);
-  }
-  for (const user of all.value.items) {
-    if (user.usernameKey === foldName(user.username)) continue;
-    const keyed = await db.updateOne<User>(USERS, user.id, { usernameKey: foldName(user.username) });
-    if (isErr(keyed)) throw new Error(`authn/multi: setup failed: ${keyed.error.message}`);
-  }
-}
-
-function pickUser(users: readonly User[], entered: string): User | null {
-  const exact = users.find((user) => user.username === entered);
-  if (exact) return exact;
-  const canonical = canonicalName(entered);
-  const sameCanonical = users.find((user) => user.username === canonical);
-  if (sameCanonical) return sameCanonical;
-  const folded = foldName(entered);
-  const variants = users.filter((user) => foldName(user.username) === folded);
-  return variants.length === 1 ? (variants[0] ?? null) : null;
-}
-
 function recoveryDigest(username: string, passwordHash: string): string {
   return createHash("sha256").update(`authn/multi recovery\0${username}\0${passwordHash}`).digest("base64url");
 }
@@ -223,7 +180,7 @@ function checkImported(user: ImportedUser): Result<string, KestrelError<"VALIDAT
 export async function createAuthnMulti(config: Config, db: Persistence, now: () => number = Date.now, authz?: Authz, logger?: Logger): Promise<AuthnMulti> {
   const usersReady = await db.ensureCollection(USERS, { username: { type: "string", unique: true }, usernameKey: { type: "string", unique: true }, passwordHash: "string", roles: "json", active: "boolean", createdAt: "number" });
   if (isErr(usersReady)) throw new Error(`authn/multi: setup failed: ${usersReady.error.message}`);
-  await backfillUsernameKeys(db);
+  await backfillUsernameKeys(db, USERS);
   const sessionsReady = await db.ensureCollection(SESSIONS, { userId: "string", expiresAt: "number", authTime: "number", lastSeenAt: "number" });
   if (isErr(sessionsReady)) throw new Error(`authn/multi: setup failed: ${sessionsReady.error.message}`);
   const recoveriesReady = await db.ensureCollection(RECOVERIES, { appliedAt: "number" });

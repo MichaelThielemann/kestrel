@@ -17,11 +17,10 @@ import { trackTempDir, untrackTempDir } from "./cleanup.ts";
 import { countColumn, existingColumns } from "./dataColumns.ts";
 import { columnTypeFindings, storageTypeOf } from "./dataColumnType.ts";
 import { jsonBodyLimitFindings } from "./dataJsonBodyLimit.ts";
-import { passwordHashFindings } from "./dataPasswordHash.ts";
 import { redirectReservedPathFindings } from "./dataRedirects.ts";
 import { reservedFieldCounts, reservedFieldFindings } from "./dataReservedFields.ts";
 import { undeliveredOutputFindings } from "./dataUndeliveredOutputs.ts";
-import { usernameFoldFindings } from "./dataUsernameFold.ts";
+import { accountFindings } from "./dataUsernameFold.ts";
 import { isRecord } from "./guards.ts";
 import type { DataContentField, DataContentModel, DataContentType, DataRoute, UpgradePlugin } from "./plugin.ts";
 import { detectPlugin } from "./pluginRules.ts";
@@ -673,8 +672,7 @@ export async function runDataStep(dbFile: string, root: string, plugins: readonl
     let reservedFields: Record<string, Record<string, number | null>>;
     let bodyLimit: Finding[];
     let columnTypes: Finding[];
-    let passwordHashes: Finding[];
-    let usernameFolds: Finding[];
+    let accounts: Finding[];
     let mediaLayout: Finding[];
     let dataModelIssues: Finding[];
     let fromPlugin: Finding[];
@@ -694,8 +692,7 @@ export async function runDataStep(dbFile: string, root: string, plugins: readonl
       reservedFields = contentModel === undefined ? {} : await reservedFieldCounts(copy, db, contentModel);
       bodyLimit = jsonBodyLimitFindings(copy, contentModel, configs.bodyLimits);
       columnTypes = columnTypeFindings(copy, contentModel);
-      passwordHashes = passwordHashFindings(copy);
-      usernameFolds = usernameFoldFindings(copy);
+      accounts = accountFindings(copy);
       mediaLayout = await storageFindings(root, copy, db, plugins, configs);
       translationSlugs = await translationSlugFindings(db, contentModel);
       redirectRules = await redirectReservedPathFindings(db, configs.configs.get("redirects-default"));
@@ -706,7 +703,7 @@ export async function runDataStep(dbFile: string, root: string, plugins: readonl
       db.close();
     }
     const blobs = await blobstoreFindings(root, configs, mediaIds);
-    const findings = [...queued.findings, ...underscoreFieldFindings(counts), ...reservedFieldFindings(reservedFields), ...bodyLimit, ...columnTypes, ...passwordHashes, ...usernameFolds, ...mediaLayout, ...translationSlugs, ...redirectRules, ...undelivered, ...blobs, ...dataModelIssues, ...fromPlugin];
+    const findings = [...queued.findings, ...underscoreFieldFindings(counts), ...reservedFieldFindings(reservedFields), ...bodyLimit, ...columnTypes, ...accounts, ...mediaLayout, ...translationSlugs, ...redirectRules, ...undelivered, ...blobs, ...dataModelIssues, ...fromPlugin];
     const report: UpgradeReport = {
       schema: 1,
       tool: { name: "kestrel-upgrade", version: toolVersion() },

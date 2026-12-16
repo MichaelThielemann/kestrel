@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { existingColumns } from "./dataColumns.ts";
+import { passwordHashFindings } from "./dataPasswordHash.ts";
 import type { Finding } from "./report.ts";
 import { upgradingDocs } from "./ruleHelpers.ts";
 
@@ -58,4 +59,9 @@ export function usernameFoldFindings(file: string): Finding[] {
       docs: upgradingDocs("data-username-fold"),
     },
   ];
+}
+
+/** The findings on the accounts of `authn-multi`: `data/password-hash`, then `data/username-fold`. */
+export function accountFindings(file: string): Finding[] {
+  return [...passwordHashFindings(file), ...usernameFoldFindings(file)];
 }
