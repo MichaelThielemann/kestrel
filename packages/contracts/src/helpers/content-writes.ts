@@ -25,7 +25,8 @@ export interface WriteCompanion {
   consequence: string;
 }
 
-interface ManifestStep {
+/** The part of a booted manifest's pipeline step that {@link contentChangeOf} and {@link missingWriteCompanions} read. */
+export interface ManifestStep {
   spec: string;
   name: string;
   module: string;
