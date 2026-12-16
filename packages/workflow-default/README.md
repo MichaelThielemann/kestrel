@@ -105,10 +105,12 @@ report shows on the entry. No mode writes a history row. A write without `?origi
 At attach the module fails boot for a pipeline that writes a workflow collection without the guard
 before the write (in the same atomic group, when the write is in one), or with a guard of the wrong
 kind. A write is recognised from the manifest: a step of a module providing `content@1`, whose
-argument names the collection, that writes `result` and declares an `input` schema or a `409` error
-(`isContentWrite` from `@michaelthielemann/kestrel-contracts/helpers/content-writes`). `content-default`
-follows that convention on every write step; a `content@1` provider that declares neither marker on a
-write is not caught.
+argument names the collection, whose `effect` is `write` or not declared, that writes `result` and declares
+an `input` schema or a `409` error (`isContentWrite` from
+`@michaelthielemann/kestrel-contracts/helpers/content-writes`). A step that declares `effect` `read` or
+`none` is never taken as a write; a delete, which declares `write` but stores no document, is not checked.
+`content-default` follows that convention on every write step; a `content@1` provider that declares
+neither marker on a write is not caught.
 
 **Stale transitions.** `workflow.apply` runs only inside an atomic group; at attach the module fails boot
 for a pipeline that runs it outside one. `?expectedUpdatedAt=` on a transition makes it compare the value
