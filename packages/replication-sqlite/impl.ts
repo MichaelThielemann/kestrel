@@ -12,6 +12,7 @@ import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { logWarn, silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { checksumDocument, checksumKey, signingOf, UNSIGNED_RESTORE, type Signing } from "./checksum.ts";
+import { createListingCache } from "./listingCache.ts";
 import { applySegments, readVerified, SEGMENT_TARGET_BYTES, type Checks } from "./segmentReads.ts";
 import { readSnapshot, type WalState } from "./snapshot.ts";
 import { applySegment, FRAME_HEADER_SIZE, FrameScanner, frameSize, parseWalHeader, WAL_HEADER_SIZE, walHeaderChecksum, type WalChecksum, type WalHeader } from "./wal.ts";
@@ -157,6 +158,7 @@ export interface Replication {
    */
   seal(): Promise<Result<(Seal & { generation: string }) | null, BlobstoreError>>;
   snapshot(): Promise<Result<{ generation: string; bytes: number }, BlobstoreError>>;
+  /** The restore points; a listing of this instance at most `LISTING_REUSE_MS` old, such as a sync's, answers while it wrote no snapshot or segment since. */
   points(): Promise<Result<Point[], BlobstoreError>>;
   prepareRestore(target: { generation?: string; at?: number }): Promise<Result<{ generation: string; at: number; file: string; restartRequired: true }, KestrelError<"NOT_FOUND" | "TRANSIENT" | "CONFLICT">>>;
   status(): Promise<Status>;
@@ -277,6 +279,7 @@ export function applyPendingRestore(file: string, beforeSwap: () => void = () =>
 }
 
 export { checksumDocument, checksumKey, signingOf, UNSIGNED_RESTORE, verifyChecksum, type ChecksumError, type Signing } from "./checksum.ts";
+export { LISTING_REUSE_MS } from "./listingCache.ts";
 
 /** What {@link restoreFromBlobs} rebuilt. */
 export interface RestoredReplica {
@@ -689,7 +692,9 @@ async function copyBackOnWorker(file: string): Promise<void> {
   await copyBack.done;
 }
 
-export function createReplicationSqlite(config: Config, blobs: Blobstore, now: () => number = Date.now, options: ReplicationOptions = {}): Replication {
+export function createReplicationSqlite(config: Config, store: Blobstore, now: () => number = Date.now, options: ReplicationOptions = {}): Replication {
+  const listing = createListingCache(store, config.prefix, now, (counted) => listPoints(counted, config.prefix));
+  const blobs = listing.blobs;
   const copyBackBytes = options.copyBackBytes ?? COPY_BACK_BYTES;
   if (Number.isNaN(copyBackBytes) || copyBackBytes < 0) throw new RangeError(`replication/sqlite: copyBackBytes is ${String(copyBackBytes)}, but has to be 0 or more`);
   const file = resolve(config.file);
@@ -1098,9 +1103,11 @@ export function createReplicationSqlite(config: Config, blobs: Blobstore, now: (
   timer.unref();
 
   const prune = async (): Promise<Result<number, BlobstoreError>> => {
+    const mark = listing.mark();
     const list = await unlessStopped(listReplica(blobs, config.prefix));
     if (list === "stopped") return ok(0);
     if (isErr(list)) return list;
+    const removedPoints = new Set<string>();
     observe(list.value);
     const { points, markers } = list.value;
     const generations = [...new Set([...points.map((p) => p.generation), ...markers.keys()])].sort();
@@ -1118,9 +1125,11 @@ export function createReplicationSqlite(config: Config, blobs: Blobstore, now: (
         if (isErr(removedSum)) return removedSum;
         const removedOne = await blobs.remove(key);
         if (isErr(removedOne)) return removedOne;
+        if (objects.includes(key)) removedPoints.add(key);
         removed += 1;
       }
     }
+    listing.remember(points.filter((p) => !removedPoints.has(p.key)), mark, removedPoints.size);
     return ok(removed);
   };
 
@@ -1305,7 +1314,7 @@ export function createReplicationSqlite(config: Config, blobs: Blobstore, now: (
         if (acknowledging) await acknowledge();
         return ok(sealedAs);
       }),
-    points: () => listPoints(blobs, config.prefix),
+    points: listing.points,
     prepareRestore: (target) =>
       exclusive(async () => {
         const shipped = await shipNewFrames();

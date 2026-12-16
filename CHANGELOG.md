@@ -495,6 +495,10 @@ section and later are checked against the rule reference.
   run while a backup the run wrote or pinned stays, while the run pins a backup, and while a placement record names
   it; update runs keep theirs. Before, both grew without bound. Reading an update run's journal reads its entries in
   parallel.
+- `replication-sqlite`: `replication.listPoints` answers from the listing the instance made last, such as the one of
+  the retention pass of every sync, while that listing is at most five minutes old and the instance has written or
+  removed no snapshot or segment since; otherwise it lists the replica as before. The points are the same; against
+  MinIO with 3000 segments the step took 215 ms (7 list requests) before and answers without a request after a sync.
 - `upgrade`: a boot error whose every line a rule's finding for the same module carries as its message is no longer
   reported again as `boot/<code>`. The package depends on `@michaelthielemann/kestrel-authz-roles`, whose rules
   `pipelines/public-write` runs on the checked manifest.

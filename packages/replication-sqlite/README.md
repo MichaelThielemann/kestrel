@@ -267,6 +267,12 @@ and writes no `<file>.restore`; an unparsable `at` in the payload is `Err(VALIDA
 in key order up to the first one stamped after it, so a segment stamped earlier after the clock jumped back is not
 applied; `at` is compared with the segment times, which the process stamps by its own clock in whole seconds.
 
+`replication.listPoints` lists `<prefix>gen/` with one request per thousand keys, a snapshot or segment and its
+checksum counting as two. It answers from the listing the instance made last, such as the one of the retention pass
+every sync makes, while that listing is at most five minutes old (`LISTING_REUSE_MS` of `./impl`) and the instance has
+written or removed no snapshot or segment since; otherwise it lists again. A snapshot or segment another process
+wrote in between shows up with the next sync.
+
 | Step | reads | writes | errors |
 |---|---|---|---|
 | `replication.checkRestored` | – | `result._databaseRestoredAt` | – |
