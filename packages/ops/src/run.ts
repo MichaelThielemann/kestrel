@@ -490,7 +490,7 @@ export async function runOps(argv: readonly string[], options: RunOptions = {}):
       }
       case "backup-prune": {
         const result = await prune(ctx, cmd.dryRun);
-        out.info(fixedText`${cmd.dryRun ? literal("would remove") : literal("removed")} ${result.backups.length} backup(s) and ${result.objects.length} object(s)${result.savedCode.length > 0 ? fixedText`, and ${result.savedCode.length} file(s) of saved code or recorded configuration` : literal("")}; kept ${result.kept.length}`);
+        out.info(fixedText`${cmd.dryRun ? literal("would remove") : literal("removed")} ${result.backups.length} backup(s) and ${result.objects.length} object(s)${result.savedCode.length > 0 ? fixedText`, and ${result.savedCode.length} file(s) of saved code or recorded configuration` : literal("")}${result.runs.length > 0 ? fixedText`, and the journal and lock trail of ${result.runs.length} finished run(s)` : literal("")}; kept ${result.kept.length}`);
         for (const key of result.savedCode) out.info(`  ${key}`);
         await finish(true, {});
         emit("backup-prune", { ok: true, ...result });

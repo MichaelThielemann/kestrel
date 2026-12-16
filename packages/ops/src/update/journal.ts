@@ -67,9 +67,13 @@ export async function readUpdateRun(ctx: Pick<OpsContext, "backups" | "location"
   let phase: UpdatePhase = "deploy";
   let env = "";
   let first: string | null = null;
-  for (const entry of listed.sort((a, b) => a.seq - b.seq)) {
+  const ordered = listed.sort((a, b) => a.seq - b.seq);
+  const values = await inGroups(ordered, async (entry) => {
     const data = await ctx.backups.get(entry.key);
-    const value: unknown = data === null ? null : parseJsonOrNull(data);
+    return data === null ? null : parseJsonOrNull(data);
+  });
+  for (const [index, entry] of ordered.entries()) {
+    const value: unknown = values[index];
     const step = text(value, "step");
     const state = field(value, "state");
     const at = field(value, "at");

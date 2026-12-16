@@ -488,6 +488,13 @@ section and later are checked against the rule reference.
 
 ### Changed
 
+- `ops`: `backup prune` also removes the journal (`runs/<run>/`) and the lock trail (`locks/<run>/`) of finished
+  runs of the environment that no update opened, once they are older than the new `backups.retention.runDays`
+  (without it `maxAgeDays`, else 90 days), and names those runs in the new `runs` member of its result. A deployment
+  that sets `maxAgeDays` for its backups thereby also sets how long these journals stay. Prune keeps the trail of a
+  run while a backup the run wrote or pinned stays, while the run pins a backup, and while a placement record names
+  it; update runs keep theirs. Before, both grew without bound. Reading an update run's journal reads its entries in
+  parallel.
 - `upgrade`: a boot error whose every line a rule's finding for the same module carries as its message is no longer
   reported again as `boot/<code>`. The package depends on `@michaelthielemann/kestrel-authz-roles`, whose rules
   `pipelines/public-write` runs on the checked manifest.

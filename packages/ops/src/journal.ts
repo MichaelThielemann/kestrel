@@ -84,6 +84,8 @@ export class Journal {
 export interface RunSummary {
   runId: string;
   command: string;
+  /** The environment the run's opening entry names, or null when it names none. */
+  env: string | null;
   startedAt: number;
   lastAt: number;
   finished: boolean;
@@ -105,7 +107,7 @@ export async function listRuns(store: ObjectStore, location: string, poll?: Poll
     const step = m[3] ?? "";
     let run = byRun.get(runId);
     if (!run) {
-      run = { runId, command: "", startedAt: info.lastModified, lastAt: info.lastModified, finished: false, backups: [] };
+      run = { runId, command: "", env: null, startedAt: info.lastModified, lastAt: info.lastModified, finished: false, backups: [] };
       byRun.set(runId, run);
     }
     run.lastAt = Math.max(run.lastAt, info.lastModified);
@@ -123,7 +125,9 @@ export async function listRuns(store: ObjectStore, location: string, poll?: Poll
     if (typeof payload === "object" && payload !== null) {
       const command: unknown = Reflect.get(payload, "command");
       const backup: unknown = Reflect.get(payload, "backupId");
+      const env: unknown = Reflect.get(payload, "env");
       if (typeof command === "string") run.command = command;
+      if (typeof command === "string" && typeof env === "string") run.env = env;
       if (typeof backup === "string" && !run.backups.includes(backup)) run.backups.push(backup);
     }
   });

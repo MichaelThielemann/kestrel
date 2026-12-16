@@ -18,7 +18,7 @@ async function sequentialRuns(store: ObjectStore): Promise<RunSummary[]> {
     const step = m[3] ?? "";
     let run = byRun.get(runId);
     if (!run) {
-      run = { runId, command: "", startedAt: info.lastModified, lastAt: info.lastModified, finished: false, backups: [] };
+      run = { runId, command: "", env: null, startedAt: info.lastModified, lastAt: info.lastModified, finished: false, backups: [] };
       byRun.set(runId, run);
     }
     run.lastAt = Math.max(run.lastAt, info.lastModified);
@@ -31,7 +31,9 @@ async function sequentialRuns(store: ObjectStore): Promise<RunSummary[]> {
       if (typeof payload === "object" && payload !== null) {
         const command: unknown = Reflect.get(payload, "command");
         const backup: unknown = Reflect.get(payload, "backupId");
+        const env: unknown = Reflect.get(payload, "env");
         if (typeof command === "string") run.command = command;
+        if (typeof command === "string" && typeof env === "string") run.env = env;
         if (typeof backup === "string" && !run.backups.includes(backup)) run.backups.push(backup);
       }
     }

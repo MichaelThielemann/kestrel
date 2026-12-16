@@ -4,11 +4,12 @@ import { messageOf, REPLICATION_PACKAGE, reportUnchecked, runtimeVersion, startT
 import { OpsError } from "./errors.ts";
 import { fixedLines, fixedText, literal } from "./redact.ts";
 import { openRuns, listRuns, RUN_STALE_MS } from "./journal.ts";
-import { Interrupted } from "./interrupt.ts";
 import { heldLocks } from "./lock.ts";
 import { replicaAge, type ReplicaAge } from "./freshness.ts";
 import { BACKUP_KINDS, backupId, fromJsonl, jsonBytes, keys, parseBackupId, parseJson, parseJsonOrNull, stamp, toJsonl, type BackupKind, type BlobEntry, type DerivedEntry, type Manifest, type SiteEntry } from "./layout.ts";
 import { placedUnstarted, refuseUnfinishedPlacement } from "./placements.ts";
+import { removeStaleProbes } from "./probes.ts";
+import { expiredRunTrails } from "./runTrails.ts";
 import { confirm } from "./questions.ts";
 import { recordSecrets } from "./secrets.ts";
 import { buildDatabase, completeGeneration, kestrelMajor, majorOf, refuseRuntimeBefore6, sealOf, stableGenerations, type SealReport } from "./replica.ts";
@@ -489,6 +490,8 @@ export interface PruneResult {
   objects: string[];
   /** Keys of droplet bits and recorded configurations of update runs that no rollback needs any more (see `obsoleteSavedCode`). */
   savedCode: string[];
+  /** Ids of the finished runs whose journal and lock trail the prune removed, see `expiredRunTrails`. */
+  runs: string[];
   kept: string[];
 }
 
@@ -496,31 +499,6 @@ export interface PruneResult {
 export const PRUNE_MIN_AGE_MS = 24 * 60 * 60 * 1000;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-
-/** A clock or protection probe older than this was left behind by a delete that failed; `prune` removes it. */
-export const PROBE_MAX_AGE_MS = 60 * 60 * 1000;
-
-const PROBE_DIRS = ["probes/", ".kestrel-clock/"];
-
-async function removeStaleProbes(ctx: OpsContext, now: number): Promise<void> {
-  const places: Array<[ObjectStore, string]> = [[ctx.backups, ctx.location]];
-  if (ctx.env.backups.storage !== undefined) places.push([ctx.app, ctx.env.app.replicaPrefix]);
-  const left: string[] = [];
-  const failure = (key: string) => (cause: unknown): void => {
-    if (cause instanceof Interrupted) throw cause;
-    left.push(key);
-  };
-  for (const [store, base] of places) {
-    for (const dir of PROBE_DIRS) {
-      const listed = await store.list(base + dir).catch((cause: unknown) => {
-        failure(base + dir)(cause);
-        return [];
-      });
-      for (const info of listed) if (now - info.lastModified >= PROBE_MAX_AGE_MS) await store.delete(info.key).catch(failure(info.key));
-    }
-  }
-  if (left.length > 0) ctx.out.warn(`${left.length} stale probe(s) could not be listed or removed with the tool's credentials, such as ${left[0] ?? ""}; prune went on without them, and they stay until credentials that may delete there run backup prune`);
-}
 
 const majorOfKestrel = (manifest: Manifest | null): string | null => {
   const version = manifest?.versions["@michaelthielemann/kestrel"] ?? manifest?.versions[REPLICATION_PACKAGE];
@@ -573,12 +551,14 @@ async function backupIdsAtLocation(ctx: Pick<OpsContext, "backups" | "location">
  * younger than a day (measured by the newest write under the backup, so a verification renews it), keeps every object a backup of any environment at the same location refers to, also a backup
  * of today or yesterday that the listing does not show yet (read from `recent/`), and refuses while a run is open or
  * another run holds the lock. Unless `dryRun` is set, it then also removes the clock and protection probes older than
- * {@link PROBE_MAX_AGE_MS} that a refused delete left in the backup location, and below the replica prefix when the
+ * `PROBE_MAX_AGE_MS` that a refused delete left in the backup location, and below the replica prefix when the
  * backups live in a store of their own; a probe it cannot list or delete there is warned about once and left in place.
  * It also removes the droplet bits and the recorded configuration of update runs of the environment that no rollback
  * needs any more (`obsoleteSavedCode`), which the `retire` step of a later deploy could not delete, once they are a day old.
  * It deletes a backup's `manifest.json` before its other keys, so a prune that stops halfway leaves an incomplete
- * backup that the next prune removes.
+ * backup that the next prune removes. It also removes the journal and lock trail of finished runs other than updates
+ * once they are older than `backups.retention.runDays` (else `maxAgeDays`, else 90 days) and no remaining backup,
+ * pin or placement needs them (`expiredRunTrails`), and names those runs in `runs`.
  *
  * With `backups.retention.maxAgeDays` set, a backup older than that (by the time in its id, not by its verification)
  * is kept neither by the count of its kind nor as the newest of its Kestrel major, so a deleted account or original
@@ -644,16 +624,17 @@ export async function prune(ctx: OpsContext, dryRun: boolean): Promise<PruneResu
   }
   const objects = (await ctx.backups.list(`${ctx.location}objects/`)).filter((o) => !referenced.has(o.key) && now - o.lastModified >= PRUNE_MIN_AGE_MS).map((o) => o.key);
   const savedCode = (await obsoleteSavedCode(ctx)).filter((info) => now - info.lastModified >= PRUNE_MIN_AGE_MS).map((info) => info.key);
-  const result: PruneResult = { dryRun, backups: remove, objects, savedCode, kept: [...keep].sort() };
+  const trails = await expiredRunTrails(ctx, runs, now, all.filter((b) => !removing.has(b.id)));
+  const result: PruneResult = { dryRun, backups: remove, objects, savedCode, runs: trails.runs, kept: [...keep].sort() };
   if (dryRun) return result;
   const oldest = dayOf(now - PRUNE_MIN_AGE_MS);
   for (const info of await ctx.backups.list(`${ctx.location}recent/`)) {
     const day = /^recent\/(\d{8})\//.exec(info.key.slice(ctx.location.length))?.[1];
     if (day !== undefined && day < oldest) await ctx.backups.delete(info.key);
   }
-  const due = remove.length > 0 || objects.length > 0 || savedCode.length > 0;
+  const due = remove.length > 0 || objects.length > 0 || savedCode.length > 0 || trails.runs.length > 0;
   if (due) {
-    await confirm(ctx.answers, "prune-delete", fixedText`prune removes ${remove.length} backup(s) and ${objects.length} object(s)${savedCode.length > 0 ? fixedText`, and ${savedCode.length} file(s) of saved code or recorded configuration no rollback needs any more` : literal("")}`);
+    await confirm(ctx.answers, "prune-delete", fixedText`prune removes ${remove.length} backup(s) and ${objects.length} object(s)${savedCode.length > 0 ? fixedText`, and ${savedCode.length} file(s) of saved code or recorded configuration no rollback needs any more` : literal("")}${trails.runs.length > 0 ? fixedText`, and the journal and lock trail of ${trails.runs.length} finished run(s)` : literal("")}`);
     for (const id of remove) {
       const listed = await ctx.backups.list(ctx.location + keys.backupDir(id));
       const manifest = ctx.location + keys.manifest(id);
@@ -661,8 +642,9 @@ export async function prune(ctx: OpsContext, dryRun: boolean): Promise<PruneResu
     }
     for (const key of objects) await ctx.backups.delete(key);
     for (const key of savedCode) await ctx.backups.delete(key);
+    for (const key of trails.keys) await ctx.backups.delete(key);
   }
   await removeStaleProbes(ctx, now);
-  if (due) await ctx.journal.record("prune", "done", { backups: remove, objects: objects.length, savedCode });
+  if (due) await ctx.journal.record("prune", "done", { backups: remove, objects: objects.length, savedCode, runs: trails.runs });
   return result;
 }

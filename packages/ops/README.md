@@ -510,6 +510,17 @@ is closed, holds no pin and that a later deploy superseded by retiring the older
 and `update cleanup` of the run delete them themselves and leave them, with a warning, only when their credentials
 may not delete in the backup location. `--dry-run` and `--json` list it as `savedCode`.
 
+The journal under `runs/<run>/` and the lock trail under `locks/<run>/` of every run stay until prune removes them.
+Prune removes both for a run of the environment that no update opened, once its last entry is older than
+`backups.retention.runDays` (a positive whole number of days; without it `maxAgeDays`, else 90) and the run ended
+(an end entry, or none for two hours). It keeps the trail of a run while a backup the run wrote or pinned stays after
+the prune, while the run pins a backup without a release, and while a placement record of a restore names the run,
+since the next backup reads it to tell whether the placed generation was started from. A lock trail without any
+journal goes after the same number of days. The journals of update runs stay: `update status`, `rollback` and
+`resume` read them. `--dry-run` and `--json` list the runs as `runs`; the lock trail and then the journal go, the
+entries that name a run's command and backups last, so a prune that stops halfway leaves a trail the next one
+recognises.
+
 ## Lock and journal
 A writing command takes the lock: a start entry under `locks/<run>/`, a heartbeat every ten minutes and a
 release entry. A lock without a heartbeat for two hours is stale, and `status` reports one without a heartbeat for
