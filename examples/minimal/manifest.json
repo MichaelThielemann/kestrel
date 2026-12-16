@@ -119,6 +119,16 @@
               "type": "boolean",
               "default": false,
               "description": "Let other processes open the file while this one runs, instead of refusing to start beside them"
+            },
+            "requireSignatures": {
+              "type": "boolean",
+              "default": true,
+              "description": "With signingKey: false restores snapshots and segments whose checksum carries no signature of the key or one of another key, once their SHA-256 matched, and logs a warning; for introducing or replacing the key. Without signingKey it has no effect"
+            },
+            "signingKey": {
+              "type": "string",
+              "minLength": 32,
+              "writeOnly": true
             }
           },
           "required": [
@@ -233,6 +243,27 @@
             "value": false,
             "redacted": false,
             "default": false
+          },
+          {
+            "path": "requireSignatures",
+            "type": "boolean",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": true,
+            "redacted": false,
+            "default": true
+          },
+          {
+            "path": "signingKey",
+            "type": "string",
+            "required": false,
+            "secret": true,
+            "set": false,
+            "status": "missing",
+            "value": null,
+            "redacted": true
           }
         ]
       },
@@ -4872,7 +4903,7 @@
         "errors": {
           "400": "invalid \"at\" value",
           "404": "no snapshot before the requested point",
-          "409": "a snapshot or segment has no checksum or does not match it"
+          "409": "a snapshot or segment has no checksum, does not match it or, with signingKey, carries no valid signature"
         }
       }
     },
@@ -35201,7 +35232,7 @@
             "errors": {
               "400": "invalid \"at\" value",
               "404": "no snapshot before the requested point",
-              "409": "a snapshot or segment has no checksum or does not match it"
+              "409": "a snapshot or segment has no checksum, does not match it or, with signingKey, carries no valid signature"
             }
           }
         }

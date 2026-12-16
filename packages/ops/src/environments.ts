@@ -69,6 +69,7 @@ const environment = z
         derivedPrefixes: z.array(prefix).default([]),
         media: z.object({ collection: z.string().default("media_items"), keyField: z.string().default("key"), checksumField: z.string().default("checksum") }).strict().default({ collection: "media_items", keyField: "key", checksumField: "checksum" }),
         credentials: z.object({ accessKeyId: credential, secretAccessKey: credential }).strict().optional(),
+        replicaSigningKey: credential.optional(),
       })
       .strict(),
     backups: z

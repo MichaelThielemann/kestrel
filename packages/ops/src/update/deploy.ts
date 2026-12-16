@@ -231,7 +231,7 @@ async function afterStop(ctx: UpdateContext, flow: Flow, entry: Entry): Promise<
       if (database === start.file && sha256File(start.file) !== start.sha256) throw new OpsError(fixedText`the database of the cutover backup ${literal(cutover)} changed on disk before its promotion`, 1, "promote");
       const clock = await appClock(ctx);
       const placing = { ...ctx, runId: ctx.run.id };
-      const promoted = await promote({ store: ctx.app, prefix: ctx.env.app.replicaPrefix, target: ctx.target, database, ...(database === start.file ? { verifiedSha256: start.sha256 } : {}), origin: { kind: "upgrade", source: cutover }, serverNow: clock.now, skewMs: clock.skewMs, clock: ctx.clock, poll: ctx.poll, beforePlace: (generation) => recordPlacement(placing, generation) });
+      const promoted = await promote({ store: ctx.app, prefix: ctx.env.app.replicaPrefix, target: ctx.target, database, ...(database === start.file ? { verifiedSha256: start.sha256 } : {}), origin: { kind: "upgrade", source: cutover }, signingKey: ctx.replicaSigningKey, serverNow: clock.now, skewMs: clock.skewMs, clock: ctx.clock, poll: ctx.poll, beforePlace: (generation) => recordPlacement(placing, generation) });
       flow.promoted = { generation: promoted.generation, nonce: promoted.nonce, at: promoted.at };
       await record(ctx, "promote", "done", { generation: promoted.generation, nonce: promoted.nonce, sha256: promoted.sha256 });
     }

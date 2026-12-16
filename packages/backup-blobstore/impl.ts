@@ -1,8 +1,9 @@
-import { createHash } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import type { Blobstore, BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
+import { logWarn, silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 
 export interface Config {
@@ -12,6 +13,10 @@ export interface Config {
   key: string;
   restoreOnStart: boolean;
   versions: number;
+  /** The secret that signs the checksum of every backup and version written; set, a restore refuses a backup whose checksum it did not sign unless `requireSignatures` is `false`. */
+  signingKey?: string | undefined;
+  /** With `signingKey`: `false` restores a backup whose signature is missing or made with another key once its sha256 matched, with a warning, while a key is introduced or replaced. Default `true`. */
+  requireSignatures?: boolean | undefined;
 }
 
 export interface Backup {
@@ -39,7 +44,7 @@ export function checksumKey(key: string, objectKey: string): string {
   return `${key}-sha256${objectKey.slice(key.length)}`;
 }
 
-type Comparison = "match" | "missing" | "unreadable" | { expected: { sha256: string; size: number }; actual: string };
+type Comparison = "match" | "missing" | "unreadable" | { unsigned: "missing" | "mismatch" } | { expected: { sha256: string; size: number }; actual: string };
 
 const startRemedy = (key: string, versions: number): string => {
   const legacy = "A backup that a release before 6.1 wrote has no checksum at all: start that project on 6.1 once and call backup.run there, or start with the file in place";
@@ -49,20 +54,44 @@ const startRemedy = (key: string, versions: number): string => {
 
 const sha256 = (data: Uint8Array): string => createHash("sha256").update(data).digest("hex");
 
-/** The content of the checksum of `data`. */
-export function checksumDocument(data: Uint8Array): Uint8Array {
-  return new TextEncoder().encode(JSON.stringify({ sha256: sha256(data), size: data.byteLength }));
+const signatureOf = (signingKey: string, key: string, objectKey: string, digest: string, size: number): string => createHmac("sha256", signingKey).update(`kestrel-backup-object-1\n${objectKey.slice(key.length)}\n${digest}\n${size}`).digest("hex");
+
+/**
+ * The content of the checksum of `data`; with `signed` it also holds `hmac`, the signature under `signed.signingKey`
+ * of `signed.objectKey` without the backup key `signed.key` in front, the sha256 and the size.
+ */
+export function checksumDocument(data: Uint8Array, signed?: { signingKey: string; key: string; objectKey: string }): Uint8Array {
+  const digest = sha256(data);
+  const hmac = signed === undefined ? {} : { hmac: signatureOf(signed.signingKey, signed.key, signed.objectKey, digest, data.byteLength) };
+  return new TextEncoder().encode(JSON.stringify({ sha256: digest, size: data.byteLength, ...hmac }));
 }
 
-function readChecksum(data: Uint8Array): { sha256: string; size: number } | null {
+interface StoredChecksum {
+  sha256: string;
+  size: number;
+  hmac?: string;
+}
+
+function readChecksum(data: Uint8Array): StoredChecksum | null {
   try {
     const parsed: unknown = JSON.parse(new TextDecoder().decode(data));
     if (typeof parsed !== "object" || parsed === null || !("sha256" in parsed) || !("size" in parsed)) return null;
-    return typeof parsed.sha256 === "string" && typeof parsed.size === "number" ? { sha256: parsed.sha256, size: parsed.size } : null;
+    if (typeof parsed.sha256 !== "string" || typeof parsed.size !== "number") return null;
+    const hmac: unknown = "hmac" in parsed ? parsed.hmac : undefined;
+    return { sha256: parsed.sha256, size: parsed.size, ...(typeof hmac === "string" ? { hmac } : {}) };
   } catch {
     return null;
   }
 }
+
+function signedBy(signingKey: string, key: string, objectKey: string, stored: StoredChecksum): boolean {
+  if (stored.hmac === undefined) return false;
+  const expected = Buffer.from(signatureOf(signingKey, key, objectKey, stored.sha256, stored.size), "utf8");
+  const found = Buffer.from(stored.hmac, "utf8");
+  return found.byteLength === expected.byteLength && timingSafeEqual(found, expected);
+}
+
+const UNSIGNED_RESTORE = "backup/blobstore: restored a backup whose checksum carries no signature of signingKey, as requireSignatures: false allows while a key is introduced or replaced; set requireSignatures back to true once backup.run wrote a backup signed with the key";
 
 export function pendingRestoreFile(file: string): string {
   return `${file}.restore-pending`;
@@ -90,7 +119,8 @@ export async function applyPendingRestore(file: string, beforeSwap: () => void =
   return { key, size };
 }
 
-export function createBackupBlobstore(config: Config, blobs: Blobstore, now: () => number = Date.now): Backup {
+export function createBackupBlobstore(config: Config, blobs: Blobstore, now: () => number = Date.now, logger: Logger = silentLogger): Backup {
+  const signingKey = config.signingKey;
   const versions = async (): Promise<Result<string[], BlobstoreError>> => {
     const list = await blobs.list(`${config.key}.`);
     if (isErr(list)) return list;
@@ -108,7 +138,9 @@ export function createBackupBlobstore(config: Config, blobs: Blobstore, now: () 
     const expected = readChecksum(stored.value);
     if (expected === null) return ok("unreadable");
     const actual = sha256(data);
-    return ok(expected.sha256 === actual && expected.size === data.byteLength ? "match" : { expected, actual });
+    if (expected.sha256 !== actual || expected.size !== data.byteLength) return ok({ expected, actual });
+    if (signingKey !== undefined && !signedBy(signingKey, config.key, key, expected)) return ok({ unsigned: expected.hmac === undefined ? "missing" : "mismatch" });
+    return ok("match");
   };
 
   const check = async (key: string, data: Uint8Array): Promise<Result<Comparison, BlobstoreError>> => {
@@ -131,12 +163,17 @@ export function createBackupBlobstore(config: Config, blobs: Blobstore, now: () 
     const first = await check(key, data);
     if (isErr(first)) return first;
     if (first.value === "match") return ok();
+    if (typeof first.value === "object" && "unsigned" in first.value && config.requireSignatures === false) {
+      logWarn(logger, UNSIGNED_RESTORE, { key, checksumKey: sumKey });
+      return ok();
+    }
     const again = await blobs.get(key);
     if (isErr(again)) return again;
     const second = again.value === null ? null : await check(key, again.value);
     if (second !== null && isErr(second)) return second;
     if (second === null || second.value === "match" || (second.value === "missing" && first.value !== "missing")) return err(failure("TRANSIENT", `backup/blobstore: ${key} or its checksum ${sumKey} changed while it was read, as a backup running at the same time does; restore again`, { details }));
     const found = second.value;
+    if (typeof found === "object" && "unsigned" in found) return err(failure("CONFLICT", `backup/blobstore: ${sumKey}, the checksum of ${key}, ${found.unsigned === "missing" ? "carries no signature" : "carries a signature that does not match the signing key"}, so it is not restored: the backup was written without signingKey or with another key, or changed by someone without it. ${remedy}. While a new key is introduced, set requireSignatures: false until backup.run wrote a backup signed with it`, { details: { ...details, signature: found.unsigned } }));
     if (found === "missing") return err(failure("CONFLICT", `backup/blobstore: ${key} has no checksum ${sumKey}, so it is not restored. A release before 6.1 wrote it, or the backup that uploaded it stopped before it wrote the checksum. ${remedy}`, { details: { ...details, missing: true } }));
     if (found === "unreadable") return err(failure("CONFLICT", `backup/blobstore: ${sumKey}, the checksum of ${key}, cannot be read, so ${key} is not restored. ${remedy}`, { details }));
     return err(failure("CONFLICT", `backup/blobstore: ${key} does not match its checksum ${sumKey} (${again.value?.byteLength ?? 0} bytes with sha256 ${found.actual}, expected ${found.expected.size} bytes with sha256 ${found.expected.sha256}): the backup is damaged or its upload was cut off, so it is not restored. ${remedy}`, { details }));
@@ -156,7 +193,7 @@ export function createBackupBlobstore(config: Config, blobs: Blobstore, now: () 
     return ok({ size: blob.value.byteLength });
   };
 
-  const putChecksum = (key: string, data: Uint8Array): Promise<Result<void, BlobstoreError>> => blobs.put(checksumKey(config.key, key), checksumDocument(data), { contentType: "application/json" });
+  const putChecksum = (key: string, data: Uint8Array): Promise<Result<void, BlobstoreError>> => blobs.put(checksumKey(config.key, key), checksumDocument(data, signingKey === undefined ? undefined : { signingKey, key: config.key, objectKey: key }), { contentType: "application/json" });
 
   const putAfterChecksum = async (key: string, data: Uint8Array): Promise<Result<void, BlobstoreError>> => {
     const summed = await putChecksum(key, data);

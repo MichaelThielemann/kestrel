@@ -28,7 +28,7 @@ export async function replicaCopy(ctx: UpdateContext, file: string): Promise<str
   const newest = gens.at(-1);
   if (newest === undefined) throw new OpsError(`the replica under ${prefix} has no generation`, 1, prefix);
   await refuseUnfinishedPlacement(ctx, gens);
-  reportUnchecked(ctx, await buildDatabase(ctx.app, prefix, await completeGeneration(ctx.app, prefix, newest, ctx.poll), file));
+  reportUnchecked(ctx, await buildDatabase(ctx.app, prefix, await completeGeneration(ctx.app, prefix, newest, ctx.poll), file, undefined, ctx.replicaSigningKey));
   return file;
 }
 

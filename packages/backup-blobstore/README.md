@@ -70,6 +70,16 @@ only backup. Setup warns when `restoreOnStart` is on with `versions: 0`. The
 checksum guards against a damaged or cut-off upload, not against someone who can write to the blobstore: they can
 replace the checksum along with the backup.
 
+**Signatures.** With `signingKey`, a secret of at least 32 characters, every checksum written also holds `hmac`, an
+HMAC-SHA-256 under the key of the object's key without `<key>` in front, its SHA-256 and its size. A restore then
+also requires that signature, compared in constant time: a checksum without it, or with one that does not match,
+is refused with `Err(CONFLICT)` carrying `details.signature` (`missing` or `mismatch`), and at the start it is a boot
+error, so a writer to the blobstore without the key cannot replace a backup together with its checksum. A version
+signed for another version does not pass either. `requireSignatures: false` restores such a backup once its SHA-256
+matches and logs a warning, while a key is introduced or replaced; it has no effect without `signingKey`. A signature
+does not tell the newest backup from an older one. Introducing and replacing the key is described in "Signed
+backups and replicas" of the operations guide.
+
 `backup.restore` never writes over the running database. It downloads the blob to
 `<file>.restore-pending` and then writes the marker `<file>.restore-marker` containing the key;
 setup applies both on the next start (it deletes `<file>`, `<file>-wal` and `<file>-shm`, renames
@@ -125,12 +135,14 @@ Not included: continuous replication (see `replication-sqlite`), restore without
 | `restoreOnStart` | boolean | no | `true` |
 | `versions` | integer | no | `24` |
 | `allowConcurrentProcesses` | boolean | no | `false` |
+| `requireSignatures` | boolean | no | `true` |
+| `signingKey` | string | no | *(secret)* |
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|
 | `backup.checkRestored` | When the latest restore of the file was a prepared restore or a restore of a missing file from a periodic backup, by this module or another one (adds `_databaseRestoredAt`, the start of the boot that wrote it or null, to the result) | – | `result._databaseRestoredAt` | – | { _databaseRestoredAt: number \| null, … } | – | – | no |
 | `backup.run` | Back up the file | – | `result` | – | { key: string, size: number, versions: string[], … } | 500 source names file itself and its -wal file holds data, so nothing was uploaded | – | no |
-| `backup.restore` | Stage the latest or a chosen version next to the file; applied on the next start on the same disk, lost on an ephemeral disk | – | `result` | { key?: string } | { key: string, size: number, file: string, pending: true, appliedOnRestart: true, … } | 400 unknown version; 404 no backup; 409 the backup has no checksum or does not match it | – | no |
+| `backup.restore` | Stage the latest or a chosen version next to the file; applied on the next start on the same disk, lost on an ephemeral disk | – | `result` | { key?: string } | { key: string, size: number, file: string, pending: true, appliedOnRestart: true, … } | 400 unknown version; 404 no backup; 409 the backup has no checksum, does not match it or, with signingKey, carries no valid signature | – | no |
 | `backup.listVersions` | List backup versions | – | `result` | – | { versions: string[], … } | – | – | no |
 
 <!-- kestrel-docs:end -->

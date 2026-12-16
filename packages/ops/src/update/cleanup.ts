@@ -31,7 +31,7 @@ async function orphans(ctx: UpdateContext, cutover: string): Promise<BlobEntry[]
   const newest = (await stableGenerations(ctx.app, prefix, ctx.poll)).at(-1);
   if (newest === undefined) throw new Error(`the replica under ${prefix} has no generation`);
   const file = ctx.workspace.path("cleanup-current.db");
-  reportUnchecked(ctx, await buildDatabase(ctx.app, prefix, await completeGeneration(ctx.app, prefix, newest, ctx.poll), file));
+  reportUnchecked(ctx, await buildDatabase(ctx.app, prefix, await completeGeneration(ctx.app, prefix, newest, ctx.poll), file, undefined, ctx.replicaSigningKey));
   const referenced = new Set(referencedBlobs(file, ctx.env.app.media).map((ref) => ref.key));
   const data = await ctx.backups.get(ctx.location + keys.blobs(cutover));
   if (data === null) throw new Error(`blobs.jsonl of the cutover backup ${cutover} is missing`);

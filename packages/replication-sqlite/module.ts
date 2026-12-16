@@ -10,7 +10,7 @@ import { defineModule, type Deps } from "@michaelthielemann/kestrel/defineModule
 import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
-import { applyPendingRestore, createReplicationSqlite, listReplica, listSealedReplica, markerKey, namedByTimeAlone, readOrigin, restoreFromBlobs, unplacedNewerGenerations, type Config, type GenerationMarker, type PlacedRestore, type Replication, type ReplicaListing, type ReplicationOptions } from "./impl.ts";
+import { applyPendingRestore, createReplicationSqlite, listReplica, listSealedReplica, markerKey, namedByTimeAlone, readOrigin, restoreFromBlobs, signingOf, UNSIGNED_RESTORE, unplacedNewerGenerations, type Config, type GenerationMarker, type PlacedRestore, type Replication, type ReplicaListing, type ReplicationOptions } from "./impl.ts";
 import { checkSkippedRestore, unacknowledgedRestore } from "./restoreFreshness.ts";
 import { segmentGapError } from "./segmentGap.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
@@ -27,6 +27,8 @@ export const configSchema = z
     databaseSizeNoteBytes: z.number().int().positive().optional().describe("Add a note to the health when the database file is larger than this many bytes, measured after each successful sync; health stays ok. Not set: the size is not measured"),
     siteId: z.string().min(1).optional().describe("Names the site this replica belongs to. Set, the start compares it with `<prefix>replica.json` and refuses to start when that names another site; a replica without the file gets it written. Not set: the file is neither read nor written"),
     allowConcurrentProcesses: z.boolean().default(false).describe("Let other processes open the file while this one runs, instead of refusing to start beside them"),
+    requireSignatures: z.boolean().default(true).describe("With signingKey: false restores snapshots and segments whose checksum carries no signature of the key or one of another key, once their SHA-256 matched, and logs a warning; for introducing or replacing the key. Without signingKey it has no effect"),
+    signingKey: z.string().min(32).optional().describe("secret"),
   })
   .strict();
 
@@ -142,8 +144,9 @@ async function restoreMissingFile(config: Config, blobs: Blobstore, logger: Logg
   if (chosen !== undefined && chosen.at > at + FUTURE_TOLERANCE_MS) throw new Error(aheadGenerationError(config.file, config.prefix, chosen.generation, chosen.at, at));
   const rebuilt = rebuildFile(config.file);
   const restoreStartedAt = performance.now();
-  const restored = await restoreFromBlobs(blobs, config.prefix, {}, rebuilt, listing.points, listing.sizes);
+  const restored = await restoreFromBlobs(blobs, config.prefix, {}, rebuilt, listing.points, listing.sizes, { signing: signingOf(config) });
   if (isErr(restored)) throw new Error(restored.error.details?.missing === true ? missingChecksumError(config.file, restored.error.details.key, restored.error.message) : restored.error.message, { cause: restored.error });
+  if (restored.value.unsigned.length > 0) logWarn(logger, UNSIGNED_RESTORE, { file: config.file, generation: restored.value.generation, unsigned: restored.value.unsigned.length });
   const { generation, at: restoredAt, segments: appliedSegments, bytes } = restored.value;
   const measured: RestoreMeasure = { durationMs: Math.round(performance.now() - restoreStartedAt), segments: appliedSegments, bytes };
   const recorded = await recordRebuild(config, blobs, logger, bootStartedAt, generation, listing.markers.get(generation)?.has("applied") === true, measured, { at: restoredAt, unsealed: generation === newest && segments === null });
@@ -338,6 +341,6 @@ export default defineModule({
         required: ["generation", "lineage", "shippedFrames", "lastSyncAt", "lastSnapshotAt", "lastCheckpointAt", "walBytes", "segmentsSinceSnapshot", "pendingRestore", "note"],
       },
     },
-    prepareRestore: { effect: "write", summary: "Rebuild the database at a point in time next to the live file; applied on the next start on the same disk, lost on an ephemeral disk", reads: [], writes: ["result"], input: { type: "object", properties: { generation: { type: "string" }, at: { type: ["number", "string"], description: "milliseconds or ISO-8601; default latest" } }, additionalProperties: false }, output: { type: "object", properties: { generation: { type: "string" }, at: { type: "number" }, file: { type: "string" }, restartRequired: { type: "boolean", enum: [true] } }, required: ["generation", "at", "file", "restartRequired"] }, errors: { 400: 'invalid "at" value', 404: "no snapshot before the requested point", 409: "a snapshot or segment has no checksum or does not match it" } },
+    prepareRestore: { effect: "write", summary: "Rebuild the database at a point in time next to the live file; applied on the next start on the same disk, lost on an ephemeral disk", reads: [], writes: ["result"], input: { type: "object", properties: { generation: { type: "string" }, at: { type: ["number", "string"], description: "milliseconds or ISO-8601; default latest" } }, additionalProperties: false }, output: { type: "object", properties: { generation: { type: "string" }, at: { type: "number" }, file: { type: "string" }, restartRequired: { type: "boolean", enum: [true] } }, required: ["generation", "at", "file", "restartRequired"] }, errors: { 400: 'invalid "at" value', 404: "no snapshot before the requested point", 409: "a snapshot or segment has no checksum, does not match it or, with signingKey, carries no valid signature" } },
   }),
 });

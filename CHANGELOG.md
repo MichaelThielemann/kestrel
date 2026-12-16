@@ -398,6 +398,16 @@ section and later are checked against the rule reference.
   `content-default` types and fields, `delivery-static` types and `llms.headings`, `references-default` targets and
   schemas, `site-default` routes, `validate-jsonschema` schemas and `workflow-default` collections, states and
   transitions carry the mark, and `kestrel explain` names a pipeline's lane `auth` instead of reporting it unknown.
+- `backup-blobstore`, `replication-sqlite`: the secret option `signingKey` signs the checksum of every backup,
+  version, snapshot and WAL segment written with an HMAC-SHA-256 of the object's name, SHA-256 and size, stored as
+  the new member `hmac` of the existing checksum file. With it, a restore refuses an object whose checksum carries no
+  signature of the key or one that does not match, with `CONFLICT` and `details.signature`, so a writer to the store
+  without the key can no longer replace an object together with its checksum. `requireSignatures: false` restores
+  such objects with a warning while a key is introduced or replaced. Without `signingKey` nothing changes.
+  `restoreFromBlobs` takes the key as `signing` and names objects restored without a valid signature in `unsigned`.
+- `ops`: `app.replicaSigningKey` in `kestrel.environments.json` gives kestrel-ops the `signingKey` of the app's
+  replica: the generations it places for a restore, a deploy or a rollback are signed with it, and a rebuild from
+  the replica refuses an object without a signature of the key.
 - `core`: `Trigger` has an optional `deliveryId`, the id of one delivery of an event to one pipeline: the same on every
   redelivery of it and different for every other, so a step can recognise a run it already handled. `events-queue`
   sets it to the id of the queue row it delivers; an event bus that never redelivers leaves it out.

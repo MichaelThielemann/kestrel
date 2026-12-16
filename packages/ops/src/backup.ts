@@ -185,7 +185,7 @@ async function writeBackup(ctx: OpsContext, options: BackupOptions, mode: Exclud
   let db: Manifest["db"] = null;
   if (seal !== null) {
     const built = ctx.workspace.path(`${id}.source.db`);
-    reportUnchecked(ctx, await buildDatabase(ctx.app, app.replicaPrefix, seal.listed, built));
+    reportUnchecked(ctx, await buildDatabase(ctx.app, app.replicaPrefix, seal.listed, built, undefined, ctx.replicaSigningKey));
     dbFile = ctx.workspace.path(`${id}.db`);
     vacuumInto(built, dbFile);
     const integrity = integrityCheck(dbFile);

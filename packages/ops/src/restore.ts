@@ -206,7 +206,7 @@ export async function readCurrent(ctx: OpsContext, stoppedAt: number): Promise<C
   await acceptSeal(ctx, seal, stoppedAt);
   const file = ctx.workspace.path("current.db");
   try {
-    reportUnchecked(ctx, await buildDatabase(ctx.app, prefix, seal.listed, file));
+    reportUnchecked(ctx, await buildDatabase(ctx.app, prefix, seal.listed, file, undefined, ctx.replicaSigningKey));
   } catch (cause) {
     if (cause instanceof OpsError) return { kind: "unreadable", reason: cause.message, unfinished };
     throw cause;
@@ -346,7 +346,7 @@ export async function placeAndStart(ctx: OpsContext, restoredDb: string, clock: 
   let promoted: Promoted | null = null;
   let ack: Acknowledgement | null = null;
   if (clock !== null) {
-    promoted = await promote({ store: ctx.app, prefix: ctx.env.app.replicaPrefix, target: ctx.target, database: prepared, origin: { kind: "restore", source }, serverNow: clock.now, skewMs: clock.skewMs, clock: ctx.clock, poll: ctx.poll, beforePlace: async (generation) => {
+    promoted = await promote({ store: ctx.app, prefix: ctx.env.app.replicaPrefix, target: ctx.target, database: prepared, origin: { kind: "restore", source }, signingKey: ctx.replicaSigningKey, serverNow: clock.now, skewMs: clock.skewMs, clock: ctx.clock, poll: ctx.poll, beforePlace: async (generation) => {
         await recordPlacement(ctx, generation);
         beforeWrite();
       } });
@@ -454,7 +454,7 @@ export async function restoreToLocal(ctx: OpsContext, options: LocalRestoreOptio
   if (options.backupId === null && options.point !== undefined) {
     const chosen = await replicaPoint(ctx, options.point);
     for (const line of cutWarnings(chosen)) ctx.out.warn(line);
-    const built = await buildDatabase(ctx.app, ctx.env.app.replicaPrefix, buildable(chosen), source, chosen.at ?? undefined);
+    const built = await buildDatabase(ctx.app, ctx.env.app.replicaPrefix, buildable(chosen), source, chosen.at ?? undefined, ctx.replicaSigningKey);
     reportUnchecked(ctx, built);
     ctx.out.info(fixedText`generation ${literal(built.generation)} rebuilt up to ${literal(new Date(built.at).toISOString())} (${built.segments} segment(s))`);
   } else if (options.backupId === null) {
@@ -463,7 +463,7 @@ export async function restoreToLocal(ctx: OpsContext, options: LocalRestoreOptio
     for (const name of unfinished) ctx.out.warn(`generation ${name} is an unfinished placement of a restore that failed (a snapshot without origin.json); the copy holds the generation before it`);
     const newest = gens[gens.length - unfinished.length - 1];
     if (!newest) throw new OpsError(`the replica under ${ctx.env.app.replicaPrefix} has no generation${unfinished.length > 0 ? " besides the unfinished placement" : ""}`, 1, ctx.env.app.replicaPrefix);
-    reportUnchecked(ctx, await buildDatabase(ctx.app, ctx.env.app.replicaPrefix, await completeGeneration(ctx.app, ctx.env.app.replicaPrefix, newest, ctx.poll), source));
+    reportUnchecked(ctx, await buildDatabase(ctx.app, ctx.env.app.replicaPrefix, await completeGeneration(ctx.app, ctx.env.app.replicaPrefix, newest, ctx.poll), source, undefined, ctx.replicaSigningKey));
   } else {
     const manifest = await readManifest(ctx, options.backupId);
     if (manifest === null) throw new OpsError(`backup ${options.backupId} does not exist or is incomplete`, 1, options.backupId);

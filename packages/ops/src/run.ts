@@ -370,6 +370,7 @@ export async function openContext(options: RunOptions, request: ContextRequest):
       poll: options.poll ?? {},
       readyTimeoutMs: options.readyTimeoutMs ?? updateSettings(environment).readyTimeoutSeconds * 1000,
       uncheckedRebuilds: request.uncheckedRebuilds ?? [],
+      replicaSigningKey: environment.app.replicaSigningKey === undefined ? undefined : await resolveCredential(environment.app.replicaSigningKey, `${envName}.app.replicaSigningKey`, redactor, env, options.runCommand),
     };
     const opened = workspace;
     return {

@@ -184,7 +184,7 @@ async function rollBackStopped(ctx: UpdateContext, run: UpdateRun, manifest: Man
   await downloadDb(ctx, manifest, dbFile);
   const sessionsDeleted = deleteSessions(dbFile);
   const clock = await appClock(ctx);
-  const promoted = await promote({ store: ctx.app, prefix: ctx.env.app.replicaPrefix, target: ctx.target, database: dbFile, origin: { kind: "restore", source: manifest.id }, serverNow: clock.now, skewMs: clock.skewMs, clock: ctx.clock, poll: ctx.poll });
+  const promoted = await promote({ store: ctx.app, prefix: ctx.env.app.replicaPrefix, target: ctx.target, database: dbFile, origin: { kind: "restore", source: manifest.id }, signingKey: ctx.replicaSigningKey, serverNow: clock.now, skewMs: clock.skewMs, clock: ctx.clock, poll: ctx.poll });
   await record(ctx, "re-promote", "done", { generation: promoted.generation, nonce: promoted.nonce, sha256: promoted.sha256, sessionsDeleted });
 
   const blobs = await jsonl<BlobEntry>(ctx, keys.blobs(manifest.id));
@@ -386,7 +386,7 @@ async function liveLoss(ctx: UpdateContext, manifest: Manifest): Promise<LossRep
     const newest = (await stableGenerations(ctx.app, ctx.env.app.replicaPrefix, ctx.poll)).at(-1);
     if (newest === undefined) return null;
     const current = ctx.workspace.path("current.db");
-    reportUnchecked(ctx, await buildDatabase(ctx.app, ctx.env.app.replicaPrefix, await completeGeneration(ctx.app, ctx.env.app.replicaPrefix, newest, ctx.poll), current));
+    reportUnchecked(ctx, await buildDatabase(ctx.app, ctx.env.app.replicaPrefix, await completeGeneration(ctx.app, ctx.env.app.replicaPrefix, newest, ctx.poll), current, undefined, ctx.replicaSigningKey));
     const cutover = ctx.workspace.path("cutover.db");
     await downloadDb(ctx, manifest, cutover);
     return lossReport(current, cutover, manifest.source.lastFrameAt ?? manifest.createdAt);
@@ -404,9 +404,9 @@ async function writesSinceStart(ctx: UpdateContext, promoted: string, since: num
     const newest = gens.at(-1);
     if (placed === undefined || newest === undefined) throw new Error(`the promoted generation ${promoted} is not in the replica any more`);
     const current = ctx.workspace.path("current.db");
-    reportUnchecked(ctx, await buildDatabase(ctx.app, prefix, await completeGeneration(ctx.app, prefix, newest, ctx.poll), current));
+    reportUnchecked(ctx, await buildDatabase(ctx.app, prefix, await completeGeneration(ctx.app, prefix, newest, ctx.poll), current, undefined, ctx.replicaSigningKey));
     const start = ctx.workspace.path("promoted.db");
-    reportUnchecked(ctx, await buildDatabase(ctx.app, prefix, await completeGeneration(ctx.app, prefix, placed, ctx.poll), start));
+    reportUnchecked(ctx, await buildDatabase(ctx.app, prefix, await completeGeneration(ctx.app, prefix, placed, ctx.poll), start, undefined, ctx.replicaSigningKey));
     return lossReport(current, start, since);
   } catch (cause) {
     ctx.out.warn(`what the new release wrote since its start could not be read: ${messageOf(cause)}`);

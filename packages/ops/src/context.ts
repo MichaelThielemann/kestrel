@@ -41,6 +41,8 @@ export interface OpsContext {
   poll: PollOptions;
   /** How long a start waits for the app's readiness check: `update.readyTimeoutSeconds` of the environment. */
   readyTimeoutMs: number;
+  /** The `signingKey` of the app's replication module, from `app.replicaSigningKey`: the snapshots this run places are signed with it and the generations it rebuilds must be. */
+  replicaSigningKey?: string | undefined;
   /** The generations this run rebuilt with objects that carry no checksum; `--json` prints them as `uncheckedRebuilds`. */
   uncheckedRebuilds?: UncheckedRebuild[];
 }

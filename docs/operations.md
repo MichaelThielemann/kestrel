@@ -104,6 +104,56 @@ The static site stays online; the app does not start. To get it running again:
 4. Everything committed after the last segment before the gap is lost; the `pre-restore` backup keeps the
    originals and the delivery keys of the moment.
 
+### Signed backups and replicas
+
+Every backup of `backup-blobstore` and every snapshot and WAL segment of `replication-sqlite` has a checksum next
+to it, which a restore compares before it writes anything. The checksum lies in the same store, so it protects
+against a damaged or cut-off upload, not against someone who can write to the store: such a writer replaces an
+object together with its checksum. Against that, give both modules the option `signingKey`, a secret of at least
+32 characters. With it, every checksum they write also carries an HMAC-SHA-256 of the object's name, SHA-256 and
+size under the key, and a restore refuses, with the same error as a damaged object, an object whose checksum
+carries no signature or one that does not match the key. Without `signingKey` nothing changes. A signature
+proves that a holder of the key wrote the object; it does not prove that the object is the newest one, so a writer
+to the store can still put back an older, signed backup or remove objects.
+
+`kestrel-ops` places replica generations for `restore`, `update deploy` and `update rollback` and rebuilds the
+database from the replica for its backups. Give it the same key in `app.replicaSigningKey` of
+`kestrel.environments.json`, as a credential source like the storage credentials (`{ "env": "<variable>" }` or
+`{ "command": [...] }`): it then signs the snapshot it places and rebuilds only generations whose checksums carry a
+signature of that key, so a changed replica cannot reach a backup that a later restore would sign again. Without
+it, a placed generation is refused by an app that requires signatures.
+
+`kestrel-ops` signs what it places, whatever it came from: for `restore --backup` and `update rollback` that is
+the database of a backup in its own backup location, whose checksums carry no signature. The signature of a placed
+generation is therefore only as trustworthy as the backup location: keep it out of reach of the app's credentials
+(an explicit deny, which `kestrel status` checks as `protected from the app`) and of anyone who may write to the
+replica but should not be able to restore.
+
+Distribute the key like the other secrets of the app: as an environment variable or service binding that
+`kestrel.config.ts` reads, never in a committed file, and to `kestrel-ops` through the
+credential source of the pipeline that runs it. The app and `kestrel-ops` need the same key for the replica;
+`backup-blobstore` can have its own. Keep a copy of the key outside the store: without it, the signed backups and
+generations can only be restored with `requireSignatures: false`.
+
+To introduce a key, or to replace one:
+
+1. Remove `app.replicaSigningKey` from `kestrel.environments.json`, if it is set: `kestrel-ops` has no counterpart
+   of `requireSignatures` and refuses every generation not signed with the key it holds. Without the field it
+   checks only the SHA-256 and places unsigned generations, which the app accepts in this step.
+2. Set `signingKey` to the new key and `requireSignatures: false` in both modules, and deploy. A start that
+   restores from a replica or backup written before then restores it once its SHA-256 matches and logs a warning;
+   from then on every object written is signed with the new key.
+3. Wait until the app has written a new replica generation (every start writes one, `replication.snapshot` too)
+   and `backup.run` has written a new backup. Then set `app.replicaSigningKey` to the new key. From then on
+   `kestrel-ops` refuses to rebuild the generations written before step 2, so `restore --at` reaches back only to
+   the first generation signed with the new key.
+4. Remove `requireSignatures: false` and deploy again. Older backup versions and generations written before step 2
+   are now refused; they age out with `versions` and `retentionSeconds`.
+
+While `requireSignatures` is `false`, a changed object passes as long as its checksum matches, so keep that step
+short. After a key is exposed, replace it the same way and treat the objects written in the meantime as
+untrusted: a holder of the old key could have signed them.
+
 ## Taking the data out
 
 A backup is plain objects (`db.sqlite`, the lists `blobs.jsonl`, `site.jsonl` and `derived.jsonl`, and the originals

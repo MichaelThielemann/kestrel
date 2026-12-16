@@ -102,6 +102,11 @@ from.
   `app.credentials`, when given, are only used by `status` to prove that the app cannot delete backups.
   `app.replicaMaxAgeHours` (a positive whole number) is how old the newest replica generation of a running app may
   get before `status` and `backup create` report that its sync stands still; see "Stale replica and old backups".
+  `app.replicaSigningKey`, a credential source like the storage credentials, is the `signingKey` of the app's
+  `replication-sqlite`: with it, every generation the tool places carries a signed checksum, and a rebuild from the
+  replica, for a backup, `restore --at` or an update, refuses an object whose checksum carries no signature of the
+  key. Every command reads it when it is set, and exits 2 when its source gives nothing. See "Signed backups and
+  replicas" in the operations guide for introducing and replacing the key.
 - `backups.prefix` is the backup location; `backups.storage` puts it in another bucket. It must lie outside
   every app prefix and outside anything served publicly: a backup holds the whole database, password hashes
   and second factors included. The app prefixes must not lie inside each other either. While either rule is

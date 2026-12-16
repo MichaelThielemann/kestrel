@@ -117,9 +117,9 @@ export function blobstoreOf(store: ObjectStore): Blobstore {
  * wrote them, an object without a checksum is applied unchecked and counted in `unverified`. A store operation that throws, such as a timeout or an interruption, is thrown unchanged; of several, the one of the segment listed first.
  * With `at`, only the segments up to the first one stamped after it in key order are applied, and only a gap below
  * that first later segment's number is refused; `at` is then the time of the last segment applied, or of the
- * snapshot when none was.
+ * snapshot when none was. With `signingKey`, every object must carry a checksum signed with it, in any generation.
  */
-export async function buildDatabase(store: ObjectStore, prefix: string, generation: Generation, outFile: string, at?: number): Promise<{ generation: string; at: number; segments: number; unverified: number }> {
+export async function buildDatabase(store: ObjectStore, prefix: string, generation: Generation, outFile: string, at?: number, signingKey?: string): Promise<{ generation: string; at: number; segments: number; unverified: number }> {
   const sealed = await store.get(markerKey(prefix, generation.name, "sealed"));
   const seal = sealed === null ? null : sealFrom(parseJsonOrNull(sealed));
   if (sealed !== null && seal === null) throw new OpsError(`${markerKey(prefix, generation.name, "sealed")} cannot be read as a seal, so it is not known whether generation ${generation.name} must be rebuilt only from objects with a checksum; repair it, or remove it to rebuild the generation as one that no Kestrel version sealed`, 1, `${prefix}gen/${generation.name}`);
@@ -140,7 +140,8 @@ export async function buildDatabase(store: ObjectStore, prefix: string, generati
     },
   };
   const blobs: Blobstore = { ...blobstoreOf(reads), list: async () => ok(listed) };
-  const result = await restoreFromBlobs(blobs, prefix, at === undefined ? { generation: generation.name } : { generation: generation.name, at }, outFile, undefined, undefined, strict ? {} : { acceptMissingChecksums: true });
+  const checks = signingKey !== undefined ? { signing: { key: signingKey, prefix } } : strict ? {} : { acceptMissingChecksums: true };
+  const result = await restoreFromBlobs(blobs, prefix, at === undefined ? { generation: generation.name } : { generation: generation.name, at }, outFile, undefined, undefined, checks);
   const order = new Map(listed.map((info, index) => [info.key, index]));
   const first = thrown.reduce<{ key: string; cause: unknown } | undefined>((lowest, next) => (lowest === undefined || (order.get(next.key) ?? 0) < (order.get(lowest.key) ?? 0) ? next : lowest), undefined);
   if (first !== undefined) throw first.cause;
@@ -331,6 +332,8 @@ export interface PromoteInput {
   poll?: PollOptions;
   /** Called with the generation's name after every check passed and before anything of it is written. */
   beforePlace?: (generation: string) => Promise<void>;
+  /** The `signingKey` of the app's replication module; set, the checksum of the snapshot carries its signature. */
+  signingKey?: string | undefined;
 }
 
 /** A promoted generation. */
@@ -390,7 +393,8 @@ export async function promote(input: PromoteInput): Promise<Promoted> {
     const origin: Origin = { ...input.origin, requestedAt: new Date(input.clock()).toISOString(), nonce: hex(16) };
     const base = `${input.prefix}gen/${generation}/`;
     await input.beforePlace?.(generation);
-    await input.store.put(checksumKey(`${base}snapshot.db`), checksumDocument(bytes), { contentType: "application/json" });
+    const signed = input.signingKey === undefined ? undefined : { signing: { key: input.signingKey, prefix: input.prefix }, key: `${base}snapshot.db` };
+    await input.store.put(checksumKey(`${base}snapshot.db`), checksumDocument(bytes, signed), { contentType: "application/json" });
     await input.store.put(`${base}snapshot.db`, bytes, { contentType: "application/vnd.sqlite3" });
     await input.store.put(markerKey(input.prefix, generation, "origin"), jsonBytes(origin), { contentType: "application/json" });
     const sleep = input.poll?.sleep ?? defaultSleep;

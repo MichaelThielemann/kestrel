@@ -52,6 +52,18 @@ names no Kestrel version, which a release before 6.1 or a placement of `kestrel-
 guards against a damaged or cut-off upload, not against someone who can write to the blobstore: they can replace the
 checksum along with the object.
 
+**Signatures.** With `signingKey`, a secret of at least 32 characters, every checksum written also holds `hmac`, an
+HMAC-SHA-256 under the key of the object's key without `prefix`, its SHA-256 and its size, so a replica copied to
+another prefix keeps its signatures while a segment moved to another generation or place does not pass. A restore,
+at the start and by `replication.prepareRestore`, then also requires that signature, compared in constant time, for
+every snapshot and segment: a checksum without it, or with one that does not match, is refused with `CONFLICT`
+carrying `details.signature` (`missing` or `mismatch`), whatever `acceptMissingChecksums` says. `restoreFromBlobs`
+takes it as `{ signing: { key, prefix } }`. `requireSignatures: false` restores such objects once their SHA-256
+matches, names them in `unsigned` and logs a warning, while a key is introduced or replaced; it has no effect without
+`signingKey`. `kestrel-ops` signs the generations it places with the same key from `app.replicaSigningKey`, and
+requires the signature when it rebuilds the database. A signature does not tell the newest generation from an older
+one. Introducing and replacing the key is described in "Signed backups and replicas" of the operations guide.
+
 The rebuild of a missing file under `restoreOnStart` refuses a generation whose snapshot is stamped more than five
 minutes after the time of the machine, before it writes anything: a process whose clock ran ahead wrote it, or the
 clock of this machine is behind. The boot error names the generation and its snapshot key and says to check the
@@ -447,6 +459,8 @@ keys, and nothing keeps a second process from writing.
 | `databaseSizeNoteBytes` | integer | no | – |
 | `siteId` | string | no | – |
 | `allowConcurrentProcesses` | boolean | no | `false` |
+| `requireSignatures` | boolean | no | `true` |
+| `signingKey` | string | no | *(secret)* |
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|
@@ -455,7 +469,7 @@ keys, and nothing keeps a second process from writing.
 | `replication.snapshot` | Start a new generation with a full snapshot | – | `result` | – | { generation: string, bytes: number, … } | – | – | no |
 | `replication.listPoints` | Restore points (snapshots and WAL segments) | – | `result` | – | object[] | – | – | no |
 | `replication.readStatus` | Replication status; `note` carries the same hint as the module health, null when there is none | – | `result` | – | { generation: string \| null, lineage: number, shippedFrames: number, lastSyncAt: number \| null, lastSnapshotAt: number \| null, lastCheckpointAt: number \| null, walBytes: number, segmentsSinceSnapshot: number, pendingRestore: string \| null, note: string \| null, … } | – | – | no |
-| `replication.prepareRestore` | Rebuild the database at a point in time next to the live file; applied on the next start on the same disk, lost on an ephemeral disk | – | `result` | { generation?: string, at?: number \| string } | { generation: string, at: number, file: string, restartRequired: true, … } | 400 invalid "at" value; 404 no snapshot before the requested point; 409 a snapshot or segment has no checksum or does not match it | – | no |
+| `replication.prepareRestore` | Rebuild the database at a point in time next to the live file; applied on the next start on the same disk, lost on an ephemeral disk | – | `result` | { generation?: string, at?: number \| string } | { generation: string, at: number, file: string, restartRequired: true, … } | 400 invalid "at" value; 404 no snapshot before the requested point; 409 a snapshot or segment has no checksum, does not match it or, with signingKey, carries no valid signature | – | no |
 
 Pipelines in `examples/minimal` using these steps:
 

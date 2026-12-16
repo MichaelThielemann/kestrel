@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { stamp, unstamp } from "./layout.ts";
 import { MemoryBucket, memoryStore } from "./memoryStore.ts";
 import { restoreFromBlobs } from "@michaelthielemann/kestrel-replication-sqlite/impl";
-import { blobstoreOf, listGenerations, promote, stableGenerations, type PromoteInput } from "./replica.ts";
+import { blobstoreOf, buildDatabase, listGenerations, promote, stableGenerations, type PromoteInput } from "./replica.ts";
 import { serverClock } from "./serverTime.ts";
 import { sha256File, vacuumInto } from "./sqlite.ts";
 import type * as Sqlite from "./sqlite.ts";
@@ -23,6 +23,8 @@ vi.mock("./sqlite.ts", async (importOriginal) => {
     },
   };
 });
+
+const SIGNING_KEY = "a-signing-key-of-at-least-thirty-two-characters";
 
 const fast = { delayMs: 1, attempts: 50, sleep: async () => {} };
 
@@ -189,6 +191,34 @@ describe("promote", () => {
     const bucket = new MemoryBucket("h", { listLag: 3 });
     const promoted = await promote(input(bucket));
     expect((await stableGenerations(memoryStore(bucket), "database/", fast)).at(-1)?.name).toBe(promoted.generation);
+  });
+
+  it("signs the checksum of the placed snapshot with signingKey, which a restore that requires signatures accepts", async () => {
+    const bucket = new MemoryBucket("s");
+    await promote(input(bucket, { signingKey: SIGNING_KEY }));
+    const signing = { key: SIGNING_KEY, prefix: "database/" };
+    const restored = await restoreFromBlobs(blobstoreOf(memoryStore(bucket)), "database/", {}, join(dir, "restored.db"), undefined, undefined, { signing });
+    expect(restored.ok && restored.value.unsigned).toEqual([]);
+    const unsigned = new MemoryBucket("u");
+    await promote(input(unsigned));
+    const refused = await restoreFromBlobs(blobstoreOf(memoryStore(unsigned)), "database/", {}, join(dir, "refused.db"), undefined, undefined, { signing });
+    expect(!refused.ok && refused.error.details?.signature).toBe("missing");
+  });
+
+  it("rebuilds with signingKey only a generation whose checksums it signed, also one no Kestrel version sealed", async () => {
+    const signed = new MemoryBucket("bs");
+    await promote(input(signed, { signingKey: SIGNING_KEY }));
+    const store = memoryStore(signed);
+    const generation = (await listGenerations(store, "database/")).at(-1);
+    if (generation === undefined) throw new Error("no generation");
+    expect((await buildDatabase(store, "database/", generation, join(dir, "built.db"), undefined, SIGNING_KEY)).unverified).toBe(0);
+    const unsigned = new MemoryBucket("bu");
+    await promote(input(unsigned));
+    const plain = memoryStore(unsigned);
+    const plainGeneration = (await listGenerations(plain, "database/")).at(-1);
+    if (plainGeneration === undefined) throw new Error("no generation");
+    await expect(buildDatabase(plain, "database/", plainGeneration, join(dir, "refused.db"), undefined, SIGNING_KEY)).rejects.toThrow(/carries no signature/);
+    await buildDatabase(plain, "database/", plainGeneration, join(dir, "plain.db"));
   });
 });
 

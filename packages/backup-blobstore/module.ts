@@ -19,6 +19,8 @@ export const configSchema = z
     restoreOnStart: z.boolean().default(true),
     versions: z.number().int().min(0).default(24),
     allowConcurrentProcesses: z.boolean().default(false).describe("Let other processes open the file while this one runs, instead of refusing to start beside them"),
+    requireSignatures: z.boolean().default(true).describe("With signingKey: false restores a backup whose checksum carries no signature of the key or one of another key, once its SHA-256 matched, and logs a warning; for introducing or replacing the key. Without signingKey it has no effect"),
+    signingKey: z.string().min(32).optional().describe("secret"),
   })
   .strict();
 
@@ -33,7 +35,7 @@ async function start(cfg: Config, deps: Deps): Promise<Backup & { reportedRestor
   const record = (): void => markRestoredThisBoot(cfg.file, bootStartedAt, true);
   const applied = await applyPendingRestore(cfg.file, record);
   if (applied) deps.logger.info("backup/blobstore: applied pending restore", { file: cfg.file, key: applied.key, size: applied.size });
-  const backup = createBackupBlobstore(cfg, blobs);
+  const backup = createBackupBlobstore(cfg, blobs, Date.now, deps.logger);
   if (cfg.restoreOnStart && !applied) {
     if (await exists(cfg.file)) await checkSkippedRestore(cfg, blobs, deps.logger, bootStartedAt);
     else await backup.restoreWhenMissing(record);
@@ -106,7 +108,7 @@ export default defineModule({
       writes: ["result"],
       input: { type: "object", properties: { key: { type: "string" } }, additionalProperties: false },
       output: { type: "object", properties: { key: { type: "string" }, size: { type: "number" }, file: { type: "string" }, pending: { type: "boolean", enum: [true] }, appliedOnRestart: { type: "boolean", enum: [true] } }, required: ["key", "size", "file", "pending", "appliedOnRestart"] },
-      errors: { 400: "unknown version", 404: "no backup", 409: "the backup has no checksum or does not match it" },
+      errors: { 400: "unknown version", 404: "no backup", 409: "the backup has no checksum, does not match it or, with signingKey, carries no valid signature" },
     },
     listVersions: { effect: "read", summary: "List backup versions", reads: [], writes: ["result"], output: { type: "object", properties: { versions: { type: "array", items: { type: "string" } } }, required: ["versions"] } },
   }),

@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createHarness, LOCATION, PREFIXES } from "./harness.fixture.ts";
+import { createHarness, LOCATION, PREFIXES, SECRETS } from "./harness.fixture.ts";
 import { environmentProblems, loadEnvironments, type Environment } from "./environments.ts";
 import { MemoryBucket, memoryStore } from "./memoryStore.ts";
 
@@ -107,6 +107,30 @@ describe("app credentials", () => {
       const status = await h.run(["status"]);
       expect(status.code).toBe(2);
       expect(status.stderr).toContain("environment variable APP_ACCESS_KEY is not set");
+    } finally {
+      await h.dispose();
+    }
+  });
+});
+
+describe("replica signing key", () => {
+  it("reads app.replicaSigningKey from its source and refuses to back up a replica whose checksums it did not sign", async () => {
+    const h = createHarness({ store: memoryStore(new MemoryBucket("replica-signing")) });
+    try {
+      h.editEnvironments((file) => {
+        const app = file.environments.prod?.app;
+        if (typeof app === "object" && app !== null) Reflect.set(app, "replicaSigningKey", { env: "REPLICA_SIGNING_KEY" });
+      });
+      await h.app.start();
+      await h.app.seed();
+      const unset = await h.run(["backup", "create", "--json"]);
+      expect(unset.code).toBe(2);
+      expect(unset.stderr).toContain("prod.app.replicaSigningKey: environment variable REPLICA_SIGNING_KEY is not set");
+      const key = "a-signing-key-of-at-least-thirty-two-characters";
+      const refused = await h.run(["backup", "create", "--json"], { env: { OPS_ACCESS_KEY: SECRETS.accessKeyId, OPS_SECRET_KEY: SECRETS.secretAccessKey, REPLICA_SIGNING_KEY: key } });
+      expect(refused.code).toBe(1);
+      expect(refused.stderr).toContain("carries no signature");
+      expect(refused.stdout + refused.stderr).not.toContain(key);
     } finally {
       await h.dispose();
     }
