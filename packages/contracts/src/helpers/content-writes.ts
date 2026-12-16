@@ -4,10 +4,13 @@ import { parseStepArgument } from "./step-argument.ts";
 /**
  * Whether a step of a `content@1` provider stores a document, judged from its `describe()`: it writes `result` and
  * declares either an `input` schema (the document it stores) or a `409` error (a write that can be refused as stale
- * or taken). Reads, validation and deletes match neither marker. A provider's write steps follow this convention so
- * that a module can find every write of a type in a booted manifest.
+ * or taken). A step whose `effect` is `"read"` or `"none"` is never a content write, whatever else it declares; one
+ * whose `effect` is `"write"` or that declares none is judged by the markers, so a delete, which declares `"write"`,
+ * is no content write. Reads, validation and deletes match neither marker. A provider's write steps follow this
+ * convention so that a module can find every write of a type in a booted manifest.
  */
-export function isContentWrite(description: Pick<StepDescription, "writes" | "input" | "errors">): boolean {
+export function isContentWrite(description: Pick<StepDescription, "writes" | "input" | "errors" | "effect">): boolean {
+  if (description.effect !== undefined && description.effect !== "write") return false;
   if (!description.writes.includes("result")) return false;
   return description.input !== undefined || Object.hasOwn(description.errors ?? {}, 409);
 }
@@ -30,7 +33,7 @@ export interface ManifestStep {
   spec: string;
   name: string;
   module: string;
-  description: Pick<StepDescription, "writes" | "input" | "errors">;
+  description: Pick<StepDescription, "writes" | "input" | "errors" | "effect">;
 }
 
 /** The part of a booted manifest {@link missingWriteCompanions} reads. */

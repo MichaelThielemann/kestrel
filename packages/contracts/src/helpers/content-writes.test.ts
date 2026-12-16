@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { missingWriteCompanions, type WriteCompanion, type WritePipelines } from "./content-writes.ts";
+import { contentChangeOf, missingWriteCompanions, type WriteCompanion, type WritePipelines } from "./content-writes.ts";
 
 const WRITE = { writes: ["result"], input: { type: "object" } };
 const REMOVE = { writes: ["result"], errors: { 400: "missing id" } };
@@ -87,5 +87,16 @@ describe("missingWriteCompanions", () => {
 
   it("counts only steps of a content@1 provider, and reads none of them as a write", () => {
     expect(missingWriteCompanions(manifest({ createPage: ["content.create:pages", "revisions.record:pages"], importPage: ["other.create:pages"], readPage: ["content.get:pages"] }), "write-without-revision", REVISIONS)).toEqual([]);
+  });
+});
+
+describe("contentChangeOf", () => {
+  const content = new Set(["content/default"]);
+  const at = (name: string, description: { writes: string[]; input?: { type: string }; errors?: Record<number, string>; effect?: "none" | "read" | "write" }) => ({ spec: `${name}:pages`, name, module: "content/default", description });
+
+  it("takes a step that declares effect read as no change, though it writes result and declares an input schema", () => {
+    expect(contentChangeOf(at("content.planImport", { ...WRITE, effect: "read" }), content)).toBeUndefined();
+    expect(contentChangeOf(at("content.create", { ...WRITE, effect: "write" }), content)).toBe("write");
+    expect(contentChangeOf(at("content.create", WRITE), content)).toBe("write");
   });
 });
