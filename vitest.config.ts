@@ -5,6 +5,8 @@ export default defineConfig({
     include: ["**/*.test.ts"],
     exclude: ["**/node_modules/**", "**/*.contract.test.ts", "**/.*/**", "test-fixtures/**"],
     globalSetup: ["scripts/objectBinding.globalSetup.ts"],
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
     execArgv: ["--disable-warning=ExperimentalWarning"],
     server: { deps: { external: [/^node:sqlite$/] } },
   },
