@@ -177,6 +177,8 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
       else if (llmsFull.value?.error !== null && llmsFull.value?.error !== undefined) logged("could not request an llms-full.txt export from the recovery pass", {})(await rt.scheduler.requestLlmsFull());
       const orphans = await rt.orphans.removeOrphans();
       if (isErr(orphans)) logger.error("delivery/static: the one-time removal of orphaned output files failed, the next recovery pass tries again", { error: orphans.error.message });
+      const scanned = await rt.orphans.scanOrphans();
+      if (isErr(scanned)) logger.error("delivery/static: the scan for orphaned output files failed, the next recovery pass tries again", { error: scanned.error.message });
       return ok({ released: released.value, swept, dispatched, aged, orphans: isErr(orphans) ? 0 : orphans.value, undelivered: isErr(undelivered) ? [] : undelivered.value });
     },
     async retryStale() {
@@ -212,7 +214,9 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
       const delivered = await rt.undelivered.readDelivered();
       if (isErr(delivered)) return delivered;
       const undelivered = delivered.value === null || delivered.value.outputs.length === 0 ? null : { at: delivered.value.at, outputs: delivered.value.outputs };
-      return ok({ stale, failed: failedCount, rendering, unknown, oldestStaleAt: oldest.value.items[0]?.staleAt ?? null, abandoned: state.abandoned, exports: { indexes: indexes.value, llmsFull: llmsFull.value }, undelivered });
+      const orphans = await rt.orphans.readScan();
+      if (isErr(orphans)) return orphans;
+      return ok({ stale, failed: failedCount, rendering, unknown, oldestStaleAt: oldest.value.items[0]?.staleAt ?? null, abandoned: state.abandoned, exports: { indexes: indexes.value, llmsFull: llmsFull.value }, undelivered, orphans: orphans.value });
     },
     async close() {
       state.stopping = true;

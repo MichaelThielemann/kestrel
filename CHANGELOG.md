@@ -364,6 +364,11 @@ section and later are checked against the rule reference.
 - `upgrade`: `zod/describe-order` also reports, as a warning without an edit, a `.describe("secret")` that a later
   `.describe(…)` on the same node overwrites with no wrapper such as `.optional()` between them; zod keeps only the
   last description, so the mark is lost. Set `.describe("secret")` at the end of the chain.
+- `delivery-static`: the option `orphanScanSeconds` (default `86400`, `null` turns it off) makes `delivery.resumeStale`
+  list the page outputs under `prefix` that no status row owns, at most once per interval and only after the one-time
+  removal is recorded and no output is marked, claimed or rendering. It reports and never deletes: one warning per
+  scan with finds, and `delivery.readStaleStatus` answers `orphans: { at, count, paths } | null` with the first 20
+  paths. Each scan costs one full `blobs.list(prefix)`.
 - `core`: `Trigger` has an optional `deliveryId`, the id of one delivery of an event to one pipeline: the same on every
   redelivery of it and different for every other, so a step can recognise a run it already handled. `events-queue`
   sets it to the id of the queue row it delivers; an event bus that never redelivers leaves it out.

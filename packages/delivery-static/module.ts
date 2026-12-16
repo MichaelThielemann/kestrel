@@ -55,6 +55,7 @@ export const configSchema = z
     fallback: z.boolean().default(true),
     reservedPaths: z.array(z.string().regex(/^(\/[A-Za-z0-9._-]+)+$/)).default([]),
     precompress: z.boolean().default(false),
+    orphanScanSeconds: z.number().int().positive().nullable().default(86400),
     siteUrl: siteUrlSchema.optional(),
     sitemap: z.boolean().default(true),
     robots: z
@@ -167,8 +168,9 @@ const STALE_STATUS_SCHEMA = {
     abandoned: { type: "integer" },
     exports: { type: "object", properties: { indexes: EXPORT_OUTCOME, llmsFull: EXPORT_OUTCOME }, required: ["indexes", "llmsFull"] },
     undelivered: { type: ["object", "null"], properties: { at: { type: "number" }, outputs: UNDELIVERED_COUNTS }, required: ["at", "outputs"] },
+    orphans: { type: ["object", "null"], properties: { at: { type: "number" }, count: { type: "integer" }, paths: { type: "array", items: { type: "string" } } }, required: ["at", "count", "paths"] },
   },
-  required: ["stale", "failed", "rendering", "unknown", "oldestStaleAt", "abandoned", "exports", "undelivered"],
+  required: ["stale", "failed", "rendering", "unknown", "oldestStaleAt", "abandoned", "exports", "undelivered", "orphans"],
 };
 
 const ENTRIES = { type: "object", properties: { entries: { type: "integer" } }, required: ["entries"] };

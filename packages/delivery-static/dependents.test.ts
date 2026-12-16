@@ -1486,7 +1486,7 @@ describe("delivery/static dependencies: markAll, checkBuild and the recovery pas
   it("readStaleStatus counts waiting, failed, rendering and unknown outputs and the oldest mark", async () => {
     const h = await harness();
     const ids = await seed(h);
-    expect(expectOk(await h.delivery.readStaleStatus())).toEqual({ stale: 0, failed: 0, rendering: 0, unknown: 0, oldestStaleAt: null, abandoned: 0, exports: { indexes: null, llmsFull: null }, undelivered: null });
+    expect(expectOk(await h.delivery.readStaleStatus())).toEqual({ stale: 0, failed: 0, rendering: 0, unknown: 0, oldestStaleAt: null, abandoned: 0, exports: { indexes: null, llmsFull: null }, undelivered: null, orphans: null });
     const kontakt = (await h.row(ids.kontakt))!;
     expectOk(await h.db.updateMany<StatusRow>(STATUS, { id: kontakt.id }, { depSet: null }));
     const before = Date.now();

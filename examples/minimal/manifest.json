@@ -3142,6 +3142,18 @@
               "type": "boolean",
               "default": false
             },
+            "orphanScanSeconds": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "exclusiveMinimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": 86400
+            },
             "siteUrl": {
               "type": "string"
             },
@@ -3390,6 +3402,17 @@
             "value": false,
             "redacted": false,
             "default": false
+          },
+          {
+            "path": "orphanScanSeconds",
+            "type": "integer",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": 86400,
+            "redacted": false,
+            "default": 86400
           },
           {
             "path": "siteUrl",
@@ -15715,6 +15738,31 @@
                 "at",
                 "outputs"
               ]
+            },
+            "orphans": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "at": {
+                  "type": "number"
+                },
+                "count": {
+                  "type": "integer"
+                },
+                "paths": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "at",
+                "count",
+                "paths"
+              ]
             }
           },
           "required": [
@@ -15725,7 +15773,8 @@
             "oldestStaleAt",
             "abandoned",
             "exports",
-            "undelivered"
+            "undelivered",
+            "orphans"
           ]
         },
         "atomicSafe": true

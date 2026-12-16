@@ -3,7 +3,7 @@ import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
 import { logWarn } from "@michaelthielemann/kestrel/logger";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { DeliveryError, StateRow } from "./types.ts";
-import { INDEX_FILE, ORPHANS, ORPHAN_CANDIDATES, PAGE, SITE_FILES, STATE, STATUS } from "./constants.ts";
+import { INDEX_FILE, ORPHANS, ORPHAN_CANDIDATES, ORPHAN_SCAN, ORPHAN_SCAN_PATHS, PAGE, SITE_FILES, STATE, STATUS } from "./constants.ts";
 import { reservedMatch, transientOnly } from "./helpers.ts";
 import type { Runtime } from "./runtime.ts";
 
@@ -102,6 +102,58 @@ export function createOrphans(rt: Runtime) {
     return ok();
   };
 
+  const waitReason = async (): Promise<Result<string | null, DeliveryError>> => {
+    if (!state.buildChecked) return ok("delivery.checkBuild has not run in this process yet");
+    for (const filter of [{ staleToken: { ne: null }, staleAttempts: { lt: dependencies.maxAttempts } }, { claimedBy: { ne: null } }]) {
+      const busy = await db.count(STATUS, filter);
+      if (isErr(busy)) return err(dbFailure(busy.error));
+      if (busy.value > 0) return ok("outputs wait for a re-render");
+    }
+    if (state.rendersInFlight > 0) return ok("outputs wait for a re-render");
+    const live = await db.count(STATUS, { state: "live" });
+    if (isErr(live)) return err(dbFailure(live.error));
+    if (live.value === 0) return ok("no output is live");
+    const missing = await publishedWithoutRow("live");
+    if (isErr(missing)) return missing;
+    return ok(missing.value ? "a published document has no live output" : null);
+  };
+
+  const readScan = async (): Promise<Result<{ at: number; count: number; paths: string[] } | null, DeliveryError>> => {
+    const row = await db.findOne<StateRow>(STATE, { id: ORPHAN_SCAN });
+    if (isErr(row)) return err(dbFailure(row.error));
+    const raw = row.value?.value;
+    if (raw === null || raw === undefined) return ok(null);
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (!isRecord(parsed) || typeof parsed.at !== "number" || typeof parsed.count !== "number" || !Array.isArray(parsed.paths)) return ok(null);
+      return ok({ at: parsed.at, count: parsed.count, paths: parsed.paths.filter((p): p is string => typeof p === "string") });
+    } catch {
+      return ok(null);
+    }
+  };
+
+  const scanOrphans = async (): Promise<Result<void, DeliveryError>> => {
+    const { orphanScanSeconds } = config;
+    if (orphanScanSeconds === null || state.stopping || !state.orphansDone || !config.prefix.endsWith("/")) return ok();
+    const last = await readScan();
+    if (isErr(last)) return last;
+    if (last.value !== null && now() - last.value.at < orphanScanSeconds * 1000) return ok();
+    const startedBefore = state.renderStarts;
+    const reason = await waitReason();
+    if (isErr(reason)) return reason;
+    if (reason.value !== null) return ok();
+    const found = await findOrphans();
+    if (isErr(found)) return found;
+    if (state.renderStarts !== startedBefore || state.rendersInFlight > 0) return ok();
+    const paths = [...found.value.orphans.keys()];
+    const recorded = await writeState(ORPHAN_SCAN, JSON.stringify({ at: now(), count: paths.length, paths: paths.slice(0, ORPHAN_SCAN_PATHS) }));
+    if (isErr(recorded)) return recorded;
+    if (paths.length > 0) {
+      logWarn(logger, `delivery/static: ${paths.length} page output paths under the prefix have no status row and are left in place; delivery.readStaleStatus lists the first ${ORPHAN_SCAN_PATHS}`, { count: paths.length, paths: paths.slice(0, ORPHAN_SCAN_PATHS) });
+    }
+    return ok();
+  };
+
   const removeOrphans = async (): Promise<Result<number, DeliveryError>> => {
     const startedBefore = state.renderStarts;
     if (state.orphansDone || state.stopping) return ok(0);
@@ -122,19 +174,9 @@ export function createOrphans(rt: Runtime) {
       return ok(0);
     };
     const interrupted = (): boolean => state.renderStarts !== startedBefore || state.rendersInFlight > 0;
-    if (!state.buildChecked) return skip("delivery.checkBuild has not run in this process yet");
-    for (const filter of [{ staleToken: { ne: null }, staleAttempts: { lt: dependencies.maxAttempts } }, { claimedBy: { ne: null } }]) {
-      const busy = await db.count(STATUS, filter);
-      if (isErr(busy)) return err(dbFailure(busy.error));
-      if (busy.value > 0) return skip("outputs wait for a re-render");
-    }
-    if (state.rendersInFlight > 0) return skip("outputs wait for a re-render");
-    const live = await db.count(STATUS, { state: "live" });
-    if (isErr(live)) return err(dbFailure(live.error));
-    if (live.value === 0) return skip("no output is live");
-    const missing = await publishedWithoutRow("live");
-    if (isErr(missing)) return missing;
-    if (missing.value) return skip("a published document has no live output");
+    const reason = await waitReason();
+    if (isErr(reason)) return reason;
+    if (reason.value !== null) return skip(reason.value);
     const found = await findOrphans();
     if (isErr(found)) return found;
     const { orphans, ownedPaths } = found.value;
@@ -192,5 +234,5 @@ export function createOrphans(rt: Runtime) {
     return isErr(recordedDone) ? recordedDone : ok(removed);
   };
 
-  return { publishedWithoutRow, pageFileOf, otherSitesIn, findOrphans, readCandidates, recordOrphansDone, removeOrphans };
+  return { publishedWithoutRow, pageFileOf, otherSitesIn, findOrphans, readCandidates, recordOrphansDone, removeOrphans, readScan, scanOrphans };
 }

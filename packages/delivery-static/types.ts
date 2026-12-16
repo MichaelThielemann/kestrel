@@ -108,6 +108,8 @@ export interface StaleStatus {
   exports: { indexes: ExportOutcome | null; llmsFull: ExportOutcome | null };
   /** The outputs unpublished since the delivered types or locales last changed, and when; `null` when that change unpublished none. */
   undelivered: { at: number; outputs: UndeliveredCount[] } | null;
+  /** The last scan for page outputs no status row owns: when it ran, how many paths it found and the first 20; `null` before the first scan. The scan only reports. */
+  orphans: { at: number; count: number; paths: string[] } | null;
 }
 
 export interface OutputTarget {

@@ -1302,3 +1302,98 @@ describe("the one-time removal of orphaned output files", () => {
   });
 });
 
+
+describe("the recurring scan for orphaned output files", () => {
+  const DAY_MS = 86_400_000;
+
+  async function scanned(options: Options = {}) {
+    const h = await harness(options);
+    await seed(h);
+    expectOk(await h.db.createOne(STATE, { id: "build", value: "b1", seq: null, updatedAt: 0 }));
+    expect(expectOk(await h.delivery.checkBuild("b1"))).toMatchObject({ changed: false, marked: 0 });
+    let lists = 0;
+    const list = h.blobs.list.bind(h.blobs);
+    h.blobs.list = async (prefix) => {
+      lists += 1;
+      return list(prefix);
+    };
+    return { h, lists: () => lists };
+  }
+
+  const place = (h: Harness, ...keys: string[]): void => {
+    for (const key of keys) h.blobs.files.set(key, { text: "x", contentType: "text/html" });
+  };
+
+  it("reports a page output no status row owns after the interval and leaves the file in place", async () => {
+    const { h, lists } = await scanned();
+    place(h, "site/alt/index.html");
+    expect(expectOk(await h.delivery.readStaleStatus()).orphans).toBeNull();
+    expectOk(await h.delivery.resumeStale());
+    expect(lists()).toBe(1);
+    const first = expectOk(await h.delivery.readStaleStatus()).orphans;
+    expect(first).toMatchObject({ count: 1, paths: ["/alt"] });
+    expect(h.blobs.files.has("site/alt/index.html")).toBe(true);
+    expect(h.logger.warnings.filter((w) => w.includes("have no status row"))).toHaveLength(1);
+    h.advance(DAY_MS + 1);
+    expectOk(await h.delivery.resumeStale());
+    expect(lists()).toBe(2);
+    expect(h.logger.warnings.filter((w) => w.includes("have no status row"))).toHaveLength(2);
+    expect(h.blobs.files.has("site/alt/index.html")).toBe(true);
+  });
+
+  it("does not list before the interval has passed, and a restart does not list again", async () => {
+    const { h, lists } = await scanned();
+    expectOk(await h.delivery.resumeStale());
+    expect(lists()).toBe(1);
+    h.advance(DAY_MS - 1000);
+    expectOk(await h.delivery.resumeStale());
+    expect(lists()).toBe(1);
+    await h.delivery.close();
+    const restarted = await harness({ db: h.db, content: h.content, blobs: h.blobs });
+    expect(expectOk(await restarted.delivery.checkBuild("b1"))).toMatchObject({ changed: false, marked: 0 });
+    let restartLists = 0;
+    const list = restarted.blobs.list.bind(restarted.blobs);
+    restarted.blobs.list = async (prefix) => {
+      restartLists += 1;
+      return list(prefix);
+    };
+    expectOk(await restarted.delivery.resumeStale());
+    expect(restartLists).toBe(0);
+  });
+
+  it("keeps the root page, reserved paths, other sites and non-page files out of the report, and caps the paths at 20", async () => {
+    const { h } = await scanned({ config: { reservedPaths: ["/media"] } });
+    place(h, "site/media/index.html", "site/other/robots.txt", "site/other/index.html", "site/alt/photo.jpg");
+    for (let i = 0; i < 25; i++) place(h, `site/old${String(i).padStart(2, "0")}/index.html`);
+    expectOk(await h.delivery.resumeStale());
+    const orphans = expectOk(await h.delivery.readStaleStatus()).orphans;
+    expect(orphans?.count).toBe(25);
+    expect(orphans?.paths).toHaveLength(20);
+    expect(orphans?.paths).not.toContain("/other");
+    expect(orphans?.paths).not.toContain("/media");
+  });
+
+  it("stays off with orphanScanSeconds null and with a prefix that does not end in a slash", async () => {
+    for (const config of [{ orphanScanSeconds: null }, { prefix: "site" }]) {
+      const { h, lists } = await scanned({ config });
+      place(h, "site/alt/index.html");
+      expectOk(await h.delivery.resumeStale());
+      expect(lists(), JSON.stringify(config)).toBe(0);
+      expect(expectOk(await h.delivery.readStaleStatus()).orphans).toBeNull();
+    }
+  });
+
+  it("waits while an output is marked for a re-render", async () => {
+    const { h, lists } = await scanned();
+    expectOk(await h.delivery.markAll("pages"));
+    expectOk(await h.delivery.resumeStale());
+    expect(lists()).toBe(0);
+    expect(expectOk(await h.delivery.readStaleStatus()).orphans).toBeNull();
+  });
+
+  it("validates orphanScanSeconds as a positive integer or null with a default of one day", () => {
+    expect(configSchema.parse({ types: {} }).orphanScanSeconds).toBe(86_400);
+    expect(configSchema.parse({ types: {}, orphanScanSeconds: null }).orphanScanSeconds).toBeNull();
+    for (const bad of [0, -5, 1.5]) expect(configSchema.safeParse({ types: {}, orphanScanSeconds: bad }).success).toBe(false);
+  });
+});
