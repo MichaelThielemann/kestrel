@@ -5,7 +5,7 @@ import type { Edit } from "./report.ts";
 import { projectSourceFiles } from "./projectFiles.ts";
 import { finding, upgradingDocs } from "./ruleHelpers.ts";
 const DESCRIPTION_DROPPING = new Set(["strict", "passthrough", "strip", "catchall", "extend", "merge", "partial", "required", "pick", "omit", "safeExtend", "or", "and", "extract", "exclude", "rest"]);
-const WRAPPERS = new Set(["optional", "default", "prefault", "nullable", "nullish", "array", "catch", "readonly", "nonoptional", "pipe", "transform", "brand"]);
+const WRAPPERS = new Set(["optional", "default", "prefault", "nullable", "nullish", "array", "catch", "readonly", "nonoptional", "exactOptional", "pipe", "transform"]);
 const ZOD_IMPORT = /["']zod["']/;
 
 function importedName(specifier: AstNode): string | undefined {

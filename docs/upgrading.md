@@ -866,7 +866,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`site/path-events`](#site-path-events) | load | manual (error / warning) | `routes` without an `events@1` provider, or without a pipeline on `site.pathsMoved` |
 | [`upgrade/from`](#updating-within-a-major) | source | none (warning) | a `--from` above the engine's major, a `--from-host` without a host plugin, or a plugin rule's `since` that is not a version |
 | [`deps/kestrel-range`](#deps-kestrel-range), `deps/mixed-majors`, `deps/pre-install` | source | auto / manual / none | a `@michaelthielemann/kestrel*` dependency range |
-| [`zod/describe-order`](#zod-describe-order) | source | auto | a `.describe()` followed by `.strict()`, `.partial()`, `.or()` or another method that drops it; a `.describe("secret")` that a later `.describe()` on the same node overwrites |
+| [`zod/describe-order`](#zod-describe-order) | source | auto / manual (warning) | a `.describe()` followed by `.strict()`, `.partial()`, `.or()` or another method that drops it; a `.describe("secret")` that a later `.describe()` on the same node overwrites |
 | [`scripts/kestrel-binaries`](#scripts-kestrel-binaries) | source | auto / manual (warning) | a `kestrel-openapi` or `kestrel-upgrade` command, or an unscoped `npx kestrel`, in `package.json` scripts or another project file |
 | [`deps/host-outdated`](#deps-host-outdated), `deps/host-refused` | source | manual | a direct dependency whose plugin is not built for this version, or whose `kestrel` field is refused |
 | [`offer/event-queue`](#offer-event-queue) | source | none / ask / auto | the switch from `events-direct` to `events-queue` |

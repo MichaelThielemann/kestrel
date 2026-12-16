@@ -106,10 +106,18 @@ describe("zod/describe-order, a secret mark that a later description overwrites"
     expect(findings[0]?.docs).toBe(upgradingDocs("zod-describe-order"));
   });
 
+  it("reports the overwrite through .brand(), which returns the same node", async () => {
+    await write("module.ts", 'import { z } from "zod";\nexport const pass = z.string().describe("secret").brand<"Pw">().describe("Mail password");\n');
+    const findings = await zodDescribeOrderRule.check(context());
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.severity).toBe("warning");
+  });
+
   it("leaves a secret mark that comes last, and one below a wrapper that has its own description", async () => {
     await write("a.ts", 'import { z } from "zod";\nexport const a = z.string().describe("Mail password").describe("secret");\n');
     await write("b.ts", 'import { z } from "zod";\nexport const b = z.string().describe("secret").optional().describe("Mail password");\n');
     await write("c.ts", 'import { z } from "zod";\nexport const c = z.string().describe("secret").default("").describe("secret");\n');
+    await write("d.ts", 'import { z } from "zod";\nexport const d = z.string().describe("secret").exactOptional().describe("Mail password");\n');
     expect(await zodDescribeOrderRule.check(context())).toEqual([]);
   });
 });
