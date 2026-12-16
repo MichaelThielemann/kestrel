@@ -49,7 +49,7 @@ export interface FakeAppOptions {
 const TABLES = [
   `CREATE TABLE IF NOT EXISTS pages ("id" TEXT PRIMARY KEY, "title" TEXT, "body" TEXT)`,
   `CREATE TABLE IF NOT EXISTS media_items ("id" TEXT PRIMARY KEY, "filename" TEXT, "key" TEXT UNIQUE, "checksum" TEXT, "size" REAL)`,
-  `CREATE TABLE IF NOT EXISTS authn_users ("id" TEXT PRIMARY KEY, "username" TEXT UNIQUE, "passwordHash" TEXT, "roles" TEXT, "active" INTEGER, "createdAt" REAL)`,
+  `CREATE TABLE IF NOT EXISTS authn_users ("id" TEXT PRIMARY KEY, "username" TEXT UNIQUE, "passwordHash" TEXT, "roles" TEXT, "active" INTEGER, "createdAt" REAL, "usernameKey" TEXT UNIQUE)`,
   `CREATE TABLE IF NOT EXISTS authn_sessions ("id" TEXT PRIMARY KEY, "userId" TEXT, "expiresAt" REAL, "authTime" REAL)`,
   `CREATE TABLE IF NOT EXISTS audit_entries ("id" TEXT PRIMARY KEY, "eventId" TEXT, "event" TEXT, "at" REAL, "identityId" TEXT, "ip" TEXT, "params" TEXT)`,
   `CREATE TABLE IF NOT EXISTS mfa_factors ("id" TEXT PRIMARY KEY, "userId" TEXT UNIQUE, "secret" TEXT, "confirmed" INTEGER)`,
@@ -344,8 +344,8 @@ export class FakeApp implements Target {
     await this.upload("m1", "harbour.jpg", encode("harbour image bytes"));
     await this.upload("m2", "plan.pdf", encode("floor plan bytes"));
     await this.upload("m3", "logo.svg", encode("<svg>logo</svg>"));
-    this.run(`INSERT INTO authn_users VALUES ('u1', 'editor', 'hash-1', '["editor"]', 1, 1)`);
-    this.run(`INSERT INTO authn_users VALUES ('u2', 'admin', 'hash-2', '["admin"]', 1, 1)`);
+    this.run(`INSERT INTO authn_users VALUES ('u1', 'editor', 'hash-1', '["editor"]', 1, 1, 'editor')`);
+    this.run(`INSERT INTO authn_users VALUES ('u2', 'admin', 'hash-2', '["admin"]', 1, 1, 'admin')`);
     this.run(`INSERT INTO authn_sessions VALUES ('s1', 'u1', 9999999999999, 1)`);
     this.run(`INSERT INTO mfa_factors VALUES ('f1', 'u2', 'secret-one', 1)`);
     this.run(`INSERT INTO audit_entries VALUES ('a1', 'e1', 'login', 1, 'u1', '127.0.0.1', '{}')`);

@@ -108,6 +108,17 @@ describe.each(FIXTURE_VERSIONS)("upgrading the data of %s to this release", (ver
     migratedState = { database: databaseState(db), blobs: after };
   });
 
+  it.runIf(!previousMajor)("reports with kestrel upgrade data the accounts of an unconverted copy as the one storage shape to convert before the first start of 7.0.0", async () => {
+    const run = await cli(["data", "--root", PROJECT, "--db", db, "--json"]);
+    expect(run.code, run.errors).toBe(1);
+    const report = boundaryCast<UpgradeReport>(JSON.parse(run.out), "json");
+    const errors = report.findings.filter((f) => f.severity === "error");
+    expect(errors.map((f) => [f.id, f.rule])).toEqual([["data/storage-shape:authn/multi", "data/storage-shape"]]);
+    expect(errors[0]?.message).toContain("authn-multi:username-key");
+    expect(errors[0]?.suggestion).toContain("before the first start of 7.0.0 or later");
+    expect(databaseState(db)).toEqual(stateBefore);
+  });
+
   it.runIf(!previousMajor)("converts only the account names of a copy with kestrel upgrade migrate, past the lock file of the stopped instance", async () => {
     const plan = await cli([...migrateArgs, "--plan", "--json"]);
     expect(plan.code, plan.errors).toBe(1);

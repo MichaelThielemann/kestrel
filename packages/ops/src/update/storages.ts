@@ -46,7 +46,7 @@ export function releasePackageDir(ctx: Pick<UpdateContext, "release">, name: str
 }
 
 /** The module packages with a storage an update looks for, also when the release's versions do not name them. */
-export const STORAGE_MODULE_PACKAGES: readonly string[] = [MEDIA_PACKAGE, "@michaelthielemann/kestrel-images-default"];
+export const STORAGE_MODULE_PACKAGES: readonly string[] = [MEDIA_PACKAGE, "@michaelthielemann/kestrel-images-default", "@michaelthielemann/kestrel-authn-multi"];
 
 /** Imports export `subpath` (such as `./storage`) of the release's package `name`; null when the release lacks the package or the export. */
 export async function importReleasePackage(ctx: Pick<UpdateContext, "release">, name: string, subpath: string): Promise<unknown> {

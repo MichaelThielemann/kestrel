@@ -3,6 +3,8 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
+import { STORAGE_MODULE_PACKAGES } from "../packages/ops/src/update/storages.ts";
+import { STORAGE_PACKAGES } from "../packages/upgrade/src/storages.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -41,6 +43,12 @@ describe("module ./storage entries", () => {
 
   it("include the media and image modules", () => {
     expect(entries.map((e) => e.name)).toEqual(expect.arrayContaining(["images-default", "media-default"]));
+  });
+
+  it("are each run by the upgrade commands and by an update, and no other package is", () => {
+    const packages = entries.map((e) => `@michaelthielemann/kestrel-${e.name}`);
+    expect(STORAGE_PACKAGES.map((p) => p.package).sort()).toEqual(packages);
+    expect([...STORAGE_MODULE_PACKAGES].sort()).toEqual(packages);
   });
 
   it.each(entries)("$name/storage loads with no third-party package resolvable but zod, so a storage migration runs without native image libraries", ({ entry }) => {

@@ -507,6 +507,10 @@ section and later are checked against the rule reference.
 
 ### Changed
 
+- `upgrade`: `kestrel upgrade data` reports data in an older storage shape as `data/storage-shape:<module>` for every
+  module package with a `./storage` export, `authn-multi` included; 6.x named the rule `data/media-layout`. Its
+  suggestion names the module's storage version, before whose first start the migration has to run, in place of
+  6.0.0 for every module. `kestrel update` also runs the storage migration of `authn-multi`.
 - `ops`: `backup prune` also removes the journal (`runs/<run>/`) and the lock trail (`locks/<run>/`) of finished
   runs of the environment that no update opened, once they are older than the new `backups.retention.runDays`
   (without it `maxAgeDays`, else 90 days), and names those runs in the new `runs` member of its result. A deployment

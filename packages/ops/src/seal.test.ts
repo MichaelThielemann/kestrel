@@ -317,7 +317,7 @@ describe("segment numbers", () => {
       try {
         await h.app.start();
         await h.app.seed();
-        h.app.run(`INSERT INTO authn_users VALUES ('u3', 'writer', 'hash-3', '["editor"]', 1, 1)`);
+        h.app.run(`INSERT INTO authn_users VALUES ('u3', 'writer', 'hash-3', '["editor"]', 1, 1, 'writer')`);
         await h.app.sync();
         h.app.run(`INSERT INTO pages VALUES ('late', 'Late', 'shipped last')`);
         await h.app.sync();

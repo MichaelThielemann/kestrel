@@ -39,8 +39,8 @@ describe("the storages of the release", () => {
     fakePackage(h, "@michaelthielemann/kestrel-plain", { "index.mjs": "export {};\n" }, { ".": "./index.mjs" });
     const ctx = await contextWith(h, { "@michaelthielemann/kestrel-images-default": "6.0.0", "@michaelthielemann/kestrel-media-default": "6.0.0", "@michaelthielemann/kestrel-plain": "6.0.0", "@michaelthielemann/kestrel-absent": "6.0.0" });
     const storages = await releaseStorages(ctx);
-    expect(storages.map((s) => s.module)).toEqual(["media/default", "images/default"]);
-    expect(storages[0]?.migrations.map((m) => m.id)).toContain("media-default:id-key-layout");
+    expect(storages.map((s) => s.module)).toEqual(["authn/multi", "media/default", "images/default"]);
+    expect(storages.find((s) => s.module === "media/default")?.migrations.map((m) => m.id)).toContain("media-default:id-key-layout");
     expect(releasePackageDir(ctx, "@michaelthielemann/kestrel-absent")).toBeNull();
   });
 
@@ -92,7 +92,7 @@ describe("the storages of the release", () => {
     writeFileSync(join(h.releaseDir, "package.json"), JSON.stringify({ name: "example-site", private: true, dependencies: { "example-preset": "1.0.0" } }));
     const ctx = await contextWith(h, releaseVersions(projectFacts(h.releaseDir).versions));
     expect(Object.keys(ctx.release.versions)).toEqual(["@michaelthielemann/kestrel-images-default", "@michaelthielemann/kestrel-media-default"]);
-    expect((await releaseStorages(ctx)).map((s) => s.module)).toEqual(["media/default", "images/default"]);
-    expect((await releaseStorages(await contextWith(h, {}))).map((s) => s.module)).toEqual(["media/default", "images/default"]);
+    expect((await releaseStorages(ctx)).map((s) => s.module)).toEqual(["authn/multi", "media/default", "images/default"]);
+    expect((await releaseStorages(await contextWith(h, {}))).map((s) => s.module)).toEqual(["authn/multi", "media/default", "images/default"]);
   });
 });

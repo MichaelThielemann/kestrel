@@ -70,7 +70,7 @@ async function contentProjectRoot(config: Record<string, unknown>): Promise<stri
 async function storageFindingFor(file: string, root: string): Promise<Finding | undefined> {
   const db = createPersistenceSqlite({ file });
   try {
-    return (await storageFindings(root, file, db)).find((f) => f.rule === "data/media-layout");
+    return (await storageFindings(root, file, db)).find((f) => f.rule === "data/storage-shape");
   } finally {
     db.close();
   }
@@ -488,7 +488,7 @@ describe("the data CLI command with a registered plugin", () => {
   });
 });
 
-describe("runDataStep: data/media-layout", () => {
+describe("runDataStep: data/storage-shape", () => {
   it("reports media stored in the 5.x key layout through media-default's own detector, naming the migration and the command", async () => {
     const root = await moduleProjectRoot([{ use: "@michaelthielemann/kestrel-media-default", config: { prefix: "media/" } }]);
     const file = join(dir, "kestrel.db");
@@ -498,12 +498,13 @@ describe("runDataStep: data/media-layout", () => {
     db.close();
     const result = await runDataStep(file, root);
     expect(result.exitCode).toBe(1);
-    const finding = result.report?.findings.find((f) => f.rule === "data/media-layout");
-    expect(finding).toMatchObject({ id: "data/media-layout:media/default", severity: "error", where: { module: "media/default" } });
+    const finding = result.report?.findings.find((f) => f.rule === "data/storage-shape");
+    expect(finding).toMatchObject({ id: "data/storage-shape:media/default", severity: "error", where: { module: "media/default" } });
     expect(finding?.message).toContain("media-default:id-key-layout");
     expect(finding?.message).toContain("m2");
     expect(finding?.message).toContain("kestrel upgrade migrate --db <file> --blobs-dir <dir>");
     expect(finding?.message).not.toContain("empty");
+    expect(finding?.suggestion).toContain("before the first start of 6.0.0 or later");
   });
 
   it("does not fire on media in the 6.0.0 layout", async () => {
@@ -514,7 +515,7 @@ describe("runDataStep: data/media-layout", () => {
     await db.createOne("media_items", { id: "m1", key: "media/m1/hero.jpg", folder: "", filename: "hero.jpg", location: "hero.jpg", contentType: "image/jpeg", size: 3, status: "ready" });
     db.close();
     const result = await runDataStep(file, root);
-    expect(result.report?.findings.filter((f) => f.rule === "data/media-layout")).toEqual([]);
+    expect(result.report?.findings.filter((f) => f.rule === "data/storage-shape")).toEqual([]);
     expect(result.exitCode).toBe(0);
   });
 
@@ -529,8 +530,8 @@ describe("runDataStep: data/media-layout", () => {
     db.close();
     const result = await runDataStep(file, root);
     expect(result.exitCode).toBe(1);
-    const finding = result.report?.findings.find((f) => f.rule === "data/media-layout");
-    expect(finding).toMatchObject({ id: "data/media-layout:images/default", severity: "error" });
+    const finding = result.report?.findings.find((f) => f.rule === "data/storage-shape");
+    expect(finding).toMatchObject({ id: "data/storage-shape:images/default", severity: "error" });
     expect(finding?.message).toContain("images-default:variant-slots (introduced in 6.0.0; 1 item(s)");
 
     const slotted = createPersistenceSqlite({ file });
@@ -538,7 +539,7 @@ describe("runDataStep: data/media-layout", () => {
     await slotted.updateOne("images_variants", "v1", { slot: "m1/thumb" });
     slotted.close();
     const clean = await runDataStep(file, root);
-    expect(clean.report?.findings.filter((f) => f.rule === "data/media-layout")).toEqual([]);
+    expect(clean.report?.findings.filter((f) => f.rule === "data/storage-shape")).toEqual([]);
   });
 
   it("warns that the storage shape was checked with the defaults when kestrel.config.ts does not load, and takes the config from the host plugin otherwise", async () => {
@@ -556,15 +557,15 @@ describe("runDataStep: data/media-layout", () => {
       load: () => Promise.resolve({ project: boundaryCast<LoadedProject>({ kind: "test-host", configFile: "kestrel.config.ts", moduleFiles: new Map(), pipelineFiles: [], input: { config: { modules: [{ use: "@michaelthielemann/kestrel-media-default", config: { prefix } }], triggers: [] }, modules: [], pipelines: [] } }, "host"), issues: [] }),
     });
     const unloaded = await runDataStep(file, root, [{ ...host("files/"), load: () => Promise.resolve({ issues: [{ message: "the host could not read its config either" }] }) }]);
-    const warning = unloaded.report?.findings.find((f) => f.id === "data/media-layout:config");
+    const warning = unloaded.report?.findings.find((f) => f.id === "data/storage-shape:config");
     expect(warning).toMatchObject({ severity: "warning" });
     expect(warning?.message).toContain("a setting the config reads is not set");
     expect(warning?.message).toContain("the host could not read its config either");
 
     const fromPlugin = await runDataStep(file, root, [host("files/")]);
-    expect(fromPlugin.report?.findings.filter((f) => f.rule === "data/media-layout")).toEqual([]);
+    expect(fromPlugin.report?.findings.filter((f) => f.rule === "data/storage-shape")).toEqual([]);
     const otherPrefix = await runDataStep(file, root, [host("media/")]);
-    expect(otherPrefix.report?.findings.find((f) => f.rule === "data/media-layout")).toMatchObject({ id: "data/media-layout:media/default", severity: "error" });
+    expect(otherPrefix.report?.findings.find((f) => f.rule === "data/storage-shape")).toMatchObject({ id: "data/storage-shape:media/default", severity: "error" });
   });
 
   it("warns instead of guessing when the installed module has no storage export", async () => {
@@ -580,9 +581,9 @@ describe("runDataStep: data/media-layout", () => {
     await db.createOne("media_items", { id: "m2", key: "media/gallery/hero.jpg" });
     db.close();
     const finding = await storageFindingFor(file, root);
-    expect(finding).toMatchObject({ id: "data/media-layout:@michaelthielemann/kestrel-media-default", severity: "warning" });
+    expect(finding).toMatchObject({ id: "data/storage-shape:@michaelthielemann/kestrel-media-default", severity: "warning" });
     expect(finding?.message).toContain("media_items");
-    expect(finding?.suggestion).toContain("install the 6.0.0 packages");
+    expect(finding?.suggestion).toContain("install the packages of the release you update to");
   });
 });
 

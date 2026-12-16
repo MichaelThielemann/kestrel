@@ -264,7 +264,7 @@ describe("questions and refusals when a credential equals a word of them", { tim
       const app = s.h.target.app;
       if (app === null) throw new Error("the new release does not run");
       app.run(`INSERT INTO pages VALUES ('news', 'News', 'Written after the update')`);
-      app.run(`INSERT INTO authn_users VALUES ('u9', 'rollback-editor', 'x', '["editor"]', 1, 0)`);
+      app.run(`INSERT INTO authn_users VALUES ('u9', 'rollback-editor', 'x', '["editor"]', 1, 0, 'rollback-editor')`);
       await app.sync();
 
       const prompts: string[] = [];

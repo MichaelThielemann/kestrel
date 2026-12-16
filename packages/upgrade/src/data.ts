@@ -474,23 +474,23 @@ const NO_BLOBS: Blobstore = {
 };
 
 function storageFinding(id: string, severity: Finding["severity"], module: string, message: string, suggestion: string): Finding {
-  return { id: `data/media-layout:${id}`, rule: "data/media-layout", severity, tier: "data", where: { module }, message, suggestion, fix: { kind: "none" }, docs: upgradingDocs("data-media-layout") };
+  return { id: `data/storage-shape:${id}`, rule: "data/storage-shape", severity, tier: "data", where: { module }, message, suggestion, fix: { kind: "none" }, docs: upgradingDocs("data-storage-shape") };
 }
 
 /**
- * `data/media-layout`: runs the `detect` of every storage migration of the modules whose collections
+ * `data/storage-shape`: runs the `detect` of every storage migration of the modules whose collections
  * `file` holds, taken from each module's own `./storage` export as the project at `root` has it
  * installed, against `db` (a verified copy of `file`); nothing is applied and no version row is
  * written. The module configs are `moduleConfigs` when given, and otherwise come from
  * `kestrel.config.ts`, or through the host plugin among `plugins` when that file does not load by
  * itself; when neither loads, a warning says the check ran with the defaults. A module with data in
  * an older shape, or with a stored version this release does not read, is an error naming the
- * migration and the command that runs it.
+ * migration, the command that runs it and the module's storage version, before whose first start it has to run.
  */
 export async function storageFindings(root: string, file: string, db: Persistence, plugins: readonly UpgradePlugin[] = [], moduleConfigs?: ModuleConfigs): Promise<Finding[]> {
   const { storages, unresolved, configProblem } = await projectStorages(root, file, moduleConfigs === undefined ? { plugins } : { moduleConfigs });
   const findings: Finding[] = unresolved.map((u) =>
-    storageFinding(u.package, "warning", u.package, `the database holds ${u.collections.join(", ")}, but the installed ${u.package} has no ./storage export, so the storage shape of its data was not checked`, "install the 6.0.0 packages, then run data again"),
+    storageFinding(u.package, "warning", u.package, `the database holds ${u.collections.join(", ")}, but the installed ${u.package} has no ./storage export, so the storage shape of its data was not checked`, "install the packages of the release you update to, then run data again"),
   );
   if (configProblem !== undefined && storages.length > 0) {
     findings.push(storageFinding("config", "warning", "", `${configProblem}; the storage shape was checked with the modules' default config, such as the media key prefix "media/"`, "make kestrel.config.ts load (with the environment it reads), then run data again"));
@@ -501,7 +501,7 @@ export async function storageFindings(root: string, file: string, db: Persistenc
   for (const module of run.value.modules) {
     const refusal = refusalOf(module, "check");
     if (refusal === null) continue;
-    findings.push(storageFinding(module.module, "error", module.module, refusal, module.state === "pending" ? `stop the instance, copy the database and the blob store, and run \`${OFFLINE_COMMAND}\` on the copy before the first 6.0.0 start` : "restore the data that belongs to this release"));
+    findings.push(storageFinding(module.module, "error", module.module, refusal, module.state === "pending" ? `stop the instance, copy the database and the blob store, and run \`${OFFLINE_COMMAND}\` on the copy before the first start of ${module.version} or later` : "restore the data that belongs to this release"));
   }
   return findings;
 }

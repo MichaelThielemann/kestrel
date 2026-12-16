@@ -35,6 +35,7 @@ longer reads a running release below 6. Then follow the steps below from 6.x;
 <a id="authz-field-grant-unknown"></a>
 <a id="authz-media-list"></a>
 <a id="boot-dependency-cycle"></a>
+<a id="data-media-layout"></a>
 <a id="delivery-export-llms"></a>
 <a id="delivery-index-triggers"></a>
 <a id="delivery-robots-policy"></a>
@@ -189,9 +190,9 @@ pipeline or a dead-letter row with no pipeline assigned, and translations publis
 their own ([`data/translation-slug`](#data-translation-slug)). Take a consistent snapshot close to
 cutover (a replication snapshot, or `sqlite3 <db> ".backup <copy>"`).
 
-The `data` command also runs the detection step of the storage migrations that `media-default`
-and `images-default` export under `./storage`, as the project has them installed, and reports data
-in the 5.x shape as [`data/media-layout`](#data-media-layout). [Converting the stored
+The `data` command also runs the detection step of the storage migrations that module packages such as
+`media-default`, `images-default` and `authn-multi` export under `./storage`, as the project has them installed,
+and reports data in an older shape as [`data/storage-shape`](#data-storage-shape). [Converting the stored
 media](#7-converting-the-stored-media) runs those migrations.
 
 `delivery-static` deletes files in the blob store once after the upgrade, in a `delivery.resumeStale`
@@ -228,7 +229,7 @@ kestrel upgrade migrate --db <copy of the database> --blobs-dir <copy of the blo
    is missing, decide for them with `--answers` (see below). Each 5.x SVG is cleaned with the
    project's `sanitize.svg` and stays an image; one that cannot be cleaned is named and served as a
    download from then on (see [SVG files](#svg-files)).
-4. Run `kestrel upgrade data --db <copy> --root <project>`; `data/media-layout` no longer appears.
+4. Run `kestrel upgrade data --db <copy> --root <project>`; `data/storage-shape` no longer appears.
 5. Start 6.0.0 on the converted copy. Run `media.syncPublic` and `images.syncPublic` (with
    `publicCopy`) and publish the site again, so that the public copies and the exported pages use
    the new keys.
@@ -273,8 +274,9 @@ module then gets a storage version row, which the start-up check of 6.0.0 reads.
   stops the run with exit code `2` before anything is converted (see [SVG files](#svg-files)).
 - `--json` prints the report (`schema: 1`, one entry per module with its migrations, what they found
   and what they did).
-- Exit codes: `0` every module is in the 6.0.0 shape, `1` a migration is still pending (always
-  after `--plan` on 5.x data) or the stored data is older or newer than 6.0.0 reads, `2` the run
+- Exit codes: `0` every module is in the shape of the installed release, `1` a migration is still pending (always
+  after `--plan` on 5.x data, and on 6.x data with `authn-multi` accounts) or the stored data is older or newer than
+  the installed release reads, `2` the run
   could not start, an original is missing without an answer, no original is under `--blobs-dir` at
   all and `--originals-gone` is not given, or a migration failed.
 - A database that does not pass `PRAGMA quick_check` stops the run with exit code `2` before
@@ -823,7 +825,9 @@ before: `kestrel upgrade migrate` or `kestrel update` runs it, and so does the s
 `storageMigrations: "apply"`; with the default `check` the start refuses until it has run. Two stored names that fold
 alike, such as `max` and `Max`, make the migration fail with an error that names both accounts. Before the update,
 rename or delete all but one account of each group on the running release; [`data/username-fold`](#data-username-fold)
-lists them. The import of a user (`authn.importUser`, `authn.planImport`) compares names folded as well.
+lists them. Until the migration has run, `kestrel upgrade data` on a copy of the 6.x data reports the error
+`data/storage-shape:authn/multi` (see [`data/storage-shape`](#data-storage-shape)), which names the migration. The
+import of a user (`authn.importUser`, `authn.planImport`) compares names folded as well.
 
 ### Steps that read the identity
 
@@ -868,7 +872,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`pipelines/images-resume-cron`](#pipelines-images-resume-cron) | source | manual (warning) | `images-default` configured with no cron-triggered `images.resume` |
 | [`pipelines/media-delete-order`](#pipelines-media-delete-order) | source | auto (warning) / none (info) | an images cleanup step running before the media delete it follows from, or a folder delete not raising `media.deleted` |
 | [`data/translation-slug`](#data-translation-slug) | data | manual (error) | a stored translation of a routed type that is published without a slug of its own, or below a page without a slug in its locale |
-| [`data/media-layout`](#data-media-layout) | data | none (error / warning) | media or variant rows in the 5.x storage shape, found by the storage migrations `media-default` and `images-default` export; `kestrel upgrade migrate` converts them |
+| [`data/storage-shape`](#data-storage-shape) | data | none (error / warning) | rows in an older storage shape, found by the storage migrations module packages export under `./storage`, such as 5.x media or variant rows or 6.x accounts; `kestrel upgrade migrate` converts them; named `data/media-layout` in 6.x |
 | [`data/redirect-reserved-paths`](#data-redirect-reserved-paths) | data | manual (warning) | a stored `redirects-default` rule or automatic redirect whose source can match a reserved path (`/admin`, `/api`, `/media` unless `reservedPaths` says otherwise) |
 | [`data/site-media-leftovers`](#data-site-media-leftovers) | data | manual (warning) | a leftover 5.x static export copy next to the public copies `media.syncPublic` writes |
 | [`data/blobstore-tmp-suffix`](#data-blobstore-tmp-suffix) | data | none (info) | a stored filesystem-blobstore key already ending in `.kestrel-tmp` |
@@ -1075,19 +1079,20 @@ where a page above it (its parent chain, or the page its mounted collection live
 there. Give that page a slug in the locale, or withdraw the documents below it. The tool does not change the database: make the change in the admin or through
 the API, or with a migration on the running instance, then run `data` again.
 
-#### data-media-layout
-The detection step of the storage migrations that `media-default` and `images-default` export
-under `./storage`, run by the `data` command on its own copy of the database. An error names the
-module, the pending migration (`media-default:id-key-layout` for a `media_items` row whose key is not
-`<prefix><id>/<name>` or that has no `location`, `images-default:variant-slots` for an
-`images_variants` or `images_retired` row with no `slot`), how many items it found with a few of
-their ids, and the command that converts them: setup refuses such data in 6.0.0. Run
-[`kestrel upgrade migrate`](#7-converting-the-stored-media) on a copy of the data. A stored storage
-version that 6.0.0 does not read is an error too. When the installed module has no `./storage`
-export (its 5.x release is still installed), the finding is a warning: install the 6.0.0 packages
-and run `data` again. The module configs, such as the media key prefix, come from
-`kestrel.config.ts`, or through the project's host plugin when that file does not load by itself;
-when neither loads, `data/media-layout:config` warns that the check ran with the defaults.
+#### data-storage-shape
+The detection step of the storage migrations that module packages export under `./storage`, run by the `data`
+command on its own copy of the database; 6.x named it `data/media-layout`. An error, with the id
+`data/storage-shape:<module>`, names the module, the pending migration (`media-default:id-key-layout` for a
+`media_items` row whose key is not `<prefix><id>/<name>` or that has no `location`, `images-default:variant-slots`
+for an `images_variants` or `images_retired` row with no `slot`, `authn-multi:username-key` for an `authn_users` row
+with no `usernameKey`), how many items it found with a few of their ids, and the command that converts them; its
+suggestion names the module's storage version, before whose first start the migration has to run, since setup
+refuses such data from then on. Run [`kestrel upgrade migrate`](#7-converting-the-stored-media) on a copy of the
+data. A stored storage version that the installed release does not read is an error too. When the installed module
+has no `./storage` export (an older release is still installed), the finding is a warning: install the packages of
+the release you update to and run `data` again. The module configs, such as the media key prefix, come from
+`kestrel.config.ts`, or through the project's host plugin when that file does not load by itself; when neither
+loads, `data/storage-shape:config` warns that the check ran with the defaults.
 
 #### data-redirect-reserved-paths
 A rule stored by the redirect editor whose `from` equals, lies below or, through a wildcard (`/**`,

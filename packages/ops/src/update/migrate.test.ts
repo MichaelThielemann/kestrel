@@ -99,6 +99,10 @@ function counterDatabase(file: string): void {
     INSERT INTO pages VALUES ('home', 'Home');
     CREATE TABLE authn_sessions ("id" TEXT PRIMARY KEY, "expiresAt" INTEGER);
     INSERT INTO authn_sessions VALUES ('s1', 1);
+    CREATE TABLE authn_users ("id" TEXT PRIMARY KEY, "username" TEXT UNIQUE, "passwordHash" TEXT, "roles" TEXT, "active" INTEGER, "createdAt" REAL, "usernameKey" TEXT UNIQUE);
+    INSERT INTO authn_users VALUES ('u1', 'editor', 'hash-1', '["editor"]', 1, 1, 'editor');
+    CREATE TABLE kestrel_storage_versions ("id" TEXT PRIMARY KEY, "module" TEXT UNIQUE, "version" TEXT, "migrations" TEXT, "updatedAt" REAL);
+    INSERT INTO kestrel_storage_versions VALUES ('v1', 'authn/multi', '7.0.0', '["authn-multi:username-key"]', 1);
     CREATE TABLE content_migrations ("id" TEXT PRIMARY KEY, "appliedAt" INTEGER, "documents" INTEGER, "durationMs" INTEGER);`);
   db.close();
 }
@@ -137,7 +141,7 @@ describe("the migration of the cutover copy", () => {
     const versions = installModules(h);
     const { ctx: base, backupId } = await cutoverOf(h, null);
     const ctx: UpdateContext = { ...base, release: { ...base.release, versions } };
-    expect((await releaseStorages(ctx)).map((s) => s.module)).toEqual(["media/default", "images/default"]);
+    expect((await releaseStorages(ctx)).map((s) => s.module)).toEqual(["authn/multi", "media/default", "images/default"]);
     const objects = h.bucket?.objects ?? new Map<string, { etag: string }>();
     const before = new Map<string, string>([...objects].filter(([key]) => key.startsWith("media/")).map(([key, object]) => [key, object.etag]));
     const writes = h.bucket?.writes.length ?? 0;
@@ -146,12 +150,14 @@ describe("the migration of the cutover copy", () => {
     const result = await migrateCopy(ctx, {
       cutoverBackup: backupId,
       plan: plan([
+        { module: "authn/multi", id: "authn-multi:username-key", kind: "auto", blobWrites: false, pending: 0, introducedIn: "7.0.0", stored: null },
         { module: "media/default", id: "media-default:id-key-layout", kind: "auto", blobWrites: true, pending: 0, introducedIn: "6.0.0", stored: null },
         { module: "images/default", id: "images-default:variant-slots", kind: "auto", blobWrites: false, pending: 0, introducedIn: "6.0.0", stored: null },
       ]),
       outFile,
     });
     expect(result.storage.map((m) => [m.module, m.state])).toEqual([
+      ["authn/multi", "migrated"],
       ["media/default", "migrated"],
       ["images/default", "migrated"],
     ]);
@@ -167,7 +173,8 @@ describe("the migration of the cutover copy", () => {
     expect(h.bucket?.objects.get(logo?.key ?? "")?.etag).toBe(before.get("media/logo.png"));
     expect(result.changedTables).toContain("media_items");
     expect(result.changedTables).toContain("kestrel_storage_versions");
-    expect(result.changedTables.filter((table) => ["pages", "authn_users", "authn_sessions", "redirects", "settings", "content_migrations", "audit_entries"].includes(table))).toEqual([]);
+    expect(result.changedTables).toContain("authn_users");
+    expect(result.changedTables.filter((table) => ["pages", "authn_sessions", "redirects", "settings", "content_migrations", "audit_entries"].includes(table))).toEqual([]);
     const original = join(work, "fixture.db");
     copyFixtureDatabase(original);
     expect(changedTables(original, outFile)).toEqual(result.changedTables);

@@ -123,7 +123,7 @@ describe("backup and restore against an in-memory store", () => {
       const backup = await h.run(["backup", "create", "--freeze", "--json"]);
       h.app.run(`UPDATE authn_users SET "active" = 0 WHERE "username" = 'editor'`);
       h.app.run(`UPDATE authn_users SET "roles" = '["viewer"]' WHERE "username" = 'admin'`);
-      h.app.run(`INSERT INTO authn_users VALUES ('u3', 'intern', 'hash-3', '["editor"]', 1, 3)`);
+      h.app.run(`INSERT INTO authn_users VALUES ('u3', 'intern', 'hash-3', '["editor"]', 1, 3, 'intern')`);
       h.app.run(`DELETE FROM mfa_factors WHERE "userId" = 'u2'`);
       await h.app.sync();
 
