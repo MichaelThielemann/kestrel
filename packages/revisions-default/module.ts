@@ -11,6 +11,7 @@ import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { createRevisionsDefault, documentOf, restoreReportOf, snapshotFields, statusOf, withoutDropped, type RevisionsConfig, type RevisionsDefault } from "./impl.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
+import { missingWriteCompanions } from "@michaelthielemann/kestrel-contracts/helpers/content-writes";
 
 /** The locale recorded when the consumer's content model declares no locales at all. */
 export const NO_LOCALE = "*";
@@ -139,6 +140,15 @@ export default defineModule({
     const revisions = await createRevisionsDefault(config, { db: deps.get(PERSISTENCE), logger: deps.logger });
     const content = deps.find(CONTENT);
     return { ...revisions, config, defaultLocale: content?.model().defaultLocale ?? NO_LOCALE, logger: deps.logger, ...(content === undefined ? {} : { content }) };
+  },
+
+  attach(_revisions, kestrel) {
+    const missing = missingWriteCompanions(kestrel.describe(), "write-without-revision", {
+      write: { step: "revisions.record", after: true, consequence: "a save through it records no revision" },
+      remove: { step: "revisions.remove", after: false, consequence: "a delete through it leaves the document's revisions behind" },
+      removeTranslation: { step: "revisions.removeTranslation", after: false, consequence: "the translation's revisions stay behind" },
+    });
+    for (const warning of missing) kestrel.warn?.(warning);
   },
 
   steps: (revisions) => ({

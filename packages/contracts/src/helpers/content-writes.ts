@@ -1,4 +1,5 @@
 import type { StepDescription } from "@michaelthielemann/kestrel/defineModule";
+import { parseStepArgument } from "./step-argument.ts";
 
 /**
  * Whether a step of a `content@1` provider stores a document, judged from its `describe()`: it writes `result` and
@@ -9,4 +10,76 @@ import type { StepDescription } from "@michaelthielemann/kestrel/defineModule";
 export function isContentWrite(description: Pick<StepDescription, "writes" | "input" | "errors">): boolean {
   if (!description.writes.includes("result")) return false;
   return description.input !== undefined || Object.hasOwn(description.errors ?? {}, 409);
+}
+
+/** How a pipeline step changes the documents of a type: it stores one, removes one, or removes one translation of one. */
+export type ContentChange = "write" | "remove" | "removeTranslation";
+
+/** The step a module expects beside every content change of one kind, and whether it must follow the change. */
+export interface WriteCompanion {
+  /** The companion's step name, such as `revisions.record`; its argument names the type. */
+  step: string;
+  /** True when the companion reads what the change stored and must follow it; false when anywhere in the pipeline will do. */
+  after: boolean;
+  /** What goes wrong in a pipeline that leaves the companion out, for the warning. */
+  consequence: string;
+}
+
+interface ManifestStep {
+  spec: string;
+  name: string;
+  module: string;
+  description: Pick<StepDescription, "writes" | "input" | "errors">;
+}
+
+/** The part of a booted manifest {@link missingWriteCompanions} reads. */
+export interface WritePipelines {
+  modules: ReadonlyArray<{ name: string; provides: readonly string[] }>;
+  pipelines: ReadonlyArray<{ name: string; steps: readonly ManifestStep[] }>;
+}
+
+/** A pipeline that changes documents of a type without the companion step a module expects; shaped for `kestrel.warn`. */
+export interface MissingWriteCompanion {
+  check: string;
+  pipeline: string;
+  message: string;
+}
+
+const targetOf = (spec: string): string => parseStepArgument(spec.includes(":") ? spec.slice(spec.indexOf(":") + 1) : "").target;
+
+/**
+ * The kind of change a step of a `content@1` provider makes, or `undefined` for a step that changes no document: a
+ * step named `*.remove` removes, `*.removeTranslation` removes a translation, and any other step {@link isContentWrite}
+ * accepts stores a document.
+ */
+export function contentChangeOf(step: ManifestStep, contentModules: ReadonlySet<string>): ContentChange | undefined {
+  if (!contentModules.has(step.module)) return undefined;
+  if (step.name.endsWith(".remove")) return "remove";
+  if (step.name.endsWith(".removeTranslation")) return "removeTranslation";
+  return isContentWrite(step.description) ? "write" : undefined;
+}
+
+/**
+ * Every content change in `manifest` that lacks its companion step for the same type in the same pipeline, following
+ * the change where the companion asks for that. Only types that some pipeline names in one of the companion steps are checked,
+ * so a type the module is not used for never warns. The companion does not have to share the change's atomic group.
+ */
+export function missingWriteCompanions(manifest: WritePipelines, check: string, companions: Readonly<Partial<Record<ContentChange, WriteCompanion>>>): MissingWriteCompanion[] {
+  const contentModules = new Set(manifest.modules.filter((module) => module.provides.includes("content@1")).map((module) => module.name));
+  const names = new Set(Object.values(companions).map((companion) => companion.step));
+  const kept = new Set(manifest.pipelines.flatMap((pipeline) => pipeline.steps.filter((step) => names.has(step.name)).map((step) => targetOf(step.spec))));
+  const out: MissingWriteCompanion[] = [];
+  for (const pipeline of manifest.pipelines) {
+    pipeline.steps.forEach((step, index) => {
+      const change = contentChangeOf(step, contentModules);
+      const companion = change === undefined ? undefined : companions[change];
+      const type = targetOf(step.spec);
+      if (companion === undefined || !kept.has(type)) return;
+      const candidates = companion.after ? pipeline.steps.slice(index + 1) : pipeline.steps;
+      if (candidates.some((other) => other.name === companion.step && targetOf(other.spec) === type)) return;
+      const where = companion.after ? " after it" : "";
+      out.push({ check, pipeline: pipeline.name, message: `pipeline "${pipeline.name}" runs ${step.spec} without ${companion.step}:${type}${where}; ${companion.consequence}` });
+    });
+  }
+  return out;
 }

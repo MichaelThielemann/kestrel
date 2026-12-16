@@ -138,6 +138,26 @@ Rules:
 - Nothing inside a group can tell it is inside one: no step function, no logging line, no
   observer event and no validation rule changes because of grouping.
 
+### Companions of a Content Write
+
+`revisions/default`, `references/default` and `links/default` keep an index or a history beside the
+documents, so each pipeline that changes a document of a type they keep needs their step for the same
+type. At boot each of them warns (a `module-warning` in `kestrel.warnings`, the boot goes on) for a
+pipeline that leaves its step out:
+
+| Change of type `<t>` | `revisions/default` | `references/default` | `links/default` |
+|---|---|---|---|
+| a save (`content.create`, `content.update`, `content.set`, …) | `revisions.record:<t>` after it | `references.index:<t>` after it | `links.extract:<t>` after it |
+| `content.remove:<t>` | `revisions.remove:<t>` | `references.unindex:<t>` | `links.unextract:<t>` |
+| `content.removeTranslation:<t>` | `revisions.removeTranslation:<t>` | `references.index:<t>` after it | `links.extract:<t>` after it |
+
+A step "after it" may stand anywhere later in the pipeline, also outside the atomic group of the save;
+the others may stand anywhere in it. A save is a step of a module providing `content@1` that writes
+`result` and declares an `input` schema or a `409` error. Only types some pipeline names in one of the
+module's steps are checked, so a type the module is not used for never warns. The warning names the
+pipeline and the missing step; its `check` is `write-without-revision`, `write-without-reference-index`
+or `write-without-link-index`.
+
 ### Step Arguments
 
 `name:arg` passes a fixed argument. `authz.require:pages.write` calls the step

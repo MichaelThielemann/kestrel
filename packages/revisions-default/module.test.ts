@@ -491,3 +491,59 @@ describe("revisions/default: record and the step that writes the identity", () =
     await kestrel.stop();
   });
 });
+
+describe("revisions/default: content writes without a revision step", () => {
+  const persistence = defineModule({
+    name: "persistence/fake",
+    provides: [PERSISTENCE],
+    requires: [],
+    configSchema: z.object({}).strict(),
+    async setup() {
+      return createFakePersistence();
+    },
+  });
+  const bootWith = (pipelines: Record<string, string[]>) =>
+    bootKestrel({
+      config: {
+        modules: [
+          { use: "./persistence-fake.ts" },
+          { use: "@michaelthielemann/kestrel-content-default", config: { types: { pages: { kind: "multi", fields: { title: "text" } }, notes: { kind: "multi", fields: { title: "text" } } } } },
+          { use: "@michaelthielemann/kestrel-revisions-default", config: {} },
+        ],
+        triggers: [],
+        http: null,
+      },
+      modules: [persistence, contentModule, module],
+      pipelines: Object.entries(pipelines).map(([name, steps]) => definePipeline({ name, steps })),
+      logger: silentLogger,
+    });
+
+  it("boots and warns for an update of a recorded type that records no revision", async () => {
+    const kestrel = await bootWith({
+      createPage: ["content.create:pages", "revisions.record:pages"],
+      updatePage: ["content.update:pages"],
+      deletePage: ["content.remove:pages", "revisions.remove:pages"],
+      createNote: ["content.create:notes"],
+    });
+    expect(kestrel.warnings.filter((warning) => warning.code === "module-warning")).toEqual([
+      {
+        code: "module-warning",
+        module: "revisions/default",
+        check: "write-without-revision",
+        pipeline: "updatePage",
+        message: 'pipeline "updatePage" runs content.update:pages without revisions.record:pages after it; a save through it records no revision',
+      },
+    ]);
+    await kestrel.stop();
+  });
+
+  it("stays silent when every write of a recorded type records its revision", async () => {
+    const kestrel = await bootWith({
+      createPage: ["content.create:pages", "revisions.record:pages"],
+      updatePage: ["content.update:pages", "revisions.record:pages"],
+      deletePage: ["revisions.remove:pages", "content.remove:pages"],
+    });
+    expect(kestrel.warnings.filter((warning) => warning.code === "module-warning")).toEqual([]);
+    await kestrel.stop();
+  });
+});

@@ -8,6 +8,7 @@ import { first, stepFactory, type Context } from "@michaelthielemann/kestrel/con
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { createLinksDefault, type LinkEntry, type Links } from "./impl.ts";
+import { missingWriteCompanions } from "@michaelthielemann/kestrel-contracts/helpers/content-writes";
 
 export const configSchema = z
   .object({
@@ -64,6 +65,15 @@ export default defineModule({
     const links = await createLinksDefault(config, deps.get(CONTENT), deps.get(PERSISTENCE));
     if (verb === undefined || authz === undefined) return links;
     return Object.assign(links, { reportAccess: (identity: Identity, type: string) => authz.can(identity, `${type}.${verb}`) });
+  },
+
+  attach(_links, kestrel) {
+    const missing = missingWriteCompanions(kestrel.describe(), "write-without-link-index", {
+      write: { step: "links.extract", after: true, consequence: "the link index misses the links the save adds or removes until it is rebuilt" },
+      remove: { step: "links.unextract", after: false, consequence: "the link index keeps the links of a deleted document until it is rebuilt" },
+      removeTranslation: { step: "links.extract", after: true, consequence: "the link index keeps the links of the removed translation until it is rebuilt" },
+    });
+    for (const warning of missing) kestrel.warn?.(warning);
   },
 
   steps: (links) => ({

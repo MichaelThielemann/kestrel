@@ -378,6 +378,13 @@ section and later are checked against the rule reference.
   that is no pipeline or has no HTTP trigger, or a type there without a `liveWhen` entry, is a boot warning. Without the keys nothing changes. The
   condition helpers both modules use, `isScalar`, `isStatable`, `stated` and `requirement`, are exported from
   `@michaelthielemann/kestrel-contracts/helpers/live-when`.
+- `revisions-default`, `references-default`, `links-default`: a boot warning for a pipeline that saves, removes or
+  removes a translation of a document of a type the module keeps without the module's step for that type:
+  `revisions.record`, `references.index` or `links.extract` after a save, `revisions.remove`, `references.unindex`
+  or `links.unextract` with a delete, and `revisions.removeTranslation`, `references.index` after it or
+  `links.extract` after it with a translation removal. The step does not have to share the save's atomic group. The
+  new `missingWriteCompanions` in `kestrel-contracts/helpers/content-writes` holds the rule; see
+  [Companions of a Content Write](docs/pipelines.md#companions-of-a-content-write).
 - `core`: a config record marked `.meta({ keys: "names" })` holds names, not field names: the manifest, `kestrel
   describe` and config errors no longer judge its own keys as credentials, so a lane, role, bucket or field called
   `auth`, `token-refresh` or `signature` stays readable; secret marks, URLs with credentials and credential-like keys

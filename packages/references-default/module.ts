@@ -14,6 +14,7 @@ import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { customFailure } from "@michaelthielemann/kestrel/errors";
 import { createReferencesDefault, MEDIA_TYPE_NOT_ACCEPTED, MEDIA_TYPE_NOT_ACCEPTED_STATUS, readSchemaFile, type IndexEntry, type References, type Referrer, type Refused, type SchemaSource } from "./impl.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import { missingWriteCompanions } from "@michaelthielemann/kestrel-contracts/helpers/content-writes";
 
 export const configSchema = z
   .object({
@@ -80,6 +81,15 @@ export default defineModule({
     if (reconciled.value.rebuilt) deps.logger.info("references/default: index rebuilt", { documents: reconciled.value.documents, entries: reconciled.value.entries });
     if (verb === undefined || authz === undefined) return refs;
     return Object.assign(refs, { reportAccess: (identity: Identity, type: string) => authz.can(identity, `${type}.${verb}`) });
+  },
+
+  attach(_refs, kestrel) {
+    const missing = missingWriteCompanions(kestrel.describe(), "write-without-reference-index", {
+      write: { step: "references.index", after: true, consequence: "the reference index keeps the references from before the save until it is rebuilt" },
+      remove: { step: "references.unindex", after: false, consequence: "the reference index keeps the references of a deleted document until it is rebuilt" },
+      removeTranslation: { step: "references.index", after: true, consequence: "the reference index keeps the references of the removed translation until it is rebuilt" },
+    });
+    for (const warning of missing) kestrel.warn?.(warning);
   },
 
   steps: (refs) => ({

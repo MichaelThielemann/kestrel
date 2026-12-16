@@ -7,10 +7,11 @@ import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
+import type { Manifest } from "@michaelthielemann/kestrel";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Context, Step, StepFactory } from "@michaelthielemann/kestrel/context";
 import type { Contract } from "@michaelthielemann/kestrel/defineContract";
-import type { Deps, StepDescription } from "@michaelthielemann/kestrel/defineModule";
+import type { Deps, ModuleWarningInput, StepDescription } from "@michaelthielemann/kestrel/defineModule";
 import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import { err, ok } from "@michaelthielemann/kestrel/result";
@@ -234,5 +235,53 @@ describe("links/default: atomicSafe is pinned", () => {
       const resolved = typeof description === "function" ? description("x") : description;
       expect(resolved?.atomicSafe === true, `${name}.atomicSafe`).toBe(expect_);
     }
+  });
+});
+
+function writeManifest(pipelines: Record<string, Array<[string, number?]>>): Manifest {
+  const descriptions: Record<string, Partial<StepDescription>> = {
+    "content.create": { writes: ["result"], input: { type: "object" } },
+    "content.update": { writes: ["result"], input: { type: "object" } },
+    "content.set": { writes: ["result"], input: { type: "object" } },
+    "content.remove": { writes: ["result"], errors: { 400: "missing id" } },
+    "content.removeTranslation": { writes: ["result"], errors: { 409: "last translation" } },
+  };
+  const stepOf = ([spec, atomic]: [string, number?]) => {
+    const name = spec.split(":")[0] ?? spec;
+    const description = { effect: "write", summary: name, reads: [], writes: [], ...descriptions[name] };
+    return { spec, name, module: name.startsWith("content.") ? "content/default" : `${name.split(".")[0] ?? ""}/default`, description, ...(atomic === undefined ? {} : { atomic }) };
+  };
+  return boundaryCast<Manifest>(
+    {
+      core: { version: "0.0.0" },
+      contracts: [],
+      modules: [{ name: "content/default", provides: ["content@1"] }],
+      steps: [],
+      pipelines: Object.entries(pipelines).map(([name, steps]) => ({ name, steps: steps.map(stepOf) })),
+      triggers: { http: [], events: [], crons: [] },
+      warnings: [],
+    },
+    "json",
+  );
+}
+
+function attachWarnings(manifest: Manifest): ModuleWarningInput[] {
+  const warnings: ModuleWarningInput[] = [];
+  module.attach?.(boundaryCast<Parameters<NonNullable<typeof module.attach>>[0]>({}, "host"), { describe: () => manifest, observe: () => () => {}, health: () => ({ ok: true, restartRequired: false, modules: [] }), warn: (warning) => warnings.push(warning) });
+  return warnings;
+}
+
+describe("links/default: content writes without an extract step", () => {
+  it("warns for a save of an extracted type without links.extract after it and for a delete without links.unextract", () => {
+    const warnings = attachWarnings(writeManifest({ createPage: [["content.create:pages"], ["links.extract:pages"]], updatePage: [["content.update:pages"]], deletePage: [["content.remove:pages"]], createNote: [["content.create:notes"]] }));
+    expect(warnings).toEqual([
+      { check: "write-without-link-index", pipeline: "updatePage", message: 'pipeline "updatePage" runs content.update:pages without links.extract:pages after it; the link index misses the links the save adds or removes until it is rebuilt' },
+      { check: "write-without-link-index", pipeline: "deletePage", message: 'pipeline "deletePage" runs content.remove:pages without links.unextract:pages; the link index keeps the links of a deleted document until it is rebuilt' },
+    ]);
+  });
+
+  it("stays silent when every change of an extracted type keeps the index", () => {
+    const warnings = attachWarnings(writeManifest({ createPage: [["content.create:pages", 1], ["links.extract:pages", 1]], deletePage: [["links.unextract:pages", 1], ["content.remove:pages", 1]], deletePageTranslation: [["content.removeTranslation:pages", 1], ["links.extract:pages", 1]] }));
+    expect(warnings).toEqual([]);
   });
 });
