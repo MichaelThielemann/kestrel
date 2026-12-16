@@ -15988,7 +15988,7 @@
             }
           },
           "409": {
-            "description": "target folder already exists",
+            "description": "target folder already exists (`details.reason` `exists`), or the target lies inside the folder (`into-itself`); `details.field` is `path`",
             "content": {
               "application/json": {
                 "schema": {

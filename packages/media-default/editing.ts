@@ -113,10 +113,10 @@ export function createEditing(rt: Runtime) {
     const sourceExists = await rt.rows.folderExists(source.value);
     if (isErr(sourceExists)) return sourceExists;
     if (!sourceExists.value) return ok(null);
-    if (target.value === source.value || target.value.startsWith(`${source.value}/`)) return err(failure("CONFLICT", `media/default: cannot move ${source.value} into itself`));
+    if (target.value === source.value || target.value.startsWith(`${source.value}/`)) return err(failure("CONFLICT", `media/default: cannot move ${source.value} into itself`, { details: { collection: FOLDERS, field: "path", reason: "into-itself" } }));
     const targetExists = await rt.rows.folderExists(target.value);
     if (isErr(targetExists)) return targetExists;
-    if (targetExists.value) return err(failure("CONFLICT", `media/default: folder ${target.value} already exists`));
+    if (targetExists.value) return err(failure("CONFLICT", `media/default: folder ${target.value} already exists`, { details: { collection: FOLDERS, field: "path", reason: "exists" } }));
     const inSubtree = await rt.rows.subtreeItems(source.value);
     if (isErr(inSubtree)) return inSubtree;
     const found = await rt.removal.finishRemoving(inSubtree.value);
@@ -164,7 +164,7 @@ export function createEditing(rt: Runtime) {
       return ok();
     });
     if (isErr(nested)) return nested;
-    if (!recursive && (found.length > 0 || subfolders > 0)) return err(failure("CONFLICT", `media/default: folder ${clean.value} is not empty`));
+    if (!recursive && (found.length > 0 || subfolders > 0)) return err(failure("CONFLICT", `media/default: folder ${clean.value} is not empty`, { details: { collection: FOLDERS, field: "path", reason: "not-empty" } }));
     return ok({ path: clean.value, ids: found.map((i) => i.id) });
   };
 

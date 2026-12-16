@@ -418,6 +418,9 @@ section and later are checked against the rule reference.
   and every `CONFLICT` of `createUser` and `updateUser` for a taken name, from the check before the write and from
   the database's unique index, carries `details.field: "username"`, so a client can tell them from other refusals
   without reading the message.
+- `media-default`: the `CONFLICT` of `renameFolder` and `folderItems` (`media.renameFolder`, `media.listFolderItems`)
+  carries `details` with `collection` `media_folders`, `field` `path` and `reason` `into-itself` (the target lies in
+  the folder), `exists` (the target folder exists) or `not-empty` (the folder holds items or subfolders).
 - `core`: `Trigger` has an optional `deliveryId`, the id of one delivery of an event to one pipeline: the same on every
   redelivery of it and different for every other, so a step can recognise a run it already handled. `events-queue`
   sets it to the id of the queue row it delivers; an event bus that never redelivers leaves it out.

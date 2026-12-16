@@ -7886,7 +7886,7 @@
         "errors": {
           "400": "missing or invalid path",
           "404": "folder not found",
-          "409": "target folder already exists"
+          "409": "target folder already exists (`details.reason` `exists`), or the target lies inside the folder (`into-itself`); `details.field` is `path`"
         }
       }
     },
@@ -7929,7 +7929,7 @@
         "errors": {
           "400": "missing or invalid path",
           "404": "folder not found",
-          "409": "folder not empty (without `recursive`)"
+          "409": "folder not empty (without `recursive`; `details.field` `path`, `details.reason` `not-empty`)"
         }
       }
     },
@@ -21296,7 +21296,7 @@
             "errors": {
               "400": "missing or invalid path",
               "404": "folder not found",
-              "409": "folder not empty (without `recursive`)"
+              "409": "folder not empty (without `recursive`; `details.field` `path`, `details.reason` `not-empty`)"
             }
           }
         },
@@ -34726,7 +34726,7 @@
             "errors": {
               "400": "missing or invalid path",
               "404": "folder not found",
-              "409": "target folder already exists"
+              "409": "target folder already exists (`details.reason` `exists`), or the target lies inside the folder (`into-itself`); `details.field` is `path`"
             }
           }
         }

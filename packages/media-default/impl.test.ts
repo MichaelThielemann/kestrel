@@ -804,6 +804,25 @@ describe("media/default", () => {
     expect(expectOk(await media.removeFolder("x"))).toBeNull();
   });
 
+  it("marks moving a folder into itself with the reason into-itself", async () => {
+    const { media } = await make();
+    expectOk(await media.createFolder("x/y"));
+    for (const target of ["x", "x/y/z"]) expect(expectErr(await media.renameFolder("x", target), "CONFLICT").details, target).toEqual({ collection: FOLDERS, field: "path", reason: "into-itself" });
+  });
+
+  it("marks a target folder that exists with the reason exists", async () => {
+    const { media } = await make();
+    expectOk(await media.createFolder("x"));
+    expectOk(await media.createFolder("taken"));
+    expect(expectErr(await media.renameFolder("x", "taken"), "CONFLICT").details).toEqual({ collection: FOLDERS, field: "path", reason: "exists" });
+  });
+
+  it("marks a folder that is not empty with the reason not-empty", async () => {
+    const { media } = await make();
+    expectOk(await media.upload(png, "x"));
+    expect(expectErr(await media.folderItems("x", false), "CONFLICT").details).toEqual({ collection: FOLDERS, field: "path", reason: "not-empty" });
+  });
+
   it("update() validates every field before touching the row", async () => {
     const { media, blobs } = await make();
     const item = expectOk(await media.upload(png, "a")).item;
