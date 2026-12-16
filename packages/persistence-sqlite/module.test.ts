@@ -266,6 +266,15 @@ describe("persistence/sqlite instance lock", () => {
     expect(readFileSync(lockFileOf(file), "utf8")).toBe(held);
   });
 
+  it("reports itself exclusive unless allowConcurrentProcesses is set, an in-memory database included", async () => {
+    const dir = tempDir();
+    const shared = await setUp({ file: join(dir, "shared.db"), allowConcurrentProcesses: true });
+    const own = await setUp({ file: join(dir, "own.db") });
+    const memory = await setUp({ file: ":memory:" });
+    expect([shared.exclusive, own.exclusive, memory.exclusive]).toEqual([false, true, true]);
+    for (const db of [shared, own, memory]) await module.teardown!(db);
+  });
+
   it("takes no lock for an in-memory database", async () => {
     const memoryEntries = () => readdirSync(process.cwd()).filter((name) => name.startsWith(":memory:"));
     expect(memoryEntries()).toEqual([]);

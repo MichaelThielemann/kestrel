@@ -20,6 +20,12 @@ section and later are checked against the rule reference.
   status rows that are not `deleted` with `kestrel upgrade data` and add back a type or locale whose outputs must
   stay online.
   Upgrade rule: `data/undelivered-outputs`
+- `events-queue`, `persistence-sqlite`: `exclusiveStore: true` together with `allowConcurrentProcesses: true` on the
+  `persistence-sqlite` module fails the boot, naming both settings. Before, every start counted the running rows of
+  another process as failed attempts. `persistence-sqlite` reports the choice as `exclusive` on its instance, outside
+  the persistence contract; a persistence module that does not report it is treated as before. Set `exclusiveStore`
+  to `false` where other processes share the database file.
+  Upgrade rule: none, by hand
 - `core`, `h3`: `http.maxJsonBodyBytes` defaults to 1 MiB (1048576). Every request body that is not
   `multipart/form-data` above it answers 413 before the pipeline runs, on every route, also on a route whose pipeline
   reads files; multipart keeps `maxBodyBytes`, and the limit never exceeds `maxBodyBytes`. Before, such a body was

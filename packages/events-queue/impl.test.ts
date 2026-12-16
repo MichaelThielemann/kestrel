@@ -751,6 +751,18 @@ describe("events/queue exclusiveStore: the running rows an earlier process left 
     expect((await all()).map((row) => row.state)).toEqual(["running", "running"]);
   });
 
+  it("refuses to start when the store reports other processes may open it", async () => {
+    const db = Object.assign(createFakePersistence(), { exclusive: false });
+    await expect(createEventsQueue({ ...CONFIG, exclusiveStore: true }, { db, logger: silentLogger, now: () => 1_000_000, instanceId: "1@host" })).rejects.toThrow(/exclusiveStore: true.*allowConcurrentProcesses: true/);
+  });
+
+  it("starts on such a store without exclusiveStore, and with it on a store that reports itself exclusive", async () => {
+    const shared = Object.assign(createFakePersistence(), { exclusive: false });
+    await expect(createEventsQueue(CONFIG, { db: shared, logger: silentLogger, now: () => 1_000_000, instanceId: "1@host" })).resolves.toBeDefined();
+    const exclusive = Object.assign(createFakePersistence(), { exclusive: true });
+    await expect(createEventsQueue({ ...CONFIG, exclusiveStore: true }, { db: exclusive, logger: silentLogger, now: () => 1_000_000, instanceId: "1@host" })).resolves.toBeDefined();
+  });
+
   it("fails the start when the running rows cannot be read", async () => {
     const { db, logger } = await leftBehind([{ startedAt: 1_000_000 }]);
     const findMany = db.findMany.bind(db);

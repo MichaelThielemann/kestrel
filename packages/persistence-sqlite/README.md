@@ -44,7 +44,9 @@ lock up; the lock file goes with the last module of the process that holds it. `
 lock. `health()` reports `ok: false` with `restartRequired: true` once another instance took the
 lock over. To share the file between processes on purpose, set `allowConcurrentProcesses: true`
 here and on every other module that names the file; a module of the same file without it fails
-the boot with `invalid-module-config`. The lock never enters the database or a
+the boot with `invalid-module-config`. The instance reports the choice as `exclusive` (`false` with
+`allowConcurrentProcesses: true`, otherwise `true`), outside the persistence contract; `events-queue` with
+`exclusiveStore: true` refuses to boot on a store that is not exclusive. The lock never enters the database or a
 `persistence.snapshot`; see "One process per database file" in `docs/configuration.md` of the
 kestrel repository for the restart behaviour after an unclean stop.
 

@@ -772,6 +772,12 @@ foreign file; turn it on only where the restart rebuilds the database, such as a
 Apart from `restartOnStorageFault`, nothing asks for a restart after a storage fault: `restartRequired` stays
 `false`, and the call that failed still answers `500` (`INTERNAL`). Once the disk has room again, restart the
 instance yourself; behind a readiness probe it stays out of rotation until then.
+
+### events-queue: `exclusiveStore` on a shared database file
+
+`exclusiveStore: true` in `events-queue` fails the boot while `persistence-sqlite` has `allowConcurrentProcesses:
+true`; set `exclusiveStore` to `false` where other processes share the database file.
+
 ### Step effects
 
 Every step declares `effect` in its `describe()` entry: `"none"`, `"read"` or `"write"`. The kestrel modules

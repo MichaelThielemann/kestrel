@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { boot, defineModule, definePipeline, KestrelBootError, silentLogger } from "@michaelthielemann/kestrel";
@@ -15,6 +18,7 @@ import { ok } from "@michaelthielemann/kestrel/result";
 import type { RunResult, Runner } from "@michaelthielemann/kestrel/runner";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import { createEventsInmemory } from "@michaelthielemann/kestrel-events-inmemory/impl";
+import persistenceSqlite from "@michaelthielemann/kestrel-persistence-sqlite";
 import { createEventsQueue, QUEUE, type EventsQueue, type QueueRow } from "./impl.ts";
 import module, { configSchema } from "./module.ts";
 
@@ -682,6 +686,50 @@ describe("events/queue in a booted instance", () => {
     expect(order).toEqual(["start:main", "lane", "done:main"]);
 
     await kestrel.stop();
+  });
+});
+
+describe("events/queue exclusiveStore on a persistence/sqlite file shared with other processes", () => {
+  const bus = defineModule({
+    name: "events/fake",
+    provides: [EVENTS],
+    requires: [],
+    configSchema: z.object({}).strict(),
+    async setup() {
+      return createEventsInmemory();
+    },
+  });
+
+  async function bootWith(allowConcurrentProcesses: boolean, exclusiveStore: boolean) {
+    const dir = mkdtempSync(join(tmpdir(), "kestrel-queue-exclusive-"));
+    try {
+      const kestrel = await boot({
+        config: {
+          modules: [
+            { use: "@michaelthielemann/kestrel-persistence-sqlite", config: { file: join(dir, "app.db"), allowConcurrentProcesses } },
+            { use: "./events.ts", config: {} },
+            { use: "@michaelthielemann/kestrel-events-queue", config: { exclusiveStore } },
+          ],
+          triggers: [],
+          http: null,
+        },
+        modules: [persistenceSqlite, bus, module],
+        pipelines: [],
+        logger: silentLogger,
+      });
+      await kestrel.stop();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it("fails the boot naming both settings", async () => {
+    await expect(bootWith(true, true)).rejects.toThrow(/exclusiveStore: true.*allowConcurrentProcesses: true/);
+  });
+
+  it("boots when only one of the two is set", async () => {
+    await expect(bootWith(true, false)).resolves.toBeUndefined();
+    await expect(bootWith(false, true)).resolves.toBeUndefined();
   });
 });
 

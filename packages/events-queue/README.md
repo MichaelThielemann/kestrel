@@ -23,7 +23,9 @@ not wait for `lockTtlSeconds`: before its worker starts, it treats every `runnin
 expired, counting a started run as a failed attempt and handing a row that had not started back to
 `pending`. Set it only when no other process uses the store, also not for the overlap of a deploy
 that starts the new process before the old one ends: a run another process still has going would
-count as a failed attempt and could run a second time. A row's lock counts from its claim and again from the
+count as a failed attempt and could run a second time. A store that reports other processes may open it, such as
+`persistence-sqlite` with `allowConcurrentProcesses: true`, fails the boot with `exclusiveStore: true`, naming both
+settings. A row's lock counts from its claim and again from the
 start of its run, so a row that waited in a batch is not taken for a crash. Another instance cannot
 tell a run that outlives `lockTtlSeconds` from a crash: it counts that run as a failed attempt, and
 at `maxAttempts` the row stays `dead` even when the run then succeeds; a run that ends after its row
