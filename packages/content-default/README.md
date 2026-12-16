@@ -105,7 +105,8 @@ reaches, and a `content.get` or `content.list` step on such a type whose argumen
 `{ ne: "draft" }`, `?status=published` does) fails the boot, naming the pipeline and the step, unless
 `authn.requireUser` runs before it. Pipelines reached only by a cron or an event are not checked, and nor are types
 without an entry. `unfilteredPipelines: { pages: ["sitemap"] }` exempts pipelines that may read a type unfiltered; a
-name there that is no pipeline, or that no HTTP trigger reaches, is a boot warning. A type, field or condition in
+name there that is no pipeline, or that no HTTP trigger reaches, is a boot warning, and so is a type there without a
+`liveWhen` entry, since nothing of it is checked. A type, field or condition in
 either key that the model does not have or no argument can state fails the config check.
 
 Not included: referential integrity (see references-default), URL paths and internal link

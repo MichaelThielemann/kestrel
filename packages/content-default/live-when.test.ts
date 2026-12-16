@@ -153,6 +153,13 @@ describe("content/default liveWhen boot check", () => {
     expect(other.errors[0]?.reason).not.toContain("content.list:pages ");
   });
 
+  it("warns about a type in unfilteredPipelines without a liveWhen entry", async () => {
+    const result = await check({ config: { ...LIVE, unfilteredPipelines: { notes: ["listNotes"] } }, http: { listNotes: ["content.list:notes"] } });
+    expect(result.errors).toEqual([]);
+    const warnings = result.warnings.filter((warning) => warning.code === "module-warning").map((warning) => warning.message);
+    expect(warnings).toEqual(['unfilteredPipelines.notes has no effect: liveWhen has no entry for "notes", so no read of it is checked']);
+  });
+
   it("warns about a name in unfilteredPipelines that is no pipeline or that no HTTP trigger reaches", async () => {
     const result = await check({
       config: { ...LIVE, unfilteredPipelines: { pages: ["missing", "nightly"] } },

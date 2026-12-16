@@ -375,7 +375,7 @@ section and later are checked against the rule reference.
   `unfilteredPipelines` (per type, the pipelines that may read it unfiltered). For a type in `liveWhen`, a
   `content.get` or `content.list` step that an HTTP trigger reaches without `authn.requireUser` before it must state
   each condition in its argument, or the boot fails naming the pipeline and the step; a name in `unfilteredPipelines`
-  that is no pipeline or has no HTTP trigger is a boot warning. Without the keys nothing changes. The
+  that is no pipeline or has no HTTP trigger, or a type there without a `liveWhen` entry, is a boot warning. Without the keys nothing changes. The
   condition helpers both modules use, `isScalar`, `isStatable`, `stated` and `requirement`, are exported from
   `@michaelthielemann/kestrel-contracts/helpers/live-when`.
 - `core`: `Trigger` has an optional `deliveryId`, the id of one delivery of an event to one pipeline: the same on every

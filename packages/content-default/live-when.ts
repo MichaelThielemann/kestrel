@@ -35,13 +35,15 @@ export function liveWhenConfigProblems(model: ContentModel, config: LiveWhenConf
 /**
  * Boot errors for a pipeline an HTTP trigger reaches that runs `content.get` or `content.list` on a type of `liveWhen`
  * without the type's conditions in the step argument, unless `authn.requireUser` runs before the step or `unfilteredPipelines`
- * names the pipeline for the type; boot warnings for a name in `unfilteredPipelines` that no HTTP trigger reaches.
+ * names the pipeline for the type; boot warnings for a type in `unfilteredPipelines` without a `liveWhen` entry and for a
+ * name there that no HTTP trigger reaches.
  */
 export function checkLiveWhenWiring(kestrel: AttachContext, config: LiveWhenConfig): void {
   const manifest = kestrel.describe();
   const http = new Set(manifest.triggers.http.map((trigger) => trigger.pipeline));
   const defined = new Set(manifest.pipelines.map((pipeline) => pipeline.name));
   for (const [type, names] of Object.entries(config.unfilteredPipelines)) {
+    if (!Object.hasOwn(config.liveWhen, type)) kestrel.warn?.({ check: "unfiltered-pipeline-unknown", message: `unfilteredPipelines.${type} has no effect: liveWhen has no entry for "${type}", so no read of it is checked` });
     for (const name of names) {
       if (!defined.has(name)) kestrel.warn?.({ check: "unfiltered-pipeline-unknown", message: `unfilteredPipelines.${type} names "${name}", which is not a pipeline` });
       else if (!http.has(name)) kestrel.warn?.({ check: "unfiltered-pipeline-unknown", pipeline: name, message: `unfilteredPipelines.${type} names "${name}", which no HTTP trigger reaches` });
