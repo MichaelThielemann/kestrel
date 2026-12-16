@@ -402,7 +402,7 @@ for (const mode of ["queue", "direct"] as const) {
       try {
         const token = boundaryCast<{ token: string }>(await call(example, "login", { body: { username: "admin", password: "kestrel-demo" } }), "json").token;
         await call(example, "setSettings", { token, body: { title: "Festival", locale: "de" } });
-        for (let i = 0; i < 30; i++) await call(example, "createPage", { token, body: { slug: `seite-${i}`, title: `Seite ${i}`, status: "published" } });
+        for (let i = 0; i < PAGES; i++) await call(example, "createPage", { token, body: { slug: `seite-${i}`, title: `Seite ${i}`, status: "published" } });
         await settled(example);
         const sitemap = (): string => (existsSync(join(example.site, "sitemap.xml")) ? readFileSync(join(example.site, "sitemap.xml"), "utf8") : "");
         await indexesExported(example, 30);
@@ -450,6 +450,9 @@ describe("examples/minimal dependent pages: reads the instance cannot see", () =
   }, 30_000);
 });
 
+const PAGES = 30;
+const SETTINGS_SIDE_ROWS = 3;
+
 describe("examples/minimal dependent pages: lanes keep uploads ahead of re-renders", () => {
   async function uploadDuringRerender(lanes: Record<string, string[]>) {
     const example = await bootExample({ mode: "queue", lanes });
@@ -459,8 +462,12 @@ describe("examples/minimal dependent pages: lanes keep uploads ahead of re-rende
       for (let i = 0; i < 30; i++) await call(example, "createPage", { token, body: { slug: `seite-${i}`, title: `Seite ${i}`, status: "published" } });
       await settled(example);
       example.reading.delayMs = 60;
+      const rowsBefore = boundaryCast<{ done24h: number }>(await call(example, "queueStatus"), "json").done24h;
       await call(example, "setSettings", { token, body: { title: "Festival 2027", locale: "de" } });
-      await pollUntil(async () => (await stale(example)).stale === 30);
+      await pollUntil(async () => {
+        const queue = boundaryCast<{ pending: number; running: number; done24h: number }>(await call(example, "queueStatus"), "json");
+        return queue.done24h - rowsBefore + queue.pending + queue.running >= PAGES + SETTINGS_SIDE_ROWS;
+      }, 10_000, 5);
       const uploaded = await example.kestrel.run("uploadMedia", { trigger, headers: bearer(token), files: [{ field: "file", filename: "photo.jpg", contentType: "image/jpeg", data: TEST_JPEG }] });
       expect(uploaded.status).toBe(200);
       const id = boundaryCast<{ id: string }>(uploaded.result, "json").id;
