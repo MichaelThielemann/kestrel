@@ -1847,6 +1847,25 @@
             "rejectNullRequired": {
               "type": "boolean",
               "default": true
+            },
+            "liveWhen": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": {}
+              },
+              "default": {}
+            },
+            "unfilteredPipelines": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "default": {}
             }
           },
           "required": [
@@ -2014,6 +2033,28 @@
             "value": true,
             "redacted": false,
             "default": true
+          },
+          {
+            "path": "liveWhen",
+            "type": "record",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": {},
+            "redacted": false,
+            "default": {}
+          },
+          {
+            "path": "unfilteredPipelines",
+            "type": "record",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": {},
+            "redacted": false,
+            "default": {}
           }
         ]
       },

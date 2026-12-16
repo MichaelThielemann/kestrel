@@ -98,6 +98,16 @@ Building a step checks its argument against the model: the type of every step, a
 fails at its first call. Each such step fails the boot with `step-argument`, naming the step, the type and the field; `kestrel check`
 reports it with the pipeline and the step.
 
+`liveWhen` (config, default `{}`) names per type the field conditions a document must meet to be live, for example
+`liveWhen: { pages: { status: "published" } }`; a condition is a scalar, `{ eq }`, `{ ne }` or `{ in }`, the forms one
+step argument can state. The module does not filter by itself: at boot it checks every pipeline an HTTP trigger
+reaches, and a `content.get` or `content.list` step on such a type whose argument does not state each condition (for
+`{ ne: "draft" }`, `?status=published` does) fails the boot, naming the pipeline and the step, unless
+`authn.requireUser` runs before it. Pipelines reached only by a cron or an event are not checked, and nor are types
+without an entry. `unfilteredPipelines: { pages: ["sitemap"] }` exempts pipelines that may read a type unfiltered; a
+name there that is no pipeline, or that no HTTP trigger reaches, is a boot warning. A type, field or condition in
+either key that the model does not have or no argument can state fails the config check.
+
 Not included: referential integrity (see references-default), URL paths and internal link
 rewriting (see site-default), versioning.
 
@@ -113,6 +123,8 @@ rewriting (see site-default), versioning.
 | `maxLimit` | integer | no | `200` |
 | `defaultLimit` | integer | no | – |
 | `rejectNullRequired` | boolean | no | `true` |
+| `liveWhen` | record | no | `{}` |
+| `unfilteredPipelines` | record | no | `{}` |
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|

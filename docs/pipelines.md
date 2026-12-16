@@ -143,7 +143,9 @@ Rules:
 `name:arg` passes a fixed argument. `authz.require:pages.write` calls the step
 `authz.require` with `"pages.write"`. The argument is everything after the first colon; a
 step may parse it further, e.g. `content.list:pages?status=published` (type plus a fixed
-filter the client cannot override). A step with an argument is a factory in `module.ts`,
+filter the client cannot override). With `liveWhen` in the `content/default` config, the boot refuses a
+`content.get` or `content.list` that an HTTP trigger reaches without such a filter, unless `authn.requireUser`
+runs first or `unfilteredPipelines` exempts the pipeline (see the content-default README). A step with an argument is a factory in `module.ts`,
 marked with `stepFactory()` from `@michaelthielemann/kestrel/context` — that's the only way
 the core tells a factory apart from a plain step at boot (both are single-argument
 functions). A factory with no argument, or a plain step called with one, fails at boot. If a

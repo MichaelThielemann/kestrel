@@ -371,6 +371,13 @@ section and later are checked against the rule reference.
   paths. Each scan costs one full `blobs.list(prefix)`. After upgrading, a deployment with a `prefix` ending in `/` does one full
   listing per day by default, which costs listing requests on a large S3 prefix; set `orphanScanSeconds: null` to turn
   it off. A prefix that does not end in `/` never scans and logs that once at startup.
+- `content-default`: the config keys `liveWhen` (per type, the field conditions a live document meets) and
+  `unfilteredPipelines` (per type, the pipelines that may read it unfiltered). For a type in `liveWhen`, a
+  `content.get` or `content.list` step that an HTTP trigger reaches without `authn.requireUser` before it must state
+  each condition in its argument, or the boot fails naming the pipeline and the step; a name in `unfilteredPipelines`
+  that is no pipeline or has no HTTP trigger is a boot warning. Without the keys nothing changes. The
+  condition helpers both modules use, `isScalar`, `isStatable`, `stated` and `requirement`, are exported from
+  `@michaelthielemann/kestrel-contracts/helpers/live-when`.
 - `core`: `Trigger` has an optional `deliveryId`, the id of one delivery of an event to one pipeline: the same on every
   redelivery of it and different for every other, so a step can recognise a run it already handled. `events-queue`
   sets it to the id of the queue row it delivers; an event bus that never redelivers leaves it out.

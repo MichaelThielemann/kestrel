@@ -12,6 +12,7 @@ import { KestrelBootError, type KestrelError } from "@michaelthielemann/kestrel/
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import "@michaelthielemann/kestrel-contracts/transferContext";
 import { createContentDefault, LOCALE_CODE, SYSTEM_FIELDS, type ContentDefault } from "./impl.ts";
+import { checkLiveWhenWiring, liveWhenConfigProblems, type LiveWhenConfig } from "./live-when.ts";
 
 const LOCALE_ISSUE = { error: (issue: { input?: unknown }) => `locale "${String(issue.input)}" is no valid code: a code may only contain letters, digits, "_" and "-"` };
 
@@ -29,11 +30,17 @@ export const configSchema = z
     maxLimit: z.number().int().min(1).default(200),
     defaultLimit: z.number().int().min(1).optional(),
     rejectNullRequired: z.boolean().default(true),
+    liveWhen: z.record(z.string(), z.record(z.string(), z.unknown())).default({}),
+    unfilteredPipelines: z.record(z.string(), z.array(z.string().min(1))).default({}),
   })
   .strict()
-  .refine((config) => config.defaultLimit === undefined || config.defaultLimit <= config.maxLimit, { message: "defaultLimit must not exceed maxLimit", path: ["defaultLimit"] });
+  .refine((config) => config.defaultLimit === undefined || config.defaultLimit <= config.maxLimit, { message: "defaultLimit must not exceed maxLimit", path: ["defaultLimit"] })
+  .superRefine((config, ctx) => {
+    const model: ContentModel = { types: boundaryCast<ContentModel["types"]>(config.types, "host") };
+    for (const problem of liveWhenConfigProblems(model, config)) ctx.addIssue({ code: "custom", path: problem.path, message: problem.message });
+  });
 
-type ContentInstance = ContentDefault & { maxLimit: number; defaultLimit: number; rejectNullRequired: boolean };
+type ContentInstance = ContentDefault & { maxLimit: number; defaultLimit: number; rejectNullRequired: boolean; liveWhen: LiveWhenConfig };
 
 function argumentProblems(model: ContentModel, type: string, raw: Record<string, string>, verb: string): string[] {
   const definition = Object.hasOwn(model.types, type) ? model.types[type] : undefined;
@@ -300,7 +307,11 @@ export default defineModule({
     if (config.locales !== undefined) model.locales = config.locales;
     if (config.defaultLocale !== undefined) model.defaultLocale = config.defaultLocale;
     const created = await createContentDefault(model, deps.get(PERSISTENCE), Date.now, { rejectNullRequired: config.rejectNullRequired });
-    return { ...created, maxLimit: config.maxLimit, defaultLimit: config.defaultLimit ?? config.maxLimit, rejectNullRequired: config.rejectNullRequired };
+    return { ...created, maxLimit: config.maxLimit, defaultLimit: config.defaultLimit ?? config.maxLimit, rejectNullRequired: config.rejectNullRequired, liveWhen: { liveWhen: config.liveWhen, unfilteredPipelines: config.unfilteredPipelines } };
+  },
+
+  attach: (content, kestrel) => {
+    checkLiveWhenWiring(kestrel, content.liveWhen);
   },
 
   steps: (content) => ({
