@@ -292,7 +292,8 @@ checked.
   config of `events-queue`. When a lane's name looks like a credential, the manifest redacts its
   members: `explain` then cannot tell the lane of a pipeline that is in no other lane, prints lane
   and relay as unknown and leaves `lane` and `relayed` out of `--json`. Listeners are followed up
-  to `--depth` levels (default 4); an edge back into the current path is marked `cycle`.
+  to `--depth` levels (default 4). The text output marks an edge back into the printed path as a
+  cycle; `--json` and `--mermaid` mark every edge that closes a cycle within the shown graph `cycle`.
   `explain --event <name>` starts from an event: its senders, then its listeners. `--json` prints
   the graph with `schema: 1`, `--mermaid` a Mermaid flowchart. An unknown pipeline or event exits
   2 and names close matches.
