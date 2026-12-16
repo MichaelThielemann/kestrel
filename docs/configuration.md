@@ -289,8 +289,8 @@ checked.
   `reads`/`writes`, the event an `events.emit` step emits, the `events.relay` step), the events its
   modules declare in `emits`, and for each event every listening pipeline with its delivery:
   `direct`, or `queue` with the lane and whether the request relays it, read from the effective
-  config of `events-queue`. When a lane's name looks like a credential, the manifest redacts its
-  members: `explain` then cannot tell the lane of a pipeline that is in no other lane, prints lane
+  config of `events-queue`. Lane names are read as names, so a lane called `auth` shows as such. When
+  a manifest from another source redacts a lane's members, `explain` cannot tell the lane of a pipeline that is in no other lane, prints lane
   and relay as unknown and leaves `lane` and `relayed` out of `--json`. Listeners are followed up
   to `--depth` levels (default 4). The text output marks an edge back into the printed path as a
   cycle; `--json` and `--mermaid` mark every edge that closes a cycle within the shown graph `cycle`.
