@@ -45,6 +45,12 @@ async function guard(ctx: Context, fn: () => Promise<void>): Promise<Err<Kestrel
   }
 }
 
+/** The instance this module sets up. */
+export interface PersistenceSqliteInstance extends PersistenceSqlite {
+  /** `false` when `allowConcurrentProcesses` lets other processes open the file, `true` otherwise, `:memory:` included; outside the persistence contract, for a module that relies on being the only process on the store. */
+  readonly exclusive: boolean;
+}
+
 const locks = new WeakMap<PersistenceSqlite, ProcessLock>();
 
 export default defineModule({
@@ -53,10 +59,10 @@ export default defineModule({
   requires: [],
   configSchema,
 
-  async setup(config, deps): Promise<PersistenceSqlite> {
+  async setup(config, deps): Promise<PersistenceSqliteInstance> {
     const lock = lockDatabaseFile(config.file, "persistence/sqlite", config.allowConcurrentProcesses);
     try {
-      const db = createPersistenceSqlite(config, { logger: deps.logger });
+      const db = Object.assign(createPersistenceSqlite(config, { logger: deps.logger }), { exclusive: !config.allowConcurrentProcesses });
       locks.set(db, lock);
       return db;
     } catch (err) {

@@ -186,15 +186,8 @@ function isCoalesceConflict(error: PersistenceError): boolean {
   return error.code === "CONFLICT" && error.details?.field === "coalesceKey";
 }
 
-function reportsShared(db: Persistence): boolean {
-  return Reflect.get(db, "exclusive") === false;
-}
-
 export async function createEventsQueue(config: Config, deps: QueueDeps): Promise<EventsQueue> {
   const { db, logger } = deps;
-  if (config.exclusiveStore === true && reportsShared(db)) {
-    throw new Error("events/queue: exclusiveStore: true says no other process uses the store, but the persistence module lets other processes open it (persistence/sqlite allowConcurrentProcesses: true); set one of the two to false");
-  }
   const now = deps.now ?? Date.now;
   const instanceId = deps.instanceId ?? `${process.pid}@${hostname()}`;
   let delivery: { table: Map<string, string[]>; run: Runner } | undefined;

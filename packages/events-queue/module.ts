@@ -98,7 +98,11 @@ export default defineModule({
 
   async setup(config, deps): Promise<Instance> {
     const bus = deps.get(EVENTS);
-    const queue = await createEventsQueue(config, { db: deps.get(PERSISTENCE), logger: deps.logger });
+    const db = deps.get(PERSISTENCE);
+    if (config.exclusiveStore && Reflect.get(db, "exclusive") === false) {
+      throw new Error("events/queue: exclusiveStore: true says no other process uses the store, but the persistence module lets other processes open it (persistence/sqlite allowConcurrentProcesses: true); set one of the two to false");
+    }
+    const queue = await createEventsQueue(config, { db, logger: deps.logger });
     const names = [...new Set(deps.eventTriggers.map((entry) => entry.event))];
     if (names.length === 0) queue.setDelivery([], NO_SUBSCRIBER_RUN);
     const offs = names.map((name) =>

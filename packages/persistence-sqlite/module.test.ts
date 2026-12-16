@@ -15,7 +15,7 @@ import { acquireInstanceLock, instanceLockFile, type InstanceLock } from "@micha
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import type { PersistenceSqlite } from "./impl.ts";
-import module, { configSchema } from "./module.ts";
+import module, { configSchema, type PersistenceSqliteInstance } from "./module.ts";
 
 const deps: Deps = {
   get<T>(contract: Contract<T>): T {
@@ -224,8 +224,8 @@ function tempDir(): string {
   return dir;
 }
 
-async function setUp(config: Record<string, unknown>): Promise<PersistenceSqlite> {
-  return boundaryCast<PersistenceSqlite>(await module.setup(configSchema.parse(config), deps), "host");
+async function setUp(config: Record<string, unknown>): Promise<PersistenceSqliteInstance> {
+  return boundaryCast<PersistenceSqliteInstance>(await module.setup(configSchema.parse(config), deps), "host");
 }
 
 describe("persistence/sqlite instance lock", () => {

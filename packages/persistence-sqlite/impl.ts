@@ -30,7 +30,6 @@ export interface Config {
    * the table; `"warn"` logs it and goes on, for a tool that reads a copy of the database with partial schemas.
    */
   incompatibleColumns?: "refuse" | "warn" | undefined;
-  allowConcurrentProcesses?: boolean | undefined;
 }
 
 type FaultReporter = (cause: unknown) => void;
@@ -140,8 +139,6 @@ export interface PersistenceSqlite extends Persistence {
    * Unless `reportStorageFaults` is `false`, also `ok: false` for the rest of the process after a call failed with a full disk, an I/O error, a corrupt or foreign file or a read-only database; `restartRequired` is `true` for an I/O error or a corrupt or foreign file with `restartOnStorageFault`, `false` otherwise.
    */
   health(): ModuleHealth;
-  /** `false` when `allowConcurrentProcesses` lets other processes open the file, `true` otherwise, `:memory:` included; outside the persistence contract, for a module that relies on being the only process on the store. */
-  readonly exclusive: boolean;
 }
 
 export interface PersistenceSqliteDeps {
@@ -500,7 +497,6 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
       db.close();
     },
     scope,
-    exclusive: config.allowConcurrentProcesses !== true,
     health(): ModuleHealth {
       if (unusable) return { ok: false, reason: "persistence/sqlite: the store is unusable after a failed rollback", restartRequired: true };
       if (config.reportStorageFaults !== false && storageFault !== null) {

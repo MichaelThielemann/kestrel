@@ -119,7 +119,7 @@ const ctx = (params: Record<string, string> = {}, payload: Record<string, unknow
 const stepsOf = (db: PersistenceSqlite) => module.steps!(db);
 
 function fakeDb(): PersistenceSqlite & { failNext(code: "TRANSIENT" | "CONFLICT"): void } {
-  return Object.assign(createFakePersistence(), { checkpoint: async () => {}, snapshot: async () => {}, close: () => {}, health: () => ({ ok: true as const }), exclusive: true });
+  return Object.assign(createFakePersistence(), { checkpoint: async () => {}, snapshot: async () => {}, close: () => {}, health: () => ({ ok: true as const }) });
 }
 
 describe("persistence/sqlite steps", () => {
@@ -170,7 +170,6 @@ describe("persistence/sqlite steps", () => {
         },
         close: () => {},
         health: () => ({ ok: true as const }),
-        exclusive: true,
       }),
     );
     expectErr(await steps.checkpoint(ctx()), "TRANSIENT");
