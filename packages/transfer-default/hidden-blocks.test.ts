@@ -236,6 +236,8 @@ async function stored(kestrel: Kestrel, type: string, id: string | undefined, lo
   return record(doc.value);
 }
 
+const SEED_INDEX_WARNINGS = ["seedPage", "seedPageUpdate"].map((pipeline): unknown => expect.objectContaining({ code: "module-warning", module: "references/default", check: "write-without-reference-index", pipeline }));
+
 describe("transfer/default: hidden blocks in an export", () => {
   it("writes the same file as without the option when the option is off, with every hidden block and no marker", async () => {
     const source = await boot();
@@ -298,9 +300,9 @@ describe("transfer/default: hidden blocks in an export", () => {
   it("marks the fields a filtering read leaves the hidden blocks out of, without the option", async () => {
     const exports: ExportRoute[] = [{ pipeline: "exportPages", read: "listPublicPages", area: "content", collection: "pages" }];
     const source = await boot(exports);
-    const warnings = source.warnings.filter((warning) => warning.code === "module-warning" && warning.module === "transfer/default");
-    expect(warnings).toEqual([expect.objectContaining({ check: "export-omits-hidden-blocks", pipeline: "exportPages" })]);
-    expect(warnings[0]?.message).toMatch(/blockFields .*omitHiddenBlocks/);
+    const warnings = source.warnings.filter((warning) => warning.code === "module-warning");
+    expect(warnings).toEqual([...SEED_INDEX_WARNINGS, expect.objectContaining({ check: "export-omits-hidden-blocks", pipeline: "exportPages" })]);
+    expect(warnings[2]?.message).toMatch(/blockFields .*omitHiddenBlocks/);
     const site = await seed(source);
     const { archive } = await exportFile(source, site.admin, { content: ["pages"] });
     expect(collectionsOf(manifestOf(archive)).pages).toMatchObject({ hiddenBlocksOmitted: ["body"] });

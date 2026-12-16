@@ -270,6 +270,8 @@ async function migrate(kestrel: Kestrel, headers: Record<string, string>, file: 
   return boundaryCast<{ items: ReportEntry[] }>(await run(kestrel, "readReport", { headers, params: { id }, query: { limit: "500" }, payload: { limit: "500" } }), "json").items;
 }
 
+const SEED_INDEX_WARNINGS = ["seedPage", "seedPageUpdate"].map((pipeline): unknown => expect.objectContaining({ code: "module-warning", module: "references/default", check: "write-without-reference-index", pipeline }));
+
 describe("transfer/default export", () => {
   it("exports through the read pipelines in chunks and parts, and a migration of the file restores the content, references, media with framing and users", async () => {
     const source = await boot({ partBytes: 512 });
@@ -366,11 +368,11 @@ describe("transfer/default export", () => {
   });
 
   it("warns at boot about an export whose read leaves hidden blocks out, since an import that overwrites with its file removes them", async () => {
-    expect((await boot()).warnings.filter((warning) => warning.code === "module-warning" && warning.module === "transfer/default")).toEqual([]);
+    expect((await boot()).warnings.filter((warning) => warning.code === "module-warning")).toEqual(SEED_INDEX_WARNINGS);
     const read = [definePipeline({ name: "listPublicPages", steps: [...signedIn, "authz.require:pages.manage", "content.list:pages", "site.omitHiddenBlocks:pages?field=body", "authz.fields:pages?shape=list"] })];
     const exports = EXPORTS.map((route) => (route.pipeline === "exportPages" ? { ...route, read: "listPublicPages" } : route));
     const kestrel = await boot({ read, exports });
-    expect(kestrel.warnings.filter((warning) => warning.code === "module-warning" && warning.module === "transfer/default")).toEqual([expect.objectContaining({ code: "module-warning", module: "transfer/default", check: "export-omits-hidden-blocks", pipeline: "exportPages" })]);
+    expect(kestrel.warnings).toEqual([...SEED_INDEX_WARNINGS, expect.objectContaining({ code: "module-warning", module: "transfer/default", check: "export-omits-hidden-blocks", pipeline: "exportPages" })]);
     expect(kestrel.describe().warnings).toEqual(kestrel.warnings);
   });
 
