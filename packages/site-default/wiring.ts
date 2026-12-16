@@ -3,7 +3,8 @@ import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/hel
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import type { Introspection } from "@michaelthielemann/kestrel/defineModule";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
-import { isScalar, isStatable, stated, type RoutesConfig } from "./routes.ts";
+import { isScalar, isStatable, requirement, stated } from "@michaelthielemann/kestrel-contracts/helpers/live-when";
+import type { RoutesConfig } from "./routes.ts";
 
 /** Matches the specs of the steps that write a document of a type, capturing the type; a pipeline running one on a routed type must keep the paths. */
 export const WRITE = /^content\.(create|createWithId|update|remove|removeTranslation):([^?]+)/;
@@ -57,10 +58,6 @@ export function checkRoutedModel(config: RoutesConfig, model: ContentModel, logg
 
 function agrees(expected: unknown, actual: string): boolean {
   return !isStatable(expected) || stated(expected, actual);
-}
-
-function requirement(field: string, expected: unknown): string {
-  return isScalar(expected) ? `${field}=${String(expected)}` : `${field} matching ${JSON.stringify(expected)}`;
 }
 
 /**
