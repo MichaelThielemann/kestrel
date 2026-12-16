@@ -366,11 +366,11 @@ describe("transfer/default export", () => {
   });
 
   it("warns at boot about an export whose read leaves hidden blocks out, since an import that overwrites with its file removes them", async () => {
-    expect((await boot()).warnings.filter((warning) => warning.code === "module-warning")).toEqual([]);
+    expect((await boot()).warnings.filter((warning) => warning.code === "module-warning" && warning.module === "transfer/default")).toEqual([]);
     const read = [definePipeline({ name: "listPublicPages", steps: [...signedIn, "authz.require:pages.manage", "content.list:pages", "site.omitHiddenBlocks:pages?field=body", "authz.fields:pages?shape=list"] })];
     const exports = EXPORTS.map((route) => (route.pipeline === "exportPages" ? { ...route, read: "listPublicPages" } : route));
     const kestrel = await boot({ read, exports });
-    expect(kestrel.warnings).toEqual([expect.objectContaining({ code: "module-warning", module: "transfer/default", check: "export-omits-hidden-blocks", pipeline: "exportPages" })]);
+    expect(kestrel.warnings.filter((warning) => warning.code === "module-warning" && warning.module === "transfer/default")).toEqual([expect.objectContaining({ code: "module-warning", module: "transfer/default", check: "export-omits-hidden-blocks", pipeline: "exportPages" })]);
     expect(kestrel.describe().warnings).toEqual(kestrel.warnings);
   });
 

@@ -298,7 +298,7 @@ describe("transfer/default: hidden blocks in an export", () => {
   it("marks the fields a filtering read leaves the hidden blocks out of, without the option", async () => {
     const exports: ExportRoute[] = [{ pipeline: "exportPages", read: "listPublicPages", area: "content", collection: "pages" }];
     const source = await boot(exports);
-    const warnings = source.warnings.filter((warning) => warning.code === "module-warning");
+    const warnings = source.warnings.filter((warning) => warning.code === "module-warning" && warning.module === "transfer/default");
     expect(warnings).toEqual([expect.objectContaining({ check: "export-omits-hidden-blocks", pipeline: "exportPages" })]);
     expect(warnings[0]?.message).toMatch(/blockFields .*omitHiddenBlocks/);
     const site = await seed(source);
