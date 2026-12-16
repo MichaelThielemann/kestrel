@@ -15,7 +15,8 @@
   "exclude": [
     "dist",
     "**/*.test.ts",
-    "**/*.contract.test.ts"
+    "**/*.contract.test.ts",
+    "blobKeys.ts"
   ],
   "references": [
     {
