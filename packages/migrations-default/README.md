@@ -19,6 +19,10 @@ changes without writing), `migrations.upgrade:<collection>`. The first two write
 while another `apply()` is already running, `MIGRATION_FAILED` (500) with the failing migration's
 own message and `details: { migration, document, locale?, problems? }`, and `TRANSIENT` (503,
 retryable) when the ledger or `content@1` fails transiently; `list` answers `TRANSIENT` only.
+A dry run checks every write with `content.validate(collection, patch, "update")` in the locale of its pass and
+fails as the real run would, but each migration sees the stored documents, not the result of an earlier pending one,
+so it skips that check for a document an earlier pending migration of the same run changes. Unique conflicts,
+`completeWhen` and such chains of migrations are found only by a real `apply`.
 Schema evolution: changing a stored field or block shape is a migration, not a one-off script — see
 `helpers` (`@michaelthielemann/kestrel-migrations-default/helpers`, pure, no core import):
 `defineMigration`, `mapBlocks(document, type, fn, blocksField = "body")` (depth-first, slots before

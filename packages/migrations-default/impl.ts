@@ -142,12 +142,13 @@ export async function createMigrations(
     return ok(rows);
   }
 
-  async function applyOne(migration: Migration, dry: boolean): Promise<Result<{ id: string; documents: number; durationMs: number }, MigrationsError>> {
+  async function applyOne(migration: Migration, dry: boolean, changedEarlier?: Set<string>): Promise<Result<{ id: string; documents: number; durationMs: number }, MigrationsError>> {
     const start = now();
     const modelLocales = content.model().locales ?? [];
     const localizedFields = localizedFieldsOf(content, migration.collection);
     let cursor: string | undefined;
     let changedDocuments = 0;
+    const changed: string[] = [];
     for (;;) {
       const filter = cursor === undefined ? {} : { id: { gt: cursor } };
       const page = await content.list(migration.collection, filter, { sort: { id: "asc" }, limit: config.chunk });
@@ -174,6 +175,10 @@ export async function createMigrations(
           if (Object.keys(patch).length === 0) continue;
           const problems = validate ? validatePatch(migration.collection, validate, patch) : [];
           if (problems.length > 0) return failedOn(migration, doc.id, locale, problems.map((p) => `${p.field} ${p.path} ${p.message}`).join("; "), problems);
+          if (dry && !changedEarlier?.has(`${migration.collection}/${doc.id}`)) {
+            const checked = content.validate(migration.collection, patch, "update", locale === undefined ? {} : { locale });
+            if (!checked.ok) return failedOn(migration, doc.id, locale, `${migration.collection}: ${checked.errors.map((e) => `${e.field} ${e.message}`).join("; ")}`);
+          }
           if (!dry) {
             const updated = await content.update(migration.collection, doc.id, patch, locale === undefined ? {} : { locale });
             if (isErr(updated)) {
@@ -183,11 +188,15 @@ export async function createMigrations(
           }
           docChanged = true;
         }
-        if (docChanged) changedDocuments += 1;
+        if (docChanged) {
+          changedDocuments += 1;
+          changed.push(`${migration.collection}/${doc.id}`);
+        }
       }
       cursor = items[items.length - 1]!.id;
       if (items.length < config.chunk) break;
     }
+    for (const key of changed) changedEarlier?.add(key);
     return ok({ id: migration.id, documents: changedDocuments, durationMs: now() - start });
   }
 
@@ -218,8 +227,9 @@ export async function createMigrations(
 
       if (dry) {
         const changes: { id: string; documents: number }[] = [];
+        const changedEarlier = new Set<string>();
         for (const migration of pendingMigrations) {
-          const result = await applyOne(migration, true);
+          const result = await applyOne(migration, true, changedEarlier);
           if (isErr(result)) return result;
           changes.push({ id: result.value.id, documents: result.value.documents });
         }

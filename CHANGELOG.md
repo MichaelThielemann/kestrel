@@ -486,6 +486,10 @@ section and later are checked against the rule reference.
 
 ### Fixed
 
+- `migrations-default`: a dry run checks every write with `content.validate(collection, patch, "update")` in the
+  locale of its pass, so a migration that writes a value of the wrong type or empties a required field fails the dry
+  run with the same `MIGRATION_FAILED` as the real run instead of only the real run. A document that an earlier pending
+  migration of the same dry run changes is not checked, because the dry run gives each migration the stored document.
 - `delivery-static`: when a render loses to a newer write and the blob store cannot remove the files it wrote, the
   removal is recorded in `delivery_state` and `delivery.resumeStale` repeats it a `claimTtlSeconds` later, unless an
   output owns the path by then. Before, only an error was logged and the files stayed at a path no status row

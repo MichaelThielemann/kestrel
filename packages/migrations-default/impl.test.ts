@@ -68,9 +68,10 @@ async function createTestMigrations(options: {
   chunk?: number;
   validate?: Validate;
   now?: () => number;
+  rejectNullRequired?: boolean;
 }): Promise<TestSetup> {
   const db = createFakePersistence();
-  const content = options.content ?? (await createContentDefault(options.model ?? MIGRATIONS_TEST_MODEL, db));
+  const content = options.content ?? (await createContentDefault(options.model ?? MIGRATIONS_TEST_MODEL, db, Date.now, { rejectNullRequired: options.rejectNullRequired === true }));
   const events = fakeEvents();
   const migrations = await createMigrations(
     { migrations: options.migrations, chunk: options.chunk ?? 50 },
@@ -253,6 +254,65 @@ describe("migrations/default validate@1", () => {
 
     expect(applied(expectOk(await migrations.apply()))).toEqual([expect.objectContaining({ id: "m1", documents: 1 })]);
     expect(validateCalled).toBe(false);
+  });
+});
+
+const MODEL_WITH_NOTES: ContentModel = {
+  ...MIGRATIONS_TEST_MODEL,
+  types: {
+    ...MIGRATIONS_TEST_MODEL.types,
+    notes: { kind: "multi", fields: { label: { type: "text", required: true }, total: { type: "number", required: true }, count: "number" } },
+  },
+};
+
+describe("migrations/default dry run validation", () => {
+  it("fails a dry run whose migration writes a value of the wrong type, in the shape of the real run", async () => {
+    const migration: Migration = { id: "m1", collection: "notes", up: (ctx) => ({ ...ctx.document, total: "many" }) };
+    const { migrations, content } = await createTestMigrations({ migrations: [migration], model: MODEL_WITH_NOTES });
+    const created = expectOk(await content.create("notes", { label: "A", total: 1 }));
+
+    const dry = expectErr(await migrations.apply({ dry: true }), "MIGRATION_FAILED");
+    expect(dry.message).toMatch(new RegExp(`^migrations: "m1" failed on notes/${created.id}: notes: total `));
+    expect(dry.details).toEqual({ migration: "m1", document: created.id });
+    const real = expectErr(await migrations.apply(), "MIGRATION_FAILED");
+    expect(real.message).toBe(dry.message);
+  });
+
+  it("fails a dry run whose migration empties a required field when explicit nulls on required fields are rejected", async () => {
+    const migration: Migration = { id: "m1", collection: "notes", up: (ctx) => ({ ...ctx.document, label: null }) };
+    const { migrations, content } = await createTestMigrations({ migrations: [migration], model: MODEL_WITH_NOTES, rejectNullRequired: true });
+    expectOk(await content.create("notes", { label: "A", total: 1 }));
+
+    expect(expectErr(await migrations.apply({ dry: true }), "MIGRATION_FAILED").message).toMatch(/notes: label required$/);
+  });
+
+  it("validates a localized write with the locale of its pass", async () => {
+    const migration: Migration = { id: "m1", collection: "pages", up: (ctx) => ({ ...ctx.document, slug: "Not A Slug" }) };
+    const { migrations, content } = await createTestMigrations({ migrations: [migration] });
+    const created = expectOk(await content.create("pages", { slug: "a", title: "A", status: "draft" }));
+
+    const error = expectErr(await migrations.apply({ dry: true }), "MIGRATION_FAILED");
+    expect(error.details).toEqual({ migration: "m1", document: created.id, locale: "de" });
+    expect(error.message).toMatch(/ locale de: pages: slug /);
+  });
+
+  it("skips the check for a document an earlier pending migration of the same dry run changes", async () => {
+    const fill: Migration = { id: "a-fill", collection: "notes", up: (ctx) => ({ ...ctx.document, count: 3 }) };
+    const copy: Migration = { id: "b-copy", collection: "notes", up: (ctx) => ({ ...ctx.document, total: ctx.document.count }) };
+    const { migrations, content } = await createTestMigrations({ migrations: [fill, copy], model: MODEL_WITH_NOTES, rejectNullRequired: true });
+    const created = expectOk(await content.create("notes", { label: "A", total: 1 }));
+
+    expect(expectOk(await migrations.apply({ dry: true }))).toEqual({ dry: true, changes: [{ id: "a-fill", documents: 1 }, { id: "b-copy", documents: 1 }] });
+    expect(applied(expectOk(await migrations.apply())).map((entry) => entry.id)).toEqual(["a-fill", "b-copy"]);
+    expect(expectOk(await content.get("notes", created.id))).toMatchObject({ count: 3, total: 3 });
+  });
+
+  it("still checks a document no earlier pending migration changed", async () => {
+    const copy: Migration = { id: "b-copy", collection: "notes", up: (ctx) => ({ ...ctx.document, total: ctx.document.count }) };
+    const { migrations, content } = await createTestMigrations({ migrations: [copy], model: MODEL_WITH_NOTES, rejectNullRequired: true });
+    expectOk(await content.create("notes", { label: "A", total: 1 }));
+
+    expect(expectErr(await migrations.apply({ dry: true }), "MIGRATION_FAILED").message).toMatch(/notes: total required$/);
   });
 });
 
