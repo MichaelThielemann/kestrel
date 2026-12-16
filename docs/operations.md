@@ -141,7 +141,9 @@ To introduce a key, or to replace one:
 
 1. Remove `app.replicaSigningKey` from `kestrel.environments.json`, if it is set: `kestrel-ops` has no counterpart
    of `requireSignatures` and refuses every generation not signed with the key it holds. Without the field it
-   checks only the SHA-256 and places unsigned generations, which the app accepts in this step.
+   checks only the SHA-256 and places unsigned generations. An app that still holds the old key refuses those
+   until step 2 is deployed, so run no command that places a generation (`restore`, `update rollback`) between
+   steps 1 and 2.
 2. Set `signingKey` to the new key and `requireSignatures: false` in both modules, and deploy. A start that
    restores from a replica or backup written before then restores it once its SHA-256 matches and logs a warning;
    from then on every object written is signed with the new key.
