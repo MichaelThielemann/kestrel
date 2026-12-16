@@ -136,10 +136,11 @@ The format is that of this major, as the modules write it; it is not a separate 
 
 The copy holds personal data, among them `authn_users` (password hashes), `audit_entries` (client addresses) and
 `mfa_factors` (sealed second-factor secrets). [Personal data](api.md#personal-data) lists where each kind is stored and how it
-disappears; treat the copy like the database, or add `--scrub-accounts`, which empties `authn_users`, `mfa_factors` and
-`audit_entries` before the file is written (nobody can sign in to such a copy except through the `bootstrap` user of a
-local `authn-multi` configuration). Payloads of `events_queue` (client address, username and roles of the identity) and
-the author names of the revision history stay in such a copy.
+disappears; treat the copy like the database, or add `--scrub-accounts`, which empties `authn_users`, `mfa_factors`,
+`audit_entries` and `events_queue` (pending events included) before the file is written (nobody can sign in to such a
+copy except through the `bootstrap` user of a local `authn-multi` configuration). The names kept as a snapshot stay in
+such a copy: the author names in `revisions_entries` and `actorName`, `scheduledByName` and `byName` in
+`workflow_history` and `workflow_schedules`.
 
 ## Moving an environment
 

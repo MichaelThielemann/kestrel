@@ -522,6 +522,12 @@ section and later are checked against the rule reference.
   several paths to the same pipeline could stay unmarked.
 - `kestrel help restore`, the CLI README and the configuration guide list `restore --at <time>` and
   `restore --generation <name>`, also with `--to local`, as the operations tool does.
+- `ops`: `restore --to local <dir> --scrub-accounts` also empties `events_queue`, pending events included, whose
+  payloads carry the client address, username and roles of the identity and, for an event such as `user.deleted`,
+  further names in its result. `scrubbed` in the JSON result has the new member `events_queue`, and the run output names
+  the number of queued events it removed; a database without the table counts 0. What stays in such a copy are the
+  author names in `revisions_entries` and `actorName`, `scheduledByName` and `byName` in `workflow_history` and
+  `workflow_schedules`.
 - `delivery-static`: when a render loses to a newer write and the blob store cannot remove the files it wrote, the
   removal is recorded in `delivery_state` and `delivery.resumeStale` repeats it a `claimTtlSeconds` later, unless an
   output owns the path by then. Before, only an error was logged and the files stayed at a path no status row

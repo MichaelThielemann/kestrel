@@ -9,6 +9,7 @@ export const SESSIONS_TABLE = "authn_sessions";
 const USERS_TABLE = "authn_users";
 const FACTORS_TABLE = "mfa_factors";
 const AUDIT_TABLE = "audit_entries";
+const QUEUE_TABLE = "events_queue";
 
 const quote = (name: string): string => `"${name.replace(/"/g, '""')}"`;
 
@@ -81,9 +82,10 @@ export interface ScrubbedRows {
   authn_users: number;
   mfa_factors: number;
   audit_entries: number;
+  events_queue: number;
 }
 
-/** Empties the user accounts, their second factors and the audit entries, which hold password hashes, factor secrets and client addresses; a missing table counts 0. */
+/** Empties the user accounts, their second factors, the audit entries and the event queue, which hold password hashes, factor secrets, client addresses and usernames; a missing table counts 0. */
 export function scrubAccounts(file: string): ScrubbedRows {
   return withDb(file, false, (db) => {
     const present = tables(db);
@@ -93,7 +95,7 @@ export function scrubAccounts(file: string): ScrubbedRows {
       db.exec(`DELETE FROM ${quote(table)}`);
       return n;
     };
-    return { authn_users: empty(USERS_TABLE), mfa_factors: empty(FACTORS_TABLE), audit_entries: empty(AUDIT_TABLE) };
+    return { authn_users: empty(USERS_TABLE), mfa_factors: empty(FACTORS_TABLE), audit_entries: empty(AUDIT_TABLE), events_queue: empty(QUEUE_TABLE) };
   });
 }
 

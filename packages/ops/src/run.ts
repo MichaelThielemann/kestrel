@@ -498,7 +498,7 @@ export async function runOps(argv: readonly string[], options: RunOptions = {}):
       case "restore-local": {
         const result = await restoreToLocal(ctx, { dir: cmd.dir, backupId: cmd.backupId, withMedia: cmd.withMedia, keepSessions: cmd.keepSessions, scrubAccounts: cmd.scrubAccounts, ...(cmd.point === null ? {} : { point: cmd.point }) });
         out.info(`wrote ${result.file} (${result.sessionsDeleted} session(s) removed, ${result.originals} original(s))`);
-        if (result.scrubbed !== null) out.info(`removed ${result.scrubbed.authn_users} account(s), ${result.scrubbed.mfa_factors} second factor(s) and ${result.scrubbed.audit_entries} audit entr${result.scrubbed.audit_entries === 1 ? "y" : "ies"} from the copy`);
+        if (result.scrubbed !== null) out.info(`removed ${result.scrubbed.authn_users} account(s), ${result.scrubbed.mfa_factors} second factor(s), ${result.scrubbed.audit_entries} audit entr${result.scrubbed.audit_entries === 1 ? "y" : "ies"} and ${result.scrubbed.events_queue} queued event(s) from the copy`);
         await finish(true, {});
         emit("restore-local", { ok: true, ...result });
         return 0;

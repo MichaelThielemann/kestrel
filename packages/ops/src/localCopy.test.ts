@@ -164,14 +164,28 @@ describe("restore --to local --scrub-accounts", () => {
   const HASH = "scrypt$0a1b2c3d4e5f60718293a4b5c6d7e8f9$deadbeefcafebabe0123456789abcdef0123456789abcdef0123456789abcdef";
   const ADDRESS = "203.0.113.77";
   const SECRET = "factor-secret-marker-5521";
+  const QUEUED_ADDRESS = "198.51.100.42";
+  const QUEUED_USER = "queued-editor-4410";
+  const DELETED_USER = "leaving-editor-6620";
+  const HEIR = "heir-editor-7781";
 
-  async function seeded(name: string) {
+  function queue(h: ReturnType<typeof createHarness>): void {
+    h.app.run(`CREATE TABLE events_queue ("id" TEXT PRIMARY KEY, "name" TEXT, "payload" TEXT, "pipeline" TEXT, "state" TEXT)`);
+    const identity = { id: "u1", claims: { username: QUEUED_USER, roles: ["admin"] } };
+    const deleted = { event: "user.deleted", identity, ip: QUEUED_ADDRESS, params: { id: "u2" }, id: "u2", result: { ok: true, username: DELETED_USER, reassignTo: { id: "u3", name: HEIR } } };
+    const saved = { event: "page.saved", identity, ip: QUEUED_ADDRESS, id: "home" };
+    h.app.run(`INSERT INTO events_queue VALUES ('q1', 'user.deleted', ?, 'onUserDeleted', 'done')`, JSON.stringify(deleted));
+    h.app.run(`INSERT INTO events_queue VALUES ('q2', 'page.saved', ?, 'onPageSaved', 'pending')`, JSON.stringify(saved));
+  }
+
+  async function seeded(name: string, options: { queue?: boolean } = {}) {
     const h = createHarness({ store: memoryStore(new MemoryBucket(name)) });
     await h.app.start();
     await h.app.seed();
     h.app.run(`UPDATE authn_users SET "passwordHash" = ? WHERE "id" = 'u1'`, HASH);
     h.app.run(`UPDATE mfa_factors SET "secret" = ?`, SECRET);
     h.app.run(`UPDATE audit_entries SET "ip" = ?`, ADDRESS);
+    if (options.queue !== false) queue(h);
     await h.app.sync();
     const backup = await h.run(["backup", "create", "--json"]);
     expect(backup.code).toBe(0);
@@ -195,26 +209,26 @@ describe("restore --to local --scrub-accounts", () => {
       expect(copied.code).toBe(0);
       expect(copied.json.scrubbed).toBeNull();
       const file = join(out, "kestrel.db");
-      expect([count(file, "authn_users"), count(file, "mfa_factors"), count(file, "audit_entries"), count(file, "pages")]).toEqual([2, 1, 1, 3]);
+      expect([count(file, "authn_users"), count(file, "mfa_factors"), count(file, "audit_entries"), count(file, "events_queue"), count(file, "pages")]).toEqual([2, 1, 1, 2, 3]);
       const bytes = readFileSync(file).toString("latin1");
-      for (const marker of [HASH, ADDRESS, SECRET]) expect(bytes).toContain(marker);
+      for (const marker of [HASH, ADDRESS, SECRET, QUEUED_ADDRESS, QUEUED_USER, DELETED_USER, HEIR]) expect(bytes).toContain(marker);
     } finally {
       await h.dispose();
     }
   });
 
-  it("empties the three tables, leaves the others and leaves no trace of their content in the file", async () => {
+  it("empties the four tables, the pending event included, leaves the others and leaves no trace of their content in the file", async () => {
     const { h, id } = await seeded("scrub-on");
     try {
       const out = join(h.root, "scrubbed");
       const copied = await h.run(["restore", "--to", "local", out, "--backup", id, "--scrub-accounts", "--json"]);
       expect(copied.code).toBe(0);
-      expect(copied.json.scrubbed).toEqual({ authn_users: 2, mfa_factors: 1, audit_entries: 1 });
+      expect(copied.json.scrubbed).toEqual({ authn_users: 2, mfa_factors: 1, audit_entries: 1, events_queue: 2 });
       const file = join(out, "kestrel.db");
-      expect([count(file, "authn_users"), count(file, "mfa_factors"), count(file, "audit_entries"), count(file, "authn_sessions")]).toEqual([0, 0, 0, 0]);
+      expect([count(file, "authn_users"), count(file, "mfa_factors"), count(file, "audit_entries"), count(file, "events_queue"), count(file, "authn_sessions")]).toEqual([0, 0, 0, 0, 0]);
       expect([count(file, "pages"), count(file, "media_items")]).toEqual([3, 3]);
       const bytes = readFileSync(file).toString("latin1");
-      for (const marker of [HASH, ADDRESS, SECRET, "editor"]) expect(bytes).not.toContain(marker);
+      for (const marker of [HASH, ADDRESS, SECRET, "editor", QUEUED_ADDRESS, QUEUED_USER, DELETED_USER, HEIR]) expect(bytes).not.toContain(marker);
       expect((await h.app.status()).state).toBe("started");
     } finally {
       await h.dispose();
@@ -227,7 +241,7 @@ describe("restore --to local --scrub-accounts", () => {
       const out = join(h.root, "login");
       const copied = await h.run(["restore", "--to", "local", out, "--backup", id, "--scrub-accounts"]);
       expect(copied.code).toBe(0);
-      expect(copied.stdout).toContain("removed 2 account(s), 1 second factor(s) and 1 audit entry from the copy");
+      expect(copied.stdout).toContain("removed 2 account(s), 1 second factor(s), 1 audit entry and 2 queued event(s) from the copy");
       const db = createPersistenceSqlite({ file: join(out, "kestrel.db") });
       try {
         const authn = await createAuthnMulti({ identifier: "username", minPasswordLength: 8, sessionTtlSeconds: 3600, adminPermission: "users.manage", bootstrap: { username: "local-admin", passwordHash: hashPassword("local password"), roles: ["admin"] } }, db);
@@ -236,6 +250,17 @@ describe("restore --to local --scrub-accounts", () => {
       } finally {
         db.close();
       }
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it("counts 0 queued events when the database has no event queue", async () => {
+    const { h, id } = await seeded("scrub-no-queue", { queue: false });
+    try {
+      const copied = await h.run(["restore", "--to", "local", join(h.root, "no-queue"), "--backup", id, "--scrub-accounts", "--json"]);
+      expect(copied.code).toBe(0);
+      expect(copied.json.scrubbed).toEqual({ authn_users: 2, mfa_factors: 1, audit_entries: 1, events_queue: 0 });
     } finally {
       await h.dispose();
     }
