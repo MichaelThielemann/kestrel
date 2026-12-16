@@ -159,6 +159,7 @@ class GraphBuilder {
   private readonly reached = new Set<string>();
   private readonly bestDepth = new Map<string, number>();
   private readonly events = new Map<string, GraphEvent>();
+  private readonly expanded = new Set<string>();
 
   private readonly input: GraphInput;
 
@@ -291,11 +292,9 @@ class GraphBuilder {
   private visitEvent(name: string, path: readonly string[], depth: number, maxDepth: number): void {
     const node = this.event(name);
     if (depth >= maxDepth) return;
+    this.expanded.add(name);
     for (const listener of node.listeners) {
-      if (path.includes(listener.pipeline)) {
-        listener.cycle = true;
-        continue;
-      }
+      if (path.includes(listener.pipeline)) continue;
       this.reach(listener.pipeline);
       if (depth + 1 < (this.bestDepth.get(listener.pipeline) ?? Infinity)) {
         this.bestDepth.set(listener.pipeline, depth + 1);
@@ -317,7 +316,32 @@ class GraphBuilder {
     this.visitEvent(name, [], 0, maxDepth);
   }
 
+  private reachesEvent(start: string, target: string): boolean {
+    const seen = new Set<string>();
+    const stack = [start];
+    while (stack.length > 0) {
+      const name = stack.pop()!;
+      if (seen.has(name)) continue;
+      seen.add(name);
+      for (const event of this.pipelineEvents(this.pipeline(name))) {
+        if (event === target) return true;
+        if (!this.expanded.has(event)) continue;
+        for (const listener of this.event(event).listeners) stack.push(listener.pipeline);
+      }
+    }
+    return false;
+  }
+
+  private markCycles(): void {
+    for (const name of this.expanded) {
+      for (const listener of this.event(name).listeners) {
+        if (this.reachesEvent(listener.pipeline, name)) listener.cycle = true;
+      }
+    }
+  }
+
   result(root: ExplainGraph["root"]): ExplainGraph {
+    this.markCycles();
     return {
       schema: 1,
       root,
