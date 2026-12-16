@@ -497,6 +497,11 @@ section and later are checked against the rule reference.
   locale of its pass, so a migration that writes a value of the wrong type or empties a required field fails the dry
   run with the same `MIGRATION_FAILED` as the real run instead of only the real run. A document that an earlier pending
   migration of the same dry run changes is not checked, because the dry run gives each migration the stored document.
+- `kestrel explain`: the `cycle` mark in `--json` and `--mermaid` output is set on every listener edge that closes a
+  cycle within the shown graph, whatever order the listeners are traversed in. Before, a back edge of a graph with
+  several paths to the same pipeline could stay unmarked.
+- `kestrel help restore`, the CLI README and the configuration guide list `restore --at <time>` and
+  `restore --generation <name>`, also with `--to local`, as the operations tool does.
 - `delivery-static`: when a render loses to a newer write and the blob store cannot remove the files it wrote, the
   removal is recorded in `delivery_state` and `delivery.resumeStale` repeats it a `claimTtlSeconds` later, unless an
   output owns the path by then. Before, only an error was logged and the files stayed at a path no status row
