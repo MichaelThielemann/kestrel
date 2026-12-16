@@ -917,7 +917,9 @@ its process ended is picked up again after `lockTtlSeconds`; if its pipeline had
 counts as a failed attempt with the error `process ended while the handler ran`, so an event that
 ends the process on every run reaches the dead-letter state after `maxAttempts`. A claimed row that
 had not started yet goes back to `pending` without counting. With `exclusiveStore: true`, for a store
-no other process uses, a process reclaims those rows as it starts instead of after `lockTtlSeconds`. `events.abandon` moves a `pending` or
+no other process uses, a process reclaims those rows as it starts instead of after `lockTtlSeconds`; a store that
+reports other processes may open it, such as `persistence-sqlite` with `allowConcurrentProcesses: true`, fails the
+boot with it. `events.abandon` moves a `pending` or
 `running` row, such as one whose run hangs, to the dead-letter state; a run of it that still ends
 leaves it there. With `runTimeoutSeconds`, a run of this process that has gone on that long counts a
 failed attempt and `events.readQueueStatus` reports its lane, or the main loop, as `blocked` until the

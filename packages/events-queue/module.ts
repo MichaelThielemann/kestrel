@@ -88,6 +88,10 @@ function limitOf(ctx: Context): number {
   return Number.isInteger(limit) && limit > 0 ? Math.min(MAX_LIST_LIMIT, limit) : DEFAULT_LIST_LIMIT;
 }
 
+function reportsShared(db: unknown): db is { exclusive: false } {
+  return typeof db === "object" && db !== null && Reflect.get(db, "exclusive") === false;
+}
+
 type Instance = EventsQueue & { offs: Unsubscribe[]; logger: Logger; relayPipelines: string[] | "all"; lanes: Record<string, string[]>; delayMs: Record<string, number> };
 
 export default defineModule({
@@ -99,8 +103,8 @@ export default defineModule({
   async setup(config, deps): Promise<Instance> {
     const bus = deps.get(EVENTS);
     const db = deps.get(PERSISTENCE);
-    if (config.exclusiveStore && Reflect.get(db, "exclusive") === false) {
-      throw new Error("events/queue: exclusiveStore: true says no other process uses the store, but the persistence module lets other processes open it (persistence/sqlite allowConcurrentProcesses: true); set one of the two to false");
+    if (config.exclusiveStore && reportsShared(db)) {
+      throw new Error("events/queue: exclusiveStore: true says no other process uses the store, but the persistence module reports exclusive: false, so other processes may open it (in persistence/sqlite: allowConcurrentProcesses: true); set exclusiveStore to false or make the store exclusive");
     }
     const queue = await createEventsQueue(config, { db, logger: deps.logger });
     const names = [...new Set(deps.eventTriggers.map((entry) => entry.event))];
