@@ -21,6 +21,7 @@ import { passwordHashFindings } from "./dataPasswordHash.ts";
 import { redirectReservedPathFindings } from "./dataRedirects.ts";
 import { reservedFieldCounts, reservedFieldFindings } from "./dataReservedFields.ts";
 import { undeliveredOutputFindings } from "./dataUndeliveredOutputs.ts";
+import { usernameFoldFindings } from "./dataUsernameFold.ts";
 import { isRecord } from "./guards.ts";
 import type { DataContentField, DataContentModel, DataContentType, DataRoute, UpgradePlugin } from "./plugin.ts";
 import { detectPlugin } from "./pluginRules.ts";
@@ -673,6 +674,7 @@ export async function runDataStep(dbFile: string, root: string, plugins: readonl
     let bodyLimit: Finding[];
     let columnTypes: Finding[];
     let passwordHashes: Finding[];
+    let usernameFolds: Finding[];
     let mediaLayout: Finding[];
     let dataModelIssues: Finding[];
     let fromPlugin: Finding[];
@@ -693,6 +695,7 @@ export async function runDataStep(dbFile: string, root: string, plugins: readonl
       bodyLimit = jsonBodyLimitFindings(copy, contentModel, configs.bodyLimits);
       columnTypes = columnTypeFindings(copy, contentModel);
       passwordHashes = passwordHashFindings(copy);
+      usernameFolds = usernameFoldFindings(copy);
       mediaLayout = await storageFindings(root, copy, db, plugins, configs);
       translationSlugs = await translationSlugFindings(db, contentModel);
       redirectRules = await redirectReservedPathFindings(db, configs.configs.get("redirects-default"));
@@ -703,7 +706,7 @@ export async function runDataStep(dbFile: string, root: string, plugins: readonl
       db.close();
     }
     const blobs = await blobstoreFindings(root, configs, mediaIds);
-    const findings = [...queued.findings, ...underscoreFieldFindings(counts), ...reservedFieldFindings(reservedFields), ...bodyLimit, ...columnTypes, ...passwordHashes, ...mediaLayout, ...translationSlugs, ...redirectRules, ...undelivered, ...blobs, ...dataModelIssues, ...fromPlugin];
+    const findings = [...queued.findings, ...underscoreFieldFindings(counts), ...reservedFieldFindings(reservedFields), ...bodyLimit, ...columnTypes, ...passwordHashes, ...usernameFolds, ...mediaLayout, ...translationSlugs, ...redirectRules, ...undelivered, ...blobs, ...dataModelIssues, ...fromPlugin];
     const report: UpgradeReport = {
       schema: 1,
       tool: { name: "kestrel-upgrade", version: toolVersion() },

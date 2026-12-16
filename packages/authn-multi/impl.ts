@@ -31,6 +31,8 @@ export interface Config {
 
 export interface User extends Document {
   username: string;
+  /** `username` trimmed, in Unicode NFC and in lower case; unique, so two names that differ only in those respects cannot both be stored. */
+  usernameKey: string;
   passwordHash: string;
   roles: string[];
   active: boolean;
@@ -124,7 +126,7 @@ export interface AuthnMulti extends Authn {
   actorIdentity(id: string): Promise<Result<Identity | null, AuthnMultiError>>;
   /** Creates `user` under its given id, deactivated and with a password nobody knows. `CONFLICT` with `details.reason` `"exists"` when the id is taken, `"username"` when another account holds the name. */
   importUser(user: ImportedUser): Promise<Result<PublicUser, AuthnMultiError>>;
-  /** Compares `user` with the stored account of the same id, else with the one holding the same name, as stored (trimmed, NFC); writes nothing. */
+  /** Compares `user` with the stored account of the same id, else with the one whose name matches trimmed, in Unicode NFC and ignoring letter case; writes nothing. */
   planImport(user: ImportedUser): Promise<Result<ImportCheck, AuthnMultiError>>;
   /** `resolve` for a request that is no activity, such as a background poll: it checks the fixed end and the idle limit alike but never moves the idle clock on. */
   resolveWithoutActivity(token: string): Promise<Result<Identity | null, AuthnError>>;
@@ -161,6 +163,31 @@ function foldName(name: string): string {
   return canonicalName(name).toLowerCase();
 }
 
+function usernameTaken(message: string): KestrelError<"CONFLICT"> {
+  return failure("CONFLICT", message, { details: { field: "username" } });
+}
+
+function isNameConflict(error: KestrelError): boolean {
+  return error.code === "CONFLICT" && (error.details?.field === "username" || error.details?.field === "usernameKey");
+}
+
+async function backfillUsernameKeys(db: Persistence): Promise<void> {
+  const all = await db.findMany<User>(USERS, {}, { sort: { username: "asc" }, withTotal: false });
+  if (isErr(all)) throw new Error(`authn/multi: setup failed: ${all.error.message}`);
+  const byKey = new Map<string, User[]>();
+  for (const user of all.value.items) byKey.set(foldName(user.username), [...(byKey.get(foldName(user.username)) ?? []), user]);
+  const clashes = [...byKey.values()].filter((users) => users.length > 1);
+  if (clashes.length > 0) {
+    const listed = clashes.map((users) => users.map((user) => `"${user.username}" (${user.id})`).join(" and ")).join("; ");
+    throw new Error(`authn/multi: setup refused: stored account names differ only by letter case, Unicode form or surrounding spaces, which this release refuses to store side by side: ${listed}. Start the release that wrote them, rename or delete all but one account of each group, then start this release; \`kestrel upgrade data\` lists them as data/username-fold`);
+  }
+  for (const user of all.value.items) {
+    if (user.usernameKey === foldName(user.username)) continue;
+    const keyed = await db.updateOne<User>(USERS, user.id, { usernameKey: foldName(user.username) });
+    if (isErr(keyed)) throw new Error(`authn/multi: setup failed: ${keyed.error.message}`);
+  }
+}
+
 function pickUser(users: readonly User[], entered: string): User | null {
   const exact = users.find((user) => user.username === entered);
   if (exact) return exact;
@@ -194,8 +221,9 @@ function checkImported(user: ImportedUser): Result<string, KestrelError<"VALIDAT
 }
 
 export async function createAuthnMulti(config: Config, db: Persistence, now: () => number = Date.now, authz?: Authz, logger?: Logger): Promise<AuthnMulti> {
-  const usersReady = await db.ensureCollection(USERS, { username: { type: "string", unique: true }, passwordHash: "string", roles: "json", active: "boolean", createdAt: "number" });
+  const usersReady = await db.ensureCollection(USERS, { username: { type: "string", unique: true }, usernameKey: { type: "string", unique: true }, passwordHash: "string", roles: "json", active: "boolean", createdAt: "number" });
   if (isErr(usersReady)) throw new Error(`authn/multi: setup failed: ${usersReady.error.message}`);
+  await backfillUsernameKeys(db);
   const sessionsReady = await db.ensureCollection(SESSIONS, { userId: "string", expiresAt: "number", authTime: "number", lastSeenAt: "number" });
   if (isErr(sessionsReady)) throw new Error(`authn/multi: setup failed: ${sessionsReady.error.message}`);
   const recoveriesReady = await db.ensureCollection(RECOVERIES, { appliedAt: "number" });
@@ -276,7 +304,7 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
     const folded = foldName(username);
     const other = all.value.items.find((user) => user.id !== ownId && foldName(user.username) === folded);
     if (!other) return ok(null);
-    return ok(failure("CONFLICT", other.username === username ? `authn/multi: user "${username}" already exists` : `authn/multi: user "${username}" already exists as "${other.username}"; names are compared trimmed, in Unicode NFC and ignoring letter case`));
+    return ok(usernameTaken(other.username === username ? `authn/multi: user "${username}" already exists` : `authn/multi: user "${username}" already exists as "${other.username}"; names are compared trimmed, in Unicode NFC and ignoring letter case`));
   };
 
   const createUser: AuthnMulti["createUser"] = async ({ username: entered, password, roles = [] }) => {
@@ -289,8 +317,8 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
     const taken = await nameConflict(username);
     if (isErr(taken)) return taken;
     if (taken.value) return err(taken.value);
-    const created = await db.createOne<User>(USERS, { username, passwordHash: await hashPasswordAsync(password, { format }), roles, active: true, createdAt: now() });
-    if (isErr(created)) return created.error.code === "CONFLICT" && created.error.details?.field === "username" ? err(failure("CONFLICT", `authn/multi: user "${username}" already exists`)) : created;
+    const created = await db.createOne<User>(USERS, { username, usernameKey: foldName(username), passwordHash: await hashPasswordAsync(password, { format }), roles, active: true, createdAt: now() });
+    if (isErr(created)) return isNameConflict(created.error) ? err(usernameTaken(`authn/multi: user "${username}" already exists`)) : created;
     return ok(publicUser(created.value));
   };
 
@@ -333,7 +361,7 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
     if (checked && !checked.ok && checked.kind === "malformed") throw malformedHashError("authn/multi", checked.reason);
     if (checked && !checked.ok) throw new Error(`authn/multi: bootstrap.passwordHash checks no password (${checked.reason}); set it again with hashPassword()`);
     if (checked?.ok) {
-      const created = await db.createOne<User>(USERS, { username: canonicalName(config.bootstrap.username), passwordHash: config.bootstrap.passwordHash, roles: config.bootstrap.roles, active: true, createdAt: now() });
+      const created = await db.createOne<User>(USERS, { username: canonicalName(config.bootstrap.username), usernameKey: foldName(config.bootstrap.username), passwordHash: config.bootstrap.passwordHash, roles: config.bootstrap.roles, active: true, createdAt: now() });
       if (isErr(created)) throw new Error(`authn/multi: setup failed: ${created.error.message}`);
     }
   }
@@ -460,8 +488,8 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
         if (isErr(guarded)) return guarded;
       }
       if (username === undefined && roles === undefined) return ok(publicUser(user));
-      const updated = await db.updateOne<User>(USERS, id, { ...(username === undefined ? {} : { username }), ...(roles === undefined ? {} : { roles }) });
-      if (isErr(updated)) return updated.error.code === "CONFLICT" && updated.error.details?.field === "username" ? err(failure("CONFLICT", `authn/multi: user "${username ?? user.username}" already exists`)) : updated;
+      const updated = await db.updateOne<User>(USERS, id, { ...(username === undefined ? {} : { username, usernameKey: foldName(username) }), ...(roles === undefined ? {} : { roles }) });
+      if (isErr(updated)) return isNameConflict(updated.error) ? err(usernameTaken(`authn/multi: user "${username ?? user.username}" already exists`)) : updated;
       if (roles !== undefined) {
         const cleared = await db.deleteMany(SESSIONS, { userId: id });
         if (isErr(cleared)) return cleared;
@@ -494,7 +522,7 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
       const user = await userById(id);
       if (isErr(user)) return user;
       const hash = storedHash(user.value);
-      if (hash === undefined || !(await verifyParsedPassword(current, hash))) return err(failure("VALIDATION", "authn/multi: current password is wrong"));
+      if (hash === undefined || !(await verifyParsedPassword(current, hash))) return err(failure("VALIDATION", "authn/multi: current password is wrong", { details: { field: "current" } }));
       const passwordCheck = checkPassword(config, next);
       if (isErr(passwordCheck)) return passwordCheck;
       const updated = await db.updateOne<User>(USERS, id, { passwordHash: await hashPasswordAsync(next, { format }) });
@@ -554,12 +582,12 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
       const byId = await db.findOne<User>(USERS, { id: user.id });
       if (isErr(byId)) return byId;
       if (byId.value) return err(failure("CONFLICT", `authn/multi: user ${user.id} already exists`, { details: { reason: "exists" } }));
-      const byName = await db.findOne<User>(USERS, { username });
+      const byName = await db.findOne<User>(USERS, { usernameKey: foldName(username) });
       if (isErr(byName)) return byName;
-      if (byName.value) return err(failure("CONFLICT", `authn/multi: user "${username}" already exists`, { details: { reason: "username" } }));
+      if (byName.value) return err(failure("CONFLICT", byName.value.username === username ? `authn/multi: user "${username}" already exists` : `authn/multi: user "${username}" already exists as "${byName.value.username}"`, { details: { reason: "username" } }));
       const passwordHash = await hashPasswordAsync(randomBytes(32).toString("base64url"), { format });
-      const created = await db.createOne<User>(USERS, { id: user.id, username, passwordHash, roles: user.roles, active: false, createdAt: now() });
-      if (isErr(created)) return created.error.code === "CONFLICT" ? err(failure("CONFLICT", `authn/multi: user "${username}" already exists`, { details: { reason: created.error.details?.field === "username" ? "username" : "exists" } })) : created;
+      const created = await db.createOne<User>(USERS, { id: user.id, username, usernameKey: foldName(username), passwordHash, roles: user.roles, active: false, createdAt: now() });
+      if (isErr(created)) return created.error.code === "CONFLICT" ? err(failure("CONFLICT", `authn/multi: user "${username}" already exists`, { details: { reason: isNameConflict(created.error) ? "username" : "exists" } })) : created;
       return ok(publicUser(created.value));
     },
     async planImport(user) {
@@ -567,7 +595,7 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
       if (isErr(checked)) return checked;
       const byId = await db.findOne<User>(USERS, { id: user.id });
       if (isErr(byId)) return byId;
-      const byName = await db.findOne<User>(USERS, { username: checked.value });
+      const byName = await db.findOne<User>(USERS, { usernameKey: foldName(checked.value) });
       if (isErr(byName)) return byName;
       if (byId.value && byName.value && byName.value.id !== byId.value.id) return ok({ status: "conflict", existingId: byId.value.id, reason: "username" });
       const stored = byId.value ?? byName.value;

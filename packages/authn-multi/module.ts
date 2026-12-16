@@ -335,7 +335,7 @@ export default defineModule({
       writes: ["result"],
       input: { type: "object", properties: { username: { type: "string" }, password: { type: "string" }, roles: { type: "array", items: { type: "string" } } }, required: ["username", "password"], additionalProperties: false },
       output: { type: "object", properties: { id: { type: "string" }, username: { type: "string" }, roles: { type: "array", items: { type: "string" } }, active: { type: "boolean" }, createdAt: { type: "number" } }, required: ["id", "username", "roles", "active", "createdAt"] },
-      errors: { 400: "invalid input", 409: "another user holds the username, trimmed, in NFC and ignoring letter case" },
+      errors: { 400: "invalid input", 409: "another user holds the username, trimmed, in NFC and ignoring letter case (`details.field` `username`)" },
     },
     ...actorStepDescriptions,
     importUser: {
@@ -345,11 +345,11 @@ export default defineModule({
       writes: ["result"],
       input: IMPORTED_USER_INPUT,
       output: USER_OUTPUT,
-      errors: { 400: "the id is not a lower-case UUID, or the name or a role is empty", 409: "the id is taken (`details.reason` `exists`) or another user has the name (`username`)" },
+      errors: { 400: "the id is not a lower-case UUID, or the name or a role is empty", 409: "the id is taken (`details.reason` `exists`) or another user has the name, trimmed, in NFC and ignoring letter case (`username`)" },
     },
     planImport: {
       effect: "read",
-      summary: "Compare an imported user with the stored user of params.id, else with the one of the same name as stored (trimmed, NFC), and write the verdict to importCheck; writes nothing else",
+      summary: "Compare an imported user with the stored user of params.id, else with the one whose name matches trimmed, in NFC and ignoring letter case, and write the verdict to importCheck; writes nothing else",
       reads: ["params.id"],
       writes: ["importCheck"],
       input: IMPORTED_USER_INPUT,
@@ -377,7 +377,7 @@ export default defineModule({
       writes: ["result"],
       input: { type: "object", properties: { username: { type: "string" }, roles: { type: "array", items: { type: "string" } } }, additionalProperties: false },
       output: { type: "object", properties: { id: { type: "string" }, username: { type: "string" }, roles: { type: "array", items: { type: "string" } }, active: { type: "boolean" }, createdAt: { type: "number" } }, required: ["id", "username", "roles", "active", "createdAt"] },
-      errors: { 400: "neither username nor roles given, or an empty one", 404: "user not found", 409: "another user holds the username, trimmed, in NFC and ignoring letter case (`CONFLICT`), or the last active admin would lose the admin permission (`LAST_ADMIN`)" },
+      errors: { 400: "neither username nor roles given, or an empty one", 404: "user not found", 409: "another user holds the username, trimmed, in NFC and ignoring letter case (`CONFLICT`, `details.field` `username`), or the last active admin would lose the admin permission (`LAST_ADMIN`)" },
       atomicSafe: true,
     },
     deleteUser: {
@@ -414,7 +414,7 @@ export default defineModule({
       writes: ["result"],
       input: { type: "object", properties: { currentPassword: { type: "string" }, newPassword: { type: "string" } }, required: ["currentPassword", "newPassword"], additionalProperties: false },
       output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
-      errors: { 400: "wrong current password, missing fields, or new one too short", 401: "not authenticated" },
+      errors: { 400: "wrong current password (`details.field` `current`), missing fields, or new one too short", 401: "not authenticated" },
     },
     deactivateUser: {
       effect: "write",

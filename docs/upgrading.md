@@ -815,6 +815,14 @@ A three-part `scrypt$` hash in the config that checks no password, or that has f
 (`authn/password-hash`). New hashes are `scrypt2` by default, which kestrel before 6.1.0 cannot read
 (`authn/hash-format`).
 
+### Account names that differ only by letter case
+
+authn-multi stores each account's name folded (trimmed, in Unicode NFC and in lower case) in the unique column
+`usernameKey` of `authn_users` and fills it at the first start of 7.0. Two stored names that fold alike, such as `max`
+and `Max`, stop that start with an error that names both accounts. Before the update, rename or delete all but one
+account of each group on the running release; [`data/username-fold`](#data-username-fold) lists them. The import of a
+user (`authn.importUser`, `authn.planImport`) compares names folded as well.
+
 ### Steps that read the identity
 
 `authz.require`, `revisions.record`, `events.emit`, `mfa.startSetup`, `authn.deactivateUser` and `authn.endSessions`
@@ -848,6 +856,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`data/json-body-limit`](#data-json-body-limit) | data | none (warning) | a stored document of a content collection whose columns add up to more than the JSON body limit (`http.maxJsonBodyBytes`, 1 MiB by default, or `http.maxBodyBytes` if smaller), which no editor can save from 7.0 on |
 | [`data/column-type`](#data-column-type) | data | none (error) | a field of the content model whose `persistence-sqlite` column is stored as the other kind of type, text against number, which 7.0 refuses to open |
 | [`data/password-hash`](#data-password-hash) | data | none (error / warning) | an `authn-multi` account whose stored password hash checks no password: a `scrypt$` hash with more than three parts, which can no longer sign in from 7.0 (error), or one that already fails on 6.x (warning) |
+| [`data/username-fold`](#data-username-fold) | data | none (error) | `authn-multi` accounts whose names differ only by letter case, Unicode form or surrounding spaces, on which authn-multi refuses to start from 7.0 |
 | [`data/undelivered-outputs`](#data-undelivered-outputs) | data | none (warning) | a `delivery-static` status row that is not `deleted` and whose type is not in `types` or whose locale is not in the content model's `locales`, which the first `delivery.resumeStale` of 7.0 unpublishes |
 | [`steps/closed-event-input`](#steps-closed-event-input) | source | manual | an event-triggered pipeline's step closes its input schema |
 | [`modules/emits`](#modules-emits) | source | ask / auto / manual (warning) | a local module's heuristic `.emit(` calls, undeclared in `emits` |
@@ -1371,6 +1380,16 @@ that checks a password is not listed, and neither is a collection the project do
 There is no fix. Give each account a new password before or after the update: another admin does it with
 `authn.setPassword`, and on a stopped server `kestrel user set-password <name>` does, which also covers the only admin
 (see "Locked out" in the `authn-multi` README).
+
+#### data-username-fold
+`data/username-fold` reads the `authn_users` collection of the copy, folds each stored name as authn-multi does from
+7.0 on (trimmed, in Unicode NFC and in lower case) and lists every group of two or more accounts that share a folded
+name, by user name and id, up to twenty groups. All groups make one error: authn-multi stores the folded name in a
+unique column and refuses to start while such a group exists. A collection the project does not have, or one without
+a `username` column, is not read.
+
+There is no fix. Before the update, rename or delete all but one account of each group on the running release, with
+`authn.updateUser` or `authn.deleteUser`; the release that stored them accepts the new names.
 
 #### deps-kestrel-range
 A `@michaelthielemann/kestrel*` dependency is not on a 6.x range; `deps/mixed-majors` fires when

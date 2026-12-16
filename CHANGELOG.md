@@ -336,10 +336,16 @@ section and later are checked against the rule reference.
   `CONFLICT` (409) for a name whose form trimmed, in Unicode NFC and in lower case belongs to another account, so
   `Max` can no longer be created beside `max`, and a rename cannot take such a name; an account may still change the
   letter case of its own name. They accepted such a name before, which left two accounts that `login` could tell apart
-  only by the exact spelling. Accounts that already differ only by letter case are not changed and keep signing in
-  with their exact name; `importUser` still compares names as stored. A host or script that creates accounts whose
-  names differ only by letter case must give them distinct names.
+  only by the exact spelling. A host or script that creates accounts whose names differ only by letter case must give
+  them distinct names.
   Upgrade rule: none, by hand
+- `authn-multi`: each account stores its name trimmed, in Unicode NFC and in lower case in the new unique column
+  `usernameKey` of `authn_users`, so two parallel `createUser` calls for `max` and `Max` can no longer both succeed.
+  The module fills the column at start-up and refuses to start (`setup-failed`) while two stored names fold alike,
+  naming the accounts; 6.x kept such accounts side by side. `importUser` refuses, and `planImport` matches, a name
+  that folds like a stored one; both compared the name as stored before. Before the update, rename or delete all but
+  one account of each group on the running release; `kestrel upgrade data` lists them.
+  Upgrade rule: `data/username-fold`
 - `backup-blobstore`: `source` is required. A module entry without it fails `boot()` with `invalid-module-config`; 6.x
   uploaded `file` itself and logged one warning at setup, which is gone. Next to a running `persistence-sqlite` the
   `-wal` file is not part of that upload, so the copy can lose transactions or be unusable: write a snapshot with
@@ -408,6 +414,10 @@ section and later are checked against the rule reference.
 - `ops`: `app.replicaSigningKey` in `kestrel.environments.json` gives kestrel-ops the `signingKey` of the app's
   replica: the generations it places for a restore, a deploy or a rollback are signed with it, and a rebuild from
   the replica refuses an object without a signature of the key.
+- `authn-multi`: a wrong current password in `changePassword` answers `VALIDATION` with `details.field: "current"`,
+  and every `CONFLICT` of `createUser` and `updateUser` for a taken name, from the check before the write and from
+  the database's unique index, carries `details.field: "username"`, so a client can tell them from other refusals
+  without reading the message.
 - `core`: `Trigger` has an optional `deliveryId`, the id of one delivery of an event to one pipeline: the same on every
   redelivery of it and different for every other, so a step can recognise a run it already handled. `events-queue`
   sets it to the id of the queue row it delivers; an event bus that never redelivers leaves it out.

@@ -191,6 +191,9 @@ describe.each(FIXTURE_VERSIONS)("upgrading the data of %s to this release", (ver
     expect(adminHash.split("$")[0], `the admin signed in with the stored ${adminHashBefore.split("$")[0]} hash, and holds a scrypt2 one after it`).toBe("scrypt2");
     if (manifest.config.modules?.["kestrel-authn-multi"]?.hashFormat === "scrypt2") expect(adminHash).toMatch(/^scrypt2\$/);
     if (recoveriesBefore !== null) expect(query(db, "SELECT * FROM authn_recoveries ORDER BY id")).toEqual(recoveriesBefore);
+    const users = query(db, "SELECT username, usernameKey FROM authn_users ORDER BY username");
+    expect(users.length, `the ${version} accounts`).toBeGreaterThanOrEqual(2);
+    for (const user of users) expect(user.usernameKey, `the folded name of ${String(user.username)}, filled in at the first start`).toBe(String(user.username).normalize("NFC").trim().toLowerCase());
   }, 60_000);
 
   it("names as site media leftovers only the 5.x export copies media.syncPublic left next to its own copies", async () => {

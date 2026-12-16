@@ -1,7 +1,8 @@
 {
   "additive": [
     { "collection": "media_items", "fields": ["metadataState"], "note": "A nullable column that only records what media.stripStored found: a row without it counts as pending or uncleanable by its content type, so no stored row needs converting." },
-    { "collection": "images_pruned", "note": "A new collection that starts empty: it holds only records of paths removed by images.prune, so no stored row needs converting." }
+    { "collection": "images_pruned", "note": "A new collection that starts empty: it holds only records of paths removed by images.prune, so no stored row needs converting." },
+    { "collection": "authn_users", "fields": ["usernameKey"], "note": "A unique column authn-multi fills from username at start-up for every row whose value is missing or stale; the start refuses while two stored names fold alike, which kestrel upgrade data lists as data/username-fold before the update." }
   ],
   "collections": {
     "audit_entries": {

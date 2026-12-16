@@ -237,11 +237,12 @@ describe("authn.planImport", () => {
     ).toEqual({ status: "changed", existingId: anna.id, reason: "differs" });
   });
 
-  it("matches by the name as stored, trimmed and in NFC, when the id is unknown", async () => {
+  it("matches by the name trimmed, in NFC and ignoring letter case, when the id is unknown", async () => {
     const instance = await setUp();
     const rene = await created(instance, "René");
     expect(await plan(instance, randomUUID(), { username: " René ", roles: [] })).toEqual({ status: "unchanged", existingId: rene.id });
-    expect(await plan(instance, randomUUID(), { username: "rené", roles: [] })).toEqual({ status: "new" });
+    expect(await plan(instance, randomUUID(), { username: "rené", roles: [] })).toEqual({ status: "changed", existingId: rene.id, reason: "differs" });
+    expect(await plan(instance, randomUUID(), { username: "anna", roles: [] })).toEqual({ status: "new" });
   });
 
   it("answers conflict when the id names one account and the name another", async () => {
