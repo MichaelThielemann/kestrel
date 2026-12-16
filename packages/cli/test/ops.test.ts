@@ -78,8 +78,14 @@ describe("kestrel status, backup, restore and update", () => {
 
   it("help restore shows --with-media only together with --backup", async () => {
     const help = await runCli(["help", "restore"]);
-    expect(help.stdout).toContain("(--backup <id> [--with-media] | --latest)");
+    expect(help.stdout).toContain("(--backup <id> [--with-media] | --latest | --at <time> | --generation <name>)");
     expect(help.stdout).not.toContain("--latest) [--with-media]");
+  });
+
+  it("help restore names --at and --generation in place and with --to local", async () => {
+    const help = await runCli(["help", "restore"]);
+    expect(help.stdout).toContain("kestrel restore (--at <time> | --generation <name>) [--no-safety-backup]");
+    expect(help.stdout).toContain("| --latest | --at <time> | --generation <name>) [--keep-sessions | --scrub-accounts]");
   });
 
   it("without kestrel-ops in the project prints how to install it and exits 2, for every operations command", async () => {

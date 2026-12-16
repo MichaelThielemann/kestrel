@@ -238,7 +238,9 @@ kestrel upgrade  migrate --db <copy> --blobs-dir <dir> [--root <dir>] [--plan] [
 kestrel status   [--env <name>] [--json]
 kestrel backup   create [--freeze] [--kind manual|scheduled|cutover] | list | verify <id> | prune [--dry-run]
 kestrel restore  --backup <id> [--no-safety-backup]
-kestrel restore  --to local <dir> (--backup <id> [--with-media] | --latest) [--keep-sessions | --scrub-accounts]
+kestrel restore  (--at <time> | --generation <name>) [--no-safety-backup]
+kestrel restore  --to local <dir> (--backup <id> [--with-media] | --latest | --at <time> | --generation <name>)
+                 [--keep-sessions | --scrub-accounts]
 kestrel update   prepare [--full-media]
 kestrel update   accept | rollback | status | resume | abort [--run <id>]
 kestrel update   cleanup [--run <id>] [--dry-run]
@@ -339,7 +341,10 @@ documents each option, the questions a run asks and the `--json` documents. Ever
   output, then verifies it; `--freeze` stops the app for the copy and starts it again. `list`, `verify <id>`
   and `prune` read, check again and remove backups.
 - `restore --backup <id>` restores a backup over the environment after a backup of the state it replaces;
-  `--to local <dir>` writes a backup's database, or the newest replica generation, into a directory.
+  `restore --at <time>` or `--generation <name>` restores the database the replica held at a time, or a whole
+  replica generation, over the environment (originals and the delivery prefix stay as they are);
+  `--to local <dir>` writes a backup's database, the newest replica generation, or the replica's state at a time or
+  of a generation, into a directory.
 - `update prepare` checks the environment without changing it, plans and rehearses the update on a copy of
   the newest replica generation and writes the receipt a deploy needs; `accept` closes a verified run,
   `rollback` brings back its cutover state, `status` shows every update run of the environment with the
