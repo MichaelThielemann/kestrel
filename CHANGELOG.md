@@ -368,7 +368,9 @@ section and later are checked against the rule reference.
   list the page outputs under `prefix` that no status row owns, at most once per interval and only after the one-time
   removal is recorded and no output is marked, claimed or rendering. It reports and never deletes: one warning per
   scan with finds, and `delivery.readStaleStatus` answers `orphans: { at, count, paths } | null` with the first 20
-  paths. Each scan costs one full `blobs.list(prefix)`.
+  paths. Each scan costs one full `blobs.list(prefix)`. After upgrading, a deployment with a `prefix` ending in `/` does one full
+  listing per day by default, which costs listing requests on a large S3 prefix; set `orphanScanSeconds: null` to turn
+  it off. A prefix that does not end in `/` never scans and logs that once at startup.
 - `core`: `Trigger` has an optional `deliveryId`, the id of one delivery of an event to one pipeline: the same on every
   redelivery of it and different for every other, so a step can recognise a run it already handled. `events-queue`
   sets it to the id of the queue row it delivers; an event bus that never redelivers leaves it out.

@@ -68,6 +68,9 @@ export async function prepareEnv(config: Config, deps: DeliveryDeps, now: () => 
     const fresh = await db.createOne<StateRow>(STATE, { id: ORPHANS, value: JSON.stringify({ at: now(), removed: 0 }), seq: null, updatedAt: now() });
     if (isErr(fresh) && fresh.error.code !== "CONFLICT") throw new Error(`delivery/static: cannot record that a new database has no orphaned output files: ${fresh.error.message}`);
   }
+  if (config.orphanScanSeconds !== null && !config.prefix.endsWith("/")) {
+    logger.info("delivery/static: the scan for orphaned output files is off because prefix does not end in /; set a prefix such as \"site/\" to turn it on, or orphanScanSeconds: null to silence this");
+  }
 
   return {
     config,

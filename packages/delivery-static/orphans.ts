@@ -102,7 +102,7 @@ export function createOrphans(rt: Runtime) {
     return ok();
   };
 
-  const waitReason = async (): Promise<Result<string | null, DeliveryError>> => {
+  const waitReason = async (guardRemoval: boolean): Promise<Result<string | null, DeliveryError>> => {
     if (!state.buildChecked) return ok("delivery.checkBuild has not run in this process yet");
     for (const filter of [{ staleToken: { ne: null }, staleAttempts: { lt: dependencies.maxAttempts } }, { claimedBy: { ne: null } }]) {
       const busy = await db.count(STATUS, filter);
@@ -110,6 +110,7 @@ export function createOrphans(rt: Runtime) {
       if (busy.value > 0) return ok("outputs wait for a re-render");
     }
     if (state.rendersInFlight > 0) return ok("outputs wait for a re-render");
+    if (!guardRemoval) return ok(null);
     const live = await db.count(STATUS, { state: "live" });
     if (isErr(live)) return err(dbFailure(live.error));
     if (live.value === 0) return ok("no output is live");
@@ -139,7 +140,7 @@ export function createOrphans(rt: Runtime) {
     if (isErr(last)) return last;
     if (last.value !== null && now() - last.value.at < orphanScanSeconds * 1000) return ok();
     const startedBefore = state.renderStarts;
-    const reason = await waitReason();
+    const reason = await waitReason(false);
     if (isErr(reason)) return reason;
     if (reason.value !== null) return ok();
     const found = await findOrphans();
@@ -174,7 +175,7 @@ export function createOrphans(rt: Runtime) {
       return ok(0);
     };
     const interrupted = (): boolean => state.renderStarts !== startedBefore || state.rendersInFlight > 0;
-    const reason = await waitReason();
+    const reason = await waitReason(true);
     if (isErr(reason)) return reason;
     if (reason.value !== null) return skip(reason.value);
     const found = await findOrphans();

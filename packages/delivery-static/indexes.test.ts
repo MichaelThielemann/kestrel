@@ -1391,6 +1391,16 @@ describe("the recurring scan for orphaned output files", () => {
     expect(expectOk(await h.delivery.readStaleStatus()).orphans).toBeNull();
   });
 
+  it("scans although a published document has no live output", async () => {
+    const { h, lists } = await scanned();
+    await h.page({ slug: "ohne-en", title: "Ohne", status: "published" }, { title: "Without", status: "published" });
+    expect(expectOk(await h.db.count(STATUS, { state: "error", staleToken: null }))).toBeGreaterThan(0);
+    place(h, "site/alt/index.html");
+    expectOk(await h.delivery.resumeStale());
+    expect(lists()).toBe(1);
+    expect(expectOk(await h.delivery.readStaleStatus()).orphans).toMatchObject({ count: 1, paths: ["/alt"] });
+  });
+
   it("validates orphanScanSeconds as a positive integer or null with a default of one day", () => {
     expect(configSchema.parse({ types: {} }).orphanScanSeconds).toBe(86_400);
     expect(configSchema.parse({ types: {}, orphanScanSeconds: null }).orphanScanSeconds).toBeNull();

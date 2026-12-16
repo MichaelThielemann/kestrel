@@ -525,9 +525,11 @@ is recorded as done, the first pass at least that long after the last scan lists
 paths exactly as the one-time removal does (same exceptions: the root page, `reservedPaths`, renderer assets, other
 sites below `prefix`) and records the time, the number of paths and the first 20 of them in `delivery_state`, so a
 restart does not list again. It never deletes: a scan that finds paths logs one warning, and `orphans` in
-`delivery.readStaleStatus` names them until the next scan replaces the result. The scan waits under the conditions of
-the one-time removal (no output marked, claimed or rendering, an output live, `delivery.checkBuild` run) and does not
-run with a `prefix` that does not end in `/`. Each scan costs one full `blobs.list(prefix)`, which on an S3 store
+`delivery.readStaleStatus` names them until the next scan replaces the result. The scan waits until
+`delivery.checkBuild` has run in this process and while an output is marked, claimed or rendering; unlike the
+one-time removal it also runs when no output is live or a published document has none, such as one that stays in
+`error`. It does not run with a `prefix` that does not end in `/`, which includes the default empty prefix: the
+module then logs once at startup that the scan is off. Each scan costs one full `blobs.list(prefix)`, which on an S3 store
 is one listing request per 1000 keys, so raise the interval on a large prefix.
 
 Not included: CDN invalidation, a sitemap index for more than 50 000 URLs.
