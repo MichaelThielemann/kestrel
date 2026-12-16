@@ -48,7 +48,7 @@ export const configSchema = z
           omitHiddenBlocks: z.array(z.string().min(1)).min(1).optional(),
         })
         .strict(),
-    ),
+    ).meta({ keys: "names" }),
     formats: z.array(z.string().min(1)).min(1).default(["html"]),
     prefix: z.string().default(""),
     prefixPrimary: z.boolean().default(false),
@@ -75,7 +75,7 @@ export const configSchema = z
         settings: z.object({ type: z.string().default("settings"), titleField: z.string().default("title"), descriptionField: z.string().default("description") }).strict().prefault({}),
         titleField: z.string().default("title"),
         seoField: z.string().default("seo"),
-        headings: z.record(z.string(), z.string()).default({}),
+        headings: z.record(z.string(), z.string()).meta({ keys: "names" }).default({}),
       })
       .strict()
       .prefault({}),

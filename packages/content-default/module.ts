@@ -24,7 +24,7 @@ const field = z.union([
 
 export const configSchema = z
   .object({
-    types: z.record(z.string(), z.object({ kind: z.enum(["single", "multi"]), fields: z.record(z.string(), field), completeWhen: z.object({ field: z.string().min(1), equals: z.string().min(1) }).strict().optional() }).strict()),
+    types: z.record(z.string(), z.object({ kind: z.enum(["single", "multi"]), fields: z.record(z.string(), field).meta({ keys: "names" }), completeWhen: z.object({ field: z.string().min(1), equals: z.string().min(1) }).strict().optional() }).strict()).meta({ keys: "names" }),
     locales: z.array(z.string().regex(LOCALE_CODE, LOCALE_ISSUE)).optional(),
     defaultLocale: z.string().regex(LOCALE_CODE, LOCALE_ISSUE).optional(),
     maxLimit: z.number().int().min(1).default(200),

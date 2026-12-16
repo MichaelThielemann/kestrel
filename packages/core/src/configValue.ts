@@ -68,21 +68,24 @@ function truncate(value: string): string {
   return value.length <= MAX_STRING ? value : `${value.slice(0, MAX_STRING)}…[+${value.length - MAX_STRING} chars]`;
 }
 
-function snapshotArray(value: readonly unknown[], depth: number, seen: WeakSet<object>): JsonValue {
-  const out: JsonValue[] = value.slice(0, MAX_ITEMS).map((item) => snapshot(item, depth + 1, seen));
+type KeysAreNames = (object: object) => boolean;
+
+function snapshotArray(value: readonly unknown[], depth: number, seen: WeakSet<object>, names: KeysAreNames): JsonValue {
+  const out: JsonValue[] = value.slice(0, MAX_ITEMS).map((item) => snapshot(item, depth + 1, seen, names));
   if (value.length > MAX_ITEMS) out.push(`…[+${value.length - MAX_ITEMS} items]`);
   return out;
 }
 
-function snapshotObject(value: Record<string, unknown>, depth: number, seen: WeakSet<object>): JsonValue {
+function snapshotObject(value: Record<string, unknown>, depth: number, seen: WeakSet<object>, names: KeysAreNames): JsonValue {
   const out: Record<string, JsonValue> = {};
   const keys = Object.keys(value);
-  for (const key of keys.slice(0, MAX_KEYS)) out[key] = isSecretName(key) && canHoldSecret(typeof value[key]) ? REDACTED : snapshot(value[key], depth + 1, seen);
+  const byName = !names(value);
+  for (const key of keys.slice(0, MAX_KEYS)) out[key] = byName && isSecretName(key) && canHoldSecret(typeof value[key]) ? REDACTED : snapshot(value[key], depth + 1, seen, names);
   if (keys.length > MAX_KEYS) out["…"] = `[+${keys.length - MAX_KEYS} keys]`;
   return out;
 }
 
-function snapshot(value: unknown, depth: number, seen: WeakSet<object>): JsonValue {
+function snapshot(value: unknown, depth: number, seen: WeakSet<object>, names: KeysAreNames): JsonValue {
   if (value === null) return null;
   switch (typeof value) {
     case "undefined":
@@ -111,12 +114,15 @@ function snapshot(value: unknown, depth: number, seen: WeakSet<object>): JsonVal
   if (depth > MAX_DEPTH) return array ? "[array]" : "[object]";
   if (seen.has(value)) return "[circular]";
   seen.add(value);
-  const out = array ? snapshotArray(boundaryCast<readonly unknown[]>(value, "host"), depth, seen) : snapshotObject(boundaryCast<Record<string, unknown>>(value, "host"), depth, seen);
+  const out = array ? snapshotArray(boundaryCast<readonly unknown[]>(value, "host"), depth, seen, names) : snapshotObject(boundaryCast<Record<string, unknown>>(value, "host"), depth, seen, names);
   seen.delete(value);
   return out;
 }
 
-/** A JSON-serialisable view of a configured value: type labels for what JSON cannot hold, truncation for what is too big, `REDACTED` for nested keys and URLs that look like credentials. */
-export function snapshotValue(value: unknown): JsonValue {
-  return snapshot(value, 0, new WeakSet<object>());
+/**
+ * A JSON-serialisable view of a configured value: type labels for what JSON cannot hold, truncation for what is too big, `REDACTED` for nested keys and URLs that look like credentials.
+ * The keys of an object for which `keysAreNames` holds are not judged by name; its values still are.
+ */
+export function snapshotValue(value: unknown, keysAreNames: (object: object) => boolean = () => false): JsonValue {
+  return snapshot(value, 0, new WeakSet<object>(), keysAreNames);
 }

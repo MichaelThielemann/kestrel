@@ -33,7 +33,7 @@ const routeSchema = z
 
 export const configSchema = z
   .object({
-    routes: z.record(z.string(), routeSchema).default({}),
+    routes: z.record(z.string(), routeSchema).meta({ keys: "names" }).default({}),
     prefixPrimary: z.boolean().default(false),
     reservedPaths: z.array(z.string().regex(/^(\/[A-Za-z0-9._-]+)+$/)).default([]),
     mounts: z.object({ type: z.string().min(1), field: z.string().min(1) }).strict().optional(),

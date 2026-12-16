@@ -320,6 +320,8 @@ Not included: self-service registration, password reset (own pipelines).
       one only `value: null, redacted: true` — no default, nothing derived. Key names that read like
       a credential (`password`, `token`, `apiKey`, …) are redacted by a second net and are checked
       against the marker by `scripts/workspace.test.ts`, but the marker is what a reviewer reads
+- [ ] A config record whose keys are names a consumer chooses (lanes, roles, types) carries
+      `.meta({ keys: "names" })`, so a name such as `auth` is not redacted as if it were a credential
 - [ ] `pnpm docs:generate` after changing `configSchema` or `describe()`: the generated section of
       the README (between the `kestrel-docs` markers) and `examples/minimal/manifest.json` are
       checked by CI

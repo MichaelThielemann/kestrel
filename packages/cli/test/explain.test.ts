@@ -94,21 +94,25 @@ describe("kestrel explain", { timeout: 60_000 }, () => {
     expect(graph.events.find((e) => e.name === "thing.done")?.listeners[0]?.delivery).toEqual({ mode: "queue", lane: "main", relayed: true });
   });
 
-  it("reports neither lane nor relayed for a pipeline in a lane the manifest redacts", async () => {
-    const dir = withConfig("explain-lane-redacted", (source) => source.replace('config: { lanes: { slow: ["onB"] }, relayPipelines: ["onA"] }', 'config: { lanes: { auth: ["onB"] } }'));
+  it("names a lane whose name reads like a credential and does not report its pipeline as relayed", async () => {
+    const dir = withConfig("explain-lane-auth", (source) => source.replace('config: { lanes: { slow: ["onB"] }, relayPipelines: ["onA"] }', 'config: { lanes: { auth: ["onB"] } }'));
     const graph = await explainJson(dir, ["makeThing"]);
-    expect(graph.events.find((e) => e.name === "thing.done")?.listeners.map((l) => l.delivery)).toEqual([{ mode: "queue" }, { mode: "queue" }]);
+    expect(graph.events.find((e) => e.name === "thing.done")?.listeners.map((l) => l.delivery)).toEqual([
+      { mode: "queue", lane: "main", relayed: true },
+      { mode: "queue", lane: "auth", relayed: false },
+    ]);
     const text = await runCli(["explain", "makeThing", "--root", dir, ...CONSENT]);
-    expect(text.stdout).toContain("→ onB                  queue · lane unknown · relay unknown");
+    expect(text.stdout).toContain("queue · lane auth");
+    expect(text.stdout).not.toContain("lane unknown");
     expect(text.stdout).not.toContain("relays in the request: onB");
   });
 
-  it("still reports a readable lane beside a redacted one", async () => {
+  it("reads every lane when credential-like and plain lane names sit side by side", async () => {
     const dir = withConfig("explain-lane-mixed", (source) => source.replace('config: { lanes: { slow: ["onB"] }, relayPipelines: ["onA"] }', 'config: { lanes: { auth: ["onB"], slow: ["onA"] } }'));
     const graph = await explainJson(dir, ["makeThing"]);
     expect(graph.events.find((e) => e.name === "thing.done")?.listeners.map((l) => l.delivery)).toEqual([
       { mode: "queue", lane: "slow", relayed: false },
-      { mode: "queue" },
+      { mode: "queue", lane: "auth", relayed: false },
     ]);
   });
 

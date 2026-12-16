@@ -61,6 +61,7 @@ interface Unwrapped {
   defaultKind?: "default" | "prefault";
   description?: string;
   secret: boolean;
+  namedKeys: boolean;
   lazies: Schema[];
 }
 
@@ -172,12 +173,13 @@ function catchallOf(d: core.$ZodObjectDef): Schema | undefined {
 }
 
 function unwrap(schema: Schema): Unwrapped {
-  const out: Unwrapped = { inner: schema, optional: false, nullable: false, reshapes: false, secret: false, lazies: [] };
+  const out: Unwrapped = { inner: schema, optional: false, nullable: false, reshapes: false, secret: false, namedKeys: false, lazies: [] };
   let current = schema;
   let required = false;
   for (;;) {
     const description = descriptionOf(current);
     if (description === SECRET) out.secret = true;
+    if (globalRegistry.get(current)?.["keys"] === "names") out.namedKeys = true;
     if (description !== undefined && out.description === undefined) out.description = description;
     const d = def(current);
     if (d.type === "optional") {
@@ -359,6 +361,8 @@ function annotatedSchema(schema: Schema, inner: Schema, nullable: boolean, defau
 }
 
 const MAX_REDACT_DEPTH = 8;
+const nameKeyed = new WeakSet<object>();
+const hasNamedKeys = (schema: Schema): boolean => unwrap(schema).namedKeys && kind(unwrap(schema).inner) === "record";
 
 function isSecretField(key: string, child: Schema): boolean {
   return isSecretSchema(toJsonSchema(child)) || (isSecretName(key) && canHoldSecret(typeOf(unwrap(child).inner)));
@@ -408,13 +412,14 @@ function isSecretNode(schema: Schema): boolean {
   return secret || (reshapes && containsSecret(schema, 0));
 }
 
-function redactEntries(value: Record<string, unknown>, childOf: (key: string) => Schema | undefined, depth: number): Record<string, unknown> {
+function redactEntries(value: Record<string, unknown>, childOf: (key: string) => Schema | undefined, depth: number, namedKeys = false): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [key, item] of Object.entries(value)) {
     const child = childOf(key);
-    const secret = child === undefined ? isSecretName(key) && canHoldSecret(typeof item) : isSecretField(key, child);
+    const secret = child === undefined ? isSecretName(key) && canHoldSecret(typeof item) : namedKeys ? isSecretSchema(toJsonSchema(child)) : isSecretField(key, child);
     assign(out, key, secret ? REDACTED : child === undefined ? item : redactSecrets(child, item, depth + 1));
   }
+  if (namedKeys) nameKeyed.add(out);
   return out;
 }
 
@@ -431,7 +436,7 @@ function redactSecrets(schema: Schema, value: unknown, depth: number): unknown {
       return redactEntries(value, (key) => (Object.hasOwn(shape, key) ? shape[key] : catchall), depth);
     }
     case "record":
-      return isPlainObject(value) ? redactEntries(value, () => d.valueType, depth) : value;
+      return isPlainObject(value) ? redactEntries(value, () => d.valueType, depth, hasNamedKeys(schema)) : value;
     case "array":
       return Array.isArray(value) ? value.map((item: unknown) => redactSecrets(d.element, item, depth + 1)) : value;
     case "tuple": {
@@ -474,7 +479,7 @@ function isSecretPath(schema: Schema, path: readonly PropertyKey[]): boolean {
     if (isSecretNode(node)) return true;
     const kindName = kind(unwrap(node).inner);
     if (kindName === "union" || kindName === "intersection") return true;
-    if (typeof key === "string" && isSecretName(key)) return true;
+    if (typeof key === "string" && isSecretName(key) && !hasNamedKeys(node)) return true;
     node = childAt(node, key);
   }
   return node !== undefined && isSecretNode(node);
@@ -609,7 +614,7 @@ function innermostMessage(issue: core.$ZodIssue | core.$ZodRawIssue): string {
 }
 
 function redactedSnapshot(schema: Schema, value: unknown): JsonValue {
-  return snapshotValue(redactSecrets(schema, value, 0));
+  return snapshotValue(redactSecrets(schema, value, 0), (object) => nameKeyed.has(object));
 }
 
 function typeOf(schema: Schema): string {

@@ -14,15 +14,15 @@ const READ_PERMISSION = /^[a-z0-9_-]+(\.[a-z0-9_-]+)*\.read$/;
 const fieldGrants = z.record(
   z.string().regex(RESOURCE, 'a resource is a name such as "media"'),
   z.array(z.string().regex(FIELD_PATH, 'a field path is "name", "name.sub" or "name[].sub", e.g. "variants[].path"')).min(1),
-);
+).meta({ keys: "names" });
 
 export const configSchema = z
   .object({
-    roles: z.record(z.string(), z.array(z.string().regex(/^(\*|[a-z0-9_-]+(\.[a-z0-9_-]+)*(\.\*)?)$/))),
+    roles: z.record(z.string(), z.array(z.string().regex(/^(\*|[a-z0-9_-]+(\.[a-z0-9_-]+)*(\.\*)?)$/))).meta({ keys: "names" }),
     roleClaim: z.string().min(1).default("roles"),
     anonymous: z.array(z.string().regex(READ_PERMISSION, 'anonymous may hold only read permissions such as "pages.read"; a wildcard or a permission that writes, manages or lists is for roles')).default([]),
     anonymousFields: fieldGrants.default({}),
-    fields: z.record(z.string(), fieldGrants).default({}),
+    fields: z.record(z.string(), fieldGrants).meta({ keys: "names" }).default({}),
     rolelessPipelines: z.array(z.string().min(1)).default([...DEFAULT_ROLELESS_PIPELINES]).describe("Pipelines that need a signed-in caller but serve an account without a configured role; every other such pipeline must run authz.requireRole"),
     publicWrites: z.array(z.string().min(1)).default([]).describe("Pipelines an HTTP trigger runs that are meant to let a caller without an identity change state, such as a login; boot fails for every other pipeline an HTTP trigger runs in which such a caller reaches a step that writes"),
     permissionlessPipelines: z.array(z.string().min(1)).default([...DEFAULT_ROLELESS_PIPELINES]).describe("Pipelines an HTTP trigger runs that need a signed-in caller and may run without an authz.require step, so that any account with a configured role may call them; every other such pipeline is reported as a boot warning"),

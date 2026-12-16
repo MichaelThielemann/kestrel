@@ -21,14 +21,14 @@ const definitionSchema = z
     field: z.string().min(1).optional(),
     initial: z.string().min(1).optional(),
     live: z.string().min(1).optional(),
-    states: z.record(z.string(), z.object({ locked: z.boolean().optional() }).strict()).optional(),
-    transitions: z.record(z.string(), z.union([transitionSchema, z.literal(false)])).optional(),
+    states: z.record(z.string(), z.object({ locked: z.boolean().optional() }).strict()).meta({ keys: "names" }).optional(),
+    transitions: z.record(z.string(), z.union([transitionSchema, z.literal(false)])).meta({ keys: "names" }).optional(),
   })
   .strict();
 
 export const configSchema = z
   .object({
-    collections: z.record(z.string(), z.union([z.literal("default"), z.literal("review"), definitionSchema])),
+    collections: z.record(z.string(), z.union([z.literal("default"), z.literal("review"), definitionSchema])).meta({ keys: "names" }),
     latenessSeconds: z.number().int().positive().default(86400),
     claimSeconds: z.number().int().positive().default(600),
     dueBatch: z.number().int().positive().default(50),

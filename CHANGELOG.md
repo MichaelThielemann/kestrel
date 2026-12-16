@@ -378,6 +378,13 @@ section and later are checked against the rule reference.
   that is no pipeline or has no HTTP trigger, or a type there without a `liveWhen` entry, is a boot warning. Without the keys nothing changes. The
   condition helpers both modules use, `isScalar`, `isStatable`, `stated` and `requirement`, are exported from
   `@michaelthielemann/kestrel-contracts/helpers/live-when`.
+- `core`: a config record marked `.meta({ keys: "names" })` holds names, not field names: the manifest, `kestrel
+  describe` and config errors no longer judge its own keys as credentials, so a lane, role, bucket or field called
+  `auth`, `token-refresh` or `signature` stays readable; secret marks, URLs with credentials and credential-like keys
+  further down stay redacted. `events-queue` lanes, `ratelimit-memory` buckets, `authz-roles` roles and fields,
+  `content-default` types and fields, `delivery-static` types and `llms.headings`, `references-default` targets and
+  schemas, `site-default` routes, `validate-jsonschema` schemas and `workflow-default` collections, states and
+  transitions carry the mark, and `kestrel explain` names a pipeline's lane `auth` instead of reporting it unknown.
 - `core`: `Trigger` has an optional `deliveryId`, the id of one delivery of an event to one pipeline: the same on every
   redelivery of it and different for every other, so a step can recognise a run it already handled. `events-queue`
   sets it to the id of the queue row it delivers; an event bus that never redelivers leaves it out.

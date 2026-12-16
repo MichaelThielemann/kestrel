@@ -1074,6 +1074,13 @@ credential-like key. Its `enum` and `const` stay, because they are written by th
 not taken from config. Numbers and booleans are never redacted by name alone, so `minPasswordLength` keeps
 its value.
 
+A record whose keys are names a consumer chooses, such as lane, role or content type names, carries
+`.meta({ keys: "names" })`: `z.record(z.string(), z.array(z.string())).meta({ keys: "names" })`. Its own keys are
+then not judged by name, so a lane called `auth` or a field called `signature` stays readable, and a config
+problem under such a key keeps its message. Everything else still applies: a value the schema marks secret, a URL
+with credentials and a credential-like key one level further down read `"[redacted]"`. The mark survives
+`.default()`, `.optional()` and `.describe()` in either order and has no effect on anything but a record.
+
 A config that fails validation aborts the boot with `invalid config: <path>: <problem>`. For a
 secret path, a path under a credential-like key or a path through a union or intersection, the
 problem is only the validation code (`invalid_value`, `custom`, …). An enum mismatch names

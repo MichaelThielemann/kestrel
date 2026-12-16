@@ -4209,7 +4209,14 @@
                 "field": "username",
                 "counts": "requests"
               },
-              "passwordCheck": "[redacted]"
+              "passwordCheck": {
+                "limit": 5,
+                "windowSeconds": 300,
+                "key": "identity",
+                "maxBlockSeconds": 900,
+                "field": "username",
+                "counts": "failures"
+              }
             },
             "redacted": false
           },

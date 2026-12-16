@@ -39,7 +39,7 @@ export const configSchema = z
           knownDevices: budgetSchema.optional().describe("For a username bucket: the budget of each device with a valid device cookie for the account, counted in place of the account's budget; needs deviceCookies"),
         })
         .strict(),
-    ),
+    ).meta({ keys: "names" }),
     deviceCookies: z
       .object({
         secretKey: z.string().min(1).describe("secret"),

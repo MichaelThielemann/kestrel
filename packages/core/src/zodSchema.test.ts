@@ -869,3 +869,49 @@ describe("recursive schemas", () => {
     });
   });
 });
+
+describe("records whose keys are names", () => {
+  const names = z
+    .object({
+      lanes: z.record(z.string(), z.array(z.string())).meta({ keys: "names" }).default({}),
+      roles: z.record(z.string(), z.object({ grants: z.array(z.string()), apiKey: z.string().optional(), hook: z.string().optional() }).strict()).describe("Role grants").meta({ keys: "names" }),
+      senders: z.record(z.string(), z.string().describe("secret")).meta({ keys: "names" }).optional(),
+      plain: z.record(z.string(), z.array(z.string())).optional(),
+      token: z.string().describe("secret"),
+    })
+    .strict();
+  const raw = {
+    lanes: { auth: ["onSignup"], "token-refresh": ["onRefresh"], signature: ["onSign"] },
+    roles: { auth: { grants: ["pages.read"], apiKey: "k-123", hook: "https://user:hunter2@hooks.example/x" } },
+    senders: { mail: "hunter2" },
+    plain: { auth: ["onSignup"] },
+    token: "t-123",
+  };
+
+  it("shows a name-keyed record's values under credential-like keys and still redacts what is secret inside it", () => {
+    const byPath = Object.fromEntries(describeConfig(names, raw, names.parse(raw)).variables.map((v) => [v.path, v]));
+    expect(byPath.lanes?.value).toEqual({ auth: ["onSignup"], "token-refresh": ["onRefresh"], signature: ["onSign"] });
+    expect(byPath.roles?.value).toEqual({ auth: { grants: ["pages.read"], apiKey: "[redacted]", hook: "[redacted]" } });
+    expect(byPath.senders?.value).toEqual({ mail: "[redacted]" });
+    expect(byPath.plain?.value).toEqual({ auth: "[redacted]" });
+    expect(byPath.token).toMatchObject({ value: null, redacted: true });
+  });
+
+  it("keeps the mark through a default in either order and through a later describe", () => {
+    const before = z.object({ lanes: z.record(z.string(), z.array(z.string())).default({ auth: ["a"] }).meta({ keys: "names" }) }).strict();
+    const after = z.object({ lanes: z.record(z.string(), z.array(z.string())).meta({ keys: "names" }).default({ auth: ["a"] }).describe("Lanes") }).strict();
+    for (const schema of [before, after]) {
+      const [lanes] = describeConfig(schema, {}, schema.parse({})).variables;
+      expect(lanes).toMatchObject({ value: { auth: ["a"] }, default: { auth: ["a"] }, redacted: false });
+    }
+  });
+
+  it("keeps the message of an issue under a name key and reports a credential-like key below it by code only", () => {
+    const lanePath = boundaryCast<core.$ZodIssue>({ code: "custom", path: ["lanes", "auth", 0], message: "unknown pipeline onB", input: "onB" }, "json");
+    expect(describeConfigIssue(names, lanePath)).toBe("lanes.auth.0: unknown pipeline onB");
+    const nested = boundaryCast<core.$ZodIssue>({ code: "custom", path: ["roles", "auth", "apiKey"], message: "bad key k-123", input: "k-123" }, "json");
+    expect(describeConfigIssue(names, nested)).toBe("roles.auth.apiKey: custom");
+    const unmarked = boundaryCast<core.$ZodIssue>({ code: "custom", path: ["plain", "auth", 0], message: "unknown pipeline onB", input: "onB" }, "json");
+    expect(describeConfigIssue(names, unmarked)).toBe("plain.auth.0: custom");
+  });
+});

@@ -23,7 +23,7 @@ export const configSchema = z
     retentionDays: z.number().int().positive().default(7),
     relayMs: z.number().int().nonnegative().default(5000),
     relayPipelines: z.union([z.literal("all"), z.array(z.string())]).default("all"),
-    lanes: z.record(z.string().regex(/^[a-z][a-z0-9-]*$/), z.array(z.string())).default({}),
+    lanes: z.record(z.string().regex(/^[a-z][a-z0-9-]*$/), z.array(z.string())).meta({ keys: "names" }).default({}),
     delayMs: z.record(z.string(), z.number().int().nonnegative()).default({}),
     exclusiveStore: z.boolean().default(false),
     runTimeoutSeconds: z.number().int().positive().optional(),
