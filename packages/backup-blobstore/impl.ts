@@ -211,10 +211,15 @@ export function createBackupBlobstore(config: Config, blobs: Blobstore, now: () 
     key: config.key,
     async backup() {
       if (config.source === undefined || resolve(config.source) === resolve(config.file)) {
-        const pending = await sizeOf(`${config.file}-wal`);
-        if (pending > 0) return err(failure("INTERNAL", `backup/blobstore: ${config.file}-wal holds ${pending} bytes, so ${config.file} alone is not a consistent copy of the database and nothing was uploaded. Set \`source\` to a snapshot written by \`persistence.snapshot:<path>\` before \`backup.run\``, { details: { file: config.file, walBytes: pending } }));
+        const wal = `${config.file}-wal`;
+        const pending = await readable(wal, () => sizeOf(wal));
+        if (isErr(pending)) return pending;
+        if (pending.value > 0) return err(failure("INTERNAL", `backup/blobstore: ${config.file}-wal holds ${pending.value} bytes, so ${config.file} alone is not a consistent copy of the database and nothing was uploaded. Set \`source\` to a snapshot written by \`persistence.snapshot:<path>\` before \`backup.run\``, { details: { file: config.file, walBytes: pending.value } }));
       }
-      const data = new Uint8Array(await readFile(config.source ?? config.file));
+      const source = config.source ?? config.file;
+      const read = await readable(source, async () => new Uint8Array(await readFile(source)));
+      if (isErr(read)) return read;
+      const data = read.value;
       if (config.versions > 0) {
         const putVersion = await putAfterChecksum(versionKey(config.key, now()), data);
         if (isErr(putVersion)) return putVersion;
@@ -257,6 +262,15 @@ export function createBackupBlobstore(config: Config, blobs: Blobstore, now: () 
 
 function isErrno(cause: unknown): cause is NodeJS.ErrnoException {
   return cause instanceof Error;
+}
+
+async function readable<T>(file: string, read: () => Promise<T>): Promise<Result<T, KestrelError<"INTERNAL">>> {
+  try {
+    return ok(await read());
+  } catch (cause) {
+    const code = isErrno(cause) ? (cause.code ?? cause.message) : String(cause);
+    return err(failure("INTERNAL", `backup/blobstore: cannot read ${file} (${code}), so nothing was uploaded`, { details: { file, code } }));
+  }
 }
 
 async function sizeOf(file: string): Promise<number> {

@@ -282,5 +282,26 @@ describe("backup/blobstore without a snapshot source", () => {
     expect(expectOk(await backup.backup())).toMatchObject({ key: "backups/db", size: 8 });
     expect(new TextDecoder().decode(blobs.blobs.get("backups/db")?.data)).toBe("snapshot");
   });
+
+  it("answers INTERNAL with the file and the error code, and uploads nothing, when the -wal file cannot be checked", async () => {
+    const { dir, blobs } = await workspace();
+    await writeFile(join(dir, "plain"), "not a directory");
+    const file = join(dir, "plain", "kestrel.db");
+    const backup = createBackupBlobstore({ file, key: "backups/db", restoreOnStart: false, versions: 2 }, blobs);
+    const error = expectErr(await backup.backup(), "INTERNAL");
+    expect(error.details).toEqual({ file: `${file}-wal`, code: "ENOTDIR" });
+    expect(error.message).toContain(`${file}-wal`);
+    expect(blobs.blobs.size).toBe(0);
+  });
+
+  it("answers INTERNAL with the file and the error code, and uploads nothing, when the source cannot be read", async () => {
+    const { dir, file, blobs } = await workspace();
+    const backup = createBackupBlobstore({ file, source: dir, key: "backups/db", restoreOnStart: false, versions: 2 }, blobs);
+    const error = expectErr(await backup.backup(), "INTERNAL");
+    expect(error.details).toEqual({ file: dir, code: "EISDIR" });
+    expect(blobs.blobs.size).toBe(0);
+    const missing = createBackupBlobstore({ file, source: join(dir, "missing.db"), key: "backups/db", restoreOnStart: false, versions: 2 }, blobs);
+    expect(expectErr(await missing.backup(), "INTERNAL").details).toEqual({ file: join(dir, "missing.db"), code: "ENOENT" });
+  });
 });
 
