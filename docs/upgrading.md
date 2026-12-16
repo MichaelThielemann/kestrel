@@ -866,7 +866,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`site/path-events`](#site-path-events) | load | manual (error / warning) | `routes` without an `events@1` provider, or without a pipeline on `site.pathsMoved` |
 | [`upgrade/from`](#updating-within-a-major) | source | none (warning) | a `--from` above the engine's major, a `--from-host` without a host plugin, or a plugin rule's `since` that is not a version |
 | [`deps/kestrel-range`](#deps-kestrel-range), `deps/mixed-majors`, `deps/pre-install` | source | auto / manual / none | a `@michaelthielemann/kestrel*` dependency range |
-| [`zod/describe-order`](#zod-describe-order) | source | auto | a `.describe()` followed by `.strict()`, `.partial()`, `.or()` or another method that drops it |
+| [`zod/describe-order`](#zod-describe-order) | source | auto | a `.describe()` followed by `.strict()`, `.partial()`, `.or()` or another method that drops it; a `.describe("secret")` that a later `.describe()` on the same node overwrites |
 | [`scripts/kestrel-binaries`](#scripts-kestrel-binaries) | source | auto / manual (warning) | a `kestrel-openapi` or `kestrel-upgrade` command, or an unscoped `npx kestrel`, in `package.json` scripts or another project file |
 | [`deps/host-outdated`](#deps-host-outdated), `deps/host-refused` | source | manual | a direct dependency whose plugin is not built for this version, or whose `kestrel` field is refused |
 | [`offer/event-queue`](#offer-event-queue) | source | none / ask / auto | the switch from `events-direct` to `events-queue` |
@@ -1403,6 +1403,13 @@ that follows it: `z.object({ … }).strict().describe("secret")`,
 (`.optional()`, `.default()`, `.nullable()`) keeps the description and stays where it is. A schema
 held in a variable and given an object method elsewhere, `const smtp = base.describe("secret")` and
 later `smtp.strict()`, is not rewritten; keep `.describe()` the last call there by hand.
+
+The rule also reports, as a warning without an edit, a `.describe("secret")` that a later `.describe(…)`
+on the same node overwrites, as in `z.string().describe("secret").min(1).describe("Mail password")`: zod
+keeps only the last description, so the `"secret"` mark is gone. A wrapper between the two
+(`.optional()`, `.default()`, `.nullable()`) gives the later description its own node, and the mark
+below it stays. Which description the author means is not known, so set `.describe("secret")` at the
+end of the chain by hand.
 
 #### scripts-kestrel-binaries
 6.0.0 removes the `kestrel-openapi` and `kestrel-upgrade` binaries; both are subcommands of

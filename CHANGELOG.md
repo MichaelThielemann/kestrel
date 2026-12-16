@@ -361,6 +361,9 @@ section and later are checked against the rule reference.
 
 ### Added
 
+- `upgrade`: `zod/describe-order` also reports, as a warning without an edit, a `.describe("secret")` that a later
+  `.describe(…)` on the same node overwrites with no wrapper such as `.optional()` between them; zod keeps only the
+  last description, so the mark is lost. Set `.describe("secret")` at the end of the chain.
 - `core`: `Trigger` has an optional `deliveryId`, the id of one delivery of an event to one pipeline: the same on every
   redelivery of it and different for every other, so a step can recognise a run it already handled. `events-queue`
   sets it to the id of the queue row it delivers; an event bus that never redelivers leaves it out.

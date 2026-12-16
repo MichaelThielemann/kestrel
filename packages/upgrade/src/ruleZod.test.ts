@@ -93,6 +93,27 @@ describe("zod/describe-order", () => {
   });
 });
 
+describe("zod/describe-order, a secret mark that a later description overwrites", () => {
+  it("reports .describe(\"secret\") followed by another .describe() on the same node, without an edit", async () => {
+    const source = 'import { z } from "zod";\nexport const pass = z.string().describe("secret").min(1).describe("Mail password");\n';
+    const file = await write("module.ts", source);
+    const findings = await zodDescribeOrderRule.check(context());
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.where).toEqual({ file });
+    expect(findings[0]?.severity).toBe("warning");
+    expect(findings[0]?.fix.kind).toBe("manual");
+    expect(findings[0]?.suggestion).toContain('.describe("secret")');
+    expect(findings[0]?.docs).toBe(upgradingDocs("zod-describe-order"));
+  });
+
+  it("leaves a secret mark that comes last, and one below a wrapper that has its own description", async () => {
+    await write("a.ts", 'import { z } from "zod";\nexport const a = z.string().describe("Mail password").describe("secret");\n');
+    await write("b.ts", 'import { z } from "zod";\nexport const b = z.string().describe("secret").optional().describe("Mail password");\n');
+    await write("c.ts", 'import { z } from "zod";\nexport const c = z.string().describe("secret").default("").describe("secret");\n');
+    expect(await zodDescribeOrderRule.check(context())).toEqual([]);
+  });
+});
+
 describe("the zod rules", () => {
   it("run with the default rules", () => {
     expect(DEFAULT_RULES.map((r) => r.id)).toContain("zod/describe-order");

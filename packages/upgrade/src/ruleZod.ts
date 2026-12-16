@@ -5,6 +5,7 @@ import type { Edit } from "./report.ts";
 import { projectSourceFiles } from "./projectFiles.ts";
 import { finding, upgradingDocs } from "./ruleHelpers.ts";
 const DESCRIPTION_DROPPING = new Set(["strict", "passthrough", "strip", "catchall", "extend", "merge", "partial", "required", "pick", "omit", "safeExtend", "or", "and", "extract", "exclude", "rest"]);
+const WRAPPERS = new Set(["optional", "default", "prefault", "nullable", "nullish", "array", "catch", "readonly", "nonoptional", "pipe", "transform", "brand"]);
 const ZOD_IMPORT = /["']zod["']/;
 
 function importedName(specifier: AstNode): string | undefined {
@@ -65,6 +66,29 @@ function describeOrderEdits(file: string, source: string, root: AstNode): Edit[]
   return edits;
 }
 
+function isSecretMark(call: MemberCall): boolean {
+  const arg = call.args[0];
+  return call.name === "describe" && call.args.length === 1 && arg?.type === "StringLiteral" && arg.value === "secret";
+}
+
+function overwrittenSecretCount(root: AstNode): number {
+  const calls = findAll(root, "CallExpression")
+    .map(memberCall)
+    .filter((call): call is MemberCall => call !== undefined);
+  const byReceiver = new Map<AstNode, MemberCall>();
+  for (const call of calls) byReceiver.set(call.object, call);
+  let count = 0;
+  for (const call of calls) {
+    if (!isSecretMark(call)) continue;
+    for (let next = byReceiver.get(call.call); next !== undefined && !WRAPPERS.has(next.name); next = byReceiver.get(next.call)) {
+      if (next.name !== "describe") continue;
+      if (next.args.length === 1 && !isSecretMark(next)) count++;
+      break;
+    }
+  }
+  return count;
+}
+
 interface ZodFile {
   file: string;
   source: string;
@@ -96,12 +120,28 @@ function scanZodFiles(ctx: SourceRuleContext, scan: (file: string, source: strin
     .filter(({ edits }) => edits.length > 0);
 }
 
-/** `zod/describe-order`: a `.describe()` followed by an object method such as `.strict()` or `.partial()`, or by `.or()`, `.and()`, an enum's `.extract()`/`.exclude()` or a tuple's `.rest()`, each of which in zod 4 returns a schema without the description, so a `"secret"` mark is lost; the fix moves the `.describe()` after the last such method. */
+/** `zod/describe-order`: a `.describe("secret")` that a later `.describe()` on the same node, with no wrapper such as `.optional()` between them, overwrites is reported without an edit, since which of the two the author means is not known; a `.describe()` followed by an object method such as `.strict()` or `.partial()`, or by `.or()`, `.and()`, an enum's `.extract()`/`.exclude()` or a tuple's `.rest()`, each of which in zod 4 returns a schema without the description, so a `"secret"` mark is lost; the fix moves the `.describe()` after the last such method. */
 export const zodDescribeOrderRule: SourceRule = {
   id: "zod/describe-order",
   needs: "source",
   check(ctx) {
-    return scanZodFiles(ctx, describeOrderEdits).map(({ file, edits }) =>
+    const overwritten = zodFiles(ctx).flatMap(({ file, root }) => {
+      const count = overwrittenSecretCount(root);
+      if (count === 0) return [];
+      return [
+        finding(
+          `zod/describe-order:${file}:overwritten`,
+          "zod/describe-order",
+          `calls .describe("secret") and then .describe() again on the same node (${count}x); the second description replaces the first, so the "secret" mark no longer applies`,
+          'set .describe("secret") at the end of the chain',
+          { file },
+          undefined,
+          upgradingDocs("zod-describe-order"),
+          "warning",
+        ),
+      ];
+    });
+    const moved = scanZodFiles(ctx, describeOrderEdits).map(({ file, edits }) =>
       finding(
         `zod/describe-order:${file}`,
         "zod/describe-order",
@@ -112,6 +152,7 @@ export const zodDescribeOrderRule: SourceRule = {
         upgradingDocs("zod-describe-order"),
       ),
     );
+    return [...moved, ...overwritten];
   },
 };
 
