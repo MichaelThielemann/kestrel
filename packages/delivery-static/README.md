@@ -10,8 +10,8 @@ path `site.pathOf` returns (default locale unprefixed unless `prefixPrimary`; a 
 set, is passed to `site@1` and its slug maps to `/`; without it the `site@1` provider's own rule applies,
 which for a routed type in `site-default` is the route's `home`, possibly none);
 other locales are removed. Outcome per
-locale in `delivery_publish_status` (`live` | `error` | `draft`, `path`, `error`, `publishedAt`); a failed
-render keeps the previous live output, but a locale that is published yet has no public path
+locale in `delivery_publish_status` (`live` | `error` | `draft`, `path`, `error`, `publishedAt`); a render that fails before
+it writes keeps the previous live output (a failed blob write can leave pages of earlier formats already replaced, see the render failure handling below), but a locale that is published yet has no public path
 (`state: "error"`, error `no public path`: it has no slug of its own in that locale, since a locale
 never takes another locale's slug, or `site.pathOf` answers `null` because another document holds the
 path) removes its previous output instead — that content is no longer
@@ -341,7 +341,9 @@ asks for nothing. `delivery.resumeStale` asks for the index files on every run, 
 dead-lettered export and removes a deleted page that never got its export, and asks for llms-full.txt again while
 its last export failed.
 
-A render that fails keeps the previous output (`state: "error"`), records `staleError` and is tried again after
+A render that fails keeps the previous output (`state: "error"`), except for a failed blob write: the pages of
+formats written before it, and a page whose gzip copy could not be written, can already hold the new render while the
+row reports `error` with the previous path. The failed render records `staleError` and is tried again after
 `dependencies.backoffSeconds`, up to `dependencies.maxAttempts` times; with `"events"`, set both to the event
 delivery's own values. A failed render of `delivery.publish` or `delivery.publishAll` marks its output the same
 way, as its first attempt: the loop renders it after the first backoff, and with `"events"` `delivery.resumeStale`
@@ -513,8 +515,20 @@ still succeeds and answers `orphans: 0`. It answers `{ released, swept, dispatch
 `undelivered` listing `{ type, locale, count }` for the outputs this pass unpublished (`locale` is `""` on a site
 without locales). `delivery.retryStale` gives outputs that failed `maxAttempts` times new attempts.
 `delivery.readStaleStatus` answers `{ stale, failed, rendering, unknown, oldestStaleAt, abandoned, exports,
-undelivered }`, with `undelivered` as `{ at, outputs }` for the outputs unpublished since the delivered types or
-locales last changed, or `null` when that change unpublished none.
+undelivered, orphans }`, with `undelivered` as `{ at, outputs }` for the outputs unpublished since the delivered types or
+locales last changed, or `null` when that change unpublished none, and `orphans` as `{ at, count, paths }` of the last
+orphan scan (see below), or `null` before the first one.
+
+`orphanScanSeconds` (default `86400`, `null` turns it off) sets how often the recovery pass looks for page outputs no
+status row owns, for example the files a lost render left or a hand copy put there. Once the one-time removal above
+is recorded as done, the first pass at least that long after the last scan lists everything under `prefix`, finds the
+paths exactly as the one-time removal does (same exceptions: the root page, `reservedPaths`, renderer assets, other
+sites below `prefix`) and records the time, the number of paths and the first 20 of them in `delivery_state`, so a
+restart does not list again. It never deletes: a scan that finds paths logs one warning, and `orphans` in
+`delivery.readStaleStatus` names them until the next scan replaces the result. The scan waits under the conditions of
+the one-time removal (no output marked, claimed or rendering, an output live, `delivery.checkBuild` run) and does not
+run with a `prefix` that does not end in `/`. Each scan costs one full `blobs.list(prefix)`, which on an S3 store
+is one listing request per 1000 keys, so raise the interval on a large prefix.
 
 Not included: CDN invalidation, a sitemap index for more than 50 000 URLs.
 
@@ -531,6 +545,7 @@ Not included: CDN invalidation, a sitemap index for more than 50 000 URLs.
 | `fallback` | boolean | no | `true` |
 | `reservedPaths` | array | no | `[]` |
 | `precompress` | boolean | no | `false` |
+| `orphanScanSeconds` | integer | no | `86400` |
 | `siteUrl` | string | no | – |
 | `sitemap` | boolean | no | `true` |
 | `robots` | union | no | `{}` |
@@ -570,7 +585,7 @@ Not included: CDN invalidation, a sitemap index for more than 50 000 URLs.
 | `delivery.requestIndexes` | Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full`) without running it here | – | – | – | – | 503 with dependencies.render "events": the export request could not be queued | – | no |
 | `delivery.resumeStale` | Release expired render claims, unpublish the outputs of types and locales that are no longer delivered, remove old tombstones and orphaned dependency sets, start the re-renders a stopped process or a lost job left marked, and ask for an index export | – | `result` | – | { released: integer, swept: integer, dispatched: integer, aged: integer, orphans: integer, undelivered: object[], … } | – | – | no |
 | `delivery.retryStale` | Reset the attempts of every output whose re-render failed maxAttempts times and start it again (adds `retried` to the result) | – | `result` | – | { retried: integer, … } | – | – | no |
-| `delivery.readStaleStatus` | How many outputs wait for a re-render, failed it, are rendering or have unknown dependencies, the oldest mark, the renders this process abandoned at the timeout, the last index and llms-full.txt exports, and the outputs unpublished because their type or locale is no longer delivered | – | `result` | – | { stale: integer, failed: integer, rendering: integer, unknown: integer, oldestStaleAt: number \| null, abandoned: integer, exports: object, undelivered: object \| null, … } | – | – | yes |
+| `delivery.readStaleStatus` | How many outputs wait for a re-render, failed it, are rendering or have unknown dependencies, the oldest mark, the renders this process abandoned at the timeout, the last index and llms-full.txt exports, and the outputs unpublished because their type or locale is no longer delivered | – | `result` | – | { stale: integer, failed: integer, rendering: integer, unknown: integer, oldestStaleAt: number \| null, abandoned: integer, exports: object, undelivered: object \| null, orphans: object \| null, … } | – | – | yes |
 | `delivery.readIndexFile:<arg>` | Answer <arg> as the last export stored it under the prefix, with the content type the export writes it with, its sha256 as ETag and `cache-control: no-cache`; no permission check (the file is public) and it never starts an export | – | `result` | – | – | 404 no <arg> has been exported; 503 the blob store could not be read | – | no |
 
 Pipelines in `examples/minimal` using these steps:

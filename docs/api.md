@@ -888,7 +888,7 @@ retried and never fails a save; its outcome (`at`, `entries`, `error`, `skipped`
 answer with 503 if `redirects.json` could not be written.
 
 The source is every row of the publish traffic light that serves a file — `live`, or `error` with a
-path, since a failed render keeps its previous output online — for every type configured under
+path, since a failed render keeps its previous output online (except that a failed blob write can leave earlier formats of the page already replaced) — for every type configured under
 `types`: drafts are absent, and a language only appears once it is itself published. For each row,
 the document is read; an empty `seo`/title field is filled from the default language only when the
 default language is itself published, the same rule `GET /site/*path` and static delivery apply.
