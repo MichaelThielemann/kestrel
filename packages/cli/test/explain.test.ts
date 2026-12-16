@@ -116,6 +116,37 @@ describe("kestrel explain", { timeout: 60_000 }, () => {
     ]);
   });
 
+  it("reports neither lane nor relayed when the manifest redacts a lanes record that is not marked as holding names", async () => {
+    const dir = withConfig("explain-lane-redacted", (source) =>
+      source.replace('{ use: "@michaelthielemann/kestrel-events-queue", config: { lanes: { slow: ["onB"] }, relayPipelines: ["onA"] } }', '{ use: "./modules/queue.ts", config: { lanes: { auth: ["onB"] } } }'),
+    );
+    writeFileSync(
+      join(dir, "modules", "queue.ts"),
+      [
+        'import { z } from "zod";',
+        'import { defineModule } from "@michaelthielemann/kestrel/defineModule";',
+        "export default defineModule({",
+        '  name: "events/queue",',
+        "  provides: [],",
+        "  requires: [],",
+        "  configSchema: z.object({ lanes: z.record(z.string(), z.array(z.string())).default({}) }).strict(),",
+        "  async setup() {",
+        "    return {};",
+        "  },",
+        "  triggers: { event: () => () => {} },",
+        "});",
+        "",
+      ].join("\n"),
+    );
+    const args = ["explain", "makeThing", "--root", dir, ...CONSENT, "--run-setup", "./modules/queue.ts"];
+    const json = await runCli([...args, "--json"]);
+    expect(json.code).toBe(0);
+    const graph = boundaryCast<ExplainGraph>(JSON.parse(json.stdout), "json");
+    expect(graph.events.find((e) => e.name === "thing.done")?.listeners.map((l) => l.delivery)).toEqual([{ mode: "queue" }, { mode: "queue" }]);
+    const text = await runCli(args);
+    expect(text.stdout).toContain("queue · lane unknown · relay unknown");
+  });
+
   describe("depth limit", () => {
     const DIAMOND = join(FIXTURES, "explain-diamond");
 
