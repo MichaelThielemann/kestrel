@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Blobstore, BlobstoreError, PutOptions } from "../blobstore.ts";
-import { customFailure, err, isErr, ok, type KestrelError, type Result } from "../errors.ts";
+import { customFailure, err, failure, isErr, ok, type KestrelError, type Result } from "../errors.ts";
 import type { Document, Persistence, PersistenceError, Schema } from "../persistence.ts";
 
 /** The collection that holds one storage version row per module. */
@@ -190,7 +190,8 @@ export interface RunReport {
 export interface RunOptions {
   storages: readonly ModuleStorage[];
   db: Persistence;
-  blobs: Blobstore;
+  /** The blob store the migrations reach; a module that keeps no blobs leaves it out, and a call to it then answers `TRANSIENT`. */
+  blobs?: Blobstore;
   blobOps?: BlobOps;
   apply: boolean;
   /** With `apply: false`, still write the version row of a module none of whose migrations found anything; the start-up guard sets it. */
@@ -345,8 +346,13 @@ async function writeVersion(db: Persistence, existing: StorageVersion | undefine
   return isErr(written) ? written : ok();
 }
 
+const noBlob = <T>(): Promise<Result<T, BlobstoreError>> => Promise.resolve(err(failure("TRANSIENT", "shape-migrations: this run was given no blob store, and a migration reached for one")));
+
+const NO_BLOBSTORE: Blobstore = { put: noBlob, get: noBlob, remove: noBlob, move: noBlob, list: noBlob };
+
 function contextOf(options: RunOptions): MigrationContext {
-  return { db: options.db, blobs: options.blobs, blobOps: options.blobOps ?? blobOpsOf(options.blobs), answers: options.answers ?? {}, now: options.now ?? Date.now };
+  const blobs = options.blobs ?? NO_BLOBSTORE;
+  return { db: options.db, blobs, blobOps: options.blobOps ?? blobOpsOf(blobs), answers: options.answers ?? {}, now: options.now ?? Date.now };
 }
 
 /**
@@ -471,10 +477,10 @@ export function refusalOf(run: ModuleRun, mode: StorageMigrationsMode): string |
  * question and a cleanup never run here; a pending cleanup is no reason to refuse. No migration is planned, so a
  * refusal costs only the migrations' `detect`. On data
  * that needs nothing the module's version row is recorded. The refusal is `STORAGE_REFUSED`, its message names
- * the migration ids and the command that runs them.
+ * the migration ids and the command that runs them. A module that keeps no blobs passes no `blobs`.
  */
-export async function guardStorage(storage: ModuleStorage, options: { db: Persistence; blobs: Blobstore; mode: StorageMigrationsMode; now?: () => number }): Promise<Result<ModuleRun, ShapeMigrationError>> {
-  const report = await runShapeMigrations({ storages: [storage], db: options.db, blobs: options.blobs, apply: options.mode === "apply", recordWhenCurrent: true, plan: false, blobWrites: false, ...(options.now === undefined ? {} : { now: options.now }) });
+export async function guardStorage(storage: ModuleStorage, options: { db: Persistence; blobs?: Blobstore; mode: StorageMigrationsMode; now?: () => number }): Promise<Result<ModuleRun, ShapeMigrationError>> {
+  const report = await runShapeMigrations({ storages: [storage], db: options.db, ...(options.blobs === undefined ? {} : { blobs: options.blobs }), apply: options.mode === "apply", recordWhenCurrent: true, plan: false, blobWrites: false, ...(options.now === undefined ? {} : { now: options.now }) });
   if (isErr(report)) return report;
   const run = report.value.modules[0]!;
   const refusal = refusalOf(run, options.mode);

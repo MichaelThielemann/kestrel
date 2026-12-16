@@ -112,9 +112,8 @@ a name another account holds in that form is `CONFLICT`. Creating or renaming to
 holds ignoring letter case is `CONFLICT` as well, so `Max` cannot be added beside `max`; an account may change
 the letter case of its own name. Every such `CONFLICT` carries `details.field: "username"`. Each account also
 stores its folded name (trimmed, NFC, lower case) in the unique column `usernameKey`, so two parallel requests
-cannot add `max` and `Max` side by side, and `importUser` refuses a folded match too. The module fills that column at
-start-up and refuses to start while two stored names fold alike; rename or delete all but one of them on the
-release that stored them (`kestrel upgrade data` lists them as `data/username-fold`). `login` looks at every account and takes the one named exactly as entered, else
+cannot add `max` and `Max` side by side, and `importUser` refuses a folded match too. On accounts stored before 7.0
+the storage migration `authn-multi:username-key` fills the column (see "Storage migrations"). `login` looks at every account and takes the one named exactly as entered, else
 the one named as the entry trimmed and in NFC, else the only one whose name matches it ignoring letter
 case as well, so `anna@example.org` signs in to `Anna@example.org`. When two or more accounts match only
 that way, nobody is signed in, after the same key derivation as for an unknown name. Names stored before
@@ -229,6 +228,21 @@ what the user wrote: `revisions.reassignAuthor` moves or anonymises their revisi
 `audit.anonymize` strips them from the audit log. The module itself deletes only the user row and
 their sessions; it knows nothing about revisions or audit entries.
 
+## Storage migrations
+
+`@michaelthielemann/kestrel-authn-multi/storage` exports `storage()`, the module's storage for
+`helpers/shape-migrations` of `kestrel-contracts`, and `migrations`. Its one migration,
+`authn-multi:username-key` (introduced in 7.0.0), fills in `usernameKey` on each account stored without it: the
+name trimmed, in Unicode NFC and in lower case. It writes no blob. While two stored names fold alike it fails and
+names the accounts; rename or delete all but one of each group on the release that stored them
+(`kestrel upgrade data` lists them as `data/username-fold`), then run it again.
+
+`storageMigrations` (default `check`) decides what setup does with such accounts: `check` refuses to start, naming
+the migration and how to run it; to read the rows it first adds the `usernameKey` column and the
+`kestrel_storage_versions` table to the database, so a refused start has written to it. `apply` runs the migration at
+start-up. Offline it runs with `kestrel upgrade migrate --db <file> --blobs-dir <dir>` or as part of `kestrel update`.
+A second run changes nothing.
+
 Not included: self-service registration, password reset by mail, login rate limiting (pipeline
 concerns), an e-mail field.
 
@@ -252,6 +266,7 @@ concerns), an e-mail field.
 | `recovery` | object | no | – |
 | `recovery.username` | string | no | – |
 | `recovery.passwordHash` | string | no | *(secret)* |
+| `storageMigrations` | enum | no | `"check"` |
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|

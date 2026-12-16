@@ -964,15 +964,6 @@ describe("authn/multi structured refusals", () => {
 });
 
 describe("authn/multi folded names", () => {
-  const legacySchema = { username: { type: "string" as const, unique: true }, passwordHash: "string" as const, roles: "json" as const, active: "boolean" as const, createdAt: "number" as const };
-
-  async function legacyUsers(names: string[]): Promise<Persistence> {
-    const db = createFakePersistence();
-    expectOk(await db.ensureCollection(USERS, legacySchema));
-    for (const username of names) expectOk(await db.createOne(USERS, { username, passwordHash: hashPassword("long-enough"), roles: [], active: true, createdAt: 1 }));
-    return db;
-  }
-
   it("lets only one of two parallel creations of names that differ in letter case through", async () => {
     const a = await createAuthnMulti(config, createFakePersistence());
     const race = await Promise.all([a.createUser({ username: "max", password: "long-enough" }), a.createUser({ username: "Max", password: "long-enough" })]);
@@ -988,25 +979,5 @@ describe("authn/multi folded names", () => {
     const refused = expectErr(await a.importUser({ id: "6f1c2a4e-8d3b-4c5a-9e7f-0a1b2c3d4e5f", username: "MAX", roles: [] }), "CONFLICT");
     expect(refused.details).toEqual({ reason: "username" });
     expect(refused.message).toContain('already exists as "max"');
-  });
-
-  it("fills in the folded name of accounts stored without it at start-up", async () => {
-    const db = await legacyUsers(["Anna", " Ben", "carl"]);
-    const a = await createAuthnMulti(config, db);
-    const rows = expectOk(await db.findMany<{ id: string; username: string; usernameKey: string }>(USERS, {}, { sort: { username: "asc" } })).items;
-    expect(rows.map((row) => [row.username, row.usernameKey])).toEqual([
-      [" Ben", "ben"],
-      ["Anna", "anna"],
-      ["carl", "carl"],
-    ]);
-    expect(expectErr(await a.createUser({ username: "ANNA", password: "long-enough" }), "CONFLICT").details).toEqual({ field: "username" });
-    await createAuthnMulti(config, db);
-    expect(expectOk(await db.count(USERS, {}))).toBe(3);
-  });
-
-  it("refuses to start on stored accounts whose names differ only in letter case, Unicode form or spaces, and names them", async () => {
-    const db = await legacyUsers(["max", "Max", "eve", "Eve "]);
-    await expect(createAuthnMulti(config, db)).rejects.toThrow(/setup refused.*"Max" \(.+\) and "max" \(.+\); "Eve " \(.+\) and "eve" \(.+\)|setup refused.*"Eve " \(.+\) and "eve" \(.+\); "Max" \(.+\) and "max" \(.+\)/);
-    await expect(createAuthnMulti(config, db)).rejects.toThrow(/data\/username-fold/);
   });
 });

@@ -237,7 +237,7 @@ kestrel upgrade migrate --db <copy of the database> --blobs-dir <copy of the blo
 whose collections the database holds, taken from the `./storage` export of the module package the
 project has installed (found from the project or from one of its direct dependencies), through the
 project's own `persistence-sqlite` and `blobstore-filesystem`, in order: `media-default:id-key-layout`,
-then `images-default:variant-slots`. The media prefix comes from `media-default`'s entry in
+then `images-default:variant-slots`; from 7.0 also `authn-multi:username-key`. The media prefix comes from `media-default`'s entry in
 `kestrel.config.ts`. When that file does not load by itself (it reads environment variables that
 are not set, or an import only a host package resolves), the module configs come through the
 project's host plugin; when that does not load them either, `migrate` stops with exit code `2`,
@@ -818,10 +818,12 @@ A three-part `scrypt$` hash in the config that checks no password, or that has f
 ### Account names that differ only by letter case
 
 authn-multi stores each account's name folded (trimmed, in Unicode NFC and in lower case) in the unique column
-`usernameKey` of `authn_users` and fills it at the first start of 7.0. Two stored names that fold alike, such as `max`
-and `Max`, stop that start with an error that names both accounts. Before the update, rename or delete all but one
-account of each group on the running release; [`data/username-fold`](#data-username-fold) lists them. The import of a
-user (`authn.importUser`, `authn.planImport`) compares names folded as well.
+`usernameKey` of `authn_users`. The storage migration `authn-multi:username-key` fills it in on the accounts stored
+before: `kestrel upgrade migrate` or `kestrel update` runs it, and so does the start with the module's
+`storageMigrations: "apply"`; with the default `check` the start refuses until it has run. Two stored names that fold
+alike, such as `max` and `Max`, make the migration fail with an error that names both accounts. Before the update,
+rename or delete all but one account of each group on the running release; [`data/username-fold`](#data-username-fold)
+lists them. The import of a user (`authn.importUser`, `authn.planImport`) compares names folded as well.
 
 ### Steps that read the identity
 
@@ -856,7 +858,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`data/json-body-limit`](#data-json-body-limit) | data | none (warning) | a stored document of a content collection whose columns add up to more than the JSON body limit (`http.maxJsonBodyBytes`, 1 MiB by default, or `http.maxBodyBytes` if smaller), which no editor can save from 7.0 on |
 | [`data/column-type`](#data-column-type) | data | none (error) | a field of the content model whose `persistence-sqlite` column is stored as the other kind of type, text against number, which 7.0 refuses to open |
 | [`data/password-hash`](#data-password-hash) | data | none (error / warning) | an `authn-multi` account whose stored password hash checks no password: a `scrypt$` hash with more than three parts, which can no longer sign in from 7.0 (error), or one that already fails on 6.x (warning) |
-| [`data/username-fold`](#data-username-fold) | data | none (error) | `authn-multi` accounts whose names differ only by letter case, Unicode form or surrounding spaces, on which authn-multi refuses to start from 7.0 |
+| [`data/username-fold`](#data-username-fold) | data | none (error) | `authn-multi` accounts whose names differ only by letter case, Unicode form or surrounding spaces, for which the storage migration `authn-multi:username-key` of 7.0 refuses to run |
 | [`data/undelivered-outputs`](#data-undelivered-outputs) | data | none (warning) | a `delivery-static` status row that is not `deleted` and whose type is not in `types` or whose locale is not in the content model's `locales`, which the first `delivery.resumeStale` of 7.0 unpublishes |
 | [`steps/closed-event-input`](#steps-closed-event-input) | source | manual | an event-triggered pipeline's step closes its input schema |
 | [`modules/emits`](#modules-emits) | source | ask / auto / manual (warning) | a local module's heuristic `.emit(` calls, undeclared in `emits` |
@@ -1385,7 +1387,7 @@ There is no fix. Give each account a new password before or after the update: an
 `data/username-fold` reads the `authn_users` collection of the copy, folds each stored name as authn-multi does from
 7.0 on (trimmed, in Unicode NFC and in lower case) and lists every group of two or more accounts that share a folded
 name, by user name and id, up to twenty groups. All groups make one error: authn-multi stores the folded name in a
-unique column and refuses to start while such a group exists. A collection the project does not have, or one without
+unique column, and its storage migration `authn-multi:username-key` refuses to fill it while such a group exists. A collection the project does not have, or one without
 a `username` column, is not read.
 
 There is no fix. Before the update, rename or delete all but one account of each group on the running release, with

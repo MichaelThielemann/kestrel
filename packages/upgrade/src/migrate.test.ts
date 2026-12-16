@@ -366,6 +366,7 @@ describe("kestrel upgrade migrate on the 5.8.1 data", () => {
     expect(slots.every((slot) => typeof slot === "string")).toBe(true);
     expect(new Set(slots).size).toBe(slots.length);
     expect(rows(copy.db, "SELECT module, version FROM kestrel_storage_versions ORDER BY module")).toEqual([
+      { module: "authn/multi", version: "7.0.0" },
       { module: "images/default", version: "6.0.0" },
       { module: "media/default", version: "6.0.0" },
     ]);
@@ -379,6 +380,7 @@ describe("kestrel upgrade migrate on the 5.8.1 data", () => {
     expect(again.code).toBe(0);
     const report = boundaryCast<MigrateReport>(JSON.parse(again.out), "json");
     expect(report.modules.map((m) => [m.module, m.state, m.migrations.length])).toEqual([
+      ["authn/multi", "current", 0],
       ["media/default", "current", 0],
       ["images/default", "current", 0],
     ]);
@@ -506,12 +508,13 @@ describe("kestrel upgrade migrate on the 5.8.1 data", () => {
     expect(run.code, run.errors).toBe(0);
     const report = boundaryCast<MigrateReport>(JSON.parse(run.out), "json");
     expect(report.modules.map((m) => [m.module, m.state])).toEqual([
+      ["authn/multi", "migrated"],
       ["media/default", "migrated"],
       ["images/default", "migrated"],
     ]);
     expect(report.notes.some((n) => n.includes("--originals-gone") && n.includes("7 item(s)") && n.includes("trash"))).toBe(true);
     expect(rows(copy.db, "SELECT DISTINCT status FROM media_items")).toEqual([{ status: "trashed" }]);
-    expect(rows(copy.db, "SELECT module FROM kestrel_storage_versions ORDER BY module").map((r) => r.module)).toEqual(["images/default", "media/default"]);
+    expect(rows(copy.db, "SELECT module FROM kestrel_storage_versions ORDER BY module").map((r) => r.module)).toEqual(["authn/multi", "images/default", "media/default"]);
     expect((await cli(["migrate", "--root", PROJECT, "--db", copy.db, "--blobs-dir", copy.blobs, "--plan"])).code).toBe(0);
   });
 

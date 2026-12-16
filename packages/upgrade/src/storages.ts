@@ -24,6 +24,7 @@ export interface StoragePackage {
 export const STORAGE_PACKAGES: readonly StoragePackage[] = [
   { package: "@michaelthielemann/kestrel-media-default", collections: ["media_items"] },
   { package: "@michaelthielemann/kestrel-images-default", collections: ["images_variants", "images_retired"] },
+  { package: "@michaelthielemann/kestrel-authn-multi", collections: ["authn_users"] },
 ];
 
 /** A package whose collections the database holds but whose `./storage` export could not be loaded from the project. */

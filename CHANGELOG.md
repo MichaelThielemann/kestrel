@@ -341,10 +341,13 @@ section and later are checked against the rule reference.
   Upgrade rule: none, by hand
 - `authn-multi`: each account stores its name trimmed, in Unicode NFC and in lower case in the new unique column
   `usernameKey` of `authn_users`, so two parallel `createUser` calls for `max` and `Max` can no longer both succeed.
-  The module fills the column at start-up and refuses to start (`setup-failed`) while two stored names fold alike,
-  naming the accounts; 6.x kept such accounts side by side. `importUser` refuses, and `planImport` matches, a name
-  that folds like a stored one; both compared the name as stored before. Before the update, rename or delete all but
-  one account of each group on the running release; `kestrel upgrade data` lists them.
+  The storage migration `authn-multi:username-key` fills the column; the module takes `storageMigrations: "check" |
+  "apply"` (default `check`), so it refuses to start on accounts stored without the column until `kestrel upgrade
+  migrate`, `kestrel update` or `storageMigrations: "apply"` has run it. The migration refuses while two stored names
+  fold alike and names the accounts; 6.x kept such accounts side by side. `importUser` refuses, and `planImport`
+  matches, a name that folds like a stored one; both compared the name as stored before. Before the update, rename or
+  delete all but one account of each group on the running release; `kestrel upgrade data` lists them.
+  Storage migration: authn-multi:username-key
   Upgrade rule: `data/username-fold`
 - `backup-blobstore`: `source` is required. A module entry without it fails `boot()` with `invalid-module-config`; 6.x
   uploaded `file` itself and logged one warning at setup, which is gone. Next to a running `persistence-sqlite` the
@@ -373,6 +376,9 @@ section and later are checked against the rule reference.
 
 ### Added
 
+- `contracts`: `helpers/user-names` holds `canonicalName`, `foldName` and `foldedNameClashes`, the name forms
+  `authn-multi` stores and compares. `guardStorage` and `runShapeMigrations` of `helpers/shape-migrations` take
+  `blobs` as optional, for a module that keeps no blobs; a migration that reaches for one then gets `TRANSIENT`.
 - `upgrade`: `zod/describe-order` also reports, as a warning without an edit, a `.describe("secret")` that a later
   `.describe(…)` on the same node overwrites with no wrapper such as `.optional()` between them; zod keeps only the
   last description, so the mark is lost. Set `.describe("secret")` at the end of the chain.

@@ -2,17 +2,20 @@ import { createHash, randomBytes } from "node:crypto";
 import type { Authn, AuthnError, Identity } from "@michaelthielemann/kestrel-contracts/authn";
 import type { Authz } from "@michaelthielemann/kestrel-contracts/authz";
 import { customFailure, err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
-import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Document, Persistence, Schema } from "@michaelthielemann/kestrel-contracts/persistence";
 import { checkPasswordHash, hashPassword, hashPasswordAsync, malformedHashError, SCRYPT2_PARAMS, verifyParsedPassword, weakerThan, type ParsedPasswordHash, type PasswordHashFormat } from "@michaelthielemann/kestrel-contracts/helpers/password";
 import { requestToken, type SessionCookieOptions } from "@michaelthielemann/kestrel-contracts/helpers/session";
 import { isGeneratedId } from "@michaelthielemann/kestrel-contracts/helpers/transfer";
 import type { ImportCheck } from "@michaelthielemann/kestrel-contracts/transferContext";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
-import { backfillUsernameKeys, canonicalName, foldName, isNameConflict, pickUser, usernameTaken } from "./names.ts";
+import { canonicalName, foldName } from "@michaelthielemann/kestrel-contracts/helpers/user-names";
+import { isNameConflict, pickUser, usernameTaken } from "./names.ts";
 
 export { hashPassword, verifyPassword, verifyPasswordAsync } from "@michaelthielemann/kestrel-contracts/helpers/password";
 
 export const USERS = "authn_users";
+/** The schema of {@link USERS}; `username` and `usernameKey` are unique. */
+export const USERS_SCHEMA: Schema = { username: { type: "string", unique: true }, usernameKey: { type: "string", unique: true }, passwordHash: "string", roles: "json", active: "boolean", createdAt: "number" };
 export const SESSIONS = "authn_sessions";
 /** One row per applied `recovery` value, keyed by a digest of its name and hash, so a restart with the same value changes nothing. */
 export const RECOVERIES = "authn_recoveries";
@@ -178,9 +181,8 @@ function checkImported(user: ImportedUser): Result<string, KestrelError<"VALIDAT
 }
 
 export async function createAuthnMulti(config: Config, db: Persistence, now: () => number = Date.now, authz?: Authz, logger?: Logger): Promise<AuthnMulti> {
-  const usersReady = await db.ensureCollection(USERS, { username: { type: "string", unique: true }, usernameKey: { type: "string", unique: true }, passwordHash: "string", roles: "json", active: "boolean", createdAt: "number" });
+  const usersReady = await db.ensureCollection(USERS, USERS_SCHEMA);
   if (isErr(usersReady)) throw new Error(`authn/multi: setup failed: ${usersReady.error.message}`);
-  await backfillUsernameKeys(db, USERS);
   const sessionsReady = await db.ensureCollection(SESSIONS, { userId: "string", expiresAt: "number", authTime: "number", lastSeenAt: "number" });
   if (isErr(sessionsReady)) throw new Error(`authn/multi: setup failed: ${sessionsReady.error.message}`);
   const recoveriesReady = await db.ensureCollection(RECOVERIES, { appliedAt: "number" });

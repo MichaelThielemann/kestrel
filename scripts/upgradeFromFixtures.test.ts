@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { boundaryCast } from "../packages/core/src/cast.ts";
+import { foldName } from "../packages/contracts/src/helpers/user-names.ts";
 import type { UpgradeReport } from "../packages/upgrade/src/report.ts";
 import type { MigrateReport } from "../packages/upgrade/src/migrate.ts";
 import { sanitizeSvg } from "../packages/sanitize-svg/impl.ts";
@@ -59,7 +60,7 @@ describe.each(FIXTURE_VERSIONS)("upgrading the data of %s to this release", (ver
     const duplicates = manifest.duplicatedVariant;
     if (duplicates !== undefined) expect(query(db, `SELECT COUNT(*) AS n FROM images_variants WHERE mediaId = '${duplicates.mediaId}' AND size = '${duplicates.size}'`)).toEqual([{ n: 1 }]);
     for (const [table, count] of Object.entries(manifest.collections)) {
-      const expected = table === "images_variants" && duplicates !== undefined ? count - (duplicates.rows - 1) : count;
+      const expected = table === "images_variants" && duplicates !== undefined ? count - (duplicates.rows - 1) : table === "kestrel_storage_versions" ? count + 1 : count;
       expect(query(db, `SELECT COUNT(*) AS n FROM "${table}"`), table).toEqual([{ n: expected }]);
     }
   };
@@ -76,6 +77,7 @@ describe.each(FIXTURE_VERSIONS)("upgrading the data of %s to this release", (ver
     expect(run.code, run.errors).toBe(0);
     const report = boundaryCast<MigrateReport>(JSON.parse(run.out), "json");
     expect(report.modules.map((m) => [m.module, m.state])).toEqual([
+      ["authn/multi", "migrated"],
       ["media/default", "migrated"],
       ["images/default", "migrated"],
     ]);
@@ -106,21 +108,28 @@ describe.each(FIXTURE_VERSIONS)("upgrading the data of %s to this release", (ver
     migratedState = { database: databaseState(db), blobs: after };
   });
 
-  it.runIf(!previousMajor)("finds nothing to convert in a copy with kestrel upgrade migrate, past the lock file of the stopped instance", async () => {
+  it.runIf(!previousMajor)("converts only the account names of a copy with kestrel upgrade migrate, past the lock file of the stopped instance", async () => {
     const plan = await cli([...migrateArgs, "--plan", "--json"]);
-    expect(plan.code, plan.errors).toBe(0);
+    expect(plan.code, plan.errors).toBe(1);
     expect(boundaryCast<MigrateReport>(JSON.parse(plan.out), "json").modules.map((m) => [m.module, m.state, m.migrations.length])).toEqual([
+      ["authn/multi", "pending", 1],
       ["media/default", "current", 0],
       ["images/default", "current", 0],
     ]);
     const run = await cli([...migrateArgs, "--json"]);
     expect(run.code, run.errors).toBe(0);
     expect(boundaryCast<MigrateReport>(JSON.parse(run.out), "json").modules.map((m) => [m.module, m.state, m.migrations.length])).toEqual([
+      ["authn/multi", "migrated", 1],
       ["media/default", "current", 0],
       ["images/default", "current", 0],
     ]);
     expect(readFileSync(sidecar, "utf8")).toBe(leftoverLock);
-    expect(databaseState(db)).toEqual(stateBefore);
+    const { authn_users: usersAfter, kestrel_storage_versions: versionsAfter, ...restAfter } = databaseState(db);
+    const { authn_users: usersBefore, kestrel_storage_versions: versionsBefore, ...restBefore } = stateBefore;
+    expect(restAfter).toEqual(restBefore);
+    const rowsOf = (rows: unknown): Array<Record<string, unknown>> => boundaryCast<Array<Record<string, unknown>>>(rows, "json");
+    expect(rowsOf(usersAfter)).toEqual(rowsOf(usersBefore).map((row) => ({ ...row, usernameKey: foldName(String(row.username)) })));
+    expect(rowsOf(versionsAfter).filter((row) => row.module !== "authn/multi")).toEqual(rowsOf(versionsBefore));
     expect(hashes(blobs)).toEqual(originalsBefore);
     for (const row of query(db, "SELECT id, key FROM media_items")) expect(String(row.key)).toMatch(new RegExp(`^media/${String(row.id)}/[^/]+$`));
     expectSlotsAndCounts();
@@ -131,6 +140,7 @@ describe.each(FIXTURE_VERSIONS)("upgrading the data of %s to this release", (ver
     const plan = await cli([...migrateArgs, "--plan", "--json"]);
     expect(plan.code).toBe(0);
     expect(boundaryCast<MigrateReport>(JSON.parse(plan.out), "json").modules.map((m) => [m.module, m.state, m.migrations.length])).toEqual([
+      ["authn/multi", "current", 0],
       ["media/default", "current", 0],
       ["images/default", "current", 0],
     ]);
@@ -193,7 +203,7 @@ describe.each(FIXTURE_VERSIONS)("upgrading the data of %s to this release", (ver
     if (recoveriesBefore !== null) expect(query(db, "SELECT * FROM authn_recoveries ORDER BY id")).toEqual(recoveriesBefore);
     const users = query(db, "SELECT username, usernameKey FROM authn_users ORDER BY username");
     expect(users.length, `the ${version} accounts`).toBeGreaterThanOrEqual(2);
-    for (const user of users) expect(user.usernameKey, `the folded name of ${String(user.username)}, filled in at the first start`).toBe(String(user.username).normalize("NFC").trim().toLowerCase());
+    for (const user of users) expect(user.usernameKey, `the folded name of ${String(user.username)}, filled in at the first start`).toBe(foldName(String(user.username)));
   }, 60_000);
 
   it("names as site media leftovers only the 5.x export copies media.syncPublic left next to its own copies", async () => {

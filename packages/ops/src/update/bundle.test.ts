@@ -10,7 +10,7 @@ import { OpsError } from "../errors.ts";
 import { runUpdate } from "./command.ts";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
-const LINKED = { "kestrel-ops": "ops", "kestrel-target-cloudfoundry": "target-cloudfoundry", "kestrel-media-default": "media-default", "kestrel-images-default": "images-default", "kestrel-persistence-sqlite": "persistence-sqlite", "kestrel-sanitize-svg": "sanitize-svg" };
+const LINKED = { "kestrel-ops": "ops", "kestrel-target-cloudfoundry": "target-cloudfoundry", "kestrel-media-default": "media-default", "kestrel-images-default": "images-default", "kestrel-authn-multi": "authn-multi", "kestrel-persistence-sqlite": "persistence-sqlite", "kestrel-sanitize-svg": "sanitize-svg" };
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -34,7 +34,7 @@ function project(manifest = "deploy/manifest.yml"): string {
   return root;
 }
 
-const PRESET_BRINGS = { "kestrel-media-default": "media-default", "kestrel-images-default": "images-default", "kestrel-persistence-sqlite": "persistence-sqlite", "kestrel-sanitize-svg": "sanitize-svg" };
+const PRESET_BRINGS = { "kestrel-media-default": "media-default", "kestrel-images-default": "images-default", "kestrel-authn-multi": "authn-multi", "kestrel-persistence-sqlite": "persistence-sqlite", "kestrel-sanitize-svg": "sanitize-svg" };
 
 function presetProject(): string {
   const base = mkdtempSync(join(realpathSync(tmpdir()), "kestrel-ops-update-bundle-preset-"));
@@ -70,9 +70,9 @@ describe("the update bundle", () => {
     const info = boundaryCast<BundleInfo>(JSON.parse(readFileSync(join(dir, "bundle.json"), "utf8")), "json");
     expect(info.release.versions).toEqual(Object.fromEntries(Object.entries(LINKED).map(([name, pkg]) => [`@michaelthielemann/${name}`, version(pkg)]).sort(([a = ""], [b = ""]) => (a < b ? -1 : 1))));
     expect(info.release.lockfileSha256).toMatch(/^[0-9a-f]{64}$/);
-    expect(info).toMatchObject({ hostFacts: host, releaseRoot: "..", manifests: ["deploy/manifest.yml"], storagePackages: ["@michaelthielemann/kestrel-images-default", "@michaelthielemann/kestrel-media-default"] });
+    expect(info).toMatchObject({ hostFacts: host, releaseRoot: "..", manifests: ["deploy/manifest.yml"], storagePackages: ["@michaelthielemann/kestrel-authn-multi", "@michaelthielemann/kestrel-images-default", "@michaelthielemann/kestrel-media-default"] });
     expect(readFileSync(join(dir, "deploy", "manifest.yml"), "utf8")).toContain("KESTREL_MIGRATIONS: check");
-    for (const name of ["kestrel-ops", "kestrel-target-cloudfoundry", "kestrel-media-default", "kestrel-images-default", "kestrel-persistence-sqlite", "kestrel-sanitize-svg", "kestrel", "kestrel-contracts"]) {
+    for (const name of ["kestrel-ops", "kestrel-target-cloudfoundry", "kestrel-media-default", "kestrel-images-default", "kestrel-authn-multi", "kestrel-persistence-sqlite", "kestrel-sanitize-svg", "kestrel", "kestrel-contracts"]) {
       expect(existsSync(join(dir, "node_modules", "@michaelthielemann", name, "package.json")), name).toBe(true);
     }
     expect(Object.keys(info.packages)).toEqual(expect.arrayContaining(["@michaelthielemann/kestrel-persistence-sqlite", "@michaelthielemann/kestrel-sanitize-svg"]));
@@ -115,7 +115,7 @@ describe("the update bundle", () => {
     expect(facts.versions).toMatchObject({ "@michaelthielemann/kestrel-media-default": version("media-default"), "@michaelthielemann/kestrel-images-default": version("images-default") });
     const { dir } = writeBundle(root, root);
     const info = boundaryCast<BundleInfo>(JSON.parse(readFileSync(join(dir, "bundle.json"), "utf8")), "json");
-    expect(info.storagePackages).toEqual(["@michaelthielemann/kestrel-images-default", "@michaelthielemann/kestrel-media-default"]);
+    expect(info.storagePackages).toEqual(["@michaelthielemann/kestrel-authn-multi", "@michaelthielemann/kestrel-images-default", "@michaelthielemann/kestrel-media-default"]);
     expect(info.release.versions).toMatchObject({ "@michaelthielemann/kestrel-media-default": version("media-default") });
     for (const name of Object.keys(PRESET_BRINGS)) expect(existsSync(join(dir, "node_modules", "@michaelthielemann", name, "package.json")), name).toBe(true);
   }, 120_000);

@@ -59,7 +59,9 @@ reached through an injected `BlobOps` (`copy`, `head`); `blobOpsOf(blobstore)` b
 data in an old form with `STORAGE_REFUSED`, naming the migrations and the command that runs them;
 `apply` also runs the migrations that write no blobs. A migration that writes blobs, an `ask`
 migration with a question and a cleanup never run at start-up; a pending cleanup is no reason to
-refuse. The guard plans no migration, so a refusal costs only `detect`.
+refuse. The guard plans no migration, so a refusal costs only `detect`. A module that keeps no blobs, such as
+`authn-multi`, passes no `blobs` to `guardStorage` or `runShapeMigrations`; a migration that reaches for one then
+gets `TRANSIENT`.
 `helpers/session` is what an authn module shares with the others for browser sessions:
 `requestToken` reads a request's bearer token or session cookie (`__Host-kestrel_token`, or the name
 `sessionCookieName(secure)` gives) and says which it was,
@@ -202,7 +204,9 @@ the `authn.identifyActor` step an authn module builds on its own user lookup),
 `verifyParsedPassword`, `verifyPassword`, `verifyPasswordAsync`, `weakerThan`, `SCRYPT_PARAMS`, `SCRYPT2_PARAMS`,
 `MAX_SCRYPT_MEMORY`),
 `helpers/content-schema` (`documentSchema`, `fieldSchema`, `contentFieldDefinition` — a content field given as `"text"` or as
-`{ type, … }` in its object form), `helpers/guards` (`isRecord` — a plain object, never an array or `null` — and
+`{ type, … }` in its object form), `helpers/user-names` (`canonicalName`, `foldName`, `foldedNameClashes` — an
+account name trimmed and in Unicode NFC, the same also in lower case, and the groups of accounts whose names fold
+alike), `helpers/guards` (`isRecord` — a plain object, never an array or `null` — and
 `deepEqual`, structural equality of JSON-like values only: a `Date` or `Map` compares as a plain record). `core`,
 `openapi`, `cli`, `upgrade` and `images-default/framing` keep their own `isRecord`: the first four cannot or must not
 depend on this package at runtime (`upgrade` has to run against a project still on an older `contracts`), and

@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import { foldedNameClashes } from "@michaelthielemann/kestrel-contracts/helpers/user-names";
 import { existingColumns } from "./dataColumns.ts";
 import { passwordHashFindings } from "./dataPasswordHash.ts";
 import type { Finding } from "./report.ts";
@@ -13,23 +14,14 @@ interface UserRow {
   username: unknown;
 }
 
-function fold(name: string): string {
-  return name.normalize("NFC").trim().toLowerCase();
-}
-
 function clashingGroups(file: string): string[][] {
   const columns = existingColumns(file, COLLECTION);
   if (columns === undefined || !columns.has("username")) return [];
   const db = new DatabaseSync(file, { readOnly: true });
   try {
     const rows = boundaryCast<UserRow[]>(db.prepare(`SELECT id, username FROM ${COLLECTION} ORDER BY username, id`).all(), "host");
-    const groups = new Map<string, string[]>();
-    for (const row of rows) {
-      if (typeof row.username !== "string") continue;
-      const key = fold(row.username);
-      groups.set(key, [...(groups.get(key) ?? []), `"${row.username}" (${String(row.id)})`]);
-    }
-    return [...groups.values()].filter((names) => names.length > 1);
+    const named = rows.flatMap((row) => (typeof row.username === "string" ? [{ username: row.username, id: String(row.id) }] : []));
+    return foldedNameClashes(named).map((group) => group.map((account) => `"${account.username}" (${account.id})`));
   } finally {
     db.close();
   }

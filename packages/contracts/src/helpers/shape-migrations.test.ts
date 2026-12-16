@@ -251,6 +251,16 @@ describe("shape-migrations: the run loop", () => {
     expect(expectOk(await storageVersionOf(db, "things/default"))).toMatchObject({ version: "6.0.0" });
   });
 
+  it("runs without a blob store for a module that keeps no blobs, and answers a migration that reaches for one with TRANSIENT", async () => {
+    const db = createFakePersistence();
+    expect(expectOk(await guardStorage(storage("things/default", []), { db, mode: "check" })).state).toBe("recorded");
+    const reaching: ShapeMigration = { ...moveThings(), blobWrites: false, detect: async (ctx) => {
+      const got = await ctx.blobs.get("any");
+      return isErr(got) ? got : ok({ pending: 0, sample: [] });
+    } };
+    expect(expectErr(await guardStorage(storage("blobless/default", [reaching]), { db, mode: "check" }), "TRANSIENT").message).toContain("no blob store");
+  });
+
   it("runs only the migrations introduced after the stored version", async () => {
     const order: string[] = [];
     const db = createFakePersistence();

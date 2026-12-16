@@ -1231,6 +1231,15 @@
               ],
               "additionalProperties": false,
               "description": "Emergency access after a lockout: at the next start, sets passwordHash on the existing account named username and ends its sessions, once per value; remove it once the account has signed in"
+            },
+            "storageMigrations": {
+              "type": "string",
+              "enum": [
+                "check",
+                "apply"
+              ],
+              "default": "check",
+              "description": "What setup does with stored data in an older storage shape: \"check\" refuses to start and names the migration, \"apply\" runs authn-multi:username-key at start-up"
             }
           },
           "additionalProperties": false
@@ -1390,6 +1399,17 @@
             "status": "missing",
             "value": null,
             "redacted": true
+          },
+          {
+            "path": "storageMigrations",
+            "type": "enum",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": "check",
+            "redacted": false,
+            "default": "check"
           }
         ]
       },
