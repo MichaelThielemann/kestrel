@@ -313,6 +313,11 @@ Not every file under `packages/contracts/src/` is a contract plus its test. The 
   runtime counterpart and may change independently. **`helpers/persistence.owned`,
   `helpers/mediaType`, `helpers/blocks`, `helpers/content-schema`, `helpers/guards`, `helpers/content-locale`, `helpers/step-argument`, `helpers/json-schema`, `helpers/html-allowlist`, `helpers/process-lock` and `helpers/restore-sidecar`**, documented in
   `packages/contracts/README.md`, are pure helpers shared by modules — not contracts either.
+- **Content writes in a booted manifest** (`helpers/content-writes.ts`): `isContentWrite` tells a stored document
+  from a read by a `content@1` step's `describe()`, `contentChangeOf` sorts a step into a save, a removal or a
+  translation removal, and `missingWriteCompanions` lists the pipelines that change a type without a module's
+  companion step for it, shaped for `kestrel.warn`. `revisions-default`, `references-default` and `links-default`
+  warn from `attach` with it; a pure helper, not a contract.
 
 ## Reads a render can see
 

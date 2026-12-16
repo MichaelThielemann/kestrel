@@ -1013,7 +1013,10 @@ an unexpected throw shows only `"<pipeline>/<step>: unexpected <ErrorName>"`, an
 leaves the log. `warnings` carries the non-fatal conditions boot found (`BootWarning`, e.g. an
 event trigger whose event no pipeline emits): `{ code, message, ...context }`, every context field
 a string; a client must render a `code` it does not recognize generically. A boot warning never
-influences readiness or `health()`.
+influences readiness or `health()`. A `module-warning` additionally names the `module` and its `check`;
+`revisions/default`, `references/default` and `links/default` report `write-without-revision`,
+`write-without-reference-index` and `write-without-link-index` with the `pipeline` that changes documents of a type
+they keep without their step for it (see [Companions of a Content Write](pipelines.md#companions-of-a-content-write)).
 
 | Method | Path | Response |
 |---|---|---|
