@@ -300,7 +300,7 @@ async function settled(example: Example): Promise<void> {
 
 for (const mode of ["direct", "queue"] as const) {
   describe(`examples/minimal dependent pages (${mode === "direct" ? "events-direct, background loop" : "events-queue, render jobs"})`, () => {
-    it("a changed speaker two references away updates the exported page without saving the page, and a draft is never published", async () => {
+    it("a changed speaker two references away updates the exported page without saving the page", async () => {
       const example = await bootExample({ mode });
       try {
         const ids = await seed(example);
@@ -314,16 +314,35 @@ for (const mode of ["direct", "queue"] as const) {
         await pollUntil(() => (page(example, "/programm") ?? "").includes("<li>Grace H.</li>") && (page(example, "/en/program") ?? "").includes("<li>Grace H.</li>"));
         expect(boundaryCast<{ updatedAt: number }>(await call(example, "readPage", { token: ids.token, params: { id: ids.programm } }), "json").updatedAt).toBe(pageBefore);
         expect(mtime(example, "/info")).toBe(infoBefore);
+      } finally {
+        await example.dispose();
+      }
+    }, 30_000);
 
+    it("a speaker published later appears on the exported page, and a draft page is never published", async () => {
+      const example = await bootExample({ mode });
+      try {
+        const ids = await seed(example);
+        await settled(example);
         await call(example, "updateSpeaker", { token: ids.token, params: { id: ids.linus }, body: { status: "published" } });
         await pollUntil(() => (page(example, "/programm") ?? "").includes("<li>Linus</li>"));
-
-        await call(example, "updateLineup", { token: ids.token, params: { id: ids.lineup }, body: { headliner: ids.grace } });
-        await pollUntil(() => (page(example, "/programm") ?? "").includes("<li>Grace H.</li><li>Grace H.</li>"));
 
         await settled(example);
         expect(page(example, "/entwurf")).toBeNull();
         expect(example.reading.calls).not.toContain("/entwurf");
+      } finally {
+        await example.dispose();
+      }
+    }, 30_000);
+
+    it("a changed lineup headliner updates the exported page", async () => {
+      const example = await bootExample({ mode });
+      try {
+        const ids = await seed(example);
+        await settled(example);
+        await call(example, "updateLineup", { token: ids.token, params: { id: ids.lineup }, body: { headliner: ids.grace } });
+        await pollUntil(() => (page(example, "/programm") ?? "").includes("<li>Grace</li><li>Grace</li>"));
+        await settled(example);
       } finally {
         await example.dispose();
       }
