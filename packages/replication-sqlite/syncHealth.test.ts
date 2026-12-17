@@ -252,6 +252,7 @@ describe("replication/sqlite health for the size of the database", () => {
     blobs.mode = "failing";
     for (let i = 0; i < 3; i++) {
       advance(MINUTE);
+      insert();
       expectErr(await repl.sync(), "TRANSIENT");
     }
     const note = noteOf(repl.health());

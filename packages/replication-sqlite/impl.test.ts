@@ -611,26 +611,26 @@ describe("replication/sqlite generation order, seal and other writers", () => {
     const first = setup({}, { blobs, clock, logger: firstLog.logger });
     first.insert(1);
     expectOk(await first.repl.sync());
-    clock.advance(5_000);
+    clock.advance(5 * 60_000);
     const secondLog = warningLogger();
     const second = setup({}, { blobs, clock, logger: secondLog.logger });
     second.insert(1);
     expectOk(await second.repl.sync());
     expect(second.repl.health()).toEqual({ ok: true });
 
-    clock.advance(5_000);
+    clock.advance(5 * 60_000);
     first.insert(1);
     expectOk(await first.repl.sync());
     expect(first.repl.health()).toEqual({ ok: true, note: expect.stringContaining("another process writes to this replica") as unknown });
     expect(firstLog.warnings).toEqual([{ message: expect.stringContaining("another process writes to this replica") as unknown, data: expect.objectContaining({ key: expect.stringContaining("/snapshot.db") as unknown }) as unknown }]);
 
-    clock.advance(5_000);
+    clock.advance(5 * 60_000);
     second.insert(1);
     expectOk(await second.repl.sync());
     expect(second.repl.health()).toEqual({ ok: true, note: expect.stringContaining("another process writes to this replica") as unknown });
     expect(secondLog.warnings).toEqual([{ message: expect.stringContaining("another process writes to this replica") as unknown, data: expect.objectContaining({ key: expect.stringContaining("/wal/") as unknown }) as unknown }]);
 
-    clock.advance(5_000);
+    clock.advance(5 * 60_000);
     first.insert(1);
     expectOk(await first.repl.sync());
     expect(firstLog.warnings).toHaveLength(1);
@@ -855,11 +855,11 @@ describe("replication/sqlite acknowledgement of a placed restore", () => {
     const first = setup({}, { blobs, clock, logger: { ...silentLogger, warn: (message) => log.push(message) } });
     first.insert(1);
     expectOk(await first.repl.sync());
-    clock.advance(5_000);
+    clock.advance(5 * 60_000);
     const second = start(blobs, clock);
     second.insert(1);
     expectOk(await second.replication.sync());
-    clock.advance(5_000);
+    clock.advance(5 * 60_000);
     first.insert(1);
     expectOk(await first.repl.sync());
     expect(first.repl.health()).toEqual({ ok: true, note: expect.stringContaining("another process writes to this replica") as unknown });

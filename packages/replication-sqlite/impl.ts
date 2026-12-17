@@ -146,6 +146,11 @@ export interface Applied {
 }
 
 export interface Replication {
+  /**
+   * Ships the new frames, then checkpoints and snapshots when due. The first sync, and the first one after the last
+   * successful retention listing is five minutes old, lists the replica, notes another process writing into it and
+   * removes the generations past retention; every other sync lists nothing and answers `pruned: 0`.
+   */
   sync(): Promise<Result<{ generation: string; shippedBytes: number; frames: number; checkpointed: boolean; pruned: number }, BlobstoreError>>;
   /**
    * Ships every committed frame the replica lacks, then writes `sealed.json` into the current generation, once; a
@@ -259,6 +264,7 @@ function measuredBytes(file: string): number | null {
 }
 
 const SYNC_INTERVALS_BEHIND = 3;
+const RETENTION_LISTING_MS = 5 * 60_000;
 const SYNC_CALLS_KEPT = 5;
 const SYNC_BEHIND_LOG = "replication/sqlite: no sync has succeeded for several sync intervals; changes since the last successful sync are lost if this disk is lost";
 const SYNC_CAUGHT_UP_LOG = "replication/sqlite: syncs succeed again";
@@ -1102,11 +1108,14 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
   }, options.checkIntervalMs ?? 1000);
   timer.unref();
 
+  let retentionListedAt: number | null = null;
   const prune = async (): Promise<Result<number, BlobstoreError>> => {
+    if (retentionListedAt !== null && now() - retentionListedAt < RETENTION_LISTING_MS) return ok(0);
     const mark = listing.mark();
     const list = await unlessStopped(listReplica(blobs, config.prefix));
     if (list === "stopped") return ok(0);
     if (isErr(list)) return list;
+    retentionListedAt = mark.at;
     const removedPoints = new Set<string>();
     observe(list.value);
     const { points, markers } = list.value;

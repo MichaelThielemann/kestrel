@@ -510,6 +510,12 @@ section and later are checked against the rule reference.
 
 ### Changed
 
+- `replication-sqlite`: `replication.sync` lists the replica at the first sync and then only when its last successful
+  listing is five minutes old or older, and runs the retention pass and the check for another writer on that
+  listing; the syncs in between list nothing and answer `pruned: 0`. A failed listing fails the sync as before, and
+  the next sync lists again. Another process writing into the replica is noticed by the first sync five minutes
+  after the last listing. Before, every sync listed the whole replica, so a sync every minute made 1440 listings a
+  day. `replication.listPoints` lists the replica itself when the instance wrote a segment since its last listing.
 - `upgrade`: `kestrel upgrade data` reports data in an older storage shape as `data/storage-shape:<module>` for every
   module package with a `./storage` export, `authn-multi` included; 6.x named the rule `data/media-layout`. Its
   suggestion names the module's storage version, before whose first start the migration has to run, in place of

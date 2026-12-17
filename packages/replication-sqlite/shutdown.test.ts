@@ -76,6 +76,7 @@ afterEach(async () => {
   io.beforeRead = null;
   await kestrel?.stop({ timeoutMs: 1_000 });
   kestrel = null;
+  vi.restoreAllMocks();
   for (const a of apps.splice(0)) a.close();
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
@@ -196,9 +197,13 @@ describe("replication/sqlite stop during a snapshot", () => {
   }, 30_000);
 
   it("gives up the replica listing of the prune once the stop begins, so stop() ends within its timeout, and teardown seals the generation", async () => {
+    const realNow = Date.now;
+    let skew = 0;
+    vi.spyOn(Date, "now").mockImplementation(() => realNow() + skew);
     const { k, write, sync, live, restored, keys, slowListings } = await started();
     write(200);
     expect((await sync()).status).toBe(200);
+    skew = 5 * 60_000;
     write(20);
     const listings = slowListings(6_000);
     const running = sync();

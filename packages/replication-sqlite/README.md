@@ -268,10 +268,10 @@ in key order up to the first one stamped after it, so a segment stamped earlier 
 applied; `at` is compared with the segment times, which the process stamps by its own clock in whole seconds.
 
 `replication.listPoints` lists `<prefix>gen/` with one request per thousand keys, a snapshot or segment and its
-checksum counting as two. It answers from the listing the instance made last, such as the one of the retention pass
-every sync makes, while that listing is at most five minutes old (`LISTING_REUSE_MS` of `./impl`) and the instance has
+checksum counting as two. It answers from the listing the instance made last, such as the one of a sync's retention
+pass, while that listing is at most five minutes old (`LISTING_REUSE_MS` of `./impl`) and the instance has
 written or removed no snapshot or segment since; otherwise it lists again. A snapshot or segment another process
-wrote in between shows up with the next sync.
+wrote in between shows up with the next listing, at the latest five minutes later.
 
 | Step | reads | writes | errors |
 |---|---|---|---|
@@ -436,8 +436,11 @@ prepared restore or rebuilt a missing file, and its teardown after the failed bo
 a generation. The lock covers one file on one
 file system: a process elsewhere that replicates to the same prefix is noticed as described next.
 
-**Another writer.** Only one process may replicate a database to a prefix. Every sync lists the
-replica and compares it with a first listing: the one `setup()` made to rebuild a missing file, or else
+**Another writer.** Only one process may replicate a database to a prefix. A sync lists the
+replica when its last successful listing is five minutes old or older, notes another writer and removes
+the generations past `retentionSeconds` on that listing, and answers `pruned: 0` in between; a failed
+listing fails the sync, and the next sync lists again. Another writer is noticed by the first sync five
+minutes after the last listing. The listing is compared with a first listing: the one `setup()` made to rebuild a missing file, or else
 the process's first sync. When a listing shows a key that this process did not write, outside a
 generation placed by a tool (named by its time alone, with `origin.json`), and that is a snapshot the
 first listing did not show or a WAL segment shipped after it, the module logs a warning and `health()`

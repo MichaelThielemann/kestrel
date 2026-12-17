@@ -67,7 +67,7 @@ describe("replication/sqlite restore points", () => {
     const l = live();
     l.insert(3);
     expectOk(await l.repl.sync());
-    l.clock.at += 30_000;
+    l.clock.at += 5 * 60_000;
     l.insert(2);
     expectOk(await l.repl.sync());
     const lists = l.blobs.lists;
@@ -75,6 +75,20 @@ describe("replication/sqlite restore points", () => {
     expect(l.blobs.lists).toBe(lists);
     expect(points).toEqual(await fresh(l.blobs));
     expect(points.filter((p) => p.kind === "wal").length).toBeGreaterThan(0);
+  });
+
+  it("lists itself when the last sync shipped a segment without listing the replica", async () => {
+    const l = live();
+    l.insert(3);
+    expectOk(await l.repl.sync());
+    l.clock.at += 60_000;
+    l.insert(2);
+    const lists = l.blobs.lists;
+    expect(expectOk(await l.repl.sync()).frames).toBeGreaterThan(0);
+    expect(l.blobs.lists).toBe(lists);
+    const points = expectOk(await l.repl.points());
+    expect(l.blobs.lists).toBe(lists + 1);
+    expect(points).toEqual(await fresh(l.blobs));
   });
 
   it("lists again once the instance wrote a snapshot after that listing, and then reuses the new listing", async () => {
