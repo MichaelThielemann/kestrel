@@ -162,6 +162,21 @@ describe("images/default at boot", () => {
     expect(kestrel.describe().modules.find((m) => m.name === "images/default")?.requires).toEqual(["blobstore@1", "persistence@1", "media@1"]);
     await kestrel.stop();
   });
+
+  it("turns off the image library's operation cache for the whole process when it starts", async () => {
+    sharp.cache(true);
+    expect(sharp.cache().items.max).toBeGreaterThan(0);
+    const kestrel = await boot({ config: { modules: [{ use: "./blobstore-memory" }, { use: "./persistence-memory" }, { use: "./media-memory" }, images()], triggers: [], http: null }, modules: [blobstoreModule, persistenceModule, mediaModule, module], pipelines: [], logger: silentLogger });
+    expect(sharp.cache()).toMatchObject({ memory: { max: 0 }, files: { max: 0 }, items: { max: 0 } });
+    await kestrel.stop();
+  });
+
+  it("turns off the operation cache also when a renderer of its own is passed in", async () => {
+    sharp.cache(true);
+    const renderer: Renderer = async () => { throw new Error("not called"); };
+    await createImages(baseConfig, { blobs: fakeBlobstore(), db: createFakePersistence(), media: createFakeMedia(), logger: noLogger, render: renderer });
+    expect(sharp.cache()).toMatchObject({ memory: { max: 0 }, files: { max: 0 }, items: { max: 0 } });
+  });
 });
 
 describe("register step", () => {

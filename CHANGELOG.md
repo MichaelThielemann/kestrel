@@ -565,6 +565,10 @@ section and later are checked against the rule reference.
   as a key of a JSON param, so it removes more from entries already stored than before.
 - `persistence-sqlite`: a `snapshot()` whose copy finds its target disk full no longer records a storage fault, so
   `health()` stays ready; the database itself is not at fault. Any other fault of a `snapshot()` is still recorded.
+- `images-default`: turns off the operation cache of the image library (`sharp.cache(false)`) when it starts, also
+  with a renderer of its own. With the cache, the memory of a render of a progressive JPEG grew with every size,
+  past 1 GB for a 49-megapixel original; without it, it stays nearly flat at the same render time. The setting holds
+  for the whole process, so it also applies to the project's own calls of the image library.
 
 ### Fixed
 

@@ -509,6 +509,12 @@ the highest value that is useful, is `268402689` (16383 x 16383). A value below 
 makes it undecodable: new uploads and the variants an existing one gets when it is planned again (a new
 size, a changed spec, format or framing) fail with `cannot decode`.
 
+**The image library's operation cache** is turned off (`sharp.cache(false)`) when the module starts, also when
+a renderer of its own is passed in. The cache keeps the decoders of recent renders open, and a progressive JPEG sits
+there in full, so the memory of rendering its sizes grew with every size, past 1 GB for a 49-megapixel original;
+without the cache it stays nearly flat, at the same render time. The setting holds for the whole process: it also
+applies to the project's own calls of the image library, which can turn the cache on again after start-up.
+
 **A process that ends during a render** (a crash, a kill, a platform stop before the render finished)
 counts as an attempt: each render counts its attempt before it starts. It gives the attempt back when its
 result is dropped because another request asked for the item. A render that another instance overtook after

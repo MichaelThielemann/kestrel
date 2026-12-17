@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import sharp from "sharp";
 import type { Schema } from "@michaelthielemann/kestrel-contracts/persistence";
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import { isErr, type Result } from "@michaelthielemann/kestrel/result";
@@ -10,6 +11,7 @@ import { render, type Renderer } from "./generate.ts";
 import { DEFAULT_SIZES, mergeSizes, type Size } from "./sizes.ts";
 
 export async function prepareEnv(config: Config, deps: ImagesDeps, now: () => number): Promise<{ env: Env; state: State }> {
+  sharp.cache(false);
   const { blobs, db, logger } = deps;
   const library = deps.media;
   const renderImage: Renderer = deps.render ?? render;
