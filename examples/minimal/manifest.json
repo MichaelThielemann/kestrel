@@ -15657,7 +15657,7 @@
       "factory": false,
       "description": {
         "effect": "write",
-        "summary": "Release expired render claims, unpublish the outputs of types and locales that are no longer delivered, remove old tombstones and orphaned dependency sets, start the re-renders a stopped process or a lost job left marked, and ask for an index export",
+        "summary": "Release expired render claims, unpublish the outputs of types and locales that are no longer delivered, remove old tombstones and orphaned dependency sets, start the re-renders a stopped process or a lost job left marked, and ask for an index export when the index files may be behind",
         "reads": [],
         "writes": [
           "result"
@@ -36970,7 +36970,7 @@
           "module": "delivery/static",
           "description": {
             "effect": "write",
-            "summary": "Release expired render claims, unpublish the outputs of types and locales that are no longer delivered, remove old tombstones and orphaned dependency sets, start the re-renders a stopped process or a lost job left marked, and ask for an index export",
+            "summary": "Release expired render claims, unpublish the outputs of types and locales that are no longer delivered, remove old tombstones and orphaned dependency sets, start the re-renders a stopped process or a lost job left marked, and ask for an index export when the index files may be behind",
             "reads": [],
             "writes": [
               "result"

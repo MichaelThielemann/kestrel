@@ -881,8 +881,10 @@ nginx in front answers them with the same bytes and content type through `delive
 the delivery-static README, "Index files"); that step only reads, so it never starts an export. No editor
 request writes them: after a page save, a page delete, a settings change and `publishAllPages`,
 `delivery.requestIndexes` asks for an export, which in the example instance the background loop runs
-about a second later, before its next batch of re-renders. `delivery.resumeStale` asks again on every
-run, so a lost or failed export is repaired by the next recovery pass. A failed export is logged and
+about a second later, before its next batch of re-renders. `delivery.resumeStale` asks again when the
+index files may be behind (a failed, cut-off or missing export, or a status row change or request since
+the last export began), so a lost or failed export is repaired by the next recovery pass; a pass with
+nothing to do starts no export. A failed export is logged and
 retried and never fails a save; its outcome (`at`, `entries`, `error`, `skipped`) is part of
 `delivery.readStaleStatus` as `exports`. `PUT /redirects` and `POST /admin/publish-all/pages`
 answer with 503 if `redirects.json` could not be written.

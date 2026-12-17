@@ -527,7 +527,8 @@ section and later are checked against the rule reference.
   version and HTML key, and reads and converts only the pages written since the last export. One listing of the prefix
   per export checks that the kept pages' HTML files are still there with the same size. The kept Markdown is bounded
   to 8 Mi characters (about 16 MiB); pages beyond the bound are read and converted on every export, as before. The
-  file's content is unchanged.
+  file's content is unchanged. `blobstore@1` exposes only a file's size, so a write from outside the module of the same
+  size to the same HTML key is missed until the next render of that output or a restart.
 - `upgrade`: `kestrel upgrade data` reports data in an older storage shape as `data/storage-shape:<module>` for every
   module package with a `./storage` export, `authn-multi` included; 6.x named the rule `data/media-layout`. Its
   suggestion names the module's storage version, before whose first start the migration has to run, in place of
@@ -590,7 +591,10 @@ section and later are checked against the rule reference.
   last export failed, was cut off or never ran, a status row changed or `delivery.requestIndexes` was called since that
   export began (with `claimTtlSeconds` of margin), or the pass removed status rows. A recovery pass with nothing to do
   writes nothing and starts no export. `delivery.requestIndexes` records the request in `delivery_state`, so a request
-  a restart cuts off before its export is caught up by the next recovery pass.
+  a restart cuts off before its export is caught up by the next recovery pass; a pass that removed status rows records
+  its request the same way. A changed `siteUrl` or `robots.policy` changes no status row: it reaches the files after a
+  restart only through `delivery.requestIndexes` in the pipeline that runs `delivery.checkBuild`, so a hand-written
+  boot pipeline without that step is no longer repaired by the recovery pass within five minutes.
 - `migrations-default`: a dry run checks every write with `content.validate(collection, patch, "update")` in the
   locale of its pass, so a migration that writes a value of the wrong type or empties a required field fails the dry
   run with the same `MIGRATION_FAILED` as the real run instead of only the real run. A document that an earlier pending

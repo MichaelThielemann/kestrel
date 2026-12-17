@@ -392,7 +392,7 @@ export default defineModule({
     },
     resumeStale: {
       effect: "write",
-      summary: "Release expired render claims, unpublish the outputs of types and locales that are no longer delivered, remove old tombstones and orphaned dependency sets, start the re-renders a stopped process or a lost job left marked, and ask for an index export",
+      summary: "Release expired render claims, unpublish the outputs of types and locales that are no longer delivered, remove old tombstones and orphaned dependency sets, start the re-renders a stopped process or a lost job left marked, and ask for an index export when the index files may be behind",
       reads: [],
       writes: ["result"],
       output: { type: "object", properties: { released: { type: "integer" }, swept: { type: "integer" }, dispatched: { type: "integer" }, aged: { type: "integer" }, orphans: { type: "integer" }, undelivered: UNDELIVERED_COUNTS }, required: ["released", "swept", "dispatched", "aged", "orphans", "undelivered"] },

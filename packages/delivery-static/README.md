@@ -337,9 +337,22 @@ restart. It runs nothing itself:
 
 After each re-render, llms-full.txt is asked for again (it reads the HTML), and the index files only when the
 output's path changed or the output started or stopped serving a file; a `live` output that fails and keeps its path
-asks for nothing. `delivery.resumeStale` asks for the index files on every run, which also repairs a lost or
-dead-lettered export and removes a deleted page that never got its export, and asks for llms-full.txt again while
-its last export failed.
+asks for nothing. `delivery.resumeStale` asks for the index files only when they may be behind: the last index
+export failed, was cut off or never ran; a status row changed, or `delivery.requestIndexes` was called, since that
+export began (with `claimTtlSeconds` of margin); or the pass itself removed status rows or released expired claims,
+in which case it also records the request in `delivery_state`, so a restart before the export does not lose it. This
+repairs a lost or dead-lettered export and removes a deleted page that never got its export, and a pass with nothing
+to do writes nothing and starts no export. It asks for llms-full.txt again while its last export failed. A changed
+`siteUrl` or `robots.policy` changes no status row, so it reaches the files after a restart only through
+`delivery.requestIndexes` in the pipeline that runs `delivery.checkBuild`; the recovery pass does not repair a boot
+pipeline without it.
+
+An llms-full.txt export keeps the Markdown of each page in memory, keyed by the status row's version and the key of
+its HTML file, and reads and converts only the pages written since the last export; the kept Markdown is bounded to
+8 Mi characters (about 16 MiB), and pages beyond the bound are read on every export. Each export that could reuse a
+page lists the prefix once (`list(prefix)`) and reuses a page only while its HTML file is listed with the size it had
+when it was read. `blobstore@1` exposes no other version of a file, so a write from outside the module of the same
+size to the same key is missed until the next render of that output or a restart.
 
 A render that fails keeps the previous output (`state: "error"`), except for a failed blob write: the pages of
 formats written before it, and a page whose gzip copy could not be written, can already hold the new render while the
@@ -585,7 +598,7 @@ Not included: CDN invalidation, a sitemap index for more than 50 000 URLs.
 | `delivery.checkBuild` | Mark every delivered output for a re-render when payload.build differs from the stored build or result._databaseRestoredAt, set by an earlier step, names a database restore not handled yet, then store both | `payload`, `result._databaseRestoredAt?` | `result` | { build: string, … } | { changed: boolean, restored: boolean, marked: integer, … } | 400 payload.build is missing; 503 the marks could not be written; the build is not stored | – | no |
 | `delivery.republishOutput` | Render one marked output (payload type, docId, locale) under a claim; a failed render is recorded on the output and answered as an error so the event delivery retries it | `payload` | `result` | { type: string, docId: string, locale: string, … } | { rendered: boolean, state: "live" \| "error" \| "draft" \| null, … } | 400 payload needs type, docId and locale; 503 the render failed or another render holds the output | – | no |
 | `delivery.requestIndexes` | Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full`) without running it here | – | – | – | – | 503 with dependencies.render "events": the export request could not be queued | – | no |
-| `delivery.resumeStale` | Release expired render claims, unpublish the outputs of types and locales that are no longer delivered, remove old tombstones and orphaned dependency sets, start the re-renders a stopped process or a lost job left marked, and ask for an index export | – | `result` | – | { released: integer, swept: integer, dispatched: integer, aged: integer, orphans: integer, undelivered: object[], … } | – | – | no |
+| `delivery.resumeStale` | Release expired render claims, unpublish the outputs of types and locales that are no longer delivered, remove old tombstones and orphaned dependency sets, start the re-renders a stopped process or a lost job left marked, and ask for an index export when the index files may be behind | – | `result` | – | { released: integer, swept: integer, dispatched: integer, aged: integer, orphans: integer, undelivered: object[], … } | – | – | no |
 | `delivery.retryStale` | Reset the attempts of every output whose re-render failed maxAttempts times and start it again (adds `retried` to the result) | – | `result` | – | { retried: integer, … } | – | – | no |
 | `delivery.readStaleStatus` | How many outputs wait for a re-render, failed it, are rendering or have unknown dependencies, the oldest mark, the renders this process abandoned at the timeout, the last index and llms-full.txt exports, and the outputs unpublished because their type or locale is no longer delivered | – | `result` | – | { stale: integer, failed: integer, rendering: integer, unknown: integer, oldestStaleAt: number \| null, abandoned: integer, exports: object, undelivered: object \| null, orphans: object \| null, … } | – | – | yes |
 | `delivery.readIndexFile:<arg>` | Answer <arg> as the last export stored it under the prefix, with the content type the export writes it with, its sha256 as ETag and `cache-control: no-cache`; no permission check (the file is public) and it never starts an export | – | `result` | – | – | 404 no <arg> has been exported; 503 the blob store could not be read | – | no |
