@@ -304,8 +304,7 @@ export default defineModule({
           continue;
         }
         if (uploaded.error.code === "TRANSIENT") return ctx.fail(uploaded.error);
-        const { status, code, message, details } = uploaded.error;
-        errors.push({ filename: file.filename, status, code, message, ...(details === undefined ? {} : { details }) });
+        errors.push({ filename: file.filename, status: uploaded.error.status, code: uploaded.error.code, message: uploaded.error.message, ...(uploaded.error.details === undefined ? {} : { details: uploaded.error.details }) });
       }
       const result = { items: items.map((item) => media.toPublicItem(item)), errors, ids };
       return ids.length === 0 ? ctx.done(result) : ok({ ...ctx, result });
