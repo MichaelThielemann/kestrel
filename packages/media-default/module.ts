@@ -23,6 +23,7 @@ export const configSchema = z
     allowedTypes: z.array(z.string().min(1)).default(["image/*", "application/pdf"]),
     deniedTypes: z.array(z.string().min(1)).default(["image/svg+xml", "text/html", "application/xhtml+xml"]),
     maxBytes: z.number().int().positive().default(5 * 1024 * 1024),
+    maxPixels: z.number().int().positive().optional().describe("The most pixels (width times height) an image sent to media.upload may have, read from its header; a larger one is refused with VALIDATION before anything is stored. Not checked when absent, by media.uploadWithId, or for AVIF, HEIC and TIFF, whose dimensions the header check does not read"),
     locales: z.array(z.string().min(1)).default([]),
     defaultLocale: z.string().min(1).optional(),
     prefix: z.string().regex(/^([A-Za-z0-9._-]+\/)+$/, 'prefix must be one or more "<segment>/" parts, e.g. "media/"').default("media/"),
@@ -213,7 +214,7 @@ const PUBLIC_SYNC_SCHEMA = { type: "object", properties: { written: { type: "num
 const UPLOAD_RESULT_SCHEMA = {
   oneOf: [
     MEDIA_ITEM_SCHEMA,
-    { type: "object", properties: { items: { type: "array", items: MEDIA_ITEM_SCHEMA }, errors: { type: "array", items: { type: "object", properties: { filename: { type: "string" }, status: { type: "number" }, code: { type: "string" }, message: { type: "string" } }, required: ["filename", "status", "code", "message"] } }, ids: { type: "array", items: { type: "string" }, description: "the newly stored items only; an unchanged re-upload is in `items` but not here, and is not announced as an event" } }, required: ["items", "errors", "ids"] },
+    { type: "object", properties: { items: { type: "array", items: MEDIA_ITEM_SCHEMA }, errors: { type: "array", items: { type: "object", properties: { filename: { type: "string" }, status: { type: "number" }, code: { type: "string" }, message: { type: "string" }, details: { type: "object", description: "the details of the error, when it has any" } }, required: ["filename", "status", "code", "message"] } }, ids: { type: "array", items: { type: "string" }, description: "the newly stored items only; an unchanged re-upload is in `items` but not here, and is not announced as an event" } }, required: ["items", "errors", "ids"] },
   ],
 };
 const IDS_INPUT = { type: "object", properties: { ids: { type: "array", items: { type: "string" }, minItems: 1, maxItems: MAX_REQUEST_IDS } }, required: ["ids"], additionalProperties: false };
@@ -294,7 +295,7 @@ export default defineModule({
       }
       const items: MediaItem[] = [];
       const ids: string[] = [];
-      const errors: Array<{ filename: string; status: number; code: string; message: string }> = [];
+      const errors: Array<{ filename: string; status: number; code: string; message: string; details?: Record<string, unknown> }> = [];
       for (const file of ctx.files) {
         const uploaded = await media.upload(file, folder, ctx.payload.provenance, media.sanitizesSvg(ctx.runId));
         if (!isErr(uploaded)) {
@@ -303,7 +304,8 @@ export default defineModule({
           continue;
         }
         if (uploaded.error.code === "TRANSIENT") return ctx.fail(uploaded.error);
-        errors.push({ filename: file.filename, status: uploaded.error.status, code: uploaded.error.code, message: uploaded.error.message });
+        const { status, code, message, details } = uploaded.error;
+        errors.push({ filename: file.filename, status, code, message, ...(details === undefined ? {} : { details }) });
       }
       const result = { items: items.map((item) => media.toPublicItem(item)), errors, ids };
       return ids.length === 0 ? ctx.done(result) : ok({ ...ctx, result });
@@ -522,11 +524,11 @@ export default defineModule({
       input: { type: "object", properties: { folder: { type: "string" }, provenance: { type: "string", description: "origin (human|ai|mixed|unknown) or JSON of the provenance object, applied to every file; omitted means unknown" } }, additionalProperties: false },
       output: UPLOAD_RESULT_SCHEMA,
       terminalOutput: UPLOAD_RESULT_SCHEMA,
-      errors: { 400: "no file or invalid folder/provenance (per-file for a multi-file request)", 409: "the folder already has a file with that name, `details.field: \"location\"` (per-file for a multi-file request); the same bytes again are idempotent, not a conflict", 413: "file exceeds maxBytes (per-file for a multi-file request)", 415: "type not allowed, or an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is \"reject\" (per-file for a multi-file request)" },
+      errors: { 400: "no file, invalid folder/provenance, or an image with more pixels than maxPixels (`details.reason` `too-many-pixels` with `width`, `height` and `maxPixels`) (per-file for a multi-file request)", 409: "the folder already has a file with that name, `details.field: \"location\"` (per-file for a multi-file request); the same bytes again are idempotent, not a conflict", 413: "file exceeds maxBytes (per-file for a multi-file request)", 415: "type not allowed, or an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is \"reject\" (per-file for a multi-file request)" },
     },
     uploadWithId: {
       effect: "write",
-      summary: "Upload one file as the item params.id, which must be a lower-case UUID; otherwise exactly media.upload with one file. The same id with the same folder, name and bytes is the item already there, and the step then ends the pipeline itself (200)",
+      summary: "Upload one file as the item params.id, which must be a lower-case UUID; otherwise media.upload with one file, except that maxPixels is not checked. The same id with the same folder, name and bytes is the item already there, and the step then ends the pipeline itself (200)",
       reads: ["params.id", "files"],
       writes: ["result"],
       multipart: true,

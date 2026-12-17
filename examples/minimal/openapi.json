@@ -13260,6 +13260,10 @@
                                   },
                                   "message": {
                                     "type": "string"
+                                  },
+                                  "details": {
+                                    "type": "object",
+                                    "description": "the details of the error, when it has any"
                                   }
                                 },
                                 "required": [
@@ -13822,6 +13826,10 @@
                                   },
                                   "message": {
                                     "type": "string"
+                                  },
+                                  "details": {
+                                    "type": "object",
+                                    "description": "the details of the error, when it has any"
                                   }
                                 },
                                 "required": [
@@ -13854,7 +13862,7 @@
             }
           },
           "400": {
-            "description": "no file or invalid folder/provenance (per-file for a multi-file request)",
+            "description": "no file, invalid folder/provenance, or an image with more pixels than maxPixels (`details.reason` `too-many-pixels` with `width`, `height` and `maxPixels`) (per-file for a multi-file request)",
             "content": {
               "application/json": {
                 "schema": {

@@ -98,9 +98,13 @@ export function createUploads(rt: Runtime) {
       const refusal = unstrippableMessage(file.filename, stripped, essence, file.data);
       if (refusal !== null) return err(failure("UNSUPPORTED", refusal));
     }
+    const size = essence.startsWith("image/") ? imageSize(data) : null;
+    if (givenId === undefined && config.maxPixels !== undefined && size !== null && size.width * size.height > config.maxPixels) {
+      const { width, height } = size;
+      return err(failure("VALIDATION", `media/default: ${name} has ${width} x ${height} pixels, more than maxPixels (${config.maxPixels})`, { details: { reason: "too-many-pixels", width, height, maxPixels: config.maxPixels } }));
+    }
     const parsedProvenance = parseProvenance(provenance);
     if (isErr(parsedProvenance)) return parsedProvenance;
-    const size = essence.startsWith("image/") ? imageSize(data) : null;
     const id = givenId ?? randomUUID();
     const key = rt.locations.idKey(id, name);
     const at = now();

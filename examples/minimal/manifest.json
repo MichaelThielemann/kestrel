@@ -523,6 +523,11 @@
               "exclusiveMinimum": 0,
               "default": 5242880
             },
+            "maxPixels": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "description": "The most pixels (width times height) an image sent to media.upload may have, read from its header; a larger one is refused with VALIDATION before anything is stored. Not checked when absent, by media.uploadWithId, or for AVIF, HEIC and TIFF, whose dimensions the header check does not read"
+            },
             "locales": {
               "type": "array",
               "items": {
@@ -664,6 +669,16 @@
             "value": 5242880,
             "redacted": false,
             "default": 5242880
+          },
+          {
+            "path": "maxPixels",
+            "type": "integer",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "missing",
+            "value": null,
+            "redacted": false
           },
           {
             "path": "locales",
@@ -5767,6 +5782,10 @@
                       },
                       "message": {
                         "type": "string"
+                      },
+                      "details": {
+                        "type": "object",
+                        "description": "the details of the error, when it has any"
                       }
                     },
                     "required": [
@@ -6267,6 +6286,10 @@
                       },
                       "message": {
                         "type": "string"
+                      },
+                      "details": {
+                        "type": "object",
+                        "description": "the details of the error, when it has any"
                       }
                     },
                     "required": [
@@ -6294,7 +6317,7 @@
           ]
         },
         "errors": {
-          "400": "no file or invalid folder/provenance (per-file for a multi-file request)",
+          "400": "no file, invalid folder/provenance, or an image with more pixels than maxPixels (`details.reason` `too-many-pixels` with `width`, `height` and `maxPixels`) (per-file for a multi-file request)",
           "409": "the folder already has a file with that name, `details.field: \"location\"` (per-file for a multi-file request); the same bytes again are idempotent, not a conflict",
           "413": "file exceeds maxBytes (per-file for a multi-file request)",
           "415": "type not allowed, or an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is \"reject\" (per-file for a multi-file request)"
@@ -6307,7 +6330,7 @@
       "factory": false,
       "description": {
         "effect": "write",
-        "summary": "Upload one file as the item params.id, which must be a lower-case UUID; otherwise exactly media.upload with one file. The same id with the same folder, name and bytes is the item already there, and the step then ends the pipeline itself (200)",
+        "summary": "Upload one file as the item params.id, which must be a lower-case UUID; otherwise media.upload with one file, except that maxPixels is not checked. The same id with the same folder, name and bytes is the item already there, and the step then ends the pipeline itself (200)",
         "reads": [
           "params.id",
           "files"
@@ -44897,6 +44920,10 @@
                           },
                           "message": {
                             "type": "string"
+                          },
+                          "details": {
+                            "type": "object",
+                            "description": "the details of the error, when it has any"
                           }
                         },
                         "required": [
@@ -45397,6 +45424,10 @@
                           },
                           "message": {
                             "type": "string"
+                          },
+                          "details": {
+                            "type": "object",
+                            "description": "the details of the error, when it has any"
                           }
                         },
                         "required": [
@@ -45424,7 +45455,7 @@
               ]
             },
             "errors": {
-              "400": "no file or invalid folder/provenance (per-file for a multi-file request)",
+              "400": "no file, invalid folder/provenance, or an image with more pixels than maxPixels (`details.reason` `too-many-pixels` with `width`, `height` and `maxPixels`) (per-file for a multi-file request)",
               "409": "the folder already has a file with that name, `details.field: \"location\"` (per-file for a multi-file request); the same bytes again are idempotent, not a conflict",
               "413": "file exceeds maxBytes (per-file for a multi-file request)",
               "415": "type not allowed, or an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is \"reject\" (per-file for a multi-file request)"

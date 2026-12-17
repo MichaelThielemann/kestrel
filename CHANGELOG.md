@@ -379,6 +379,11 @@ section and later are checked against the rule reference.
 - `persistence-sqlite`: the optional `cacheSizeMiB` sets the page cache of the connection (`PRAGMA cache_size`). A
   cache that holds a scanned collection completely makes repeated scans faster and costs that much memory; unset
   keeps SQLite's default and issues no pragma.
+- `media-default`: the optional config option `maxPixels`. With it, `media.upload` refuses an image with more pixels
+  (width times height, read from its header) with `VALIDATION` before anything is stored; `details` carries
+  `reason: "too-many-pixels"`, `width`, `height` and `maxPixels`. A repeat upload of a file already stored is still
+  answered with that item, `media.uploadWithId` does not check it, and AVIF, HEIC and TIFF are not checked. The
+  entries of `errors` in a multi-file `media.upload` answer carry the error's `details` when it has any.
 - `contracts`: `helpers/user-names` holds `canonicalName`, `foldName` and `foldedNameClashes`, the name forms
   `authn-multi` stores and compares. `guardStorage` and `runShapeMigrations` of `helpers/shape-migrations` take
   `blobs` as optional, for a module that keeps no blobs; a migration that reaches for one then gets `TRANSIENT`.

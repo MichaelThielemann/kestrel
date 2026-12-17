@@ -382,6 +382,7 @@ files from the static host or object storage, which handle `Range` themselves.
 Config: `allowedTypes` (`image/*`, `application/pdf`, `*` or `*/*`), `deniedTypes` (default
 `image/svg+xml`, `text/html`, `application/xhtml+xml` — they can carry scripts; both lists are
 patterns matched against the media type without parameters, ignoring case, see above), `maxBytes`,
+`maxPixels` (optional, see [Image dimensions](#image-dimensions)),
 `stripImageMetadata` (default `true`), `unstrippableImages` (`"reject"` default, or `"store"`; see
 [Image metadata](#image-metadata)),
 `prefix` (default `media/`, must end with `/`), `publicPath` (default `/media`), `publicCopy`
@@ -391,6 +392,20 @@ above it, or setup fails), `locales`/`defaultLocale`. `media.list` without `limi
 `defaultLimit` items with the full `total`, refuses a `limit` above `maxLimit` (400), and reads at most
 `maxLimit` of the `ids` it is given. `trashRetentionDays` (default 30, a whole number of at least
 1) is how long an item stays in the trash before `media.selectExpiredTrash` selects it.
+
+## Image dimensions
+
+With `maxPixels` set, `media.upload` refuses an image with more pixels (width times height) than that with
+`VALIDATION` before anything is stored. The dimensions come from the image's header; `details` carries
+`reason: "too-many-pixels"`, `width`, `height` and `maxPixels`, and in a multi-file upload the file's entry in
+`errors` carries the same `details` while the other files are stored. Set it to the limit up to which the
+variants can be rendered, so an image that could never get variants is not stored. Without `maxPixels` nothing is
+checked.
+
+- A file already stored under the same folder, name and bytes is answered as the item already there, even above the
+  limit.
+- `media.uploadWithId`, which an import or a restore uses to bring back existing items, does not check it.
+- AVIF, HEIC and TIFF are not checked: the header check does not read their dimensions.
 
 ## Image metadata
 
@@ -580,7 +595,7 @@ unavailable):
 
 | Step | codes |
 |---|---|
-| `media.upload` | `VALIDATION` (no file, invalid folder or provenance), `UNSUPPORTED` (type not allowed), `PAYLOAD_TOO_LARGE` (over `maxBytes`), `CONFLICT` (name taken in that folder; `details.field: "location"`) |
+| `media.upload` | `VALIDATION` (no file, invalid folder or provenance, more pixels than `maxPixels` with `details.reason: "too-many-pixels"`), `UNSUPPORTED` (type not allowed), `PAYLOAD_TOO_LARGE` (over `maxBytes`), `CONFLICT` (name taken in that folder; `details.field: "location"`) |
 | `media.get` | `VALIDATION` (unknown locale), `NOT_FOUND` |
 | `media.list` | `VALIDATION` (invalid folder, unknown locale), `UNAUTHENTICATED` (no identity and no `ids`, unless `anonymousList: "all"`), `FORBIDDEN` (no `ids` and no `listPermission`) |
 | `media.listFolders` | `UNAUTHENTICATED` (no identity, unless `anonymousList: "all"`), `FORBIDDEN` (no `listPermission`) |
@@ -698,6 +713,7 @@ Not included: image resizing, tags, linking media to content documents.
 | `allowedTypes` | array | no | `["image/*","application/pdf"]` |
 | `deniedTypes` | array | no | `["image/svg+xml","text/html","application/xhtml+xml"]` |
 | `maxBytes` | integer | no | `5242880` |
+| `maxPixels` | integer | no | – |
 | `locales` | array | no | `[]` |
 | `defaultLocale` | string | no | – |
 | `prefix` | string | no | `"media/"` |
@@ -716,8 +732,8 @@ Not included: image resizing, tags, linking media to content documents.
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|
-| `media.upload` | Upload one or more files (multipart field `file`, repeatable). A single file returns the item; multiple files return per-file results. Idempotent: same folder, same filename and same bytes return the item that is already there, and the step then ends the pipeline itself (200), so no following step – notably events.emit:media.uploaded – runs for an upload that stored nothing | `files` | `result` | { folder?: string, provenance?: string } | object \| object (ends: object \| object) | 400 no file or invalid folder/provenance (per-file for a multi-file request); 409 the folder already has a file with that name, `details.field: "location"` (per-file for a multi-file request); the same bytes again are idempotent, not a conflict; 413 file exceeds maxBytes (per-file for a multi-file request); 415 type not allowed, or an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is "reject" (per-file for a multi-file request) | – | no |
-| `media.uploadWithId` | Upload one file as the item params.id, which must be a lower-case UUID; otherwise exactly media.upload with one file. The same id with the same folder, name and bytes is the item already there, and the step then ends the pipeline itself (200) | `params.id`, `files` | `result` | { folder?: string, provenance?: string } | { id: string, path: string, filename: string, folder: string, contentType: string, size: number, createdAt: number, updatedAt: number, provenance: object, width: number \| null, height: number \| null, alt: string \| null, title: string \| null, description: string \| null, textOrigin: object } (ends: { id: string, path: string, filename: string, folder: string, contentType: string, size: number, createdAt: number, updatedAt: number, provenance: object, width: number \| null, height: number \| null, alt: string \| null, title: string \| null, description: string \| null, textOrigin: object }) | 400 not exactly one file, params.id not a lower-case UUID, or an invalid folder or provenance; 409 the id holds another file (`details.reason` `exists`), or the folder already has a file with that name under another id (`details.field` `location`); 413 file exceeds maxBytes; 415 type not allowed, or an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is "reject"; 503 an upload under params.id is still under way | – | no |
+| `media.upload` | Upload one or more files (multipart field `file`, repeatable). A single file returns the item; multiple files return per-file results. Idempotent: same folder, same filename and same bytes return the item that is already there, and the step then ends the pipeline itself (200), so no following step – notably events.emit:media.uploaded – runs for an upload that stored nothing | `files` | `result` | { folder?: string, provenance?: string } | object \| object (ends: object \| object) | 400 no file, invalid folder/provenance, or an image with more pixels than maxPixels (`details.reason` `too-many-pixels` with `width`, `height` and `maxPixels`) (per-file for a multi-file request); 409 the folder already has a file with that name, `details.field: "location"` (per-file for a multi-file request); the same bytes again are idempotent, not a conflict; 413 file exceeds maxBytes (per-file for a multi-file request); 415 type not allowed, or an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is "reject" (per-file for a multi-file request) | – | no |
+| `media.uploadWithId` | Upload one file as the item params.id, which must be a lower-case UUID; otherwise media.upload with one file, except that maxPixels is not checked. The same id with the same folder, name and bytes is the item already there, and the step then ends the pipeline itself (200) | `params.id`, `files` | `result` | { folder?: string, provenance?: string } | { id: string, path: string, filename: string, folder: string, contentType: string, size: number, createdAt: number, updatedAt: number, provenance: object, width: number \| null, height: number \| null, alt: string \| null, title: string \| null, description: string \| null, textOrigin: object } (ends: { id: string, path: string, filename: string, folder: string, contentType: string, size: number, createdAt: number, updatedAt: number, provenance: object, width: number \| null, height: number \| null, alt: string \| null, title: string \| null, description: string \| null, textOrigin: object }) | 400 not exactly one file, params.id not a lower-case UUID, or an invalid folder or provenance; 409 the id holds another file (`details.reason` `exists`), or the folder already has a file with that name under another id (`details.field` `location`); 413 file exceeds maxBytes; 415 type not allowed, or an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is "reject"; 503 an upload under params.id is still under way | – | no |
 | `media.planImport` | What media.uploadWithId would meet for params.id and the one file, written to importCheck: new; unchanged (same id and bytes, or the same folder, name and bytes under another item, reason same-file); conflict (reason exists or location). Writes nothing else | `params.id`, `files` | `importCheck` | { folder?: string, provenance?: string } | – | 400 not exactly one file, params.id not a lower-case UUID, or an invalid folder or provenance; 413 file exceeds maxBytes; 415 type not allowed; 503 an upload under params.id is still under way | – | no |
 | `media.update` | Rename, move, set provenance or texts (alt/title/description per locale) with their origin; a text changed without an origin loses the stored one; the file's key and path never change | `params.id` | `result` | { filename?: string, folder?: string, provenance?: object, locale?: string, alt?: string \| null, title?: string \| null, description?: string \| null, textOrigin?: object } ?locale: string | { id: string, path: string, filename: string, folder: string, contentType: string, size: number, createdAt: number, updatedAt: number, provenance: object, width: number \| null, height: number \| null, alt: string \| null, title: string \| null, description: string \| null, textOrigin: object } | 400 invalid name, folder, text (texts are plain text, max 2000 chars) or text origin (kind ai or mixed, tool and model of 1 to 200 characters, only for a text sent in the same change); 404 not found; 409 the folder already has a file with that name, `details.field: "location"` | – | no |
 | `media.get` | Media metadata | `params.id` | `result` | ?locale: string | { id: string, path: string, filename: string, folder: string, contentType: string, size: number, createdAt: number, updatedAt: number, provenance: object, width: number \| null, height: number \| null, alt: string \| null, title: string \| null, description: string \| null, textOrigin: object } | 400 unknown locale; 404 not found | – | no |

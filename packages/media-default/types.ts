@@ -124,6 +124,8 @@ export interface Config {
   stripImageMetadata?: boolean | undefined;
   /** What `upload` does, while `stripImageMetadata` is on, with an image whose metadata it cannot remove: `"reject"` refuses it with `UNSUPPORTED`, `"store"` stores it as sent; `"reject"` when absent. */
   unstrippableImages?: "reject" | "store" | undefined;
+  /** The most pixels (width times height) an image sent to `upload` may have, read from its header; a larger one is refused with `VALIDATION` and `details.reason: "too-many-pixels"` before anything is stored. Not checked when absent, by `uploadWithId`, or for an image whose dimensions the header does not give (AVIF, HEIC, TIFF). */
+  maxPixels?: number | undefined;
 }
 
 /** Why a trash, restore, selection or purge left an id alone. */
@@ -248,7 +250,7 @@ export interface PreparedUpload {
 export interface Media extends MediaFiles {
   /** Stores a file under the `canonicalMediaType` form of its declared type, refusing a type that is not exactly one media type. `svgSanitized` says an SVG's bytes passed `sanitize.svg`; `media.upload` sets it from {@link Media.sanitizesSvg}, never from the request. */
   upload(file: { filename: string; contentType: string; data: Uint8Array }, folder?: string, provenance?: unknown, svgSanitized?: boolean): Promise<Result<Upload, MediaError>>;
-  /** `upload` with the item id given, which must be a lower-case UUID. The same id with the same folder, name and bytes is the item already there (`created: false`); the id taken otherwise is `CONFLICT` with `details.reason: "exists"`; the folder and name taken under another id stay `CONFLICT` on `location`; an upload under the id still under way is `TRANSIENT`. */
+  /** `upload` with the item id given, which must be a lower-case UUID, except that `maxPixels` is not checked. The same id with the same folder, name and bytes is the item already there (`created: false`); the id taken otherwise is `CONFLICT` with `details.reason: "exists"`; the folder and name taken under another id stay `CONFLICT` on `location`; an upload under the id still under way is `TRANSIENT`. */
   uploadWithId(id: string, file: UploadedFile, folder?: string, provenance?: unknown, svgSanitized?: boolean): Promise<Result<Upload, MediaError>>;
   /** What `uploadWithId` would meet, without writing: `new`; `unchanged` for the same id and bytes, or with `reason: "same-file"` for the same folder, name and bytes under another item; `conflict` with `reason` `"exists"` (the id holds something else) or `"location"` (the name is taken by other bytes). */
   planImport(id: string, file: UploadedFile, folder?: string, provenance?: unknown, svgSanitized?: boolean): Promise<Result<ImportCheck, MediaError>>;
