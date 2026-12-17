@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { boot, defineModule, definePipeline, KestrelBootError, silentLogger } from "@michaelthielemann/kestrel";
 import { EVENTS, type EventData } from "@michaelthielemann/kestrel-contracts/events";
@@ -248,6 +248,10 @@ describe("events/queue module steps via runPipeline", () => {
 });
 
 describe("events/queue in a booted instance", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   const persistence = defineModule({
     name: "persistence/fake",
     provides: [PERSISTENCE],
@@ -384,6 +388,7 @@ describe("events/queue in a booted instance", () => {
   });
 
   it("ctx.done() before the relay skips it; the row stays pending for the worker until relayMs passes", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     const db = createFakePersistence();
     const persistenceCapturing = defineModule({
       name: "persistence/fake",
@@ -445,10 +450,10 @@ describe("events/queue in a booted instance", () => {
     const rowsRightAfter = expectOk(await db.findMany<QueueRow>("events_queue", { name: "doc.created" }));
     expect(rowsRightAfter.items).toMatchObject([{ state: "pending" }]);
 
-    await new Promise((r) => setTimeout(r, 5));
+    await vi.advanceTimersByTimeAsync(5);
     expect(onCreatedRuns).toBe(0);
 
-    await new Promise((r) => setTimeout(r, 40));
+    await vi.advanceTimersByTimeAsync(40);
     expect(onCreatedRuns).toBe(1);
     const rowsAfterWorker = expectOk(await db.findMany<QueueRow>("events_queue", { name: "doc.created" }));
     expect(rowsAfterWorker.items).toMatchObject([{ state: "done" }]);
