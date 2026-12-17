@@ -818,6 +818,26 @@ describe("index export requests with render \"events\"", () => {
     expect(await resumedAfterRestart()).toEqual([INDEXES_STALE]);
   });
 
+  it("a recovery pass that swept a deleted page's row keeps asking for the index export after a stop before the export and a restart", async () => {
+    const clock = { t: Date.now() };
+    const db = createFakePersistence();
+    const first = await harness({ db, clock });
+    const ids = await seed(first);
+    clock.t += 600_000;
+    expectOk(await first.delivery.exportIndexes());
+    expectOk(await first.delivery.unpublish("pages", ids.kontakt));
+    clock.t += 600_000;
+    const sweeping = await harness({ db, clock, content: first.content, blobs: first.blobs, render: "background", config: { dependencies: { render: "background", indexesDelayMs: 3_600_000 } } });
+    expect(expectOk(await sweeping.delivery.resumeStale()).swept).toBeGreaterThan(0);
+    await sweeping.delivery.close();
+    clock.t += 600_000;
+    const restarted = await harness({ db, clock, content: first.content, blobs: first.blobs });
+    expectOk(await restarted.delivery.resumeStale());
+    expect(restarted.emitted.map((e) => e.name)).toEqual([INDEXES_STALE]);
+    expectOk(await restarted.delivery.exportIndexes());
+    expect(locs(restarted.text("sitemap.xml"))).not.toContain("https://example.org/kontakt");
+  });
+
   it("a deleted page whose export never ran leaves sitemap.xml with the export the next recovery pass asks for", async () => {
     const h = await harness();
     const ids = await seed(h);
