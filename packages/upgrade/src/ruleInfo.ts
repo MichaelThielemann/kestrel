@@ -45,10 +45,11 @@ export const deliveryDependentsRule: Rule = {
     const missing: string[] = [];
     if (!pipelines.some((p) => runs(p.name, "delivery.markDependents"))) missing.push("no pipeline runs delivery.markDependents:<type>, so a page is re-rendered only when it is saved itself, not when the settings, a referenced document or a linked page change");
     if (!config.triggers.some((t) => "cron" in t && runs(t.pipeline, "delivery.resumeStale"))) missing.push("no cron runs delivery.resumeStale, the recovery pass for re-renders a stopped process left behind");
+    if (pipelines.some((p) => runs(p.name, "delivery.checkBuild") && !runs(p.name, "delivery.requestIndexes"))) missing.push("a pipeline runs delivery.checkBuild without delivery.requestIndexes, so a changed siteUrl or robots.policy reaches the index files only after the next save");
     const dependencies = isRecord(entry.config) && isRecord(entry.config.dependencies) ? entry.config.dependencies : {};
     if (dependencies.render === "events" && !eventTriggers.some((t) => t.event === "delivery.outputStale" && runs(t.pipeline, "delivery.republishOutput"))) missing.push('dependencies.render is "events" but no trigger runs delivery.republishOutput on delivery.outputStale, which fails boot');
     if (missing.length === 0) return [];
-    return [infoFinding("delivery/dependents", "delivery/dependents", `delivery-static publishes on events, but ${missing.join("; ")}`, "add dependents pipelines (delivery.markDependents:<type>) on the change events of pages, settings, media and every collection a page shows, and a resumeStale cron; with render \"events\", also the job triggers on delivery.outputStale, delivery.indexesStale and, with llms.full, delivery.llmsStale", { file: ctx.project.configFile }, upgradingDocs("delivery-dependents"))];
+    return [infoFinding("delivery/dependents", "delivery/dependents", `delivery-static publishes on events, but ${missing.join("; ")}`, "add dependents pipelines (delivery.markDependents:<type>) on the change events of pages, settings, media and every collection a page shows, a resumeStale cron, and delivery.requestIndexes after delivery.checkBuild; with render \"events\", also the job triggers on delivery.outputStale, delivery.indexesStale and, with llms.full, delivery.llmsStale", { file: ctx.project.configFile }, upgradingDocs("delivery-dependents"))];
   },
 };
 

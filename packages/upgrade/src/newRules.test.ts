@@ -246,6 +246,19 @@ describe("info rules", () => {
     expect(findings[0]?.message).not.toContain("delivery.resumeStale");
   });
 
+  it("delivery/dependents names a pipeline that runs delivery.checkBuild without delivery.requestIndexes", async () => {
+    const wired = {
+      triggers: [...publishing.triggers, { event: "page.updated", pipeline: "pageDependents" }, { cron: "*/5 * * * *", pipeline: "resumeStalePages" }],
+      pipelines: [...publishing.pipelines, { name: "pageDependents", steps: ["delivery.markDependents:pages"] }, { name: "resumeStalePages", steps: ["delivery.resumeStale"] }],
+    };
+    const bare = await project({ configModules: [{ use: "@michaelthielemann/kestrel-delivery-static" }], triggers: wired.triggers, pipelines: [...wired.pipelines, { name: "deliveryBuildCheck", steps: ["delivery.checkBuild"] }] });
+    const findings = await deliveryDependentsRule.check(contextFor(bare));
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.message).toContain("delivery.checkBuild without delivery.requestIndexes");
+    const complete = await project({ configModules: [{ use: "@michaelthielemann/kestrel-delivery-static" }], triggers: wired.triggers, pipelines: [...wired.pipelines, { name: "deliveryBuildCheck", steps: ["delivery.checkBuild", "delivery.requestIndexes"] }] });
+    expect(await deliveryDependentsRule.check(contextFor(complete))).toEqual([]);
+  });
+
   it("delivery/dependents stays quiet for a complete wiring", async () => {
     const p = await project({
       configModules: [{ use: "@michaelthielemann/kestrel-delivery-static", config: { dependencies: { render: "events" } } }],
