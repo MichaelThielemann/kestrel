@@ -3,12 +3,12 @@ import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
 import { createIndexFiles, type ExportCount, type IndexCandidate } from "./indexes.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { Delivery, DeliveryError, ExportOutcome, StateRow, StatusRow } from "./types.ts";
-import { INDEXES_OUTCOME, LLMS_FULL_OUTCOME, MARKABLE, STATE } from "./constants.ts";
+import { INDEXES_OUTCOME, INDEXES_REQUESTED, LLMS_FULL_OUTCOME, MARKABLE, STATE, STATUS } from "./constants.ts";
 import { keyFor, transientOnly } from "./helpers.ts";
 import type { Runtime } from "./runtime.ts";
 
 export function createExportfiles(rt: Runtime) {
-  const { config, content, blobs, db, logger, now, model, locales, siteUrl, robots, deliveredTypes, deliveredLocales, state } = rt.env;
+  const { config, content, blobs, db, logger, now, model, locales, siteUrl, robots, deliveredTypes, deliveredLocales, claimTtlMs, state } = rt.env;
   const { typeConfig, dbFailure, pagedRows, logged, writeState } = rt.base;
 
   const filterFor = (type: string): Filter => {
@@ -91,16 +91,45 @@ export function createExportfiles(rt: Runtime) {
     }
   };
 
-  const recorded = (id: string) => async (outcome: Result<ExportCount, KestrelError>): Promise<Result<{ entries: number }, DeliveryError>> => {
+  const recorded = (id: string, startedAt?: number) => async (outcome: Result<ExportCount, KestrelError>): Promise<Result<{ entries: number }, DeliveryError>> => {
     if (isErr(outcome) && state.stopping) return err(transientOnly(outcome.error, "index export"));
     const entry: ExportOutcome = isErr(outcome) ? { at: now(), entries: 0, error: outcome.error.message, skipped: false } : { at: now(), entries: outcome.value.entries, error: null, skipped: outcome.value.skipped === true };
-    logged("could not record the outcome of an export", { id })(await writeState(id, JSON.stringify(entry)));
+    logged("could not record the outcome of an export", { id })(await writeState(id, JSON.stringify(startedAt === undefined ? entry : { ...entry, startedAt })));
     if (isErr(outcome)) return err(transientOnly(outcome.error, "index export"));
     return ok({ entries: outcome.value.entries });
   };
 
-  const exportIndexesNow: Delivery["exportIndexes"] = async () => recorded(INDEXES_OUTCOME)(await indexFiles.exportIndexes());
+  const exportIndexesNow: Delivery["exportIndexes"] = async () => {
+    const startedAt = now();
+    return recorded(INDEXES_OUTCOME, startedAt)(await indexFiles.exportIndexes());
+  };
   const exportLlmsFullNow: Delivery["exportLlmsFull"] = async () => recorded(LLMS_FULL_OUTCOME)(await indexFiles.exportLlmsFull());
 
-  return { filterFor, candidateOf, publishedExists, indexFiles, isOutcome, readOutcome, recorded, exportIndexesNow, exportLlmsFullNow };
+  const indexesStartedAt = async (): Promise<Result<number | null, DeliveryError>> => {
+    const row = await db.findOne<StateRow>(STATE, { id: INDEXES_OUTCOME });
+    if (isErr(row)) return err(dbFailure(row.error));
+    try {
+      const parsed: unknown = JSON.parse(row.value?.value ?? "null");
+      return ok(isRecord(parsed) && parsed.error === null && typeof parsed.startedAt === "number" ? parsed.startedAt : null);
+    } catch {
+      return ok(null);
+    }
+  };
+
+  const recordIndexesRequest = async (): Promise<Result<void, DeliveryError>> => writeState(INDEXES_REQUESTED, "");
+
+  const indexesBehind = async (): Promise<Result<boolean, DeliveryError>> => {
+    const startedAt = await indexesStartedAt();
+    if (isErr(startedAt)) return startedAt;
+    if (startedAt.value === null) return ok(true);
+    const since = startedAt.value - claimTtlMs;
+    const changed = await db.findMany<StatusRow>(STATUS, { updatedAt: { gte: since } }, { limit: 1, withTotal: false });
+    if (isErr(changed)) return err(dbFailure(changed.error));
+    if (changed.value.items.length > 0) return ok(true);
+    const requested = await db.findOne<StateRow>(STATE, { id: INDEXES_REQUESTED, updatedAt: { gte: since } });
+    if (isErr(requested)) return err(dbFailure(requested.error));
+    return ok(requested.value !== null);
+  };
+
+  return { filterFor, candidateOf, publishedExists, indexFiles, isOutcome, readOutcome, recorded, exportIndexesNow, exportLlmsFullNow, recordIndexesRequest, indexesBehind };
 }

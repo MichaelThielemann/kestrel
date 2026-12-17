@@ -34,6 +34,7 @@ export const ORPHAN_SCAN = "orphans:scan";
 export const ORPHAN_SCAN_PATHS = 20;
 export const INDEXES_OUTCOME = "export:indexes";
 export const LLMS_FULL_OUTCOME = "export:llmsFull";
+export const INDEXES_REQUESTED = "export:indexes:requested";
 export const LOST_RENDER = "lost-render:";
 export const DELIVERED_CONFIG = "delivered-config";
 export const DELIVERED_SWEEP = 1;

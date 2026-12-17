@@ -74,6 +74,7 @@ export function createScheduler(rt: Runtime) {
   };
 
   const requestIndexesNow: Delivery["requestIndexes"] = async () => {
+    logged("could not record an index export request, a restart before the export loses it", {})(await rt.exportfiles.recordIndexesRequest());
     const indexes = await requestIndexFiles();
     if (isErr(indexes)) return indexes;
     return requestLlmsFull();

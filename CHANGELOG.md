@@ -581,6 +581,11 @@ section and later are checked against the rule reference.
 
 ### Fixed
 
+- `delivery-static`: `delivery.resumeStale` asks for an index export only when the index files may be behind: the
+  last export failed, was cut off or never ran, a status row changed or `delivery.requestIndexes` was called since that
+  export began (with `claimTtlSeconds` of margin), or the pass removed status rows. A recovery pass with nothing to do
+  writes nothing and starts no export. `delivery.requestIndexes` records the request in `delivery_state`, so a request
+  a restart cuts off before its export is caught up by the next recovery pass.
 - `migrations-default`: a dry run checks every write with `content.validate(collection, patch, "update")` in the
   locale of its pass, so a migration that writes a value of the wrong type or empties a required field fails the dry
   run with the same `MIGRATION_FAILED` as the real run instead of only the real run. A document that an earlier pending

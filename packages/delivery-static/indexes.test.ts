@@ -197,6 +197,51 @@ function recordingLogger(): Logger & { errors: string[]; warnings: string[]; inf
   };
 }
 
+function countingDb(db: Persistence): Persistence & { writes: string[] } {
+  const writes: string[] = [];
+  const counted = (name: string, collection: string, changed: number): void => {
+    if (changed > 0) writes.push(`${name} ${collection}`);
+  };
+  return {
+    ...db,
+    writes,
+    ensureCollection: (name, schema) => db.ensureCollection(name, schema),
+    findOne: (collection, filter) => db.findOne(collection, filter),
+    findMany: (collection: string, filter: Filter, options?: FindOptions) => db.findMany(collection, filter, options),
+    count: (collection, filter) => db.count(collection, filter),
+    async createOne(collection, data) {
+      const created = await db.createOne(collection, data);
+      counted("createOne", collection, 1);
+      return created;
+    },
+    async createMany(collection, data) {
+      const created = await db.createMany(collection, data);
+      counted("createMany", collection, data.length);
+      return created;
+    },
+    async updateOne(collection, id, patch) {
+      const updated = await db.updateOne(collection, id, patch);
+      counted("updateOne", collection, 1);
+      return updated;
+    },
+    async updateMany(collection, filter, patch) {
+      const updated = await db.updateMany(collection, filter, patch);
+      counted("updateMany", collection, updated.ok ? updated.value : 0);
+      return updated;
+    },
+    async deleteOne(collection, id) {
+      const deleted = await db.deleteOne(collection, id);
+      counted("deleteOne", collection, 1);
+      return deleted;
+    },
+    async deleteMany(collection, filter) {
+      const deleted = await db.deleteMany(collection, filter);
+      counted("deleteMany", collection, deleted.ok ? deleted.value : 0);
+      return deleted;
+    },
+  };
+}
+
 interface Options {
   config?: Record<string, unknown>;
   nodeEnv?: string;
@@ -645,21 +690,88 @@ describe("index export requests with render \"events\"", () => {
     expect(await rerender()).toEqual([LLMS_STALE, INDEXES_STALE]);
   });
 
-  it("the recovery pass asks for the index files every time, and for llms-full.txt only while its last export failed", async () => {
+  it("the recovery pass asks for llms-full.txt only while its last export failed", async () => {
     const h = await harness({ config: { llms: { full: true } } });
     await seed(h);
+    h.advance(600_000);
+    expectOk(await h.delivery.exportIndexes());
+    const resumed = async (): Promise<string[]> => {
+      h.emitted.length = 0;
+      expectOk(await h.delivery.resumeStale());
+      return h.emitted.map((e) => e.name);
+    };
+    expect(await resumed()).toEqual([]);
+    h.blobs.failPut.add("site/llms-full.txt");
+    expectErr(await h.delivery.exportLlmsFull(), "TRANSIENT");
+    expect(await resumed()).toEqual([LLMS_STALE]);
+    h.blobs.failPut.clear();
+    expectOk(await h.delivery.exportLlmsFull());
+    expect(await resumed()).toEqual([]);
+  });
+
+  it("a recovery pass with nothing to do writes nothing and starts no export", async () => {
+    const clock = { t: Date.now() };
+    const db = countingDb(createFakePersistence());
+    const h = await harness({ db, clock, render: "background", config: { llms: { full: true }, dependencies: { render: "background", indexesDelayMs: 0 } } });
+    await seed(h);
+    clock.t += 600_000;
+    expectOk(await h.delivery.resumeStale());
+    expectOk(await h.delivery.exportIndexes());
+    expectOk(await h.delivery.exportLlmsFull());
+    clock.t += 600_000;
+    db.writes.length = 0;
+    expectOk(await h.delivery.resumeStale());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(db.writes).toEqual([]);
+  });
+
+  it("the recovery pass asks for the index files until an export succeeds after a failed one", async () => {
+    const h = await harness();
+    await seed(h);
+    h.advance(600_000);
+    h.blobs.failPut.add("site/llms.txt");
+    expectErr(await h.delivery.exportIndexes(), "TRANSIENT");
     const resumed = async (): Promise<string[]> => {
       h.emitted.length = 0;
       expectOk(await h.delivery.resumeStale());
       return h.emitted.map((e) => e.name);
     };
     expect(await resumed()).toEqual([INDEXES_STALE]);
-    h.blobs.failPut.add("site/llms-full.txt");
-    expectErr(await h.delivery.exportLlmsFull(), "TRANSIENT");
-    expect(await resumed()).toEqual([INDEXES_STALE, LLMS_STALE]);
-    h.blobs.failPut.clear();
-    expectOk(await h.delivery.exportLlmsFull());
     expect(await resumed()).toEqual([INDEXES_STALE]);
+    h.blobs.failPut.clear();
+    expectOk(await h.delivery.exportIndexes());
+    expect(await resumed()).toEqual([]);
+  });
+
+  it("after a restart the recovery pass asks for the index export a save, a request or a stopped export left undone", async () => {
+    const clock = { t: Date.now() };
+    const db = createFakePersistence();
+    const first = await harness({ db, clock });
+    const ids = await seed(first);
+    clock.t += 600_000;
+    expectOk(await first.delivery.exportIndexes());
+    const resumedAfterRestart = async (): Promise<string[]> => {
+      const next = await harness({ db, clock, content: first.content, blobs: first.blobs });
+      expectOk(await next.delivery.resumeStale());
+      return next.emitted.map((e) => e.name);
+    };
+    expect(await resumedAfterRestart()).toEqual([]);
+    expectOk(await first.content.update("pages", ids.kontakt, { slug: "kontakt-neu" }, { locale: "de" }));
+    expectOk(await first.delivery.publish("pages", ids.kontakt));
+    expect(await resumedAfterRestart()).toEqual([INDEXES_STALE]);
+    clock.t += 600_000;
+    expectOk(await first.delivery.exportIndexes());
+    expect(await resumedAfterRestart()).toEqual([]);
+    expectOk(await first.delivery.requestIndexes());
+    expect(await resumedAfterRestart()).toEqual([INDEXES_STALE]);
+    clock.t += 600_000;
+    expectOk(await first.delivery.exportIndexes());
+    expect(await resumedAfterRestart()).toEqual([]);
+    expectOk(await first.delivery.requestIndexes());
+    await first.delivery.close();
+    expectErr(await first.delivery.exportIndexes(), "TRANSIENT");
+    clock.t += 600_000;
+    expect(await resumedAfterRestart()).toEqual([INDEXES_STALE]);
   });
 
   it("a deleted page whose export never ran leaves sitemap.xml with the export the next recovery pass asks for", async () => {

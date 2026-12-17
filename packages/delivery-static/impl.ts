@@ -171,7 +171,9 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
         return rt.marking.dispatch(rows);
       });
       if (isErr(due)) return due;
-      logged("could not request an index export from the recovery pass", {})(await rt.scheduler.requestIndexFiles());
+      const behind = swept > 0 || released.value > 0 ? ok(true) : await rt.exportfiles.indexesBehind();
+      if (isErr(behind)) logger.error("delivery/static: could not tell whether the index files are behind, the recovery pass asks for an export", { error: behind.error.message });
+      if (isErr(behind) || behind.value) logged("could not request an index export from the recovery pass", {})(await rt.scheduler.requestIndexFiles());
       const llmsFull = config.llms.full ? await rt.exportfiles.readOutcome(LLMS_FULL_OUTCOME) : ok(null);
       if (isErr(llmsFull)) logger.error("delivery/static: could not read the outcome of the last llms-full.txt export", { error: llmsFull.error.message });
       else if (llmsFull.value?.error !== null && llmsFull.value?.error !== undefined) logged("could not request an llms-full.txt export from the recovery pass", {})(await rt.scheduler.requestLlmsFull());
