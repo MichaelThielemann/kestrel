@@ -345,10 +345,11 @@ function refusesAnonymous(config: Config, step: ManifestStep): boolean {
  * The first step of `pipeline` that changes state (`effect` `write`, or no `effect` at all) and that a caller
  * without an identity reaches: no step before it requires a signed-in caller (a step other than an `authz.*` one
  * declaring `security: "required"`) or runs `authz.require` with a permission `anonymous` lacks. `undefined` when
- * every such step sits behind a gate or the pipeline changes nothing.
+ * every such step sits behind a gate or the pipeline changes nothing. The leading `ratelimit.*` steps
+ * ({@link leadingRateLimitCount}) are skipped: their only write is the counter of the limit.
  */
 export function anonymousWrite(config: Config, pipeline: PipelineManifest): ManifestStep | undefined {
-  for (const step of pipeline.steps) {
+  for (const step of pipeline.steps.slice(leadingRateLimitCount(pipeline.steps))) {
     if (refusesAnonymous(config, step)) return undefined;
     if ((step.description.effect ?? "write") === "write") return step;
   }
@@ -374,13 +375,15 @@ export function publicWriteProblems(config: Config, manifest: Pick<Manifest, "pi
   return problems;
 }
 
+/** How many steps at the start of `steps` belong to `ratelimit.*`. */
+export function leadingRateLimitCount(steps: ReadonlyArray<{ name: string }>): number {
+  const outside = steps.findIndex((step) => !step.name.startsWith("ratelimit."));
+  return outside === -1 ? steps.length : outside;
+}
+
 /** Whether `steps` run `ratelimit.check` before their first step outside `ratelimit.*`. */
 export function rateLimitedUpFront(steps: ReadonlyArray<{ name: string }>): boolean {
-  for (const step of steps) {
-    if (step.name === "ratelimit.check") return true;
-    if (!step.name.startsWith("ratelimit.")) return false;
-  }
-  return false;
+  return steps.slice(0, leadingRateLimitCount(steps)).some((step) => step.name === "ratelimit.check");
 }
 
 /**
