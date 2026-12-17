@@ -38,7 +38,7 @@ well). The pipeline boots either way. `missingPermissionWarnings` in `./impl` ex
 trigger runs, whatever its method, in which a caller without an identity reaches a step that writes: a step whose
 `effect` (`StepDescription`) is `write`, or that declares no `effect`, with no step before it that declares
 `security: "required"` (other than an `authz.*` one) or runs `authz.require` with a permission `anonymous` lacks.
-A leading run of `ratelimit.*` steps does not count as a write, so `ratelimit.check:<bucket>` may come before
+A leading run of `ratelimit.check` steps does not count as a write, so `ratelimit.check:<bucket>` may come before
 `authn.requireUser`. A gate after the writing step does not count, and `authz.fields` is no gate: it only cuts the answer. A pipeline
 that only reads passes, whatever its method. Such a pipeline either runs `authn.requireUser` and `authz.requireRole`
 before the step that changes data, or `publicWrites` names it (default `[]`): the list of pipelines that are meant
@@ -48,7 +48,7 @@ to let a caller without an identity change state, such as a login or setting up 
 does not run it before its first step outside `ratelimit.*`: put `ratelimit.check:<bucket>` first, or name the
 pipeline in `unlimitedPublicWrites` (default `[]`) when something in front of the server, such as a proxy, limits
 it. Without such a module nothing is reported for it. `publicWriteProblems`, `anonymousWrite`,
-`publicWriteRateLimitProblems`, `leadingRateLimitCount` and `rateLimitedUpFront` in `./impl` expose the same rules, and `kestrel upgrade`'s
+`publicWriteRateLimitProblems`, `leadingRateLimitChecks` and `rateLimitedUpFront` in `./impl` expose the same rules, and `kestrel upgrade`'s
 `pipelines/public-write` lists them.
 
 **Exception lists.** An entry of `publicWrites`, `rolelessPipelines`, `permissionlessPipelines` or

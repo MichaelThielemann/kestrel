@@ -523,12 +523,14 @@ describe("publicWriteProblems", () => {
     expect(anonymousWrite(config, pipeline([identify, search]))).toBeUndefined();
   });
 
-  it("does not count a leading ratelimit run as a write, and still finds a write step before the gate", () => {
+  it("does not count a leading ratelimit.check run as a write, and still finds a write step before the gate", () => {
     const check = described("ratelimit.check:greet", { writes: [], effect: "write" });
-    const peek = described("ratelimit.peek:greet", { writes: [], effect: "write" });
+    const other = described("ratelimit.reset:greet", { writes: [], effect: "write" });
     const pipeline = (steps: Array<PipelineManifest["steps"][number]>): PipelineManifest => ({ name: "p", steps });
     expect(anonymousWrite(config, pipeline([check, signedIn, requireRole, removePage]))).toBeUndefined();
-    expect(anonymousWrite(config, pipeline([check, peek, signedIn, removePage]))).toBeUndefined();
+    expect(anonymousWrite(config, pipeline([check, check, signedIn, removePage]))).toBeUndefined();
+    expect(anonymousWrite(config, pipeline([check, other, signedIn]))?.spec).toBe("ratelimit.reset:greet");
+    expect(anonymousWrite(config, pipeline([other, check, signedIn]))?.spec).toBe("ratelimit.reset:greet");
     expect(anonymousWrite(config, pipeline([check, identify, removePage]))?.spec).toBe("content.remove:pages");
     expect(anonymousWrite(config, pipeline([removePage, check, signedIn]))?.spec).toBe("content.remove:pages");
     expect(anonymousWrite(config, pipeline([check, check]))).toBeUndefined();

@@ -295,11 +295,11 @@ section and later are checked against the rule reference.
   `public-write`. The check covers every pipeline an HTTP trigger runs, `GET` included, and every step whose `effect`
   is `write` or missing; it passes when a step that requires a signed-in caller, or an `authz.require` with a
   permission `anonymous` lacks, comes before the first such step, or when `publicWrites` names the pipeline. A gate
-  after the write step no longer counts, a leading run of `ratelimit.*` steps, such as `ratelimit.check:<bucket>`
+  after the write step no longer counts, a leading run of `ratelimit.check` steps, such as `ratelimit.check:<bucket>`
   in front of `authn.requireUser`, is not counted as a write, and a `POST` pipeline that only reads, such as a search, needs no entry in
   `publicWrites` any more. Put `authn.requireUser` and `authz.requireRole` before the step, or add the pipeline to
   `publicWrites` when it is meant to be reachable without signing in, such as a login (with `mfa-totp`, its setup
-  pipeline as well). In `./impl`, `publicWriteProblems`, `anonymousWrite` and `leadingRateLimitCount` hold the rule.
+  pipeline as well). In `./impl`, `publicWriteProblems`, `anonymousWrite` and `leadingRateLimitChecks` hold the rule.
   Upgrade rule: `pipelines/public-write`
 - `authz-roles`: **while a module registers `ratelimit.check`, a pipeline in `publicWrites` that does not run it
   before its first step outside `ratelimit.*` fails boot** (`attach-failed`, module `authz/roles`); it was the boot
