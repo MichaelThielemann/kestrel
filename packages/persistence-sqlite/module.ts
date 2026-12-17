@@ -11,6 +11,7 @@ export const configSchema = z
   .object({
     file: z.string().min(1),
     busyTimeoutMs: z.number().int().min(0).optional(),
+    cacheSizeMiB: z.number().int().min(1).max(4096).optional().describe("Page cache of the connection in MiB (PRAGMA cache_size); when unset SQLite's default of about 2 MiB applies. A larger cache speeds up scans of large tables and costs up to that much memory"),
     acquireTimeoutMs: z.number().int().min(100).optional().describe("How long a request may wait for its turn at the connection before it is answered 503; when unset, busyTimeoutMs + 10000"),
     /** How long an atomic group may hold the connection once it has it, measured from BEGIN IMMEDIATE. */
     scopeTimeoutMs: z.number().int().min(100).default(5000),

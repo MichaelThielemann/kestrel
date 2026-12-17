@@ -376,6 +376,9 @@ section and later are checked against the rule reference.
 
 ### Added
 
+- `persistence-sqlite`: the optional `cacheSizeMiB` sets the page cache of the connection (`PRAGMA cache_size`). A
+  cache that holds a scanned collection completely makes repeated scans faster and costs that much memory; unset
+  keeps SQLite's default and issues no pragma.
 - `contracts`: `helpers/user-names` holds `canonicalName`, `foldName` and `foldedNameClashes`, the name forms
   `authn-multi` stores and compares. `guardStorage` and `runShapeMigrations` of `helpers/shape-migrations` take
   `blobs` as optional, for a module that keeps no blobs; a migration that reaches for one then gets `TRANSIENT`.

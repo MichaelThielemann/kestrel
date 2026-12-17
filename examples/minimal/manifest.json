@@ -300,6 +300,12 @@
               "type": "integer",
               "minimum": 0
             },
+            "cacheSizeMiB": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4096,
+              "description": "Page cache of the connection in MiB (PRAGMA cache_size); when unset SQLite's default of about 2 MiB applies. A larger cache speeds up scans of large tables and costs up to that much memory"
+            },
             "acquireTimeoutMs": {
               "type": "integer",
               "minimum": 100,
@@ -344,6 +350,16 @@
           },
           {
             "path": "busyTimeoutMs",
+            "type": "integer",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "missing",
+            "value": null,
+            "redacted": false
+          },
+          {
+            "path": "cacheSizeMiB",
             "type": "integer",
             "required": false,
             "secret": false,

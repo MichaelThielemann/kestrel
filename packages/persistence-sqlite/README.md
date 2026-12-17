@@ -20,7 +20,7 @@ declared as `{ type, unique: true }` gets a `UNIQUE INDEX` (`<collection>_<field
 stays repeatable, as in SQLite); the index is dropped again when the declaration goes. Existing rows
 that already share a value make `ensureCollection` throw (collection, field, value, count) – boot
 fails instead of running on data the index cannot cover.
-Config: `{ file: "./data/kestrel.db", busyTimeoutMs?: 5000 }` or `file: ":memory:"`. Directories are
+Config: `{ file: "./data/kestrel.db", busyTimeoutMs?: 5000, cacheSizeMiB?: 32 }` or `file: ":memory:"`. Directories are
 created on setup.
 
 Pragmas set on every connection: `journal_mode = WAL` (readers never block the writer),
@@ -29,6 +29,15 @@ before the call answers `Err(TRANSIENT)`; `0` restores the SQLite default of giv
 `foreign_keys = ON` and `synchronous = NORMAL`. `NORMAL` is the WAL-safe choice: a
 process crash cannot corrupt the database, only the last transactions can be lost if the *machine*
 loses power – pair it with `backup/blobstore` or `replication/sqlite` rather than with `FULL`.
+
+**Page cache.** `cacheSizeMiB` (integer, 1 to 4096, unset by default) sets `PRAGMA cache_size = -<cacheSizeMiB * 1024>`
+on the connection. Without it SQLite keeps its default of about 2 MiB and no pragma is issued. Collections have no
+secondary indexes, so a filter on a non-unique field scans the table. Scans get faster only when the cache holds
+the scanned tables completely: then repeated scans are served from memory instead of being read from the file
+again. A cache smaller than the table gains nothing and a scan can even run slower than with the default, because
+every scan evicts the pages it needs next. The price is resident memory of up to the cache size (pages are cached
+as they are read). Size it to the largest collection that is scanned, a small site fits in the default, and check
+the process memory against the platform's limit. Memory-mapped I/O (`mmap_size`) is not offered.
 
 **One process, one writer.** The module assumes it is the only process that opens `file`, and
 makes sure of it: before it opens the file, `setup()` takes the instance lock on it, the sidecar
@@ -182,6 +191,7 @@ Not included: migrations beyond adding columns, savepoints or nested groups, ful
 |---|---|---|---|
 | `file` | string | yes | – |
 | `busyTimeoutMs` | integer | no | – |
+| `cacheSizeMiB` | integer | no | – |
 | `acquireTimeoutMs` | integer | no | – |
 | `scopeTimeoutMs` | integer | no | `5000` |
 | `reportStorageFaults` | boolean | no | `true` |

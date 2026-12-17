@@ -20,6 +20,7 @@ import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 export interface Config {
   file: string;
   busyTimeoutMs?: number | undefined;
+  cacheSizeMiB?: number | undefined;
   acquireTimeoutMs?: number | undefined;
   scopeTimeoutMs?: number | undefined;
   reportStorageFaults?: boolean | undefined;
@@ -153,6 +154,7 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
   db.exec(`PRAGMA busy_timeout = ${Math.trunc(config.busyTimeoutMs ?? 5000)}`);
   db.exec("PRAGMA foreign_keys = ON");
   db.exec("PRAGMA synchronous = NORMAL");
+  if (config.cacheSizeMiB !== undefined) db.exec(`PRAGMA cache_size = -${Math.trunc(config.cacheSizeMiB) * 1024}`);
   const schemas = new Map<string, Record<string, FieldDefinition>>();
   const acquireTimeoutMs = resolveAcquireTimeoutMs(config);
   const defaultScopeTimeoutMs = config.scopeTimeoutMs ?? 5000;
