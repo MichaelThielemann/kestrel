@@ -576,7 +576,8 @@ section and later are checked against the rule reference.
   for the whole process, so it also applies to the project's own calls of the image library.
 - `images-default`: sizes of one media item that would give the same picture (same spec, planned dimensions, format
   and crop) are rendered once per run and the bytes are written to each of them. Every size keeps its own row, file,
-  public copy, path, state and attempt count.
+  public copy, path, state and attempt count. A renderer passed as `deps.render` is called once per group, with its
+  first size, so a renderer that told sizes apart by name now gets one call for all of them.
 
 ### Fixed
 

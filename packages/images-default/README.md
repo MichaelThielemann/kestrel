@@ -408,6 +408,8 @@ Within one render of a media item, sizes that would give the same picture (the s
 quality, and the same planned dimensions, format and crop) are rendered once, and the bytes are written to each of
 them. Each size keeps its own row, file, public copy, path, state and attempt count: a failed render is recorded at
 every size of the group, a failed write only at the size it belongs to, and removing one size leaves the others.
+A renderer passed as `deps.render` is called once per group, with its first size, so it must not depend on the
+size's name.
 
 Within one process, placing, rendering, `images.remove` and the public-copy sync's writes of one item
 run one at a time, so `images.remove` waits for a plan or a render of that item already in progress;

@@ -47,6 +47,7 @@ export interface RenderOptions {
   limitInputPixels?: number;
 }
 
+/** Renders one size of an original. Sizes of one run that give the same picture (same spec, planned dimensions, format and crop) share one call, made with the first size of the group, so a renderer must not depend on `size.name`. */
 export type Renderer = (data: Uint8Array, size: Size, planned: Planned, options?: RenderOptions) => Promise<Rendered>;
 
 /** Renders to exactly `planned.width`x`planned.height` in `planned.format`: the plan, not the decoder, decides the output shape. A `planned.crop` is cut from the oriented original first, then stretched to the planned dimensions. */
