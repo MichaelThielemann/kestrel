@@ -440,7 +440,8 @@ file system: a process elsewhere that replicates to the same prefix is noticed a
 replica when its last successful listing is five minutes old or older, notes another writer and removes
 the generations past `retentionSeconds` on that listing, and answers `pruned: 0` in between; a failed
 listing fails the sync, and the next sync lists again. Another writer is noticed by the first sync five
-minutes after the last listing. The listing is compared with a first listing: the one `setup()` made to rebuild a missing file, or else
+minutes after the last listing. A sync with nothing to ship and no listing due does not touch the store, so
+while the database is idle an unreachable store shows up at the next due listing. The listing is compared with a first listing: the one `setup()` made to rebuild a missing file, or else
 the process's first sync. When a listing shows a key that this process did not write, outside a
 generation placed by a tool (named by its time alone, with `origin.json`), and that is a snapshot the
 first listing did not show or a WAL segment shipped after it, the module logs a warning and `health()`

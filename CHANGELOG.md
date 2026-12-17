@@ -516,6 +516,8 @@ section and later are checked against the rule reference.
   the next sync lists again. Another process writing into the replica is noticed by the first sync five minutes
   after the last listing. Before, every sync listed the whole replica, so a sync every minute made 1440 listings a
   day. `replication.listPoints` lists the replica itself when the instance wrote a segment since its last listing.
+  A sync with nothing to ship and no listing due does not touch the store, so while the database is idle an
+  unreachable store fails the next due listing, and the health note about failing syncs follows from there.
 - `upgrade`: `kestrel upgrade data` reports data in an older storage shape as `data/storage-shape:<module>` for every
   module package with a `./storage` export, `authn-multi` included; 6.x named the rule `data/media-layout`. Its
   suggestion names the module's storage version, before whose first start the migration has to run, in place of
