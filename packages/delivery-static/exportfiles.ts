@@ -16,6 +16,11 @@ export function createExportfiles(rt: Runtime) {
     return { [tc.statusField]: tc.publishedValue };
   };
 
+  const htmlKeyOf = (row: StatusRow, path: string): string => {
+    const recordedHtml = row.writtenKeys?.html;
+    return recordedHtml !== undefined && rt.removal.underPath(recordedHtml, path) ? recordedHtml : keyFor(config.prefix, path, "html");
+  };
+
   const candidateOf = (row: StatusRow, path: string, state: "live" | "error"): IndexCandidate => ({
     rowId: row.id,
     type: row.type,
@@ -23,10 +28,10 @@ export function createExportfiles(rt: Runtime) {
     locale: row.locale,
     path,
     state,
+    htmlKey: htmlKeyOf(row, path),
+    ...(row.version === null ? {} : { revision: String(row.version) }),
     html: async () => {
-      const recordedHtml = row.writtenKeys?.html;
-      const key = recordedHtml !== undefined && rt.removal.underPath(recordedHtml, path) ? recordedHtml : keyFor(config.prefix, path, "html");
-      const blob = await blobs.get(key);
+      const blob = await blobs.get(htmlKeyOf(row, path));
       if (isErr(blob)) return err(transientOnly(blob.error, "blobstore@1"));
       return ok(blob.value ? new TextDecoder().decode(blob.value) : null);
     },
@@ -131,5 +136,5 @@ export function createExportfiles(rt: Runtime) {
     return ok(requested.value !== null);
   };
 
-  return { filterFor, candidateOf, publishedExists, indexFiles, isOutcome, readOutcome, recorded, exportIndexesNow, exportLlmsFullNow, recordIndexesRequest, indexesBehind };
+  return { filterFor, htmlKeyOf, candidateOf, publishedExists, indexFiles, isOutcome, readOutcome, recorded, exportIndexesNow, exportLlmsFullNow, recordIndexesRequest, indexesBehind };
 }

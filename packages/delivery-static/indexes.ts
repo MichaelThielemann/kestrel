@@ -90,6 +90,10 @@ export interface IndexCandidate {
   locale: string;
   path: string;
   state: "live" | "error";
+  /** The blob key `html()` reads. */
+  htmlKey?: string;
+  /** Names the stored HTML together with `htmlKey`: two candidates of the same row with the same revision and key read the same HTML while the blob keeps its size. Without both, the HTML is read on every export. */
+  revision?: string;
   html(): Promise<Result<string | null, KestrelError>>;
 }
 
@@ -187,6 +191,7 @@ export interface IndexFiles {
 }
 
 const REMOVED = "-";
+const LLMS_CACHE_CHARS = 8 * 1024 * 1024;
 const READ_BATCH = 50;
 const ENCODE_CHARS = 1 << 18;
 const HASH_SLICE_BYTES = 1 << 20;
@@ -227,6 +232,14 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
   const { content, blobs, logger } = deps;
   const written = new Map<string, string>();
   const siteOrigin = config.siteUrl === undefined ? undefined : new URL(config.siteUrl).origin;
+  const converted = new Map<string, { revision: string; key: string; size: number; body: string; missingMain: boolean }>();
+  let convertedChars = 0;
+  const forget = (rowId: string): void => {
+    const known = converted.get(rowId);
+    if (known === undefined) return;
+    converted.delete(rowId);
+    convertedChars -= known.body.length;
+  };
 
   const stopped = (): KestrelError => failure("TRANSIENT", "delivery/static: the process is stopping, the export runs again after the restart");
 
@@ -515,22 +528,41 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
     const head = await header();
     if (isErr(head)) return head;
     let missingMain = false;
+    let sizes: Map<string, number> | undefined;
     const pages = new Map<IndexEntry, LlmsFullPage>();
     for (const entry of entries) {
       await deps.interleave();
       if (deps.stopping()) return err(stopped());
       let body = "";
-      const stored = await entry.html();
-      if (isErr(stored)) return stored;
-      if (stored.value === null) {
-        logger.error("delivery/static: rendered output missing for llms-full.txt", { type: entry.type, id: entry.docId, locale: entry.locale, path: entry.path });
+      const known = converted.get(entry.rowId);
+      const reusable = known !== undefined && known.revision === entry.revision && known.key === entry.htmlKey;
+      if (reusable && sizes === undefined) {
+        const listed = await blobs.list(config.prefix);
+        sizes = isErr(listed) ? new Map() : new Map(listed.value.map((file) => [file.key, file.size]));
+      }
+      if (known !== undefined && reusable && sizes?.get(known.key) === known.size) {
+        body = known.body;
+        if (known.missingMain) missingMain = true;
       } else {
-        const main = extractMain(stored.value);
-        if (main === null) missingMain = true;
-        body = htmlToMarkdown(main ?? bodyOf(stored.value), { ...(siteOrigin === undefined ? {} : { siteUrl: siteOrigin }), headingOffset: BODY_HEADING_OFFSET });
+        forget(entry.rowId);
+        const stored = await entry.html();
+        if (isErr(stored)) return stored;
+        if (stored.value === null) {
+          logger.error("delivery/static: rendered output missing for llms-full.txt", { type: entry.type, id: entry.docId, locale: entry.locale, path: entry.path });
+        } else {
+          const main = extractMain(stored.value);
+          if (main === null) missingMain = true;
+          body = htmlToMarkdown(main ?? bodyOf(stored.value), { ...(siteOrigin === undefined ? {} : { siteUrl: siteOrigin }), headingOffset: BODY_HEADING_OFFSET });
+          if (entry.revision !== undefined && entry.htmlKey !== undefined && convertedChars + body.length <= LLMS_CACHE_CHARS) {
+            converted.set(entry.rowId, { revision: entry.revision, key: entry.htmlKey, size: Buffer.byteLength(stored.value), body, missingMain: main === null });
+            convertedChars += body.length;
+          }
+        }
       }
       pages.set(entry, { title: entry.title, url: entry.url, ...(entry.description === undefined ? {} : { description: entry.description }), body });
     }
+    const current = new Set(entries.map((entry) => entry.rowId));
+    for (const rowId of [...converted.keys()]) if (!current.has(rowId)) forget(rowId);
     if (missingMain) logger.info("delivery/static: rendered output without <main>, llms-full.txt uses the whole body");
     const sections: LlmsFullSection[] = sectionsOf(entries, (e) => pages.get(e)).map((s) => ({ heading: s.heading, pages: s.items.filter((p): p is LlmsFullPage => p !== undefined) }));
     const full = await putIfChanged(LLMS_FULL_KEY, llmsFullPieces({ ...head.value, sections }), LLMS_CONTENT_TYPE);

@@ -650,6 +650,50 @@ describe("delivery.exportIndexes", () => {
     expect(full).toContain("### Kontakt\n\nSource: https://example.org/kontakt\n\nSo erreichen Sie uns\n\n#### Kontakt");
   });
 
+  it("reads and converts only the HTML of the pages saved since the last llms-full.txt export, and writes the same file a fresh start writes", async () => {
+    const blobs = memoryBlobs();
+    const htmlReads: string[] = [];
+    const get = blobs.get.bind(blobs);
+    blobs.get = async (key) => {
+      if (key.endsWith(".html")) htmlReads.push(key);
+      return get(key);
+    };
+    const db = createFakePersistence();
+    const h = await harness({ db, blobs, config: { llms: { full: true } } });
+    const ids = await seed(h);
+    const fresh = async (): Promise<string | undefined> => {
+      const restarted = await harness({ db, content: h.content, blobs: memoryBlobs(), config: { llms: { full: true } } });
+      for (const [key, file] of blobs.files) if (key.endsWith(".html")) restarted.blobs.files.set(key, file);
+      expectOk(await restarted.delivery.exportLlmsFull());
+      return restarted.text("llms-full.txt");
+    };
+    const exported = async (): Promise<string[]> => {
+      htmlReads.length = 0;
+      expectOk(await h.delivery.exportLlmsFull());
+      return [...htmlReads].sort();
+    };
+    expect(await exported()).toHaveLength(4);
+    expect(await exported()).toEqual([]);
+    expectOk(await h.content.update("pages", ids.kontakt, { title: "Kontakt neu" }, { locale: "de" }));
+    expectOk(await h.delivery.publish("pages", ids.kontakt));
+    expect(await exported()).toEqual(["site/en/contact/index.html", "site/kontakt/index.html"]);
+    expect(h.text("llms-full.txt")).toContain("#### Kontakt neu");
+    expect(h.text("llms-full.txt")).toBe(await fresh());
+    expectOk(await h.content.update("pages", ids.kontakt, { slug: "kontakt-umbenannt" }, { locale: "de" }));
+    expectOk(await h.delivery.publish("pages", ids.kontakt));
+    expect(await exported()).toEqual(["site/en/contact/index.html", "site/kontakt-umbenannt/index.html"]);
+    expect(h.text("llms-full.txt")).toContain("Source: https://example.org/kontakt-umbenannt");
+    expect(h.text("llms-full.txt")).toBe(await fresh());
+    expectOk(await h.delivery.unpublish("pages", ids.kontakt));
+    expect(await exported()).toEqual([]);
+    expect(h.text("llms-full.txt")).not.toContain("kontakt");
+    expect(h.text("llms-full.txt")).toBe(await fresh());
+    expectOk(await h.content.update("pages", ids.kontakt, { status: "published" }, { locale: "de" }));
+    expectOk(await h.delivery.publish("pages", ids.kontakt));
+    expect(await exported()).toEqual(["site/en/contact/index.html", "site/kontakt-umbenannt/index.html"]);
+    expect(h.text("llms-full.txt")).toBe(await fresh());
+  });
+
   it("answers TRANSIENT and records nothing once the process is stopping", async () => {
     const h = await harness();
     await seed(h);

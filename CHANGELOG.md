@@ -523,6 +523,11 @@ section and later are checked against the rule reference.
   day. `replication.listPoints` lists the replica itself when the instance wrote a segment since its last listing.
   A sync with nothing to ship and no listing due does not touch the store, so while the database is idle an
   unreachable store fails the next due listing, and the health note about failing syncs follows from there.
+- `delivery-static`: an `llms-full.txt` export keeps the Markdown of each page in memory, keyed by the status row's
+  version and HTML key, and reads and converts only the pages written since the last export. One listing of the prefix
+  per export checks that the kept pages' HTML files are still there with the same size. The kept Markdown is bounded
+  to 8 Mi characters (about 16 MiB); pages beyond the bound are read and converted on every export, as before. The
+  file's content is unchanged.
 - `upgrade`: `kestrel upgrade data` reports data in an older storage shape as `data/storage-shape:<module>` for every
   module package with a `./storage` export, `authn-multi` included; 6.x named the rule `data/media-layout`. Its
   suggestion names the module's storage version, before whose first start the migration has to run, in place of
