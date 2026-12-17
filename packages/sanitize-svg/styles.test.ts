@@ -303,20 +303,34 @@ describe("sanitizeSvg CSS that must not survive", () => {
   });
 
   it("handles very long stylesheets and style attributes in linear time", () => {
-    const cases = [
-      svg(`<style>${".a,".repeat(100_000)}.a{fill:#000001}</style><rect id="r" class="a" width="1" height="1"/>`),
-      svg(`<style>${".a{fill:#000001}".repeat(50_000)}</style><rect id="r" class="${"a ".repeat(50_000)}" width="1" height="1"/>`),
-      svg(`<rect id="r" style="${"fill:url(#a;".repeat(50_000)}" width="1" height="1"/>`),
-      svg(`<rect id="r" style="fill:${"url( ".repeat(50_000)}" width="1" height="1"/>`),
-      svg(`<style>${"{".repeat(20_000)}</style><rect id="r" width="1" height="1"/>`),
-      svg(`<style>.a{fill:${"/*".repeat(100_000)}}</style><rect id="r" class="a" width="1" height="1"/>`),
-      svg(`<rect id="r" style="${";".repeat(200_000)}fill:#000001" width="1" height="1"/>`),
+    const cases = (n: number): string[] => [
+      svg(`<style>${".a,".repeat(n * 2)}.a{fill:#000001}</style><rect id="r" class="a" width="1" height="1"/>`),
+      svg(`<style>${".a{fill:#000001}".repeat(n)}</style><rect id="r" class="${"a ".repeat(n)}" width="1" height="1"/>`),
+      svg(`<rect id="r" style="${"fill:url(#a;".repeat(n)}" width="1" height="1"/>`),
+      svg(`<rect id="r" style="fill:${"url( ".repeat(n)}" width="1" height="1"/>`),
+      svg(`<style>${"{".repeat(n * 2 / 5)}</style><rect id="r" width="1" height="1"/>`),
+      svg(`<style>.a{fill:${"/*".repeat(n * 2)}}</style><rect id="r" class="a" width="1" height="1"/>`),
+      svg(`<rect id="r" style="${";".repeat(n * 4)}fill:#000001" width="1" height="1"/>`),
     ];
-    for (const input of cases) {
-      const started = performance.now();
-      const out = sanitizeSvg(input);
-      expect(performance.now() - started, input.slice(40, 80)).toBeLessThan(1500);
-      expect(out).toContain('id="r"');
-    }
+    const cpuMs = (input: string): number => {
+      let best = Number.POSITIVE_INFINITY;
+      for (let run = 0; run < 3; run++) {
+        const started = process.cpuUsage();
+        const out = sanitizeSvg(input);
+        const spent = process.cpuUsage(started);
+        expect(out).toContain('id="r"');
+        best = Math.min(best, (spent.user + spent.system) / 1000);
+      }
+      return best;
+    };
+    const small = cases(12_500);
+    const large = cases(50_000);
+    small.forEach((input, index) => {
+      const largeInput = large[index]!;
+      const smallCost = cpuMs(input);
+      const largeCost = cpuMs(largeInput);
+      expect(largeCost, largeInput.slice(40, 80)).toBeLessThan(1500);
+      expect(largeCost, input.slice(40, 80)).toBeLessThan(smallCost * 10 + 100);
+    });
   });
 });
