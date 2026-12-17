@@ -209,8 +209,9 @@ section and later are checked against the rule reference.
   Upgrade rule: none, by hand
 - `audit-persistence`: **`retentionDays` defaults to 90 days.** Without the key, `audit.prune` removes every entry
   older than 90 days; before, it answered `400` because no period was configured. While `retentionDays` is not set
-  and entries older than 90 days exist, the module reports the boot warning `retention` with their count and that
-  `audit.prune` removes them at its next run; it ends once none is older. A project that runs `audit.prune` from a cron trigger and has not
+  and entries older than 90 days exist and a booted pipeline runs `audit.prune`, the module reports the boot warning
+  `retention` with their count and that `audit.prune` removes them at its next run; it ends once none is older, and
+  without a pipeline that runs `audit.prune` nothing is announced. A project that runs `audit.prune` from a cron trigger and has not
   set `retentionDays` therefore starts deleting entries older than 90 days with the first run after the update. To keep
   them longer, set `retentionDays` to the period your policy names before you update; a project that wires no prune
   trigger keeps every entry as before. `kestrel upgrade` asks for the number of days and writes it into the entry.

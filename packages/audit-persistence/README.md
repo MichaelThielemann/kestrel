@@ -85,8 +85,8 @@ the attempted usernames included: run it behind `authn.requireUser` and a permis
 **Retention.** `retentionDays` (default 90) is how long an entry is kept. `audit.prune` deletes
 everything older than that and reports `{ removed }`. Wire it to a cron trigger; the module prunes nothing on its
 own. Set `retentionDays` to the period your own policy names; a prune with the default deletes every entry older
-than 90 days, so a project that kept more has to say so before it wires the cron. While `retentionDays` is not set
-and entries older than the default exist, the module reports the boot warning `retention` (in `kestrel.warnings`, the
+than 90 days, so a project that kept more has to say so before it wires the cron. While `retentionDays` is not set,
+entries older than the default exist and a booted pipeline runs `audit.prune`, the module reports the boot warning `retention` (in `kestrel.warnings`, the
 manifest and `kestrel check`) with their count and that `audit.prune` removes them at its next run; it ends once none
 is older.
 

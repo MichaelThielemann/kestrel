@@ -509,14 +509,16 @@ describe("audit/persistence list", () => {
 describe("audit/persistence retention warning", () => {
   const day = 24 * 60 * 60 * 1000;
 
-  async function warned(config: Record<string, unknown>, ages: number[]) {
+  const prunePipeline: Manifest["pipelines"][number] = { name: "pruneAudit", steps: [{ spec: "audit.prune", name: "audit.prune", module: "audit/persistence", description: { summary: "", reads: [], writes: [] } }] };
+
+  async function warned(config: Record<string, unknown>, ages: number[], pipelines: Manifest["pipelines"] = [prunePipeline]) {
     const db = createFakePersistence();
     const seeded = await createAuditPersistence(db);
     for (const [index, age] of ages.entries()) expectOk(await seeded.record({ eventId: `e${index}`, event: "auth.loggedIn", at: Date.now() - age * day, identityId: null, params: {} }));
     const reported: ModuleWarningInput[] = [];
     const instance = await module.setup(module.configSchema.parse(config), makeDeps(db));
     const kestrel: AttachContext = {
-      describe: () => EMPTY_MANIFEST,
+      describe: () => ({ ...EMPTY_MANIFEST, pipelines }),
       observe: () => () => {},
       health: () => ({ ok: true, restartRequired: false, modules: [] }),
       warn: (warning) => { reported.push(warning); },
@@ -533,6 +535,11 @@ describe("audit/persistence retention warning", () => {
       expect(reported[0]?.message).toContain("2 audit entries are older");
       expect(reported[0]?.message).toContain("audit.prune removes them at its next run");
     }
+  });
+
+  it("stays silent about the retention while no booted pipeline runs audit.prune", async () => {
+    expect(await warned({}, [10, 91, 400], [])).toEqual([]);
+    expect(await warned({}, [91], [{ name: "other", steps: [prunePipeline.steps[0]!].map((step) => ({ ...step, spec: "audit.list", name: "audit.list" })) }])).toEqual([]);
   });
 
   it("logs an error and stays running when the entries older than the default cannot be counted", async () => {
