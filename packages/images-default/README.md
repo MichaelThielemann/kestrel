@@ -83,7 +83,7 @@ below).
 Config: `sizes` (defaults `thumb 320, small 640, medium 1024, large 1600, xl 2400`, all
 `inside`/`webp`/82), `prefix`, `publicPath` (default `/media`), `publicCopy` (optional `{ prefix }`),
 `chunk`, `staleAfterMs`, `maxAttempts` (default 5), `renderTimeoutMs` (default 30000, and below
-`staleAfterMs`, or the config fails its schema), `limitInputPixels` (default 70000000, see below).
+`staleAfterMs`, or the config fails its schema), `limitInputPixels` (default 52000000, see below).
 Steps: `images.register` (`VALIDATION` on an empty or malformed list, `CONFLICT` on a config
 collision), `images.listSizes`, `images.plan` (id from params/payload/event; places without
 rendering), `images.generate` (id from params/payload/event; `VALIDATION` without an id, `NOT_FOUND`
@@ -500,7 +500,8 @@ whose render fails this way is left `planned`, not counted as an attempt, and ha
 background loop to place and render right after the request.
 
 **The size of an original** is capped by `limitInputPixels`, the most pixels (width times height) an
-original may have; the default is 70000000, which covers camera and phone files up to the 64-megapixel class. An original above it is rejected
+original may have; the default is 52000000, which covers 8K in the usual photo ratios and camera and phone files of the
+50-megapixel class; a 61-megapixel full-frame camera or a phone photo at its full 64 megapixels needs a higher value. An original above it is rejected
 from its header before any pixel is decoded, so it counts as not decodable: its variants are `failed` with
 `cannot decode`, and their paths keep answering the original. A PNG with Adam7 interlacing of 16383 x 16383
 pixels is a few dozen kilobytes and needs close to 900 MB to render each size, which the default refuses.
@@ -586,7 +587,7 @@ A build that bundles these libraries is subject to those licences when it is pas
 | `staleAfterMs` | integer | no | `60000` |
 | `maxAttempts` | integer | no | `5` |
 | `renderTimeoutMs` | integer | no | `30000` |
-| `limitInputPixels` | integer | no | `70000000` |
+| `limitInputPixels` | integer | no | `52000000` |
 | `storageMigrations` | enum | no | `"check"` |
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |

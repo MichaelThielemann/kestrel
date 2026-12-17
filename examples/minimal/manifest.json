@@ -978,7 +978,7 @@
             "limitInputPixels": {
               "type": "integer",
               "exclusiveMinimum": 0,
-              "default": 70000000,
+              "default": 52000000,
               "description": "The most pixels (width times height) an original may have for images-default to decode it; a larger original cannot be decoded and its variants fail"
             },
             "storageMigrations": {
@@ -1099,9 +1099,9 @@
             "secret": false,
             "set": false,
             "status": "default",
-            "value": 70000000,
+            "value": 52000000,
             "redacted": false,
-            "default": 70000000
+            "default": 52000000
           },
           {
             "path": "storageMigrations",

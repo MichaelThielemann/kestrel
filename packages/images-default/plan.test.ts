@@ -86,14 +86,14 @@ describe("plannedDimensions", () => {
 describe("orientedOriginalDimensions", () => {
   const grey = (width: number, height: number): Promise<Buffer> => sharp(Buffer.alloc(width * height), { raw: { width, height, channels: 1 } }).png().toBuffer();
 
-  it("reads an original of 64 megapixels with the default limit", async () => {
-    expect(await orientedOriginalDimensions(await grey(9248, 6936))).toEqual({ width: 9248, height: 6936 });
+  it("reads an original of the 50-megapixel camera class with the default limit", async () => {
+    expect(await orientedOriginalDimensions(await grey(8192, 6144))).toEqual({ width: 8192, height: 6144 });
   }, 30_000);
 
-  it("reads no original above the default of 70 megapixels, unless the limit is raised to the image library's own", async () => {
-    const data = await grey(9000, 7800);
+  it("reads no original just above the default of 52 megapixels, unless the limit is raised to the image library's own", async () => {
+    const data = await grey(8000, 6501);
     expect(await orientedOriginalDimensions(data)).toBeNull();
-    expect(await orientedOriginalDimensions(data, 268_402_689)).toEqual({ width: 9000, height: 7800 });
+    expect(await orientedOriginalDimensions(data, 268_402_689)).toEqual({ width: 8000, height: 6501 });
   }, 30_000);
 
   it("reads plain width and height with no orientation tag", async () => {

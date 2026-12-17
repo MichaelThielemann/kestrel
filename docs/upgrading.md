@@ -636,10 +636,10 @@ locale back to keep it, or run `delivery.publishAll` for it after the update to 
   Items already stored stay as they are. To keep the earlier behaviour set `unstrippableImages: "store"` in the
   config of `media/default`; the README of `media-default`, section "Images whose metadata cannot be removed", has
   the details.
-- **`limitInputPixels` defaults to `70000000`** (`images-default`). The earlier default was the image library's own
+- **`limitInputPixels` defaults to `52000000`** (`images-default`). The earlier default was the image library's own
   limit, `268402689`. An original with more pixels fails to decode: a new upload gets `failed` variants with
   `cannot decode`, and an existing item gets them the next time it is planned again (a new size, a changed spec,
-  format or framing). Look for originals above 70 megapixels before the update, or set
+  format or framing). Look for originals above 52 megapixels before the update, or set
   `limitInputPixels: 268402689` to keep the earlier limit.
 - **Stored originals are checked for metadata.** No migration runs: an original stored by 6.x has no recorded state,
   and a JPEG, PNG, WebP or GIF without one counts as not yet looked at. While there are such originals, the boot of

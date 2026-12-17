@@ -99,7 +99,7 @@ section and later are checked against the rule reference.
   with `UNSUPPORTED` (415) instead of storing it with its metadata. To keep storing such files as they are sent, set
   `unstrippableImages: "store"`. Items stored earlier are not touched; the new warning under Added names the stored originals that still carry metadata.
   Upgrade rule: none, by hand
-- `images-default`: `limitInputPixels` defaults to `70000000` (70 megapixels, which covers camera and phone files up to the 64-megapixel class) instead of the image library's own limit
+- `images-default`: `limitInputPixels` defaults to `52000000` (52 megapixels, which covers 8K in the usual photo ratios and camera and phone files of the 50-megapixel class) instead of the image library's own limit
   of `268402689`. An original with more pixels is not decoded: new uploads of that size get variants that are `failed`
   with `cannot decode`, and so does an existing one the next time it is planned again (a new size, a changed spec,
   format or framing). To keep the earlier limit, set `limitInputPixels: 268402689`.

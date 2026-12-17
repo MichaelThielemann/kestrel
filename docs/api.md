@@ -796,7 +796,7 @@ its attempt before it starts, and a variant whose attempts are used up then beco
 `no attempts left; the last render did not finish`. An orderly shutdown waits for the render in flight and costs
 nothing extra. After `maxAttempts` failures the
 variant is `failed` and no longer retried — `POST /admin/images/retry-failed` is the way back. An original
-with more pixels than `limitInputPixels` (default 70000000) is not decoded: its variants are `failed` with
+with more pixels than `limitInputPixels` (default 52000000) is not decoded: its variants are `failed` with
 `cannot decode`.
 There is deliberately no cancel for a running sync job: it holds nothing, writes one idempotent
 variant at a time and stops at the end of the library; shutdown pauses it at its cursor.
