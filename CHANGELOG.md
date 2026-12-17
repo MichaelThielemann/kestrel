@@ -515,6 +515,9 @@ section and later are checked against the rule reference.
 
 ### Changed
 
+- `upgrade`: the info rule `delivery/dependents` also names a pipeline that runs `delivery.checkBuild` without
+  `delivery.requestIndexes`, since a changed `siteUrl` or `robots.policy` then reaches the index files only after the
+  next save.
 - `replication-sqlite`: `replication.sync` lists the replica at the first sync and then only when its last successful
   listing is five minutes old or older, and runs the retention pass and the check for another writer on that
   listing; the syncs in between list nothing and answer `pruned: 0`. A failed listing fails the sync as before, and
