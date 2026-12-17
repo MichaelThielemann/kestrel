@@ -569,6 +569,9 @@ section and later are checked against the rule reference.
   with a renderer of its own. With the cache, the memory of a render of a progressive JPEG grew with every size,
   past 1 GB for a 49-megapixel original; without it, it stays nearly flat at the same render time. The setting holds
   for the whole process, so it also applies to the project's own calls of the image library.
+- `images-default`: sizes of one media item that would give the same picture (same spec, planned dimensions, format
+  and crop) are rendered once per run and the bytes are written to each of them. Every size keeps its own row, file,
+  public copy, path, state and attempt count.
 
 ### Fixed
 

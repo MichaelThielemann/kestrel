@@ -51,6 +51,36 @@ export function createRendering(rt: Runtime) {
     return row.spec === spec(size) && RENDERABLE.has(row.state);
   }
 
+  function renderKey(row: Variant): string {
+    return `${row.spec}|${row.width}x${row.height}|${row.format}|${row.crop ?? ""}`;
+  }
+
+  type Shared = Map<string, { pending: number; render: Promise<Result<Rendered, KestrelError>> | null }>;
+
+  function sharedRenders(byName: Map<string, Variant>): Shared {
+    const shared: Shared = new Map();
+    for (const size of state.effective) {
+      const row = byName.get(size.name);
+      if (row === undefined || !renderable(row, size)) continue;
+      const key = renderKey(row);
+      const group = shared.get(key);
+      if (group === undefined) shared.set(key, { pending: 1, render: null });
+      else group.pending += 1;
+    }
+    return shared;
+  }
+
+  function renderShared(shared: Shared, row: Variant, item: MediaFile, size: Size, original: Original): Promise<Result<Rendered, KestrelError>> {
+    const key = renderKey(row);
+    const group = shared.get(key) ?? { pending: 1, render: null };
+    group.render ??= renderWithin(original.data, item.contentType, size, { width: row.width, height: row.height, format: row.format, crop: parseCrop(row.crop) });
+    const render = group.render;
+    group.pending -= 1;
+    if (group.pending <= 0) shared.delete(key);
+    else shared.set(key, group);
+    return render;
+  }
+
   async function renderItem(lease: Lease, item: MediaFile, signals: RenderSignals): Promise<Result<Variant[], KestrelError>> {
     const mediaId = item.id;
     const { touch } = signals;
@@ -98,15 +128,17 @@ export function createRendering(rt: Runtime) {
     }
 
     const results: Variant[] = [];
+    const shared = sharedRenders(byName);
     let stopped = false;
+    let timedOut = false;
     for (const size of state.effective) {
       const row = byName.get(size.name);
       if (row === undefined) continue;
-      if (original === null || stopped || !renderable(row, size) || removing.has(mediaId)) {
+      if (original === null || stopped || !renderable(row, size) || removing.has(mediaId) || (timedOut && (shared.get(renderKey(row))?.render ?? null) === null)) {
         results.push(row);
         continue;
       }
-      const rendered = await renderVariant(lease, item, size, row, original, signals);
+      const rendered = await renderVariant(lease, item, size, row, original, signals, shared);
       if (isErr(rendered)) {
         if ([...byName.values()].some((stored) => stored.state === "planned")) rt.leases.schedulePlacement(mediaId);
         return rendered;
@@ -118,7 +150,7 @@ export function createRendering(rt: Runtime) {
         continue;
       }
       results.push(rendered.value);
-      if (rendered.value.state !== "failed" && rendered.value.error?.startsWith(TIMED_OUT) === true) stopped = true;
+      if (rendered.value.state !== "failed" && rendered.value.error?.startsWith(TIMED_OUT) === true) timedOut = true;
     }
 
     if (results.some((row) => row.state === "planned")) rt.leases.schedulePlacement(mediaId);
@@ -208,7 +240,7 @@ export function createRendering(rt: Runtime) {
     return isErr(refunded) ? refunded : ok(null);
   }
 
-  async function renderVariant(lease: Lease, item: MediaFile, size: Size, read: Variant, original: Original, signals: RenderSignals): Promise<Result<Variant | null | "gone", KestrelError>> {
+  async function renderVariant(lease: Lease, item: MediaFile, size: Size, read: Variant, original: Original, signals: RenderSignals, shared: Shared): Promise<Result<Variant | null | "gone", KestrelError>> {
     let row = read;
     if (read.state !== "planned") {
       const counted = await countAttempt(read, size);
@@ -217,7 +249,7 @@ export function createRendering(rt: Runtime) {
       row = counted.value;
     }
     const attempts = row.state === "planned" ? row.attempts + 1 : row.attempts;
-    const attempt = await renderWithin(original.data, item.contentType, size, { width: row.width, height: row.height, format: row.format, crop: parseCrop(row.crop) });
+    const attempt = await renderShared(shared, row, item, size, original);
     if (isErr(attempt)) return recordFailure(row, size, attempts, attempt.error.message);
 
     const may = await rt.leases.mayWrite(lease, true);

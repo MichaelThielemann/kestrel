@@ -404,6 +404,11 @@ and then renders once more, since the running render may have read the rows befo
 every request that arrives meanwhile shares that one further render. Two callers that start a sync
 job in the same instant share the same start, so only one job row is ever created. Placing never runs more than four public-copy writes at a time.
 
+Within one render of a media item, sizes that would give the same picture (the same width, height, fit, format and
+quality, and the same planned dimensions, format and crop) are rendered once, and the bytes are written to each of
+them. Each size keeps its own row, file, public copy, path, state and attempt count: a failed render is recorded at
+every size of the group, a failed write only at the size it belongs to, and removing one size leaves the others.
+
 Within one process, placing, rendering, `images.remove` and the public-copy sync's writes of one item
 run one at a time, so `images.remove` waits for a plan or a render of that item already in progress;
 a render stops after the size it is rendering once a remove of its item is waiting. Across processes
