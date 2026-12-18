@@ -378,6 +378,16 @@ section and later are checked against the rule reference.
 
 ### Added
 
+- `presence-memory` (new package `@michaelthielemann/kestrel-presence-memory`, module `presence/memory`, no
+  contract): shows who else has a record open. `presence.touch:<type>` marks the signed-in caller as present on
+  `params.id` (the single document of a single type without one) and answers `{ present }`, the names of the others
+  present there, never the caller's own and no times; `presence.leave:<type>` ends the caller's entry at once and
+  `presence.leaveAll` every entry of the caller, for the sign-out pipeline. An entry ends `ttlSeconds` (default 90)
+  after its last touch; at most `maxEntries` (default 10 000) are held, and a new one beyond that pushes out the one
+  touched longest ago. The name is the identity claim `nameClaim` (default `username`), else the identity id.
+  Entries live only in the memory of one process: nothing is stored, emitted or logged, and with several processes
+  the list is incomplete. `examples/minimal` wires `POST`/`DELETE /pages/:id/presence` and `presence.leaveAll` in
+  `logout`.
 - `persistence-sqlite`: the optional `cacheSizeMiB` sets the page cache of the connection (`PRAGMA cache_size`). A
   cache that holds a scanned collection completely makes repeated scans faster and costs that much memory; unset
   keeps SQLite's default and issues no pragma.
