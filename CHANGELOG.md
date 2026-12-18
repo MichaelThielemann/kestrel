@@ -592,11 +592,11 @@ section and later are checked against the rule reference.
 
 ### Fixed
 
-- `content-default`: `content.get:<type>` of a single without a fixed filter no longer requires `id`, `createdAt`
-  and `updatedAt` in its declared output, since a never-stored single answers its empty document without them. With
-  `validateOutput: true` that read failed with 500 `INTERNAL` before the single was first stored. OpenAPI and the
-  manifest mark the three properties optional for such a read; collections and a single read through a fixed filter
-  still require them.
+- `content-default`: the declared output of `content.get:<type>` on a single without a fixed filter no longer lists
+  `id`, `createdAt` and `updatedAt` as required, for a stored single as well, so clients generated from the manifest
+  or OpenAPI see them as optional. A never-stored single answers its empty document without them, and with
+  `validateOutput: true` that read failed with 500 `INTERNAL`. Collections and a single read through a fixed filter
+  still require the three properties.
 - `delivery-static`: `delivery.resumeStale` asks for an index export only when the index files may be behind: the
   last export failed, was cut off or never ran, a status row changed or `delivery.requestIndexes` was called since that
   export began (with `claimTtlSeconds` of margin), or the pass removed status rows. A recovery pass with nothing to do
