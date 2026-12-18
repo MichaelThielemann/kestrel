@@ -33,7 +33,7 @@ function entryKey(record: string, identity: string): string {
  * An in-memory presence table. Entries are kept in the order of their last touch, so with one lifetime for all of them
  * the first entry is always the one to expire, and to be pushed out, first.
  */
-export function createPresenceMemory(config: PresenceConfig, now: () => number = Date.now): Presence {
+export function createPresenceMemory(config: PresenceConfig, now: () => number = () => performance.now()): Presence {
   const entries = new Map<string, Entry>();
   const byRecord = new Map<string, Map<string, Entry>>();
 

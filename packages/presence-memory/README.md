@@ -17,6 +17,11 @@ the claim is missing or empty. A caller without an identity is refused with 401,
 than 200 characters with 400. The steps read `identity`, so the boot refuses a pipeline in which no
 earlier step signs the caller in.
 
+`presence.leaveAll` on sign-out also ends the person's entries from their other sessions; a session that is
+still open shows up again at its next touch. A session that expires or is revoked without signing out ends
+only through `ttlSeconds`. Anyone allowed to run `presence.touch` can touch ids that hold no record and so
+fill the table up to `maxEntries`; that pushes out other entries early and affects only what is displayed.
+
 **Nothing is stored or evaluated.** Entries live only in the memory of the process: no collection, no
 event, no audit entry, and no log line or health report carries a name or an identity. A restart forgets
 every entry. The module keeps no history, so it cannot tell when or how long anyone had a record open.

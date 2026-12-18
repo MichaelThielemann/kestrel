@@ -45,6 +45,16 @@ describe("presence/memory table", () => {
     expect(presence.touch("page-1", "u2", "Grace")).toEqual([]);
   });
 
+  it("counts the 90 seconds on a monotonic clock, whatever the wall clock does", () => {
+    const presence = createPresenceMemory(config);
+    presence.touch("page-1", "u1", "Ada");
+    vi.setSystemTime(new Date("2029-12-31T23:00:00Z"));
+    vi.advanceTimersByTime(90_000);
+    expect(presence.touch("page-1", "u2", "Grace")).toEqual([]);
+    vi.setSystemTime(new Date("2030-01-01T05:00:00Z"));
+    expect(presence.touch("page-1", "u3", "Alan")).toEqual(["Grace"]);
+  });
+
   it("restarts the 90 seconds with every touch", () => {
     const presence = createPresenceMemory(config);
     presence.touch("page-1", "u1", "Ada");
