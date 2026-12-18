@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { CONTENT, type ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import { narrowListTranslations, publishedLocale } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
+import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import { contentFieldDefinition, documentSchema, fieldSchema } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import type { JsonSchema } from "@michaelthielemann/kestrel/defineModule";
@@ -206,6 +207,17 @@ function describeContent(content: ContentInstance) {
     void _fallback;
     return model.types[type]?.kind !== "single" || Object.keys(filter).length > 0;
   };
+  const getOutput = (arg: string): JsonSchema => {
+    const stored = docSchema(typeOf(arg));
+    if (canMiss(arg)) return stored;
+    const properties = isRecord(stored.properties) ? { ...stored.properties } : {};
+    const absent = "absent while the single was never stored; its fields are null then";
+    for (const key of ["id", "createdAt", "updatedAt"]) {
+      const sub = properties[key];
+      if (isRecord(sub)) properties[key] = { ...sub, description: absent };
+    }
+    return { ...stored, properties, required: [] };
+  };
   const getErrors = (arg: string): Record<number, string> => {
     const errors: Record<number, string> = { 400: "unknown locale" };
     if (canMiss(arg)) errors[404] = "not found";
@@ -243,7 +255,7 @@ function describeContent(content: ContentInstance) {
       reads: model.types[typeOf(arg)]?.kind === "single" ? [] : ["params.id"],
       writes: ["result"],
       query: localeQuery(),
-      output: docSchema(typeOf(arg)),
+      output: getOutput(arg),
       errors: getErrors(arg),
       atomicSafe: true,
     }),

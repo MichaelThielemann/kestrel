@@ -132,6 +132,23 @@ describe("content/default module steps", () => {
     expect(res.result).toEqual({ ok: true });
   });
 
+  it("get answers a never-stored single as an empty document that matches its declared output", async () => {
+    const { instance } = await boot();
+    const res = await run(["content.get:settings"], {}, instance);
+    expect(res.status).toBe(200);
+    expect(res.result).toEqual({ title: null, _translations: { de: false, en: false } });
+  });
+
+  it("get answers a stored single with id and timestamps", async () => {
+    const { instance } = await boot();
+    await run(["content.set:settings"], { body: { title: "My Site" } }, instance);
+    const res = await run(["content.get:settings"], {}, instance);
+    expect(res.status).toBe(200);
+    const doc = boundaryCast<ContentDocument>(res.result, "host");
+    expect(doc.title).toBe("My Site");
+    expect([typeof doc.id, typeof doc.createdAt, typeof doc.updatedAt]).toEqual(["string", "number", "number"]);
+  });
+
   it("set replaces the settings singleton", async () => {
     const { instance } = await boot();
     const res = await run(["content.set:settings"], { body: { title: "My Site" } }, instance);
@@ -757,6 +774,27 @@ describe("content/default: step arguments the content model does not know", () =
 });
 
 describe("content/default step descriptions", () => {
+  function getDescription(descriptions: Record<string, unknown>, arg: string): StepDescription {
+    return boundaryCast<(a: string) => StepDescription>(descriptions.get, "host")(arg);
+  }
+
+  it("declares id and timestamps of a single's get output as optional, since a never-stored single has none", async () => {
+    const { instance } = await boot();
+    const descriptions = module.describe?.(instance) ?? {};
+    const output = getDescription(descriptions, "settings").output;
+    expect(output?.type).toBe("object");
+    expect(output?.required).toEqual([]);
+    expect(Object.keys(boundaryCast<Record<string, unknown>>(output?.properties, "host"))).toEqual(["id", "createdAt", "updatedAt", "title", "_locales", "_translations"]);
+  });
+
+  it("requires id and timestamps in the get output of a collection and of a single read through a fixed filter", async () => {
+    const { instance } = await boot();
+    const descriptions = module.describe?.(instance) ?? {};
+    for (const arg of ["notes", "settings?title=x"]) {
+      expect(getDescription(descriptions, arg).output?.required).toEqual(["id", "createdAt", "updatedAt"]);
+    }
+  });
+
   it("marks exactly the steps that store a document as writes: result plus an input schema or a 409", async () => {
     const { instance } = await boot();
     const descriptions = module.describe?.(instance) ?? {};
