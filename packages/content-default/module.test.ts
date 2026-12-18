@@ -765,6 +765,25 @@ describe("content/default: step arguments the content model does not know", () =
     expect(checked.errors[0]?.reason).toContain('"nope"');
   });
 
+  it("reads a never-stored single on an instance booted with validateOutput, and the stored one after content.set", async () => {
+    const withSingle = { ...model, types: { ...model.types, settings: { kind: "single", fields: { title: { type: "text" } } } } };
+    const kestrel = await bootKestrel({
+      config: { modules: [{ use: "./persistence-fake.ts" }, { use: "@michaelthielemann/kestrel-content-default", config: withSingle }], triggers: [] },
+      modules: [persistence, module],
+      pipelines: [definePipeline({ name: "read", steps: ["content.get:settings"] }), definePipeline({ name: "store", steps: ["content.set:settings"] })],
+      logger: silentLogger,
+      validateOutput: true,
+    });
+    const trigger = { kind: "http" as const, name: "test" };
+    const empty = await kestrel.run("read", { trigger });
+    expect([empty.status, empty.result]).toEqual([200, { title: null, _translations: { de: false, en: false } }]);
+    expect((await kestrel.run("store", { trigger, body: { title: "My Site" } })).status).toBe(200);
+    const stored = await kestrel.run("read", { trigger });
+    expect(stored.status).toBe(200);
+    expect(boundaryCast<ContentDocument>(stored.result, "host").title).toBe("My Site");
+    await kestrel.stop();
+  });
+
   it("accepts known types, fields and options, system fields, fallback and an option that looks like a number", async () => {
     const steps = ["content.list:pages?status=published", "content.get:pages?fallback=true", "content.list:pages?id=x&createdAt=1&updatedAt=2", "content.list:levels?rank=1", "content.list:pages?sortable=title,id", "content.list:pages?status=published&sortable=updatedAt", "content.update:pages", "content.removeTranslation:pages", "content.validate:levels"];
     const { check, kestrel } = await bootWith(steps);
