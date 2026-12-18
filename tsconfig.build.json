@@ -77,6 +77,9 @@
       "path": "./packages/persistence-sqlite"
     },
     {
+      "path": "./packages/presence-memory"
+    },
+    {
       "path": "./packages/ratelimit-memory"
     },
     {

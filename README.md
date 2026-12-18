@@ -49,6 +49,7 @@ running instance with a login, a content type and a step of your own.
 | `@michaelthielemann/kestrel-migrations-default` | migrations@1: applies content migrations once, per document and stored locale, with a ledger. |
 | `@michaelthielemann/kestrel-ops` | Verified backups, restore and replica promotion for a Kestrel instance with SQLite replication and S3-compatible storage. |
 | `@michaelthielemann/kestrel-persistence-sqlite` | persistence@1 on Node's built-in node:sqlite. |
+| `@michaelthielemann/kestrel-presence-memory` | Steps presence.touch/leave:<type>: who else has a record open, held in memory for 90 seconds after the last touch. |
 | `@michaelthielemann/kestrel-ratelimit-memory` | Step ratelimit.check:<bucket>: fixed-window rate limiting per client ip, in memory. |
 | `@michaelthielemann/kestrel-redirects-default` | Steps redirects.validate/lookup/export/render: admin-managed redirect rules, honoured in site resolution and exported as redirects.json for an edge proxy. |
 | `@michaelthielemann/kestrel-references-default` | Referential integrity for content ref fields: existence on write, delete protection. |

@@ -4366,6 +4366,84 @@
       "emits": []
     },
     {
+      "name": "presence/memory",
+      "use": "@michaelthielemann/kestrel-presence-memory",
+      "version": "6.1.0",
+      "provides": [],
+      "requires": [],
+      "optional": [],
+      "config": {
+        "schema": {
+          "type": "object",
+          "properties": {
+            "ttlSeconds": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 3600,
+              "default": 90,
+              "description": "How long an entry lasts after the caller's last presence.touch"
+            },
+            "maxEntries": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "default": 10000,
+              "description": "The most entries held at once; a new entry beyond it pushes out the one touched longest ago"
+            },
+            "nameClaim": {
+              "type": "string",
+              "minLength": 1,
+              "default": "username",
+              "description": "The identity claim shown to others as the caller's name; the identity id stands in when the claim is missing or empty"
+            }
+          },
+          "additionalProperties": false
+        },
+        "variables": [
+          {
+            "path": "ttlSeconds",
+            "type": "integer",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": 90,
+            "redacted": false,
+            "default": 90
+          },
+          {
+            "path": "maxEntries",
+            "type": "integer",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": 10000,
+            "redacted": false,
+            "default": 10000
+          },
+          {
+            "path": "nameClaim",
+            "type": "string",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": "username",
+            "redacted": false,
+            "default": "username"
+          }
+        ]
+      },
+      "steps": [
+        "presence.touch",
+        "presence.leave",
+        "presence.leaveAll"
+      ],
+      "eventHook": false,
+      "atomicScope": false,
+      "emits": []
+    },
+    {
       "name": "insights/default",
       "use": "@michaelthielemann/kestrel-insights",
       "version": "6.1.0",
@@ -16802,6 +16880,84 @@
       }
     },
     {
+      "name": "presence.touch",
+      "module": "presence/memory",
+      "factory": true,
+      "description": {
+        "effect": "write",
+        "summary": "Mark the caller as present on the <arg> record params.id (the <arg> itself without one) for 90 s and list the names of the others present there",
+        "reads": [
+          "identity",
+          "params.id?"
+        ],
+        "writes": [
+          "result"
+        ],
+        "output": {
+          "type": "object",
+          "properties": {
+            "present": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "present"
+          ]
+        },
+        "errors": {
+          "400": "params.id longer than 200 characters",
+          "401": "no signed-in caller"
+        }
+      }
+    },
+    {
+      "name": "presence.leave",
+      "module": "presence/memory",
+      "factory": true,
+      "description": {
+        "effect": "write",
+        "summary": "Remove the caller's presence on the <arg> record params.id (the <arg> itself without one) at once",
+        "reads": [
+          "identity",
+          "params.id?"
+        ],
+        "writes": [
+          "result"
+        ],
+        "output": {
+          "type": "object",
+          "properties": {
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "ok"
+          ]
+        },
+        "errors": {
+          "400": "params.id longer than 200 characters",
+          "401": "no signed-in caller"
+        }
+      }
+    },
+    {
+      "name": "presence.leaveAll",
+      "module": "presence/memory",
+      "factory": false,
+      "description": {
+        "effect": "write",
+        "summary": "Remove every presence of the caller, e.g. before signing out; does nothing without a signed-in caller",
+        "reads": [
+          "identity?"
+        ],
+        "writes": []
+      }
+    },
+    {
       "name": "insights.readManifest",
       "module": "insights/default",
       "factory": false,
@@ -26493,6 +26649,96 @@
       ]
     },
     {
+      "name": "leavePagePresence",
+      "steps": [
+        {
+          "spec": "authn.requireUser",
+          "name": "authn.requireUser",
+          "module": "authn/multi",
+          "description": {
+            "effect": "read",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "reads": [],
+            "writes": [
+              "token",
+              "identity"
+            ],
+            "security": "required",
+            "errors": {
+              "401": "not authenticated",
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+            }
+          }
+        },
+        {
+          "spec": "authz.requireRole",
+          "name": "authz.requireRole",
+          "module": "authz/roles",
+          "description": {
+            "effect": "none",
+            "summary": "Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names",
+            "reads": [
+              "identity?"
+            ],
+            "writes": [],
+            "errors": {
+              "401": "not authenticated",
+              "403": "this account has no role"
+            }
+          }
+        },
+        {
+          "spec": "authz.require:pages.write",
+          "name": "authz.require",
+          "module": "authz/roles",
+          "description": {
+            "effect": "none",
+            "summary": "Requires permission pages.write",
+            "reads": [
+              "identity?"
+            ],
+            "writes": [],
+            "security": "required",
+            "errors": {
+              "401": "not authenticated",
+              "403": "missing permission pages.write"
+            }
+          }
+        },
+        {
+          "spec": "presence.leave:pages",
+          "name": "presence.leave",
+          "module": "presence/memory",
+          "description": {
+            "effect": "write",
+            "summary": "Remove the caller's presence on the pages record params.id (the pages itself without one) at once",
+            "reads": [
+              "identity",
+              "params.id?"
+            ],
+            "writes": [
+              "result"
+            ],
+            "output": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "ok"
+              ]
+            },
+            "errors": {
+              "400": "params.id longer than 200 characters",
+              "401": "no signed-in caller"
+            }
+          }
+        }
+      ]
+    },
+    {
       "name": "listAllPages",
       "steps": [
         {
@@ -29344,6 +29590,19 @@
               "401": "not authenticated",
               "403": "a state-changing request authenticated by the session cookie is not from the same origin"
             }
+          }
+        },
+        {
+          "spec": "presence.leaveAll",
+          "name": "presence.leaveAll",
+          "module": "presence/memory",
+          "description": {
+            "effect": "write",
+            "summary": "Remove every presence of the caller, e.g. before signing out; does nothing without a signed-in caller",
+            "reads": [
+              "identity?"
+            ],
+            "writes": []
           }
         },
         {
@@ -41147,6 +41406,99 @@
       ]
     },
     {
+      "name": "touchPagePresence",
+      "steps": [
+        {
+          "spec": "authn.requireUser",
+          "name": "authn.requireUser",
+          "module": "authn/multi",
+          "description": {
+            "effect": "read",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "reads": [],
+            "writes": [
+              "token",
+              "identity"
+            ],
+            "security": "required",
+            "errors": {
+              "401": "not authenticated",
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+            }
+          }
+        },
+        {
+          "spec": "authz.requireRole",
+          "name": "authz.requireRole",
+          "module": "authz/roles",
+          "description": {
+            "effect": "none",
+            "summary": "Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names",
+            "reads": [
+              "identity?"
+            ],
+            "writes": [],
+            "errors": {
+              "401": "not authenticated",
+              "403": "this account has no role"
+            }
+          }
+        },
+        {
+          "spec": "authz.require:pages.write",
+          "name": "authz.require",
+          "module": "authz/roles",
+          "description": {
+            "effect": "none",
+            "summary": "Requires permission pages.write",
+            "reads": [
+              "identity?"
+            ],
+            "writes": [],
+            "security": "required",
+            "errors": {
+              "401": "not authenticated",
+              "403": "missing permission pages.write"
+            }
+          }
+        },
+        {
+          "spec": "presence.touch:pages",
+          "name": "presence.touch",
+          "module": "presence/memory",
+          "description": {
+            "effect": "write",
+            "summary": "Mark the caller as present on the pages record params.id (the pages itself without one) for 90 s and list the names of the others present there",
+            "reads": [
+              "identity",
+              "params.id?"
+            ],
+            "writes": [
+              "result"
+            ],
+            "output": {
+              "type": "object",
+              "properties": {
+                "present": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "present"
+              ]
+            },
+            "errors": {
+              "400": "params.id longer than 200 characters",
+              "401": "no signed-in caller"
+            }
+          }
+        }
+      ]
+    },
+    {
       "name": "transitionNewsPublish",
       "steps": [
         {
@@ -45797,6 +46149,16 @@
         "method": "DELETE",
         "path": "/pages/:id/translations/:locale",
         "pipeline": "deletePageTranslation"
+      },
+      {
+        "method": "POST",
+        "path": "/pages/:id/presence",
+        "pipeline": "touchPagePresence"
+      },
+      {
+        "method": "DELETE",
+        "path": "/pages/:id/presence",
+        "pipeline": "leavePagePresence"
       },
       {
         "method": "GET",

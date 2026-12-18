@@ -25,6 +25,7 @@ export const ADMITTED_PACKAGES: readonly string[] = [
   "openapi",
   "ops",
   "persistence-sqlite",
+  "presence-memory",
   "ratelimit-memory",
   "redirects-default",
   "references-default",

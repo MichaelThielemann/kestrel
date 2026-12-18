@@ -25,6 +25,7 @@ export const BACKEND_PACKAGE_NAMES: readonly string[] = [
   "@michaelthielemann/kestrel-openapi",
   "@michaelthielemann/kestrel-ops",
   "@michaelthielemann/kestrel-persistence-sqlite",
+  "@michaelthielemann/kestrel-presence-memory",
   "@michaelthielemann/kestrel-ratelimit-memory",
   "@michaelthielemann/kestrel-redirects-default",
   "@michaelthielemann/kestrel-references-default",
