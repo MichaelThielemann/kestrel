@@ -24770,13 +24770,16 @@
               "type": "object",
               "properties": {
                 "id": {
-                  "type": "string"
+                  "type": "string",
+                  "description": "absent while the single was never stored; its fields are null then"
                 },
                 "createdAt": {
-                  "type": "number"
+                  "type": "number",
+                  "description": "absent while the single was never stored; its fields are null then"
                 },
                 "updatedAt": {
-                  "type": "number"
+                  "type": "number",
+                  "description": "absent while the single was never stored; its fields are null then"
                 },
                 "rules": {
                   "anyOf": [
@@ -24801,11 +24804,7 @@
                   "description": "per locale: required localized fields present"
                 }
               },
-              "required": [
-                "id",
-                "createdAt",
-                "updatedAt"
-              ]
+              "required": []
             },
             "errors": {
               "400": "unknown locale"
@@ -24878,13 +24877,16 @@
               "type": "object",
               "properties": {
                 "id": {
-                  "type": "string"
+                  "type": "string",
+                  "description": "absent while the single was never stored; its fields are null then"
                 },
                 "createdAt": {
-                  "type": "number"
+                  "type": "number",
+                  "description": "absent while the single was never stored; its fields are null then"
                 },
                 "updatedAt": {
-                  "type": "number"
+                  "type": "number",
+                  "description": "absent while the single was never stored; its fields are null then"
                 },
                 "title": {
                   "anyOf": [
@@ -24929,11 +24931,7 @@
                   "description": "per locale: required localized fields present"
                 }
               },
-              "required": [
-                "id",
-                "createdAt",
-                "updatedAt"
-              ]
+              "required": []
             },
             "errors": {
               "400": "unknown locale"
