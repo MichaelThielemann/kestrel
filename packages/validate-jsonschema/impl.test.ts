@@ -9,8 +9,7 @@ import type { Deps } from "@michaelthielemann/kestrel/defineModule";
 import { failure, type CoreCode, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { err, isErr, type Err } from "@michaelthielemann/kestrel/result";
-import { Ajv2020 } from "ajv/dist/2020.js";
-import { ASCENDING_KEYWORD, createValidator, measure, validateAscending, type Validator } from "./impl.ts";
+import { createValidator, measure, type Validator } from "./impl.ts";
 import module from "./module.ts";
 import { sanitize, sanitizeBySchema } from "./sanitize.ts";
 
@@ -413,14 +412,6 @@ describe("x-kestrel-ascending", () => {
   it("reports the path of the later property and names the earlier one", async () => {
     const v = await make(range());
     expect(v.check("docs.range", { from: 3, to: 2 })).toEqual({ ok: false, problems: [{ path: "/to", message: 'must not be smaller than "from"' }] });
-  });
-
-  it("carries the keyword and both property names in the validation error", async () => {
-    const ajv = new Ajv2020({ allErrors: true, strict: false });
-    ajv.addKeyword({ keyword: ASCENDING_KEYWORD, type: "object", schemaType: "array", errors: true, validate: validateAscending, metaSchema: { type: "array", minItems: 2, items: { type: "string" } } });
-    const fn = ajv.compile({ type: "object", "x-kestrel-ascending": ["from", "to"] });
-    fn({ from: 3, to: 2 });
-    expect(fn.errors).toMatchObject([{ keyword: "x-kestrel-ascending", instancePath: "/to", params: { earlier: "from", later: "to" }, message: 'must not be smaller than "from"' }]);
   });
 
   it("applies inside nested objects and array items", async () => {

@@ -107,7 +107,7 @@ export function withDiscriminators(schema: unknown): unknown {
   return root;
 }
 
-export const ASCENDING_KEYWORD = "x-kestrel-ascending";
+const ASCENDING_KEYWORD = "x-kestrel-ascending";
 
 function ordered(a: unknown, b: unknown): boolean {
   if (typeof a === "number" && typeof b === "number" && Number.isFinite(a) && Number.isFinite(b)) return b >= a;
@@ -120,7 +120,7 @@ interface AscendingValidate {
   errors?: ErrorObject[];
 }
 
-export const validateAscending: AscendingValidate = (names, data, _parent, ctx) => {
+const validateAscending: AscendingValidate = (names, data, _parent, ctx) => {
   const errors: ErrorObject[] = [];
   validateAscending.errors = errors;
   if (!isNode(data) || Array.isArray(data) || !Array.isArray(names)) return true;
