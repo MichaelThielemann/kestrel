@@ -378,6 +378,12 @@ section and later are checked against the rule reference.
 
 ### Added
 
+- `validate-jsonschema`: the keyword `x-kestrel-ascending` on an object schema lists two or more property names, for
+  example `"x-kestrel-ascending": ["from", "to"]`. For each adjacent pair the later value must not be smaller than
+  the earlier one when both are finite numbers or both are strings (strings by UTF-16 code unit, so `"HH:mm"`
+  compares correctly); a missing or `null` value or values of different types are not compared. The problem has the
+  path of the later property and the message `must not be smaller than "<earlier>"`. A list with fewer than two
+  names or with a non-string fails when the schema compiles. The keyword is always registered and needs no option.
 - `images-default`: every entry of `failed.recent` in `images.readStatus` and `GET /admin/images/status` carries
   `code`, the stable code of its `error` text: `undecodable`, `render-timeout`, `content-mismatch`, `render-failed`,
   `empty-render`, `storage-write-failed`, `attempts-exhausted`, or `unknown` for a row stored before codes were

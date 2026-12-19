@@ -9,7 +9,8 @@ import type { Deps } from "@michaelthielemann/kestrel/defineModule";
 import { failure, type CoreCode, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { err, isErr, type Err } from "@michaelthielemann/kestrel/result";
-import { createValidator, measure, type Validator } from "./impl.ts";
+import { Ajv2020 } from "ajv/dist/2020.js";
+import { ASCENDING_KEYWORD, createValidator, measure, validateAscending, type Validator } from "./impl.ts";
 import module from "./module.ts";
 import { sanitize, sanitizeBySchema } from "./sanitize.ts";
 
@@ -356,5 +357,85 @@ describe("sanitize: element ids", () => {
 
   it("keeps the rel it adds to a link opening a new tab while dropping a bad id on it", () => {
     expect(sanitize('<a href="https://ok.example" target="_blank" id="__x">ok</a>')).toBe('<a href="https://ok.example" target="_blank" rel="noopener noreferrer">ok</a>');
+  });
+});
+
+describe("x-kestrel-ascending", () => {
+  const range = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({
+    type: "object",
+    properties: { from: {}, to: {}, mid: {} },
+    "x-kestrel-ascending": ["from", "to"],
+    ...extra,
+  });
+  const make = (schema: Record<string, unknown>): Promise<Validator> => createValidator({ schemas: { "docs.range": schema }, maxDepth: 32, maxNodes: 20_000 }, dir, stubLogger());
+
+  it("accepts ascending and equal numbers and rejects a smaller later number", async () => {
+    const v = await make(range());
+    expect(v.check("docs.range", { from: 1, to: 2 }).ok).toBe(true);
+    expect(v.check("docs.range", { from: 2, to: 2 }).ok).toBe(true);
+    expect(v.check("docs.range", { from: 3, to: 2 }).ok).toBe(false);
+    expect(v.check("docs.range", { from: -1.5, to: -2 }).ok).toBe(false);
+  });
+
+  it("compares HH:mm strings by code unit", async () => {
+    const v = await make(range());
+    expect(v.check("docs.range", { from: "08:30", to: "17:00" }).ok).toBe(true);
+    expect(v.check("docs.range", { from: "09:00", to: "09:00" }).ok).toBe(true);
+    expect(v.check("docs.range", { from: "17:00", to: "08:30" }).ok).toBe(false);
+    expect(v.check("docs.range", { from: "b", to: "B" }).ok).toBe(false);
+  });
+
+  it("does not compare missing or null values", async () => {
+    const v = await make(range());
+    expect(v.check("docs.range", { from: 5 }).ok).toBe(true);
+    expect(v.check("docs.range", { to: 5 }).ok).toBe(true);
+    expect(v.check("docs.range", { from: null, to: 1 }).ok).toBe(true);
+    expect(v.check("docs.range", { from: 5, to: null }).ok).toBe(true);
+    expect(v.check("docs.range", {}).ok).toBe(true);
+  });
+
+  it("does not compare values of different types", async () => {
+    const v = await make(range());
+    expect(v.check("docs.range", { from: 5, to: "1" }).ok).toBe(true);
+    expect(v.check("docs.range", { from: "9", to: 1 }).ok).toBe(true);
+    expect(v.check("docs.range", { from: true, to: false }).ok).toBe(true);
+  });
+
+  it("compares every adjacent pair of three properties", async () => {
+    const v = await make(range({ "x-kestrel-ascending": ["from", "mid", "to"] }));
+    expect(v.check("docs.range", { from: 1, mid: 2, to: 3 }).ok).toBe(true);
+    expect(v.check("docs.range", { from: 1, mid: 3, to: 2 })).toEqual({ ok: false, problems: [{ path: "/to", message: 'must not be smaller than "mid"' }] });
+    expect(v.check("docs.range", { from: 1, mid: null, to: 0 }).ok).toBe(true);
+    const both = v.check("docs.range", { from: 3, mid: 2, to: 1 });
+    expect(both.problems.map((p) => p.path)).toEqual(["/mid", "/to"]);
+  });
+
+  it("reports the path of the later property and names the earlier one", async () => {
+    const v = await make(range());
+    expect(v.check("docs.range", { from: 3, to: 2 })).toEqual({ ok: false, problems: [{ path: "/to", message: 'must not be smaller than "from"' }] });
+  });
+
+  it("carries the keyword and both property names in the validation error", async () => {
+    const ajv = new Ajv2020({ allErrors: true, strict: false });
+    ajv.addKeyword({ keyword: ASCENDING_KEYWORD, type: "object", schemaType: "array", errors: true, validate: validateAscending, metaSchema: { type: "array", minItems: 2, items: { type: "string" } } });
+    const fn = ajv.compile({ type: "object", "x-kestrel-ascending": ["from", "to"] });
+    fn({ from: 3, to: 2 });
+    expect(fn.errors).toMatchObject([{ keyword: "x-kestrel-ascending", instancePath: "/to", params: { earlier: "from", later: "to" }, message: 'must not be smaller than "from"' }]);
+  });
+
+  it("applies inside nested objects and array items", async () => {
+    const v = await make({
+      type: "object",
+      properties: { days: { type: "array", items: { type: "object", "x-kestrel-ascending": ["open", "close"] } }, hours: range() },
+    });
+    expect(v.check("docs.range", { days: [{ open: "08:00", close: "12:00" }, { open: "13:00", close: "09:00" }] }).problems).toEqual([{ path: "/days/1/close", message: 'must not be smaller than "open"' }]);
+    expect(v.check("docs.range", { hours: { from: 2, to: 1 } }).problems).toEqual([{ path: "/hours/to", message: 'must not be smaller than "from"' }]);
+  });
+
+  it("rejects an invalid keyword value when the schema compiles", async () => {
+    await expect(make(range({ "x-kestrel-ascending": ["from"] }))).rejects.toThrow(/invalid inline schema/);
+    await expect(make(range({ "x-kestrel-ascending": [] }))).rejects.toThrow(/invalid inline schema/);
+    await expect(make(range({ "x-kestrel-ascending": ["from", 2] }))).rejects.toThrow(/invalid inline schema/);
+    await expect(make(range({ "x-kestrel-ascending": "from" }))).rejects.toThrow(/invalid inline schema/);
   });
 });

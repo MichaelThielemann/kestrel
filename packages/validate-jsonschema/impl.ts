@@ -107,10 +107,51 @@ export function withDiscriminators(schema: unknown): unknown {
   return root;
 }
 
+export const ASCENDING_KEYWORD = "x-kestrel-ascending";
+
+function ordered(a: unknown, b: unknown): boolean {
+  if (typeof a === "number" && typeof b === "number" && Number.isFinite(a) && Number.isFinite(b)) return b >= a;
+  if (typeof a === "string" && typeof b === "string") return b >= a;
+  return true;
+}
+
+interface AscendingValidate {
+  (names: unknown, data: unknown, parent?: unknown, ctx?: { instancePath: string }): boolean;
+  errors?: ErrorObject[];
+}
+
+export const validateAscending: AscendingValidate = (names, data, _parent, ctx) => {
+  const errors: ErrorObject[] = [];
+  validateAscending.errors = errors;
+  if (!isNode(data) || Array.isArray(data) || !Array.isArray(names)) return true;
+  const base = ctx === undefined ? "" : ctx.instancePath;
+  for (let i = 1; i < names.length; i += 1) {
+    const earlier = String(names[i - 1]);
+    const later = String(names[i]);
+    if (ordered(data[earlier], data[later])) continue;
+    errors.push({
+      keyword: ASCENDING_KEYWORD,
+      instancePath: `${base}/${later.replaceAll("~", "~0").replaceAll("/", "~1")}`,
+      schemaPath: "",
+      params: { earlier, later },
+      message: `must not be smaller than "${earlier}"`,
+    });
+  }
+  return errors.length === 0;
+};
+
 function newAjv(): Ajv2020 {
   const ajv = new Ajv2020({ allErrors: true, strict: false, allowUnionTypes: true, discriminator: true });
   addFormats.default(ajv);
   ajv.addFormat("html", () => true);
+  ajv.addKeyword({
+    keyword: ASCENDING_KEYWORD,
+    type: "object",
+    schemaType: "array",
+    errors: true,
+    validate: validateAscending,
+    metaSchema: { type: "array", minItems: 2, items: { type: "string" } },
+  });
   return ajv;
 }
 

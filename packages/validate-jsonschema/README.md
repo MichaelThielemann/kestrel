@@ -31,7 +31,14 @@ starting with `_` or a digit; the element itself stays) – run it before `valid
 whole string field (richtext content fields). `oneOf` unions whose branches carry `properties.type.const` (block libraries) are turned into ajv
 discriminators at load time: only the matching branch is validated, an unknown `type` yields one
 problem. A plain nullable wrapper (`anyOf: [schema, { type: "null" }]`) carries no discriminator, so
-the sanitizer selects its branch by `type` instead. Not included: `$ref` to remote schemas, custom keywords.
+the sanitizer selects its branch by `type` instead. Not included: `$ref` to remote schemas.
+
+Custom keyword `x-kestrel-ascending` (always registered): on an object schema, `"x-kestrel-ascending": ["from", "to"]`
+requires for each adjacent pair of the listed properties that the later value is not smaller than the earlier one,
+when both are finite numbers (numeric order) or both are strings (UTF-16 code unit order, so `"08:30"` < `"17:00"`).
+A missing or `null` value, or values of different types, are not compared; `type` and `required` own those cases.
+The problem has the path of the later property (`/to`) and the message `must not be smaller than "from"`. The list
+needs at least two property names, all strings, or the schema fails to compile.
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
