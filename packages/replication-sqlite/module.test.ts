@@ -1467,6 +1467,25 @@ describe("replication/sqlite readStatus notes", () => {
     expect(await statusOf(instance)).toMatchObject({ note: "the instance lock is gone", notes: [{ code: "lock-lost", text: "the instance lock is gone" }] });
   });
 
+  it("reports note as the module health does for every lock state", async () => {
+    const { instance } = await boot();
+    const healthNote = (): string | null => {
+      const health = module.health?.(instance);
+      if (health === undefined) throw new Error("module has no health");
+      return health.ok ? (health.note ?? null) : health.reason;
+    };
+    for (const prepared of [false, true]) {
+      if (prepared) {
+        await runPipeline(definePipeline({ name: "snapshot", steps: ["replication.snapshot"] }), {}, { modules: [{ module, instance }] });
+        await runPipeline(definePipeline({ name: "prepareRestore", steps: ["replication.prepareRestore"] }), { body: {} }, { modules: [{ module, instance }] });
+      }
+      for (const health of [{ ok: true }, { ok: true, note: "the heartbeat could not be written" }, { ok: false, restartRequired: true, reason: "the lock is gone" }] as const) {
+        lockHealth(instance, health);
+        expect((await statusOf(instance)).note).toBe(healthNote());
+      }
+    }
+  });
+
   it("names every code in the output schema and describes each one", async () => {
     const { instance } = await boot();
     const output = module.describe?.(instance).readStatus?.output;
