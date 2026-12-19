@@ -239,7 +239,7 @@ export default defineModule({
       reads: ["params.id"],
       writes: ["result"],
       errors: { 400: "missing id" },
-      output: { type: "array", items: { type: "object", properties: { type: { type: "string" }, field: { type: "string" }, id: { type: "string" }, via: { type: "string", enum: ["field", "body"] } }, required: ["type", "field", "id", "via"] } },
+      output: { type: "array", items: { type: "object", properties: { type: { type: "string" }, field: { type: "string" }, id: { type: "string" }, via: { type: "string", enum: ["field", "body"] }, locales: { type: "array", items: { type: "string" }, description: "The locales under which the document references the target; empty when a reference sits in a field that is not localized, so the use holds in every language" } }, required: ["type", "field", "id", "via", "locales"] } },
       atomicSafe: true,
     }),
     referrersMany: (target: string) => ({
@@ -248,7 +248,7 @@ export default defineModule({
       reads: [],
       writes: ["result"],
       query: { ids: { type: "string" } },
-      output: { type: "object", additionalProperties: { type: "array", items: { type: "object", properties: { type: { type: "string" }, field: { type: "string" }, id: { type: "string" }, via: { type: "string", enum: ["field", "body"] } }, required: ["type", "field", "id", "via"] } } },
+      output: { type: "object", additionalProperties: { type: "array", items: { type: "object", properties: { type: { type: "string" }, field: { type: "string" }, id: { type: "string" }, via: { type: "string", enum: ["field", "body"] }, locales: { type: "array", items: { type: "string" }, description: "The locales under which the document references the target; empty when a reference sits in a field that is not localized, so the use holds in every language" } }, required: ["type", "field", "id", "via", "locales"] } } },
       errors: { 400: "missing ids or more than 200 ids" },
       atomicSafe: true,
     }),

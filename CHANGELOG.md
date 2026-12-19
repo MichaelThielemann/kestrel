@@ -378,6 +378,10 @@ section and later are checked against the rule reference.
 
 ### Added
 
+- `references-default`: every entry of `references.referrers:<target>` and `references.referrersMany:<target>`, of
+  `GET /admin/references/to/...` and of `details.referrers` in the `CONFLICT` of `references.guard` carries `locales`,
+  the locales under which the document references the target, sorted and unique. It is empty when any of the
+  document's references sits in a field that is not localized, because the use then holds in every language.
 - `replication-sqlite`: `replication.readStatus` and `GET /admin/replication/status` return `notes`, a list of
   `{ code, text }` with one entry per hint of the module's health, next to the unchanged `note`. The codes
   `restore-prepared`, `empty-start`, `sync-behind`, `other-writer`, `database-size`, `lock-heartbeat-failed` and

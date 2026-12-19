@@ -122,6 +122,33 @@ describe("references/default", () => {
     await expect(refs.referrers("nope", "x")).rejects.toThrow(/unknown target/);
   });
 
+  it("names the locales a document references the target under, once per document, in the index and in the live scan", async () => {
+    const { refs, content } = await setup();
+    const root = await createDoc(content, "pages", { title: "root" });
+    const both = await createDoc(content, "pages", { title: "both", hero: "m1", parent: root.id });
+    const row = content.docs.get(both.id);
+    if (row === undefined) throw new Error("document missing");
+    row.parent__en = root.id;
+    const onlyEnglish = await createDoc(content, "pages", { title: "en", parent: root.id }, { locale: "en" });
+    for (const id of [root.id, both.id, onlyEnglish.id]) expectOk(await refs.index("pages", id));
+    const byId = (a: { id: string }, b: { id: string }) => a.id.localeCompare(b.id);
+    const expected = [
+      { type: "pages", field: "parent", id: both.id, via: "field", locales: ["de", "en"] },
+      { type: "pages", field: "parent", id: onlyEnglish.id, via: "field", locales: ["en"] },
+    ].sort(byId);
+    expect(expectOk(await refs.referrers("pages", root.id)).sort(byId)).toEqual(expected);
+    expect(expectOk(await referrersLive(content, "pages", root.id)).sort(byId)).toEqual(expected);
+    expect(expectOk(await refs.referrers("media", "m1"))).toEqual([{ type: "pages", field: "hero", id: both.id, via: "field", locales: [] }]);
+    expect(expectOk(await referrersLive(content, "media", "m1"))).toEqual([{ type: "pages", field: "hero", id: both.id, via: "field", locales: [] }]);
+
+    const steps = module.steps!(refs);
+    const ctx = (params: Record<string, string>, payload: Record<string, unknown>) => ({ ...ctxWithParams(params), payload });
+    const many = boundaryCast<Record<string, Array<{ id: string }>>>(expectOk(await steps.referrersMany("pages")(ctx({}, { ids: root.id }))).result, "host");
+    expect(many[root.id]?.sort(byId)).toEqual(expected);
+    const refused = expectErr(await steps.guard("pages")(ctxWithParams({ id: root.id })), "CONFLICT");
+    expect(boundaryCast<{ referrers: Array<{ id: string }> }>(refused.details, "host").referrers.sort(byId)).toEqual(expected);
+  });
+
   it("scan marks broken references and report lists them", async () => {
     const { refs, content, db } = await setup();
     const page = await createDoc(content, "pages", { title: "a", hero: "m1" });
@@ -295,12 +322,12 @@ describe("references/default", () => {
     const guard = module.steps!(refs).guard;
     const guardError = expectErr(await guard("media")(ctxWithParams({ id: "m1" })), "CONFLICT");
     expect(guardError.message).toMatch(/^media\/m1 is referenced by pages\//);
-    expect(expectOk(await refs.referrers("pages", other.id))).toEqual([{ type: "pages", field: "body", id: page.id, via: "body" }]);
+    expect(expectOk(await refs.referrers("pages", other.id))).toEqual([{ type: "pages", field: "body", id: page.id, via: "body", locales: ["de"] }]);
 
     expect(expectOk(await refs.unindex("pages", page.id))).toBe(2);
     expect(expectOk(await refs.referrers("media", "m1"))).toEqual([]);
     expect(expectOk(await refs.rebuild())).toEqual({ documents: 2, entries: 2 });
-    expect(expectOk(await refs.referrers("media", "m1"))).toEqual([{ type: "pages", field: "body", id: page.id, via: "body" }]);
+    expect(expectOk(await refs.referrers("media", "m1"))).toEqual([{ type: "pages", field: "body", id: page.id, via: "body", locales: ["de"] }]);
 
     await db.deleteOne("asset_rows", "m1");
     expect(expectOk(await refs.scan())).toEqual({ checked: 2, broken: 1 });
@@ -314,8 +341,8 @@ describe("references/default", () => {
     expect(expectOk(await db.findMany<IndexEntry>(INDEX, { fromId: page.id })).items[0]?.via).toBe("field");
     await db.createOne(INDEX, { fromType: "pages", fromId: "legacy", field: "hero", locale: "", toTarget: "media", toId: "m1", broken: true, checkedAt: 1 });
     expect(expectOk(await refs.referrers("media", "m1"))).toEqual([
-      { type: "pages", field: "hero", id: page.id, via: "field" },
-      { type: "pages", field: "hero", id: "legacy", via: "field" },
+      { type: "pages", field: "hero", id: page.id, via: "field", locales: [] },
+      { type: "pages", field: "hero", id: "legacy", via: "field", locales: [] },
     ]);
     expect(expectOk(await refs.report()).map((r) => r.via)).toEqual(["field"]);
   });

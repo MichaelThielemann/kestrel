@@ -101,7 +101,7 @@ describe("references/default module steps", () => {
     expect(indexed.status).toBe(200);
     const referrers = await run(["references.referrers:media"], { params: { id: "m1" } }, instance);
     expect(referrers.status).toBe(200);
-    expect(referrers.result).toEqual([{ type: "pages", field: "hero", id: page.id, via: "field" }]);
+    expect(referrers.result).toEqual([{ type: "pages", field: "hero", id: page.id, via: "field", locales: [] }]);
   });
 
   it("referrersMany reports referrers per id from the query", async () => {
@@ -110,7 +110,7 @@ describe("references/default module steps", () => {
     await run(["test.seed", "references.index:pages"], {}, instance, seed({ id: page.id }));
     const res = await run(["references.referrersMany:media"], { query: { ids: "m1" } }, instance);
     expect(res.status).toBe(200);
-    expect(res.result).toEqual({ m1: [{ type: "pages", field: "hero", id: page.id, via: "field" }] });
+    expect(res.result).toEqual({ m1: [{ type: "pages", field: "hero", id: page.id, via: "field", locales: [] }] });
   });
 
   it("guard refuses while referenced; unindex then allows removal", async () => {

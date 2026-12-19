@@ -141,7 +141,7 @@ describe("references/default: ids inside json fields described by a schema", () 
     const page = await create(content, { title: "a", body: [{ type: "hero", props: { image: "m1", caption: "not an id" } }] });
     expect(expectOk(await refs.index("pages", page.id))).toBe(1);
     expect(await indexed(db, page.id)).toEqual(["body->media/m1 (body)"]);
-    expect(expectOk(await refs.referrers("media", "m1"))).toEqual([{ type: "pages", field: "body", id: page.id, via: "body" }]);
+    expect(expectOk(await refs.referrers("media", "m1"))).toEqual([{ type: "pages", field: "body", id: page.id, via: "body", locales: [] }]);
     const error = expectErr(await module.steps!(refs).guard("media")(createContext({ trigger: { kind: "http", name: "t" }, params: { id: "m1" } })), "CONFLICT");
     expect(error.status).toBe(409);
     expect(error.message).toBe(`media/m1 is referenced by pages/${page.id} (body)`);
@@ -167,8 +167,8 @@ describe("references/default: ids inside json fields described by a schema", () 
     const other = await create(content, { title: "other" });
     const page = await create(content, { title: "a", body: [{ type: "teaser", props: { target: target.id, related: [other.id], tag: "t1" } }] });
     expect(expectOk(await refs.index("pages", page.id))).toBe(2);
-    expect(expectOk(await refs.referrers("pages", target.id))).toEqual([{ type: "pages", field: "body", id: page.id, via: "body" }]);
-    expect(expectOk(await refs.referrers("pages", other.id))).toEqual([{ type: "pages", field: "body", id: page.id, via: "body" }]);
+    expect(expectOk(await refs.referrers("pages", target.id))).toEqual([{ type: "pages", field: "body", id: page.id, via: "body", locales: [] }]);
+    expect(expectOk(await refs.referrers("pages", other.id))).toEqual([{ type: "pages", field: "body", id: page.id, via: "body", locales: [] }]);
   });
 
   it("counts an id once when an internal link and a marked position name the same file", async () => {
@@ -192,7 +192,7 @@ describe("references/default: ids inside json fields described by a schema", () 
     expect(expectOk(await before.rebuild())).toEqual({ documents: 1, entries: 0 });
     const after = createReferencesDefault({ targets: { media: { collection: "asset_rows" }, pages: { content: "pages" } }, schemas: inline({ "pages.body": bodySchema }) }, content, db);
     expect(expectOk(await after.rebuild())).toEqual({ documents: 1, entries: 1 });
-    expect(expectOk(await after.referrers("media", "m1"))).toEqual([{ type: "pages", field: "body", id: page.id, via: "body" }]);
+    expect(expectOk(await after.referrers("media", "m1"))).toEqual([{ type: "pages", field: "body", id: page.id, via: "body", locales: [] }]);
   });
 
   it("rejects a schema for anything but a json field of the model", () => {
@@ -364,7 +364,7 @@ describe("references/default module: the index follows its extraction config at 
     expect(expectOk(await before.referrers("media", "m1"))).toEqual([]);
 
     const after = await boot(content, db, { schemas: { "pages.body": bodySchema } });
-    expect(expectOk(await after.referrers("media", "m1"))).toEqual([{ type: "pages", field: "body", id: page.id, via: "body" }]);
+    expect(expectOk(await after.referrers("media", "m1"))).toEqual([{ type: "pages", field: "body", id: page.id, via: "body", locales: [] }]);
   });
 
   it("rebuilds on the first boot and whenever targets, fields or schemas change, and not otherwise", async () => {

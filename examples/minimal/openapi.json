@@ -10161,13 +10161,21 @@
                             "field",
                             "body"
                           ]
+                        },
+                        "locales": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "The locales under which the document references the target; empty when a reference sits in a field that is not localized, so the use holds in every language"
                         }
                       },
                       "required": [
                         "type",
                         "field",
                         "id",
-                        "via"
+                        "via",
+                        "locales"
                       ]
                     }
                   }
@@ -10290,13 +10298,21 @@
                           "field",
                           "body"
                         ]
+                      },
+                      "locales": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "description": "The locales under which the document references the target; empty when a reference sits in a field that is not localized, so the use holds in every language"
                       }
                     },
                     "required": [
                       "type",
                       "field",
                       "id",
-                      "via"
+                      "via",
+                      "locales"
                     ]
                   }
                 }
@@ -10420,13 +10436,21 @@
                             "field",
                             "body"
                           ]
+                        },
+                        "locales": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "The locales under which the document references the target; empty when a reference sits in a field that is not localized, so the use holds in every language"
                         }
                       },
                       "required": [
                         "type",
                         "field",
                         "id",
-                        "via"
+                        "via",
+                        "locales"
                       ]
                     }
                   }
@@ -10549,13 +10573,21 @@
                           "field",
                           "body"
                         ]
+                      },
+                      "locales": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "description": "The locales under which the document references the target; empty when a reference sits in a field that is not localized, so the use holds in every language"
                       }
                     },
                     "required": [
                       "type",
                       "field",
                       "id",
-                      "via"
+                      "via",
+                      "locales"
                     ]
                   }
                 }

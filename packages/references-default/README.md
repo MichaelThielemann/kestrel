@@ -97,7 +97,9 @@ Reindexed entries start unchecked (`broken: false`), so `references.report` list
 the next `references.scan`;
 `references.referrers:<target>` answers "who references `params.id`" (for delete dialogs);
 `references.referrersMany:<target>` answers the same question for up to 200 comma-separated
-`payload.ids` at once, `{ [id]: Referrer[] }`.
+`payload.ids` at once, `{ [id]: Referrer[] }`. A `Referrer` is `{ type, field, id, via, locales }`; `locales` lists the
+locales under which the document references the target, sorted and unique, and is `[]` when any of its references
+sits in a field that is not localized, since the use then holds in every language.
 `references.guardAll:<target>` refuses a whole batch when one of `result.ids` is referenced;
 `references.dropReferenced:<target>` lets the batch go on without them instead: it keeps the
 unreferenced ids in `result.ids` and appends `{ id, reason: "referenced" }` per referenced one to

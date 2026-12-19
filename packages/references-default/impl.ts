@@ -77,6 +77,8 @@ export interface Referrer {
   field: string;
   id: string;
   via: Via;
+  /** The locales under which the document references the target, sorted and unique. Empty when any of its references sits in a field that is not localized, because the use then holds in every language. */
+  locales: string[];
 }
 
 export interface IndexEntry extends Document {
@@ -415,10 +417,18 @@ export function createReferencesDefault(config: Config, content: Content, db: Pe
       if (isErr(page)) return page;
       const rows = page.value.items.map(withVia);
       const out: Referrer[] = [];
+      const seen = new Map<Referrer, Set<string>>();
       for (const row of rows) {
         if (row.fromType === target && row.fromId === id) continue;
-        if (!out.some((r) => r.type === row.fromType && r.id === row.fromId && r.via === row.via)) out.push({ type: row.fromType, field: row.field, id: row.fromId, via: row.via });
+        let entry = out.find((r) => r.type === row.fromType && r.id === row.fromId && r.via === row.via);
+        if (entry === undefined) {
+          entry = { type: row.fromType, field: row.field, id: row.fromId, via: row.via, locales: [] };
+          out.push(entry);
+          seen.set(entry, new Set());
+        }
+        seen.get(entry)?.add(row.locale);
       }
+      for (const [entry, locales] of seen) entry.locales = localesOf(locales);
       return ok(out);
     },
     async scan() {
@@ -495,9 +505,14 @@ export function createReferencesDefault(config: Config, content: Content, db: Pe
   return api;
 }
 
+function localesOf(found: ReadonlySet<string>): string[] {
+  return found.has("") ? [] : [...found].sort();
+}
+
 export async function referrersLive(content: Content, target: string, id: string): Promise<Result<Referrer[], ReferencesError>> {
   const model = content.model();
   const out: Referrer[] = [];
+  const seen = new Map<Referrer, Set<string>>();
   for (const type of Object.keys(model.types)) {
     for (const [field, raw] of Object.entries(model.types[type]?.fields ?? {})) {
       const def = contentFieldDefinition(raw);
@@ -506,9 +521,18 @@ export async function referrersLive(content: Content, target: string, id: string
       for (const locale of fieldLocales) {
         const page = await content.list(type, { [field]: id }, { limit: PAGE, ...(locale === undefined ? {} : { locale }) });
         if (isErr(page)) return page;
-        for (const doc of page.value.items) if (!out.some((r) => r.type === type && r.id === doc.id)) out.push({ type, field, id: doc.id, via: "field" });
+        for (const doc of page.value.items) {
+          let entry = out.find((r) => r.type === type && r.id === doc.id);
+          if (entry === undefined) {
+            entry = { type, field, id: doc.id, via: "field", locales: [] };
+            out.push(entry);
+            seen.set(entry, new Set());
+          }
+          seen.get(entry)?.add(locale ?? "");
+        }
       }
     }
   }
+  for (const [entry, locales] of seen) entry.locales = localesOf(locales);
   return ok(out);
 }
