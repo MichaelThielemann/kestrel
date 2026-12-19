@@ -4,6 +4,7 @@
   "description": "authn@1 with one user from config (scrypt hash) and in-memory sessions.",
   "type": "module",
   "license": "Apache-2.0",
+  "author": "Michael Thielemann",
   "engines": {
     "node": ">=22.18.0"
   },

@@ -4,6 +4,7 @@
   "description": "events@1 in process. The bus only; add events-direct or events-queue to deliver event-trigger pipelines.",
   "type": "module",
   "license": "Apache-2.0",
+  "author": "Michael Thielemann",
   "engines": {
     "node": ">=22.18.0"
   },

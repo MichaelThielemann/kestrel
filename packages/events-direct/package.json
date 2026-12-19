@@ -4,6 +4,7 @@
   "description": "Inline event delivery: subscribes event-trigger pipelines to events@1 and runs them within the emitting request.",
   "type": "module",
   "license": "Apache-2.0",
+  "author": "Michael Thielemann",
   "engines": {
     "node": ">=22.18.0"
   },

@@ -4,6 +4,7 @@
   "description": "Media uploads: files in blobstore@1, metadata in persistence@1; provides media@1, read access to the ready files.",
   "type": "module",
   "license": "Apache-2.0",
+  "author": "Michael Thielemann",
   "engines": {
     "node": ">=22.18.0"
   },

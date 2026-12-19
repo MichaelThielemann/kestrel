@@ -4,6 +4,7 @@
   "description": "Moves content, media and users between Kestrel sites: the transfer file format, uploads in parts, archive safety and staging.",
   "type": "module",
   "license": "Apache-2.0",
+  "author": "Michael Thielemann",
   "engines": {
     "node": ">=22.18.0"
   },

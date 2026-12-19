@@ -4,6 +4,7 @@
   "description": "revisions@1: a full snapshot per save, branching through a parent pointer, restore as a new save, retention with a prune step.",
   "type": "module",
   "license": "Apache-2.0",
+  "author": "Michael Thielemann",
   "engines": {
     "node": ">=22.18.0"
   },

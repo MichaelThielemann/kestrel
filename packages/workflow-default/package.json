@@ -4,6 +4,7 @@
   "description": "workflow@1: a declarative state machine per collection over a status field, a permission per transition, history and schedules.",
   "type": "module",
   "license": "Apache-2.0",
+  "author": "Michael Thielemann",
   "engines": {
     "node": ">=22.18.0"
   },

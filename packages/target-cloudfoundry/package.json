@@ -4,6 +4,7 @@
   "description": "A Cloud Foundry target for kestrel-ops: stops, starts and describes one app through the cf CLI.",
   "type": "module",
   "license": "Apache-2.0",
+  "author": "Michael Thielemann",
   "engines": {
     "node": ">=22.18.0"
   },

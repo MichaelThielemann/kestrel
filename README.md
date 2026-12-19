@@ -200,4 +200,6 @@ at or below 600 lines leaves the list.
 
 Apache-2.0 — see [`LICENSE`](LICENSE).
 
+Security vulnerabilities are reported privately, see [`SECURITY.md`](SECURITY.md).
+
 `@michaelthielemann/kestrel-images-default` depends on sharp (Apache-2.0), which installs a prebuilt libvips licensed LGPL-3.0-or-later and containing libraries under further licences; see the Licensing section of [`packages/images-default/README.md`](packages/images-default/README.md).

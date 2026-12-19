@@ -4,6 +4,7 @@
   "description": "Kestrel standard contracts (persistence, authn, authz, blobstore, events, media and more) with contract test suites.",
   "type": "module",
   "license": "Apache-2.0",
+  "author": "Michael Thielemann",
   "engines": {
     "node": ">=22.18.0"
   },

@@ -4,6 +4,7 @@
   "description": "migrations@1: applies content migrations once, per document and stored locale, with a ledger.",
   "type": "module",
   "license": "Apache-2.0",
+  "author": "Michael Thielemann",
   "engines": {
     "node": ">=22.18.0"
   },

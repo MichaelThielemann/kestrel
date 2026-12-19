@@ -4,6 +4,7 @@
   "description": "Adapter: serves a Kestrel instance's HTTP triggers as an h3 event handler (Nuxt/Nitro).",
   "type": "module",
   "license": "Apache-2.0",
+  "author": "Michael Thielemann",
   "engines": {
     "node": ">=22.18.0"
   },

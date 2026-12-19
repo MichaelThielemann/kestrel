@@ -4,6 +4,7 @@
   "description": "Step ratelimit.check:<bucket>: fixed-window rate limiting per client ip, in memory.",
   "type": "module",
   "license": "Apache-2.0",
+  "author": "Michael Thielemann",
   "engines": {
     "node": ">=22.18.0"
   },

@@ -4,6 +4,7 @@
   "description": "authn@1 with users and sessions stored via persistence@1; user management steps.",
   "type": "module",
   "license": "Apache-2.0",
+  "author": "Michael Thielemann",
   "engines": {
     "node": ">=22.18.0"
   },

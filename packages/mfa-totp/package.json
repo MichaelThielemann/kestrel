@@ -4,6 +4,7 @@
   "description": "A second factor for any authn@1 module: time-based one-time codes (RFC 6238) with recovery codes, stored via persistence@1.",
   "type": "module",
   "license": "Apache-2.0",
+  "author": "Michael Thielemann",
   "engines": {
     "node": ">=22.18.0"
   },

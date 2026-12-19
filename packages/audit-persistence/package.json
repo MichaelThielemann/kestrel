@@ -4,6 +4,7 @@
   "description": "Step audit.record: writes audit_entries via persistence@1.",
   "type": "module",
   "license": "Apache-2.0",
+  "author": "Michael Thielemann",
   "engines": {
     "node": ">=22.18.0"
   },

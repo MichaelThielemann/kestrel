@@ -4,6 +4,7 @@
   "description": "Step sanitize.svg: strips scripts, event handlers and external references from uploaded SVG files.",
   "type": "module",
   "license": "Apache-2.0",
+  "author": "Michael Thielemann",
   "engines": {
     "node": ">=22.18.0"
   },

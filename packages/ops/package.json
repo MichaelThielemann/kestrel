@@ -4,6 +4,7 @@
   "description": "Verified backups, restore and replica promotion for a Kestrel instance with SQLite replication and S3-compatible storage.",
   "type": "module",
   "license": "Apache-2.0",
+  "author": "Michael Thielemann",
   "engines": {
     "node": ">=22.18.0"
   },

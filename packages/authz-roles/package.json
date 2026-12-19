@@ -4,6 +4,7 @@
   "description": "authz@1 with roles and permissions from config.",
   "type": "module",
   "license": "Apache-2.0",
+  "author": "Michael Thielemann",
   "engines": {
     "node": ">=22.18.0"
   },

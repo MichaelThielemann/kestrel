@@ -4,6 +4,7 @@
   "description": "Steps links.extract/check/report/rebuild: finds external URLs in content, checks them periodically and reports broken links.",
   "type": "module",
   "license": "Apache-2.0",
+  "author": "Michael Thielemann",
   "engines": {
     "node": ">=22.18.0"
   },

@@ -4,6 +4,7 @@
   "description": "renderer@1 reference: a plain HTML page from a document (title, fields, JSON). For examples and tests.",
   "type": "module",
   "license": "Apache-2.0",
+  "author": "Michael Thielemann",
   "engines": {
     "node": ">=22.18.0"
   },
