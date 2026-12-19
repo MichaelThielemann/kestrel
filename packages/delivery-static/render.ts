@@ -125,7 +125,15 @@ export function createRender(rt: Runtime) {
 
     const written: Record<string, string> = {};
     const recorded = new Set(Object.values(before?.writtenKeys ?? {}));
+    const unpublished = async (): Promise<Result<boolean, DeliveryError>> => {
+      const now = await readRow(type, id, output.locale);
+      if (isErr(now)) return now;
+      return ok(now.value?.state === "deleted" && now.value.version !== before?.version);
+    };
     try {
+      const droppedBeforeAssets = await unpublished();
+      if (isErr(droppedBeforeAssets)) return droppedBeforeAssets;
+      if (droppedBeforeAssets.value) return rt.commit.commit(flight, output, before, renderId, { state: "live", path, error: null }, { renderPath: path, written, set: { kind: "none" }, failure: null });
       for (const { output: out } of rendered.outputs) {
         for (const asset of out.assets ?? []) {
           const assetKey = `${config.prefix}${asset.path.replace(/^\/+/, "")}`;
@@ -137,6 +145,9 @@ export function createRender(rt: Runtime) {
       }
       for (const { format, output: out } of rendered.outputs) {
         const key = keyFor(config.prefix, path, out.extension);
+        const dropped = await unpublished();
+        if (isErr(dropped)) return dropped;
+        if (dropped.value) return rt.commit.commit(flight, output, before, renderId, { state: "live", path, error: null }, { renderPath: path, written, set: { kind: "none" }, failure: null });
         written[format] = key;
         const stored = await putFile(key, bytes(out.data), out.contentType, recorded.has(copyKeyOf(key)), (copy) => {
           written[copyKeyOf(format)] = copy;

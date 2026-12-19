@@ -868,6 +868,42 @@ describe("delivery/static dependencies: a render that loses its compare-and-swap
     expect(expectOk(await h.delivery.status("pages", ids.programm))).toEqual([]);
   });
 
+  it("an unpublish during a re-render: the deleted page's files are never written, not even briefly", async () => {
+    const blobs = memoryBlobs();
+    const puts: string[] = [];
+    const recording: typeof blobs = { ...blobs, async put(key, data, options) { puts.push(key); return blobs.put(key, data, options); } };
+    const h = await harness({ blobs: recording });
+    const ids = await seed(h);
+    expectOk(await h.delivery.markDependents("speakers", [ids.grace]));
+    const written = puts.length;
+    const held = h.reading.hold(ids.programm);
+    const rendering = h.delivery.republishOutput({ type: "pages", docId: ids.programm, locale: "de" });
+    await held.reached;
+    expect(expectOk(await h.delivery.unpublish("pages", ids.programm))).toBe(2);
+    held.release();
+    expectOk(await rendering);
+    expect(puts.slice(written)).toEqual([]);
+    expect(h.html("/programm")).toBeNull();
+    expect((await h.row(ids.programm))?.state).toBe("deleted");
+  });
+
+  it("an unpublish during the first render of a new page: its files are never written, not even briefly", async () => {
+    const blobs = memoryBlobs();
+    const puts: string[] = [];
+    const recording: typeof blobs = { ...blobs, async put(key, data, options) { puts.push(key); return blobs.put(key, data, options); } };
+    const h = await harness({ blobs: recording });
+    await seed(h);
+    const fresh = await h.page({ slug: "neu", title: "Neu", status: "published", body: [] });
+    const held = h.reading.hold(fresh);
+    const rendering = h.delivery.publish("pages", fresh);
+    await held.reached;
+    expectOk(await h.delivery.unpublish("pages", fresh));
+    held.release();
+    expectOk(await rendering);
+    expect(puts.filter((key) => key.includes("neu"))).toEqual([]);
+    expect(h.html("/neu")).toBeNull();
+  });
+
   it("an unpublish while the first render of a new page is in flight: its file does not remain", async () => {
     const h = await harness();
     await seed(h);
