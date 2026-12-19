@@ -868,7 +868,7 @@ describe("delivery/static dependencies: a render that loses its compare-and-swap
     expect(expectOk(await h.delivery.status("pages", ids.programm))).toEqual([]);
   });
 
-  it("an unpublish during a re-render: the deleted page's files are never written, not even briefly", async () => {
+  it("an unpublish that lands before a re-render writes: the page's files are not written", async () => {
     const blobs = memoryBlobs();
     const puts: string[] = [];
     const recording: typeof blobs = { ...blobs, async put(key, data, options) { puts.push(key); return blobs.put(key, data, options); } };
@@ -887,7 +887,7 @@ describe("delivery/static dependencies: a render that loses its compare-and-swap
     expect((await h.row(ids.programm))?.state).toBe("deleted");
   });
 
-  it("an unpublish during the first render of a new page: its files are never written, not even briefly", async () => {
+  it("an unpublish that lands before the first render of a new page writes: its files are not written", async () => {
     const blobs = memoryBlobs();
     const puts: string[] = [];
     const recording: typeof blobs = { ...blobs, async put(key, data, options) { puts.push(key); return blobs.put(key, data, options); } };

@@ -616,10 +616,11 @@ section and later are checked against the rule reference.
 
 ### Fixed
 
-- `delivery-static`: an unpublish that lands while a render of the same output is in flight no longer lets that render
-  write the page's files first. The render checks for the tombstone before it writes its assets and each page file,
-  so the public output of a deleted page never appears, not even until the lost commit removes it again.
-
+- `delivery-static`: a render no longer writes a page's files when an unpublish of the same output lands before the
+  write. The render checks for the tombstone right before it stores each page file, so a re-render that overlaps a
+  delete does not put the deleted page back into the public output. An unpublish that lands between that check and the
+  store can still be overtaken for an instant, until the render's lost commit removes the files; the blobstore
+  contract has no conditional write.
 - `content-default`: the declared output of `content.get:<type>` on a single without a fixed filter no longer lists
   `id`, `createdAt` and `updatedAt` as required, for a stored single as well, so clients generated from the manifest
   or OpenAPI see them as optional. A never-stored single answers its empty document without them, and with

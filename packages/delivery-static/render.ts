@@ -5,13 +5,14 @@ import { err, isErr, ok, type KestrelError, type Result } from "@michaelthielema
 import type { RenderInput, RenderOutput, RendererError } from "@michaelthielemann/kestrel-contracts/renderer";
 import { observeReads, type ObservedRead } from "@michaelthielemann/kestrel/reads";
 import { copyKeyOf, gzipBytes, isCompressible } from "./compress.ts";
-import type { OutputRef } from "./keys.ts";
-import type { Delivery, DeliveryError, Flight, PublishStatus, RenderOutcome, Work } from "./types.ts";
+import { statusIdOf, type OutputRef } from "./keys.ts";
+import { STATUS } from "./constants.ts";
+import type { Delivery, DeliveryError, Flight, PublishStatus, RenderOutcome, StatusRow, Work } from "./types.ts";
 import { bytes, errorText, keyFor, reservedMatch, transientOnly } from "./helpers.ts";
 import type { Runtime } from "./runtime.ts";
 
 export function createRender(rt: Runtime) {
-  const { config, content, site, renderer, blobs, dependencies, locales, uploadedAssets, state } = rt.env;
+  const { config, content, site, renderer, blobs, db, dependencies, locales, uploadedAssets, state } = rt.env;
   const { typeConfig, readRow } = rt.base;
 
   const renderWithTimeout = async (input: RenderInput): Promise<Result<RenderOutput, RendererError> | "timeout"> => {
@@ -67,7 +68,7 @@ export function createRender(rt: Runtime) {
     }
   };
 
-  const putFile = async (key: string, data: Uint8Array, contentType: string, copyOnRecord: boolean, noteCopy: (copyKey: string) => void = () => {}): Promise<Result<void, KestrelError>> => {
+  const putFile = async (key: string, data: Uint8Array, contentType: string, copyOnRecord: boolean, noteCopy: (copyKey: string) => void = () => {}, skip?: () => Promise<Result<boolean, KestrelError>>): Promise<Result<"stored" | "skipped", KestrelError>> => {
     const compress = config.precompress && isCompressible(contentType);
     const copyKey = copyKeyOf(key);
     if (compress) {
@@ -79,12 +80,21 @@ export function createRender(rt: Runtime) {
       const gone = await blobs.remove(copyKey);
       if (isErr(gone)) return gone;
     }
+    if (skip !== undefined) {
+      const skipped = await skip();
+      if (isErr(skipped)) return skipped;
+      if (skipped.value) return ok("skipped");
+    }
     const stored = await blobs.put(key, data, { contentType });
-    if (isErr(stored) || packed === null) return stored;
+    if (isErr(stored)) return stored;
+    if (packed === null) return ok("stored");
     noteCopy(copyKey);
     const copied = await blobs.put(copyKey, packed, { contentType: "application/gzip" });
-    if (isErr(copied)) await blobs.remove(copyKey);
-    return copied;
+    if (isErr(copied)) {
+      await blobs.remove(copyKey);
+      return copied;
+    }
+    return ok("stored");
   };
 
   const renderLocale = async (flight: Flight, type: string, id: string, locale: string | undefined): Promise<Result<RenderOutcome, DeliveryError>> => {
@@ -125,15 +135,13 @@ export function createRender(rt: Runtime) {
 
     const written: Record<string, string> = {};
     const recorded = new Set(Object.values(before?.writtenKeys ?? {}));
-    const unpublished = async (): Promise<Result<boolean, DeliveryError>> => {
-      const now = await readRow(type, id, output.locale);
-      if (isErr(now)) return now;
-      return ok(now.value?.state === "deleted" && now.value.version !== before?.version);
+    const rowId = before?.id ?? statusIdOf(type, id, output.locale);
+    const unpublished = async (): Promise<Result<boolean, KestrelError>> => {
+      const current = await db.findOne<StatusRow>(STATUS, { id: rowId });
+      if (isErr(current)) return current;
+      return ok(current.value?.state === "deleted" && current.value.version !== before?.version);
     };
     try {
-      const droppedBeforeAssets = await unpublished();
-      if (isErr(droppedBeforeAssets)) return droppedBeforeAssets;
-      if (droppedBeforeAssets.value) return rt.commit.commit(flight, output, before, renderId, { state: "live", path, error: null }, { renderPath: path, written, set: { kind: "none" }, failure: null });
       for (const { output: out } of rendered.outputs) {
         for (const asset of out.assets ?? []) {
           const assetKey = `${config.prefix}${asset.path.replace(/^\/+/, "")}`;
@@ -145,14 +153,15 @@ export function createRender(rt: Runtime) {
       }
       for (const { format, output: out } of rendered.outputs) {
         const key = keyFor(config.prefix, path, out.extension);
-        const dropped = await unpublished();
-        if (isErr(dropped)) return dropped;
-        if (dropped.value) return rt.commit.commit(flight, output, before, renderId, { state: "live", path, error: null }, { renderPath: path, written, set: { kind: "none" }, failure: null });
         written[format] = key;
         const stored = await putFile(key, bytes(out.data), out.contentType, recorded.has(copyKeyOf(key)), (copy) => {
           written[copyKeyOf(format)] = copy;
-        });
+        }, unpublished);
         if (isErr(stored)) return failed(stored.error.message, { renderPath: path, written }, reads);
+        if (stored.value === "skipped") {
+          delete written[format];
+          return rt.commit.commit(flight, output, before, renderId, { state: "live", path, error: null }, { renderPath: path, written, set: { kind: "none" }, failure: null });
+        }
       }
     } catch (error) {
       return failed(errorText(error), { renderPath: path, written }, reads);
