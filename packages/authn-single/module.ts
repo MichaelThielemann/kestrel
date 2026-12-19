@@ -3,7 +3,7 @@ import { AUTHN } from "@michaelthielemann/kestrel-contracts/authn";
 import { sessionCookie, sessionStepDescriptions, sessionSteps } from "@michaelthielemann/kestrel-contracts/helpers/session";
 import { actorStepDescriptions, actorSteps } from "@michaelthielemann/kestrel-contracts/helpers/transfer";
 import type { Context } from "@michaelthielemann/kestrel/context";
-import { defineModule } from "@michaelthielemann/kestrel/defineModule";
+import { defineModule, type JsonSchema } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { createAuthnSingle, type AuthnSingle } from "./impl.ts";
 
@@ -24,6 +24,8 @@ function str(value: unknown): string {
 function credentials(payload: Record<string, unknown>): Record<string, string> {
   return Object.fromEntries(Object.entries(payload).filter((e): e is [string, string] => typeof e[1] === "string"));
 }
+
+const IDENTITY_OUTPUT: JsonSchema = { type: "object", properties: { id: { type: "string" }, claims: { type: "object", properties: { roles: { type: "array", items: { type: "string" } } }, required: ["roles"], additionalProperties: true } }, required: ["id", "claims"] };
 
 export default defineModule({
   name: "authn/single",
@@ -48,8 +50,9 @@ export default defineModule({
   }),
 
   describe: () => ({
-    login: { effect: "write", summary: "Log in with credentials; the token comes back in the body and in an HttpOnly session cookie", reads: [], writes: ["token", "identity", "responseHeaders", "result"], input: { type: "object", properties: { username: { type: "string", maxLength: 320 }, password: { type: "string" }, code: { type: "string" } }, required: ["username", "password"], additionalProperties: false }, output: { type: "object", properties: { token: { type: "string" }, identity: { type: "object", properties: { id: { type: "string" }, claims: { type: "object", additionalProperties: true } }, required: ["id", "claims"] } }, required: ["token", "identity"] }, errors: { 401: "invalid credentials" } },
+    login: { effect: "write", summary: "Log in with credentials; the token comes back in the body and in an HttpOnly session cookie", reads: [], writes: ["token", "identity", "responseHeaders", "result"], input: { type: "object", properties: { username: { type: "string", maxLength: 320 }, password: { type: "string" }, code: { type: "string" } }, required: ["username", "password"], additionalProperties: false }, output: { type: "object", properties: { token: { type: "string" }, identity: IDENTITY_OUTPUT }, required: ["token", "identity"] }, errors: { 401: "invalid credentials" } },
     ...sessionStepDescriptions,
+    loadIdentity: { effect: "none", summary: "Current identity", reads: ["identity"], writes: ["result"], output: IDENTITY_OUTPUT, errors: { 401: "not authenticated" } },
     ...actorStepDescriptions,
   }),
 });

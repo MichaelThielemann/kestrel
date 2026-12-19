@@ -11870,6 +11870,21 @@
                         },
                         "claims": {
                           "type": "object",
+                          "properties": {
+                            "username": {
+                              "type": "string"
+                            },
+                            "roles": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "required": [
+                            "username",
+                            "roles"
+                          ],
                           "additionalProperties": true
                         }
                       },
@@ -12237,6 +12252,21 @@
                     },
                     "claims": {
                       "type": "object",
+                      "properties": {
+                        "username": {
+                          "type": "string"
+                        },
+                        "roles": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "username",
+                        "roles"
+                      ],
                       "additionalProperties": true
                     }
                   },

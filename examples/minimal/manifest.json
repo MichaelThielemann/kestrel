@@ -4903,7 +4903,7 @@
       "factory": false,
       "description": {
         "effect": "read",
-        "summary": "Replication status; `note` carries the same hint as the module health, null when there is none",
+        "summary": "Replication status; `note` carries the same hint as the module health, null when there is none; `notes` lists the same hints one by one, each with a stable code",
         "reads": [],
         "writes": [
           "result"
@@ -4959,6 +4959,33 @@
                 "string",
                 "null"
               ]
+            },
+            "notes": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "restore-prepared",
+                      "empty-start",
+                      "sync-behind",
+                      "other-writer",
+                      "database-size",
+                      "lock-heartbeat-failed",
+                      "lock-lost"
+                    ]
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "text"
+                ]
+              }
             }
           },
           "required": [
@@ -4971,7 +4998,8 @@
             "walBytes",
             "segmentsSinceSnapshot",
             "pendingRestore",
-            "note"
+            "note",
+            "notes"
           ]
         }
       }
@@ -9853,6 +9881,24 @@
                           "null"
                         ]
                       },
+                      "errorCode": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "enum": [
+                          "undecodable",
+                          "render-timeout",
+                          "content-mismatch",
+                          "render-failed",
+                          "empty-render",
+                          "storage-write-failed",
+                          "attempts-exhausted",
+                          "unknown",
+                          null
+                        ],
+                        "description": "the code of error; null while there is no error and for a row stored before codes were recorded"
+                      },
                       "attempts": {
                         "type": "number"
                       },
@@ -9975,6 +10021,24 @@
                                 "string",
                                 "null"
                               ]
+                            },
+                            "errorCode": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "enum": [
+                                "undecodable",
+                                "render-timeout",
+                                "content-mismatch",
+                                "render-failed",
+                                "empty-render",
+                                "storage-write-failed",
+                                "attempts-exhausted",
+                                "unknown",
+                                null
+                              ],
+                              "description": "the code of error; null while there is no error and for a row stored before codes were recorded"
                             },
                             "attempts": {
                               "type": "number"
@@ -10574,6 +10638,20 @@
                           "null"
                         ]
                       },
+                      "code": {
+                        "type": "string",
+                        "enum": [
+                          "undecodable",
+                          "render-timeout",
+                          "content-mismatch",
+                          "render-failed",
+                          "empty-render",
+                          "storage-write-failed",
+                          "attempts-exhausted",
+                          "unknown"
+                        ],
+                        "description": "the stable code of error; unknown for a row stored before codes were recorded"
+                      },
                       "updatedAt": {
                         "type": "number"
                       }
@@ -10583,6 +10661,7 @@
                       "size",
                       "attempts",
                       "error",
+                      "code",
                       "updatedAt"
                     ]
                   }
@@ -11345,6 +11424,21 @@
                 },
                 "claims": {
                   "type": "object",
+                  "properties": {
+                    "username": {
+                      "type": "string"
+                    },
+                    "roles": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "username",
+                    "roles"
+                  ],
                   "additionalProperties": true
                 }
               },
@@ -11422,6 +11516,21 @@
             },
             "claims": {
               "type": "object",
+              "properties": {
+                "username": {
+                  "type": "string"
+                },
+                "roles": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "username",
+                "roles"
+              ],
               "additionalProperties": true
             }
           },
@@ -13799,13 +13908,21 @@
                   "field",
                   "body"
                 ]
+              },
+              "locales": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The locales under which the document references the target; empty when a reference sits in a field that is not localized, so the use holds in every language"
               }
             },
             "required": [
               "type",
               "field",
               "id",
-              "via"
+              "via",
+              "locales"
             ]
           }
         },
@@ -13850,13 +13967,21 @@
                     "field",
                     "body"
                   ]
+                },
+                "locales": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The locales under which the document references the target; empty when a reference sits in a field that is not localized, so the use holds in every language"
                 }
               },
               "required": [
                 "type",
                 "field",
                 "id",
-                "via"
+                "via",
+                "locales"
               ]
             }
           }
@@ -23994,6 +24119,24 @@
                               "null"
                             ]
                           },
+                          "errorCode": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "enum": [
+                              "undecodable",
+                              "render-timeout",
+                              "content-mismatch",
+                              "render-failed",
+                              "empty-render",
+                              "storage-write-failed",
+                              "attempts-exhausted",
+                              "unknown",
+                              null
+                            ],
+                            "description": "the code of error; null while there is no error and for a row stored before codes were recorded"
+                          },
                           "attempts": {
                             "type": "number"
                           },
@@ -24116,6 +24259,24 @@
                                     "string",
                                     "null"
                                   ]
+                                },
+                                "errorCode": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ],
+                                  "enum": [
+                                    "undecodable",
+                                    "render-timeout",
+                                    "content-mismatch",
+                                    "render-failed",
+                                    "empty-render",
+                                    "storage-write-failed",
+                                    "attempts-exhausted",
+                                    "unknown",
+                                    null
+                                  ],
+                                  "description": "the code of error; null while there is no error and for a row stored before codes were recorded"
                                 },
                                 "attempts": {
                                   "type": "number"
@@ -25505,6 +25666,20 @@
                               "null"
                             ]
                           },
+                          "code": {
+                            "type": "string",
+                            "enum": [
+                              "undecodable",
+                              "render-timeout",
+                              "content-mismatch",
+                              "render-failed",
+                              "empty-render",
+                              "storage-write-failed",
+                              "attempts-exhausted",
+                              "unknown"
+                            ],
+                            "description": "the stable code of error; unknown for a row stored before codes were recorded"
+                          },
                           "updatedAt": {
                             "type": "number"
                           }
@@ -25514,6 +25689,7 @@
                           "size",
                           "attempts",
                           "error",
+                          "code",
                           "updatedAt"
                         ]
                       }
@@ -29451,6 +29627,21 @@
                     },
                     "claims": {
                       "type": "object",
+                      "properties": {
+                        "username": {
+                          "type": "string"
+                        },
+                        "roles": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "username",
+                        "roles"
+                      ],
                       "additionalProperties": true
                     }
                   },
@@ -29778,6 +29969,21 @@
                 },
                 "claims": {
                   "type": "object",
+                  "properties": {
+                    "username": {
+                      "type": "string"
+                    },
+                    "roles": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "username",
+                    "roles"
+                  ],
                   "additionalProperties": true
                 }
               },
@@ -29932,13 +30138,21 @@
                       "field",
                       "body"
                     ]
+                  },
+                  "locales": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "The locales under which the document references the target; empty when a reference sits in a field that is not localized, so the use holds in every language"
                   }
                 },
                 "required": [
                   "type",
                   "field",
                   "id",
-                  "via"
+                  "via",
+                  "locales"
                 ]
               }
             },
@@ -30042,13 +30256,21 @@
                         "field",
                         "body"
                       ]
+                    },
+                    "locales": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "The locales under which the document references the target; empty when a reference sits in a field that is not localized, so the use holds in every language"
                     }
                   },
                   "required": [
                     "type",
                     "field",
                     "id",
-                    "via"
+                    "via",
+                    "locales"
                   ]
                 }
               }
@@ -30795,13 +31017,21 @@
                       "field",
                       "body"
                     ]
+                  },
+                  "locales": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "The locales under which the document references the target; empty when a reference sits in a field that is not localized, so the use holds in every language"
                   }
                 },
                 "required": [
                   "type",
                   "field",
                   "id",
-                  "via"
+                  "via",
+                  "locales"
                 ]
               }
             },
@@ -30905,13 +31135,21 @@
                         "field",
                         "body"
                       ]
+                    },
+                    "locales": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "The locales under which the document references the target; empty when a reference sits in a field that is not localized, so the use holds in every language"
                     }
                   },
                   "required": [
                     "type",
                     "field",
                     "id",
-                    "via"
+                    "via",
+                    "locales"
                   ]
                 }
               }
@@ -35704,7 +35942,7 @@
           "module": "replication/sqlite",
           "description": {
             "effect": "read",
-            "summary": "Replication status; `note` carries the same hint as the module health, null when there is none",
+            "summary": "Replication status; `note` carries the same hint as the module health, null when there is none; `notes` lists the same hints one by one, each with a stable code",
             "reads": [],
             "writes": [
               "result"
@@ -35760,6 +35998,33 @@
                     "string",
                     "null"
                   ]
+                },
+                "notes": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "enum": [
+                          "restore-prepared",
+                          "empty-start",
+                          "sync-behind",
+                          "other-writer",
+                          "database-size",
+                          "lock-heartbeat-failed",
+                          "lock-lost"
+                        ]
+                      },
+                      "text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "text"
+                    ]
+                  }
                 }
               },
               "required": [
@@ -35772,7 +36037,8 @@
                 "walBytes",
                 "segmentsSinceSnapshot",
                 "pendingRestore",
-                "note"
+                "note",
+                "notes"
               ]
             }
           }
@@ -39251,6 +39517,24 @@
                               "null"
                             ]
                           },
+                          "errorCode": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "enum": [
+                              "undecodable",
+                              "render-timeout",
+                              "content-mismatch",
+                              "render-failed",
+                              "empty-render",
+                              "storage-write-failed",
+                              "attempts-exhausted",
+                              "unknown",
+                              null
+                            ],
+                            "description": "the code of error; null while there is no error and for a row stored before codes were recorded"
+                          },
                           "attempts": {
                             "type": "number"
                           },
@@ -39373,6 +39657,24 @@
                                     "string",
                                     "null"
                                   ]
+                                },
+                                "errorCode": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ],
+                                  "enum": [
+                                    "undecodable",
+                                    "render-timeout",
+                                    "content-mismatch",
+                                    "render-failed",
+                                    "empty-render",
+                                    "storage-write-failed",
+                                    "attempts-exhausted",
+                                    "unknown",
+                                    null
+                                  ],
+                                  "description": "the code of error; null while there is no error and for a row stored before codes were recorded"
                                 },
                                 "attempts": {
                                   "type": "number"

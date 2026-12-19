@@ -103,6 +103,8 @@ function recoverySetWarning(module: string, username: string): ModuleWarningInpu
   return { check: "recovery-set", message: `${module}: recovery is set for account "${username}"; remove it from the configuration once the account has signed in, since anyone who can change the configuration can take over the account through it` };
 }
 
+const IDENTITY_OUTPUT: JsonSchema = { type: "object", properties: { id: { type: "string" }, claims: { type: "object", properties: { username: { type: "string" }, roles: { type: "array", items: { type: "string" } } }, required: ["username", "roles"], additionalProperties: true } }, required: ["id", "claims"] };
+
 export default defineModule({
   name: "authn/multi",
   provides: [AUTHN],
@@ -304,10 +306,11 @@ export default defineModule({
       reads: [],
       writes: ["token", "identity", "responseHeaders", "result"],
       input: { type: "object", properties: { username: { type: "string", maxLength: 320 }, email: { type: "string", maxLength: 320 }, password: { type: "string" }, code: { type: "string" } }, required: ["password"], additionalProperties: false },
-      output: { type: "object", properties: { token: { type: "string" }, identity: { type: "object", properties: { id: { type: "string" }, claims: { type: "object", additionalProperties: true } }, required: ["id", "claims"] } }, required: ["token", "identity"] },
+      output: { type: "object", properties: { token: { type: "string" }, identity: IDENTITY_OUTPUT }, required: ["token", "identity"] },
       errors: { 401: "invalid credentials" },
     },
     ...sessionStepDescriptions,
+    loadIdentity: { effect: "none", summary: "Current identity", reads: ["identity"], writes: ["result"], output: IDENTITY_OUTPUT, errors: { 401: "not authenticated" } },
     loadSession: {
       effect: "read",
       summary: "The caller's session times: seconds until its fixed end, the idle limit, and seconds until the idle limit ends it (both null without idleTimeoutSeconds); the step itself moves no clock",

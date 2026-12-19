@@ -541,6 +541,8 @@ section and later are checked against the rule reference.
 
 ### Changed
 
+- `authn-single`, `authn-multi`: `describe()` declares the claims of the identity that `login` returns: `roles` (a list of
+  strings) for `authn-single`, `username` and `roles` for `authn-multi`, all required. Further claims stay allowed.
 - `upgrade`: the info rule `delivery/dependents` also names a pipeline that runs `delivery.checkBuild` without
   `delivery.requestIndexes`, since a changed `siteUrl` or `robots.policy` then reaches the index files only after the
   next save.

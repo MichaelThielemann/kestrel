@@ -440,3 +440,41 @@ describe("authn/multi idle limit through the steps", () => {
     expect(() => configSchema.parse({ idleTimeoutSeconds: 900.5 })).toThrow();
   });
 });
+
+type ClaimsSchema = { properties: Record<string, { type: string; items?: { type: string } }>; required: string[]; additionalProperties: boolean };
+
+function declaredClaims(instance: unknown, step: "login" | "loadIdentity"): ClaimsSchema {
+  const described = boundaryCast<Record<string, { output: { properties: Record<string, { properties?: { claims: ClaimsSchema } } & ClaimsSchema> } }>>(module.describe!(boundaryCast<never>(instance, "host")), "host");
+  const output = described[step]?.output;
+  if (!output) throw new Error(`${step} declares no output`);
+  const claims = step === "login" ? output.properties.identity?.properties?.claims : boundaryCast<ClaimsSchema>(output.properties.claims, "host");
+  if (!claims) throw new Error(`${step} declares no claims`);
+  return claims;
+}
+
+function conforms(value: unknown, schema: { type: string; items?: { type: string } }): boolean {
+  if (schema.type === "array") return Array.isArray(value) && value.every((item) => typeof item === schema.items?.type);
+  return typeof value === schema.type;
+}
+
+function expectDeclared(claims: Record<string, unknown>, schema: ClaimsSchema): void {
+  expect(Object.keys(claims).sort()).toEqual(Object.keys(schema.properties).sort());
+  expect([...schema.required].sort()).toEqual(Object.keys(schema.properties).sort());
+  for (const [key, property] of Object.entries(schema.properties)) expect(conforms(claims[key], property), key).toBe(true);
+}
+
+describe("authn/multi declared claims", () => {
+  it("login and loadIdentity declare every claim the identity carries, and require each of them", async () => {
+    const { instance } = await boot();
+    await runPipeline(createUserPipeline, { body: { username: "bob", password: "long-enough", roles: ["editor"] } }, { modules: [{ module, instance }] });
+    const loggedIn = await runPipeline(loginPipeline, { body: { username: "bob", password: "long-enough" } }, { modules: [{ module, instance }] });
+    expect(loggedIn.status).toBe(200);
+    const login = boundaryCast<{ token: string; identity: { claims: Record<string, unknown> } }>(loggedIn.result, "json");
+    expectDeclared(login.identity.claims, declaredClaims(instance, "login"));
+
+    const loaded = await runPipeline(loadIdentityPipeline, { headers: { authorization: `Bearer ${login.token}` } }, { modules: [{ module, instance }] });
+    expect(loaded.status).toBe(200);
+    expectDeclared(boundaryCast<{ claims: Record<string, unknown> }>(loaded.result, "json").claims, declaredClaims(instance, "loadIdentity"));
+    expect(declaredClaims(instance, "loadIdentity")).toEqual(declaredClaims(instance, "login"));
+  });
+});
