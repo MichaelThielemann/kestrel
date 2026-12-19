@@ -17,7 +17,7 @@ a locale whose required localized fields are missing (`VALIDATION` naming them).
 take that value with required localized fields still empty, since an update checks only the fields it
 writes; a fallback read then fills them from the default locale while `_translations` reports the locale
 as `false`.
-`required` is checked when a document is created or set; an update that leaves a field out keeps its value. With the
+`required` means a value is present and not `null`; the empty string `''` is a valid value. It is checked when a document is created or set; an update that leaves a field out keeps its value. With the
 config key `rejectNullRequired` (default `true`) an update that sets a required field to an explicit `null` is
 `VALIDATION`, for fields that are not `localized` (`content.update` answers 400 from the input schema, with
 `details.problems`; calling `update()` directly gives `details.fields`), and the update input schema of the step does
