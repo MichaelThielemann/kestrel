@@ -32,7 +32,7 @@ export interface Variant extends Document {
   bytes: number;
   state: VariantState;
   error: string | null;
-  /** The code of `error`, one of {@link IMAGE_FAILURE_CODES}; `null` while there is no error and for rows stored before the code was recorded. */
+  /** The code of `error`, an {@link ImageFailureCode}; `null` while there is no error and for rows stored before the code was recorded. */
   errorCode: string | null;
   attempts: number;
   updatedAt: number;
