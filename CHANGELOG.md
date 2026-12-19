@@ -378,6 +378,11 @@ section and later are checked against the rule reference.
 
 ### Added
 
+- `replication-sqlite`: `replication.readStatus` and `GET /admin/replication/status` return `notes`, a list of
+  `{ code, text }` with one entry per hint of the module's health, next to the unchanged `note`. The codes
+  `restore-prepared`, `empty-start`, `sync-behind`, `other-writer`, `database-size`, `lock-heartbeat-failed` and
+  `lock-lost` are exported as `REPLICATION_NOTE_CODES`, with the type `ReplicationNoteCode`, from
+  `@michaelthielemann/kestrel-replication-sqlite`.
 - `presence-memory` (new package `@michaelthielemann/kestrel-presence-memory`, module `presence/memory`, no
   contract): shows who else has a record open. `presence.touch:<type>` marks the signed-in caller as present on
   `params.id` (the single document of a single type without one) and answers `{ present }`, the names of the others

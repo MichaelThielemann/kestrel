@@ -59,7 +59,7 @@ export interface ReplicationOptions {
   placedRestore?: PlacedRestore;
   /** Called once every `applied.json` of {@link ReplicationOptions.placedRestore} is written. */
   onAcknowledged?: () => void;
-  /** A note the health carries until the instance is closed, such as that the start found nothing to restore. */
+  /** The note, coded `empty-start`, that the health carries until the instance is closed because the start found nothing to restore. */
   startNote?: string;
   /**
    * The version of `@michaelthielemann/kestrel` the app runs, asked for each time `sealed.json` or `applied.json` is
@@ -81,6 +81,25 @@ export interface Point {
   at: number;
   kind: "snapshot" | "wal";
   key: string;
+}
+
+/** The stable codes of the notes the replication reports in its health and in `replication.readStatus`, with the situation each one stands for. */
+export const REPLICATION_NOTE_CODES = {
+  "restore-prepared": "a restore is prepared and waits for a restart on this disk",
+  "empty-start": "the replica held no snapshot at start, so the database started empty; expected on a first start, a wrong blobstore or prefix on any other",
+  "sync-behind": "no sync has succeeded for several sync intervals",
+  "other-writer": "another process writes into the same replica",
+  "database-size": "the database file is larger than databaseSizeNoteBytes",
+  "lock-heartbeat-failed": "the heartbeat of the instance lock could not be written",
+  "lock-lost": "the instance lock is lost, so the process no longer holds the database alone; the health is not ok",
+} as const;
+
+export type ReplicationNoteCode = keyof typeof REPLICATION_NOTE_CODES;
+
+/** One note with its stable code and the human-readable text the health also carries. */
+export interface ReplicationNote {
+  code: ReplicationNoteCode;
+  text: string;
 }
 
 export interface Status {
@@ -168,6 +187,8 @@ export interface Replication {
   prepareRestore(target: { generation?: string; at?: number }): Promise<Result<{ generation: string; at: number; file: string; restartRequired: true }, KestrelError<"NOT_FOUND" | "TRANSIENT" | "CONFLICT">>>;
   status(): Promise<Status>;
   close(): void;
+  /** The notes `health()` joins, each with its stable code, in the order `health()` lists them. Synchronous, no I/O. */
+  notes(): ReplicationNote[];
   /** Synchronous, no I/O: reports a prepared restore informationally, since the instance keeps serving until a host restarts it to apply it. */
   health(): ModuleHealth;
   /**
@@ -1274,6 +1295,17 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     return parts.join("; ");
   };
 
+  function notes(): ReplicationNote[] {
+    const found: ReplicationNote[] = [];
+    if (restorePrepared) found.push({ code: "restore-prepared", text: "replication/sqlite: a restore is prepared; restart the process on this disk to apply it (a new instance on an empty disk never sees it)" });
+    if (options.startNote !== undefined) found.push({ code: "empty-start", text: options.startNote });
+    const behind = syncBehind();
+    if (behind !== null) found.push({ code: "sync-behind", text: behind });
+    if (otherWriter !== null) found.push({ code: "other-writer", text: `replication/sqlite: another process writes to this replica (${otherWriter.key}, seen ${new Date(otherWriter.seenAt).toISOString()}); stop it, then run replication.snapshot here so the next restore starts from this process's data` });
+    if (config.databaseSizeNoteBytes !== undefined && databaseBytes !== null && databaseBytes > config.databaseSizeNoteBytes) found.push({ code: "database-size", text: `replication/sqlite: the database is ${databaseBytes} bytes, above databaseSizeNoteBytes (${config.databaseSizeNoteBytes}); every snapshot holds a full copy in memory` });
+    return found;
+  }
+
   return {
     sync() {
       syncCalls.push(now());
@@ -1338,15 +1370,10 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     async status() {
       return { generation, lineage, shippedFrames: cursor?.frame ?? 0, lastSyncAt, lastSnapshotAt, lastCheckpointAt, walBytes: walBytes(), segmentsSinceSnapshot: seq, pendingRestore: existsSync(restoreMarker(file)) ? restoreMarker(file) : null };
     },
+    notes,
     health(): ModuleHealth {
-      const notes: string[] = [];
-      if (restorePrepared) notes.push("replication/sqlite: a restore is prepared; restart the process on this disk to apply it (a new instance on an empty disk never sees it)");
-      if (options.startNote !== undefined) notes.push(options.startNote);
-      const behind = syncBehind();
-      if (behind !== null) notes.push(behind);
-      if (otherWriter !== null) notes.push(`replication/sqlite: another process writes to this replica (${otherWriter.key}, seen ${new Date(otherWriter.seenAt).toISOString()}); stop it, then run replication.snapshot here so the next restore starts from this process's data`);
-      if (config.databaseSizeNoteBytes !== undefined && databaseBytes !== null && databaseBytes > config.databaseSizeNoteBytes) notes.push(`replication/sqlite: the database is ${databaseBytes} bytes, above databaseSizeNoteBytes (${config.databaseSizeNoteBytes}); every snapshot holds a full copy in memory`);
-      return notes.length === 0 ? { ok: true } : { ok: true, note: notes.join("; ") };
+      const list = notes();
+      return list.length === 0 ? { ok: true } : { ok: true, note: list.map((note) => note.text).join("; ") };
     },
     restoreHandled() {
       handled = true;

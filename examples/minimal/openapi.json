@@ -11003,7 +11003,7 @@
     "/admin/replication/status": {
       "get": {
         "operationId": "replicationStatus",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission system.manage → Replication status; `note` carries the same hint as the module health, null when there is none",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission system.manage → Replication status; `note` carries the same hint as the module health, null when there is none; `notes` lists the same hints one by one, each with a stable code",
         "tags": [
           "admin"
         ],
@@ -11071,6 +11071,33 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "notes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "enum": [
+                              "restore-prepared",
+                              "empty-start",
+                              "sync-behind",
+                              "other-writer",
+                              "database-size",
+                              "lock-heartbeat-failed",
+                              "lock-lost"
+                            ]
+                          },
+                          "text": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "text"
+                        ]
+                      }
                     }
                   },
                   "required": [
@@ -11083,7 +11110,8 @@
                     "walBytes",
                     "segmentsSinceSnapshot",
                     "pendingRestore",
-                    "note"
+                    "note",
+                    "notes"
                   ]
                 }
               }

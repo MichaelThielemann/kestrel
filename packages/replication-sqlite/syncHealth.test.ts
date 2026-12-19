@@ -209,6 +209,46 @@ describe("replication/sqlite log lines when syncs fall behind", () => {
   });
 });
 
+describe("replication/sqlite note codes for syncs and the database size", () => {
+  it("codes the note about syncs that have fallen behind as sync-behind and drops it once a sync succeeds", async () => {
+    const { repl, blobs, insert, advance } = setup();
+    insert();
+    expectOk(await repl.sync());
+    advance(MINUTE);
+    expectOk(await repl.sync());
+    expect(repl.notes()).toEqual([]);
+    blobs.mode = "failing";
+    for (let i = 0; i < 3; i++) {
+      advance(MINUTE);
+      insert();
+      expectErr(await repl.sync(), "TRANSIENT");
+    }
+    expect(repl.notes()).toEqual([{ code: "sync-behind", text: noteOf(repl.health()) }]);
+    blobs.mode = "working";
+    advance(MINUTE);
+    expectOk(await repl.sync());
+    expect(repl.notes()).toEqual([]);
+  });
+
+  it("codes the note about a database above the limit as database-size and joins it with sync-behind in the health note", async () => {
+    const { repl, blobs, insert, advance } = setup({ databaseSizeNoteBytes: 1 });
+    insert();
+    expectOk(await repl.sync());
+    expect(repl.notes().map((note) => note.code)).toEqual(["database-size"]);
+    advance(MINUTE);
+    expectOk(await repl.sync());
+    blobs.mode = "failing";
+    for (let i = 0; i < 3; i++) {
+      advance(MINUTE);
+      insert();
+      expectErr(await repl.sync(), "TRANSIENT");
+    }
+    const notes = repl.notes();
+    expect(notes.map((note) => note.code)).toEqual(["sync-behind", "database-size"]);
+    expect(noteOf(repl.health())).toBe(notes.map((note) => note.text).join("; "));
+  });
+});
+
 describe("replication/sqlite health for the size of the database", () => {
   it("adds a note at ok once a successful sync measures a database file above the limit", async () => {
     const { repl, insert } = setup({ databaseSizeNoteBytes: 1 });

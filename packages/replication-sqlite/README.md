@@ -227,6 +227,10 @@ gives the error of the last failed one. A restart in that state on a fresh disk 
 last successful sync, so alert on the note or on failed runs of the sync pipeline. The note goes once a sync
 succeeds again. Before the second call there is no gap to compare with, and no note.
 
+Each hint has a stable code: `restore-prepared`, `empty-start`, `sync-behind`, `other-writer`, `database-size`,
+`lock-heartbeat-failed` and, when the lock is lost, `lock-lost`. `replication.readStatus` returns them as `notes`, a
+list of `{ code, text }` in the order of the joined `note`; the module exports the codes as `REPLICATION_NOTE_CODES`.
+
 The note reaches an operator in two ways. `replication.readStatus` returns it as `note` (`null` when there is
 none), with the same text as `health()` including the note of the instance lock; once the lock is lost,
 `health()` is no longer `ok` and `note` carries the reason it reports instead. A consumer that serves the
@@ -478,7 +482,7 @@ keys, and nothing keeps a second process from writing.
 | `replication.sync` | Ship new WAL frames, checkpoint, snapshot and prune when due | – | `result` | – | { generation: string, shippedBytes: number, frames: number, checkpointed: boolean, pruned: number, … } | – | – | no |
 | `replication.snapshot` | Start a new generation with a full snapshot | – | `result` | – | { generation: string, bytes: number, … } | – | – | no |
 | `replication.listPoints` | Restore points (snapshots and WAL segments) | – | `result` | – | object[] | – | – | no |
-| `replication.readStatus` | Replication status; `note` carries the same hint as the module health, null when there is none | – | `result` | – | { generation: string \| null, lineage: number, shippedFrames: number, lastSyncAt: number \| null, lastSnapshotAt: number \| null, lastCheckpointAt: number \| null, walBytes: number, segmentsSinceSnapshot: number, pendingRestore: string \| null, note: string \| null, … } | – | – | no |
+| `replication.readStatus` | Replication status; `note` carries the same hint as the module health, null when there is none; `notes` lists the same hints one by one, each with a stable code | – | `result` | – | { generation: string \| null, lineage: number, shippedFrames: number, lastSyncAt: number \| null, lastSnapshotAt: number \| null, lastCheckpointAt: number \| null, walBytes: number, segmentsSinceSnapshot: number, pendingRestore: string \| null, note: string \| null, notes: object[], … } | – | – | no |
 | `replication.prepareRestore` | Rebuild the database at a point in time next to the live file; applied on the next start on the same disk, lost on an ephemeral disk | – | `result` | { generation?: string, at?: number \| string } | { generation: string, at: number, file: string, restartRequired: true, … } | 400 invalid "at" value; 404 no snapshot before the requested point; 409 a snapshot or segment has no checksum, does not match it or, with signingKey, carries no valid signature | – | no |
 
 Pipelines in `examples/minimal` using these steps:

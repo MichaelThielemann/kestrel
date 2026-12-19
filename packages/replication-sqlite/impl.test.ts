@@ -622,6 +622,8 @@ describe("replication/sqlite generation order, seal and other writers", () => {
     first.insert(1);
     expectOk(await first.repl.sync());
     expect(first.repl.health()).toEqual({ ok: true, note: expect.stringContaining("another process writes to this replica") as unknown });
+    expect(first.repl.notes()).toEqual([{ code: "other-writer", text: expect.stringContaining("another process writes to this replica") as unknown }]);
+    expect(second.repl.notes()).toEqual([]);
     expect(firstLog.warnings).toEqual([{ message: expect.stringContaining("another process writes to this replica") as unknown, data: expect.objectContaining({ key: expect.stringContaining("/snapshot.db") as unknown }) as unknown }]);
 
     clock.advance(5 * 60_000);

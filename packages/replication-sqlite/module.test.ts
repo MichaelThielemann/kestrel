@@ -17,7 +17,7 @@ import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, ok } from "@michaelthielemann/kestrel/result";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import { checksumDocument, checksumKey, restoreFromBlobs, type Replication } from "./impl.ts";
-import module, { configSchema } from "./module.ts";
+import module, { configSchema, REPLICATION_NOTE_CODES } from "./module.ts";
 
 function fakeBlobs(): Blobstore & { blobs: Map<string, { data: Uint8Array; contentType: string }> } {
   const blobs = new Map<string, { data: Uint8Array; contentType: string }>();
@@ -1411,5 +1411,67 @@ describe("replication/sqlite siteId", () => {
     expect((await instance.sync()).ok).toBe(true);
     const points = await instance.points();
     expect(points.ok && points.value.every((p) => p.key.includes("/gen/"))).toBe(true);
+  });
+});
+
+describe("replication/sqlite readStatus notes", () => {
+  type Notes = Array<{ code: string; text: string }>;
+
+  async function statusOf(instance: Replication): Promise<{ note: string | null; notes: Notes }> {
+    const pipeline = definePipeline({ name: "readStatus", steps: ["replication.readStatus"] });
+    const result = await runPipeline(pipeline, {}, { modules: [{ module, instance }] });
+    expect(result.status).toBe(200);
+    return boundaryCast<{ note: string | null; notes: Notes }>(result.result, "host");
+  }
+
+  function lockHealth(instance: Replication, health: ReturnType<InstanceLock["health"]>): void {
+    Object.assign(instance, { lock: { release() {}, health: () => health } });
+  }
+
+  it("lists no notes and a null note when there is nothing to report", async () => {
+    const { instance } = await boot();
+    expect(await statusOf(instance)).toMatchObject({ note: null, notes: [] });
+  });
+
+  it("codes a prepared restore as restore-prepared and keeps note the joined text", async () => {
+    const { instance } = await boot();
+    await runPipeline(definePipeline({ name: "snapshot", steps: ["replication.snapshot"] }), {}, { modules: [{ module, instance }] });
+    await runPipeline(definePipeline({ name: "prepareRestore", steps: ["replication.prepareRestore"] }), { body: {} }, { modules: [{ module, instance }] });
+    const status = await statusOf(instance);
+    expect(status.notes).toEqual([{ code: "restore-prepared", text: expect.stringContaining("a restore is prepared") as unknown }]);
+    expect(status.note).toBe(status.notes.map((note) => note.text).join("; "));
+  });
+
+  it("codes the start on a replica without a snapshot as empty-start", async () => {
+    const file = join(freshDir(), "live.db");
+    const { instance } = await startOn(file, fakeBlobs());
+    open.push(instance);
+    const status = await statusOf(instance);
+    expect(status.notes).toEqual([{ code: "empty-start", text: expect.stringContaining("expected on a first start") as unknown }]);
+    expect(status.note).toBe(status.notes[0]?.text);
+  });
+
+  it("codes a failed lock heartbeat as lock-heartbeat-failed after the notes of the replication", async () => {
+    const { instance } = await boot();
+    await runPipeline(definePipeline({ name: "snapshot", steps: ["replication.snapshot"] }), {}, { modules: [{ module, instance }] });
+    await runPipeline(definePipeline({ name: "prepareRestore", steps: ["replication.prepareRestore"] }), { body: {} }, { modules: [{ module, instance }] });
+    lockHealth(instance, { ok: true, note: "the heartbeat of the lock could not be written: disk full" });
+    const status = await statusOf(instance);
+    expect(status.notes.map((note) => note.code)).toEqual(["restore-prepared", "lock-heartbeat-failed"]);
+    expect(status.note).toBe(status.notes.map((note) => note.text).join("; "));
+  });
+
+  it("answers a lost lock with the single note lock-lost and the reason as note", async () => {
+    const { instance } = await boot();
+    lockHealth(instance, { ok: false, restartRequired: true, reason: "the instance lock is gone" });
+    expect(await statusOf(instance)).toMatchObject({ note: "the instance lock is gone", notes: [{ code: "lock-lost", text: "the instance lock is gone" }] });
+  });
+
+  it("names every code in the output schema and describes each one", async () => {
+    const { instance } = await boot();
+    const output = module.describe?.(instance).readStatus?.output;
+    expect(output).toMatchObject({ properties: { notes: { type: "array", items: { properties: { code: { enum: Object.keys(REPLICATION_NOTE_CODES) } } } } }, required: expect.arrayContaining(["notes"]) as unknown });
+    expect(Object.values(REPLICATION_NOTE_CODES).every((situation) => situation.length > 0)).toBe(true);
+    expect(Object.keys(REPLICATION_NOTE_CODES).sort()).toEqual(["database-size", "empty-start", "lock-heartbeat-failed", "lock-lost", "other-writer", "restore-prepared", "sync-behind"]);
   });
 });

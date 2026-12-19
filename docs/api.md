@@ -956,15 +956,15 @@ configurable).
 
 | Method | Path | Body | Response |
 |---|---|---|---|
-| GET | `/admin/replication/status` | – | `{ generation, lineage, shippedFrames, lastSyncAt, lastSnapshotAt, lastCheckpointAt, walBytes, segmentsSinceSnapshot, pendingRestore, note }` |
+| GET | `/admin/replication/status` | – | `{ generation, lineage, shippedFrames, lastSyncAt, lastSnapshotAt, lastCheckpointAt, walBytes, segmentsSinceSnapshot, pendingRestore, note, notes }` |
 | GET | `/admin/replication/points` | – | `[{ generation, at, kind: snapshot \| wal, key }]` – restore points, chronological |
 | POST | `/admin/replication/snapshot` | – | `{ generation, bytes }` – a new generation immediately |
 | POST | `/admin/replication/restore` | `{ generation?, at? }` (`at` in ms or ISO; omitted = latest) | `{ generation, at, file, restartRequired: true }` – rebuilds the DB at that point in time next to the live DB; **takes effect on the next start on the same disk** (the open DB can't be replaced while running); on an ephemeral disk such as Cloud Foundry the next start is a new instance that never sees the file, so the restore has no effect there; 404 if there's no snapshot before `at`; 403 `REAUTH_REQUIRED` when the session's password was last checked more than 300 seconds ago (see `POST /me/confirm-password`) |
 
 UI suggestion: pick a point from `points` → `restore` → show a "restart required" notice;
-`status.segmentsSinceSnapshot` counts the WAL segments the current generation has written or queued since its snapshot; a restore reads every one that reached the replica. `status.pendingRestore` shows that a restore is waiting. `status.note` is `null` or the hint of the module's health: syncs
+`status.segmentsSinceSnapshot` counts the WAL segments the current generation has written or queued since its snapshot; a restore reads every one that reached the replica. `status.pendingRestore` shows that a restore is waiting. `status.note` is `null` or the hint of the module's health, as English text: syncs
 that have not succeeded for several intervals, a second process writing to the replica, a prepared restore or a lock
-that can no longer be refreshed; show it to the operator, because changes since the last successful sync are lost
+that can no longer be refreshed. `status.notes` lists the same hints one by one as `[{ code, text }]`, empty when there is none, so a client can translate or rate a hint by its `code` instead of reading the text; `note` is the `text` values joined by `; `. The codes are `restore-prepared` (a restore waits for a restart on this disk), `empty-start` (the replica held no snapshot at start and the database started empty: expected on a first start, a wrong blobstore or prefix on any other), `sync-behind` (no sync has succeeded for several sync intervals), `other-writer` (another process writes into the same replica), `database-size` (the database file is larger than `databaseSizeNoteBytes`), `lock-heartbeat-failed` (the instance lock's heartbeat could not be written) and `lock-lost` (the instance lock is lost; the only code of a health that is not ok). The module exports them as `REPLICATION_NOTE_CODES`. Show the notes to the operator, because changes since the last successful sync are lost
 if the disk is lost. On a host with an ephemeral disk, offer no restore
 here and point to `kestrel restore --backup <id>` of `kestrel-ops` instead (see `docs/operations.md`).
 

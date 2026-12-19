@@ -10,7 +10,7 @@ import { defineModule, type Deps } from "@michaelthielemann/kestrel/defineModule
 import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
-import { applyPendingRestore, createReplicationSqlite, listReplica, listSealedReplica, markerKey, namedByTimeAlone, readOrigin, restoreFromBlobs, signingOf, UNSIGNED_RESTORE, unplacedNewerGenerations, type Config, type GenerationMarker, type PlacedRestore, type Replication, type ReplicaListing, type ReplicationOptions } from "./impl.ts";
+import { applyPendingRestore, createReplicationSqlite, listReplica, listSealedReplica, markerKey, namedByTimeAlone, readOrigin, restoreFromBlobs, signingOf, UNSIGNED_RESTORE, unplacedNewerGenerations, REPLICATION_NOTE_CODES, type Config, type GenerationMarker, type ReplicationNoteCode, type ReplicationNote, type PlacedRestore, type Replication, type ReplicaListing, type ReplicationOptions } from "./impl.ts";
 import { checkSkippedRestore, unacknowledgedRestore } from "./restoreFreshness.ts";
 import { segmentGapError } from "./segmentGap.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
@@ -33,6 +33,10 @@ export const configSchema = z
   .strict();
 
 const POINT = { type: "object", properties: { generation: { type: "string" }, at: { type: "number" }, kind: { type: "string", enum: ["snapshot", "wal"] }, key: { type: "string" } }, required: ["generation", "at", "kind", "key"] };
+
+const NOTE = { type: "object", properties: { code: { type: "string", enum: Object.keys(REPLICATION_NOTE_CODES) }, text: { type: "string" } }, required: ["code", "text"] };
+
+export { REPLICATION_NOTE_CODES, type ReplicationNote, type ReplicationNoteCode };
 
 type ReplicationInstance = Replication & { logger: Logger; lock: ProcessLock; reportedRestoreAt: () => number | null; reportRuns: Set<string> | null; useKestrelVersion: (version: string) => void };
 
@@ -298,7 +302,9 @@ export default defineModule({
     readStatus: async (ctx: Context) => {
       const health = withLockHealth(replication.lock, replication.health());
       const note = health.ok ? (health.note ?? null) : health.reason;
-      return ok({ ...ctx, result: { ...(await replication.status()), note } });
+      const held = replication.lock.health();
+      const notes: ReplicationNote[] = held.ok ? [...replication.notes(), ...(held.note === undefined ? [] : [{ code: "lock-heartbeat-failed" as const, text: held.note }])] : [{ code: "lock-lost", text: held.reason }];
+      return ok({ ...ctx, result: { ...(await replication.status()), note, notes } });
     },
     prepareRestore: async (ctx: Context) => {
       const target: { generation?: string; at?: number } = {};
@@ -332,13 +338,13 @@ export default defineModule({
     listPoints: { effect: "read", summary: "Restore points (snapshots and WAL segments)", reads: [], writes: ["result"], output: { type: "array", items: POINT } },
     readStatus: {
       effect: "read",
-      summary: "Replication status; `note` carries the same hint as the module health, null when there is none",
+      summary: "Replication status; `note` carries the same hint as the module health, null when there is none; `notes` lists the same hints one by one, each with a stable code",
       reads: [],
       writes: ["result"],
       output: {
         type: "object",
-        properties: { generation: { type: ["string", "null"] }, lineage: { type: "number" }, shippedFrames: { type: "number" }, lastSyncAt: { type: ["number", "null"] }, lastSnapshotAt: { type: ["number", "null"] }, lastCheckpointAt: { type: ["number", "null"] }, walBytes: { type: "number" }, segmentsSinceSnapshot: { type: "number", description: "WAL segments written or queued since the last snapshot" }, pendingRestore: { type: ["string", "null"] }, note: { type: ["string", "null"] } },
-        required: ["generation", "lineage", "shippedFrames", "lastSyncAt", "lastSnapshotAt", "lastCheckpointAt", "walBytes", "segmentsSinceSnapshot", "pendingRestore", "note"],
+        properties: { generation: { type: ["string", "null"] }, lineage: { type: "number" }, shippedFrames: { type: "number" }, lastSyncAt: { type: ["number", "null"] }, lastSnapshotAt: { type: ["number", "null"] }, lastCheckpointAt: { type: ["number", "null"] }, walBytes: { type: "number" }, segmentsSinceSnapshot: { type: "number", description: "WAL segments written or queued since the last snapshot" }, pendingRestore: { type: ["string", "null"] }, note: { type: ["string", "null"] }, notes: { type: "array", items: NOTE } },
+        required: ["generation", "lineage", "shippedFrames", "lastSyncAt", "lastSnapshotAt", "lastCheckpointAt", "walBytes", "segmentsSinceSnapshot", "pendingRestore", "note", "notes"],
       },
     },
     prepareRestore: { effect: "write", summary: "Rebuild the database at a point in time next to the live file; applied on the next start on the same disk, lost on an ephemeral disk", reads: [], writes: ["result"], input: { type: "object", properties: { generation: { type: "string" }, at: { type: ["number", "string"], description: "milliseconds or ISO-8601; default latest" } }, additionalProperties: false }, output: { type: "object", properties: { generation: { type: "string" }, at: { type: "number" }, file: { type: "string" }, restartRequired: { type: "boolean", enum: [true] } }, required: ["generation", "at", "file", "restartRequired"] }, errors: { 400: 'invalid "at" value', 404: "no snapshot before the requested point", 409: "a snapshot or segment has no checksum, does not match it or, with signingKey, carries no valid signature" } },
