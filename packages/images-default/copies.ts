@@ -109,7 +109,7 @@ export function createCopies(rt: Runtime) {
     const held = await blobs.get(row.key);
     if (isErr(held)) return held;
     if (held.value !== null && held.value.byteLength === row.bytes) return ok(false);
-    const requeued = await rt.leases.updateAsRead(row, { state: "pending", attempts: 0, error: null, renders: (row.renders ?? 0) + 1, updatedAt: now() });
+    const requeued = await rt.leases.updateAsRead(row, { state: "pending", attempts: 0, error: null, errorCode: null, renders: (row.renders ?? 0) + 1, updatedAt: now() });
     if (isErr(requeued)) return requeued;
     if (requeued.value !== null) rt.store.raiseVariantsChanged([lease.mediaId]);
     return ok(requeued.value !== null);

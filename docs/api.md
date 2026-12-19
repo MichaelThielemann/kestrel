@@ -737,7 +737,7 @@ database: variants for a size nobody declares any more are reported under `orpha
 
 **GET `/admin/images/status`** returns `{ sizes: [{ …size, source, used, variants: { done, pending,
 error, failed } }], job, orphaned: { sizes: [name], variants: n }, registrySeen, failed:
-{ variants: n, recent: [{ mediaId, size, attempts, error, updatedAt }] } }` (needs `images.read`).
+{ variants: n, recent: [{ mediaId, size, attempts, error, code, updatedAt }] } }` (needs `images.read`).
 
 - `used`: registered in this process. Default sizes are still generated even though they're never
   marked `used`.
@@ -745,7 +745,14 @@ error, failed } }], job, orphaned: { sizes: [name], variants: n }, registrySeen,
 - `registrySeen: false`: this process has never seen `register()` run, so `orphaned` reads as
   empty — there's no way yet to tell "no longer declared" apart from "not yet registered".
 - `failed`: variants that gave up across all sizes, plus the twenty most recent failures with
-  their last error text.
+  their last error text and its stable `code`: `undecodable` (the original cannot be decoded, retrying
+  does not help), `render-timeout` (a render exceeded `renderTimeoutMs`), `content-mismatch` (the
+  original's bytes do not match its media type), `render-failed` (the renderer raised an error),
+  `empty-render` (the renderer produced no bytes), `storage-write-failed` (the render could not be
+  written to the blobstore or its public copy), `attempts-exhausted` (`maxAttempts` renders were begun
+  without one finishing) and `unknown` (a row stored before codes were recorded). Translate or rate a
+  failure by its `code`, not by the English `error` text. The module exports the codes as
+  `IMAGE_FAILURE_CODES`.
 
 `GET /media/:id` and `GET /media` additionally return `available` and
 `variants: [{ size, width, height, format, bytes, state, path, crop }]`; `path` is the public path

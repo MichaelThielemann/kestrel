@@ -1399,6 +1399,20 @@
                                   "null"
                                 ]
                               },
+                              "code": {
+                                "type": "string",
+                                "enum": [
+                                  "undecodable",
+                                  "render-timeout",
+                                  "content-mismatch",
+                                  "render-failed",
+                                  "empty-render",
+                                  "storage-write-failed",
+                                  "attempts-exhausted",
+                                  "unknown"
+                                ],
+                                "description": "the stable code of error; unknown for a row stored before codes were recorded"
+                              },
                               "updatedAt": {
                                 "type": "number"
                               }
@@ -1408,6 +1422,7 @@
                               "size",
                               "attempts",
                               "error",
+                              "code",
                               "updatedAt"
                             ]
                           }

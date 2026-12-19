@@ -378,6 +378,11 @@ section and later are checked against the rule reference.
 
 ### Added
 
+- `images-default`: every entry of `failed.recent` in `images.readStatus` and `GET /admin/images/status` carries
+  `code`, the stable code of its `error` text: `undecodable`, `render-timeout`, `content-mismatch`, `render-failed`,
+  `empty-render`, `storage-write-failed`, `attempts-exhausted`, or `unknown` for a row stored before codes were
+  recorded. The codes are exported as `IMAGE_FAILURE_CODES`, with the type `ImageFailureCode`, from
+  `@michaelthielemann/kestrel-images-default`; the variant rows gain the column `errorCode`, added at start-up.
 - `references-default`: every entry of `references.referrers:<target>` and `references.referrersMany:<target>`, of
   `GET /admin/references/to/...` and of `details.referrers` in the `CONFLICT` of `references.guard` carries `locales`,
   the locales under which the document references the target, sorted and unique. It is empty when any of the

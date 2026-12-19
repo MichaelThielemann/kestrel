@@ -226,7 +226,7 @@ export function createLeases(rt: Runtime) {
       const stored = await rt.store.rowsOfItem(mediaId);
       if (isErr(stored)) return stored;
       const written = [...stored.value.values()].filter((row) => row.error !== UNDECODABLE).map((row) => row.id);
-      const requeued = written.length === 0 ? ok(0) : await db.updateMany<Variant>(VARIANTS, { id: { in: written }, state: { in: ["done", "error", "failed"] }, size: { in: state.effective.map((size) => size.name) } }, { state: "pending", attempts: 0, error: null, updatedAt: now() });
+      const requeued = written.length === 0 ? ok(0) : await db.updateMany<Variant>(VARIANTS, { id: { in: written }, state: { in: ["done", "error", "failed"] }, size: { in: state.effective.map((size) => size.name) } }, { state: "pending", attempts: 0, error: null, errorCode: null, updatedAt: now() });
       if (isErr(requeued)) return requeued;
     }
     const placed = await rt.planning.planItem(mediaId, lease);

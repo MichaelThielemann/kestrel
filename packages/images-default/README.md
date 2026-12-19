@@ -550,8 +550,18 @@ bytes and type, marked `x-kestrel-variant: original`, exactly like a `pending` o
 earlier render at the same path (a re-crop or a redefined size) keeps serving that render. A variant
 never 404s once it has been placed. `images.readStatus` counts `failed` per size next to
 `done`/`pending`/`error` and adds `failed: { variants, recent }` — the totals over all sizes plus the
-twenty most recently failed variants with `mediaId`, `size`, `attempts`, `error` and `updatedAt`,
+twenty most recently failed variants with `mediaId`, `size`, `attempts`, `error`, `code` and `updatedAt`,
 which is what an admin UI shows.
+
+`code` is the stable form of `error`, set where the failure happens, so a client translates or rates it
+without reading the English text: `undecodable` (the original cannot be decoded; retrying does not help),
+`render-timeout` (a render exceeded `renderTimeoutMs`), `content-mismatch` (the original's bytes do not match
+its media type), `render-failed` (the renderer raised an error), `empty-render` (the renderer produced no
+bytes), `storage-write-failed` (the render could not be written to the blobstore or its public copy),
+`attempts-exhausted` (`maxAttempts` renders were begun without one finishing) and `unknown` (a row stored
+before codes were recorded). They are exported as `IMAGE_FAILURE_CODES` with the type `ImageFailureCode`. The
+variant row keeps the code in `errorCode`, which is `null` while the row has no error; the field is added to the
+`images_variants` collection by `ensureCollection` at start-up, with no data migration.
 
 **Getting out of it** is `images.retryFailed`: it sets every `failed` variant back to `pending` with
 `attempts: 0` — all of them, or one media item's with `params.id`/`payload.id` — and then does the

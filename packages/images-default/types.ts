@@ -10,6 +10,7 @@ import type { z } from "zod";
 import type { FramingView } from "./framed.ts";
 import type { Framing, Rect } from "./framing.ts";
 import type { Renderer } from "./generate.ts";
+import type { ImageFailureCode } from "./failureCodes.ts";
 import type { SizeRow } from "./sizes.ts";
 import type { configSchema } from "./module.ts";
 
@@ -31,6 +32,8 @@ export interface Variant extends Document {
   bytes: number;
   state: VariantState;
   error: string | null;
+  /** The code of `error`, one of {@link IMAGE_FAILURE_CODES}; `null` while there is no error and for rows stored before the code was recorded. */
+  errorCode: string | null;
   attempts: number;
   updatedAt: number;
   /** The crop the row renders with, as `"left,top,width,height"` on the oriented original; `""` or `null` cuts from the centre. */
@@ -112,6 +115,8 @@ export interface FailedVariant {
   size: string;
   attempts: number;
   error: string | null;
+  /** The stable code of `error`; `unknown` for a row stored before codes were recorded. */
+  code: ImageFailureCode;
   updatedAt: number;
 }
 
@@ -186,7 +191,7 @@ export interface Images {
   close(): Promise<void>;
 }
 
-export type NewVariant = Pick<Variant, "mediaId" | "size" | "slot" | "spec" | "width" | "height" | "format" | "key" | "bytes" | "state" | "error" | "attempts" | "updatedAt" | "crop" | "renderedCrop" | "renders" | "originalWidth" | "originalHeight">;
+export type NewVariant = Pick<Variant, "mediaId" | "size" | "slot" | "spec" | "width" | "height" | "format" | "key" | "bytes" | "state" | "error" | "errorCode" | "attempts" | "updatedAt" | "crop" | "renderedCrop" | "renders" | "originalWidth" | "originalHeight">;
 
 export interface Lease {
   mediaId: string;

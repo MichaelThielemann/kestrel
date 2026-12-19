@@ -3,6 +3,7 @@ import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Runtime } from "./runtime.ts";
 import type { Images, ImagesStatus, Variant } from "./types.ts";
+import { failureCodeOf } from "./failureCodes.ts";
 import { FAILURE_SAMPLE, PAGE, parseSize, sameRect, UNDECODABLE } from "./helpers.ts";
 import { VARIANTS } from "./collections.ts";
 import { type Framing, parseFraming } from "./framing.ts";
@@ -71,7 +72,7 @@ export function createAdmin(rt: Runtime) {
     if (affected.size === 0) return ok({ variants: 0, media: 0, job: null });
     let resetCount = 0;
     for (let i = 0; i < retryable.length; i += PAGE) {
-      const reset = await db.updateMany<Variant>(VARIANTS, { id: { in: retryable.slice(i, i + PAGE) }, state: "failed" }, { state: "pending", error: null, attempts: 0, updatedAt: now() });
+      const reset = await db.updateMany<Variant>(VARIANTS, { id: { in: retryable.slice(i, i + PAGE) }, state: "failed" }, { state: "pending", error: null, errorCode: null, attempts: 0, updatedAt: now() });
       if (isErr(reset)) return reset;
       resetCount += reset.value;
     }
@@ -163,7 +164,7 @@ export function createAdmin(rt: Runtime) {
     if (isErr(recent)) return recent;
     const failed = {
       variants: failedTotal.value,
-      recent: recent.value.items.map((row) => ({ mediaId: row.mediaId, size: row.size, attempts: row.attempts, error: row.error, updatedAt: row.updatedAt })),
+      recent: recent.value.items.map((row) => ({ mediaId: row.mediaId, size: row.size, attempts: row.attempts, error: row.error, code: failureCodeOf(row.errorCode), updatedAt: row.updatedAt })),
     };
     if (!state.registrySeen) return ok({ sizes: sizesOut, job: job.value, orphaned: { sizes: [], variants: 0 }, registrySeen: state.registrySeen, failed });
     const orphaned = await rt.store.orphanedVariants(declaredVariants);

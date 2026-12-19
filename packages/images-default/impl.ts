@@ -4,6 +4,7 @@ import { prepareEnv } from "./setup.ts";
 import { DEFAULT_LIMIT_INPUT_PIXELS } from "./generate.ts";
 
 export { COLLECTIONS, FRAMING, HIDDEN, ITEMS, JOBS, PRUNED, PRUNED_SCHEMA, RETIRED, RETIRED_SCHEMA, SIZES, VARIANTS, VARIANTS_SCHEMA } from "./collections.ts";
+export { IMAGE_FAILURE_CODES, type ImageFailureCode } from "./failureCodes.ts";
 export { DEFAULT_MAX_ATTEMPTS, DEFAULT_RENDER_TIMEOUT_MS } from "./helpers.ts";
 export type { Config, VariantState, Variant, Retired, Pruned, Hidden, FramingRow, ItemLease, Job, FailedVariant, VariantCounts, ImagesStatus, VariantBlob, RetiredFailures, PublicSync, Images } from "./types.ts";
 

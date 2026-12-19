@@ -76,6 +76,7 @@ export function createPlanning(rt: Runtime) {
       bytes: 0,
       state: "planned",
       error: decodable ? null : UNDECODABLE,
+      errorCode: decodable ? null : "undecodable",
       attempts: 0,
       updatedAt: now(),
       crop: formatCrop(crop),
@@ -187,7 +188,7 @@ export function createPlanning(rt: Runtime) {
       const renders = (row.renders ?? 0) + (heldBefore.value ? 1 : 0);
       const may = await rt.leases.mayWrite(lease, false);
       if (isErr(may) || !may.value) return isErr(may) ? may : ok({ changed });
-      const replanned = await rt.leases.updateAsRead(row, { key: fresh.key, format: fresh.format, spec: fresh.spec, width: fresh.width, height: fresh.height, bytes: 0, state: "planned", error: fresh.error, attempts: 0, updatedAt: now(), crop: fresh.crop, renderedCrop: "", renders, originalWidth: fresh.originalWidth, originalHeight: fresh.originalHeight });
+      const replanned = await rt.leases.updateAsRead(row, { key: fresh.key, format: fresh.format, spec: fresh.spec, width: fresh.width, height: fresh.height, bytes: 0, state: "planned", error: fresh.error, errorCode: fresh.errorCode, attempts: 0, updatedAt: now(), crop: fresh.crop, renderedCrop: "", renders, originalWidth: fresh.originalWidth, originalHeight: fresh.originalHeight });
       if (isErr(replanned)) return replanned;
       if (replanned.value === null) {
         const handed = await rt.leases.handBack(mediaId, false);
@@ -213,7 +214,7 @@ export function createPlanning(rt: Runtime) {
       touch();
       const fresh = newRow(item, size, decodable, ow, oh, framing);
       const dimsPatch = { spec: fresh.spec, width: fresh.width, height: fresh.height, crop: fresh.crop, originalWidth: fresh.originalWidth, originalHeight: fresh.originalHeight, updatedAt: now() };
-      const patch: Partial<Variant> = row.state === "planned" ? dimsPatch : decodable ? { ...dimsPatch, state: "pending", attempts: 0, error: null } : { ...dimsPatch, state: "failed", error: UNDECODABLE };
+      const patch: Partial<Variant> = row.state === "planned" ? dimsPatch : decodable ? { ...dimsPatch, state: "pending", attempts: 0, error: null, errorCode: null } : { ...dimsPatch, state: "failed", error: UNDECODABLE, errorCode: "undecodable" };
       const updated = await rt.leases.updateAsRead(row, patch);
       if (isErr(updated)) return updated;
       if (updated.value === null) {
