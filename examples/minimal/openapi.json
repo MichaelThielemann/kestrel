@@ -6238,7 +6238,7 @@
     "/admin/news/{id}/translations/{locale}": {
       "delete": {
         "operationId": "deleteNewsTranslation",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission news.write → Before a content write of news: refuse a change of the workflow state, keep the stored state on a restore or an import, start a migrated document in the file's state only where the job's creator may move it there and report every state not kept, and refuse to remove a live translation → Remove one translation of a news (locale from the route or ?locale=); the document stays in its other locales → Drop the revisions of one locale of a news document → After a news document or translation was removed: drop its history and schedules → Emit event \"news.translationRemoved\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission news.delete → Before a content write of news: refuse a change of the workflow state, keep the stored state on a restore or an import, start a migrated document in the file's state only where the job's creator may move it there and report every state not kept, and refuse to remove a live translation → Remove one translation of a news (locale from the route or ?locale=); the document stays in its other locales → Drop the revisions of one locale of a news document → After a news document or translation was removed: drop its history and schedules → Emit event \"news.translationRemoved\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "admin"
         ],
@@ -6246,7 +6246,7 @@
         "x-kestrel-steps": [
           "authn.requireUser",
           "authz.requireRole",
-          "authz.require:news.write",
+          "authz.require:news.delete",
           "workflow.guard:news?write=removeTranslation",
           "content.removeTranslation:news",
           "revisions.removeTranslation:news",
@@ -6448,7 +6448,7 @@
             }
           },
           "403": {
-            "description": "missing permission news.write",
+            "description": "missing permission news.delete",
             "content": {
               "application/json": {
                 "schema": {
@@ -19253,7 +19253,7 @@
     "/pages/{id}/translations/{locale}": {
       "delete": {
         "operationId": "deletePageTranslation",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.write → Remove one translation of a pages (locale from the route or ?locale=); the document stays in its other locales → Drop the revisions of one locale of a pages document → Index the references of a pages document → Index external links of pages → Recompute the public paths of the saved pages (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group → After the write's atomic group: patches the in-memory path table from the committed rows and raises site.pathsMoved; never fails the run → Emit event \"page.translationRemoved\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.delete → Remove one translation of a pages (locale from the route or ?locale=); the document stays in its other locales → Drop the revisions of one locale of a pages document → Index the references of a pages document → Index external links of pages → Recompute the public paths of the saved pages (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group → After the write's atomic group: patches the in-memory path table from the committed rows and raises site.pathsMoved; never fails the run → Emit event \"page.translationRemoved\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "pages"
         ],
@@ -19261,7 +19261,7 @@
         "x-kestrel-steps": [
           "authn.requireUser",
           "authz.requireRole",
-          "authz.require:pages.write",
+          "authz.require:pages.delete",
           "content.removeTranslation:pages",
           "revisions.removeTranslation:pages",
           "references.index:pages",
@@ -19505,7 +19505,7 @@
             }
           },
           "403": {
-            "description": "missing permission pages.write",
+            "description": "missing permission pages.delete",
             "content": {
               "application/json": {
                 "schema": {

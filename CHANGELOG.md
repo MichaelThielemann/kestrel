@@ -9,6 +9,14 @@ section and later are checked against the rule reference.
 
 ### Breaking
 
+- `examples/minimal`: `deletePageTranslation` requires `pages.delete` and `deleteNewsTranslation` requires
+  `news.delete` instead of the `write` permission, as `deletePage` and `deleteNews` do: removing a translation
+  discards stored content for good. A project keeps its own pipeline files, so it changes only when it copies the
+  new pipeline from the example. A role in a setup copied from the example that holds `pages.write` or
+  `news.write` but not the matching `delete` permission can no longer remove a translation; the example's `editor`
+  role holds `pages.*` and `news.delete` and the `admin` role `*`, so both keep the calls. Add the `delete` permission
+  to every role that may remove translations, or change the step of the pipeline back.
+  Upgrade rule: none, by hand
 - `delivery-static`: the first `delivery.resumeStale` after the update unpublishes every output whose type is not in
   `types` or whose locale is not in the content model's `locales`, also those removed in an earlier version. The
   tombstone sweep removes their files a `claimTtlSeconds` later, except at a path a delivered output serves by then,

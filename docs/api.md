@@ -379,7 +379,7 @@ identical paths.
 | GET | `/pages/:id` | `?locale=` | document (strict, no fallback) with `_paths` – published only, otherwise 404 |
 | POST | `/pages` | fields (+ `locale`) | `{ …document, _events }` – the saved document plus `_events` reporting the triggered `publishPage` run (static delivery per language; the run only requests `llms.txt`, `sitemap.xml` and `robots.txt`, which are written afterwards and never inside the request), which runs before the response is sent unless `events-queue` does not relay `publishPage` (its own lane, left out of an array `relayPipelines`, a delay, `relayMs: 0`, or a `relayMs` budget that runs out before the row is claimed), in which case `_events.status` is `"pending"` and the render is picked up after the request, not before (see `events.relay` in the pipelines guide); 400 with a field name on a validation error, e.g. `pages: hero references media/<id> which does not exist` or a slug whose path is reserved (`/media`) or starts with a language code; 409 when another page holds the path, naming path, language and occupant (`details.conflicts: [{ path, locale, type, id, label, moving }]`, `details.fields` on `slug` or `parent`); a field error of a taken, reserved or language-code path carries `reason` (`taken`, `reserved`, `locale`), `path`, `locale` and, for `locale`, `segment` (the language code) or, for `reserved`, `reservedPath`; 400 on `parent` for a cycle, a missing parent or the home page; 400 when the save would move more than `maxCascade` (1000) paths |
 | PATCH | `/pages/:id` | partial fields (+ `locale`) | `{ …document, _events }` as with POST |
-| DELETE | `/pages/:id/translations/:locale` | – | `{ …document in the default language, _events }` – deletes only this translation, see below (`pages.write`) |
+| DELETE | `/pages/:id/translations/:locale` | – | `{ …document in the default language, _events }` – deletes only this translation, see below (`pages.delete`) |
 | POST | `/pages/:id/presence` | – | `{ present: ["name", …] }` – marks the caller as having the page open for 90 seconds and lists the names of the others who have it open, never the caller's own and no times; held in the memory of one process only (`presence-memory`, `pages.write`) |
 | DELETE | `/pages/:id/presence` | – | `{ ok: true }` – ends the caller's presence on the page at once (`pages.write`); `POST /logout` ends all of it |
 | DELETE | `/pages/:id` | – | `{ ok: true, _events }`; 409 if it still has subpages, or if other documents reference it, e.g. `pages/<id> is referenced by pages/<id2> (hero)` (no 409 on `PATCH`, only on `DELETE`) |
@@ -393,7 +393,7 @@ leaves the two timestamps out. A name such as `constructor` is an unknown field.
 `limit` above the ceiling (`maxLimit` in the `content/default` config, default 200) → 400. Without
 `limit`, the list returns at most `defaultLimit` items (`content/default` config, default `maxLimit`);
 `total` counts every match, so page through with `offset`. Write calls need `pages.write`, deletion needs `pages.delete`
-(deleting a single translation is a write, `pages.write`).
+(deleting a single translation removes stored content for good, so it needs `pages.delete` as well).
 
 `GET /pages` and `GET /pages/:id` carry a fixed filter (`status=published`) in their step argument;
 `_translations` on their response is narrowed to the languages that are themselves `published` too,
@@ -472,7 +472,7 @@ published translation is refused (409, `reason: "live"`) until it is unpublished
 | GET | `/admin/news/:id` | `?locale=` | the document (`news.read`) |
 | PATCH | `/admin/news/:id` | partial fields (+ `locale`) | `{ …document, _events }` (`news.write`); 409 when `status` would change; event `news.updated` |
 | DELETE | `/admin/news/:id` | – | `{ ok: true, _events }`; history and schedules go with it (`news.delete`); event `news.deleted` |
-| DELETE | `/admin/news/:id/translations/:locale` | – | `{ …document in the default language, _events }`; 409 while the translation is published (`news.write`); event `news.translationRemoved` |
+| DELETE | `/admin/news/:id/translations/:locale` | – | `{ …document in the default language, _events }`; 409 while the translation is published (`news.delete`); event `news.translationRemoved` |
 | POST | `/admin/news/:id/transitions/publish` | `{ comment? }`, `?locale=&expectedUpdatedAt=` | `{ …document, _workflow, _events }`, `_workflow` being the history entry written (`news.publish`); 409 with `reason` `stale`, `state` (the transition does not start here) or `blocked` with a `code` (`incomplete`: a required field is empty); event `news.updated` |
 | POST | `/admin/news/:id/transitions/unpublish` | as above | as above |
 | GET | `/admin/news/:id/workflow` | `?locale=` | `{ collection, documentId, locale, state, options: [{ transition, to, blocked }], schedules }` – the transitions the state allows, each with the reason it is blocked or `null` (`news.manage`) |

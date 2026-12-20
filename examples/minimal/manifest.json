@@ -22081,12 +22081,12 @@
           }
         },
         {
-          "spec": "authz.require:news.write",
+          "spec": "authz.require:news.delete",
           "name": "authz.require",
           "module": "authz/roles",
           "description": {
             "effect": "none",
-            "summary": "Requires permission news.write",
+            "summary": "Requires permission news.delete",
             "reads": [
               "identity?"
             ],
@@ -22094,7 +22094,7 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "missing permission news.write"
+              "403": "missing permission news.delete"
             }
           }
         },
@@ -22716,12 +22716,12 @@
           }
         },
         {
-          "spec": "authz.require:pages.write",
+          "spec": "authz.require:pages.delete",
           "name": "authz.require",
           "module": "authz/roles",
           "description": {
             "effect": "none",
-            "summary": "Requires permission pages.write",
+            "summary": "Requires permission pages.delete",
             "reads": [
               "identity?"
             ],
@@ -22729,7 +22729,7 @@
             "security": "required",
             "errors": {
               "401": "not authenticated",
-              "403": "missing permission pages.write"
+              "403": "missing permission pages.delete"
             }
           }
         },
