@@ -177,10 +177,30 @@ const validateAscending: AscendingValidate = (names, data, _parent, ctx) => {
   return errors.length === 0;
 };
 
+let zoneSpellings: Map<string, string> | undefined;
+
+function canonicalSpelling(value: string): string | undefined {
+  zoneSpellings ??= new Map([...Intl.supportedValuesOf("timeZone"), "UTC"].map((zone) => [zone.toLowerCase(), zone]));
+  return zoneSpellings.get(value.toLowerCase());
+}
+
+function isTimeZoneName(value: string): boolean {
+  if (value.trim() !== value || value === "" || /^[+-]/.test(value)) return false;
+  try {
+    const resolved = new Intl.DateTimeFormat("en", { timeZone: value }).resolvedOptions().timeZone;
+    if (resolved !== value && resolved.toLowerCase() === value.toLowerCase()) return false;
+    const spelled = canonicalSpelling(value);
+    return spelled === undefined || spelled === value;
+  } catch {
+    return false;
+  }
+}
+
 function newAjv(): Ajv2020 {
   const ajv = new Ajv2020({ allErrors: true, strict: false, allowUnionTypes: true, discriminator: true });
   addFormats.default(ajv);
   ajv.addFormat("html", () => true);
+  ajv.addFormat("timezone", isTimeZoneName);
   ajv.addKeyword({
     keyword: ASCENDING_KEYWORD,
     type: "object",

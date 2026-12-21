@@ -485,6 +485,10 @@ section and later are checked against the rule reference.
   have fails the config. The module always passes the full list, so removing an entry drops its index.
 - `upgrade`: the rule `contracts/persistence-v2` lists each module of the project that requires or optionally uses
   `persistence@1`.
+- `validate-jsonschema`: the format `timezone` accepts a string that names an IANA time zone, as
+  `new Intl.DateTimeFormat("en", { timeZone })` of the running Node does, aliases such as `Europe/Kiev` and `UTC`
+  included, and refuses any other string, also one with surrounding spaces, a UTC offset such as `+02:00` or the case of a name changed (`europe/berlin`). A value that is not a string is left to
+  `type`, as for every format.
 - `core`, `openapi`: a step description may list in `requiredQuery` the parameters of its `query` a run must carry.
   The runner answers a run without one with `VALIDATION` before the step, with
   `details.problems: [{ path: "$.<name>", message: "is required" }]`, and the OpenAPI output marks the parameter

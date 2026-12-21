@@ -467,3 +467,32 @@ describe("x-kestrel-ascending", () => {
     await expect(make(range({ "x-kestrel-ascending": "from" }))).rejects.toThrow(/invalid inline schema/);
   });
 });
+
+describe("format timezone", () => {
+  const make = (): Promise<Validator> =>
+    createValidator({ schemas: { "docs.zone": { type: ["string", "null"], format: "timezone" } }, maxDepth: 32, maxNodes: 20_000 }, dir, stubLogger());
+
+  it.each(["Europe/Berlin", "America/New_York", "UTC", "Asia/Kolkata", "Europe/Kiev", "Etc/GMT+5"])("accepts %j", async (zone) => {
+    const v = await make();
+    expect(v.check("docs.zone", zone).ok).toBe(true);
+  });
+
+  it.each(["", " Europe/Berlin", "Europe/Berlin ", "Mars/Olympus", "europe", "+02:00", "12", "europe/berlin", "EUROPE/BERLIN", "utc", "Utc", "america/new_york"])("refuses %j", async (zone) => {
+    const v = await make();
+    const result = v.check("docs.zone", zone);
+    expect(result.ok).toBe(false);
+    expect(result.problems[0]?.path).toBe("/");
+  });
+
+  it("ignores null and leaves a non-string to the type", async () => {
+    const v = await make();
+    expect(v.check("docs.zone", null).ok).toBe(true);
+    expect(v.check("docs.zone", 5).ok).toBe(false);
+  });
+
+  it("validates a property inside an object", async () => {
+    const v = await createValidator({ schemas: { "docs.o": { type: "object", properties: { zone: { type: "string", format: "timezone" } } } }, maxDepth: 32, maxNodes: 20_000 }, dir, stubLogger());
+    expect(v.check("docs.o", { zone: "Europe/Berlin" }).ok).toBe(true);
+    expect(v.check("docs.o", { zone: "Nowhere" }).problems.map((p) => p.path)).toEqual(["/zone"]);
+  });
+});

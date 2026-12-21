@@ -21,6 +21,9 @@ each problem at the field's root (`path: "/"`), a matching `details.fields` entr
 a problem's `path`; a key that only an `anyOf` branch or a branch of an undiscriminated `oneOf` refused is not listed), so a client need not read the message text; an absent or `null` field passes (required-ness is the content
 model's job). The schema itself belongs to the frontend (pagebuilder block library): one file,
 used by the editor for UX and by Kestrel for enforcement.
+Besides the formats of `ajv-formats` the check knows `html` (accepts any string, marks the positions
+`validate.sanitize` rewrites) and `timezone` (a string that names an IANA time zone as the running Node's
+`Intl.DateTimeFormat` accepts it, aliases included, a UTC offset such as `+02:00` and a name spelled in another case than `Europe/Berlin` refused).
 `validate.sanitize:<type>.<field>` rewrites strings at schema positions marked `format: "html"`
 through an allowlist (`HTML_ALLOWLIST` in `sanitize.ts`: text/list/table tags, `a[href|title|target|rel]`,
 `img[src|alt|…]`, `id`/`class`/`lang`/`dir` on every element, schemes http/https/mailto/tel/kestrel,
