@@ -253,6 +253,9 @@ the answer's `error`. A `narrows` step is checked differently: the answer after 
 member-wise subset of the answer it received. Production leaves
 `validateOutput` off by default, so it pays nothing for this check unless a deployment opts in.
 
+A step of a `content@1` provider that writes `result` and may answer `409` but stores no document declares
+`storesDocument: false`; modules that look for the writes of a type in a manifest then leave it out.
+
 ## `impl.test.ts`
 
 ```ts

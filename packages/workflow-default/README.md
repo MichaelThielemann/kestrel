@@ -108,7 +108,8 @@ kind. A write is recognised from the manifest: a step of a module providing `con
 argument names the collection, whose `effect` is `write` or not declared, that writes `result` and declares
 an `input` schema or a `409` error (`isContentWrite` from
 `@michaelthielemann/kestrel-contracts/helpers/content-writes`). A step that declares `effect` `read` or
-`none` is never taken as a write; a delete, which declares `write` but stores no document, is not checked.
+`none` is never taken as a write, nor is one that declares `storesDocument: false`; a delete, which declares `write` but stores no
+document, is not checked.
 `content-default` follows that convention on every write step; a `content@1` provider that declares
 neither marker on a write is not caught.
 

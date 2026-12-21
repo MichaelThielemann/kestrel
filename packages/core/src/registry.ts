@@ -71,6 +71,11 @@ function checkDescription(sink: Sink, owner: string, name: string, description: 
     sink.fail("invalid-effect", owner, `step "${name}" declares effect ${JSON.stringify(effect)}; write "none", "read" or "write"`, { step: name });
     ok = false;
   }
+  const storesDocument: unknown = description.storesDocument;
+  if (storesDocument !== undefined && typeof storesDocument !== "boolean") {
+    sink.fail("invalid-store-flag", owner, `step "${name}" declares storesDocument ${JSON.stringify(storesDocument)}; write true or false`, { step: name });
+    ok = false;
+  }
   return ok;
 }
 

@@ -506,6 +506,22 @@ section and later are checked against the rule reference.
   `new Intl.DateTimeFormat("en", { timeZone })` of the running Node does, aliases such as `Europe/Kiev` and `UTC`
   included, and refuses any other string, also one with surrounding spaces, a UTC offset such as `+02:00` or the case of a name changed (`europe/berlin`). A value that is not a string is left to
   `type`, as for every format.
+- `content-default`: a type with a localized field records when each locale's localized content last changed and, for a
+  translation, the state of the default locale it was saved on, in system columns outside the `content@1` document.
+  New steps `content.translationState`, `content.translationStates` (up to 200 ids) and
+  `content.markTranslationCurrent` read where each locale stands, whether a translation is stale because the default
+  locale changed after it, and confirm a translation as current without touching content or `updatedAt`; the last
+  checks `expectedUpdatedAt` when it is given and requires it with `content.markTranslationCurrent:<t>?expectedUpdatedAt=required`.
+  A change of a localized `enum` field, such as a per-locale status, does not count. Upgrading: a document stored
+  before the update has no stamps and shows its translations as current until its default locale changes, so one
+  that was already out of date at the upgrade is not marked; a write made by an older version after a downgrade
+  records no stamps either, and later writes by this version do not reconstruct them.
+- `core`, `contracts`: a step description may declare `storesDocument: false`, for a step of a `content@1` provider that
+  writes `result` and may answer `409` but stores no document. `isContentWrite` and `contentChangeOf` of
+  `helpers/content-writes` take such a step as no content write, so `revisions-default`, `references-default`,
+  `links-default` and `workflow-default` ask no companion of it and its `409` stays declared in the OpenAPI output.
+  `content.markTranslationCurrent` declares it. Boot refuses a `storesDocument` that is not a boolean with
+  `invalid-store-flag`.
 - `core`, `openapi`: a step description may list in `requiredQuery` the parameters of its `query` a run must carry.
   The runner answers a run without one with `VALIDATION` before the step, with
   `details.problems: [{ path: "$.<name>", message: "is required" }]`, and the OpenAPI output marks the parameter

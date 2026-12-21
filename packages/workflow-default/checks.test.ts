@@ -25,6 +25,10 @@ describe("workflow/default write detection", () => {
     expect(bootProblems(manifestWith({ ...STORES, effect: "write" }), WORKFLOWS, true)).toEqual([expect.stringContaining('writes "pages" with content.save:pages without workflow.guard:pages before it')]);
   });
 
+  it("takes a step that declares storesDocument false as no write, whatever else its description says", () => {
+    expect(bootProblems(manifestWith({ ...STORES, effect: "write", errors: { 409: "stale" }, storesDocument: false }), WORKFLOWS, true)).toEqual([]);
+  });
+
   it("takes a step that declares effect read or none as no write, whatever else its description says", () => {
     expect(bootProblems(manifestWith({ ...STORES, effect: "read" }), WORKFLOWS, true)).toEqual([]);
     expect(bootProblems(manifestWith({ ...STORES, effect: "none", errors: { 409: "taken" } }), WORKFLOWS, true)).toEqual([]);

@@ -60,7 +60,7 @@ function argumentProblems(model: ContentModel, type: string, raw: Record<string,
 }
 
 const FILTERED = new Set(["get", "list"]);
-const GUARDED = new Set(["set", "update", "removeTranslation"]);
+const GUARDED = new Set(["set", "update", "removeTranslation", "markTranslationCurrent"]);
 const EXPECTED = "expectedUpdatedAt";
 
 interface WriteArgument {
@@ -111,6 +111,20 @@ function checked<S>(content: ContentInstance, verb: string, build: (arg: string)
     if (problems.length > 0) throw new KestrelBootError("content/default", `content.${verb}:${arg}: ${problems.join("; ")}`, "step-argument");
     return build(arg);
   };
+}
+
+const MAX_STATE_IDS = 200;
+
+function assertTranslatable(content: ContentInstance, step: string, type: string): void {
+  const model = content.model();
+  const fields = Object.hasOwn(model.types, type) ? Object.values(model.types[type]?.fields ?? {}) : [];
+  if ((model.locales ?? []).length === 0 || !fields.some((raw) => contentFieldDefinition(raw).localized === true)) throw new KestrelBootError("content/default", `${step}: "${type}" has no localized field, so it has no translation state`, "step-argument");
+}
+
+function idsOf(ctx: Context): string[] {
+  const raw: unknown = ctx.payload.ids;
+  const parts = Array.isArray(raw) ? raw.filter((id): id is string => typeof id === "string") : typeof raw === "string" ? [raw] : [];
+  return [...new Set(parts.flatMap((id) => id.split(",")).map((id) => id.trim()).filter((id) => id !== ""))];
 }
 
 function payloadOf(ctx: Context): Record<string, unknown> {
@@ -302,9 +316,63 @@ function describeContent(content: ContentInstance) {
       errors: { 400: `unknown or missing locale${missing("removeTranslation", arg)}`, 404: "document or translation not found", 409: `last translation – remove the document; or ${STALE}` },
       atomicSafe: true,
     }),
+    translationState: (arg: string) => ({
+      effect: "read" as const,
+      summary: `Where each locale of a ${typeOf(arg)} stands against the default locale: translated, when its content last changed, the default-locale state it was saved on, and whether it is stale`,
+      reads: model.types[typeOf(arg)]?.kind === "single" ? [] : ["params.id"],
+      writes: ["result"],
+      output: STATE_SCHEMA,
+      errors: { 404: "not found" },
+      atomicSafe: true,
+    }),
+    translationStates: (arg: string) => ({
+      effect: "read" as const,
+      summary: `The translation state of each of up to ${MAX_STATE_IDS} ${typeOf(arg)} ids; an id that does not exist is left out`,
+      reads: [],
+      writes: ["result"],
+      query: { ids: { type: "string", description: "comma-separated document ids" } },
+      output: { type: "array", items: STATE_SCHEMA },
+      errors: { 400: `missing ids or more than ${MAX_STATE_IDS} ids` },
+      atomicSafe: true,
+    }),
+    markTranslationCurrent: (arg: string) => ({
+      effect: "write" as const,
+      summary: `State that one translation of a ${typeOf(arg)} (locale from the route or ?locale=) is up to date with the default locale; the content and the document's updatedAt stay as they are. Answers the new state. A stored updatedAt other than expectedUpdatedAt answers 409`,
+      storesDocument: false as const,
+      reads: model.types[typeOf(arg)]?.kind === "single" ? [] : ["params.id"],
+      writes: ["result"],
+      output: STATE_SCHEMA,
+      query: { locale: { type: "string", enum: model.locales ?? [] }, expectedUpdatedAt: { type: "integer", minimum: 0, description: `updatedAt of the document as last read; a different stored value answers 409` } },
+      requiredQuery: requiredQuery("markTranslationCurrent", arg),
+      errors: { 400: `unknown locale, the default locale, or missing id${missing("markTranslationCurrent", arg)}`, 404: "document or translation not found", 409: "the stored updatedAt differs from expectedUpdatedAt" },
+      atomicSafe: true,
+    }),
     describeModel: { effect: "none" as const, summary: "The content model: locales, default locale and every type with its fields", reads: [], writes: ["result"], output: MODEL_SCHEMA, atomicSafe: true },
   };
 }
+
+const STATE_SCHEMA = {
+  type: "object",
+  properties: {
+    id: { type: "string" },
+    source: { type: "string", description: "the default locale" },
+    sourceChangedAt: { type: ["number", "null"], description: "when the localized content of the default locale last changed; null if never recorded" },
+    locales: {
+      type: "object",
+      additionalProperties: {
+        type: "object",
+        properties: {
+          translated: { type: "boolean" },
+          changedAt: { type: ["number", "null"] },
+          basedOn: { type: ["number", "null"], description: "the sourceChangedAt this locale was saved or confirmed on" },
+          stale: { type: "boolean", description: "translated, and the default locale changed after it" },
+        },
+        required: ["translated", "changedAt", "basedOn", "stale"],
+      },
+    },
+  },
+  required: ["id", "source", "sourceChangedAt", "locales"],
+};
 
 const FIELD_SCHEMA = {
   oneOf: [
@@ -426,6 +494,44 @@ export default defineModule({
       return ok({ ...ctx, result: { ok: true } });
     })),
     describeModel: async (ctx: Context) => ok({ ...ctx, result: content.model() }),
+    translationState: stepFactory(checked(content, "translationState", (type: string) => {
+      assertTranslatable(content, `content.translationState:${type}`, type);
+      return async (ctx: Context) => {
+        const multi = content.model().types[type]?.kind === "multi";
+        if (multi && !ctx.params.id) return ctx.fail("VALIDATION", "missing id");
+        const state = await content.translations.state(type, ctx.params.id);
+        if (isErr(state)) return ctx.fail(state.error);
+        if (state.value === null) return ctx.fail("NOT_FOUND", `${type}${ctx.params.id ? `/${ctx.params.id}` : ""} not found`);
+        return ok({ ...ctx, result: state.value });
+      };
+    })),
+    translationStates: stepFactory(checked(content, "translationStates", (type: string) => {
+      assertTranslatable(content, `content.translationStates:${type}`, type);
+      if (content.model().types[type]?.kind !== "multi") throw new KestrelBootError("content/default", `content.translationStates:${type}: only a multi type is read by ids`, "step-argument");
+      return async (ctx: Context) => {
+        const ids = idsOf(ctx);
+        if (ids.length === 0) return ctx.fail("VALIDATION", "content/default: missing ids");
+        if (ids.length > MAX_STATE_IDS) return ctx.fail("VALIDATION", `content/default: at most ${MAX_STATE_IDS} ids`);
+        const states = await content.translations.states(type, ids);
+        if (isErr(states)) return ctx.fail(states.error);
+        return ok({ ...ctx, result: states.value });
+      };
+    })),
+    markTranslationCurrent: stepFactory(checked(content, "markTranslationCurrent", (arg: string) => {
+      const { type } = writeArgument("markTranslationCurrent", arg);
+      assertTranslatable(content, `content.markTranslationCurrent:${arg}`, type);
+      return async (ctx: Context) => {
+        const multi = content.model().types[type]?.kind === "multi";
+        if (multi && !ctx.params.id) return ctx.fail("VALIDATION", "missing id");
+        const locale = localeOf(ctx).locale;
+        if (locale === undefined) return ctx.fail("VALIDATION", "missing locale");
+        const expected = expectedOf(ctx);
+        if (isErr(expected)) return expected;
+        const marked = await content.translations.markCurrent(type, ctx.params.id, locale, expected.value);
+        if (isErr(marked)) return ctx.fail(marked.error);
+        return ok({ ...ctx, result: marked.value });
+      };
+    })),
     removeTranslation: stepFactory(checked(content, "removeTranslation", (arg: string) => async (ctx: Context) => {
       const { type } = writeArgument("removeTranslation", arg);
       if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");

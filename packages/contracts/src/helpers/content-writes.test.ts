@@ -92,7 +92,14 @@ describe("missingWriteCompanions", () => {
 
 describe("contentChangeOf", () => {
   const content = new Set(["content/default"]);
-  const at = (name: string, description: { writes: string[]; input?: { type: string }; errors?: Record<number, string>; effect?: "none" | "read" | "write" }) => ({ spec: `${name}:pages`, name, module: "content/default", description });
+  const at = (name: string, description: { writes: string[]; input?: { type: string }; errors?: Record<number, string>; effect?: "none" | "read" | "write"; storesDocument?: false }) => ({ spec: `${name}:pages`, name, module: "content/default", description });
+
+  it("takes a step that declares storesDocument false as no change, whatever else it declares", () => {
+    const state = { writes: ["result"], errors: { 409: "stale" }, storesDocument: false as const };
+    expect(contentChangeOf(at("content.markTranslationCurrent", state), content)).toBeUndefined();
+    expect(contentChangeOf(at("content.markTranslationCurrent", { ...state, input: { type: "object" }, effect: "write" }), content)).toBeUndefined();
+    expect(contentChangeOf(at("content.markTranslationCurrent", { writes: ["result"], errors: { 409: "stale" } }), content)).toBe("write");
+  });
 
   it("takes a step that declares effect read as no change, though it writes result and declares an input schema", () => {
     expect(contentChangeOf(at("content.planImport", { ...WRITE, effect: "read" }), content)).toBeUndefined();

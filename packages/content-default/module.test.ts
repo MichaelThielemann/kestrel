@@ -908,4 +908,64 @@ describe("content/default step descriptions", () => {
       .sort();
     expect(writes).toEqual(["create", "createWithId", "removeTranslation", "set", "update"]);
   });
+
+  it("declares the 409 of markTranslationCurrent and says that the step stores no document", async () => {
+    const { instance } = await boot();
+    const entry = (module.describe?.(instance) ?? {}).markTranslationCurrent;
+    const description = boundaryCast<(a: string) => StepDescription>(entry, "host")("notes");
+    expect(Object.keys(description.errors ?? {})).toContain("409");
+    expect(description.storesDocument).toBe(false);
+    expect(description.writes).toEqual(["result"]);
+  });
+});
+
+describe("content/default translation state steps", () => {
+  async function seeded() {
+    const { instance } = await boot();
+    const created = await run(["content.create:notes"], { body: { slug: "a", title: "Hallo", status: "draft" } }, instance);
+    const id = boundaryCast<ContentDocument>(created.result, "host").id;
+    await run(["content.update:notes"], { params: { id }, query: { locale: "en" }, body: { title: "Hello" } }, instance);
+    return { instance, id };
+  }
+
+  it("translationState answers per locale, and 404 for an unknown document", async () => {
+    const { instance, id } = await seeded();
+    const res = await run(["content.translationState:notes"], { params: { id } }, instance);
+    expect(res.status).toBe(200);
+    expect(res.result).toMatchObject({ id, source: "de", locales: { de: { translated: true, stale: false }, en: { translated: true, stale: false } } });
+    expect((await run(["content.translationState:notes"], { params: { id: "missing" } }, instance)).status).toBe(404);
+    expect((await run(["content.translationState:notes"], { params: {} }, instance)).status).toBe(400);
+  });
+
+  it("translationStates reads a comma-separated id list and refuses none or too many", async () => {
+    const { instance, id } = await seeded();
+    const res = await run(["content.translationStates:notes"], { query: { ids: `${id},missing` } }, instance);
+    expect(res.status).toBe(200);
+    expect(boundaryCast<Array<{ id: string }>>(res.result, "host").map((s) => s.id)).toEqual([id]);
+    expect((await run(["content.translationStates:notes"], { query: {} }, instance)).status).toBe(400);
+    const many = Array.from({ length: 201 }, (_, i) => `id${i}`).join(",");
+    expect((await run(["content.translationStates:notes"], { query: { ids: many } }, instance)).status).toBe(400);
+  });
+
+  it("markTranslationCurrent clears a stale translation and honours the precondition", async () => {
+    const { instance, id } = await seeded();
+    await run(["content.update:notes"], { params: { id }, body: { title: "Hallo Welt" } }, instance);
+    const stale = await run(["content.translationState:notes"], { params: { id } }, instance);
+    expect(boundaryCast<{ locales: Record<string, { stale: boolean }> }>(stale.result, "host").locales.en?.stale).toBe(true);
+    const refused = await run(["content.markTranslationCurrent:notes?expectedUpdatedAt=required"], { params: { id }, query: { locale: "en" } }, instance);
+    expect(refused.status).toBe(400);
+    const outdated = await run(["content.markTranslationCurrent:notes"], { params: { id }, query: { locale: "en", expectedUpdatedAt: "1" } }, instance);
+    expect(outdated.status).toBe(409);
+    const read = await run(["content.get:notes"], { params: { id } }, instance);
+    const updatedAt = boundaryCast<ContentDocument>(read.result, "host").updatedAt;
+    const done = await run(["content.markTranslationCurrent:notes?expectedUpdatedAt=required"], { params: { id }, query: { locale: "en", expectedUpdatedAt: String(updatedAt) } }, instance);
+    expect(done.status).toBe(200);
+    expect(boundaryCast<{ locales: Record<string, { stale: boolean }> }>(done.result, "host").locales.en?.stale).toBe(false);
+  });
+
+  it("refuses a type without a localized field at boot", async () => {
+    const { instance } = await boot({ types: { ...MODEL.types, plain: { kind: "multi", fields: { name: "text" } } } });
+    expect(() => module.steps?.(instance).translationState?.("plain")).toThrow(/no localized field/);
+    expect(() => module.steps?.(instance).translationStates?.("settings")).toThrow(/no localized field|only a multi type/);
+  });
 });

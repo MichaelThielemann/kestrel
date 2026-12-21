@@ -56,6 +56,13 @@ export interface StepDescription {
    * `write` wherever a reader needs to know; boot rejects any other value.
    */
   effect?: StepEffect;
+  /**
+   * `false`: the step writes `result` and may declare an `input` schema or a `409` error, yet stores no document,
+   * as a step that only records bookkeeping about one does. A tool that looks for the steps that store a
+   * document in a booted manifest leaves such a step out. `true`, and a step without the field, say nothing.
+   * Boot refuses a value that is not a boolean with `invalid-store-flag`.
+   */
+  storesDocument?: boolean;
   input?: JsonSchema;
   output?: JsonSchema;
   /** Merges into the currently active output schema (properties + required union) instead of replacing it; becomes the output if there was none yet. */

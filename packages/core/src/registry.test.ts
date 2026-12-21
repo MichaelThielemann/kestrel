@@ -140,6 +140,12 @@ describe("StepRegistry", () => {
     expect(r.names().sort()).toEqual(["a.n", "a.r", "a.u", "a.w"]);
   });
 
+  it("accepts a boolean storesDocument and rejects any other value naming module and step", () => {
+    expect(() => new StepRegistry().register("a/x", "a", { s: pass }, { s: { ...flat("s"), storesDocument: false } })).not.toThrow();
+    expect(() => new StepRegistry().register("a/x", "a", { s: pass }, { s: { ...flat("s"), storesDocument: true } })).not.toThrow();
+    expect(() => new StepRegistry().register("a/x", "a", { s: pass }, { s: Object.assign(flat("s"), { storesDocument: "no" }) })).toThrow(/\[a\/x\] step "a\.s" declares storesDocument "no"; write true or false/);
+  });
+
   it("rejects an effect other than none, read and write naming module and step", () => {
     const r = new StepRegistry();
     expect(() => r.register("a/x", "a", { s: pass }, { s: Object.assign(flat("s"), { effect: "writes" }) })).toThrow(/\[a\/x\] step "a\.s" declares effect "writes"; write "none", "read" or "write"/);

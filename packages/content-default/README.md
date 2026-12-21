@@ -129,6 +129,34 @@ name there that is no pipeline, or that no HTTP trigger reaches, is a boot warni
 `liveWhen` entry, since nothing of it is checked. A type, field or condition in
 either key that the model does not have or no argument can state fails the config check.
 
+### Translation state
+
+With `locales`, a type with a localized field records two stamps per locale in system columns of its own
+(`_changed__<locale>`, `_basedOn__<locale>`), outside the document `content@1` reads: when the localized content of
+the locale last changed, and, for a locale other than the default locale, the change time the default locale had
+when the translation was last saved. A write counts as a change only when it alters a localized field; a status
+change, a field that is not localized and a save of equal values leave the stamps alone. A translation is *stale*
+when it has its required localized fields and the default locale changed after it was saved. A localized `enum`
+field, such as a per-locale status, is a state and does not count as content. A document stored before the stamps
+existed has none and is never stale until its default locale changes; a translation that was already out of date at
+the upgrade shows as current, and a write by an older version after a downgrade records no stamps.
+
+| Step | reads | writes | codes |
+|---|---|---|---|
+| `content.translationState:<t>` | `params.id` (multi types only) | `result` | VALIDATION, NOT_FOUND |
+| `content.translationStates:<t>` | `ids` (comma-separated, at most 200) | `result` | VALIDATION |
+| `content.markTranslationCurrent:<t>` | `params.id` (multi types only), `locale` | `result` | VALIDATION, NOT_FOUND, CONFLICT (stale) |
+
+`translationState` answers `{ id, source, sourceChangedAt, locales: { <locale>: { translated, changedAt, basedOn,
+stale } } }`; `translationStates` answers that list for the ids that exist, in the order given.
+`markTranslationCurrent` states that one translation matches the default locale as it is now: it moves the stamp only,
+leaves the content and the document's `updatedAt` alone, answers the new state, and checks `?expectedUpdatedAt=` when it
+is given; with the `=required` argument a run without it is refused. It stores no document and declares
+`storesDocument: false`, so a pipeline needs no revision or workflow companion for it. A change of a localized `enum`
+field, such as a per-locale status, does not count as content: workflow transitions write it through `content.update`,
+and it is a heuristic, so a type whose enum carries translated wording is not marked stale by a change of it. Boot refuses these steps for a type without a localized field. The same operations are on the instance as
+`translations` (`TranslationStates` in `@michaelthielemann/kestrel-content-default/impl`).
+
 Not included: referential integrity (see references-default), URL paths and internal link
 rewriting (see site-default), versioning.
 
@@ -160,6 +188,9 @@ rewriting (see site-default), versioning.
 | `content.update:<arg>` | Update a <arg> | `params.id` | `result` | { locale?: "de" \| "en" } ?locale: "de" \| "en", expectedUpdatedAt: integer | { id: string, createdAt: number, updatedAt: number, _locales?: object, _translations?: object, … } | 400 validation failed; 404 not found; 409 expectedUpdatedAt is stale (details.reason "stale", details.updatedAt) | – | yes |
 | `content.remove:<arg>` | Delete a <arg> | `params.id` | `result` | – | { ok: boolean, … } | 400 missing id | – | yes |
 | `content.describeModel` | The content model: locales, default locale and every type with its fields | – | `result` | – | { locales?: string[], defaultLocale?: string, types: object, … } | – | – | yes |
+| `content.translationState:<arg>` | Where each locale of a <arg> stands against the default locale: translated, when its content last changed, the default-locale state it was saved on, and whether it is stale | `params.id` | `result` | – | { id: string, source: string, sourceChangedAt: number \| null, locales: object, … } | 404 not found | – | yes |
+| `content.translationStates:<arg>` | The translation state of each of up to 200 <arg> ids; an id that does not exist is left out | – | `result` | ?ids: string | object[] | 400 missing ids or more than 200 ids | – | yes |
+| `content.markTranslationCurrent:<arg>` | State that one translation of a <arg> (locale from the route or ?locale=) is up to date with the default locale; the content and the document's updatedAt stay as they are. Answers the new state. A stored updatedAt other than expectedUpdatedAt answers 409 | `params.id` | `result` | ?locale: "de" \| "en", expectedUpdatedAt: integer | { id: string, source: string, sourceChangedAt: number \| null, locales: object, … } | 400 unknown locale, the default locale, or missing id; 404 document or translation not found; 409 the stored updatedAt differs from expectedUpdatedAt | – | yes |
 | `content.removeTranslation:<arg>` | Remove one translation of a <arg> (locale from the route or ?locale=); the document stays in its other locales | `params.id` | `result` | ?locale: "de" \| "en", expectedUpdatedAt: integer | { id: string, createdAt: number, updatedAt: number, _locales?: object, _translations?: object, … } | 400 unknown or missing locale; 404 document or translation not found; 409 last translation – remove the document; or expectedUpdatedAt is stale (details.reason "stale", details.updatedAt) | – | yes |
 
 Used by 20 of 135 pipelines in `examples/minimal`.
