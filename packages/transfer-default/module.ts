@@ -79,6 +79,30 @@ const REFUSAL: JsonSchema = {
 
 const SUMMARY: JsonSchema = { type: ["object", "null"], additionalProperties: { type: "object", additionalProperties: { type: "integer" } } };
 
+const OVERWRITE_COUNTS: JsonSchema = {
+  type: "object",
+  properties: { neither: { type: "integer" }, includeBroken: { type: "integer" }, removeHiddenBlocks: { type: "integer" }, both: { type: "integer" } },
+  required: ["neither", "includeBroken", "removeHiddenBlocks", "both"],
+};
+
+const OVERWRITE_SUMMARY: JsonSchema = {
+  type: ["object", "null"],
+  description: "After the check pass of an import: how many entries an import with conflictMode overwrite writes over stored ones, under each choice of includeBroken and removeHiddenBlocks (neither, includeBroken alone, removeHiddenBlocks alone, both), in total and per area of summary",
+  properties: { total: OVERWRITE_COUNTS, areas: { type: "object", additionalProperties: OVERWRITE_COUNTS } },
+  required: ["total", "areas"],
+};
+
+const OVERWRITE_PLAN: JsonSchema = {
+  type: ["object", "null"],
+  description: "After the check pass of an import: what an import with conflictMode overwrite does with the entry. With every option of requires on, action replace writes over the stored entry, write writes one not stored yet, unchanged and skip (with reason) leave it alone; without one of requires it is skipped instead",
+  properties: {
+    action: { type: "string", enum: ["replace", "write", "unchanged", "skip"] },
+    reason: { type: ["string", "null"] },
+    requires: { type: "array", items: { type: "string", enum: ["includeBroken", "removeHiddenBlocks"] } },
+  },
+  required: ["action", "reason", "requires"],
+};
+
 const JOB: JsonSchema = {
   type: "object",
   properties: {
@@ -105,12 +129,15 @@ const JOB: JsonSchema = {
     hiddenBlocks: { type: ["object", "null"], additionalProperties: { type: "integer" } },
     wave: { type: ["integer", "null"] },
     summary: SUMMARY,
+    overwrite: OVERWRITE_SUMMARY,
+    blocking: { type: ["integer", "null"], description: "In phase checked: how many entries the check pass found conflicting, changed or invalid; null in every other phase and for an export" },
+    stopBlocked: { type: ["boolean", "null"], description: "In phase checked: whether transfer.confirm with conflictMode stop refuses to start, because blocking is above 0; null in every other phase and for an export" },
     finishedAt: { type: ["integer", "null"] },
     sha256: { type: ["string", "null"] },
     progress: { type: "object", properties: { total: { type: "integer" }, settled: { type: "integer" } }, required: ["total", "settled"] },
     notChecked: { type: "array", items: { type: "object", properties: { pipeline: { type: "string" }, step: { type: "string" } }, required: ["pipeline", "step"] } },
   },
-  required: ["id", "kind", "phase", "size", "received", "parts", "createdAt", "expiresAt", "failure", "manifest", "counts", "mode", "conflictMode", "includeBroken", "removeHiddenBlocks", "omitHiddenBlocks", "hiddenBlocks", "wave", "summary", "finishedAt", "notChecked"],
+  required: ["id", "kind", "phase", "size", "received", "parts", "createdAt", "expiresAt", "failure", "manifest", "counts", "mode", "conflictMode", "includeBroken", "removeHiddenBlocks", "omitHiddenBlocks", "hiddenBlocks", "wave", "summary", "overwrite", "blocking", "stopBlocked", "finishedAt", "notChecked"],
 };
 
 const HIDDEN_BLOCKS: JsonSchema = { type: "array", items: { type: "object", properties: { field: { type: "string" }, count: { type: ["integer", "null"] } }, required: ["field", "count"] } };
@@ -140,8 +167,9 @@ const REPORT: JsonSchema = {
           failure: { type: ["object", "null"], properties: { code: { type: "string" }, reason: { type: "string" }, step: { type: "string" }, message: { type: "string" }, fields: {} }, required: ["code"] },
           notes: { type: "array", items: { type: "object", properties: { reason: { type: "string" }, document: { type: "string" }, locale: { type: "string" }, field: { type: "string" }, value: { type: "string" }, written: { type: "string" } }, required: ["reason", "document"] } },
           problems: { type: "object", properties: { missing: MISSING, broken: MISSING, cycle: { type: "array", items: { type: "string" } }, defer: { type: "array", items: { type: "string" } }, path: { type: "object" }, hiddenBlocks: HIDDEN_BLOCKS }, required: [] },
+          overwrite: OVERWRITE_PLAN,
         },
-        required: ["entry", "area", "collection", "locale", "sourceId", "targetId", "label", "check", "outcome", "reason", "passes", "attempts", "failure", "notes", "problems"],
+        required: ["entry", "area", "collection", "locale", "sourceId", "targetId", "label", "check", "outcome", "reason", "passes", "attempts", "failure", "notes", "problems", "overwrite"],
       },
     },
     total: { type: "integer" },
@@ -467,7 +495,7 @@ export default defineModule({
     },
     report: {
       effect: "read",
-      summary: "One page of the report of job params.id, in entry order: per entry its area, ids, a label, the check verdict, the outcome and why, the passes it ran, its attempts and the failure",
+      summary: "One page of the report of job params.id, in entry order: per entry its area, ids, a label, the check verdict, the outcome and why, the passes it ran, its attempts, the failure and, after the check pass of an import, what an import with conflictMode overwrite does with it",
       reads: ["params.id", "query"],
       writes: ["result"],
       query: { limit: { type: "integer", minimum: 1, maximum: 500 }, offset: { type: "integer", minimum: 0 }, outcome: { type: "string" } },

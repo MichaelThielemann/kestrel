@@ -1,5 +1,6 @@
 import type { Document, Schema } from "@michaelthielemann/kestrel-contracts/persistence";
 import type { FoundRef, ImportCheckStatus, ImportPathCheck, TransferReportLine } from "@michaelthielemann/kestrel-contracts/transferContext";
+import type { OverwritePlan, OverwriteSummary } from "./plan.ts";
 import type { Part } from "./source.ts";
 
 export const JOBS = "transfer_jobs";
@@ -34,6 +35,7 @@ export const JOBS_SCHEMA: Schema = {
   planned: "boolean",
   busyAt: "number",
   summary: "json",
+  overwrite: "json",
   finishedAt: "number",
   kind: "string",
   plan: "json",
@@ -72,6 +74,7 @@ export const ENTRIES_SCHEMA: Schema = {
   claims: "number",
   parent: "number",
   targetId: "string",
+  overwrite: "json",
   updatedAt: "number",
 };
 
@@ -206,6 +209,8 @@ export interface JobRow extends Document {
   planned: boolean;
   busyAt: number;
   summary: Summary | null;
+  /** After the check pass of an import: how many entries an import with `conflictMode` `overwrite` writes over stored ones; `null` before it. */
+  overwrite?: OverwriteSummary | null;
   finishedAt: number | null;
   kind: JobKind;
   plan: ExportPlan | null;
@@ -253,6 +258,8 @@ export interface EntryRow extends Document {
   claims: number;
   parent: number | null;
   targetId: string | null;
+  /** After the check pass of an import: what an import with `conflictMode` `overwrite` does with the entry; `null` before it. */
+  overwrite?: OverwritePlan | null;
   updatedAt: number;
 }
 
@@ -275,7 +282,8 @@ export const UNSCHEDULED = {
   claims: 0,
   parent: null,
   targetId: null,
+  overwrite: null,
 } as const satisfies Partial<EntryRow>;
 
 /** The members of a new job that only the check pass and the import set. */
-export const UNCHECKED = { mode: null, conflictMode: null, includeBroken: false, removeHiddenBlocks: false, omitHiddenBlockFields: null, hiddenBlocks: null, nonce: null, generation: 0, wave: null, planned: false, busyAt: 0, summary: null, finishedAt: null, kind: "import", plan: null, runId: null, claimedAt: null, attempts: 0, exportLock: null } as const satisfies Partial<JobRow>;
+export const UNCHECKED = { mode: null, conflictMode: null, includeBroken: false, removeHiddenBlocks: false, omitHiddenBlockFields: null, hiddenBlocks: null, overwrite: null, nonce: null, generation: 0, wave: null, planned: false, busyAt: 0, summary: null, finishedAt: null, kind: "import", plan: null, runId: null, claimedAt: null, attempts: 0, exportLock: null } as const satisfies Partial<JobRow>;

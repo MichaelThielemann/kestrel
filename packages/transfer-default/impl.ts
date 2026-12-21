@@ -6,9 +6,10 @@ import { ownedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/p
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
 import type { TransferConfig } from "./config.ts";
 import type { NotChecked } from "./derive.ts";
-import { createControl, type Control } from "./control.ts";
+import { createControl, stopBlocking, type Control } from "./control.ts";
 import { createExporter, type Exporter } from "./exports.ts";
 import { createScheduler, type Scheduler, type SchedulerDeps } from "./jobs.ts";
+import type { OverwriteSummary } from "./plan.ts";
 import type { Manifest } from "./format.ts";
 import { partSource, type Part } from "./source.ts";
 import { stageArchive, stagedPrefix, stageJson, type StageOutcome } from "./staging.ts";
@@ -40,6 +41,12 @@ export interface JobView {
   wave: number | null;
   /** Per area, the entries per check status (after the check pass) or per outcome (once finished). */
   summary: Summary | null;
+  /** After the check pass of an import: how many entries an import with `conflictMode` `overwrite` writes over stored ones, per choice of `includeBroken` and `removeHiddenBlocks`, in total and per area; `null` before it and for an export. */
+  overwrite: OverwriteSummary | null;
+  /** In phase `checked`: how many entries the check pass found conflicting, changed or invalid; `null` in every other phase and for an export. */
+  blocking: number | null;
+  /** In phase `checked`: whether `transfer.confirm` with `conflictMode` `stop` refuses to start (`blocking` above 0); `null` in every other phase and for an export. */
+  stopBlocked: boolean | null;
   finishedAt: number | null;
   /** The sha256 digest of the file: as declared for an upload, as written for a finished export; `null` before an export is written. */
   sha256: string | null;
@@ -98,6 +105,10 @@ const DAY_MS = 86_400_000;
 const OPEN: Phase[] = ["uploading", "uploaded"];
 const SWEPT: Phase[] = [...OPEN, "staging", "staged", "failed", "checked", "finished", "cancelled"];
 
+function isCheckedImport(row: JobRow): boolean {
+  return row.kind === "import" && row.phase === "checked";
+}
+
 function viewOf(row: JobRow, notChecked: NotChecked[] = []): JobView {
   return {
     id: row.id,
@@ -119,6 +130,9 @@ function viewOf(row: JobRow, notChecked: NotChecked[] = []): JobView {
     omitHiddenBlocks: (row.omitHiddenBlockFields ?? null) !== null || row.plan?.omitHiddenBlocks === true,
     wave: row.wave,
     summary: row.summary,
+    overwrite: row.overwrite ?? null,
+    blocking: isCheckedImport(row) ? stopBlocking(row.summary) : null,
+    stopBlocked: isCheckedImport(row) ? stopBlocking(row.summary) > 0 : null,
     finishedAt: row.finishedAt,
     sha256: row.sha256 === "" ? null : row.sha256,
     notChecked,

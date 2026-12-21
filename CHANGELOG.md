@@ -386,6 +386,17 @@ section and later are checked against the rule reference.
 
 ### Added
 
+- `transfer-default`: after the check pass, every entry of `transfer.report` carries
+  `overwrite: { action, reason, requires }`, what `transfer.confirm` with `conflictMode: "overwrite"` does with it:
+  `action` `replace`, `write`, `unchanged` or `skip`, the skip `reason`, and in `requires` the options
+  `includeBroken` and `removeHiddenBlocks` without which the import skips it instead. The answer comes from the same
+  planning the import runs, so a client need not rebuild it from the verdicts: a medium in conflict with a stored one,
+  a changed document of a collection without an update route and a changed entry without a stored counterpart are
+  never replaced, and a changed document whose path another entry takes first is. The job carries
+  `overwrite: { total, areas }` with the number of entries replaced under each choice
+  (`{ neither, includeBroken, removeHiddenBlocks, both }`) in total and per area, and in phase `checked` `blocking`,
+  the number of changed, conflicting or invalid entries, and `stopBlocked`, whether `conflictMode: "stop"` refuses to
+  start; all three are `null` where they do not apply.
 - `validate-jsonschema`: the keyword `x-kestrel-ascending` on an object schema lists two or more property names, for
   example `"x-kestrel-ascending": ["from", "to"]`. For each adjacent pair the later value must not be smaller than
   the earlier one when both are finite numbers or both are strings (strings by UTF-16 code unit, so `"HH:mm"`

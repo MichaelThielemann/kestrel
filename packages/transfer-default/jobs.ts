@@ -14,7 +14,7 @@ import type { FoundRef, ImportCheck, TransferReportLine } from "@michaelthielema
 import type { TransferConfig } from "./config.ts";
 import { checkPipelineOf, CONTENT_KINDS, scheduledEvent, type RouteKind, type TransferRoute } from "./derive.ts";
 import { omittedFields, storedHiddenBlocks } from "./hidden-blocks.ts";
-import { completeChecks, outsideRefs, planImport, summarize, targetKey, type Decision } from "./plan.ts";
+import { completeChecks, outsideRefs, planImport, planOverwrite, summarize, targetKey, type Decision, type OverwritePlan } from "./plan.ts";
 import { compactRows, requestOf, storedKeys, type LoadedEntry } from "./rows.ts";
 
 import { ENTRIES, JOBS, UNSCHEDULED, type EntryCheck, type EntryFailure, type EntryRow, type EntryState, type JobRow, type Outcome, type Pass, type Phase } from "./store.ts";
@@ -206,8 +206,23 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
       const updated = await db.updateOne<EntryRow>(ENTRIES, row.id, { check, updatedAt: now() });
       if (isErr(updated)) return updated.error;
     }
+    const overwrite = planOverwrite(rows.value.map((row) => ({ ...row, check: changed.get(row.n) ?? row.check })), config.routes);
+    const byPlan = new Map<string, { plan: OverwritePlan | null; ids: string[] }>();
+    for (const row of rows.value) {
+      const plan = overwrite.entries.get(row.n) ?? null;
+      const key = JSON.stringify(plan);
+      const group = byPlan.get(key) ?? { plan, ids: [] };
+      group.ids.push(row.id);
+      byPlan.set(key, group);
+    }
+    for (const { plan, ids } of byPlan.values()) {
+      for (const part of chunks(ids)) {
+        const updated = await db.updateMany<EntryRow>(ENTRIES, { id: { in: part } }, { overwrite: plan, updatedAt: now() });
+        if (isErr(updated)) return updated.error;
+      }
+    }
     const summary = summarize(rows.value.map((row) => ({ area: row.area, collection: row.collection, value: (changed.get(row.n) ?? row.check)?.status ?? "invalid" })));
-    const done = await db.updateMany<JobRow>(JOBS, { id: job.id, phase: "checking" }, { phase: "checked", summary, hiddenBlocks, busyAt: 0, updatedAt: now() });
+    const done = await db.updateMany<JobRow>(JOBS, { id: job.id, phase: "checking" }, { phase: "checked", summary, hiddenBlocks, overwrite: overwrite.summary, busyAt: 0, updatedAt: now() });
     return isErr(done) ? done.error : null;
   };
 

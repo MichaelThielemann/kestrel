@@ -211,7 +211,7 @@ export function summarize(rows: ReadonlyArray<{ area: Area; collection: string |
 }
 
 /** What the import does with one entry: run it through a route in a wave, or settle it at once with an outcome and a reason. */
-export type Decision = { run: true; route: string; wave: number; defer?: string[] } | { run: false; outcome: Outcome; reason?: string };
+export type Decision = { run: true; route: string; wave: number; defer?: string[]; replaces?: true } | { run: false; outcome: Outcome; reason?: string };
 
 /** An entry the import adds after the check: a medium's texts in one locale, or a user's active flag. */
 export interface AddedRow {
@@ -233,6 +233,72 @@ export interface PlanChoices {
 
 function routeFor(routes: readonly TransferRoute[], kind: TransferRoute["kind"], collection?: string): string | null {
   return routes.find((route) => route.kind === kind && route.collection === collection)?.pipeline ?? null;
+}
+
+/** A choice of `transfer.confirm` besides `conflictMode` that decides whether an overwrite import writes an entry. */
+export type OverwriteOption = "includeBroken" | "removeHiddenBlocks";
+
+/** What an import with `conflictMode` `overwrite` does with one entry of a checked job. */
+export interface OverwritePlan {
+  /**
+   * With every option of `requires` on: `replace` writes over the stored entry, `write` writes an entry that is not
+   * stored yet, `unchanged` and `skip` leave it alone.
+   */
+  action: "replace" | "write" | "unchanged" | "skip";
+  /** Why it is skipped, as the report of the import names it; `null` for every other action. */
+  reason: string | null;
+  /** The options without which the import skips the entry instead (`broken-reference`, `hidden-blocks`, or `parent-not-imported` for a translation); empty when it acts on it either way. */
+  requires: OverwriteOption[];
+}
+
+/** How many entries an import with `conflictMode` `overwrite` writes over a stored entry, per choice of `includeBroken` and `removeHiddenBlocks`. */
+export interface OverwriteCounts {
+  neither: number;
+  includeBroken: number;
+  removeHiddenBlocks: number;
+  both: number;
+}
+
+/** {@link OverwriteCounts} for a whole job and per area, the areas named as in {@link summarize}. */
+export interface OverwriteSummary {
+  total: OverwriteCounts;
+  areas: Record<string, OverwriteCounts>;
+}
+
+/**
+ * What an import with `conflictMode` `overwrite` does with every entry, decided by {@link planImport} itself under
+ * each choice of `includeBroken` and `removeHiddenBlocks`, so the plan of a confirmed import and this answer cannot
+ * differ.
+ */
+export function planOverwrite(rows: readonly PlanRow[], routes: readonly TransferRoute[]): { entries: Map<number, OverwritePlan>; summary: OverwriteSummary } {
+  const under = (includeBroken: boolean, removeHiddenBlocks: boolean) => planImport(rows, routes, { conflictMode: "overwrite", includeBroken, removeHiddenBlocks }).decisions;
+  const both = under(true, true);
+  const plans = { neither: under(false, false), includeBroken: under(true, false), removeHiddenBlocks: under(false, true), both };
+  const runs = (decisions: ReadonlyMap<number, Decision>, n: number): boolean => decisions.get(n)?.run === true;
+  const replaces = (decisions: ReadonlyMap<number, Decision>, n: number): boolean => {
+    const decision = decisions.get(n);
+    return decision?.run === true && decision.replaces === true;
+  };
+  const entries = new Map<number, OverwritePlan>();
+  const empty = (): OverwriteCounts => ({ neither: 0, includeBroken: 0, removeHiddenBlocks: 0, both: 0 });
+  const summary: OverwriteSummary = { total: empty(), areas: {} };
+  for (const row of rows) {
+    const decision = both.get(row.n);
+    if (decision === undefined) continue;
+    const requires: OverwriteOption[] = [];
+    if (decision.run && !runs(plans.removeHiddenBlocks, row.n)) requires.push("includeBroken");
+    if (decision.run && !runs(plans.includeBroken, row.n)) requires.push("removeHiddenBlocks");
+    entries.set(row.n, decision.run ? { action: decision.replaces === true ? "replace" : "write", reason: null, requires } : { action: decision.outcome === "unchanged" ? "unchanged" : "skip", reason: decision.reason ?? null, requires });
+    const area = row.area === "content" ? `content.${row.collection ?? ""}` : row.area;
+    const counts = summary.areas[area] ?? empty();
+    for (const choice of ["neither", "includeBroken", "removeHiddenBlocks", "both"] as const) {
+      if (!replaces(plans[choice], row.n)) continue;
+      counts[choice] += 1;
+      summary.total[choice] += 1;
+    }
+    summary.areas[area] = counts;
+  }
+  return { entries, summary };
 }
 
 /**
@@ -260,7 +326,7 @@ export function planImport(rows: readonly PlanRow[], routes: readonly TransferRo
     if (check.status === "new") return own((route) => ({ run: true, route, wave, ...(check.defer && check.defer.length > 0 ? { defer: check.defer } : {}) }), write, row.collection ?? undefined);
     if (!overwrite || change === null || check.existingId === undefined) return skip(check.status === "changed" ? "changed" : (check.reason ?? "conflict"));
     if ((check.hiddenBlocks ?? []).length > 0 && choices.removeHiddenBlocks !== true) return skip("hidden-blocks");
-    return own((route) => ({ run: true, route, wave }), change, row.collection ?? undefined);
+    return own((route) => ({ run: true, route, wave, replaces: true }), change, row.collection ?? undefined);
   };
   const isSingle = (collection: string | null): boolean => collection !== null && routeFor(routes, "set", collection) !== null;
   for (const row of rows) {

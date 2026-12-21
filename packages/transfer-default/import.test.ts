@@ -271,6 +271,29 @@ describe("transfer/default import", () => {
     expect(await page(kestrel, C)).toMatchObject({ title: "Kontakt und Anfahrt" });
   });
 
+  it("states in the checked job and its report what an overwrite import does, and the import does exactly that", async () => {
+    const kestrel = await boot();
+    const admin = await seedAdmin(kestrel);
+    const as = { "x-user-id": admin };
+    await run(kestrel, admin, transferFile([]), "migration");
+    const changed = encode(new TextDecoder().decode(transferFile([])).replace('"Kontakt"', '"Kontakt und Anfahrt"'));
+    const id = await staged(kestrel, admin, changed);
+    expect((await kestrel.run("checkTransfer", { trigger: http, headers: as, params: { id }, body: { mode: "migration" } })).status).toBe(200);
+    const checked = await until(kestrel, admin, id, "checked");
+    const once = { neither: 1, includeBroken: 1, removeHiddenBlocks: 1, both: 1 };
+    expect(checked).toMatchObject({ blocking: 1, stopBlocked: true, overwrite: { total: once, areas: { "content.pages": once } } });
+    const planned = (await report(kestrel, admin, id)).filter((entry) => entry.area === "content");
+    expect(planned.find((entry) => entry.sourceId === C)?.overwrite).toEqual({ action: "replace", reason: null, requires: [] });
+    expect(planned.filter((entry) => entry.sourceId !== C).map((entry) => entry.overwrite?.action)).toEqual(["unchanged", "unchanged", "unchanged"]);
+    const stopped = await kestrel.run("confirmTransfer", { trigger: http, headers: as, params: { id }, body: { conflictMode: "stop" } });
+    expect(stopped).toMatchObject({ status: 409, code: "CONFLICT" });
+    expect((await kestrel.run("confirmTransfer", { trigger: http, headers: as, params: { id }, body: { conflictMode: "overwrite" } })).status).toBe(200);
+    const finished = await until(kestrel, admin, id, "finished");
+    expect(finished).toMatchObject({ blocking: null, stopBlocked: null });
+    const done = (await report(kestrel, admin, id)).filter((entry) => entry.area === "content");
+    expect(done.filter((entry) => entry.outcome === "updated").map((entry) => entry.entry)).toEqual(planned.filter((entry) => entry.overwrite?.action === "replace").map((entry) => entry.entry));
+  });
+
   it("never changes the importing account itself, and reports the entry", async () => {
     const kestrel = await boot();
     const admin = await seedAdmin(kestrel);

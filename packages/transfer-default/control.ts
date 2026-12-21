@@ -6,7 +6,8 @@ import type { Persistence } from "@michaelthielemann/kestrel-contracts/persisten
 import type { TransferConfig } from "./config.ts";
 import { chosenBlockFields } from "./hidden-blocks.ts";
 import type { TransferReportLine } from "@michaelthielemann/kestrel-contracts/transferContext";
-import { ENTRIES, JOBS, UNSCHEDULED, type ConflictMode, type EntryCheck, type EntryFailure, type EntryRow, type JobKind, type JobRow, type Mode, type Outcome, type Pass } from "./store.ts";
+import type { OverwritePlan } from "./plan.ts";
+import { ENTRIES, JOBS, UNSCHEDULED, type ConflictMode, type EntryCheck, type EntryFailure, type EntryRow, type JobKind, type JobRow, type Mode, type Outcome, type Pass, type Summary } from "./store.ts";
 
 const DAY_MS = 86_400_000;
 
@@ -28,6 +29,13 @@ export interface ReportEntry {
   /** What the steps of the entry's runs did not take from the file, e.g. a workflow state they did not keep. */
   notes: TransferReportLine[];
   problems: Pick<EntryCheck, "missing" | "broken" | "cycle" | "defer" | "path" | "hiddenBlocks">;
+  /** After the check pass of an import: what an import with `conflictMode` `overwrite` does with the entry; `null` before it and for an export. */
+  overwrite: OverwritePlan | null;
+}
+
+/** How many entries the check found conflicting, changed or invalid: `transfer.confirm` with `conflictMode` `stop` refuses to start while there is one. */
+export function stopBlocking(summary: Summary | null): number {
+  return Object.values(summary ?? {}).reduce((sum, counts) => sum + (counts.invalid ?? 0) + (counts.conflict ?? 0) + (counts.changed ?? 0), 0);
 }
 
 function labelOf(row: EntryRow): string | null {
@@ -58,7 +66,7 @@ export function createControl(config: TransferConfig, deps: { db: Persistence; n
       const removed = await db.deleteMany(ENTRIES, { jobId, area: { in: ["details", "flag"] } });
       if (isErr(removed)) return removed;
       const at = now();
-      const updated = await db.updateMany<JobRow>(JOBS, { id: jobId, phase: job.value.phase }, { phase: "checking", mode, nonce: randomUUID(), generation: job.value.generation + 1, summary: null, hiddenBlocks: null, planned: false, wave: null, conflictMode: null, removeHiddenBlocks: false, omitHiddenBlockFields: chosen === null ? null : Object.fromEntries(chosen), busyAt: 0, updatedAt: at, expiresAt: at + config.jobRetentionDays * DAY_MS });
+      const updated = await db.updateMany<JobRow>(JOBS, { id: jobId, phase: job.value.phase }, { phase: "checking", mode, nonce: randomUUID(), generation: job.value.generation + 1, summary: null, hiddenBlocks: null, overwrite: null, planned: false, wave: null, conflictMode: null, removeHiddenBlocks: false, omitHiddenBlockFields: chosen === null ? null : Object.fromEntries(chosen), busyAt: 0, updatedAt: at, expiresAt: at + config.jobRetentionDays * DAY_MS });
       if (isErr(updated)) return updated;
       if (updated.value !== 1) return err(failure("CONFLICT", "transfer/default: the job changed meanwhile", { details: { reason: "phase" } }));
       const after = await db.findOne<JobRow>(JOBS, { id: jobId });
@@ -74,7 +82,7 @@ export function createControl(config: TransferConfig, deps: { db: Persistence; n
       if (job.value.userId !== userId) return err(failure("FORBIDDEN", "transfer/default: only the user who created the job can confirm it", { details: { reason: "creator" } }));
       if (job.value.phase !== "checked") return err(failure("CONFLICT", "transfer/default: only a checked job can be confirmed", { details: { reason: "phase", phase: job.value.phase } }));
       if (conflictMode === "stop") {
-        const blocking = Object.values(job.value.summary ?? {}).reduce((sum, counts) => sum + (counts.invalid ?? 0) + (counts.conflict ?? 0) + (counts.changed ?? 0), 0);
+        const blocking = stopBlocking(job.value.summary);
         if (blocking > 0) return err(failure("CONFLICT", `transfer/default: the check found ${blocking} conflicting, changed or invalid entries; the stop mode does not start`, { details: { reason: "stop", count: blocking } }));
       }
       const updated = await db.updateMany<JobRow>(JOBS, { id: jobId, phase: "checked" }, { phase: "importing", conflictMode, includeBroken, removeHiddenBlocks, planned: false, wave: null, busyAt: 0, updatedAt: now() });
@@ -147,7 +155,7 @@ export function createControl(config: TransferConfig, deps: { db: Persistence; n
         if (row.defer) problems.defer = row.defer;
         if (check?.path) problems.path = check.path;
         if (check?.hiddenBlocks) problems.hiddenBlocks = check.hiddenBlocks;
-        return { entry: row.n, area: row.area, collection: row.collection, locale: row.locale, sourceId: row.sourceId, targetId: row.targetId ?? check?.existingId ?? null, label: labelOf(row), check: check?.status ?? null, outcome: row.outcome, reason: row.reason ?? check?.reason ?? null, passes: row.passes, attempts: row.attempts, failure: row.failure ?? check?.failure ?? null, notes: row.notes ?? [], problems };
+        return { entry: row.n, area: row.area, collection: row.collection, locale: row.locale, sourceId: row.sourceId, targetId: row.targetId ?? check?.existingId ?? null, label: labelOf(row), check: check?.status ?? null, outcome: row.outcome, reason: row.reason ?? check?.reason ?? null, passes: row.passes, attempts: row.attempts, failure: row.failure ?? check?.failure ?? null, notes: row.notes ?? [], problems, overwrite: row.overwrite ?? null };
       });
       return ok({ items, total: page.value.total });
     },

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { FoundRef } from "@michaelthielemann/kestrel-contracts/transferContext";
 import type { TransferRoute } from "./derive.ts";
-import { completeChecks, outsideRefs, planImport, type PlanRow } from "./plan.ts";
+import { completeChecks, outsideRefs, planImport, planOverwrite, type OverwriteOption, type PlanRow } from "./plan.ts";
 import type { EntryCheck } from "./store.ts";
 
 const id = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -110,7 +110,7 @@ describe("planImport", () => {
     ]);
     const overwrite = planImport(rows, ROUTES, { conflictMode: "overwrite", includeBroken: true }).decisions;
     expect([overwrite.get(0), overwrite.get(1), overwrite.get(2)]).toEqual([
-      { run: true, route: "importUpdatePage", wave: 2 },
+      { run: true, route: "importUpdatePage", wave: 2, replaces: true },
       { run: false, outcome: "skipped", reason: "path" },
       { run: true, route: "importCreatePage", wave: 2 },
     ]);
@@ -123,9 +123,102 @@ describe("planImport", () => {
       { n: 2, area: "framing", collection: null, locale: null, sourceId: id(70), check: { status: "new" } },
     ];
     const { decisions, added } = planImport(rows, ROUTES, { conflictMode: "overwrite", includeBroken: false });
-    expect(decisions.get(0)).toEqual({ run: true, route: "importUpdateUser", wave: 0 });
+    expect(decisions.get(0)).toEqual({ run: true, route: "importUpdateUser", wave: 0, replaces: true });
     expect(decisions.get(1)).toEqual({ run: true, route: "importUser", wave: 0 });
     expect(added).toEqual([{ area: "flag", parent: 0, locale: null, sourceId: id(60), data: { active: false }, decision: { run: false, outcome: "skipped", reason: "no-route" } }]);
     expect(decisions.get(2)).toEqual({ run: false, outcome: "skipped", reason: "parent-not-imported" });
+  });
+});
+
+describe("planOverwrite", () => {
+  const note = (n: number, source: number, check: Partial<EntryCheck>): PlanRow => ({ n, area: "content", collection: "notes", locale: "de", sourceId: id(source), check: { status: "new", ...check } });
+  const WITH_NOTES: TransferRoute[] = [...ROUTES, { pipeline: "importCreateNote", save: "createNote", kind: "create", collection: "notes" }];
+  const hidden = [{ field: "body", count: 2 }];
+  const broken = [{ field: "body", target: "media", id: id(90), via: "body" as const }];
+  const CHOICES: Array<{ includeBroken: boolean; removeHiddenBlocks: boolean; options: OverwriteOption[] }> = [
+    { includeBroken: false, removeHiddenBlocks: false, options: [] },
+    { includeBroken: true, removeHiddenBlocks: false, options: ["includeBroken"] },
+    { includeBroken: false, removeHiddenBlocks: true, options: ["removeHiddenBlocks"] },
+    { includeBroken: true, removeHiddenBlocks: true, options: ["includeBroken", "removeHiddenBlocks"] },
+  ];
+
+  function agreesWithPlanImport(rows: PlanRow[], routes: TransferRoute[]): void {
+    const { entries } = planOverwrite(rows, routes);
+    for (const choice of CHOICES) {
+      const { decisions } = planImport(rows, routes, { conflictMode: "overwrite", includeBroken: choice.includeBroken, removeHiddenBlocks: choice.removeHiddenBlocks });
+      for (const row of rows) {
+        const plan = entries.get(row.n);
+        const decision = decisions.get(row.n);
+        const acts = plan !== undefined && (plan.action === "replace" || plan.action === "write") && plan.requires.every((option) => choice.options.includes(option));
+        expect(decision?.run === true).toBe(acts);
+        expect(decision?.run === true && decision.replaces === true).toBe(acts && plan.action === "replace");
+      }
+    }
+  }
+
+  it("does not replace a medium that conflicts with a stored one, which the import never writes over", () => {
+    const rows: PlanRow[] = [
+      { n: 0, area: "media", collection: null, locale: null, sourceId: id(50), check: { status: "conflict", existingId: id(50), reason: "exists" } },
+      { n: 1, area: "media", collection: null, locale: null, sourceId: id(51), check: { status: "conflict", existingId: id(52), reason: "location" } },
+    ];
+    const { entries, summary } = planOverwrite(rows, ROUTES);
+    expect(entries.get(0)).toEqual({ action: "skip", reason: "exists", requires: [] });
+    expect(entries.get(1)).toEqual({ action: "skip", reason: "location", requires: [] });
+    expect(summary.total).toEqual({ neither: 0, includeBroken: 0, removeHiddenBlocks: 0, both: 0 });
+    agreesWithPlanImport(rows, ROUTES);
+  });
+
+  it("skips a changed document of a collection without an update route, naming the missing route", () => {
+    const rows = [note(0, 1, { status: "changed", existingId: id(1) }), note(1, 2, {})];
+    const { entries } = planOverwrite(rows, WITH_NOTES);
+    expect(entries.get(0)).toEqual({ action: "skip", reason: "no-route", requires: [] });
+    expect(entries.get(1)).toEqual({ action: "write", reason: null, requires: [] });
+    agreesWithPlanImport(rows, WITH_NOTES);
+  });
+
+  it("skips a changed or conflicting entry whose stored counterpart the check did not name", () => {
+    const rows = [page(0, 1, [], { status: "changed" }), page(1, 2, [], { status: "conflict", reason: "path" }), page(2, 3, [], { status: "conflict" })];
+    const { entries } = planOverwrite(rows, ROUTES);
+    expect(entries.get(0)).toEqual({ action: "skip", reason: "changed", requires: [] });
+    expect(entries.get(1)).toEqual({ action: "skip", reason: "path", requires: [] });
+    expect(entries.get(2)).toEqual({ action: "skip", reason: "conflict", requires: [] });
+    agreesWithPlanImport(rows, ROUTES);
+  });
+
+  it("replaces a changed document whose path another entry of the file takes first, as the import does", () => {
+    const path = { path: "/team", conflict: null };
+    const rows = [page(0, 1, [], { path }), page(1, 2, [], { status: "changed", existingId: id(2), path })];
+    const changed = completeChecks(rows, new Set(), always);
+    expect(changed.get(1)).toMatchObject({ status: "conflict", reason: "path-duplicate", existingId: id(2) });
+    const completed = rows.map((row) => ({ ...row, check: changed.get(row.n) ?? row.check }));
+    expect(planOverwrite(completed, ROUTES).entries.get(1)).toEqual({ action: "replace", reason: null, requires: [] });
+    agreesWithPlanImport(completed, ROUTES);
+  });
+
+  it("names the options a replacement needs, also for a translation whose document needs one, and counts them per choice", () => {
+    const rows: PlanRow[] = [
+      page(0, 1, [], { status: "changed", existingId: id(1) }),
+      page(1, 2, [], { status: "changed", existingId: id(2), broken }),
+      page(2, 3, [], { status: "changed", existingId: id(3), hiddenBlocks: hidden }),
+      page(3, 4, [], { status: "conflict", reason: "locked", existingId: id(4), broken, hiddenBlocks: hidden }),
+      page(4, 5, [], { broken }),
+      page(5, 5, [], {}, "en"),
+      { n: 6, area: "users", collection: null, locale: null, sourceId: id(60), check: { status: "changed", existingId: id(61) } },
+      page(7, 6, [], { status: "unchanged", existingId: id(6) }),
+    ];
+    const { entries, summary } = planOverwrite(rows, ROUTES);
+    expect([0, 1, 2, 3, 4, 5, 6, 7].map((n) => entries.get(n))).toEqual([
+      { action: "replace", reason: null, requires: [] },
+      { action: "replace", reason: null, requires: ["includeBroken"] },
+      { action: "replace", reason: null, requires: ["removeHiddenBlocks"] },
+      { action: "replace", reason: null, requires: ["includeBroken", "removeHiddenBlocks"] },
+      { action: "write", reason: null, requires: ["includeBroken"] },
+      { action: "write", reason: null, requires: ["includeBroken"] },
+      { action: "replace", reason: null, requires: [] },
+      { action: "unchanged", reason: null, requires: [] },
+    ]);
+    expect(summary.total).toEqual({ neither: 2, includeBroken: 3, removeHiddenBlocks: 3, both: 5 });
+    expect(summary.areas).toEqual({ "content.pages": { neither: 1, includeBroken: 2, removeHiddenBlocks: 2, both: 4 }, users: { neither: 1, includeBroken: 1, removeHiddenBlocks: 1, both: 1 } });
+    agreesWithPlanImport(rows, ROUTES);
   });
 });
