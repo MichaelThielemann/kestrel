@@ -459,6 +459,9 @@ section and later are checked against the rule reference.
   `validate.check`, `$` or `$.rows[1]` for the core). A client reads the field instead of the message text.
   `validateSchema()` takes an optional third argument that collects the refused keys, and the module's `Validator`
   gains `inspect()`, which returns the verdict of `check()` plus that list; `validate@1` is unchanged.
+- `core`, `migrations-default`: the boot error code `pending-migrations`. A `migrations/default` in mode `check` with a
+  migration still pending refuses to start with it, naming the pending ids as before, so a host can tell this refusal
+  from any other failed `setup()`, which carries `setup-failed`.
 - `kestrel-ops`: a backup records the `siteId` of `<prefix>replica.json` in its manifest next to `env`. `restore` and
   `update rollback` compare it with the marker of the environment's replica before they stop the app, and
   `update deploy` refuses a marker that holds no readable `siteId` before it stops the app. A marker that names

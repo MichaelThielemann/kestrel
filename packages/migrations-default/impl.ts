@@ -6,6 +6,7 @@ import type { ApplyResult, LedgerEntry, Migration, MigrationContext, Migrations,
 import type { Document, Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Validate } from "@michaelthielemann/kestrel-contracts/validate";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import type { Err } from "@michaelthielemann/kestrel/result";
 import { deepEqual } from "@michaelthielemann/kestrel-contracts/helpers/guards";
@@ -275,7 +276,7 @@ export async function createMigrations(
       if (isErr(pending)) throw new Error(pending.error.message);
       if (pending.value.length === 0) return;
       const names = pending.value.map((p) => `${p.id} (${p.collection})`).join(", ");
-      throw new Error(`migrations: ${pending.value.length} pending migration(s): ${names} — set mode "apply" to run them`);
+      throw new KestrelBootError("migrations/default", `migrations: ${pending.value.length} pending migration(s): ${names} — set mode "apply" to run them`, "pending-migrations");
     }
     const applied = await apply();
     if (isErr(applied)) throw new Error(applied.error.message);

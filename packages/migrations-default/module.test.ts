@@ -109,6 +109,10 @@ describe("migrations/default boot modes", () => {
     await expect(boot(migrations, { mode: "check" })).rejects.toThrow('migrations: 2 pending migration(s): m1 (pages), m2 (pages) — set mode "apply" to run them');
   });
 
+  it('mode "check" rejects setup() with the boot error code pending-migrations, named for the module', async () => {
+    await expect(boot([{ id: "m1", collection: "pages", up: () => null }], { mode: "check" })).rejects.toMatchObject({ code: "pending-migrations", module: module.name });
+  });
+
   it('mode "off" boots without applying anything', async () => {
     const up = vi.fn(() => null);
     const { instance } = await boot([{ id: "m1", collection: "pages", up }], { mode: "off" });

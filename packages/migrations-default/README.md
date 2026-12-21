@@ -12,7 +12,7 @@ one migration emits exactly one `migrations.applied` with the applied ids and to
 document count.
 Config: `migrations` (`{ id, collection, up }[]`, `id` matching `^[A-Za-z0-9][A-Za-z0-9._-]*$`,
 unique, `collection` naming a type in `content.model().types` — otherwise boot fails), `mode`
-(`"apply"` default, `"check"` fails boot listing what's pending, `"off"` runs nothing at boot),
+(`"apply"` default, `"check"` fails boot with the boot error code `pending-migrations`, listing what's pending, `"off"` runs nothing at boot),
 `chunk` (paging size, default 50).
 Steps: `migrations.list` (`{ applied, pending }`), `migrations.apply` (`payload.dry === true` reports
 changes without writing), `migrations.upgrade:<collection>`. The first two write `result` and read nothing. `apply` answers `CONFLICT` (409)

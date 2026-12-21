@@ -6,6 +6,7 @@ import type { ApplyResult, LedgerEntry, Migration, MigrationContext, MigrationsE
 import type { Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import { isKestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import type { Validate, Validation } from "@michaelthielemann/kestrel-contracts/validate";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
@@ -428,6 +429,13 @@ describe("migrations/default runBoot", () => {
     ];
     const { migrations: m } = await createTestMigrations({ migrations });
     await expect(m.runBoot("check")).rejects.toThrow('migrations: 2 pending migration(s): m1 (pages), m2 (pages) — set mode "apply" to run them');
+  });
+
+  it('mode "check" refuses with the boot error code pending-migrations, so a host can tell it from any other failure', async () => {
+    const { migrations: m } = await createTestMigrations({ migrations: [{ id: "m1", collection: "pages", up: () => null }] });
+    const error: unknown = await m.runBoot("check").then(() => undefined, (e: unknown) => e);
+    expect(isKestrelBootError(error)).toBe(true);
+    expect(error).toMatchObject({ code: "pending-migrations", module: "migrations/default" });
   });
 
   it('mode "off" applies nothing', async () => {
