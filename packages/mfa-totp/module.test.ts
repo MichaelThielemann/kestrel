@@ -142,7 +142,7 @@ describe("mfa/totp at boot", () => {
         triggers: [{ http: "POST /login", pipeline: "login" }, { http: "POST /login/second-factor", pipeline: "setup" }, { http: "DELETE /users/:id/second-factor", pipeline: "reset" }],
         http: null,
       },
-      modules: [persistence, authnMulti, authzRoles, module],
+      modules: { "@michaelthielemann/kestrel-persistence-sqlite": persistence, "@michaelthielemann/kestrel-authn-multi": authnMulti, "@michaelthielemann/kestrel-authz-roles": authzRoles, "@michaelthielemann/kestrel-mfa-totp": module },
       pipelines: [
         definePipeline({ name: "login", steps: ["authn.login", "mfa.check"] }),
         definePipeline({ name: "setup", steps: ["mfa.startSetup"] }),
@@ -170,7 +170,7 @@ describe("mfa/totp at boot", () => {
         triggers: [{ http: "POST /login", pipeline: "login" }],
         http: null,
       },
-      modules: [persistence, authnMulti, module],
+      modules: { "@michaelthielemann/kestrel-persistence-sqlite": persistence, "@michaelthielemann/kestrel-authn-multi": authnMulti, "@michaelthielemann/kestrel-mfa-totp": module },
       pipelines: [definePipeline({ name: "login", steps })],
       logger: { ...silentLogger, warn: (message) => warnings.push(message) },
     });

@@ -127,7 +127,16 @@ async function boot(pipelines: PipelineDefinition[] = PIPELINES, collections: Re
       triggers: extras.triggers ?? [],
       http: null,
     },
-    modules: [persistenceModule, contentModule, ...(authz ? [authzModule] : []), testAuthn, testRestore, testJob, module, ...(events ? [eventsModule, eventsDirect, revisionsModule] : [])],
+    modules: {
+      "@michaelthielemann/kestrel-persistence-sqlite": persistenceModule,
+      "@michaelthielemann/kestrel-content-default": contentModule,
+      ...(authz ? { "@michaelthielemann/kestrel-authz-roles": authzModule } : {}),
+      "./authn.ts": testAuthn,
+      "./restore.ts": testRestore,
+      "./job.ts": testJob,
+      "@michaelthielemann/kestrel-workflow-default": module,
+      ...(events ? { "@michaelthielemann/kestrel-events-inmemory": eventsModule, "@michaelthielemann/kestrel-events-direct": eventsDirect, "@michaelthielemann/kestrel-revisions-default": revisionsModule } : {}),
+    },
     pipelines,
     logger: silentLogger,
   });
@@ -431,7 +440,7 @@ describe("workflow/default schedules in a booted instance", () => {
         triggers: [],
         http: null,
       },
-      modules: [persistenceModule, contentModule, authzModule, testAuthn, testRestore, flakyEvents, module],
+      modules: { "@michaelthielemann/kestrel-persistence-sqlite": persistenceModule, "@michaelthielemann/kestrel-content-default": contentModule, "@michaelthielemann/kestrel-authz-roles": authzModule, "./authn.ts": testAuthn, "./restore.ts": testRestore, "./flaky.ts": flakyEvents, "@michaelthielemann/kestrel-workflow-default": module },
       pipelines: SCHEDULING.filter((pipeline) => pipeline.name !== "runScheduledPagesTransition" && pipeline.name !== "pageRevisions"),
       logger: silentLogger,
     });

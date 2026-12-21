@@ -4,7 +4,7 @@ import { isRecord } from "./guards.ts";
 import type { Rule, RuleContext } from "./plugin.ts";
 import type { Finding, FindingLocation } from "./report.ts";
 import { parseModule, queryKeysRead, stepScopes } from "./queryReads.ts";
-import { fileForPipeline, hasModule, infoFinding, localModuleFiles, pipelinesTriggeredBy, upgradingDocs } from "./ruleHelpers.ts";
+import { configuredModules, fileForPipeline, hasModule, infoFinding, localModuleFiles, pipelinesTriggeredBy, upgradingDocs } from "./ruleHelpers.ts";
 
 interface LocalStep {
   module: string;
@@ -35,7 +35,7 @@ function localSteps(ctx: RuleContext): Map<string, LocalStep> {
   const files = new Map(localModuleFiles(ctx));
   const roots = new Map<string, AstNode | undefined>();
   const steps = new Map<string, LocalStep>();
-  for (const mod of ctx.project.input.modules) {
+  for (const mod of configuredModules(ctx.project.input)) {
     const file = files.get(mod.name);
     if (file === undefined) continue;
     if (!roots.has(file)) {

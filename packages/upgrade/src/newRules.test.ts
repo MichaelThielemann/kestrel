@@ -53,9 +53,11 @@ function contextFor(project: LoadedProject, options: { check?: BootCheck; answer
 async function project(options: { configModules?: Array<{ use: string; config?: Record<string, unknown>; defaults?: { from: string; values: Record<string, unknown> } }>; triggers?: unknown[]; pipelines?: PipelineDefinition[]; pipelineFiles?: Record<string, string>; modules?: ModuleDefinition[]; moduleFiles?: Record<string, string> }): Promise<LoadedProject> {
   const configFile = join(dir, "kestrel.config.ts");
   await writeFile(configFile, "export default defineConfig({});\n");
+  const entries = options.configModules ?? [];
+  const loaded = Object.fromEntries((options.modules ?? []).map((mod, i) => [entries[i]?.use ?? `./loaded-${i}.ts`, mod]));
   return {
     // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion
-    input: { config: { modules: options.configModules ?? [], triggers: (options.triggers ?? []) as never }, modules: options.modules ?? [], pipelines: options.pipelines ?? [] },
+    input: { config: { modules: [...entries, ...Object.keys(loaded).filter((use) => !entries.some((e) => e.use === use)).map((use) => ({ use }))], triggers: (options.triggers ?? []) as never }, modules: loaded, pipelines: options.pipelines ?? [] },
     kind: "backend",
     configFile,
     moduleFiles: new Map(Object.entries(options.moduleFiles ?? {})),

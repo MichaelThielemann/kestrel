@@ -74,7 +74,7 @@ async function document() {
       ],
       http: null,
     },
-    modules: [records],
+    modules: { "./records": records },
     pipelines: [
       definePipeline({ name: "getRecord", steps: ["records.get", "records.cutItem"] }),
       definePipeline({ name: "listRecords", steps: ["records.list", "records.cutList"] }),

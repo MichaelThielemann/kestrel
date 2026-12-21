@@ -122,7 +122,7 @@ async function server(options: { mfa?: boolean; blockFields?: string[]; jobSteps
       triggers: [...derived.triggers, ...http, { http: "POST /auth/logout", pipeline: "logout" }, { http: "GET /whoami", pipeline: "whoami" }],
       http: { port: 0 },
     },
-    modules: [persistenceModule, blobstore, contentModule, referencesModule, authzModule, authnModule, ...(options.mfa === true ? [mfaModule] : []), eventsInmemory, eventsQueue, transferModule],
+    modules: { persistence: persistenceModule, blobstore, content: contentModule, references: referencesModule, authz: authzModule, authn: authnModule, ...(options.mfa === true ? { mfa: mfaModule } : {}), events: eventsInmemory, queue: eventsQueue, transfer: transferModule },
     pipelines: [
       ...SAVE,
       ...READ,

@@ -139,7 +139,15 @@ async function bootMedia(options: { delivery: "direct" | "queue"; publicCopy: bo
       triggers: options.triggers ?? [],
       http: null,
     },
-    modules: [persistence, blobstore(blobs, hooks), eventsInmemory, options.delivery === "direct" ? eventsDirect : eventsQueue, sanitizeSvg, media, importer],
+    modules: {
+      "./persistence.ts": persistence,
+      "./blobstore.ts": blobstore(blobs, hooks),
+      "@michaelthielemann/kestrel-events-inmemory": eventsInmemory,
+      [delivery.use]: options.delivery === "direct" ? eventsDirect : eventsQueue,
+      "@michaelthielemann/kestrel-sanitize-svg": sanitizeSvg,
+      "@michaelthielemann/kestrel-media-default": media,
+      "./importer.ts": importer,
+    },
     pipelines: options.pipelines,
     logger: silentLogger,
   });

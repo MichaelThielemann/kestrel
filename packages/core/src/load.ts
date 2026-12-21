@@ -59,9 +59,10 @@ export async function loadModule(root: string, entry: { use: string }): Promise<
   return def;
 }
 
-export async function loadModules(root: string, config: KestrelConfigInput): Promise<ModuleDefinition[]> {
-  const out: ModuleDefinition[] = [];
-  for (const entry of config.modules) out.push(await loadModule(root, entry));
+/** Loads every module `config.modules` lists, keyed by the entry's `use`: the shape `BootInput.modules` takes. */
+export async function loadModules(root: string, config: KestrelConfigInput): Promise<Record<string, ModuleDefinition>> {
+  const out: Record<string, ModuleDefinition> = {};
+  for (const entry of config.modules) out[entry.use] ??= await loadModule(root, entry);
   return out;
 }
 

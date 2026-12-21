@@ -102,7 +102,7 @@ const pipelines = [
 ];
 
 async function generate(mountPath?: string) {
-  const kestrel = await boot({ config, modules: [demo], pipelines, logger: silentLogger });
+  const kestrel = await boot({ config, modules: { "./demo": demo }, pipelines, logger: silentLogger });
   return boundaryCast<OpenApiDocument>(generateOpenApi(kestrel, { title: "t", version: "1.0.0", servers: ["http://localhost:3000"], ...(mountPath === undefined ? {} : { mountPath }) }), "json");
 }
 
@@ -256,7 +256,7 @@ describe("kestrel-openapi required query parameters", () => {
       steps: () => ({ save: pass }),
       describe: () => ({ save: { summary: "Save", reads: [], writes: [], query: { locale: { type: "string" }, expectedUpdatedAt: { type: "integer", minimum: 0 } }, requiredQuery: ["expectedUpdatedAt"] } }),
     });
-    const kestrel = await boot({ config: { modules: [{ use: "./guarded", config: {} }], triggers: [{ http: "PUT /notes/:id", pipeline: "saveNote" }], http: null }, modules: [guarded], pipelines: [definePipeline({ name: "saveNote", steps: ["guarded.save"] })], logger: silentLogger });
+    const kestrel = await boot({ config: { modules: [{ use: "./guarded", config: {} }], triggers: [{ http: "PUT /notes/:id", pipeline: "saveNote" }], http: null }, modules: { "./guarded": guarded }, pipelines: [definePipeline({ name: "saveNote", steps: ["guarded.save"] })], logger: silentLogger });
     const doc = boundaryCast<OpenApiDocument>(generateOpenApi(kestrel, { title: "t", version: "1.0.0" }), "json");
     expect(doc.paths["/notes/{id}"]?.put?.parameters).toEqual([
       { name: "id", in: "path", required: true, schema: { type: "string" } },

@@ -28,7 +28,7 @@ const config = {
 async function booted(extra: Array<{ mod: Parameters<typeof boot>[0]["modules"][number]; use: string }> = []): Promise<Kestrel> {
   return boot({
     config: { ...config, modules: [...config.modules, ...extra.map((e) => ({ use: e.use, config: {} }))] },
-    modules: [store, ...extra.map((e) => e.mod)],
+    modules: { "./modules/store.ts": store, ...Object.fromEntries(extra.map((e) => [e.use, e.mod])) },
     pipelines: [],
     logger: silentLogger,
   });
@@ -94,7 +94,7 @@ describe("kestrel.health()", () => {
     });
     const kestrel = await boot({
       config: { ...config, modules: [...config.modules, { use: "./watcher-throwing.ts", config: {} }] },
-      modules: [store, throwing],
+      modules: { "./modules/store.ts": store, "./watcher-throwing.ts": throwing },
       pipelines: [],
       logger,
     });
@@ -146,7 +146,7 @@ describe("http.healthPath", () => {
   async function served(): Promise<{ kestrel: Kestrel; base: string }> {
     const kestrel = await boot({
       config: { ...config, modules: [...config.modules, { use: "./watcher-switchable.ts", config: {} }], http: { port: 0 } },
-      modules: [store, watched],
+      modules: { "./modules/store.ts": store, "./watcher-switchable.ts": watched },
       pipelines: [],
       logger: silentLogger,
     });

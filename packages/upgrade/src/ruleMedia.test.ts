@@ -38,7 +38,7 @@ async function project(
   const pipelineFiles = extra.withPipelinesDir === true ? [{ file: join(dir, "pipelines", "existing.ts"), pipelines: ["existing"] }] : [];
   return {
     // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion
-    input: { config: { modules, triggers: (extra.triggers ?? []) as never }, modules: [], pipelines: extra.pipelines ?? [] },
+    input: { config: { modules, triggers: (extra.triggers ?? []) as never }, modules: {}, pipelines: extra.pipelines ?? [] },
     kind: "backend",
     configFile,
     moduleFiles: new Map(Object.entries(extra.moduleFiles ?? {})),

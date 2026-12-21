@@ -8,7 +8,16 @@ import migrationsDefault from "@michaelthielemann/kestrel-migrations-default";
 import persistenceSqlite from "@michaelthielemann/kestrel-persistence-sqlite";
 import siteDefault from "@michaelthielemann/kestrel-site-default";
 
-const modules = [eventsInmemory, eventsDirect, persistenceSqlite, authnSingle, authzRoles, contentDefault, siteDefault, migrationsDefault] as const;
+const modules = {
+  "@michaelthielemann/kestrel-events-inmemory": eventsInmemory,
+  "@michaelthielemann/kestrel-events-direct": eventsDirect,
+  "@michaelthielemann/kestrel-persistence-sqlite": persistenceSqlite,
+  "@michaelthielemann/kestrel-authn-single": authnSingle,
+  "@michaelthielemann/kestrel-authz-roles": authzRoles,
+  "@michaelthielemann/kestrel-content-default": contentDefault,
+  "@michaelthielemann/kestrel-site-default": siteDefault,
+  "@michaelthielemann/kestrel-migrations-default": migrationsDefault,
+} as const;
 
 export default modules;
 export type KnownStep = StepCatalogue<typeof modules>;

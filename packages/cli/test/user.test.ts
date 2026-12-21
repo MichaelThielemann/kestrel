@@ -21,7 +21,7 @@ async function loginInCwd(dir: string, username: string, password: string): Prom
   const modules = await loadModules(dir, config);
   const wanted = ["@michaelthielemann/kestrel-persistence-sqlite", "@michaelthielemann/kestrel-authn-multi"];
   const uses = config.modules.filter((m) => wanted.includes(m.use));
-  const kestrel = await boot({ config: { ...config, modules: uses, triggers: [], http: null }, modules: modules.filter((_, i) => wanted.includes(config.modules[i]?.use ?? "")), pipelines: [], root: dir, logger: silentLogger });
+  const kestrel = await boot({ config: { ...config, modules: uses, triggers: [], http: null }, modules, pipelines: [], root: dir, logger: silentLogger });
   try {
     const authn: Authn = kestrel.contracts.get(AUTHN);
     const session = await authn.login({ username, password });
@@ -92,7 +92,7 @@ describe("kestrel user set-password", { timeout: 120_000 }, () => {
       const config = await loadConfig(join(dir, "kestrel.config.ts"));
       const modules = await loadModules(dir, config);
       const wanted = ["@michaelthielemann/kestrel-persistence-sqlite", "@michaelthielemann/kestrel-authn-multi"];
-      const server = await boot({ config: { ...config, modules: config.modules.filter((m) => wanted.includes(m.use)), triggers: [], http: null }, modules: modules.filter((_, i) => wanted.includes(config.modules[i]?.use ?? "")), pipelines: [], root: dir, logger: silentLogger });
+      const server = await boot({ config: { ...config, modules: config.modules.filter((m) => wanted.includes(m.use)), triggers: [], http: null }, modules, pipelines: [], root: dir, logger: silentLogger });
       try {
         const result = await runWithInput(["user", "set-password", "admin"], "Held-Lock-Password-1\n", dir);
         expect(result.code).toBe(1);

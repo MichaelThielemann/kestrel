@@ -53,7 +53,7 @@ async function exampleOutputs(): Promise<ExampleOutputs> {
   const modules = await loadModules(example, config);
   const pipelines = await loadPipelines(example, config.pipelinesDir ?? "./pipelines");
   const logged: LogEntry[] = [];
-  const kestrel = await boot({ config: { ...config, http: null }, modules, pipelines, logger: collectingLogger(logged), root: example });
+  const kestrel = await boot({ config: { ...config, http: null }, modules: modules, pipelines, logger: collectingLogger(logged), root: example });
   try {
     const unexpectedWarnings = unexpectedBootWarnings(kestrel.warnings, ALLOWED_BOOT_WARNINGS);
     const remaining = unexpectedLogEntries(logged, kestrel.warnings);

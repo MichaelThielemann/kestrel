@@ -156,8 +156,7 @@ async function bootExample(options: Options): Promise<Example> {
   const reading: ReadingRenderer = { calls: [], failPaths: new Set(), delayMs: 0, hold: () => ({ reached: Promise.resolve(), release() {} }) };
   const loaded = await loadModules(root, { ...configInput, modules: modulesConfig.filter((m) => m.use !== "renderer/reading") });
   const readingModule = readingRendererModule(reading);
-  let next = 0;
-  const modules = modulesConfig.map((m) => (m.use === "renderer/reading" ? readingModule : loaded[next++]!));
+  const modules = { ...loaded, "renderer/reading": readingModule };
   const pipelines = await loadPipelines(root, "pipelines");
   pipelines.push(
     definePipeline({ name: "readSpeaker", steps: ["authn.identifyUser", "authz.require:speakers.read", "content.get:speakers?status=published"] }),

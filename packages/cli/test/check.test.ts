@@ -178,7 +178,7 @@ describe("kestrel check names a mixed package set", { timeout: 60_000 }, () => {
   it("finds a module that only the host package installs, not the project root", async () => {
     const dir = linkedProject("mixed-host", [IMAGES], { "example-host": "1.0.0" });
     const engine = `^${boundaryCast<{ version: string }>(JSON.parse(readFileSync(join(CLI_DIR, "package.json"), "utf8")), "json").version.split(".")[0] ?? "0"}.0.0`;
-    const host = writePackage(dir, "example-host", "1.0.0", { kestrel: { plugin: "./plugin.mjs", pluginApi: 6, engine } });
+    const host = writePackage(dir, "example-host", "1.0.0", { kestrel: { plugin: "./plugin.mjs", pluginApi: 9, engine } });
     writeFileSync(
       join(host, "plugin.mjs"),
       `import { join } from "node:path";
@@ -186,7 +186,7 @@ import probe from "./module.mjs";
 export default () => ({
   kind: "example-host",
   detect: () => true,
-  load: async (_root, scratch) => ({ project: { input: { config: { modules: [{ use: "${IMAGES}", config: {} }], triggers: [] }, modules: [probe], pipelines: [] }, kind: "example-host", configFile: join(scratch, "host.config.ts"), moduleFiles: new Map(), pipelineFiles: [] }, issues: [] }),
+  load: async (_root, scratch) => ({ project: { input: { config: { modules: [{ use: "${IMAGES}", config: {} }], triggers: [] }, modules: { "${IMAGES}": probe }, pipelines: [] }, kind: "example-host", configFile: join(scratch, "host.config.ts"), moduleFiles: new Map(), pipelineFiles: [] }, issues: [] }),
 });
 `,
     );

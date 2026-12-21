@@ -59,7 +59,7 @@ describe("insights/default module steps via runPipeline", () => {
   it("readManifest answers the manifest with generatedAt once booted, readStats sees the runs", async () => {
     const kestrel = await boot({
       config: { modules: [{ use: "./probe.ts", config: {} }, { use: "@michaelthielemann/kestrel-insights", config: {} }], triggers: [{ http: "GET /pass", pipeline: "pass" }], http: null },
-      modules: [probe, module],
+      modules: { "./probe.ts": probe, "@michaelthielemann/kestrel-insights": module },
       pipelines: [definePipeline({ name: "pass", steps: ["probe.pass"] }), manifestPipeline, statsPipeline],
       logger: silentLogger,
       validateOutput: true,
@@ -89,7 +89,7 @@ describe("insights/default module steps via runPipeline", () => {
     });
     const kestrel = await boot({
       config: { modules: [{ use: "./withterminal.ts", config: {} }, { use: "@michaelthielemann/kestrel-insights", config: {} }], triggers: [], http: null },
-      modules: [withTerminal, module],
+      modules: { "./withterminal.ts": withTerminal, "@michaelthielemann/kestrel-insights": module },
       pipelines: [definePipeline({ name: "maybe", steps: ["withterminal.maybe"] }), manifestPipeline],
       logger: silentLogger,
       validateOutput: true,
@@ -116,7 +116,7 @@ describe("insights/default module steps via runPipeline", () => {
     });
     const kestrel = await boot({
       config: { modules: [{ use: "./withanonymous.ts", config: {} }, { use: "@michaelthielemann/kestrel-insights", config: {} }], triggers: [], http: null },
-      modules: [withAnonymous, module],
+      modules: { "./withanonymous.ts": withAnonymous, "@michaelthielemann/kestrel-insights": module },
       pipelines: [definePipeline({ name: "serveIt", steps: ["withanonymous.serve"] }), manifestPipeline],
       logger: silentLogger,
       validateOutput: true,
@@ -147,7 +147,7 @@ describe("insights/default module steps via runPipeline", () => {
     });
     const kestrel = await boot({
       config: { modules: [{ use: "./withnarrows.ts", config: {} }, { use: "@michaelthielemann/kestrel-insights", config: {} }], triggers: [], http: null },
-      modules: [withNarrows, module],
+      modules: { "./withnarrows.ts": withNarrows, "@michaelthielemann/kestrel-insights": module },
       pipelines: [definePipeline({ name: "readIt", steps: ["withnarrows.produce", "withnarrows.cut"] }), manifestPipeline],
       logger: silentLogger,
       validateOutput: true,
@@ -175,7 +175,7 @@ describe("insights/default module steps via runPipeline", () => {
     });
     const kestrel = await boot({
       config: { modules: [{ use: "./probe2.ts", config: {} }, { use: "@michaelthielemann/kestrel-insights", config: {} }], triggers: [], http: null },
-      modules: [probeOptional, module],
+      modules: { "./probe2.ts": probeOptional, "@michaelthielemann/kestrel-insights": module },
       pipelines: [definePipeline({ name: "pass2", steps: ["probe2.pass"] }), manifestPipeline],
       logger: silentLogger,
       validateOutput: true,

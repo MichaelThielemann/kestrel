@@ -250,7 +250,7 @@ describe("events/direct in a booted instance", () => {
         triggers: [{ http: "POST /raise", pipeline: "raise" }, { event: "thing.happened", pipeline: "onThing" }],
         http: null,
       },
-      modules: [busModule, module, probe],
+      modules: { "@michaelthielemann/kestrel-events-inmemory": busModule, "@michaelthielemann/kestrel-events-direct": module, "./probe.ts": probe },
       pipelines: [
         definePipeline({ name: "raise", steps: ["events.emit:thing.happened", "events.relay"] }),
         definePipeline({ name: "onThing", steps: ["probe.boom"] }),

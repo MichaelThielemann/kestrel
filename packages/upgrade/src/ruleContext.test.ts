@@ -14,7 +14,7 @@ afterEach(async () => {
 
 function project(): LoadedProject {
   return {
-    input: { config: { modules: [{ use: "@acme/kestrel-archive", config: {} }], triggers: [] }, modules: [], pipelines: [] },
+    input: { config: { modules: [{ use: "@acme/kestrel-archive", config: {} }], triggers: [] }, modules: {}, pipelines: [] },
     kind: "custom-host",
     configFile: join(dir, "host.config.ts"),
     moduleFiles: new Map(),

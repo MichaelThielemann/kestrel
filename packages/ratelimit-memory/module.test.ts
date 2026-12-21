@@ -54,7 +54,7 @@ describe("ratelimit/memory behind the core http server", () => {
         triggers: [{ http: "POST /login", pipeline: "login" }],
         http: { port: 0, trustedHeader: "X-Real-IP", trustedProxies: ["192.0.2.1"] },
       },
-      modules: [module],
+      modules: { "./ratelimit": module },
       pipelines: [definePipeline({ name: "login", steps: ["ratelimit.check:login"] })],
       logger: silentLogger,
     });

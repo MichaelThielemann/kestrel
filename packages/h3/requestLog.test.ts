@@ -71,7 +71,7 @@ async function listen(runner: KestrelRunner, options: KestrelHandlerOptions, ser
 }
 
 async function serve(options: KestrelHandlerOptions = {}, serverOptions: ServerOptions = {}): Promise<string> {
-  kestrel = await boot({ config, modules: [notes], pipelines, logger: silentLogger });
+  kestrel = await boot({ config, modules: { "./notes": notes }, pipelines, logger: silentLogger });
   return listen(kestrel, options, serverOptions);
 }
 
@@ -209,7 +209,7 @@ describe("kestrel-h3 request log", () => {
 
   it("writes a line with status 500 when the handler throws, and rethrows", async () => {
     const { logger, lines } = collectingLogger();
-    kestrel = await boot({ config, modules: [notes], pipelines, logger: silentLogger });
+    kestrel = await boot({ config, modules: { "./notes": notes }, pipelines, logger: silentLogger });
     const failing: KestrelRunner = { triggers: kestrel.triggers, run: () => Promise.reject(new Error("store gone")) };
     const base = await listen(failing, { logger });
     const res = await fetch(`${base}/notes/1?token=query-secret`, { headers: { "x-request-id": "req-500" } });
@@ -223,7 +223,7 @@ describe("kestrel-h3 request log", () => {
   it("writes the line on error from status 500 and on info below", async () => {
     const levels: string[] = [];
     const logger: Logger = { step() {}, info: (m) => levels.push(`info ${m}`), warn() {}, error: (m) => levels.push(`error ${m}`) };
-    kestrel = await boot({ config, modules: [notes], pipelines, logger: silentLogger });
+    kestrel = await boot({ config, modules: { "./notes": notes }, pipelines, logger: silentLogger });
     const unavailable: KestrelRunner = { triggers: kestrel.triggers, run: async (pipeline) => ({ runId: "run-2", status: pipeline === "echo" ? 503 : 200, result: {} }) };
     const base = await listen(unavailable, { logger });
     expect((await fetch(`${base}/nowhere`)).status).toBe(404);
@@ -234,7 +234,7 @@ describe("kestrel-h3 request log", () => {
   it("writes the line of a throwing handler on error", async () => {
     const levels: string[] = [];
     const logger: Logger = { step() {}, info: (m) => levels.push(`info ${m}`), warn() {}, error: (m) => levels.push(`error ${m}`) };
-    kestrel = await boot({ config, modules: [notes], pipelines, logger: silentLogger });
+    kestrel = await boot({ config, modules: { "./notes": notes }, pipelines, logger: silentLogger });
     const failing: KestrelRunner = { triggers: kestrel.triggers, run: () => Promise.reject(new Error("store gone")) };
     const base = await listen(failing, { logger });
     await fetch(`${base}/notes/1`);
@@ -243,7 +243,7 @@ describe("kestrel-h3 request log", () => {
 
   it("logs only the path of an absolute-form request target, without userinfo or host", async () => {
     const { logger, lines } = collectingLogger();
-    kestrel = await boot({ config, modules: [notes], pipelines, logger: silentLogger });
+    kestrel = await boot({ config, modules: { "./notes": notes }, pipelines, logger: silentLogger });
     const failing: KestrelRunner = { triggers: kestrel.triggers, run: () => Promise.reject(new Error("store gone")) };
     const base = await listen(failing, { logger });
     const target = (path: string) => `http://alice:hunter2@notes.test${path}?token=query-secret`;

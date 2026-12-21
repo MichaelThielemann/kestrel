@@ -47,7 +47,7 @@ async function booted(): Promise<Kestrel> {
       triggers: [{ http: "GET /pass", pipeline: "pass" }],
       http: null,
     },
-    modules: [probe, module],
+    modules: { "./probe.ts": probe, "@michaelthielemann/kestrel-insights": module },
     pipelines: [definePipeline({ name: "pass", steps: ["probe.pass"] }), definePipeline({ name: "deny", steps: ["probe.deny"] }), definePipeline({ name: "boom", steps: ["probe.boom"] }), definePipeline({ name: "hold", steps: ["probe.hold"] })],
     logger: silentLogger,
   });

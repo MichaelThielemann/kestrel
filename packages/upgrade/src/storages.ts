@@ -157,11 +157,11 @@ async function pluginConfigs(root: string, plugin: UpgradePlugin): Promise<Modul
     if (loaded.project === undefined) return `the "${plugin.kind}" plugin could not load the project${loaded.issues.length === 0 ? "" : `: ${loaded.issues.map((i) => i.message).join("; ")}`}`;
     const definitions = loaded.project.input.modules;
     const rebase = await scratchRebase(scratch.dir, root);
-    const modules = loaded.project.input.config.modules.map((entry, i): ConfiguredModule => ({
+    const modules = loaded.project.input.config.modules.map((entry): ConfiguredModule => ({
       use: entry.use,
       config: setupConfig(entry, rebase),
       definition: async () => {
-        const definition = definitions[i];
+        const definition = Object.hasOwn(definitions, entry.use) ? definitions[entry.use] : undefined;
         if (definition === undefined) throw new Error(`the "${plugin.kind}" plugin loaded no module for ${entry.use}`);
         return definition;
       },

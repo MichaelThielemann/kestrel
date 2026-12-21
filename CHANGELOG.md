@@ -9,6 +9,20 @@ section and later are checked against the rule reference.
 
 ### Breaking
 
+- `core`: `BootInput.modules` of `boot()` and `checkBoot()` is a record keyed by the `use` of the `config.modules` entry
+  that names the module, such as `{ "@michaelthielemann/kestrel-persistence-sqlite": persistenceSqlite }`, not a list
+  paired with `config.modules` by position; a list fails the boot once with `module-not-loaded`, saying so. `config.modules` alone decides what runs: a `use` without a key stops the
+  boot with `module-not-loaded`, naming it, and a key no entry lists is ignored. `loadModules()` returns the record, so
+  a host that passes its result straight to `boot()` is unaffected; one that built the list itself, mapped over the
+  loaded modules or indexed them by position keys them by `use` instead. `StepCatalogue` takes the record as well as a
+  list. The boot error codes `module-count` and `module-entry-mismatch` are gone: the order of the modules no longer
+  matters, so neither can occur.
+  Upgrade rule: none, by hand
+- `upgrade`: `PLUGIN_API_VERSION` is `9` and `PLUGIN_API_MIN` is `9`: `modules` of `LoadedProject.input`, a `BootInput`,
+  is the record keyed by `use`, and `sandboxBootInput()` takes and returns it. A host package declares
+  `"pluginApi": 9` or higher and builds its input that way; a host that declares less is reported as outdated and
+  not run.
+  Upgrade rule: none, by hand
 - `content-default`: `content.set` with `?expectedUpdatedAt=0`, and `GuardedWrites.set` with `expectedUpdatedAt: 0`,
   on a single type that was never stored creates the document; once one is stored it answers `CONFLICT` with
   `details: { reason: "stale", updatedAt }`, the stored value. Before, `0` like every other value answered the stale

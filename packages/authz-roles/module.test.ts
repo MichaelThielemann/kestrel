@@ -199,7 +199,7 @@ async function bootWithGatedPipelines(identity: Identity, anonymous: string[] = 
       triggers: [],
       http: null,
     },
-    modules: [probe, customGateModule, module],
+    modules: { "./probe.ts": probe, "./custom.ts": customGateModule, "@michaelthielemann/kestrel-authz-roles": module },
     pipelines: [
       definePipeline({ name: "gated", steps: ["probe.set", "authz.require:media.read"] }),
       definePipeline({ name: "mixed", steps: ["probe.set", "authz.require:pages.write", "authz.require:users.manage"] }),
@@ -259,7 +259,7 @@ describe("authz/roles: describePipelineAccess without an identity", () => {
         triggers: [],
         http: null,
       },
-      modules: [module],
+      modules: { "@michaelthielemann/kestrel-authz-roles": module },
       pipelines: [
         definePipeline({ name: "readPages", steps: ["authz.require:pages.read"] }),
         definePipeline({ name: "writePages", steps: ["authz.require:pages.write"] }),
@@ -287,7 +287,7 @@ describe("authz/roles: dataflow and step registration", () => {
         triggers: [],
         http: null,
       },
-      modules: [module],
+      modules: { "@michaelthielemann/kestrel-authz-roles": module },
       pipelines: [definePipeline({ name: "access", steps: ["authz.describePipelineAccess"] })],
       logger: silentLogger,
     });
@@ -304,7 +304,7 @@ describe("authz/roles: dataflow and step registration", () => {
           triggers: [],
           http: null,
         },
-        modules: [optionalIdentityModule(), module],
+        modules: { "./probe.ts": optionalIdentityModule(), "@michaelthielemann/kestrel-authz-roles": module },
         pipelines: [definePipeline({ name: "writePages", steps })],
         logger: silentLogger,
       });
@@ -329,7 +329,7 @@ describe("authz/roles: dataflow and step registration", () => {
           triggers: [],
           http: null,
         },
-        modules: [module],
+        modules: { "@michaelthielemann/kestrel-authz-roles": module },
         pipelines: [definePipeline({ name: "legacy", steps: ["authz.describeAccess"] })],
         logger: silentLogger,
       }),
@@ -359,7 +359,7 @@ describe("authz/roles config: anonymous permissions", () => {
       await expect(
         bootKestrel({
           config: { modules: [{ use: "@michaelthielemann/kestrel-authz-roles", config: { roles: {}, anonymous } }], triggers: [], http: null },
-          modules: [module],
+          modules: { "@michaelthielemann/kestrel-authz-roles": module },
           pipelines: [definePipeline({ name: "access", steps: ["authz.listRoles"] })],
           logger: silentLogger,
         }),
@@ -459,7 +459,7 @@ async function bootRecords(authzConfig: Record<string, unknown>, pipelines: Pipe
       triggers: pipelines.map((p) => ({ http: `GET /${p.name}`, pipeline: p.name })),
       http: null,
     },
-    modules: [recordsModule(), module],
+    modules: { "./records.ts": recordsModule(), "@michaelthielemann/kestrel-authz-roles": module },
     pipelines,
     logger: silentLogger,
     validateOutput,
@@ -701,7 +701,7 @@ async function bootRecordsSignedIn(authzConfig: Record<string, unknown>, pipelin
       triggers: pipelines.map((p) => ({ http: `GET /${p.name}`, pipeline: p.name })),
       http: null,
     },
-    modules: [recordsModule(), requireUserModule(), module],
+    modules: { "./records.ts": recordsModule(), "./authn.ts": requireUserModule(), "@michaelthielemann/kestrel-authz-roles": module },
     pipelines,
     logger: silentLogger,
     validateOutput: true,
@@ -712,7 +712,7 @@ describe("authz/roles: a pipeline whose write step a caller without an identity 
   const bootWrites = (authzConfig: Record<string, unknown>, steps: string[], route = "DELETE /records/:id") =>
     bootKestrel({
       config: { modules: [{ use: "./records.ts", config: {} }, { use: "./authn.ts", config: {} }, { use: "@michaelthielemann/kestrel-authz-roles", config: authzConfig }], triggers: [{ http: route, pipeline: "removeRecord" }], http: null },
-      modules: [recordsModule(), requireUserModule(), module],
+      modules: { "./records.ts": recordsModule(), "./authn.ts": requireUserModule(), "@michaelthielemann/kestrel-authz-roles": module },
       pipelines: [definePipeline({ name: "removeRecord", steps })],
       logger: silentLogger,
     });
@@ -768,7 +768,7 @@ describe("authz/roles: a publicWrites pipeline without ratelimit.check up front 
         triggers: [{ http: "POST /records", pipeline: "addRecord" }],
         http: null,
       },
-      modules: [recordsModule(), ...(withLimiter ? [rateLimitModule()] : []), module],
+      modules: { "./records.ts": recordsModule(), ...(withLimiter ? { "./ratelimit.ts": rateLimitModule() } : {}), "@michaelthielemann/kestrel-authz-roles": module },
       pipelines: [definePipeline({ name: "addRecord", steps })],
       logger: silentLogger,
     });

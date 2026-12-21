@@ -70,7 +70,7 @@ function writeProject(bound: string[], host: { plugin?: string; engine?: string 
   writeFileSync(join(target, "index.mjs"), TARGET);
   const hostDir = join(modules, "example-host");
   mkdirSync(hostDir, { recursive: true });
-  writeFileSync(join(hostDir, "package.json"), JSON.stringify({ name: "example-host", version: "1.0.0", type: "module", kestrel: { plugin: "./plugin.mjs", pluginApi: 6, engine: host.engine ?? `^${cliMajor()}.0.0` } }));
+  writeFileSync(join(hostDir, "package.json"), JSON.stringify({ name: "example-host", version: "1.0.0", type: "module", kestrel: { plugin: "./plugin.mjs", pluginApi: 9, engine: host.engine ?? `^${cliMajor()}.0.0` } }));
   writeFileSync(join(hostDir, "plugin.mjs"), host.plugin ?? hostPlugin(bound));
   writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "example-site", private: true, dependencies: { "example-host": "1.0.0", "@michaelthielemann/kestrel-ops": "*" } }));
   mkdirSync(join(dir, "marks"), { recursive: true });

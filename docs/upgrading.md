@@ -704,6 +704,30 @@ days your own policy names, or to the number of days of entries you want to keep
 [`audit/retention-days`](#audit-retention-days) finds the entry and asks for the number of days, so `kestrel upgrade fix`
 writes it for you; the boot warning stays the signal for a project that did not run it.
 
+### `boot()` takes its modules keyed by `use`
+
+`BootInput.modules` of `boot()` and `checkBoot()` is a record keyed by the `use` of the `config.modules` entry that names
+the module, not a list that is paired with `config.modules` by position:
+
+```ts
+await boot({
+  config,
+  modules: { "@michaelthielemann/kestrel-persistence-sqlite": persistenceSqlite, "./modules/notes.ts": notes },
+  pipelines,
+});
+```
+
+`config.modules` alone decides what runs and in which order. A `use` without a key stops the boot with
+`module-not-loaded`, naming it; a key no entry lists is ignored, so one registry of imported modules can serve every
+config. `loadModules()` returns the record, which a host that passes its result straight to `boot()` does not notice.
+A host that built the list itself keys each module by the `use` of its entry; one that mapped over the loaded modules
+maps over `Object.entries()` instead. `module-count` and `module-entry-mismatch` are gone, since the order of the
+modules no longer matters. `StepCatalogue` takes the record. `kestrel upgrade` has no rule for this: it is the call
+in the project's own code.
+
+A host package's plugin returns `LoadedProject.input` in the same shape. `PLUGIN_API_VERSION` is `9` and
+`PLUGIN_API_MIN` is `9`, so a host that declares a lower `pluginApi` is reported as outdated and not run.
+
 ### Host plugins: `readyPath`, `exportChecks` and `migrationSwitches` are gone
 
 The members of `OpsFacts` (the answer of a host plugin's `ops` hook) were deprecated in 6.1.0 and are removed in 7.0,
@@ -1693,7 +1717,7 @@ caller with its own UI.
 A host package registers its plugin with a `kestrel` field in its own `package.json`:
 
 ```json
-"kestrel": { "plugin": "./cli/plugin.mjs", "pluginApi": 4, "engine": "^6.0.0" }
+"kestrel": { "plugin": "./cli/plugin.mjs", "pluginApi": 9, "engine": "^6.0.0" }
 ```
 
 - `plugin` — a `.mjs` or `.js` file inside the package. Node does not strip types under
@@ -1904,9 +1928,10 @@ without running the CLI: `root` and `scratch` default to the directory of `proje
 `overrides` replaces any of them. A member `RuleContext` gains later gets its default there, so a
 test built on it keeps compiling.
 
-`PLUGIN_API_VERSION` is the version of this plugin API: `8`, which added `from` to `RuleContext` and
-`SourceRuleContext` and `type` to `DataContentField` (6.1.0 ships `7`, which added `Rule.since`, and
-6.0.x ships `6`). It covers every type
+`PLUGIN_API_VERSION` is the version of this plugin API: `9`, which keys `modules` of the `BootInput` in
+`LoadedProject.input` by the `use` of the `config.modules` entry instead of listing them in config order
+(`8` added `from` to `RuleContext` and `SourceRuleContext` and `type` to `DataContentField`, 6.1.0 ships `7`,
+which added `Rule.since`, and 6.0.x ships `6`). It covers every type
 `./plugin` exports, the ones a plugin returns to the engine as much as the ones it receives:
 `UpgradePlugin`, `LoadResult`, `LoadedProject`, `LoadIssue`, `PipelineFile`, `DataContentModel` and
 its parts, `SwitchEditsResult`, `Rule` with its `needs` values, `RuleContext`/`SourceRuleContext`, the
@@ -1916,8 +1941,8 @@ value is a new variant of `Rule`; each such addition raises the number by one. A
 an addition ignores a hook or member it does not know, so a plugin that relies on one compares
 `host.pluginApiVersion` first and reports the engine as too old instead. The number only grows: a
 new major of this package continues from the previous major's value and never resets it.
-`PLUGIN_API_MIN`, `4` in 6.0.0, is the lowest `pluginApi` the engine still runs; a major that removes
-an API member raises it.
+`PLUGIN_API_MIN`, `9` since 7.0.0 and `4` in 6.0.0, is the lowest `pluginApi` the engine still runs; a major that
+removes an API member raises it.
 
 `@michaelthielemann/kestrel-upgrade/codemods` exports the primitives a plugin's own `Rule` or locator
 writes edits with, so it never needs a second copy of this engine's own edit machinery:

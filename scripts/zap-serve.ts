@@ -33,7 +33,7 @@ const config: KestrelConfigInput = {
 };
 const modules = await loadModules(root, config);
 const pipelines = await loadPipelines(root, "pipelines");
-const kestrel = await boot({ config, modules, pipelines, root, logger: consoleLogger });
+const kestrel = await boot({ config, modules: modules, pipelines, root, logger: consoleLogger });
 mkdirSync(dirname(openapiFile), { recursive: true });
 writeFileSync(openapiFile, JSON.stringify(generateOpenApi(kestrel, { title: "Kestrel reference instance", version: "0.0.0" })));
 await kestrel.start();

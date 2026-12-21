@@ -26,23 +26,28 @@ function fail(message: string): number {
   return 2;
 }
 
-/** The indexes of the modules that provide the user module's contract, and of every module those need, in config order. */
-export function moduleClosure(modules: readonly ModuleDefinition[], contract: string): number[] {
-  const wanted = new Set<number>();
-  const visit = (name: string): void => {
-    modules.forEach((mod, index) => {
-      if (wanted.has(index) || !mod.provides.some((c) => c.name === name)) return;
-      wanted.add(index);
-      for (const required of mod.requires) visit(required.name);
-    });
-  };
-  visit(contract);
-  return [...wanted].sort((a, b) => a - b);
+interface ListedModule {
+  readonly use: string;
+  readonly module: ModuleDefinition;
 }
 
-function authnContract(modules: readonly ModuleDefinition[], indexes: readonly number[]): Contract<unknown> | undefined {
-  for (const index of indexes) {
-    const found = modules[index]?.provides.find((c) => c.name === AUTHN_CONTRACT);
+/** The `use` of every module that provides the user module's contract, and of every module those need, in config order. */
+export function moduleClosure(listed: readonly ListedModule[], contract: string): string[] {
+  const wanted = new Set<string>();
+  const visit = (name: string): void => {
+    for (const { use, module } of listed) {
+      if (wanted.has(use) || !module.provides.some((c) => c.name === name)) continue;
+      wanted.add(use);
+      for (const required of module.requires) visit(required.name);
+    }
+  };
+  visit(contract);
+  return listed.map((entry) => entry.use).filter((use) => wanted.has(use));
+}
+
+function authnContract(modules: Readonly<Record<string, ModuleDefinition>>, uses: readonly string[]): Contract<unknown> | undefined {
+  for (const use of uses) {
+    const found = modules[use]?.provides.find((c) => c.name === AUTHN_CONTRACT);
     if (found !== undefined) return found;
   }
   return undefined;
@@ -51,11 +56,15 @@ function authnContract(modules: readonly ModuleDefinition[], indexes: readonly n
 async function bootUsers(core: ProjectCore, root: string): Promise<{ users: UserAdmin; stop: () => Promise<unknown> } | { message: string }> {
   const config = await core.loadConfig(resolve(root, "kestrel.config.ts"));
   const modules = await core.loadModules(root, config);
-  const indexes = moduleClosure(modules, AUTHN_CONTRACT);
-  const contract = authnContract(modules, indexes);
+  const listed = config.modules.flatMap((entry) => {
+    const module = modules[entry.use];
+    return module === undefined ? [] : [{ use: entry.use, module }];
+  });
+  const uses = moduleClosure(listed, AUTHN_CONTRACT);
+  const contract = authnContract(modules, uses);
   if (contract === undefined) return { message: `no module of this project provides ${AUTHN_CONTRACT}` };
-  const subset: KestrelConfigInput = { ...config, modules: indexes.flatMap((i) => (config.modules[i] === undefined ? [] : [config.modules[i]])), triggers: [], http: null };
-  const kestrel = await core.boot({ config: subset, modules: indexes.flatMap((i) => (modules[i] === undefined ? [] : [modules[i]])), pipelines: [], logger: core.silentLogger, root });
+  const subset: KestrelConfigInput = { ...config, modules: config.modules.filter((entry) => uses.includes(entry.use)), triggers: [], http: null };
+  const kestrel = await core.boot({ config: subset, modules, pipelines: [], logger: core.silentLogger, root });
   const users = kestrel.contracts.get(contract);
   if (!isUserAdmin(users)) {
     await kestrel.stop();

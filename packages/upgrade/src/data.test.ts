@@ -93,7 +93,7 @@ async function pluginProjectRoot(): Promise<string> {
 }
 
 function emptyProject(root: string): LoadResult {
-  const project = { kind: "test-plugin", configFile: join(root, "kestrel.config.ts"), moduleFiles: new Map(), pipelineFiles: [], input: { config: { modules: [], triggers: [] }, modules: [], pipelines: [], root } };
+  const project = { kind: "test-plugin", configFile: join(root, "kestrel.config.ts"), moduleFiles: new Map(), pipelineFiles: [], input: { config: { modules: [], triggers: [] }, modules: {}, pipelines: [], root } };
   return { project: boundaryCast<LoadedProject>(project, "host"), issues: [] };
 }
 

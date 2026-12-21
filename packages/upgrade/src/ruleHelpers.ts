@@ -1,11 +1,19 @@
 import { isAbsolute, join, relative, sep } from "node:path";
-import { effectiveModuleConfig, type BootCheck, type BootProblem } from "@michaelthielemann/kestrel";
+import { effectiveModuleConfig, type BootCheck, type BootInput, type BootProblem, type ModuleDefinition } from "@michaelthielemann/kestrel";
 import type { RuleContext } from "./plugin.ts";
 import type { Edit, Finding, FindingLocation, Severity } from "./report.ts";
 import { useToken } from "./useToken.ts";
 import { toolVersion } from "./versions.ts";
 
 export { whereOf } from "./report.ts";
+
+/** The modules `config.modules` runs, in config order; a record entry no config entry names is not one of them. */
+export function configuredModules(input: BootInput): ModuleDefinition[] {
+  return input.config.modules.flatMap((entry) => {
+    const mod = Object.hasOwn(input.modules, entry.use) ? input.modules[entry.use] : undefined;
+    return mod === undefined ? [] : [mod];
+  });
+}
 
 /** The major of this engine: the kestrel major a project is upgraded to. */
 export const ENGINE_MAJOR = 6;
@@ -174,7 +182,7 @@ export function eventOfTrigger(ctx: RuleContext, pipeline: string): string[] {
 /** The loaded module owning a registered step name (`<prefix>.<key>`, prefix before the module's own `/`), if any. */
 export function moduleOwningStep(ctx: RuleContext, stepName: string): { name: string; file?: string } | undefined {
   const prefix = stepName.split(".")[0];
-  const mod = ctx.project.input.modules.find((m) => m.name.split("/")[0] === prefix);
+  const mod = configuredModules(ctx.project.input).find((m) => m.name.split("/")[0] === prefix);
   if (mod === undefined) return undefined;
   const file = ctx.project.moduleFiles.get(mod.name);
   return file === undefined ? { name: mod.name } : { name: mod.name, file };

@@ -40,25 +40,17 @@ interface BootCase {
 const cases: BootCase[] = [
   {
     code: "invalid-config",
-    build: () => ({ config: boundaryCast<KestrelConfigInput>({ modules: "not-an-array" }, "host"), modules: [], pipelines: [], logger: silentLogger }),
+    build: () => ({ config: boundaryCast<KestrelConfigInput>({ modules: "not-an-array" }, "host"), modules: {}, pipelines: [], logger: silentLogger }),
   },
   {
-    code: "module-count",
-    build: () => ({ config: { modules: [], triggers: [] }, modules: [simpleModule("solo/one")], pipelines: [], logger: silentLogger }),
+    code: "module-not-loaded",
+    build: () => ({ config: { modules: [{ use: "./solo-one" }, { use: "./solo-two" }], triggers: [] }, modules: { "./solo-one": simpleModule("solo/one") }, pipelines: [], logger: silentLogger }),
   },
   {
     code: "module-listed-twice",
     build: () => {
       const dup = simpleModule("dup/one");
-      return { config: { modules: [{ use: "./dup-one" }, { use: "./dup-one" }], triggers: [] }, modules: [dup, dup], pipelines: [], logger: silentLogger };
-    },
-  },
-  {
-    code: "module-entry-mismatch",
-    build: () => {
-      const modA = simpleModule("foo/a");
-      const modB = simpleModule("bar/b");
-      return { config: { modules: [{ use: "./bar-b" }, { use: "./foo-a" }], triggers: [] }, modules: [modA, modB], pipelines: [], logger: silentLogger };
+      return { config: { modules: [{ use: "./dup-one" }, { use: "./dup-one" }], triggers: [] }, modules: { "./dup-one": dup }, pipelines: [], logger: silentLogger };
     },
   },
   {
@@ -66,7 +58,7 @@ const cases: BootCase[] = [
     build: () => {
       const first = simpleModule("a/one", { provides: [A] });
       const second = simpleModule("a/two", { provides: [A] });
-      return { config: { modules: [{ use: "./a-one" }, { use: "./a-two" }], triggers: [] }, modules: [first, second], pipelines: [], logger: silentLogger };
+      return { config: { modules: [{ use: "./a-one" }, { use: "./a-two" }], triggers: [] }, modules: { "./a-one": first, "./a-two": second }, pipelines: [], logger: silentLogger };
     },
   },
   {
@@ -74,21 +66,21 @@ const cases: BootCase[] = [
     build: () => {
       const mod = simpleModule("a/one", { requires: [A], before: [A] });
       const provider = simpleModule("a/provider", { provides: [A] });
-      return { config: { modules: [{ use: "./a-one" }, { use: "./a-provider" }], triggers: [] }, modules: [mod, provider], pipelines: [], logger: silentLogger };
+      return { config: { modules: [{ use: "./a-one" }, { use: "./a-provider" }], triggers: [] }, modules: { "./a-one": mod, "./a-provider": provider }, pipelines: [], logger: silentLogger };
     },
   },
   {
     code: "missing-provider",
     build: () => {
       const consumer = simpleModule("a/consumer", { requires: [A] });
-      return { config: { modules: [{ use: "./a-consumer" }], triggers: [] }, modules: [consumer], pipelines: [], logger: silentLogger };
+      return { config: { modules: [{ use: "./a-consumer" }], triggers: [] }, modules: { "./a-consumer": consumer }, pipelines: [], logger: silentLogger };
     },
   },
   {
     code: "provides-itself",
     build: () => {
       const mod = simpleModule("a/one", { provides: [A], requires: [A] });
-      return { config: { modules: [{ use: "./a-one" }], triggers: [] }, modules: [mod], pipelines: [], logger: silentLogger };
+      return { config: { modules: [{ use: "./a-one" }], triggers: [] }, modules: { "./a-one": mod }, pipelines: [], logger: silentLogger };
     },
   },
   {
@@ -96,28 +88,28 @@ const cases: BootCase[] = [
     build: () => {
       const modA = simpleModule("a/one", { provides: [A], requires: [B] });
       const modB = simpleModule("b/one", { provides: [B], requires: [A] });
-      return { config: { modules: [{ use: "./a-one" }, { use: "./b-one" }], triggers: [] }, modules: [modA, modB], pipelines: [], logger: silentLogger };
+      return { config: { modules: [{ use: "./a-one" }, { use: "./b-one" }], triggers: [] }, modules: { "./a-one": modA, "./b-one": modB }, pipelines: [], logger: silentLogger };
     },
   },
   {
     code: "module-name-contract",
     build: () => {
       const mod = simpleModule("mismatch/name", { provides: [A] });
-      return { config: { modules: [{ use: "./mismatch-name" }], triggers: [] }, modules: [mod], pipelines: [], logger: silentLogger };
+      return { config: { modules: [{ use: "./mismatch-name" }], triggers: [] }, modules: { "./mismatch-name": mod }, pipelines: [], logger: silentLogger };
     },
   },
   {
     code: "invalid-module-config",
     build: () => {
       const mod = simpleModule("strict/one", { configSchema: z.object({ file: z.string() }).strict() });
-      return { config: { modules: [{ use: "./strict-one", config: { file: 42 } }], triggers: [] }, modules: [mod], pipelines: [], logger: silentLogger };
+      return { config: { modules: [{ use: "./strict-one", config: { file: 42 } }], triggers: [] }, modules: { "./strict-one": mod }, pipelines: [], logger: silentLogger };
     },
   },
   {
     code: "invalid-config-schema",
     build: () => {
       const mod = simpleModule("legacy/one", { configSchema: zod3ShapedSchema() });
-      return { config: { modules: [{ use: "./legacy-one", config: {} }], triggers: [] }, modules: [mod], pipelines: [], logger: silentLogger };
+      return { config: { modules: [{ use: "./legacy-one", config: {} }], triggers: [] }, modules: { "./legacy-one": mod }, pipelines: [], logger: silentLogger };
     },
   },
   {
@@ -128,7 +120,7 @@ const cases: BootCase[] = [
           throw new Error("boom");
         },
       });
-      return { config: { modules: [{ use: "./throwing-one" }], triggers: [] }, modules: [mod], pipelines: [], logger: silentLogger };
+      return { config: { modules: [{ use: "./throwing-one" }], triggers: [] }, modules: { "./throwing-one": mod }, pipelines: [], logger: silentLogger };
     },
   },
   {
@@ -139,7 +131,7 @@ const cases: BootCase[] = [
           throw new KestrelBootError("locking/one", "the database is in use by another process", "instance-locked");
         },
       });
-      return { config: { modules: [{ use: "./locking-one" }], triggers: [] }, modules: [mod], pipelines: [], logger: silentLogger };
+      return { config: { modules: [{ use: "./locking-one" }], triggers: [] }, modules: { "./locking-one": mod }, pipelines: [], logger: silentLogger };
     },
   },
   {
@@ -151,7 +143,7 @@ const cases: BootCase[] = [
           return {};
         },
       });
-      return { config: { modules: [{ use: "./a-one" }], triggers: [] }, modules: [mod], pipelines: [], logger: silentLogger };
+      return { config: { modules: [{ use: "./a-one" }], triggers: [] }, modules: { "./a-one": mod }, pipelines: [], logger: silentLogger };
     },
   },
   {
@@ -168,7 +160,7 @@ const cases: BootCase[] = [
         steps: () => ({ go: async (ctx: Context) => ok(ctx) }),
         describe: () => ({ go: { summary: "x", reads: ["1bad"], writes: [] } }),
       };
-      return { config: { modules: [{ use: "./bad-reads" }], triggers: [] }, modules: [mod], pipelines: [], logger: silentLogger };
+      return { config: { modules: [{ use: "./bad-reads" }], triggers: [] }, modules: { "./bad-reads": mod }, pipelines: [], logger: silentLogger };
     },
   },
   {
@@ -185,7 +177,7 @@ const cases: BootCase[] = [
         steps: () => ({ go: async (ctx: Context) => ok(ctx) }),
         describe: () => ({ go: { summary: "x", reads: [], writes: ["1bad"] } }),
       };
-      return { config: { modules: [{ use: "./bad-writes" }], triggers: [] }, modules: [mod], pipelines: [], logger: silentLogger };
+      return { config: { modules: [{ use: "./bad-writes" }], triggers: [] }, modules: { "./bad-writes": mod }, pipelines: [], logger: silentLogger };
     },
   },
   {
@@ -201,7 +193,7 @@ const cases: BootCase[] = [
         },
         steps: () => boundaryCast({ go: "not a function" }, "host"),
       };
-      return { config: { modules: [{ use: "./bad-step" }], triggers: [] }, modules: [mod], pipelines: [], logger: silentLogger };
+      return { config: { modules: [{ use: "./bad-step" }], triggers: [] }, modules: { "./bad-step": mod }, pipelines: [], logger: silentLogger };
     },
   },
   {
@@ -212,7 +204,7 @@ const cases: BootCase[] = [
           throw new Error("steps boom");
         },
       });
-      return { config: { modules: [{ use: "./throwing-steps" }], triggers: [] }, modules: [mod], pipelines: [], logger: silentLogger };
+      return { config: { modules: [{ use: "./throwing-steps" }], triggers: [] }, modules: { "./throwing-steps": mod }, pipelines: [], logger: silentLogger };
     },
   },
   {
@@ -220,7 +212,7 @@ const cases: BootCase[] = [
     build: () => {
       const first = simpleModule("dup/a", { steps: () => ({ go: async (ctx: Context) => ok(ctx) }), describe: () => ({ go: { summary: "x", reads: [], writes: [] } }) });
       const second = simpleModule("dup/b", { steps: () => ({ go: async (ctx: Context) => ok(ctx) }), describe: () => ({ go: { summary: "y", reads: [], writes: [] } }) });
-      return { config: { modules: [{ use: "./dup-a" }, { use: "./dup-b" }], triggers: [] }, modules: [first, second], pipelines: [], logger: silentLogger };
+      return { config: { modules: [{ use: "./dup-a" }, { use: "./dup-b" }], triggers: [] }, modules: { "./dup-a": first, "./dup-b": second }, pipelines: [], logger: silentLogger };
     },
   },
   {
@@ -237,7 +229,7 @@ const cases: BootCase[] = [
         steps: () => ({ go: async (ctx: Context) => ok(ctx) }),
         describe: () => ({}),
       };
-      return { config: { modules: [{ use: "./undescribed-one" }], triggers: [] }, modules: [mod], pipelines: [], logger: silentLogger };
+      return { config: { modules: [{ use: "./undescribed-one" }], triggers: [] }, modules: { "./undescribed-one": mod }, pipelines: [], logger: silentLogger };
     },
   },
   {
@@ -247,7 +239,7 @@ const cases: BootCase[] = [
         steps: () => ({ go: async (ctx: Context) => ok(ctx) }),
         describe: () => ({ go: () => ({ summary: "x", reads: [], writes: [] }) }),
       });
-      return { config: { modules: [{ use: "./bad-shape" }], triggers: [] }, modules: [mod], pipelines: [], logger: silentLogger };
+      return { config: { modules: [{ use: "./bad-shape" }], triggers: [] }, modules: { "./bad-shape": mod }, pipelines: [], logger: silentLogger };
     },
   },
   {
@@ -262,7 +254,7 @@ const cases: BootCase[] = [
           },
         }),
       });
-      return { config: { modules: [{ use: "./throwing-describe" }], triggers: [] }, modules: [mod], pipelines: [], logger: silentLogger };
+      return { config: { modules: [{ use: "./throwing-describe" }], triggers: [] }, modules: { "./throwing-describe": mod }, pipelines: [], logger: silentLogger };
     },
   },
   {
@@ -272,7 +264,7 @@ const cases: BootCase[] = [
         steps: () => ({ go: async (ctx: Context) => ok(ctx) }),
         describe: () => ({ go: { summary: "x", reads: [], writes: [] }, ghost: { summary: "y", reads: [], writes: [] } }),
       });
-      return { config: { modules: [{ use: "./extra-describe" }], triggers: [] }, modules: [mod], pipelines: [], logger: silentLogger };
+      return { config: { modules: [{ use: "./extra-describe" }], triggers: [] }, modules: { "./extra-describe": mod }, pipelines: [], logger: silentLogger };
     },
   },
   {
@@ -281,21 +273,21 @@ const cases: BootCase[] = [
       const mod = simpleModule("noop/one", { steps: () => ({ go: async (ctx: Context) => ok(ctx) }), describe: () => ({ go: { summary: "x", reads: [], writes: [] } }) });
       const p1 = definePipeline({ name: "dup", steps: ["noop.go"] });
       const p2 = definePipeline({ name: "dup", steps: ["noop.go"] });
-      return { config: { modules: [{ use: "./noop-one" }], triggers: [] }, modules: [mod], pipelines: [p1, p2], logger: silentLogger };
+      return { config: { modules: [{ use: "./noop-one" }], triggers: [] }, modules: { "./noop-one": mod }, pipelines: [p1, p2], logger: silentLogger };
     },
   },
   {
     code: "pipeline-empty",
     build: () => {
       const p: PipelineDefinition = { name: "empty", steps: [] };
-      return { config: { modules: [], triggers: [] }, modules: [], pipelines: [p], logger: silentLogger };
+      return { config: { modules: [], triggers: [] }, modules: {}, pipelines: [p], logger: silentLogger };
     },
   },
   {
     code: "unknown-step",
     build: () => {
       const p = definePipeline({ name: "usesUnknown", steps: ["nope.step"] });
-      return { config: { modules: [], triggers: [] }, modules: [], pipelines: [p], logger: silentLogger };
+      return { config: { modules: [], triggers: [] }, modules: {}, pipelines: [p], logger: silentLogger };
     },
   },
   {
@@ -304,7 +296,7 @@ const cases: BootCase[] = [
       const go = stepFactory((arg: string) => async (ctx: Context) => ok({ ...ctx, result: arg }));
       const mod = simpleModule("factory/one", { steps: () => ({ go }), describe: () => ({ go: () => ({ summary: "x", reads: [], writes: [] }) }) });
       const p = definePipeline({ name: "noArg", steps: ["factory.go"] });
-      return { config: { modules: [{ use: "./factory-one" }], triggers: [] }, modules: [mod], pipelines: [p], logger: silentLogger };
+      return { config: { modules: [{ use: "./factory-one" }], triggers: [] }, modules: { "./factory-one": mod }, pipelines: [p], logger: silentLogger };
     },
   },
   {
@@ -313,27 +305,27 @@ const cases: BootCase[] = [
       const scopeMod = simpleModule("scope/one", { atomicScope: async (_instance, _info, body) => ({ kind: "settled", verdict: await body() }) });
       const mod = simpleModule("unsafe/one", { steps: () => ({ go: async (ctx: Context) => ok(ctx) }), describe: () => ({ go: { summary: "x", reads: [], writes: [] } }) });
       const p = definePipeline({ name: "grouped", steps: [{ atomic: ["unsafe.go"] }] });
-      return { config: { modules: [{ use: "./scope-one" }, { use: "./unsafe-one" }], triggers: [] }, modules: [scopeMod, mod], pipelines: [p], logger: silentLogger };
+      return { config: { modules: [{ use: "./scope-one" }, { use: "./unsafe-one" }], triggers: [] }, modules: { "./scope-one": scopeMod, "./unsafe-one": mod }, pipelines: [p], logger: silentLogger };
     },
   },
   {
     code: "svg-without-sanitizer",
-    build: () => ({ config: { modules: [], triggers: [], http: { inlineTypes: ["image/svg+xml"] } }, modules: [], pipelines: [], logger: silentLogger }),
+    build: () => ({ config: { modules: [], triggers: [], http: { inlineTypes: ["image/svg+xml"] } }, modules: {}, pipelines: [], logger: silentLogger }),
   },
   {
     code: "invalid-allowlist",
-    build: () => ({ config: { modules: [], triggers: [], http: { allow: ["not-an-ip"] } }, modules: [], pipelines: [], logger: silentLogger }),
+    build: () => ({ config: { modules: [], triggers: [], http: { allow: ["not-an-ip"] } }, modules: {}, pipelines: [], logger: silentLogger }),
   },
   {
     code: "unknown-trigger-pipeline",
-    build: () => ({ config: { modules: [], triggers: [{ http: "GET /x", pipeline: "ghost" }] }, modules: [], pipelines: [], logger: silentLogger }),
+    build: () => ({ config: { modules: [], triggers: [{ http: "GET /x", pipeline: "ghost" }] }, modules: {}, pipelines: [], logger: silentLogger }),
   },
   {
     code: "invalid-trigger",
     build: () => {
       const mod = simpleModule("noop/one", { steps: () => ({ go: async (ctx: Context) => ok(ctx) }), describe: () => ({ go: { summary: "x", reads: [], writes: [] } }) });
       const p = definePipeline({ name: "wild", steps: ["noop.go"] });
-      return { config: { modules: [{ use: "./noop-one" }], triggers: [{ http: "GET /a/*/b", pipeline: "wild" }] }, modules: [mod], pipelines: [p], logger: silentLogger };
+      return { config: { modules: [{ use: "./noop-one" }], triggers: [{ http: "GET /a/*/b", pipeline: "wild" }] }, modules: { "./noop-one": mod }, pipelines: [p], logger: silentLogger };
     },
   },
   {
@@ -344,7 +336,7 @@ const cases: BootCase[] = [
       const p2 = definePipeline({ name: "routeB", steps: ["noop.go"] });
       return {
         config: { modules: [{ use: "./noop-one" }], triggers: [{ http: "GET /dup", pipeline: "routeA" }, { http: "GET /dup", pipeline: "routeB" }] },
-        modules: [mod],
+        modules: { "./noop-one": mod },
         pipelines: [p1, p2],
         logger: silentLogger,
       };
@@ -355,7 +347,7 @@ const cases: BootCase[] = [
     build: () => {
       const mod = simpleModule("reader/one", { steps: () => ({ go: async (ctx: Context) => ok(ctx) }), describe: () => ({ go: { summary: "x", reads: ["missingKey"], writes: [] } }) });
       const p = definePipeline({ name: "reads", steps: ["reader.go"] });
-      return { config: { modules: [{ use: "./reader-one" }], triggers: [] }, modules: [mod], pipelines: [p], logger: silentLogger };
+      return { config: { modules: [{ use: "./reader-one" }], triggers: [] }, modules: { "./reader-one": mod }, pipelines: [p], logger: silentLogger };
     },
   },
   {
@@ -372,7 +364,7 @@ const cases: BootCase[] = [
         }),
       });
       const p = definePipeline({ name: "order", steps: ["readwrite.early", "readwrite.late"] });
-      return { config: { modules: [{ use: "./readwrite-one" }], triggers: [] }, modules: [mod], pipelines: [p], logger: silentLogger };
+      return { config: { modules: [{ use: "./readwrite-one" }], triggers: [] }, modules: { "./readwrite-one": mod }, pipelines: [p], logger: silentLogger };
     },
   },
   {
@@ -380,7 +372,7 @@ const cases: BootCase[] = [
     build: () => {
       const hookA = simpleModule("hook/a", { triggers: { event: () => () => {} } });
       const hookB = simpleModule("hook/b", { triggers: { event: () => () => {} } });
-      return { config: { modules: [{ use: "./hook-a" }, { use: "./hook-b" }], triggers: [] }, modules: [hookA, hookB], pipelines: [], logger: silentLogger };
+      return { config: { modules: [{ use: "./hook-a" }, { use: "./hook-b" }], triggers: [] }, modules: { "./hook-a": hookA, "./hook-b": hookB }, pipelines: [], logger: silentLogger };
     },
   },
   {
@@ -388,7 +380,7 @@ const cases: BootCase[] = [
     build: () => {
       const mod = simpleModule("noop/one", { steps: () => ({ go: async (ctx: Context) => ok(ctx) }), describe: () => ({ go: { summary: "x", reads: [], writes: [] } }) });
       const p = definePipeline({ name: "onEvent", steps: ["noop.go"] });
-      return { config: { modules: [{ use: "./noop-one" }], triggers: [{ event: "x", pipeline: "onEvent" }] }, modules: [mod], pipelines: [p], logger: silentLogger };
+      return { config: { modules: [{ use: "./noop-one" }], triggers: [{ event: "x", pipeline: "onEvent" }] }, modules: { "./noop-one": mod }, pipelines: [p], logger: silentLogger };
     },
   },
   {
@@ -396,7 +388,7 @@ const cases: BootCase[] = [
     build: () => {
       const scopeA = simpleModule("scope/a", { atomicScope: async (_instance, _info, body) => ({ kind: "settled", verdict: await body() }) });
       const scopeB = simpleModule("scope/b", { atomicScope: async (_instance, _info, body) => ({ kind: "settled", verdict: await body() }) });
-      return { config: { modules: [{ use: "./scope-a" }, { use: "./scope-b" }], triggers: [] }, modules: [scopeA, scopeB], pipelines: [], logger: silentLogger };
+      return { config: { modules: [{ use: "./scope-a" }, { use: "./scope-b" }], triggers: [] }, modules: { "./scope-a": scopeA, "./scope-b": scopeB }, pipelines: [], logger: silentLogger };
     },
   },
   {
@@ -404,7 +396,7 @@ const cases: BootCase[] = [
     build: () => {
       const mod = simpleModule("unsafe/one", { steps: () => ({ go: async (ctx: Context) => ok(ctx) }), describe: () => ({ go: { summary: "x", reads: [], writes: [], atomicSafe: true } }) });
       const p = definePipeline({ name: "grouped", steps: [{ atomic: ["unsafe.go"] }] });
-      return { config: { modules: [{ use: "./unsafe-one" }], triggers: [] }, modules: [mod], pipelines: [p], logger: silentLogger };
+      return { config: { modules: [{ use: "./unsafe-one" }], triggers: [] }, modules: { "./unsafe-one": mod }, pipelines: [p], logger: silentLogger };
     },
   },
   {
@@ -412,7 +404,7 @@ const cases: BootCase[] = [
     build: () => {
       const mod = simpleModule("writer/one", { steps: () => ({ go: async (ctx: Context) => ok({ ...ctx, result: "x" }) }), describe: () => ({ go: { summary: "x", reads: [], writes: ["result"] } }) });
       const p = definePipeline({ name: "writes", steps: ["writer.go"] });
-      return { config: { modules: [{ use: "./writer-one" }], triggers: [] }, modules: [mod], pipelines: [p], logger: silentLogger };
+      return { config: { modules: [{ use: "./writer-one" }], triggers: [] }, modules: { "./writer-one": mod }, pipelines: [p], logger: silentLogger };
     },
   },
   {
@@ -423,7 +415,7 @@ const cases: BootCase[] = [
         describe: () => ({ go: { summary: "x", reads: [], writes: ["result"], output: { type: "object", properties: { id: { type: "string" } } } } }),
       });
       const p = definePipeline({ name: "writes", steps: ["writer.go"] });
-      return { config: { modules: [{ use: "./writer-one" }], triggers: [] }, modules: [mod], pipelines: [p], logger: silentLogger };
+      return { config: { modules: [{ use: "./writer-one" }], triggers: [] }, modules: { "./writer-one": mod }, pipelines: [p], logger: silentLogger };
     },
   },
   {
@@ -434,7 +426,7 @@ const cases: BootCase[] = [
         describe: () => ({ go: { summary: "x", reads: [], writes: ["result"], extendsOutput: { type: "string" } } }),
       });
       const p = definePipeline({ name: "writes", steps: ["writer.go"] });
-      return { config: { modules: [{ use: "./writer-one" }], triggers: [] }, modules: [mod], pipelines: [p], logger: silentLogger };
+      return { config: { modules: [{ use: "./writer-one" }], triggers: [] }, modules: { "./writer-one": mod }, pipelines: [p], logger: silentLogger };
     },
   },
   {
@@ -445,7 +437,7 @@ const cases: BootCase[] = [
         describe: () => ({ go: { summary: "x", reads: [], writes: [], terminalOutput: { type: "string" } } }),
       });
       const p = definePipeline({ name: "noWrite", steps: ["noop.go"] });
-      return { config: { modules: [{ use: "./noop-one" }], triggers: [] }, modules: [mod], pipelines: [p], logger: silentLogger };
+      return { config: { modules: [{ use: "./noop-one" }], triggers: [] }, modules: { "./noop-one": mod }, pipelines: [p], logger: silentLogger };
     },
   },
   {
@@ -456,16 +448,16 @@ const cases: BootCase[] = [
           throw new Error("attach boom");
         },
       });
-      return { config: { modules: [{ use: "./attaching-one" }], triggers: [] }, modules: [mod], pipelines: [], logger: silentLogger };
+      return { config: { modules: [{ use: "./attaching-one" }], triggers: [] }, modules: { "./attaching-one": mod }, pipelines: [], logger: silentLogger };
     },
   },
 ];
 
 describe("bootCases: every sink-reachable BootErrorCode, pinned and checked for parity", () => {
-  it("covers exactly the 45 codes the sink can report", () => {
+  it("covers exactly the 44 codes the sink can report", () => {
     const seen = new Set(cases.map((c) => c.code));
     expect(seen.size).toBe(cases.length);
-    expect(cases.length).toBe(45);
+    expect(cases.length).toBe(44);
   });
 
   for (const { code, build } of cases) {
@@ -515,7 +507,7 @@ describe("module code that throws while boot registers or resolves steps is a ty
   }
 
   function withPipeline(mod: ModuleDefinition, use: string, step: string): BootInput {
-    return { config: { modules: [{ use }], triggers: [] }, modules: [mod], pipelines: [definePipeline({ name: "uses", steps: [step] })], logger: silentLogger };
+    return { config: { modules: [{ use }], triggers: [] }, modules: { [use]: mod }, pipelines: [definePipeline({ name: "uses", steps: [step] })], logger: silentLogger };
   }
 
   it("a step factory that throws for the pipeline's argument names the pipeline, the step and its module", async () => {
@@ -596,7 +588,7 @@ describe("module code that throws while boot registers or resolves steps is a ty
           throw new KestrelBootError("locking/one", "data/app.db is in use by pid 41 on host build-7", "instance-locked");
         },
       });
-      return { config: { modules: [{ use: "./locking-one" }], triggers: [] }, modules: [mod], pipelines: [], logger: silentLogger };
+      return { config: { modules: [{ use: "./locking-one" }], triggers: [] }, modules: { "./locking-one": mod }, pipelines: [], logger: silentLogger };
     };
     const check = await checkBoot(build(), { setup: "all" });
     expect(check.errors).toEqual([{ code: "instance-locked", owner: "locking/one", module: "locking/one", reason: "data/app.db is in use by pid 41 on host build-7" }]);
@@ -619,7 +611,7 @@ describe("module code that throws while boot registers or resolves steps is a ty
           throw error;
         },
       });
-      return { config: { modules: [{ use: "./locking-one" }], triggers: [] }, modules: [mod], pipelines: [], logger: silentLogger };
+      return { config: { modules: [{ use: "./locking-one" }], triggers: [] }, modules: { "./locking-one": mod }, pipelines: [], logger: silentLogger };
     };
     const check = await checkBoot(build(), { setup: "all" });
     expect(check.errors).toEqual([{ code: "instance-locked", owner: "locking/one", module: "locking/one", reason: "data/app.db is in use by pid 41 on host build-7" }]);
@@ -632,7 +624,7 @@ describe("module code that throws while boot registers or resolves steps is a ty
           throw new Error("disk full");
         },
       });
-      return { config: { modules: [{ use: "./throwing-one" }], triggers: [] }, modules: [mod], pipelines: [], logger: silentLogger };
+      return { config: { modules: [{ use: "./throwing-one" }], triggers: [] }, modules: { "./throwing-one": mod }, pipelines: [], logger: silentLogger };
     };
     await expectLoud(build, { code: "setup-failed", owner: "throwing/one", mentions: ["setup() threw", "disk full"] });
   });
@@ -644,7 +636,7 @@ describe("module code that throws while boot registers or resolves steps is a ty
           throw new KestrelBootError("./missing-plugin.mjs", "cannot load ./missing-plugin.mjs: not found", "load-failed");
         },
       });
-      return { config: { modules: [{ use: "./plugins-host" }], triggers: [] }, modules: [mod], pipelines: [], logger: silentLogger };
+      return { config: { modules: [{ use: "./plugins-host" }], triggers: [] }, modules: { "./plugins-host": mod }, pipelines: [], logger: silentLogger };
     };
     await expectLoud(build, { code: "setup-failed", owner: "plugins/host", mentions: ["setup() threw", "cannot load ./missing-plugin.mjs"] });
     const check = await checkBoot(build(), { setup: "all" });

@@ -38,7 +38,7 @@ describe("site/default routed paths on SQLite at 200 pages in 5 locales", () => 
         triggers: [],
         http: { port: 0 },
       },
-      modules: [persistenceSqlite, contentModule, siteModule, eventsInmemory, eventsDirect, noop],
+      modules: { "persistence": persistenceSqlite, "content": contentModule, "site": siteModule, "events": eventsInmemory, "direct": eventsDirect, "noop": noop },
       pipelines: [
         definePipeline({ name: "createPage", steps: [{ atomic: ["content.create:pages", "site.indexPath:pages"] }, "site.announcePaths"] }),
         definePipeline({ name: "updatePage", steps: [{ atomic: ["content.update:pages", "site.indexPath:pages"] }, "site.announcePaths"] }),

@@ -310,7 +310,7 @@ describe("events/queue in a booted instance", () => {
         ],
         http: null,
       },
-      modules: [persistence, bus, module, probe],
+      modules: { "./persistence.ts": persistence, "./events.ts": bus, "@michaelthielemann/kestrel-events-queue": module, "./probe.ts": probe },
       pipelines: [definePipeline({ name: "createDoc", steps: ["probe.create", "events.emit:doc.created"] }), definePipeline({ name: "onCreated", steps: ["probe.listen"] })],
       logger: silentLogger,
     });
@@ -362,7 +362,7 @@ describe("events/queue in a booted instance", () => {
     });
     const bootConfig = {
       config: { modules: [{ use: "./persistence.ts", config: {} }, { use: "./events.ts", config: {} }, { use: "@michaelthielemann/kestrel-events-queue", config: {} }, { use: "./migrations.ts", config: {} }, { use: "./probe.ts", config: {} }], triggers: [{ event: "migrations.applied", pipeline: "onMigrated" }], http: null },
-      modules: [persistenceCapturing, bus, module, migrationsLike, probe],
+      modules: { "./persistence.ts": persistenceCapturing, "./events.ts": bus, "@michaelthielemann/kestrel-events-queue": module, "./migrations.ts": migrationsLike, "./probe.ts": probe },
       pipelines: [onMigrated],
       logger: silentLogger,
     };
@@ -434,7 +434,7 @@ describe("events/queue in a booted instance", () => {
         triggers: [{ http: "POST /docs", pipeline: "createDoc" }, { event: "doc.created", pipeline: "onCreated" }],
         http: null,
       },
-      modules: [persistenceCapturing, bus, module, probe],
+      modules: { "./persistence.ts": persistenceCapturing, "./events.ts": bus, "@michaelthielemann/kestrel-events-queue": module, "./probe.ts": probe },
       pipelines: [
         definePipeline({ name: "createDoc", steps: [{ atomic: ["probe.create", "events.emit:doc.created", "probe.stop"] }, "events.relay"] }),
         definePipeline({ name: "onCreated", steps: ["probe.listen"] }),
@@ -514,7 +514,7 @@ describe("events/queue in a booted instance", () => {
         ],
         http: null,
       },
-      modules: [persistenceCapturing, bus, module, probe],
+      modules: { "./persistence.ts": persistenceCapturing, "./events.ts": bus, "@michaelthielemann/kestrel-events-queue": module, "./probe.ts": probe },
       pipelines: [
         definePipeline({ name: "createDoc", steps: ["probe.create", "events.emit:doc.created", "events.relay"] }),
         definePipeline({ name: "onCreatedA", steps: ["probe.listenA"] }),
@@ -571,7 +571,7 @@ describe("events/queue in a booted instance", () => {
         triggers: [{ http: "POST /docs", pipeline: "createDoc" }, { event: "doc.created", pipeline: "onCreated" }],
         http: null,
       },
-      modules: [persistenceCapturing, bus, module, probe],
+      modules: { "./persistence.ts": persistenceCapturing, "./events.ts": bus, "@michaelthielemann/kestrel-events-queue": module, "./probe.ts": probe },
       pipelines: [definePipeline({ name: "createDoc", steps: ["events.emit:doc.created", "events.relay"] }), definePipeline({ name: "onCreated", steps: ["probe.boom"] }), definePipeline({ name: "status", steps: ["events.readDeliveryStatus"] })],
       logger: silentLogger,
     });
@@ -619,7 +619,7 @@ describe("events/queue in a booted instance", () => {
         triggers: [{ http: "POST /docs", pipeline: "createDoc" }, { event: "doc.created", pipeline: "onCreated" }],
         http: null,
       },
-      modules: [persistenceFake, bus, module, probe],
+      modules: { "./persistence.ts": persistenceFake, "./events.ts": bus, "@michaelthielemann/kestrel-events-queue": module, "./probe.ts": probe },
       pipelines: [definePipeline({ name: "createDoc", steps: ["probe.create"] }), definePipeline({ name: "onCreated", steps: ["probe.create"] })],
       logger: silentLogger,
     };
@@ -672,7 +672,7 @@ describe("events/queue in a booted instance", () => {
         triggers: [{ event: "main.due", pipeline: "onMain" }, { event: "render.due", pipeline: "onRender" }],
         http: null,
       },
-      modules: [persistence, bus, module, probe],
+      modules: { "./persistence.ts": persistence, "./events.ts": bus, "@michaelthielemann/kestrel-events-queue": module, "./probe.ts": probe },
       pipelines: [definePipeline({ name: "onMain", steps: ["probe.blockMain"] }), definePipeline({ name: "onRender", steps: ["probe.quick"] })],
       logger: silentLogger,
     });
@@ -718,7 +718,7 @@ describe("events/queue exclusiveStore on a persistence/sqlite file shared with o
           triggers: [],
           http: null,
         },
-        modules: [persistenceSqlite, bus, module],
+        modules: { "@michaelthielemann/kestrel-persistence-sqlite": persistenceSqlite, "./events.ts": bus, "@michaelthielemann/kestrel-events-queue": module },
         pipelines: [],
         logger: silentLogger,
       });
@@ -781,7 +781,7 @@ describe("events/queue lanes and delays: attach guards", () => {
         triggers: [{ event: "render.due", pipeline: "onRender" }, { event: "plan.due", pipeline: "onPlan" }],
         http: null,
       },
-      modules: [persistenceFakeForLanes, busForLanes, module, probeForLanes],
+      modules: { "./persistence.ts": persistenceFakeForLanes, "./events.ts": busForLanes, "@michaelthielemann/kestrel-events-queue": module, "./probe.ts": probeForLanes },
       pipelines: [definePipeline({ name: "onRender", steps: ["probe.render"] }), definePipeline({ name: "onPlan", steps: ["probe.plan"] }), definePipeline({ name: "renderNow", steps: ["probe.render"] })],
       logger: silentLogger,
     });
@@ -968,7 +968,7 @@ describe("events/queue quiesces at the start of stop()", () => {
           triggers: [{ event: "main.due", pipeline: "onMain" }, { event: "lane.due", pipeline: "onLane" }],
           http: null,
         },
-        modules: [persistence, bus, module, probe],
+        modules: { "./persistence.ts": persistence, "./events.ts": bus, "@michaelthielemann/kestrel-events-queue": module, "./probe.ts": probe },
         pipelines: [definePipeline({ name: "slow", steps: ["probe.hold"] }), definePipeline({ name: "onMain", steps: ["probe.listenMain"] }), definePipeline({ name: "onLane", steps: ["probe.listenLane"] })],
         logger: silentLogger,
       });

@@ -140,7 +140,7 @@ describe("ratelimit/memory account keys", () => {
         triggers: [],
         http: null,
       },
-      modules: [verdict, module],
+      modules: { "./verdict.ts": verdict, "@michaelthielemann/kestrel-ratelimit-memory": module },
       pipelines: [definePipeline({ name: "login", steps: ["ratelimit.check:account", "verdict.decide"] })],
       logger: silentLogger,
     });
@@ -182,7 +182,7 @@ describe("ratelimit/memory account keys", () => {
         triggers: [],
         http: null,
       },
-      modules: [slow, module],
+      modules: { "./slow.ts": slow, "@michaelthielemann/kestrel-ratelimit-memory": module },
       pipelines: [definePipeline({ name: "login", steps: ["ratelimit.check:account", "slow.decide"] })],
       logger: silentLogger,
     });
@@ -215,7 +215,7 @@ describe("ratelimit/memory account keys", () => {
     });
     const kestrel = await bootKestrel({
       config: { modules: [{ use: "./slow.ts", config: {} }, { use: "@michaelthielemann/kestrel-ratelimit-memory", config: { buckets: { account: { limit: 3, windowSeconds: 300, key: "username", counts: "failures" } } } }], triggers: [], http: null },
-      modules: [slow, module],
+      modules: { "./slow.ts": slow, "@michaelthielemann/kestrel-ratelimit-memory": module },
       pipelines: [definePipeline({ name: "login", steps: ["ratelimit.check:account", "slow.decide"] })],
       logger: silentLogger,
     });

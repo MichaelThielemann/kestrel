@@ -42,7 +42,7 @@ describe("a step declaring narrows", () => {
         cut: { summary: "c", reads: ["result"], writes: ["result"], narrows: NARROWS },
       }),
     });
-    const kestrel = await boot({ config: { modules: [{ use: "./cutter", config: {} }], triggers: [], http: null }, modules: [mod], pipelines: [definePipeline({ name: "read", steps: ["cutter.produce", "cutter.cut"] })], logger: silentLogger });
+    const kestrel = await boot({ config: { modules: [{ use: "./cutter", config: {} }], triggers: [], http: null }, modules: { "./cutter": mod }, pipelines: [definePipeline({ name: "read", steps: ["cutter.produce", "cutter.cut"] })], logger: silentLogger });
     expect(kestrel.describe().pipelines[0]?.steps[1]?.description.narrows).toEqual(NARROWS);
     await kestrel.stop();
   });

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { describe, it, expect, vi } from "vitest";
-import { boot, defineModule, definePipeline, err, failure, KestrelBootError } from "@michaelthielemann/kestrel";
+import { boot, defineModule, definePipeline, err, failure, KestrelBootError, type ModuleDefinition } from "@michaelthielemann/kestrel";
 import { loadConfig, loadModules, loadPipelines } from "@michaelthielemann/kestrel/load";
 import type { RevisionPage } from "@michaelthielemann/kestrel-contracts/revisions";
 import type { Document, Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence2";
@@ -628,7 +628,7 @@ async function bootIsolated(
     }),
   };
   const loadedModules = await loadModules(root, isolated);
-  const modules = loadedModules.map((mod) => {
+  const wrap = (mod: ModuleDefinition): ModuleDefinition => {
     if (capture === undefined || mod.name !== "persistence/sqlite") return mod;
     return defineModule({
       ...mod,
@@ -638,7 +638,8 @@ async function bootIsolated(
         return real;
       },
     });
-  });
+  };
+  const modules = Object.fromEntries(Object.entries(loadedModules).map(([use, mod]) => [use, wrap(mod)]));
   const loaded = await loadPipelines(root, "pipelines");
   const pipelines = withPipelines ? withPipelines(loaded) : loaded;
   const kestrel = await boot({ config: isolated, modules, pipelines, root, validateOutput: true });
@@ -711,7 +712,7 @@ async function bootWithQueue(mode: "queue" | "direct" = "queue"): Promise<{
   const loadedModules = await loadModules(root, isolated);
   const calls: PersistenceCall[] = [];
   const armed = { value: false };
-  const modules = loadedModules.map((mod) => {
+  const wrap = (mod: ModuleDefinition): ModuleDefinition => {
     if (mod.name !== "persistence/sqlite") return mod;
     return defineModule({
       ...mod,
@@ -720,7 +721,8 @@ async function bootWithQueue(mode: "queue" | "direct" = "queue"): Promise<{
         return spyOnPersistence(real, calls, DELIVERY_STATUS_COLLECTION, armed);
       },
     });
-  });
+  };
+  const modules = Object.fromEntries(Object.entries(loadedModules).map(([use, mod]) => [use, wrap(mod)]));
   const pipelines = [
     ...(await loadPipelines(root, "pipelines")),
     ...(mode === "queue"

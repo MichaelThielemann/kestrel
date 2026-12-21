@@ -19,7 +19,8 @@ function attaching(name: string, attach: (kestrel: AttachContext) => void): Modu
 }
 
 function input(modules: readonly ModuleDefinition[], logger: Logger = silentLogger) {
-  return { config: { modules: modules.map((_, i) => ({ use: `./m${i}.ts`, config: {} })), triggers: [], http: null }, modules, pipelines: [], logger };
+  const uses = modules.map((_, i) => `./m${i}.ts`);
+  return { config: { modules: uses.map((use) => ({ use, config: {} })), triggers: [], http: null }, modules: Object.fromEntries(uses.map((use, i) => [use, modules[i]!])), pipelines: [], logger };
 }
 
 const WARNING = { check: "probe-check", message: "the probe found something odd", pipeline: "probe" };

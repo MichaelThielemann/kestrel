@@ -333,14 +333,14 @@ describe("redirects/default at boot", () => {
   const redirects = (cfg: Record<string, unknown> = {}) => ({ use: "@michaelthielemann/kestrel-redirects-default", config: cfg });
 
   it("fails without a persistence@2 provider, naming the contract", async () => {
-    const booting = boot({ config: { modules: [{ use: "./content-default" }, { use: "./blobstore-memory" }, redirects()], triggers: [] }, modules: [contentModule, blobstoreModule, module], pipelines: [], logger: silentLogger });
+    const booting = boot({ config: { modules: [{ use: "./content-default" }, { use: "./blobstore-memory" }, redirects()], triggers: [] }, modules: { "./content-default": contentModule, "./blobstore-memory": blobstoreModule, "@michaelthielemann/kestrel-redirects-default": module }, pipelines: [], logger: silentLogger });
     await expect(booting).rejects.toThrow(new KestrelBootError("redirects/default", 'requires "persistence@2" but no active module provides it', "missing-provider"));
     await expect(booting).rejects.toMatchObject({ code: "missing-provider" });
   });
 
   it("boots with a persistence@2 provider and requires it", async () => {
     expect(module.requires.map((c) => c.name)).toContain("persistence@2");
-    const kestrel = await boot({ config: { modules: [{ use: "./content-default" }, { use: "./blobstore-memory" }, { use: "./persistence-memory" }, redirects()], triggers: [], http: null }, modules: [contentModule, blobstoreModule, persistenceModule, module], pipelines: [], logger: silentLogger });
+    const kestrel = await boot({ config: { modules: [{ use: "./content-default" }, { use: "./blobstore-memory" }, { use: "./persistence-memory" }, redirects()], triggers: [], http: null }, modules: { "./content-default": contentModule, "./blobstore-memory": blobstoreModule, "./persistence-memory": persistenceModule, "@michaelthielemann/kestrel-redirects-default": module }, pipelines: [], logger: silentLogger });
     expect(kestrel.describe().modules.find((m) => m.name === "redirects/default")?.requires).toEqual(["content@1", "blobstore@1", "persistence@2"]);
     await kestrel.stop();
   });

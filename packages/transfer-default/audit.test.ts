@@ -74,7 +74,7 @@ async function boot(): Promise<Kestrel> {
       triggers: [...derived.triggers, { event: "transfer.finished", pipeline: "auditTransfer" }],
       http: null,
     },
-    modules: [persistenceModule, blobstore, contentModule, signIn, eventsInmemory, eventsQueue, auditModule, module],
+    modules: { "@michaelthielemann/kestrel-persistence-sqlite": persistenceModule, "./blobstore.ts": blobstore, "@michaelthielemann/kestrel-content-default": contentModule, "./signIn.ts": signIn, "@michaelthielemann/kestrel-events-inmemory": eventsInmemory, "@michaelthielemann/kestrel-events-queue": eventsQueue, "@michaelthielemann/kestrel-audit-persistence": auditModule, "@michaelthielemann/kestrel-transfer-default": module },
     pipelines: [...READ, ...derived.pipelines, ...TOOLS],
     logger: silentLogger,
   });

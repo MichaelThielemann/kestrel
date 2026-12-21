@@ -31,7 +31,7 @@ async function projectWithModules(source: string, modules: Array<{ use: string; 
   await writeFile(configFile, source);
   await writeFile(join(dir, "package.json"), JSON.stringify({ name: "app", dependencies: Object.fromEntries(modules.map((m) => m.use).filter((u) => u.startsWith("@")).map((u) => [u, "^5.8.0"])) }, null, 2));
   return {
-    input: { config: { modules, triggers: [] }, modules: [], pipelines: [] },
+    input: { config: { modules, triggers: [] }, modules: {}, pipelines: [] },
     kind: "backend",
     configFile,
     moduleFiles: new Map(),

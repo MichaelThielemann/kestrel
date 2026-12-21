@@ -140,7 +140,7 @@ async function boot(exports: ExportRoute[] = EXPORTS, file = ":memory:"): Promis
       triggers: derived.triggers,
       http: null,
     },
-    modules: [persistenceModule, blobstore, contentModule, referencesModule, authzModule, authnModule, signIn, siteStub, eventsInmemory, eventsQueue, module],
+    modules: { "@michaelthielemann/kestrel-persistence-sqlite": persistenceModule, "./blobstore.ts": blobstore, "@michaelthielemann/kestrel-content-default": contentModule, "@michaelthielemann/kestrel-references-default": referencesModule, "@michaelthielemann/kestrel-authz-roles": authzModule, "@michaelthielemann/kestrel-authn-multi": authnModule, "./signIn.ts": signIn, "./site/stub.ts": siteStub, "@michaelthielemann/kestrel-events-inmemory": eventsInmemory, "@michaelthielemann/kestrel-events-queue": eventsQueue, "@michaelthielemann/kestrel-transfer-default": module },
     pipelines: [...SAVE, ...READ, ...derived.pipelines, ...TOOLS],
     logger: silentLogger,
   });

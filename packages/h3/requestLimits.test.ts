@@ -56,7 +56,7 @@ async function bootProbe(http: { port: number; maxBodyBytes: number; maxJsonBody
       triggers: [{ http: "POST /upload", pipeline: "upload" }, { http: "POST /files", pipeline: "files" }],
       http: http === null ? null : { ...http, multipart: PARTS },
     },
-    modules: [probe],
+    modules: { "./probe": probe },
     pipelines: [definePipeline({ name: "upload", steps: ["probe.count"] }), definePipeline({ name: "files", steps: ["probe.files"] })],
     logger: silentLogger,
   });

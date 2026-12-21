@@ -23,7 +23,7 @@ function input(): BootInput {
       ],
       triggers: [],
     },
-    modules: [],
+    modules: {},
     pipelines: [],
   };
 }
@@ -39,7 +39,7 @@ function storageInput(files: { persistence: string; replication: string; backup:
       ],
       triggers: [],
     },
-    modules: [],
+    modules: {},
     pipelines: [],
   };
 }
@@ -168,13 +168,13 @@ describe("sandboxBootInput", () => {
     const withS3: BootInput = {
       ...base,
       config: { ...base.config, modules: [...base.config.modules, { use: "@michaelthielemann/kestrel-blobstore-s3", config: { bucket: "prod" } }] },
-      modules: [dummyModule("a"), dummyModule("b"), dummyModule("c"), dummyModule("d"), s3StandInModule()],
+      modules: { ...base.modules, "@michaelthielemann/kestrel-blobstore-s3": s3StandInModule() },
     };
     const result = sandboxBootInput(withS3, { dir: "/tmp/scratch-1" });
     expect(result.replaced).toEqual(["@michaelthielemann/kestrel-blobstore-s3"]);
     expect(result.outside).not.toContain("@michaelthielemann/kestrel-blobstore-s3");
     expect(result.setup.only).toContain("@michaelthielemann/kestrel-blobstore-s3");
-    const swapped = result.input.modules.find((m) => m.name === "blobstore/s3");
+    const swapped = Object.values(result.input.modules).find((m) => m.name === "blobstore/s3");
     expect(swapped).toBeDefined();
     expect(swapped?.provides).toEqual([BLOBSTORE]);
     expect(swapped).not.toBe(s3StandInModule());
@@ -185,7 +185,7 @@ describe("sandboxBootInput", () => {
     const withOther: BootInput = {
       ...base,
       config: { ...base.config, modules: [...base.config.modules, { use: "@michaelthielemann/kestrel-blobstore-s3", config: {} }] },
-      modules: [dummyModule("a"), dummyModule("b"), dummyModule("c"), dummyModule("d"), dummyModule("notes/local")],
+      modules: { ...base.modules, "@michaelthielemann/kestrel-blobstore-s3": dummyModule("notes/local") },
     };
     const result = sandboxBootInput(withOther, { dir: "/tmp/scratch-1" });
     expect(result.replaced).toEqual([]);

@@ -56,7 +56,7 @@ function writeProject(root: string, dependencies: Record<string, string>): void 
   writeFileSync(join(root, "package.json"), JSON.stringify({ name: "app", private: true, type: "module", dependencies: { "@michaelthielemann/kestrel": MATCHING, ...dependencies } }));
 }
 
-const FIELD = { plugin: "./cli/plugin.mjs", pluginApi: 4, engine: MATCHING };
+const FIELD = { plugin: "./cli/plugin.mjs", pluginApi: 9, engine: MATCHING };
 
 describe("kestrel upgrade passes argv through to the upgrade engine", { timeout: 60_000 }, () => {
   it("prints the same report as runUpgradeCli for the same arguments", async () => {

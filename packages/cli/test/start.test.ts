@@ -43,7 +43,7 @@ describe("kestrel start loads the project's core and nothing else", { timeout: 1
     writeFileSync(join(dir, "kestrel.config.ts"), 'import { defineConfig } from "@michaelthielemann/kestrel/defineConfig";\nexport default defineConfig({ modules: [{ use: "./modules/missing.ts", config: {} }], triggers: [] });\n');
     const hostDir = join(dir, "local_modules", "example-host");
     mkdirSync(join(hostDir, "cli"), { recursive: true });
-    writeFileSync(join(hostDir, "package.json"), JSON.stringify({ name: "example-host", version: "1.0.0", type: "module", kestrel: { plugin: "./cli/plugin.mjs", pluginApi: 4, engine: "^5.0.0" } }));
+    writeFileSync(join(hostDir, "package.json"), JSON.stringify({ name: "example-host", version: "1.0.0", type: "module", kestrel: { plugin: "./cli/plugin.mjs", pluginApi: 9, engine: "^5.0.0" } }));
     writeFileSync(join(hostDir, "cli", "plugin.mjs"), 'import { writeFileSync } from "node:fs";\nwriteFileSync(new URL("../plugin-ran", import.meta.url), "yes");\nexport default () => ({});\n');
     const pkg = boundaryCast<{ dependencies: Record<string, string> }>(JSON.parse(readFileSync(join(dir, "package.json"), "utf8")), "json");
     pkg.dependencies["example-host"] = "file:./local_modules/example-host";

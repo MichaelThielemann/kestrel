@@ -71,7 +71,7 @@ async function directProject(options: { sqliteFile?: string; publishPipeline?: b
           { event: "page.created", pipeline: "publishPage" },
         ],
       },
-      modules: [persistenceModule()],
+      modules: { "@michaelthielemann/kestrel-events-inmemory": persistenceModule() },
       pipelines,
     },
     kind: "backend",
@@ -82,6 +82,10 @@ async function directProject(options: { sqliteFile?: string; publishPipeline?: b
       { file: publishPageFile, pipelines: ["publishPage"] },
     ],
   };
+}
+
+function inputWithModule(project: LoadedProject, use: string, mod: ModuleDefinition): LoadedProject["input"] {
+  return { ...project.input, config: { ...project.input.config, modules: [...project.input.config.modules, { use }] }, modules: { ...project.input.modules, [use]: mod } };
 }
 
 describe("offer/event-queue", () => {
@@ -104,7 +108,7 @@ describe("offer/event-queue", () => {
     await writeFile(file, 'export default defineModule({ name: "migrations/default", async setup(config, deps) { await deps.get(EVENTS).emit("migrations.applied", {}); return {}; } });\n');
     const withModule: LoadedProject = {
       ...p,
-      input: { ...p.input, modules: [...p.input.modules, { name: "migrations/default", provides: [], requires: [], configSchema: z.object({}), async setup() { return {}; } }] },
+      input: inputWithModule(p, "./migrations.ts", { name: "migrations/default", provides: [], requires: [], configSchema: z.object({}), async setup() { return {}; } }),
       moduleFiles: new Map([["migrations/default", file]]),
     };
     const open = await queueOfferRule.check(contextFor(withModule));
@@ -119,7 +123,7 @@ describe("offer/event-queue", () => {
     await writeFile(file, 'export default defineModule({ name: "migrations/default", emits: ["migrations.applied"], async setup(config, deps) { await deps.get(EVENTS).emit("migrations.applied", {}); await deps.get(EVENTS).emit("migrations.failed", {}); return {}; } });\n');
     const withModule: LoadedProject = {
       ...p,
-      input: { ...p.input, modules: [...p.input.modules, { name: "migrations/default", provides: [], requires: [], emits: ["migrations.applied"], configSchema: z.object({}), async setup() { return {}; } }] },
+      input: inputWithModule(p, "./migrations.ts", { name: "migrations/default", provides: [], requires: [], emits: ["migrations.applied"], configSchema: z.object({}), async setup() { return {}; } }),
       moduleFiles: new Map([["migrations/default", file]]),
     };
     const partial = await queueOfferRule.check(contextFor(withModule, new Map([["emits:migrations/default", "migrations.applied"]])));
@@ -131,7 +135,7 @@ describe("offer/event-queue", () => {
     const file = join(dir, "importer.ts");
     await writeFile(file, 'export default defineModule({ name: "importer/default", emitsFromConfig: () => ["importer.due"], async setup() { return {}; } });\n');
     const importer: ModuleDefinition = { name: "importer/default", provides: [], requires: [], emitsFromConfig: () => ["importer.due"], configSchema: z.object({}), async setup() { return {}; } };
-    const withModule: LoadedProject = { ...p, input: { ...p.input, modules: [...p.input.modules, importer] }, moduleFiles: new Map([["importer/default", file]]) };
+    const withModule: LoadedProject = { ...p, input: inputWithModule(p, "./importer.ts", importer), moduleFiles: new Map([["importer/default", file]]) };
     const findings = await queueOfferRule.check(contextFor(withModule));
     expect(findings[0]?.message).toContain("only partly checked by modules/emits");
     expect(findings[0]?.message).not.toContain("an open modules/emits finding exists");

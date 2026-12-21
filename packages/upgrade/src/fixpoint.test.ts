@@ -56,7 +56,7 @@ function manualRule(): SourceRule {
 
 function plugin(extra: SourceRule[] = []): UpgradePlugin {
   const project = (): LoadResult => ({
-    project: { input: { config: { modules: [], triggers: [] }, modules: [], pipelines: [] }, kind: "chain-host", configFile: join(dir, "host.config.ts"), moduleFiles: new Map(), pipelineFiles: [] },
+    project: { input: { config: { modules: [], triggers: [] }, modules: {}, pipelines: [] }, kind: "chain-host", configFile: join(dir, "host.config.ts"), moduleFiles: new Map(), pipelineFiles: [] },
     issues: [],
   });
   return { kind: "chain-host", detect: () => true, load: () => Promise.resolve(project()), rules: [appendRule("chain/one", undefined, "one"), appendRule("chain/two", "one", "two"), appendRule("chain/three", "two", "three"), ...extra] };

@@ -541,7 +541,7 @@ for the steps inside it, and is deliberately narrow about what it does not cover
 Step names are a type, not a plain string: `ModuleDefinition<Name, Steps>` carries the
 module name and step map in its type, `StepsOf<M>` / `StepCatalogue<Modules>`
 (`@michaelthielemann/kestrel/catalogue`) build the union of every registered step name from
-a module list (factory steps as `` `<prefix>.<step>:${string}` ``), and
+a module list or the record `boot()` takes, keyed by `use` (factory steps as `` `<prefix>.<step>:${string}` ``), and
 `pipelineDefiner<Known>()` binds `definePipeline` to that union:
 
 ```ts
@@ -550,7 +550,7 @@ import { pipelineDefiner, type StepCatalogue } from "@michaelthielemann/kestrel"
 import contentDefault from "@michaelthielemann/kestrel-content-default";
 // … further modules
 
-const modules = [contentDefault /* … */] as const;   // same order as config.modules
+const modules = { "@michaelthielemann/kestrel-content-default": contentDefault /* … */ } as const;   // keyed by config.modules[].use
 export default modules;
 export type KnownStep = StepCatalogue<typeof modules>;
 export const definePipeline = pipelineDefiner<KnownStep>();

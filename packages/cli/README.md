@@ -165,7 +165,7 @@ Both pick the `kestrel-cli` name, so an older `kestrel` binary in the project is
 `package.json`:
 
 ```json
-"kestrel": { "plugin": "./cli/plugin.mjs", "pluginApi": 4, "engine": "^6.0.0" }
+"kestrel": { "plugin": "./cli/plugin.mjs", "pluginApi": 9, "engine": "^6.0.0" }
 ```
 
 The CLI reads this field from the project's direct dependencies only, as data, before importing

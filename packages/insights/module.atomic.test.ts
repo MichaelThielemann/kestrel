@@ -37,7 +37,7 @@ describe("the manifest of a grouped instance validates against insights.readMani
     ];
     const kestrel = await boot({
       config: { modules: [{ use: "store" }, { use: "insights" }], triggers: [], http: null },
-      modules: [store, insightsModule],
+      modules: { "store": store, "insights": insightsModule },
       pipelines,
       logger: silentLogger,
       validateOutput: true,

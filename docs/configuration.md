@@ -374,7 +374,7 @@ documents each option, the questions a run asks and the `--json` documents. Ever
 package's plugin. The package declares it in its own `package.json`:
 
 ```json
-"kestrel": { "plugin": "./cli/plugin.mjs", "pluginApi": 4, "engine": "^6.0.0" }
+"kestrel": { "plugin": "./cli/plugin.mjs", "pluginApi": 9, "engine": "^6.0.0" }
 ```
 
 The CLI reads this field only from the project's direct `dependencies` and `devDependencies`, as
@@ -435,7 +435,7 @@ code it does not recognize rather than assume this list is complete.
 
 | Group | Codes |
 |---|---|
-| Config | `invalid-config`, `module-count`, `module-listed-twice`, `module-entry-mismatch` |
+| Config | `invalid-config`, `module-not-loaded`, `module-listed-twice` |
 | Module order | `contract-provided-twice`, `before-and-requires`, `missing-provider`, `provides-itself`, `dependency-cycle`, `module-name-contract` |
 | Module setup | `invalid-config-schema`, `invalid-module-config`, `setup-failed`, `instance-locked`, `missing-methods` |
 | Step registration | `steps-threw`, `invalid-read-path`, `invalid-write-path`, `invalid-effect`, `step-not-function`, `step-registered-twice`, `step-undescribed`, `describe-shape`, `describe-threw`, `describe-unknown-step` |
@@ -447,6 +447,12 @@ code it does not recognize rather than assume this list is complete.
 | Schema keywords | `unsupported-schema-keyword` |
 | Attach | `attach-failed` |
 | Loading (`loadConfig`/`loadModule`/`loadPipelineFile`) | `load-failed`, `no-default-export`, `not-a-module`, `not-a-pipeline`, `module-unresolved`, `config-not-object`, `pipelines-not-directory` |
+
+`boot()` and `checkBoot()` take `modules` as a record keyed by the `use` of each `config.modules` entry, such as
+`{ "@michaelthielemann/kestrel-persistence-sqlite": persistenceSqlite }`; `loadModules()` returns that record.
+`config.modules` alone decides what runs: a `use` without a key fails with `module-not-loaded`, naming the `use`,
+and a key no entry lists is ignored. A module listed twice, by the same `use` or under two `use` strings that
+resolve to the same module name, is `module-listed-twice`.
 
 A module's `setup()` that throws is `setup-failed`, naming the module, unless it throws a
 `KestrelBootError` whose `module` is that module's name: the problem then keeps that error's code,

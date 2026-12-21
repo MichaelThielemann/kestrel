@@ -46,13 +46,13 @@ async function loadBackendProjectFiles(root: string, entry: string | undefined, 
     return { issues: [{ file: configFile, message: err instanceof Error ? err.message : String(err) }] };
   }
 
-  const modules: ModuleDefinition[] = [];
+  const modules: Record<string, ModuleDefinition> = {};
   const moduleFiles = new Map<string, string>();
   const issues: LoadIssue[] = [];
   for (const moduleEntry of config.modules) {
     try {
       const mod = await loadModule(root, moduleEntry);
-      modules.push(mod);
+      modules[moduleEntry.use] = mod;
       moduleFiles.set(mod.name, resolveModuleFile(root, moduleEntry.use));
     } catch (err) {
       issues.push({ use: moduleEntry.use, message: err instanceof Error ? err.message : String(err) });

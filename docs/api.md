@@ -54,7 +54,15 @@ import resolvePage from "~~/pipelines/resolvePage";
 
 export const kestrel = await boot({
   config,
-  modules: [eventsInmemory, eventsDirect, persistenceSqlite, authnMulti, authzRoles, contentDefault, siteDefault],   // order matches config.modules
+  modules: {                               // keyed by the `use` of each config.modules entry
+    "@michaelthielemann/kestrel-events-inmemory": eventsInmemory,
+    "@michaelthielemann/kestrel-events-direct": eventsDirect,
+    "@michaelthielemann/kestrel-persistence-sqlite": persistenceSqlite,
+    "@michaelthielemann/kestrel-authn-multi": authnMulti,
+    "@michaelthielemann/kestrel-authz-roles": authzRoles,
+    "@michaelthielemann/kestrel-content-default": contentDefault,
+    "@michaelthielemann/kestrel-site-default": siteDefault,
+  },
   pipelines: [login, resolvePage /* … */],
 });
 await kestrel.start();                     // event and cron triggers; no HTTP because of http: null

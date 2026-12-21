@@ -98,7 +98,7 @@ async function bootRouted(options: BootOptions = {}): Promise<{ kestrel: Kestrel
   ];
   const kestrel = await boot({
     config: { modules, triggers: events ? [{ event: "site.pathsMoved", pipeline: "pathsMoved" }] : [], http: { port: 0 } },
-    modules: [...(persistence ? [persistenceSqlite] : []), contentModule, siteModule, ...(events ? [eventsInmemory, eventsDirect] : []), recorder(moves)],
+    modules: { ...(persistence ? { persistence: persistenceSqlite } : {}), content: contentModule, site: siteModule, ...(events ? { events: eventsInmemory, direct: eventsDirect } : {}), test: recorder(moves) },
     pipelines: [...(options.pipelines ?? WRITES.filter((p) => p.name !== "pathsMoved")), ...(events ? [WRITES.find((p) => p.name === "pathsMoved")!] : [])],
     logger: silentLogger,
     validateOutput: true,

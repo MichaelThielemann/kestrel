@@ -145,20 +145,20 @@ describe("images/default at boot", () => {
   const images = (config: Record<string, unknown> = {}) => ({ use: "@michaelthielemann/kestrel-images-default", config });
 
   it("fails without a media@1 provider, naming the contract", async () => {
-    const booting = boot({ config: { modules: [{ use: "./blobstore-memory" }, { use: "./persistence-memory" }, images()], triggers: [] }, modules: [blobstoreModule, persistenceModule, module], pipelines: [], logger: silentLogger });
+    const booting = boot({ config: { modules: [{ use: "./blobstore-memory" }, { use: "./persistence-memory" }, images()], triggers: [] }, modules: { "./blobstore-memory": blobstoreModule, "./persistence-memory": persistenceModule, "@michaelthielemann/kestrel-images-default": module }, pipelines: [], logger: silentLogger });
     await expect(booting).rejects.toThrow(new KestrelBootError("images/default", 'requires "media@1" but no active module provides it', "missing-provider"));
     await expect(booting).rejects.toMatchObject({ code: "missing-provider" });
   });
 
   it("fails with a media option in its config", async () => {
-    const booting = boot({ config: { modules: [{ use: "./blobstore-memory" }, { use: "./persistence-memory" }, { use: "./media-memory" }, images({ media: { collection: "media_items" } })], triggers: [] }, modules: [blobstoreModule, persistenceModule, mediaModule, module], pipelines: [], logger: silentLogger });
+    const booting = boot({ config: { modules: [{ use: "./blobstore-memory" }, { use: "./persistence-memory" }, { use: "./media-memory" }, images({ media: { collection: "media_items" } })], triggers: [] }, modules: { "./blobstore-memory": blobstoreModule, "./persistence-memory": persistenceModule, "./media-memory": mediaModule, "@michaelthielemann/kestrel-images-default": module }, pipelines: [], logger: silentLogger });
     await expect(booting).rejects.toThrow(new KestrelBootError("images/default", 'invalid config: (root): Unrecognized key: "media"', "invalid-module-config"));
   });
 
   it("boots with a media@1 provider and requires it", async () => {
     expect(module.requires).toContain(MEDIA);
     expect(module.emits).toEqual(["images.variantsChanged"]);
-    const kestrel = await boot({ config: { modules: [{ use: "./blobstore-memory" }, { use: "./persistence-memory" }, { use: "./media-memory" }, images()], triggers: [], http: null }, modules: [blobstoreModule, persistenceModule, mediaModule, module], pipelines: [], logger: silentLogger });
+    const kestrel = await boot({ config: { modules: [{ use: "./blobstore-memory" }, { use: "./persistence-memory" }, { use: "./media-memory" }, images()], triggers: [], http: null }, modules: { "./blobstore-memory": blobstoreModule, "./persistence-memory": persistenceModule, "./media-memory": mediaModule, "@michaelthielemann/kestrel-images-default": module }, pipelines: [], logger: silentLogger });
     expect(kestrel.describe().modules.find((m) => m.name === "images/default")?.requires).toEqual(["blobstore@1", "persistence@2", "media@1"]);
     await kestrel.stop();
   });
@@ -166,7 +166,7 @@ describe("images/default at boot", () => {
   it("turns off the image library's operation cache for the whole process when it starts", async () => {
     sharp.cache(true);
     expect(sharp.cache().items.max).toBeGreaterThan(0);
-    const kestrel = await boot({ config: { modules: [{ use: "./blobstore-memory" }, { use: "./persistence-memory" }, { use: "./media-memory" }, images()], triggers: [], http: null }, modules: [blobstoreModule, persistenceModule, mediaModule, module], pipelines: [], logger: silentLogger });
+    const kestrel = await boot({ config: { modules: [{ use: "./blobstore-memory" }, { use: "./persistence-memory" }, { use: "./media-memory" }, images()], triggers: [], http: null }, modules: { "./blobstore-memory": blobstoreModule, "./persistence-memory": persistenceModule, "./media-memory": mediaModule, "@michaelthielemann/kestrel-images-default": module }, pipelines: [], logger: silentLogger });
     expect(sharp.cache()).toMatchObject({ memory: { max: 0 }, files: { max: 0 }, items: { max: 0 } });
     await kestrel.stop();
   });

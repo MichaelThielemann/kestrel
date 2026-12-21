@@ -6,7 +6,7 @@ import { z } from "zod";
 import { boot, type Kestrel } from "./boot.ts";
 import { stepFactory, type Context } from "./context.ts";
 import { defineContract } from "./defineContract.ts";
-import { defineModule, type Introspection } from "./defineModule.ts";
+import { defineModule, type Introspection, type ModuleDefinition } from "./defineModule.ts";
 import { definePipeline } from "./definePipeline.ts";
 import { coreVersion, packageVersion, PLACEHOLDER_ARG } from "./describe.ts";
 import { KestrelBootError } from "./errors.ts";
@@ -61,8 +61,8 @@ const config = {
 };
 const pipelines = [definePipeline({ name: "read", steps: ["store.find:things"] }), definePipeline({ name: "ping", steps: ["store.ping"] })];
 
-async function booted(extra: Parameters<typeof boot>[0]["modules"] = []): Promise<Kestrel> {
-  return boot({ config: { ...config, modules: [...config.modules, ...extra.map((m) => ({ use: `./${m.name}.ts`, config: {} }))] }, modules: [store, bus, ...extra], pipelines, logger: silentLogger });
+async function booted(extra: readonly ModuleDefinition[] = []): Promise<Kestrel> {
+  return boot({ config: { ...config, modules: [...config.modules, ...extra.map((m) => ({ use: `./${m.name}.ts`, config: {} }))] }, modules: { "./modules/store.ts": store, "@example/kestrel-bus-memory": bus, ...Object.fromEntries(extra.map((m) => [`./${m.name}.ts`, m])) }, pipelines, logger: silentLogger });
 }
 
 describe("kestrel.describe()", () => {
@@ -95,7 +95,7 @@ describe("kestrel.describe()", () => {
         return {};
       },
     });
-    const kestrel = await boot({ config: { ...config, modules: [...config.modules, { use: "./importer.ts", config: { kinds: ["pages", "news"] } }] }, modules: [store, bus, importer], pipelines, logger: silentLogger });
+    const kestrel = await boot({ config: { ...config, modules: [...config.modules, { use: "./importer.ts", config: { kinds: ["pages", "news"] } }] }, modules: { "./modules/store.ts": store, "@example/kestrel-bus-memory": bus, "./importer.ts": importer }, pipelines, logger: silentLogger });
     expect(kestrel.describe().modules.find((m) => m.name === "importer/fake")?.emits).toEqual(["importer.finished", "importer.pages.due", "importer.news.due"]);
   });
 
@@ -256,7 +256,7 @@ describe("kestrel.describe() with host-supplied defaults", () => {
   const hosted = { use: "./modules/store.ts", config: { token: "hunter2" }, defaults: { from: "site-preset", values: { file: "/host/data.db", retries: 7 } } };
 
   it("parses the defaults under the config and reports their source", async () => {
-    const kestrel = await boot({ config: { ...config, modules: [hosted, config.modules[1]!] }, modules: [store, bus], pipelines, logger: silentLogger });
+    const kestrel = await boot({ config: { ...config, modules: [hosted, config.modules[1]!] }, modules: { "./modules/store.ts": store, "@example/kestrel-bus-memory": bus }, pipelines, logger: silentLogger });
     const [storeManifest] = kestrel.describe().modules;
     expect(storeManifest!.config.variables).toEqual([
       { path: "file", type: "string", required: true, default: "/host/data.db", secret: false, set: false, status: "default", source: "site-preset", value: "/host/data.db", redacted: false },
@@ -268,7 +268,7 @@ describe("kestrel.describe() with host-supplied defaults", () => {
 
   it("lets the config override a host default and still reports the default it replaced", async () => {
     const overridden = { ...hosted, config: { file: "/own.db" } };
-    const kestrel = await boot({ config: { ...config, modules: [overridden, config.modules[1]!] }, modules: [store, bus], pipelines, logger: silentLogger });
+    const kestrel = await boot({ config: { ...config, modules: [overridden, config.modules[1]!] }, modules: { "./modules/store.ts": store, "@example/kestrel-bus-memory": bus }, pipelines, logger: silentLogger });
     const file = kestrel.describe().modules[0]!.config.variables.find((v) => v.path === "file");
     expect(file).toEqual({ path: "file", type: "string", required: true, default: "/host/data.db", secret: false, set: true, status: "set", value: "/own.db", redacted: false });
     await kestrel.stop();
@@ -276,12 +276,12 @@ describe("kestrel.describe() with host-supplied defaults", () => {
 
   it("names the defaults' source when the merged config is invalid", async () => {
     const stray = { ...hosted, defaults: { from: "site-preset", values: { file: "/host/data.db", unknownOption: true } } };
-    await expect(boot({ config: { ...config, modules: [stray, config.modules[1]!] }, modules: [store, bus], pipelines, logger: silentLogger })).rejects.toThrow(/invalid config \(with defaults from "site-preset"\): \(root\): Unrecognized key/);
+    await expect(boot({ config: { ...config, modules: [stray, config.modules[1]!] }, modules: { "./modules/store.ts": store, "@example/kestrel-bus-memory": bus }, pipelines, logger: silentLogger })).rejects.toThrow(/invalid config \(with defaults from "site-preset"\): \(root\): Unrecognized key/);
   });
 
   it("rejects defaults without a source name", async () => {
     const unnamed = { ...hosted, defaults: { from: "", values: {} } };
-    await expect(boot({ config: { ...config, modules: [unnamed, config.modules[1]!] }, modules: [store, bus], pipelines, logger: silentLogger })).rejects.toMatchObject({ code: "invalid-config" });
+    await expect(boot({ config: { ...config, modules: [unnamed, config.modules[1]!] }, modules: { "./modules/store.ts": store, "@example/kestrel-bus-memory": bus }, pipelines, logger: silentLogger })).rejects.toMatchObject({ code: "invalid-config" });
   });
 });
 
@@ -298,10 +298,10 @@ describe("kestrel.describe() with a secret inside an object default", () => {
 
   it("keeps schema and host secrets out of the whole manifest", async () => {
     const entry = { use: "./guard.ts", defaults: { from: "site-preset", values: { bootstrap: { username: "host", passwordHash: "scrypt$manifest-host-hash" } } } };
-    const plain = await boot({ config: { ...config, modules: [...config.modules, { use: "./guard.ts" }] }, modules: [store, bus, guarded], pipelines, logger: silentLogger });
+    const plain = await boot({ config: { ...config, modules: [...config.modules, { use: "./guard.ts" }] }, modules: { "./modules/store.ts": store, "@example/kestrel-bus-memory": bus, "./guard.ts": guarded }, pipelines, logger: silentLogger });
     expect(JSON.stringify(plain.describe())).not.toContain("manifest-schema-hash");
     await plain.stop();
-    const hosted = await boot({ config: { ...config, modules: [...config.modules, entry] }, modules: [store, bus, guarded], pipelines, logger: silentLogger });
+    const hosted = await boot({ config: { ...config, modules: [...config.modules, entry] }, modules: { "./modules/store.ts": store, "@example/kestrel-bus-memory": bus, "./guard.ts": guarded }, pipelines, logger: silentLogger });
     const text = JSON.stringify(hosted.describe());
     expect(text).not.toContain("manifest-host-hash");
     expect(text).not.toContain("manifest-schema-hash");
@@ -325,7 +325,7 @@ describe("module config errors", () => {
   async function bootError(configSchema: z.ZodTypeAny, moduleConfig: unknown): Promise<string> {
     const mod = moduleWith(configSchema);
     try {
-      await boot({ config: { ...config, modules: [...config.modules, { use: "./check.ts", config: moduleConfig }] }, modules: [store, bus, mod], pipelines, logger: silentLogger });
+      await boot({ config: { ...config, modules: [...config.modules, { use: "./check.ts", config: moduleConfig }] }, modules: { "./modules/store.ts": store, "@example/kestrel-bus-memory": bus, "./check.ts": mod }, pipelines, logger: silentLogger });
     } catch (err) {
       return err instanceof Error ? err.message : String(err);
     }

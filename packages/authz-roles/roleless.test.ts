@@ -54,7 +54,7 @@ function start(identity: Identity | null, pipelines: readonly PipelineDefinition
       triggers: [],
       http: null,
     },
-    modules: [probeFor(identity), module],
+    modules: { "./probe.ts": probeFor(identity), "@michaelthielemann/kestrel-authz-roles": module },
     pipelines: [...pipelines],
     logger: silentLogger,
   });

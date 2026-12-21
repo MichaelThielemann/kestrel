@@ -3,7 +3,7 @@ import { addModuleEmits, allDescribedSteps } from "./edits.ts";
 import { objectProperty, objectPropertyNodes, propertyKeyName, type AstNode } from "./ast.ts";
 import type { Rule } from "./plugin.ts";
 import type { AskFix, Edit, Finding } from "./report.ts";
-import { finding, infoFinding, localModuleFiles, pipelinesTriggeredBy, upgradingDocs } from "./ruleHelpers.ts";
+import { configuredModules, finding, infoFinding, localModuleFiles, pipelinesTriggeredBy, upgradingDocs } from "./ruleHelpers.ts";
 
 const EMIT_CALL = /\.emit\(\s*(['"])([^'"]+)\1/g;
 
@@ -26,9 +26,10 @@ export const emitsRule: Rule = {
     for (const [moduleName, file] of ctx.project.moduleFiles) {
       const source = ctx.readFile(file);
       if (source === undefined) continue;
-      const mod = ctx.project.input.modules.find((m) => m.name === moduleName);
+      const { config, modules } = ctx.project.input;
+      const mod = configuredModules(ctx.project.input).find((m) => m.name === moduleName);
       const where = { module: moduleName, file };
-      const resolved = mod === undefined ? { events: [] } : moduleEventsFromConfig(mod, ctx.project.input.config.modules[ctx.project.input.modules.indexOf(mod)]);
+      const resolved = mod === undefined ? { events: [] } : moduleEventsFromConfig(mod, config.modules.find((entry) => modules[entry.use] === mod));
       const computed = new Set("events" in resolved ? resolved.events : []);
       if (mod?.emitsFromConfig !== undefined && local.has(file)) {
         const names = "error" in resolved ? `none could be computed from its config here: ${resolved.error}` : `from its config here: ${[...computed].join(", ") || "none"}`;

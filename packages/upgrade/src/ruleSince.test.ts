@@ -41,7 +41,7 @@ async function projectWithDescribeBeforeStrict(): Promise<void> {
 
 function hostProject(): LoadResult {
   return {
-    project: { input: { config: { modules: [], triggers: [] }, modules: [], pipelines: [] }, kind: "host", configFile: join(dir, "host.config.ts"), moduleFiles: new Map(), pipelineFiles: [] },
+    project: { input: { config: { modules: [], triggers: [] }, modules: {}, pipelines: [] }, kind: "host", configFile: join(dir, "host.config.ts"), moduleFiles: new Map(), pipelineFiles: [] },
     issues: [],
   };
 }

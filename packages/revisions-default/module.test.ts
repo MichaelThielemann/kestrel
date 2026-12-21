@@ -466,7 +466,7 @@ describe("revisions/default: record and the step that writes the identity", () =
   const bootOrdered = (steps: string[]) =>
     bootKestrel({
       config: { modules: [{ use: "./persistence-fake.ts" }, { use: "./probe.ts" }, { use: "@michaelthielemann/kestrel-revisions-default", config: {} }], triggers: [], http: null },
-      modules: [persistence, probe, module],
+      modules: { "./persistence-fake.ts": persistence, "./probe.ts": probe, "@michaelthielemann/kestrel-revisions-default": module },
       pipelines: [definePipeline({ name: "savePage", steps }), definePipeline({ name: "listRevisions", steps: ["revisions.list:pages"] })],
       logger: silentLogger,
     });
@@ -513,7 +513,7 @@ describe("revisions/default: content writes without a revision step", () => {
         triggers: [],
         http: null,
       },
-      modules: [persistence, contentModule, module],
+      modules: { "./persistence-fake.ts": persistence, "@michaelthielemann/kestrel-content-default": contentModule, "@michaelthielemann/kestrel-revisions-default": module },
       pipelines: Object.entries(pipelines).map(([name, steps]) => definePipeline({ name, steps })),
       logger: silentLogger,
     });

@@ -46,7 +46,7 @@ describe("the queue offer's switch boots, on both sides", () => {
         triggers: [{ http: "POST /notes", pipeline: "createNote" }, { event: "note.created", pipeline: "onNoteCreated" }],
         http: null,
       },
-      modules: [eventsInmemory, eventsDirect, persistenceSqlite, notes],
+      modules: { "events-inmemory": eventsInmemory, "events-direct": eventsDirect, "persistence-sqlite": persistenceSqlite, "notes": notes },
       pipelines: [createNote, onNoteCreated],
       logger: silentLogger,
     });
@@ -66,7 +66,7 @@ describe("the queue offer's switch boots, on both sides", () => {
         triggers: [{ http: "POST /notes", pipeline: "createNote" }, { event: "note.created", pipeline: "onNoteCreated" }],
         http: null,
       },
-      modules: [eventsInmemory, eventsQueue, persistenceSqlite, notes],
+      modules: { "events-inmemory": eventsInmemory, "events-queue": eventsQueue, "persistence-sqlite": persistenceSqlite, "notes": notes },
       pipelines: [createNote, onNoteCreated],
       logger: silentLogger,
     });

@@ -115,7 +115,7 @@ async function bootLogin(buckets: Record<string, unknown> = { account: ACCOUNT }
       triggers: [],
       http: null,
     },
-    modules: [signIn, module],
+    modules: { "./signin.ts": signIn, "@michaelthielemann/kestrel-ratelimit-memory": module },
     pipelines: [definePipeline({ name: "login", steps: ["ratelimit.check:account", signInStep, "ratelimit.rememberDevice:account"] })],
     logger: silentLogger,
   });
@@ -260,7 +260,7 @@ describe("device cookies of look-alike accounts", () => {
 
 describe("known devices at boot", () => {
   const bootWith = (config: Record<string, unknown>, steps: string[] = ["ratelimit.check:account"]) =>
-    bootKestrel({ config: { modules: [{ use: "@michaelthielemann/kestrel-ratelimit-memory", config }], triggers: [], http: null }, modules: [module], pipelines: [definePipeline({ name: "login", steps })], logger: silentLogger });
+    bootKestrel({ config: { modules: [{ use: "@michaelthielemann/kestrel-ratelimit-memory", config }], triggers: [], http: null }, modules: { "@michaelthielemann/kestrel-ratelimit-memory": module }, pipelines: [definePipeline({ name: "login", steps })], logger: silentLogger });
 
   it("refuse a bucket with knownDevices without deviceCookies", async () => {
     await expect(bootWith({ buckets: { account: ACCOUNT } })).rejects.toThrow(/knownDevices, which needs deviceCookies/);

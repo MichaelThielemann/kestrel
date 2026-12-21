@@ -209,7 +209,7 @@ export default defineConfig({ modules: ${FILES_PREFIX_MODULES} });
 }
 
 function filesPrefixPlugin(): UpgradePlugin {
-  const project = { kind: "test-host", configFile: "kestrel.config.ts", moduleFiles: new Map(), pipelineFiles: [], input: { config: { modules: [{ use: "@michaelthielemann/kestrel-media-default", config: { prefix: "files/" } }], triggers: [] }, modules: [MEDIA_MODULE], pipelines: [] } };
+  const project = { kind: "test-host", configFile: "kestrel.config.ts", moduleFiles: new Map(), pipelineFiles: [], input: { config: { modules: [{ use: "@michaelthielemann/kestrel-media-default", config: { prefix: "files/" } }], triggers: [] }, modules: { "@michaelthielemann/kestrel-media-default": MEDIA_MODULE }, pipelines: [] } };
   return { kind: "test-host", detect: () => true, load: () => Promise.resolve({ project: boundaryCast<LoadedProject>(project, "host"), issues: [] }) };
 }
 
@@ -668,7 +668,7 @@ describe("kestrel upgrade migrate on the 5.8.1 data", () => {
 
   it("cleans the 5.x SVGs with a sanitize module the host plugin lists without config", async () => {
     const copy = fixtureCopy();
-    const project = { kind: "test-host", configFile: "kestrel.config.ts", moduleFiles: new Map(), pipelineFiles: [], input: { config: { modules: [{ use: "@michaelthielemann/kestrel-media-default", config: {} }, { use: "@michaelthielemann/kestrel-sanitize-svg" }], triggers: [] }, modules: [MEDIA_MODULE, SANITIZE_MODULE], pipelines: [] } };
+    const project = { kind: "test-host", configFile: "kestrel.config.ts", moduleFiles: new Map(), pipelineFiles: [], input: { config: { modules: [{ use: "@michaelthielemann/kestrel-media-default", config: {} }, { use: "@michaelthielemann/kestrel-sanitize-svg" }], triggers: [] }, modules: { "@michaelthielemann/kestrel-media-default": MEDIA_MODULE, "@michaelthielemann/kestrel-sanitize-svg": SANITIZE_MODULE }, pipelines: [] } };
     const plugin: UpgradePlugin = { kind: "test-host", detect: () => true, load: () => Promise.resolve({ project: boundaryCast<LoadedProject>(project, "host"), issues: [] }) };
     const run = await cli(["migrate", "--root", failingConfigProject(), "--db", copy.db, "--blobs-dir", copy.blobs, "--answers", keepFile(copy)], [plugin]);
     expect(run.code, run.errors).toBe(0);

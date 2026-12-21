@@ -10,7 +10,7 @@ import { replaceDependency } from "./packageJson.ts";
 import type { LoadIssue, Rule, RuleContext, SwitchEditsResult } from "./plugin.ts";
 import type { AskFix, Edit, Finding } from "./report.ts";
 import { emitsRule, eventPayloadRule } from "./ruleEmitsEvents.ts";
-import { KESTREL_RANGE, combineEditParts, fileForPipeline, infoFinding, moduleEntry, packageJsonPath, upgradingDocs, verifyEditsWith, type UncheckedPipeline } from "./ruleHelpers.ts";
+import { KESTREL_RANGE, combineEditParts, configuredModules, fileForPipeline, infoFinding, moduleEntry, packageJsonPath, upgradingDocs, verifyEditsWith, type UncheckedPipeline } from "./ruleHelpers.ts";
 
 const RULE_ID = "offer/event-queue";
 const SERVERLESS_MARKERS = ["vercel.json", "netlify.toml", "wrangler.toml", "serverless.yml", "template.yaml"];
@@ -153,7 +153,7 @@ function unverifiedGuidance(noBootTier: boolean, unchecked: readonly UncheckedPi
 async function offerGate(ctx: InternalRuleContext): Promise<{ unmet: string[]; unverified: boolean; noBootTier: boolean; unchecked: readonly UncheckedPipeline[]; issues: readonly LoadIssue[] }> {
   const unmet: string[] = [];
   if (!ctx.project.input.config.triggers.some((t) => "event" in t)) unmet.push("no event trigger to move to the queue");
-  if (!ctx.project.input.modules.some((m) => m.provides.some((c) => c.name === "persistence@1" || c.name === "persistence@2"))) unmet.push("no loaded module provides persistence");
+  if (!configuredModules(ctx.project.input).some((m) => m.provides.some((c) => c.name === "persistence@1" || c.name === "persistence@2"))) unmet.push("no loaded module provides persistence");
   const sqlite = moduleEntry(ctx, "persistence-sqlite");
   if (sqlite !== undefined && isRecord(sqlite.config) && sqlite.config.file === ":memory:") unmet.push("persistence-sqlite's file is :memory:; a queue that vanishes on restart gains nothing");
   if ((await eventPayloadRule.check(ctx)).length > 0) unmet.push("an open steps/closed-event-input finding exists");

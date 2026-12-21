@@ -66,7 +66,7 @@ async function bootWith(pipelines: PipelineDefinition[], routes: Record<string, 
       triggers: [],
       http: { port: 0 },
     },
-    modules: [persistenceSqlite, contentModule, siteModule, eventsInmemory, eventsDirect, authn],
+    modules: { "persistence": persistenceSqlite, "content": contentModule, "site": siteModule, "events": eventsInmemory, "direct": eventsDirect, "authn": authn },
     pipelines: [...WRITES, ...pipelines],
     logger: silentLogger,
   });

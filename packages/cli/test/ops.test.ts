@@ -148,7 +148,7 @@ describe("kestrel status, backup, restore and update", () => {
     const host = join(dir, "node_modules", "example-host");
     mkdirSync(host, { recursive: true });
     const version = boundaryCast<{ version: string }>(JSON.parse(readFileSync(join(CLI_DIR, "package.json"), "utf8")), "json").version;
-    writeFileSync(join(host, "package.json"), JSON.stringify({ name: "example-host", version: "1.0.0", type: "module", kestrel: { plugin: "./plugin.mjs", pluginApi: 6, engine: `^${version.split(".")[0] ?? "0"}.0.0` } }));
+    writeFileSync(join(host, "package.json"), JSON.stringify({ name: "example-host", version: "1.0.0", type: "module", kestrel: { plugin: "./plugin.mjs", pluginApi: 9, engine: `^${version.split(".")[0] ?? "0"}.0.0` } }));
     writeFileSync(join(host, "plugin.mjs"), `export default () => ({ kind: "example", detect: async () => true, load: async () => ({ issues: [] }), ops: () => ({ readyPath: "/ready", exportChecks: ["index.html"], migrationSwitches: { storage: "EXAMPLE_STORAGE_MIGRATIONS" }, secretEnvNames: ["SESSION_SECRET"], contentMigrations: ["pages-mark-migrated"], blobstoreFromEnv: () => undefined }) });\n`);
     writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "example-site", private: true, dependencies: { "example-host": "1.0.0", [OPS]: "*" } }));
     writeFileSync(join(dir, "kestrel.environments.json"), JSON.stringify({ environments: { prod: { target: { adapter: "local", dir: ".", database: "data/kestrel.db", command: ["node", "server.mjs"], disk: "ephemeral" }, storage: { bucket: "b" }, app: { replicaPrefix: "database/", mediaPrefix: "media/", deliveryPrefix: "www/" }, backups: { prefix: "kestrel-backups/" } } } }));
@@ -164,7 +164,7 @@ describe("kestrel status, backup, restore and update", () => {
     const host = join(dir, "node_modules", "example-host");
     mkdirSync(host, { recursive: true });
     const version = boundaryCast<{ version: string }>(JSON.parse(readFileSync(join(CLI_DIR, "package.json"), "utf8")), "json").version;
-    writeFileSync(join(host, "package.json"), JSON.stringify({ name: "example-host", version: "1.0.0", type: "module", kestrel: { plugin: "./plugin.mjs", pluginApi: 6, engine: `^${version.split(".")[0] ?? "0"}.0.0` } }));
+    writeFileSync(join(host, "package.json"), JSON.stringify({ name: "example-host", version: "1.0.0", type: "module", kestrel: { plugin: "./plugin.mjs", pluginApi: 9, engine: `^${version.split(".")[0] ?? "0"}.0.0` } }));
     writeFileSync(join(host, "plugin.mjs"), `import { appendFileSync } from "node:fs";\nexport default () => ({ kind: "example", detect: async () => true, load: async () => ({ issues: [] }), ops: (root) => { appendFileSync(root + "/ops-facts.log", "asked\\n"); return { contentMigrations: ["pages-mark-migrated"], blobstoreFromEnv: () => undefined }; } });\n`);
     writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "example-site", private: true, dependencies: { "example-host": "1.0.0", [OPS]: "*" } }));
     writeFileSync(join(dir, "kestrel.environments.json"), JSON.stringify({ environments: { prod: { target: { adapter: "local", dir: ".", database: "data/kestrel.db", command: ["node", "server.mjs"], disk: "ephemeral" }, storage: { bucket: "b" }, app: { replicaPrefix: "database/", mediaPrefix: "media/", deliveryPrefix: "www/" }, backups: { prefix: "kestrel-backups/" } } } }));

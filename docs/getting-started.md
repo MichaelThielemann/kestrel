@@ -77,11 +77,11 @@ field types, `single` vs. `multi`, `localized`, `ref` — is described in
 ## 3. `modules.ts`
 
 Optional but recommended: it binds `definePipeline` to the steps the configured modules actually
-register, so a mistyped step name is a `tsc` error instead of a boot error. The list must hold the
-same modules as `config.modules`, in the same order. Under the CLI the list only carries the step
-catalogue's type, because the CLI loads the real modules by their `use` string; a host that boots
-embedded passes both lists to `boot()`, which pairs them positionally, so a module added to the
-config without its import there shows up only at boot.
+register, so a mistyped step name is a `tsc` error instead of a boot error. The record is keyed by the
+`use` string of each `config.modules` entry. Under the CLI it only carries the step catalogue's type,
+because the CLI loads the real modules by their `use` string; a host that boots embedded passes it to
+`boot()` as `modules`. `config.modules` alone decides what runs: a `use` without a key in the record
+fails the boot and names it, and a key no entry lists is ignored.
 
 ```ts
 import { pipelineDefiner, type StepCatalogue } from "@michaelthielemann/kestrel";
@@ -90,7 +90,12 @@ import authnSingle from "@michaelthielemann/kestrel-authn-single";
 import authzRoles from "@michaelthielemann/kestrel-authz-roles";
 import contentDefault from "@michaelthielemann/kestrel-content-default";
 
-const modules = [persistenceSqlite, authnSingle, authzRoles, contentDefault] as const;
+const modules = {
+  "@michaelthielemann/kestrel-persistence-sqlite": persistenceSqlite,
+  "@michaelthielemann/kestrel-authn-single": authnSingle,
+  "@michaelthielemann/kestrel-authz-roles": authzRoles,
+  "@michaelthielemann/kestrel-content-default": contentDefault,
+} as const;
 export default modules;
 export type KnownStep = StepCatalogue<typeof modules>;
 export const definePipeline = pipelineDefiner<KnownStep>();

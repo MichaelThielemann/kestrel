@@ -172,7 +172,7 @@ async function boot(options: { partBytes?: number; exports?: ExportRoute[]; read
       triggers: derived.triggers,
       http: null,
     },
-    modules: [persistenceModule, blobstore, contentModule, referencesModule, mediaModule, imagesModule, authzModule, authnModule, signIn, siteStub, eventsInmemory, eventsQueue, module],
+    modules: { "@michaelthielemann/kestrel-persistence-sqlite": persistenceModule, "./blobstore.ts": blobstore, "@michaelthielemann/kestrel-content-default": contentModule, "@michaelthielemann/kestrel-references-default": referencesModule, "@michaelthielemann/kestrel-media-default": mediaModule, "@michaelthielemann/kestrel-images-default": imagesModule, "@michaelthielemann/kestrel-authz-roles": authzModule, "@michaelthielemann/kestrel-authn-multi": authnModule, "./signIn.ts": signIn, "./site/stub.ts": siteStub, "@michaelthielemann/kestrel-events-inmemory": eventsInmemory, "@michaelthielemann/kestrel-events-queue": eventsQueue, "@michaelthielemann/kestrel-transfer-default": module },
     pipelines: [...SAVE, ...read, ...derived.pipelines, ...TOOLS],
     logger: silentLogger,
   });

@@ -108,7 +108,7 @@ function tableShape(db: DatabaseSync, name: string): Pick<RecordedCollection, "c
 
 interface BootPlan {
   config: KestrelConfigInput;
-  modules: ModuleDefinition[];
+  modules: Record<string, ModuleDefinition>;
   pipelines: Awaited<ReturnType<typeof loadPipelines>>;
   root: string;
   keep: (name: string, owner: string) => boolean;
@@ -154,7 +154,7 @@ async function exampleBoot(dir: string, persistence: ModuleDefinition): Promise<
       return m;
     }),
   };
-  const modules = (await loadModules(example, config)).map((m) => (m.name === persistenceSqlite.name ? persistence : m));
+  const modules = Object.fromEntries(Object.entries(await loadModules(example, config)).map(([use, m]) => [use, m.name === persistenceSqlite.name ? persistence : m]));
   const contentEntry = config.modules.find((m) => m.use.endsWith("/kestrel-content-default"));
   const contentConfig: unknown = contentEntry?.config;
   const types: unknown = typeof contentConfig === "object" && contentConfig !== null ? Reflect.get(contentConfig, "types") : undefined;
@@ -184,7 +184,7 @@ async function extraBoot(dir: string, persistence: ModuleDefinition): Promise<Bo
     triggers: [],
     http: null,
   };
-  return { config, modules: [persistence, eventsInmemory, eventsQueue, authnMulti, mfaTotp, contentDefault, workflowDefault, blobstoreFilesystem, transferDefault], pipelines: [], root: workspace, keep: () => true };
+  return { config, modules: { "@michaelthielemann/kestrel-persistence-sqlite": persistence, "@michaelthielemann/kestrel-events-inmemory": eventsInmemory, "@michaelthielemann/kestrel-events-queue": eventsQueue, "@michaelthielemann/kestrel-authn-multi": authnMulti, "@michaelthielemann/kestrel-mfa-totp": mfaTotp, "@michaelthielemann/kestrel-content-default": contentDefault, "@michaelthielemann/kestrel-workflow-default": workflowDefault, "@michaelthielemann/kestrel-blobstore-filesystem": blobstoreFilesystem, "@michaelthielemann/kestrel-transfer-default": transferDefault }, pipelines: [], root: workspace, keep: () => true };
 }
 
 function merge(into: Recording, from: Recording): void {

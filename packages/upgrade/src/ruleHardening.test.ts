@@ -27,9 +27,11 @@ interface ProjectOptions {
 }
 
 function project(options: ProjectOptions = {}): LoadedProject {
+  const loaded = Object.fromEntries((options.loaded ?? []).map((mod, i) => [`./loaded-${i}.ts`, mod]));
+  const entries = [...(options.modules ?? []), ...Object.keys(loaded).map((use) => ({ use }))];
   return {
     // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion
-    input: { config: { modules: options.modules ?? [], triggers: (options.triggers ?? []) as never }, modules: options.loaded ?? [], pipelines: options.pipelines ?? [] },
+    input: { config: { modules: entries, triggers: (options.triggers ?? []) as never }, modules: loaded, pipelines: options.pipelines ?? [] },
     kind: "backend",
     configFile: join(dir, "kestrel.config.ts"),
     moduleFiles: new Map(Object.entries(options.moduleFiles ?? {})),

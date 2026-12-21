@@ -65,7 +65,7 @@ function check(wiring: Wiring) {
         triggers: [...Object.keys(http).map((name) => ({ http: `GET /${name}/:id`, pipeline: name })), ...(wiring.triggers ?? [])],
         http: null,
       },
-      modules: [persistence, module, authn],
+      modules: { "./persistence-fake.ts": persistence, "@michaelthielemann/kestrel-content-default": module, "./authn.ts": authn },
       pipelines: Object.entries({ ...http, ...other }).map(([name, steps]) => definePipeline({ name, steps })),
       logger: silentLogger,
     },

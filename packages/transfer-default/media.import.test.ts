@@ -125,7 +125,7 @@ async function boot(setup: Setup = PLAIN): Promise<Kestrel> {
       triggers: derived.triggers,
       http: null,
     },
-    modules: [persistenceModule, blobstore, mediaModule, imagesModule, authzModule, authnModule, helpers, eventsInmemory, eventsQueue, module],
+    modules: { "@michaelthielemann/kestrel-persistence-sqlite": persistenceModule, "./blobstore.ts": blobstore, "@michaelthielemann/kestrel-media-default": mediaModule, "@michaelthielemann/kestrel-images-default": imagesModule, "@michaelthielemann/kestrel-authz-roles": authzModule, "@michaelthielemann/kestrel-authn-multi": authnModule, "./helpers.ts": helpers, "@michaelthielemann/kestrel-events-inmemory": eventsInmemory, "@michaelthielemann/kestrel-events-queue": eventsQueue, "@michaelthielemann/kestrel-transfer-default": module },
     pipelines: [...setup.save, ...derived.pipelines, ...TRANSFER],
     logger: silentLogger,
   });

@@ -100,7 +100,7 @@ async function started(config: Record<string, unknown> = {}) {
   const store = defineModule({ name: "blobstore/memory", provides: [BLOBSTORE], requires: [], configSchema: z.object({}).strict(), setup: async () => blobs });
   kestrel = await boot({
     config: { modules: [{ use: "./blobstore-memory", config: {} }, { use: "./replication-sqlite", config: { file, restoreOnStart: false, siteId: "test-site", ...config } }], triggers: [], http: null },
-    modules: [store, replication],
+    modules: { "./blobstore-memory": store, "./replication-sqlite": replication },
     pipelines: [definePipeline({ name: "replicate", steps: ["replication.sync"] })],
     logger: silentLogger,
   });

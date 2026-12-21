@@ -152,17 +152,17 @@ describe("loading and selecting host plugins", () => {
   });
 });
 
-describe("plugin API 6 to 8", () => {
-  it("is the engine's plugin API 8, and 4 stays the lowest a host may declare", () => {
-    expect(PLUGIN_API_VERSION).toBe(8);
-    expect(PLUGIN_API_MIN).toBe(4);
+describe("plugin API 9", () => {
+  it("is the engine's plugin API 9, and 9 is the lowest a host may declare", () => {
+    expect(PLUGIN_API_VERSION).toBe(9);
+    expect(PLUGIN_API_MIN).toBe(9);
   });
 
-  it("keeps loading a host that declares plugin API 5 and runs its rules", async () => {
-    await installHost(dir, "api5-host", { type: "module", kestrel: { plugin: "./cli/plugin.mjs", pluginApi: 5, engine: MATCHING } }, { "cli/plugin.mjs": pluginSource({ rule: true }) });
-    await writeProject(dir, { "api5-host": "1.0.0" });
+  it("loads a host that declares the lowest plugin API and runs its rules", async () => {
+    await installHost(dir, "api-min-host", { type: "module", kestrel: { plugin: "./cli/plugin.mjs", pluginApi: PLUGIN_API_MIN, engine: MATCHING } }, { "cli/plugin.mjs": pluginSource({ rule: true }) });
+    await writeProject(dir, { "api-min-host": "1.0.0" });
     const scan = scanHosts(dir, { cliVersion: VERSION });
-    expect(scan.loadable.map((h) => [h.package, h.pluginApi])).toEqual([["api5-host", 5]]);
+    expect(scan.loadable.map((h) => [h.package, h.pluginApi])).toEqual([["api-min-host", PLUGIN_API_MIN]]);
     expect(scan.outdated).toEqual([]);
     expect(scan.refused).toEqual([]);
     const { loaded, refused } = await loadHostPlugins(scan.loadable, { pluginApiVersion: PLUGIN_API_VERSION, cliVersion: VERSION });
@@ -193,14 +193,15 @@ describe("plugin API 6 to 8", () => {
     expect(called).toBe(0);
   });
 
-  it("accepts a host that declares plugin API 6, 7 or 8 and refuses one that needs 9", async () => {
-    for (const api of [6, 7, 8, 9]) {
+  it("refuses a host that declares a plugin API below 9 as outdated and one that needs 10", async () => {
+    for (const api of [8, 9, 10]) {
       await installHost(dir, `api${api}-host`, { kestrel: { plugin: "./cli/plugin.mjs", pluginApi: api, engine: MATCHING } }, { "cli/plugin.mjs": pluginSource() });
     }
-    await writeProject(dir, { "api6-host": "1.0.0", "api7-host": "1.0.0", "api8-host": "1.0.0", "api9-host": "1.0.0" });
+    await writeProject(dir, { "api8-host": "1.0.0", "api9-host": "1.0.0", "api10-host": "1.0.0" });
     const scan = scanHosts(dir, { cliVersion: VERSION });
-    expect(scan.loadable.map((h) => h.package)).toEqual(["api6-host", "api7-host", "api8-host"]);
-    expect(scan.refused.map((r) => [r.package, r.reason])).toEqual([["api9-host", "needs plugin API 9, this kestrel-cli has 8; update kestrel-cli"]]);
+    expect(scan.loadable.map((h) => h.package)).toEqual(["api9-host"]);
+    expect(scan.outdated.map((h) => h.package)).toEqual(["api8-host"]);
+    expect(scan.refused.map((r) => [r.package, r.reason])).toEqual([["api10-host", "needs plugin API 10, this kestrel-cli has 9; update kestrel-cli"]]);
   });
 });
 

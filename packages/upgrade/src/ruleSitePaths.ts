@@ -2,7 +2,7 @@ import { removeContentFieldProperty } from "./edits.ts";
 import { isRecord } from "./guards.ts";
 import type { Rule, RuleContext } from "./plugin.ts";
 import type { Finding } from "./report.ts";
-import { finding, moduleEntry, upgradingDocs } from "./ruleHelpers.ts";
+import { configuredModules, finding, moduleEntry, upgradingDocs } from "./ruleHelpers.ts";
 
 interface RouteEntry {
   type: string;
@@ -20,7 +20,7 @@ function routesOf(ctx: RuleContext): RouteEntry[] {
 }
 
 function providesContract(ctx: RuleContext, contract: string): boolean {
-  return ctx.project.input.modules.some((m) => m.provides.some((c) => c.name === contract));
+  return configuredModules(ctx.project.input).some((m) => m.provides.some((c) => c.name === contract));
 }
 
 /** `site/routed-slug-unique`: a slug field of a type in `site-default`'s `routes` marked `unique`; the path, not the slug, is unique. */

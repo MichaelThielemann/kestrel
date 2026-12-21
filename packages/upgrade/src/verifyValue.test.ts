@@ -31,7 +31,7 @@ const insertAfterBus: Rule = {
 const plugin: UpgradePlugin = {
   kind: "host",
   detect: () => true,
-  load: (_root, scratchDir) => Promise.resolve({ project: { input: { config: { modules: [], triggers: [] }, modules: [], pipelines: [] }, kind: "host", configFile: join(scratchDir, "kestrel.config.ts"), moduleFiles: new Map(), pipelineFiles: [] }, issues: [] }),
+  load: (_root, scratchDir) => Promise.resolve({ project: { input: { config: { modules: [], triggers: [] }, modules: {}, pipelines: [] }, kind: "host", configFile: join(scratchDir, "kestrel.config.ts"), moduleFiles: new Map(), pipelineFiles: [] }, issues: [] }),
   rules: [insertAfterBus],
 };
 

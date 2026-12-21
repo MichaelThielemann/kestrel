@@ -50,8 +50,8 @@ export function sandboxBootInput(input: BootInput, options: SandboxOptions): San
   const replaced: string[] = [];
   const rewritten: string[] = [];
   const consented: string[] = [];
-  const loadedModules = [...input.modules];
-  const configModules = input.config.modules.map((entry, i) => {
+  const loadedModules: Record<string, ModuleDefinition> = { ...input.modules };
+  const configModules = input.config.modules.map((entry) => {
     const key = sandboxKey(entry.use);
     const rewrite = Object.hasOwn(table, key) ? table[key] : undefined;
     if (rewrite) {
@@ -64,12 +64,12 @@ export function sandboxBootInput(input: BootInput, options: SandboxOptions): San
       consented.push(entry.use);
       return entry;
     }
-    const loaded: ModuleDefinition | undefined = loadedModules[i];
+    const loaded: ModuleDefinition | undefined = Object.hasOwn(loadedModules, entry.use) ? loadedModules[entry.use] : undefined;
     if (loaded !== undefined && providesBlobstore(loaded)) {
       only.push(entry.use);
       replaced.push(entry.use);
       rewritten.push(entry.use);
-      loadedModules[i] = blobstoreStandIn(loaded.name, options.dir, loaded.configSchema);
+      loadedModules[entry.use] = blobstoreStandIn(loaded.name, options.dir, loaded.configSchema);
       return entry;
     }
     outside.push(entry.use);

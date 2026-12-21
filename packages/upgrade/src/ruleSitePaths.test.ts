@@ -52,9 +52,10 @@ interface Options {
 async function context(options: Options = {}): Promise<RuleContext> {
   const configFile = join(dir, "kestrel.config.ts");
   await writeFile(configFile, CONFIG);
+  const definitions = Object.fromEntries((options.definitions ?? []).map((mod, i) => [`./loaded-${i}.ts`, mod]));
   const project: LoadedProject = {
     // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion
-    input: { config: { modules: options.modules ?? [], triggers: (options.triggers ?? []) as never }, modules: options.definitions ?? [], pipelines: [] },
+    input: { config: { modules: [...(options.modules ?? []), ...Object.keys(definitions).map((use) => ({ use }))], triggers: (options.triggers ?? []) as never }, modules: definitions, pipelines: [] },
     kind: "backend",
     configFile,
     moduleFiles: new Map(Object.entries(options.moduleFiles ?? {})),

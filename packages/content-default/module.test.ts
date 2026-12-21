@@ -326,7 +326,7 @@ describe("content/default: a fixed filter together with fallback=true is refused
     const step = "content.list:pages?status=published&fallback=true";
     const input = {
       config: { modules: [{ use: "./persistence-fake.ts" }, { use: "@michaelthielemann/kestrel-content-default", config: PUBLISH_MODEL }], triggers: [] },
-      modules: [persistence, module],
+      modules: { "./persistence-fake.ts": persistence, "@michaelthielemann/kestrel-content-default": module },
       pipelines: [definePipeline({ name: "listPublished", steps: [step] })],
       logger: silentLogger,
     };
@@ -814,7 +814,7 @@ describe("content/default: step arguments the content model does not know", () =
   };
   const inputFor = (steps: string[]) => ({
     config: { modules: [{ use: "./persistence-fake.ts" }, { use: "@michaelthielemann/kestrel-content-default", config: model }], triggers: [] },
-    modules: [persistence, module],
+    modules: { "./persistence-fake.ts": persistence, "@michaelthielemann/kestrel-content-default": module },
     pipelines: steps.map((step, i) => definePipeline({ name: `p${i}`, steps: [step] })),
     logger: silentLogger,
   });
@@ -838,7 +838,7 @@ describe("content/default: step arguments the content model does not know", () =
   it("refuses to boot a list whose sortable names an unknown field, as a step-argument problem", async () => {
     const input = {
       config: { modules: [{ use: "./persistence-fake.ts" }, { use: "@michaelthielemann/kestrel-content-default", config: model }], triggers: [] },
-      modules: [persistence, module],
+      modules: { "./persistence-fake.ts": persistence, "@michaelthielemann/kestrel-content-default": module },
       pipelines: [definePipeline({ name: "p", steps: ["content.list:pages?sortable=title,nope"] })],
       logger: silentLogger,
     };
@@ -851,7 +851,7 @@ describe("content/default: step arguments the content model does not know", () =
     const withSingle = { ...model, types: { ...model.types, settings: { kind: "single", fields: { title: { type: "text" } } } } };
     const kestrel = await bootKestrel({
       config: { modules: [{ use: "./persistence-fake.ts" }, { use: "@michaelthielemann/kestrel-content-default", config: withSingle }], triggers: [] },
-      modules: [persistence, module],
+      modules: { "./persistence-fake.ts": persistence, "@michaelthielemann/kestrel-content-default": module },
       pipelines: [definePipeline({ name: "read", steps: ["content.get:settings"] }), definePipeline({ name: "store", steps: ["content.set:settings"] })],
       logger: silentLogger,
       validateOutput: true,

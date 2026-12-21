@@ -87,7 +87,7 @@ afterEach(async () => {
 });
 
 async function serve(options: Parameters<typeof createKestrelHandler>[1] = {}) {
-  kestrel = await boot({ config, modules: [store], pipelines, logger: silentLogger });
+  kestrel = await boot({ config, modules: { "./store": store }, pipelines, logger: silentLogger });
   await kestrel.start();
   const app = createApp();
   app.use(createKestrelHandler(kestrel, options));
@@ -131,7 +131,7 @@ describe("kestrel-h3", () => {
   });
 
   it("tells a wrapping handler which pipeline the request was routed to", async () => {
-    kestrel = await boot({ config, modules: [store], pipelines, logger: silentLogger });
+    kestrel = await boot({ config, modules: { "./store": store }, pipelines, logger: silentLogger });
     const handler = createKestrelHandler(kestrel);
     const seen: Array<string | undefined> = [];
     const app = createApp();
@@ -330,7 +330,7 @@ describe("kestrel-h3", () => {
   });
 
   it("answers a HEAD route with 304 for a matching tag and with 200 and no body otherwise", async () => {
-    const booted = await boot({ config, modules: [store], pipelines, logger: silentLogger });
+    const booted = await boot({ config, modules: { "./store": store }, pipelines, logger: silentLogger });
     kestrel = booted;
     await booted.start();
     const route = booted.triggers.http.find((r) => r.method === "GET" && r.pipeline === "tagged");

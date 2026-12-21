@@ -48,7 +48,7 @@ async function bootMounted(options: { locales?: string[]; pipelines?: PipelineDe
       triggers: [],
       http: { port: 0 },
     },
-    modules: [persistenceSqlite, contentModule, siteModule, eventsInmemory, eventsDirect],
+    modules: { "persistence": persistenceSqlite, "content": contentModule, "site": siteModule, "events": eventsInmemory, "direct": eventsDirect },
     pipelines: options.pipelines ?? PIPELINES,
     logger: options.logger ?? silentLogger,
   });

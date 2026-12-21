@@ -1,6 +1,6 @@
 import type { Rule } from "./plugin.ts";
 import type { Finding } from "./report.ts";
-import { finding, localModuleFiles, upgradingDocs } from "./ruleHelpers.ts";
+import { configuredModules, finding, localModuleFiles, upgradingDocs } from "./ruleHelpers.ts";
 
 const OLD_CONTRACT = "persistence@1";
 
@@ -11,7 +11,7 @@ export const persistenceV2Rule: Rule = {
   check(ctx) {
     const files = new Map(localModuleFiles(ctx));
     const findings: Finding[] = [];
-    for (const mod of ctx.project.input.modules) {
+    for (const mod of configuredModules(ctx.project.input)) {
       const file = files.get(mod.name);
       if (file === undefined) continue;
       const uses = [...mod.requires.map((c) => ({ c, how: "requires" })), ...(mod.optional ?? []).map((c) => ({ c, how: "optionally uses" }))].filter(({ c }) => c.name === OLD_CONTRACT);

@@ -32,7 +32,7 @@ const plugin: UpgradePlugin = {
   detect: () => true,
   load: (_root, scratch) =>
     Promise.resolve({
-      project: { input: { config: { modules: [], triggers: [] }, modules: [], pipelines: [{ name: PIPELINE, steps: STEPS }] }, kind: "host", configFile: join(scratch, "host.config.ts"), moduleFiles: new Map(), pipelineFiles: [{ file: join(scratch, "pipelines", `${PIPELINE}.ts`), pipelines: [PIPELINE] }] },
+      project: { input: { config: { modules: [], triggers: [] }, modules: {}, pipelines: [{ name: PIPELINE, steps: STEPS }] }, kind: "host", configFile: join(scratch, "host.config.ts"), moduleFiles: new Map(), pipelineFiles: [{ file: join(scratch, "pipelines", `${PIPELINE}.ts`), pipelines: [PIPELINE] }] },
       issues: [],
     }),
   rules: [verifyPathRule],

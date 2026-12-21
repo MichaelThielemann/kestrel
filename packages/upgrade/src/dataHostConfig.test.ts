@@ -44,7 +44,7 @@ function hostPlugin(root: string, calls: { load: number }, loaded?: LoadResult, 
     detect: (candidate) => candidate === root,
     load: (_root, scratch) => {
       calls.load += 1;
-      const project = { kind: "test-host", configFile: join(scratch, "kestrel.config.ts"), moduleFiles: new Map(), pipelineFiles: [], input: { config: { modules: modulesFor(scratch), triggers: [] }, modules: [], pipelines: [], root: scratch } };
+      const project = { kind: "test-host", configFile: join(scratch, "kestrel.config.ts"), moduleFiles: new Map(), pipelineFiles: [], input: { config: { modules: modulesFor(scratch), triggers: [] }, modules: {}, pipelines: [], root: scratch } };
       return Promise.resolve(loaded ?? { project: boundaryCast<LoadedProject>(project, "host"), issues: [] });
     },
   };

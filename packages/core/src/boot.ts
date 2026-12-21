@@ -14,6 +14,7 @@ import { buildManifest, type Manifest } from "./describe.ts";
 import { pipelineSteps, type PipelineDefinition } from "./definePipeline.ts";
 import { resolveEntries } from "./resolveEntries.ts";
 import { KestrelBootError, failure, isKestrelBootError } from "./errors.ts";
+import { isRecord } from "./guards.ts";
 import { consoleLogger, logWarn, type Logger } from "./logger.ts";
 import { createObserverHub } from "./observer.ts";
 import { PLACEHOLDER_ARG, StepRegistry, type ResolvedStep, type Steps } from "./registry.ts";
@@ -34,7 +35,8 @@ export type { BootWarning, ModuleWarning, UnemittedEventWarning, UnwrittenOption
 
 export interface BootInput {
   config: KestrelConfigInput;
-  modules: readonly ModuleDefinition[];
+  /** The loaded modules keyed by the `use` of the `config.modules` entry that names them. `config.modules` alone decides which run: a `use` without a key fails the boot, a key no entry names is ignored. */
+  modules: Readonly<Record<string, ModuleDefinition>>;
   pipelines: readonly PipelineDefinition[];
   logger?: Logger;
   root?: string;
@@ -95,7 +97,6 @@ export interface BootCheck {
 const CORE = "kestrel";
 const SVG = "image/svg+xml";
 const SANITIZE_SVG = "sanitize.svg";
-const BARREL = new Set(["module", "index", "src", "dist"]);
 
 const DUMMY_STEP: ResolvedStep = { name: "", fn: async (ctx) => ok(ctx), description: { summary: "", reads: [], writes: [] } };
 
@@ -103,22 +104,16 @@ function readsFiles(path: string): boolean {
   return path === "files" || path === "files?" || path.startsWith("files.");
 }
 
-function useTokens(use: string): string[] {
-  const parts = (use.split(/[?#]/)[0] ?? use).split("/").filter((p) => p !== "" && p !== "." && p !== "..");
-  if (parts[0]?.startsWith("@")) parts.shift();
-  const tokens = parts.flatMap((p) => p.replace(/\.[cm]?[jt]sx?$/, "").toLowerCase().split("-")).filter((t) => t !== "");
-  while (BARREL.has(tokens.at(-1) ?? "")) tokens.pop();
-  if (tokens[0] === "kestrel") tokens.shift();
-  return tokens;
-}
-
-function entryNamesModule(use: string, moduleName: string): boolean {
-  const tokens = useTokens(use);
-  const last = tokens.at(-1);
-  if (last === undefined) return false;
-  const wanted = moduleName.split("/");
-  if (tokens.length < wanted.length) return wanted.includes(last);
-  return wanted.every((w, i) => tokens[tokens.length - wanted.length + i] === w);
+function namedModules(input: BootInput): ModuleDefinition[] {
+  const entries: unknown = isRecord(input.config) ? input.config.modules : undefined;
+  if (!Array.isArray(entries)) return [];
+  const out: ModuleDefinition[] = [];
+  for (const entry of entries) {
+    const use: unknown = isRecord(entry) ? entry.use : undefined;
+    const mod = typeof use === "string" && Object.hasOwn(input.modules, use) ? input.modules[use] : undefined;
+    if (mod !== undefined && !out.includes(mod)) out.push(mod);
+  }
+  return out;
 }
 
 function solelyOptionalResultWrite(description: StepDescription): boolean {
@@ -336,57 +331,56 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
     notChecked.push({ kind: "module", name: mod.name, because });
   };
 
+  const given: unknown = input.modules;
+  if (Array.isArray(given)) {
+    sink.fail("module-not-loaded", CORE, "modules is a record keyed by the use of each config.modules entry, such as { \"./store\": storeModule }, not a list");
+    for (const p of input.pipelines) notChecked.push({ kind: "pipeline", name: p.name, because: "modules is a list, not a record keyed by use" });
+    return undefined;
+  }
+
   const parsed = configSchema.safeParse(input.config);
   if (!parsed.success) {
     sink.fail("invalid-config", CORE, `invalid kestrel.config: ${parsed.error.issues.flatMap((issue) => unionIssues(issue, configSchema, input.config)).map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`);
-    for (const mod of input.modules) notChecked.push({ kind: "module", name: mod.name, because: "kestrel.config is invalid" });
+    for (const mod of namedModules(input)) notChecked.push({ kind: "module", name: mod.name, because: "kestrel.config is invalid" });
     for (const p of input.pipelines) notChecked.push({ kind: "pipeline", name: p.name, because: "kestrel.config is invalid" });
     return undefined;
   }
   const config = parsed.data;
   const eventTriggers: readonly EventEntry[] = config.triggers.flatMap((t) => ("event" in t ? [{ event: t.event, pipeline: t.pipeline }] : []));
-  if (input.modules.length !== config.modules.length) {
-    sink.fail("module-count", CORE, `config lists ${config.modules.length} modules but ${input.modules.length} were loaded`);
-    for (const mod of input.modules) notChecked.push({ kind: "module", name: mod.name, because: "config.modules does not pair with the loaded modules" });
-    for (const p of input.pipelines) notChecked.push({ kind: "pipeline", name: p.name, because: "config.modules does not pair with the loaded modules" });
-    return undefined;
-  }
 
   const configByModule = new Map<ModuleDefinition, unknown>();
   const defaultsByModule = new Map<ModuleDefinition, ConfigDefaults>();
   const useByModule = new Map<ModuleDefinition, string>();
-  const seen = new Set<string>();
+  const modules: ModuleDefinition[] = [];
+  const seenUse = new Set<string>();
+  const seenName = new Set<string>();
   let entryProblem = false;
-  for (const [i, mod] of input.modules.entries()) {
-    const entry = config.modules[i];
-    if (entry === undefined) {
-      sink.fail("module-entry-mismatch", CORE, `config.modules[${i}] is missing for module "${mod.name}"`);
+  for (const entry of config.modules) {
+    const mod = Object.hasOwn(input.modules, entry.use) ? input.modules[entry.use] : undefined;
+    if (mod === undefined) {
+      sink.fail("module-not-loaded", entry.use, `config.modules lists "${entry.use}" but no module was loaded for it`);
       entryProblem = true;
       continue;
     }
-    if (seen.has(mod.name)) {
+    if (seenUse.has(entry.use) || seenName.has(mod.name)) {
       sink.fail("module-listed-twice", mod.name, `listed twice in kestrel.config (${entry.use})`);
       entryProblem = true;
+      continue;
     }
-    seen.add(mod.name);
-    if (!entryNamesModule(entry.use, mod.name)) {
-      const other = input.modules.find((m) => m !== mod && entryNamesModule(entry.use, m.name));
-      if (other) {
-        sink.fail("module-entry-mismatch", CORE, `config.modules[${i}] "${entry.use}" names module "${other.name}", not "${mod.name}"; config entries and loaded modules must be in the same order`);
-        entryProblem = true;
-      }
-    }
+    seenUse.add(entry.use);
+    seenName.add(mod.name);
+    modules.push(mod);
     configByModule.set(mod, entry.config ?? {});
     if (entry.defaults !== undefined) defaultsByModule.set(mod, entry.defaults);
     useByModule.set(mod, entry.use);
   }
   if (entryProblem) {
-    for (const mod of input.modules) notChecked.push({ kind: "module", name: mod.name, because: "kestrel.config's module list does not pair reliably with the loaded modules" });
-    for (const p of input.pipelines) notChecked.push({ kind: "pipeline", name: p.name, because: "kestrel.config's module list does not pair reliably with the loaded modules" });
+    for (const mod of modules) notChecked.push({ kind: "module", name: mod.name, because: "kestrel.config's module list does not resolve to loaded modules" });
+    for (const p of input.pipelines) notChecked.push({ kind: "pipeline", name: p.name, because: "kestrel.config's module list does not resolve to loaded modules" });
     return undefined;
   }
 
-  const { ordered, excluded } = sortModules(input.modules, sink);
+  const { ordered, excluded } = sortModules(modules, sink);
   state.ordered = ordered;
   const notSetUp = new Map<ModuleDefinition, string>();
   for (const [mod, reason] of excluded) markNotSetUp(notSetUp, mod, reason);
@@ -400,7 +394,7 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
   }
 
   const prefixToModule = new Map<string, ModuleDefinition>();
-  for (const mod of input.modules) prefixToModule.set(stepPrefix(mod.name), mod);
+  for (const mod of modules) prefixToModule.set(stepPrefix(mod.name), mod);
 
   const registered = new Map<string, unknown>();
   const contracts: Kestrel["contracts"] = {
@@ -643,7 +637,7 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
   const hub = createObserverHub(logger);
   let manifest: Manifest | undefined;
   const describe = (): Manifest => {
-    manifest ??= buildManifest({ root, modules: input.modules, uses: config.modules.map((m) => m.use), rawConfigs: configByModule, parsedConfigs: parsedByModule, computedEmits, configDefaults: defaultsByModule, contracts: contracts.names(), steps, pipelines, triggers: { http: routes, events, crons }, warnings });
+    manifest ??= buildManifest({ root, modules, uses: modules.map((m) => useByModule.get(m) ?? ""), rawConfigs: configByModule, parsedConfigs: parsedByModule, computedEmits, configDefaults: defaultsByModule, contracts: contracts.names(), steps, pipelines, triggers: { http: routes, events, crons }, warnings });
     return manifest;
   };
   const healthThrew = new Set<ModuleDefinition>();

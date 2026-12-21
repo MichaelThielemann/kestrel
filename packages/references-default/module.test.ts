@@ -210,7 +210,7 @@ describe("references/default: a media target", () => {
 
   it("names the key of the target a value sets in a boot error, not the literal of the media target", async () => {
     const reasons = async (target: unknown): Promise<string[]> => {
-      const input = { config: { modules: [{ use: "@michaelthielemann/kestrel-references-default", config: { targets: { page: target } } }], triggers: [] }, modules: [{ ...module, requires: [] }], pipelines: [], logger: silentLogger };
+      const input = { config: { modules: [{ use: "@michaelthielemann/kestrel-references-default", config: { targets: { page: target } } }], triggers: [] }, modules: { "@michaelthielemann/kestrel-references-default": { ...module, requires: [] } }, pipelines: [], logger: silentLogger };
       return (await checkBoot(input, { setup: "all" })).errors.filter((error) => error.code === "invalid-module-config").map((error) => error.reason);
     };
     expect(await reasons({ content: 5 })).toEqual(["invalid config: targets.page.content: invalid_type"]);

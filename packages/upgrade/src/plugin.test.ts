@@ -25,7 +25,7 @@ afterEach(async () => {
 function customProject(): LoadResult {
   return {
     project: {
-      input: { config: { modules: [], triggers: [] }, modules: [], pipelines: [] },
+      input: { config: { modules: [], triggers: [] }, modules: {}, pipelines: [] },
       kind: "custom-host",
       configFile: join(dir, "host.config.ts"),
       moduleFiles: new Map(),
@@ -233,7 +233,7 @@ describe("loader isolation across two projects in one process", () => {
         load: (root, scratch) => {
           seenScratchDirs.add(scratch);
           return Promise.resolve({
-            project: { input: { config: { modules: [], triggers: [] }, modules: [], pipelines: [] }, kind: `project-at-${root}`, configFile: join(scratch, "host.config.ts"), moduleFiles: new Map(), pipelineFiles: [] },
+            project: { input: { config: { modules: [], triggers: [] }, modules: {}, pipelines: [] }, kind: `project-at-${root}`, configFile: join(scratch, "host.config.ts"), moduleFiles: new Map(), pipelineFiles: [] },
             issues: [],
           });
         },
@@ -302,7 +302,7 @@ describe("UpgradePlugin.load()'s cache parameter", () => {
         const configFile = isString(cached) ? cached : join(scratch, "host.config.ts");
         cachedConfigFile = configFile;
         return Promise.resolve({
-          project: { input: { config: { modules: [], triggers: [] }, modules: [], pipelines: [] }, kind: "custom-host", configFile, moduleFiles: new Map(), pipelineFiles: [] },
+          project: { input: { config: { modules: [], triggers: [] }, modules: {}, pipelines: [] }, kind: "custom-host", configFile, moduleFiles: new Map(), pipelineFiles: [] },
           issues: [],
         });
       },
@@ -366,7 +366,7 @@ describe("cli-run's remap: a path outside the scratch copy", () => {
         detect: (root) => root === deepRoot,
         load: () =>
           Promise.resolve({
-            project: { input: { config: { modules: [], triggers: [] }, modules: [], pipelines: [] }, kind: "custom-host", configFile: join(deepRoot, "host.config.ts"), moduleFiles: new Map(), pipelineFiles: [] },
+            project: { input: { config: { modules: [], triggers: [] }, modules: {}, pipelines: [] }, kind: "custom-host", configFile: join(deepRoot, "host.config.ts"), moduleFiles: new Map(), pipelineFiles: [] },
             issues: [],
           }),
         rules: [probeRule],
@@ -401,7 +401,7 @@ describe("cli-run's remap: a path outside the scratch copy", () => {
         detect: (root) => root === deepRoot,
         load: () =>
           Promise.resolve({
-            project: { input: { config: { modules: [], triggers: [] }, modules: [], pipelines: [] }, kind: "custom-host", configFile: join(deepRoot, "host.config.ts"), moduleFiles: new Map(), pipelineFiles: [] },
+            project: { input: { config: { modules: [], triggers: [] }, modules: {}, pipelines: [] }, kind: "custom-host", configFile: join(deepRoot, "host.config.ts"), moduleFiles: new Map(), pipelineFiles: [] },
             issues: [],
           }),
         rules: [renameRule],
@@ -456,7 +456,7 @@ describe("a read-only check never writes into the real project through previewBo
       detect: () => true,
       load: (_root, scratch) => {
         const configFile = join(scratch, "host.config.ts");
-        return Promise.resolve({ project: { input: { config: { modules: [], triggers: [] }, modules: [], pipelines: [] }, kind: "custom-host", configFile, moduleFiles: new Map(), pipelineFiles: [] }, issues: [] });
+        return Promise.resolve({ project: { input: { config: { modules: [], triggers: [] }, modules: {}, pipelines: [] }, kind: "custom-host", configFile, moduleFiles: new Map(), pipelineFiles: [] }, issues: [] });
       },
       rules: [probeRule],
     };
@@ -548,7 +548,7 @@ describe("a read-only check never writes into the real project through previewBo
 });
 
 function scratchProject(scratch: string): LoadResult {
-  return { project: { input: { config: { modules: [], triggers: [] }, modules: [], pipelines: [] }, kind: "custom-host", configFile: join(scratch, "host.config.ts"), moduleFiles: new Map(), pipelineFiles: [] }, issues: [] };
+  return { project: { input: { config: { modules: [], triggers: [] }, modules: {}, pipelines: [] }, kind: "custom-host", configFile: join(scratch, "host.config.ts"), moduleFiles: new Map(), pipelineFiles: [] }, issues: [] };
 }
 
 describe("fix's own final preview, before any write", () => {

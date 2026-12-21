@@ -22,7 +22,7 @@ afterEach(async () => {
 const hostPlugin: UpgradePlugin = {
   kind: "example-host",
   detect: () => true,
-  load: (_root, scratch) => Promise.resolve({ project: { input: { config: { modules: [], triggers: [] }, modules: [], pipelines: [] }, kind: "example-host", configFile: join(scratch, "host.config.ts"), moduleFiles: new Map(), pipelineFiles: [] }, issues: [] }),
+  load: (_root, scratch) => Promise.resolve({ project: { input: { config: { modules: [], triggers: [] }, modules: {}, pipelines: [] }, kind: "example-host", configFile: join(scratch, "host.config.ts"), moduleFiles: new Map(), pipelineFiles: [] }, issues: [] }),
 };
 
 async function writePackage(pkg: Record<string, unknown>): Promise<void> {

@@ -156,7 +156,7 @@ describe("presence/memory behind the core http server", () => {
         ],
         http: { port: 0 },
       },
-      modules: [signIn, module],
+      modules: { "./signin": signIn, "./presence": module },
       pipelines: [
         definePipeline({ name: "touch", steps: ["signin.as", "presence.touch:pages"] }),
         definePipeline({ name: "leave", steps: ["signin.as", "presence.leave:pages"] }),

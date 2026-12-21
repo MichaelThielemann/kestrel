@@ -77,7 +77,7 @@ describe("a rule's own check() failing never aborts the whole run", () => {
     const plugin: UpgradePlugin = {
       kind: "custom-host",
       detect: () => true,
-      load: (_root, scratch) => Promise.resolve({ project: { input: { config: { modules: [], triggers: [] }, modules: [], pipelines: [] }, kind: "custom-host", configFile: join(scratch, "host.config.ts"), moduleFiles: new Map(), pipelineFiles: [] }, issues: [] }),
+      load: (_root, scratch) => Promise.resolve({ project: { input: { config: { modules: [], triggers: [] }, modules: {}, pipelines: [] }, kind: "custom-host", configFile: join(scratch, "host.config.ts"), moduleFiles: new Map(), pipelineFiles: [] }, issues: [] }),
       rules: [mislabeledRule],
     };
 
@@ -105,7 +105,7 @@ describe("a rule's own check() failing never aborts the whole run", () => {
     const plugin: UpgradePlugin = {
       kind: "custom-host",
       detect: () => true,
-      load: () => Promise.resolve({ project: { input: { config: { modules: [], triggers: [] }, modules: [], pipelines: [] }, kind: "custom-host", configFile: join(dir, "host.config.ts"), moduleFiles: new Map(), pipelineFiles: [] }, issues: [] }),
+      load: () => Promise.resolve({ project: { input: { config: { modules: [], triggers: [] }, modules: {}, pipelines: [] }, kind: "custom-host", configFile: join(dir, "host.config.ts"), moduleFiles: new Map(), pipelineFiles: [] }, issues: [] }),
       rules: [throwingRule, okRule],
     };
 

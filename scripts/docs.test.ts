@@ -268,7 +268,7 @@ describe("example config with an event trigger no pipeline emits", { timeout: 30
     const modules = await loadModules(example, config);
     const pipelines = await loadPipelines(example, config.pipelinesDir ?? "./pipelines");
     const withBadTrigger = { ...withDataIn(config, data), http: null, triggers: [...config.triggers, { event: "content.bogus", pipeline: "createPage" }] };
-    const kestrel = await boot({ config: withBadTrigger, modules, pipelines, logger: silentLogger, root: example });
+    const kestrel = await boot({ config: withBadTrigger, modules: modules, pipelines, logger: silentLogger, root: example });
     const unexpected = unexpectedBootWarnings(kestrel.warnings, []);
     await kestrel.stop();
     expect(unexpected).toEqual([{ code: "unemitted-event", message: "event trigger listens to an event no pipeline emits via events.emit and no module declares in emits or emitsFromConfig", pipeline: "createPage", event: "content.bogus" }]);
@@ -281,7 +281,7 @@ describe("example config's own steps", { timeout: 30_000 }, () => {
     const config = await loadConfig(join(example, "kestrel.config.ts"));
     const modules = await loadModules(example, config);
     const pipelines = await loadPipelines(example, config.pipelinesDir ?? "./pipelines");
-    const kestrel = await boot({ config: { ...withDataIn(config, data), http: null }, modules, pipelines, logger: silentLogger, root: example });
+    const kestrel = await boot({ config: { ...withDataIn(config, data), http: null }, modules: modules, pipelines, logger: silentLogger, root: example });
     const pkg = JSON.parse(readFileSync(join(example, "package.json"), "utf8")) as { name?: string; version?: string };
     const generated = generateOpenApi(kestrel, { title: pkg.name ?? "Kestrel", version: pkg.version ?? "0.0.0", servers: ["http://127.0.0.1:4000"] });
     await kestrel.stop();
@@ -295,7 +295,7 @@ describe("portabilityOf", () => {
     const config = await loadConfig(join(example, "kestrel.config.ts"));
     const modules = await loadModules(example, config);
     const pipelines = await loadPipelines(example, config.pipelinesDir ?? "./pipelines");
-    const kestrel = await boot({ config: { ...withDataIn(config, data), http: null }, modules, pipelines, logger: silentLogger, root: example });
+    const kestrel = await boot({ config: { ...withDataIn(config, data), http: null }, modules: modules, pipelines, logger: silentLogger, root: example });
     const names = kestrel.steps.names();
     await kestrel.stop();
     expect(names.length).toBeGreaterThan(0);
@@ -385,7 +385,7 @@ describe("a module that logs a warning from setup() directly", () => {
       },
     });
     const entries: LogEntry[] = [];
-    const kestrel = await boot({ config: { modules: [{ use: "./warns", config: {} }], triggers: [], http: null }, modules: [warns], pipelines: [], logger: collectingLogger(entries) });
+    const kestrel = await boot({ config: { modules: [{ use: "./warns", config: {} }], triggers: [], http: null }, modules: { "./warns": warns }, pipelines: [], logger: collectingLogger(entries) });
     const unexpected = unexpectedLogEntries(entries, kestrel.warnings);
     await kestrel.stop();
     expect(unexpected).toEqual([{ level: "warn", message: "setup emitted a warning directly through the logger" }]);

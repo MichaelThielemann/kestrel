@@ -214,7 +214,7 @@ async function boot(): Promise<Kestrel> {
       triggers: [],
       http: null,
     },
-    modules: [persistenceModule, blobstore, mediaModule, authzModule, helpers],
+    modules: { "@michaelthielemann/kestrel-persistence-sqlite": persistenceModule, "./blobstore.ts": blobstore, "@michaelthielemann/kestrel-media-default": mediaModule, "@michaelthielemann/kestrel-authz-roles": authzModule, "./helpers.ts": helpers },
     pipelines: [
       definePipeline({ name: "uploadMedia", steps: ["test.as", "media.upload"] }),
       definePipeline({ name: "updateMedia", steps: ["test.as", "media.update", "authz.fields:media?shape=item"] }),

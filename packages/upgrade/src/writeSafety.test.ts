@@ -23,7 +23,7 @@ afterEach(async () => {
 
 function customProject(configFile: string): LoadedProject {
   return {
-    input: { config: { modules: [], triggers: [] }, modules: [], pipelines: [] },
+    input: { config: { modules: [], triggers: [] }, modules: {}, pipelines: [] },
     kind: "custom-host",
     configFile,
     moduleFiles: new Map(),

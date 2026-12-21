@@ -257,12 +257,12 @@ const baseConfig = {
   ],
   http: { port: 0, maxBodyBytes: 2048 },
 };
-const modules = [guard, auth, store, events];
+const modules = { "./guard": guard, "./auth": auth, "./store": store, "./events": events };
 const pipelines = [createPage, readPage, whoami, onCreated, upload, download];
 
 const typedPipeline = definePipeline({ name: "typed", steps: ["typed.create"] });
 const typedConfig = { modules: [{ use: "./typed", config: {} }], triggers: [], http: null };
-const bootTyped = () => boot({ config: typedConfig, modules: [typed], pipelines: [typedPipeline], logger: silentLogger });
+const bootTyped = () => boot({ config: typedConfig, modules: { "./typed": typed }, pipelines: [typedPipeline], logger: silentLogger });
 const runTyped = (instance: Kestrel, body: Record<string, unknown>, query: Record<string, unknown> = {}) => instance.run("typed", { trigger: { kind: "http", name: "POST /typed" }, payload: { ...query, ...body }, body, query });
 
 let kestrel: Kestrel | undefined;
@@ -274,7 +274,7 @@ afterEach(async () => {
 
 describe("boot", () => {
   it("wires modules in dependency order, registers contracts, steps and pipelines", async () => {
-    kestrel = await boot({ config: baseConfig, modules, pipelines, logger: silentLogger });
+    kestrel = await boot({ config: baseConfig, modules: modules, pipelines, logger: silentLogger });
     expect(kestrel.contracts.names().sort()).toEqual(["auth@1", "events@1", "guard@1", "store@1"]);
     expect(kestrel.steps.names().sort()).toEqual([
       "auth.identifyUser",
@@ -292,7 +292,7 @@ describe("boot", () => {
   });
 
   it("keeps register() and failedToRegister() off the public Kestrel.steps type", async () => {
-    kestrel = await boot({ config: baseConfig, modules, pipelines, logger: silentLogger });
+    kestrel = await boot({ config: baseConfig, modules: modules, pipelines, logger: silentLogger });
     // @ts-expect-error register() only exists on the internal StepRegistry, not the public Kestrel.steps type
     // eslint-disable-next-line @typescript-eslint/no-unsafe-call -- the point of the test is that this call does not type-check
     kestrel.steps.register("probe", "x", {});
@@ -316,7 +316,7 @@ describe("boot", () => {
       },
     });
     const config = { ...baseConfig, modules: [...baseConfig.modules, { use: "./probe", config: {} }] };
-    kestrel = await boot({ config, modules: [...modules, probe], pipelines, logger: silentLogger });
+    kestrel = await boot({ config, modules: { ...modules, "./probe": probe }, pipelines, logger: silentLogger });
     const after = Date.now();
     expect(seen).toHaveLength(1);
     const bootStartedAt = seen[0] ?? -1;
@@ -324,34 +324,60 @@ describe("boot", () => {
     expect(bootStartedAt).toBeLessThanOrEqual(after);
   });
 
-  it("pairs config entries with modules by name, not by index", async () => {
-    const swapped = { ...baseConfig, modules: [{ use: "./auth", config: {} }, { use: "./guard", config: {} }, { use: "./store", config: { file: ":memory:" } }, { use: "./events", config: {} }] };
-    await expect(boot({ config: swapped, modules, pipelines, logger: silentLogger })).rejects.toThrow(/"\.\/auth" names module "auth\/fake", not "guard\/fake"/);
+  it("pairs config entries with modules by use, whatever the order of the record", async () => {
+    const byUse = modules;
+    const reversed = Object.fromEntries(Object.entries(byUse).reverse());
+    kestrel = await boot({ config: baseConfig, modules: reversed, pipelines, logger: silentLogger });
+    expect(kestrel.contracts.names().sort()).toEqual(["auth@1", "events@1", "guard@1", "store@1"]);
+  });
+
+  it("lets config.modules alone decide what runs: a record entry no config entry lists is ignored", async () => {
+    const PING = defineContract<{ ping(): void }>()("unlisted@1", ["ping"]);
+    const unlisted = defineModule({ name: "unlisted/one", provides: [PING], requires: [], configSchema: z.object({}).strict(), async setup() { return { ping() {} }; } });
+    kestrel = await boot({ config: baseConfig, modules: { ...modules, "./unlisted": unlisted }, pipelines, logger: silentLogger });
+    expect(kestrel.contracts.names()).not.toContain("unlisted@1");
+    expect(kestrel.describe().modules.map((m) => m.name)).not.toContain("unlisted/one");
+  });
+
+  it("refuses a list of modules with one error saying modules is a record keyed by use", async () => {
+    const list = boundaryCast<Parameters<typeof boot>[0]["modules"]>(Object.values(modules), "host");
+    const failed = boot({ config: baseConfig, modules: list, pipelines, logger: silentLogger });
+    await expect(failed).rejects.toMatchObject({ code: "module-not-loaded", module: "kestrel" });
+    await expect(failed).rejects.toThrow(/modules is a record keyed by the use of each config\.modules entry/);
+    const check = await checkBoot({ config: baseConfig, modules: list, pipelines, logger: silentLogger }, { setup: "none" });
+    expect(check.errors.map((e) => e.code)).toEqual(["module-not-loaded"]);
+  });
+
+  it("fails naming a use that has no module in the record", async () => {
+    const withoutAuth = Object.fromEntries(Object.entries(modules).filter(([use]) => use !== "./auth"));
+    const failed = boot({ config: baseConfig, modules: withoutAuth, pipelines, logger: silentLogger });
+    await expect(failed).rejects.toMatchObject({ code: "module-not-loaded", module: "./auth" });
+    await expect(failed).rejects.toThrow(/config\.modules lists "\.\/auth" but no module was loaded for it/);
   });
 
   it("accepts an entry whose name matches no loaded module", async () => {
     const renamed = { ...baseConfig, modules: baseConfig.modules.map((m) => ({ ...m, use: `@acme/private-${m.use.slice(2)}-adapter` })) };
-    kestrel = await boot({ config: renamed, modules, pipelines, logger: silentLogger });
+    kestrel = await boot({ config: renamed, modules: Object.fromEntries(Object.entries(modules).map(([use, mod]) => [`@acme/private-${use.slice(2)}-adapter`, mod])), pipelines, logger: silentLogger });
     expect(kestrel.contracts.names()).toContain("store@1");
   });
 
   it("a module providing a contract must be named after it", async () => {
     const misnamed = defineModule({ name: "sqlite/persistence", provides: [STORE], requires: [], configSchema: z.object({}).strict(), async setup(): Promise<Store> { return { async put() {}, async get() { return null; }, async all() { return []; } }; } });
     const config = { modules: [{ use: "./sqlite/persistence", config: {} }], triggers: [] };
-    await expect(boot({ config, modules: [misnamed], pipelines: [], logger: silentLogger })).rejects.toThrow(/\[sqlite\/persistence\] provides "store@1" but registers steps under "sqlite\."/);
+    await expect(boot({ config, modules: { "./sqlite/persistence": misnamed }, pipelines: [], logger: silentLogger })).rejects.toThrow(/\[sqlite\/persistence\] provides "store@1" but registers steps under "sqlite\."/);
   });
 
   it("two triggers on the same route pattern are a boot error", async () => {
     const triggers = [{ http: "GET /pages/:id", pipeline: "readPage" }, { http: "GET /pages/:slug", pipeline: "whoami" }];
-    await expect(boot({ config: { ...baseConfig, triggers }, modules, pipelines, logger: silentLogger })).rejects.toThrow(/pipelines "readPage" and "whoami" both resolve to "GET \/pages\/:"/);
+    await expect(boot({ config: { ...baseConfig, triggers }, modules: modules, pipelines, logger: silentLogger })).rejects.toThrow(/pipelines "readPage" and "whoami" both resolve to "GET \/pages\/:"/);
   });
 
   it("pipelines defined twice are a boot error", async () => {
-    await expect(boot({ config: { ...baseConfig, triggers: [] }, modules, pipelines: [readPage, readPage], logger: silentLogger })).rejects.toThrow(/\[pipelines\/readPage\] defined twice/);
+    await expect(boot({ config: { ...baseConfig, triggers: [] }, modules: modules, pipelines: [readPage, readPage], logger: silentLogger })).rejects.toThrow(/\[pipelines\/readPage\] defined twice/);
   });
 
   it("runs a pipeline through all steps", async () => {
-    kestrel = await boot({ config: baseConfig, modules, pipelines, logger: silentLogger });
+    kestrel = await boot({ config: baseConfig, modules: modules, pipelines, logger: silentLogger });
     const denied = await kestrel.run("createPage", { trigger: { kind: "http", name: "t" }, payload: { title: "x" } });
     expect(denied.status).toBe(401);
     const created = await kestrel.run("createPage", { trigger: { kind: "http", name: "t" }, payload: { id: "p1", title: "x" }, headers: { authorization: "Bearer t-admin" } });
@@ -361,7 +387,7 @@ describe("boot", () => {
   });
 
   it("serves HTTP triggers with params, body, token and error mapping", async () => {
-    kestrel = await boot({ config: baseConfig, modules, pipelines, logger: silentLogger });
+    kestrel = await boot({ config: baseConfig, modules: modules, pipelines, logger: silentLogger });
     const { http } = await kestrel.start();
     const base = `http://127.0.0.1:${http?.port ?? 0}`;
 
@@ -394,7 +420,7 @@ describe("boot", () => {
   });
 
   it("serves /health even with no http triggers", async () => {
-    kestrel = await boot({ config: { ...baseConfig, triggers: [] }, modules, pipelines, logger: silentLogger });
+    kestrel = await boot({ config: { ...baseConfig, triggers: [] }, modules: modules, pipelines, logger: silentLogger });
     const { http } = await kestrel.start();
     expect(http).toBeDefined();
     const health = await fetch(`http://127.0.0.1:${http?.port ?? 0}/health`);
@@ -417,7 +443,7 @@ describe("boot", () => {
     const config = (http: Record<string, unknown>) => ({ modules: [{ use: "./spy", config: {} }], triggers: [{ http: "GET /ip", pipeline: "ip" }], http: { port: 0, ...http } });
     const ipVia = async (http: Record<string, unknown>, headers: Record<string, string>) => {
       await kestrel?.stop();
-      kestrel = await boot({ config: config(http), modules: [spy], pipelines: [ipPipeline], logger: silentLogger });
+      kestrel = await boot({ config: config(http), modules: { "./spy": spy }, pipelines: [ipPipeline], logger: silentLogger });
       const base = `http://127.0.0.1:${(await kestrel.start()).http?.port ?? 0}`;
       return boundaryCast<unknown>(await (await fetch(`${base}/ip`, { headers })).json(), "json");
     };
@@ -429,8 +455,8 @@ describe("boot", () => {
     expect(await ipVia({ trustedHeader: "Trusted-Client-IP" }, { "trusted-client-ip": "198.51.100.7", "x-forwarded-for": "203.0.113.9" })).toBe("198.51.100.7");
     expect(await ipVia({ trustedHeader: "Trusted-Client-IP", trustProxy: true }, { "x-forwarded-for": "203.0.113.9" })).toMatchObject({ code: "FORBIDDEN" });
     expect(await ipVia({ trustedHeader: "Trusted-Client-IP", trustedProxies: ["192.0.2.1"] }, { "trusted-client-ip": "198.51.100.7" })).toBe("127.0.0.1");
-    await expect(boot({ config: config({ proxyHops: 0 }), modules: [spy], pipelines: [ipPipeline], logger: silentLogger })).rejects.toThrow(/proxyHops/);
-    await expect(boot({ config: config({ trustedProxies: ["proxy.example.org"] }), modules: [spy], pipelines: [ipPipeline], logger: silentLogger })).rejects.toThrow(/http\.trustedProxies: ip allowlist: invalid entry "proxy.example.org"/);
+    await expect(boot({ config: config({ proxyHops: 0 }), modules: { "./spy": spy }, pipelines: [ipPipeline], logger: silentLogger })).rejects.toThrow(/proxyHops/);
+    await expect(boot({ config: config({ trustedProxies: ["proxy.example.org"] }), modules: { "./spy": spy }, pipelines: [ipPipeline], logger: silentLogger })).rejects.toThrow(/http\.trustedProxies: ip allowlist: invalid entry "proxy.example.org"/);
   });
 
   it("marks a route as taking files when a step of its pipeline reads files, files? or a member of files", async () => {
@@ -451,7 +477,7 @@ describe("boot", () => {
     const names = ["all", "optional", "member", "size"];
     kestrel = await boot({
       config: { modules: [{ use: "./reader", config: {} }], triggers: names.map((name) => ({ http: `POST /${name}`, pipeline: name })), http: null },
-      modules: [reader],
+      modules: { "./reader": reader },
       pipelines: names.map((name) => definePipeline({ name, steps: [`reader.${name}`] })),
       logger: silentLogger,
     });
@@ -460,13 +486,13 @@ describe("boot", () => {
 
   it("rejects an http.allow entry that is neither an address nor a CIDR range at boot", async () => {
     await expect(boot({ config: { ...baseConfig, http: { port: 0, allow: ["10.0.0.0/8", "example.org"] } }, modules, pipelines, logger: silentLogger })).rejects.toThrow(/http\.allow: ip allowlist: invalid entry "example.org"/);
-    kestrel = await boot({ config: { ...baseConfig, http: { port: 0, allow: ["10.0.0.0/8"] } }, modules, pipelines, logger: silentLogger });
+    kestrel = await boot({ config: { ...baseConfig, http: { port: 0, allow: ["10.0.0.0/8"] } }, modules: modules, pipelines, logger: silentLogger });
     const { http } = await kestrel.start();
     expect((await fetch(`http://127.0.0.1:${http?.port ?? 0}/health`)).status).toBe(403);
   });
 
   it("accepts multipart uploads and serves binary results", async () => {
-    kestrel = await boot({ config: baseConfig, modules, pipelines, logger: silentLogger });
+    kestrel = await boot({ config: baseConfig, modules: modules, pipelines, logger: silentLogger });
     const { http } = await kestrel.start();
     const base = `http://127.0.0.1:${http?.port ?? 0}`;
     const form = new FormData();
@@ -491,7 +517,7 @@ describe("boot", () => {
   it("serves configured inlineTypes inline", async () => {
     kestrel = await boot({
       config: { ...baseConfig, modules: [...baseConfig.modules, { use: "./sanitize", config: {} }], http: { ...baseConfig.http, inlineTypes: ["image/svg+xml"] } },
-      modules: [...modules, sanitize],
+      modules: { ...modules, "./sanitize": sanitize },
       pipelines,
       logger: silentLogger,
     });
@@ -516,7 +542,7 @@ describe("boot", () => {
   it("carries a run id on every router-level response", async () => {
     const loop = definePipeline({ name: "loop", steps: ["circular.loop"] });
     const config = { ...baseConfig, modules: [...baseConfig.modules, { use: "./circular", config: {} }], triggers: [...baseConfig.triggers, { http: "GET /loop", pipeline: "loop" }], http: { ...baseConfig.http, corsOrigin: "http://localhost:3000" } };
-    kestrel = await boot({ config, modules: [...modules, circular], pipelines: [...pipelines, loop], logger: silentLogger });
+    kestrel = await boot({ config, modules: { ...modules, "./circular": circular }, pipelines: [...pipelines, loop], logger: silentLogger });
     const base = `http://127.0.0.1:${(await kestrel.start()).http?.port ?? 0}`;
     const uuid = /^[0-9a-f-]{36}$/;
 
@@ -569,7 +595,7 @@ describe("boot", () => {
       },
     });
     const config = { ...baseConfig, modules: [...baseConfig.modules, { use: "./probe", config: {} }], triggers: [{ event: "page.created", pipeline: "onCreated" }] };
-    kestrel = await boot({ config, modules: [...modules, probe], pipelines, logger: silentLogger });
+    kestrel = await boot({ config, modules: { ...modules, "./probe": probe }, pipelines, logger: silentLogger });
     expect(recorded).toEqual([{ event: "page.created", pipeline: "onCreated" }]);
     expect(recorded).toEqual(kestrel.triggers.events);
   });
@@ -587,7 +613,7 @@ describe("boot", () => {
       },
     });
     const config = { ...baseConfig, modules: [...baseConfig.modules, { use: "./probe", config: {} }], triggers: [{ event: "page.created", pipeline: "noSuchPipeline" }] };
-    await expect(boot({ config, modules: [...modules, probe], pipelines, logger: silentLogger })).rejects.toThrow(/trigger references unknown pipeline "noSuchPipeline"/);
+    await expect(boot({ config, modules: { ...modules, "./probe": probe }, pipelines, logger: silentLogger })).rejects.toThrow(/trigger references unknown pipeline "noSuchPipeline"/);
     expect(recorded).toEqual([{ event: "page.created", pipeline: "noSuchPipeline" }]);
   });
 
@@ -608,7 +634,7 @@ describe("boot", () => {
   });
 
   it("describe() carries no warnings for a clean boot", async () => {
-    kestrel = await boot({ config: baseConfig, modules, pipelines, logger: silentLogger });
+    kestrel = await boot({ config: baseConfig, modules: modules, pipelines, logger: silentLogger });
     expect(kestrel.describe().warnings).toEqual([]);
   });
 
@@ -631,7 +657,7 @@ describe("boot", () => {
     });
     const bareCreate = definePipeline({ name: "bareCreate", steps: ["bare.create"] });
     const config = { ...baseConfig, modules: [...baseConfig.modules, { use: "./bare", config: {} }] };
-    await expect(boot({ config, modules: [...modules, bare], pipelines: [...pipelines, bareCreate], logger: silentLogger })).rejects.toThrow(
+    await expect(boot({ config, modules: { ...modules, "./bare": bare }, pipelines: [...pipelines, bareCreate], logger: silentLogger })).rejects.toThrow(
       /\[pipelines\/bareCreate\] step "bare\.create" writes result without declaring output, extendsOutput, extendsItems, narrows or binary: true/,
     );
   });
@@ -657,7 +683,7 @@ describe("boot", () => {
     });
     const looseCreate = definePipeline({ name: "looseCreate", steps: ["loose.create"] });
     const config = { ...baseConfig, modules: [...baseConfig.modules, { use: "./loose", config: {} }] };
-    await expect(boot({ config, modules: [...modules, loose], pipelines: [...pipelines, looseCreate], logger: silentLogger })).rejects.toThrow(
+    await expect(boot({ config, modules: { ...modules, "./loose": loose }, pipelines: [...pipelines, looseCreate], logger: silentLogger })).rejects.toThrow(
       /\[pipelines\/looseCreate\] step "loose\.create"'s output schema at \$\.output declares properties without declaring required/,
     );
   });
@@ -682,7 +708,7 @@ describe("boot", () => {
     });
     const listThenTag = definePipeline({ name: "listThenTag", steps: ["listy.list", "listy.tag"] });
     const config = { ...baseConfig, modules: [...baseConfig.modules, { use: "./listy", config: {} }] };
-    await expect(boot({ config, modules: [...modules, listy], pipelines: [...pipelines, listThenTag], logger: silentLogger })).rejects.toThrow(
+    await expect(boot({ config, modules: { ...modules, "./listy": listy }, pipelines: [...pipelines, listThenTag], logger: silentLogger })).rejects.toThrow(
       /\[pipelines\/listThenTag\] step "listy\.tag"'s extendsOutput cannot fold onto the active output schema: type "array", not "object" \(set by step "listy\.list"\)/,
     );
   });
@@ -707,7 +733,7 @@ describe("boot", () => {
     });
     const pickThenTag = definePipeline({ name: "pickThenTag", steps: ["mixed.pick", "mixed.tag"] });
     const config = { ...baseConfig, modules: [...baseConfig.modules, { use: "./mixed", config: {} }] };
-    await expect(boot({ config, modules: [...modules, mixed], pipelines: [...pipelines, pickThenTag], logger: silentLogger })).rejects.toThrow(
+    await expect(boot({ config, modules: { ...modules, "./mixed": mixed }, pipelines: [...pipelines, pickThenTag], logger: silentLogger })).rejects.toThrow(
       /\[pipelines\/pickThenTag\] step "mixed\.tag"'s extendsOutput cannot fold onto the active output schema: a union with a non-object branch/,
     );
   });
@@ -726,7 +752,7 @@ describe("boot", () => {
     });
     const tagOnly = definePipeline({ name: "tagOnly", steps: ["arraytag.tag"] });
     const config = { ...baseConfig, modules: [...baseConfig.modules, { use: "./arraytag", config: {} }] };
-    await expect(boot({ config, modules: [...modules, arrayTag], pipelines: [...pipelines, tagOnly], logger: silentLogger })).rejects.toThrow(
+    await expect(boot({ config, modules: { ...modules, "./arraytag": arrayTag }, pipelines: [...pipelines, tagOnly], logger: silentLogger })).rejects.toThrow(
       /\[pipelines\/tagOnly\] step "arraytag\.tag"'s extendsOutput cannot fold onto the active output schema: the extension is not an object schema/,
     );
   });
@@ -751,7 +777,7 @@ describe("boot", () => {
     });
     const pickThenTag = definePipeline({ name: "pickThenTag", steps: ["okunion.pick", "okunion.tag"] });
     const config = { ...baseConfig, modules: [...baseConfig.modules, { use: "./okunion", config: {} }] };
-    kestrel = await boot({ config, modules: [...modules, okUnion], pipelines: [...pipelines, pickThenTag], logger: silentLogger });
+    kestrel = await boot({ config, modules: { ...modules, "./okunion": okUnion }, pipelines: [...pipelines, pickThenTag], logger: silentLogger });
     expect([...kestrel.pipelines.keys()]).toContain("pickThenTag");
   });
 
@@ -775,7 +801,7 @@ describe("boot", () => {
     });
     const pickThenTag = definePipeline({ name: "pickThenTag", steps: ["nolist.pick", "nolist.tag"] });
     const config = { ...baseConfig, modules: [...baseConfig.modules, { use: "./nolist", config: {} }] };
-    await expect(boot({ config, modules: [...modules, noList], pipelines: [...pipelines, pickThenTag], logger: silentLogger })).rejects.toThrow(
+    await expect(boot({ config, modules: { ...modules, "./nolist": noList }, pipelines: [...pipelines, pickThenTag], logger: silentLogger })).rejects.toThrow(
       /\[pipelines\/pickThenTag\] step "nolist\.tag"'s extendsItems cannot fold onto the active output schema: a union with no list-shaped branch/,
     );
   });
@@ -800,7 +826,7 @@ describe("boot", () => {
     });
     const listThenTag = definePipeline({ name: "listThenTag2", steps: ["nonobject.list", "nonobject.tag"] });
     const config = { ...baseConfig, modules: [...baseConfig.modules, { use: "./nonobject", config: {} }] };
-    await expect(boot({ config, modules: [...modules, nonObject], pipelines: [...pipelines, listThenTag], logger: silentLogger })).rejects.toThrow(
+    await expect(boot({ config, modules: { ...modules, "./nonobject": nonObject }, pipelines: [...pipelines, listThenTag], logger: silentLogger })).rejects.toThrow(
       /\[pipelines\/listThenTag2\] step "nonobject\.tag"'s extendsItems cannot fold onto the active output schema: type "array", not "object" \(set by step "nonobject\.list"\)/,
     );
   });
@@ -825,7 +851,7 @@ describe("boot", () => {
     });
     const getThenAttach = definePipeline({ name: "getThenAttach", steps: ["single.get", "single.attach"] });
     const config = { ...baseConfig, modules: [...baseConfig.modules, { use: "./single", config: {} }] };
-    kestrel = await boot({ config, modules: [...modules, single], pipelines: [...pipelines, getThenAttach], logger: silentLogger });
+    kestrel = await boot({ config, modules: { ...modules, "./single": single }, pipelines: [...pipelines, getThenAttach], logger: silentLogger });
     expect([...kestrel.pipelines.keys()]).toContain("getThenAttach");
   });
 
@@ -843,7 +869,7 @@ describe("boot", () => {
     });
     const probeOnly = definePipeline({ name: "probeOnly", steps: ["nowrite.probe"] });
     const config = { ...baseConfig, modules: [...baseConfig.modules, { use: "./nowrite", config: {} }] };
-    await expect(boot({ config, modules: [...modules, noWrite], pipelines: [...pipelines, probeOnly], logger: silentLogger })).rejects.toThrow(
+    await expect(boot({ config, modules: { ...modules, "./nowrite": noWrite }, pipelines: [...pipelines, probeOnly], logger: silentLogger })).rejects.toThrow(
       /\[pipelines\/probeOnly\] step "nowrite\.probe" declares terminalOutput without a write to result/,
     );
   });
@@ -862,7 +888,7 @@ describe("boot", () => {
     });
     const probeOnly = definePipeline({ name: "probeOnly", steps: ["withwrite.probe"] });
     const config = { ...baseConfig, modules: [...baseConfig.modules, { use: "./withwrite", config: {} }] };
-    kestrel = await boot({ config, modules: [...modules, withWrite], pipelines: [...pipelines, probeOnly], logger: silentLogger });
+    kestrel = await boot({ config, modules: { ...modules, "./withwrite": withWrite }, pipelines: [...pipelines, probeOnly], logger: silentLogger });
     expect([...kestrel.pipelines.keys()]).toContain("probeOnly");
   });
 
@@ -880,7 +906,7 @@ describe("boot", () => {
     });
     const probeOnly = definePipeline({ name: "probeOnly", steps: ["mandatory.probe"] });
     const config = { ...baseConfig, modules: [...baseConfig.modules, { use: "./mandatory", config: {} }] };
-    await expect(boot({ config, modules: [...modules, mandatory], pipelines: [...pipelines, probeOnly], logger: silentLogger })).rejects.toThrow(
+    await expect(boot({ config, modules: { ...modules, "./mandatory": mandatory }, pipelines: [...pipelines, probeOnly], logger: silentLogger })).rejects.toThrow(
       /\[pipelines\/probeOnly\] step "mandatory\.probe" writes result without declaring output, extendsOutput, extendsItems, narrows or binary: true \(terminalOutput alone only covers an optional "result\?" write\)/,
     );
   });
@@ -905,7 +931,7 @@ describe("boot", () => {
     });
     const probeThenServe = definePipeline({ name: "probeThenServe", steps: ["mixedbinary.probe", "mixedbinary.serve"] });
     const config = { ...baseConfig, modules: [...baseConfig.modules, { use: "./mixedbinary", config: {} }] };
-    await expect(boot({ config, modules: [...modules, mixedBinary], pipelines: [...pipelines, probeThenServe], logger: silentLogger })).rejects.toThrow(
+    await expect(boot({ config, modules: { ...modules, "./mixedbinary": mixedBinary }, pipelines: [...pipelines, probeThenServe], logger: silentLogger })).rejects.toThrow(
       /\[pipelines\/probeThenServe\] step "mixedbinary\.probe" declares terminalOutput in a pipeline with a binary step/,
     );
   });
@@ -924,7 +950,7 @@ describe("boot", () => {
     });
     const serveOnly = definePipeline({ name: "serveOnly", steps: ["binaryonly.serve"] });
     const config = { ...baseConfig, modules: [...baseConfig.modules, { use: "./binaryonly", config: {} }] };
-    kestrel = await boot({ config, modules: [...modules, binaryOnly], pipelines: [...pipelines, serveOnly], logger: silentLogger });
+    kestrel = await boot({ config, modules: { ...modules, "./binaryonly": binaryOnly }, pipelines: [...pipelines, serveOnly], logger: silentLogger });
     expect([...kestrel.pipelines.keys()]).toContain("serveOnly");
   });
 
@@ -949,7 +975,7 @@ describe("boot", () => {
     });
     const probeOnly = definePipeline({ name: "probeOnly", steps: ["looseterminal.probe"] });
     const config = { ...baseConfig, modules: [...baseConfig.modules, { use: "./looseterminal", config: {} }] };
-    await expect(boot({ config, modules: [...modules, looseTerminal], pipelines: [...pipelines, probeOnly], logger: silentLogger })).rejects.toThrow(
+    await expect(boot({ config, modules: { ...modules, "./looseterminal": looseTerminal }, pipelines: [...pipelines, probeOnly], logger: silentLogger })).rejects.toThrow(
       /\[pipelines\/probeOnly\] step "looseterminal\.probe"'s output schema at \$\.terminalOutput\.properties\.redirect declares properties without declaring required/,
     );
   });
@@ -975,7 +1001,7 @@ describe("boot", () => {
     });
     const probeOnly = definePipeline({ name: "probeOnly", steps: ["okterminal.probe"] });
     const config = { ...baseConfig, modules: [...baseConfig.modules, { use: "./okterminal", config: {} }] };
-    kestrel = await boot({ config, modules: [...modules, okTerminal], pipelines: [...pipelines, probeOnly], logger: silentLogger });
+    kestrel = await boot({ config, modules: { ...modules, "./okterminal": okTerminal }, pipelines: [...pipelines, probeOnly], logger: silentLogger });
     expect([...kestrel.pipelines.keys()]).toContain("probeOnly");
   });
 
@@ -995,7 +1021,7 @@ describe("boot", () => {
     const warnings: { message: string; data: Record<string, unknown> | undefined }[] = [];
     const logger = { ...silentLogger, warn: (message: string, data?: Record<string, unknown>) => warnings.push({ message, data }) };
     const config = { ...baseConfig, modules: [...baseConfig.modules, { use: "./guesser", config: {} }] };
-    kestrel = await boot({ config, modules: [...modules, guesser], pipelines: [...pipelines, guesserCreate], logger });
+    kestrel = await boot({ config, modules: { ...modules, "./guesser": guesser }, pipelines: [...pipelines, guesserCreate], logger });
     expect(warnings).toHaveLength(1);
     expect(warnings[0]?.message).toMatch(/step optionally reads "verifiedUsr" but no registered step writes it and no trigger provides it/);
     expect(warnings[0]?.data).toEqual({ pipeline: "guesserCreate", step: "guesser.create", key: "verifiedUsr" });
@@ -1024,7 +1050,7 @@ describe("boot", () => {
     const warnings: string[] = [];
     const logger = { ...silentLogger, warn: (message: string) => warnings.push(message) };
     const config = { ...baseConfig, modules: [...baseConfig.modules, { use: "./feature", config: {} }] };
-    kestrel = await boot({ config, modules: [...modules, feature], pipelines: [...pipelines, featureRead], logger });
+    kestrel = await boot({ config, modules: { ...modules, "./feature": feature }, pipelines: [...pipelines, featureRead], logger });
     expect(warnings).toEqual([]);
     expect(kestrel.warnings).toEqual([]);
   });
@@ -1049,7 +1075,7 @@ describe("boot", () => {
     it("fails to boot naming the module, the step, the keyword and its path", async () => {
       const shape = schemaModule({ summary: "declares allOf", reads: [], writes: ["result"], input: { type: "object", properties: { a: { type: "string" } }, required: ["a"], allOf: [{ required: ["a"] }], additionalProperties: false }, output: idOutput });
       const first = definePipeline({ name: "shapeFirst", steps: ["shape.check"] });
-      const failed = boot({ config: shapeConfig, modules: [...modules, shape], pipelines: [...pipelines, first], logger: silentLogger });
+      const failed = boot({ config: shapeConfig, modules: { ...modules, "./shape": shape }, pipelines: [...pipelines, first], logger: silentLogger });
       await expect(failed).rejects.toBeInstanceOf(KestrelBootError);
       await expect(failed).rejects.toMatchObject({ code: "unsupported-schema-keyword", module: "shape/fake" });
       await expect(failed).rejects.toThrow(/step "shape\.check" declares the schema keyword "allOf" at \$\.input/);
@@ -1059,7 +1085,7 @@ describe("boot", () => {
       const shape = schemaModule({ summary: "declares allOf", reads: [], writes: ["result"], input: { type: "object", properties: { a: { type: "string" } }, required: ["a"], allOf: [{ required: ["a"] }], additionalProperties: false }, output: idOutput });
       const first = definePipeline({ name: "shapeFirst", steps: ["shape.check"] });
       const second = definePipeline({ name: "shapeSecond", steps: ["shape.check"] });
-      const check = await checkBoot({ config: shapeConfig, modules: [...modules, shape], pipelines: [...pipelines, first, second], logger: silentLogger }, { setup: "all" });
+      const check = await checkBoot({ config: shapeConfig, modules: { ...modules, "./shape": shape }, pipelines: [...pipelines, first, second], logger: silentLogger }, { setup: "all" });
       const errors = check.errors.filter((e) => e.code === "unsupported-schema-keyword");
       expect(errors.map((e) => ({ code: e.code, owner: e.owner, module: e.module, pipeline: e.pipeline, step: e.step, path: e.path }))).toEqual([{ code: "unsupported-schema-keyword", owner: "shape/fake", module: "shape/fake", pipeline: undefined, step: "shape.check", path: "$.input.allOf" }]);
       expect(errors[0]?.reason).toMatch(/"allOf" at \$\.input,/);
@@ -1071,7 +1097,7 @@ describe("boot", () => {
       const output = { type: "object", properties: { id: { type: "string" }, token: { type: "string", writeOnly: true } }, required: ["id"] };
       const shape = schemaModule({ summary: "misdeclared", reads: [], writes: ["result"], input, output });
       const chain = definePipeline({ name: "shapeMisdeclared", steps: ["shape.check"] });
-      const check = await checkBoot({ config: shapeConfig, modules: [...modules, shape], pipelines: [...pipelines, chain], logger: silentLogger }, { setup: "all" });
+      const check = await checkBoot({ config: shapeConfig, modules: { ...modules, "./shape": shape }, pipelines: [...pipelines, chain], logger: silentLogger }, { setup: "all" });
       expect(check.errors.filter((e) => e.code === "unsupported-schema-keyword").map((e) => e.path)).toEqual([
         '$.input["max-items"]',
         "$.input.properties.ids.maxItems",
@@ -1098,7 +1124,7 @@ describe("boot", () => {
         }),
       });
       const chain = definePipeline({ name: "shapeChain", steps: ["shape.one", "shape.two", "shape.three"] });
-      const check = await checkBoot({ config: shapeConfig, modules: [...modules, shape], pipelines: [...pipelines, chain], logger: silentLogger }, { setup: "all" });
+      const check = await checkBoot({ config: shapeConfig, modules: { ...modules, "./shape": shape }, pipelines: [...pipelines, chain], logger: silentLogger }, { setup: "all" });
       expect(check.errors.filter((e) => e.code === "unsupported-schema-keyword").map((e) => `${e.step ?? ""} ${e.path ?? ""}`)).toEqual([
         "shape.one $.query.limit.multipleOf",
         "shape.one $.output.properties.rows.items.uniqueItems",
@@ -1123,14 +1149,14 @@ describe("boot", () => {
       const chain = definePipeline({ name: "shapeQuiet", steps: ["shape.check"] });
       const warnings: string[] = [];
       const logger = { ...silentLogger, warn: (message: string) => warnings.push(message) };
-      kestrel = await boot({ config: shapeConfig, modules: [...modules, shape], pipelines: [...pipelines, chain], logger });
+      kestrel = await boot({ config: shapeConfig, modules: { ...modules, "./shape": shape }, pipelines: [...pipelines, chain], logger });
       expect(warnings).toEqual([]);
       expect(kestrel.warnings).toEqual([]);
     });
 
     it("does not refuse a step no booted pipeline uses", async () => {
       const shape = schemaModule({ summary: "declares allOf", reads: [], writes: ["result"], input: { type: "object", allOf: [] }, output: idOutput });
-      kestrel = await boot({ config: shapeConfig, modules: [...modules, shape], pipelines, logger: silentLogger });
+      kestrel = await boot({ config: shapeConfig, modules: { ...modules, "./shape": shape }, pipelines, logger: silentLogger });
       expect(kestrel.warnings).toEqual([]);
     });
   });
@@ -1158,7 +1184,7 @@ describe("boot", () => {
     const warnings: string[] = [];
     const logger = { ...silentLogger, warn: (message: string) => warnings.push(message) };
     const config = { ...baseConfig, modules: [...baseConfig.modules, { use: "./runnerkeys", config: {} }] };
-    kestrel = await boot({ config, modules: [...modules, runnerKeys], pipelines: [...pipelines, runnerKeysCreate], logger });
+    kestrel = await boot({ config, modules: { ...modules, "./runnerkeys": runnerKeys }, pipelines: [...pipelines, runnerKeysCreate], logger });
     expect(warnings).toEqual([]);
     expect(kestrel.warnings).toEqual([]);
   });
@@ -1186,7 +1212,7 @@ describe("boot", () => {
       },
     });
     const config = { ...baseConfig, modules: [...baseConfig.modules, { use: "./migrations", config: {} }], triggers: [{ event: "migrations.applied", pipeline: "onCreated" }] };
-    kestrel = await boot({ config, modules: [...modules, migrations], pipelines, logger });
+    kestrel = await boot({ config, modules: { ...modules, "./migrations": migrations }, pipelines, logger });
     expect(warnings).toEqual([]);
     expect(kestrel.warnings).toEqual([]);
   });
@@ -1210,7 +1236,7 @@ describe("boot", () => {
       { event: "importer.posts.due", pipeline: "onCreated" },
     ];
     const config = { ...baseConfig, modules: [...baseConfig.modules, { use: "./importer", config: { kinds: ["pages", "news"] } }], triggers };
-    kestrel = await boot({ config, modules: [...modules, importer], pipelines, logger });
+    kestrel = await boot({ config, modules: { ...modules, "./importer": importer }, pipelines, logger });
     expect(kestrel.warnings.map((w) => ("event" in w ? w.event : undefined))).toEqual(["importer.posts.due"]);
     expect(warnings).toHaveLength(1);
   });
@@ -1229,13 +1255,13 @@ describe("boot", () => {
       },
     });
     const config = { ...baseConfig, modules: [...baseConfig.modules, { use: "./importer", config: {} }] };
-    await expect(boot({ config, modules: [...modules, throwing], pipelines, logger: silentLogger })).rejects.toThrow(/emitsFromConfig\(\) threw: no kinds configured/);
+    await expect(boot({ config, modules: { ...modules, "./importer": throwing }, pipelines, logger: silentLogger })).rejects.toThrow(/emitsFromConfig\(\) threw: no kinds configured/);
     const empty = defineModule({ ...throwing, emitsFromConfig: () => [""] });
-    await expect(boot({ config, modules: [...modules, empty], pipelines, logger: silentLogger })).rejects.toThrow(/emitsFromConfig\(\) must return an array of non-empty event names/);
+    await expect(boot({ config, modules: { ...modules, "./importer": empty }, pipelines, logger: silentLogger })).rejects.toThrow(/emitsFromConfig\(\) must return an array of non-empty event names/);
   });
 
   it("http: null keeps the routes for adapters but serves nothing", async () => {
-    kestrel = await boot({ config: { ...baseConfig, http: null }, modules, pipelines, logger: silentLogger });
+    kestrel = await boot({ config: { ...baseConfig, http: null }, modules: modules, pipelines, logger: silentLogger });
     expect(kestrel.triggers.http.map((r) => r.pipeline)).toEqual(["createPage", "readPage", "whoami", "upload", "download"]);
     expect(await kestrel.start()).toEqual({});
     const res = await kestrel.run("readPage", { trigger: { kind: "http", name: "embedded" }, params: { id: "nope" } });
@@ -1244,7 +1270,7 @@ describe("boot", () => {
 
   it("event triggers without a module offering the hook are a boot error", async () => {
     const config = { modules: [{ use: "./store", config: { file: "x" } }], triggers: [{ event: "e", pipeline: "readPage" }] };
-    await expect(boot({ config, modules: [store], pipelines: [readPage], logger: silentLogger })).rejects.toThrow(/event triggers need a module that provides an event trigger hook/);
+    await expect(boot({ config, modules: { "./store": store }, pipelines: [readPage], logger: silentLogger })).rejects.toThrow(/event triggers need a module that provides an event trigger hook/);
   });
 
   it("a foreign events@1 without the hook fails at boot, not with a TypeError in start()", async () => {
@@ -1263,7 +1289,7 @@ describe("boot", () => {
       },
     });
     const config = { modules: [{ use: "./broker", config: {} }, { use: "./store", config: { file: "x" } }], triggers: [{ event: "e", pipeline: "readPage" }] };
-    await expect(boot({ config, modules: [broker, store], pipelines: [readPage], logger: silentLogger })).rejects.toThrow(
+    await expect(boot({ config, modules: { "./broker": broker, "./store": store }, pipelines: [readPage], logger: silentLogger })).rejects.toThrow(
       /event triggers need a module that provides an event trigger hook/,
     );
   });
@@ -1280,7 +1306,7 @@ describe("boot", () => {
       triggers: { event: () => () => {} },
     });
     const config = { modules: [{ use: "./events", config: {} }, { use: "./second", config: {} }], triggers: [] };
-    const error = await boot({ config, modules: [events, second], pipelines: [], logger: silentLogger }).catch((err: unknown) => err);
+    const error = await boot({ config, modules: { "./events": events, "./second": second }, pipelines: [], logger: silentLogger }).catch((err: unknown) => err);
     const message = error instanceof Error ? error.message : String(error);
     expect(message).toMatch(/both provide an event trigger hook/);
     expect(message).toContain("events/fake");
@@ -1312,7 +1338,7 @@ describe("boot", () => {
       describe: () => ({ emit: { summary: "emit", reads: [], writes: [] } }),
     });
     const config = { modules: [{ use: "./direct", config: {} }, { use: "./queue", config: {} }], triggers: [] };
-    await expect(boot({ config, modules: [direct, queueLike], pipelines: [], logger: silentLogger })).rejects.toThrow(
+    await expect(boot({ config, modules: { "./direct": direct, "./queue": queueLike }, pipelines: [], logger: silentLogger })).rejects.toThrow(
       '[events/queue] step "events.emit" is already registered by events/direct',
     );
   });
@@ -1320,7 +1346,7 @@ describe("boot", () => {
   it("a pipeline using events.emit without a delivery module fails to resolve", async () => {
     const useEmit = definePipeline({ name: "useEmit", steps: ["events.emit:x"] });
     const config = { modules: [{ use: "./store", config: { file: "x" } }], triggers: [] };
-    await expect(boot({ config, modules: [store], pipelines: [useEmit], logger: silentLogger })).rejects.toThrow('[pipelines/useEmit] unknown step "events.emit"');
+    await expect(boot({ config, modules: { "./store": store }, pipelines: [useEmit], logger: silentLogger })).rejects.toThrow('[pipelines/useEmit] unknown step "events.emit"');
   });
 
   it("validates cron expressions at boot", async () => {
@@ -1337,49 +1363,49 @@ describe("boot", () => {
 
   it("rejects a pipeline whose step reads what only an optional write may provide", async () => {
     const bad = definePipeline({ name: "bad", steps: ["auth.identifyUser", "auth.loadIdentity"] });
-    await expect(boot({ config: { ...baseConfig, triggers: [] }, modules, pipelines: [bad], logger: silentLogger })).rejects.toThrow(
+    await expect(boot({ config: { ...baseConfig, triggers: [] }, modules: modules, pipelines: [bad], logger: silentLogger })).rejects.toThrow(
       /\[pipelines\/bad\] step "auth.loadIdentity" reads "identity" but no earlier step writes it \(earlier writes: none\)/,
     );
   });
 
   it("accepts the same pipeline when an earlier step writes it unconditionally", async () => {
     const fine = definePipeline({ name: "fine", steps: ["auth.requireUser", "auth.loadIdentity"] });
-    kestrel = await boot({ config: { ...baseConfig, triggers: [] }, modules, pipelines: [fine], logger: silentLogger });
+    kestrel = await boot({ config: { ...baseConfig, triggers: [] }, modules: modules, pipelines: [fine], logger: silentLogger });
     expect([...kestrel.pipelines.keys()]).toEqual(["fine"]);
   });
 
   it("rejects a params read in a cron-only pipeline and accepts it under an event trigger", async () => {
     const cron = { ...baseConfig, triggers: [{ cron: "0 3 * * *", pipeline: "readPage" }] };
-    await expect(boot({ config: cron, modules, pipelines: [readPage], logger: silentLogger })).rejects.toThrow(/step "store.findOne:pages" reads "params.id"/);
+    await expect(boot({ config: cron, modules: modules, pipelines: [readPage], logger: silentLogger })).rejects.toThrow(/step "store.findOne:pages" reads "params.id"/);
     const event = { ...baseConfig, triggers: [{ event: "page.created", pipeline: "readPage" }] };
-    kestrel = await boot({ config: event, modules, pipelines: [readPage], logger: silentLogger });
+    kestrel = await boot({ config: event, modules: modules, pipelines: [readPage], logger: silentLogger });
     expect(kestrel.triggers.events).toEqual([{ event: "page.created", pipeline: "readPage" }]);
   });
 
   it("rejects a params read no http route of the pipeline binds", async () => {
     const triggers = [{ http: "GET /pages", pipeline: "readPage" }];
-    await expect(boot({ config: { ...baseConfig, triggers }, modules, pipelines: [readPage], logger: silentLogger })).rejects.toThrow(/step "store.findOne:pages" reads "params.id"/);
+    await expect(boot({ config: { ...baseConfig, triggers }, modules: modules, pipelines: [readPage], logger: silentLogger })).rejects.toThrow(/step "store.findOne:pages" reads "params.id"/);
   });
 
   it("module config is validated by its schema", async () => {
     const config = { ...baseConfig, modules: [{ use: "./guard", config: {} }, { use: "./auth", config: {} }, { use: "./store", config: { file: 42 } }, { use: "./events", config: {} }] };
-    await expect(boot({ config, modules, pipelines: [], logger: silentLogger })).rejects.toThrow(new KestrelBootError("store/memory", "invalid config: file: Invalid input: expected string, received number", "invalid-module-config"));
+    await expect(boot({ config, modules: modules, pipelines: [], logger: silentLogger })).rejects.toThrow(new KestrelBootError("store/memory", "invalid config: file: Invalid input: expected string, received number", "invalid-module-config"));
   });
 
   it("missing provider names module and contract", async () => {
     const config = { modules: [{ use: "./auth", config: {} }], triggers: [] };
-    await expect(boot({ config, modules: [auth], pipelines: [], logger: silentLogger })).rejects.toThrow(/\[auth\/fake\] requires "store@1"/);
+    await expect(boot({ config, modules: { "./auth": auth }, pipelines: [], logger: silentLogger })).rejects.toThrow(/\[auth\/fake\] requires "store@1"/);
   });
 
   it("setup result missing a contract method is a boot error", async () => {
     const broken = defineModule({ name: "guard/broken", provides: [GUARD], requires: [], configSchema: z.object({}), async setup() { return {}; } });
     const config = { modules: [{ use: "./broken" }], triggers: [] };
-    await expect(boot({ config, modules: [broken], pipelines: [], logger: silentLogger })).rejects.toThrow(/lacks guard@1 method\(s\): can/);
+    await expect(boot({ config, modules: { "./broken": broken }, pipelines: [], logger: silentLogger })).rejects.toThrow(/lacks guard@1 method\(s\): can/);
   });
 
   it("unknown step in a pipeline is a boot error", async () => {
     const bad = definePipeline({ name: "bad", steps: ["auth.requireUser", "mailer.send"] });
-    await expect(boot({ config: { ...baseConfig, triggers: [] }, modules, pipelines: [bad], logger: silentLogger })).rejects.toThrow(/\[pipelines\/bad\] unknown step "mailer.send"/);
+    await expect(boot({ config: { ...baseConfig, triggers: [] }, modules: modules, pipelines: [bad], logger: silentLogger })).rejects.toThrow(/\[pipelines\/bad\] unknown step "mailer.send"/);
   });
 
   it("trigger to unknown pipeline is a boot error", async () => {
@@ -1387,12 +1413,12 @@ describe("boot", () => {
   });
 
   it("invalid kestrel.config is a boot error", async () => {
-    await expect(boot({ config: { modules: [], triggers: [{ http: "FETCH /x", pipeline: "p" }] }, modules: [], pipelines: [], logger: silentLogger })).rejects.toThrow(KestrelBootError);
+    await expect(boot({ config: { modules: [], triggers: [{ http: "FETCH /x", pipeline: "p" }] }, modules: {}, pipelines: [], logger: silentLogger })).rejects.toThrow(KestrelBootError);
   });
 
   it("a module listed twice is a boot error", async () => {
     const config = { modules: [{ use: "./store", config: { file: "a" } }, { use: "./store", config: { file: "b" } }], triggers: [] };
-    await expect(boot({ config, modules: [store, store], pipelines: [], logger: silentLogger })).rejects.toThrow(/listed twice/);
+    await expect(boot({ config, modules: { "./store": store }, pipelines: [], logger: silentLogger })).rejects.toThrow(/listed twice/);
   });
 
   it("passes deps.logger to setup", async () => {
@@ -1407,7 +1433,7 @@ describe("boot", () => {
         return {};
       },
     });
-    kestrel = await boot({ config: { modules: [{ use: "./spy", config: {} }], triggers: [] }, modules: [spy], pipelines: [], logger: silentLogger });
+    kestrel = await boot({ config: { modules: [{ use: "./spy", config: {} }], triggers: [] }, modules: { "./spy": spy }, pipelines: [], logger: silentLogger });
     expect(seen).toBe(silentLogger);
   });
 
@@ -1426,7 +1452,7 @@ describe("boot", () => {
     });
     kestrel = await boot({
       config: { modules: [{ use: "./store", config: { file: ":memory:" } }, { use: "./find", config: {} }], triggers: [] },
-      modules: [store, spy],
+      modules: { "./store": store, "./find": spy },
       pipelines: [],
       logger: silentLogger,
     });
@@ -1446,7 +1472,7 @@ describe("boot", () => {
         return {};
       },
     });
-    kestrel = await boot({ config: { modules: [{ use: "./find", config: {} }], triggers: [] }, modules: [spyAlone], pipelines: [], logger: silentLogger });
+    kestrel = await boot({ config: { modules: [{ use: "./find", config: {} }], triggers: [] }, modules: { "./find": spyAlone }, pipelines: [], logger: silentLogger });
     expect(foundNothing).toBeUndefined();
   });
 
@@ -1462,7 +1488,7 @@ describe("boot", () => {
         return {};
       },
     });
-    kestrel = await boot({ config: { modules: [{ use: "./spy", config: {} }], triggers: [] }, modules: [spy], pipelines: [], logger: silentLogger });
+    kestrel = await boot({ config: { modules: [{ use: "./spy", config: {} }], triggers: [] }, modules: { "./spy": spy }, pipelines: [], logger: silentLogger });
     expect(seen).toBe(process.cwd());
 
     let seenExplicit: unknown;
@@ -1476,7 +1502,7 @@ describe("boot", () => {
         return {};
       },
     });
-    kestrel = await boot({ config: { modules: [{ use: "./spy", config: {} }], triggers: [] }, modules: [spyExplicit], pipelines: [], logger: silentLogger, root: "/tmp/custom-root" });
+    kestrel = await boot({ config: { modules: [{ use: "./spy", config: {} }], triggers: [] }, modules: { "./spy": spyExplicit }, pipelines: [], logger: silentLogger, root: "/tmp/custom-root" });
     expect(seenExplicit).toBe("/tmp/custom-root");
   });
 
@@ -1499,7 +1525,7 @@ describe("boot", () => {
     const second = makeModule("teardown/second");
     kestrel = await boot({
       config: { modules: [{ use: "./first", config: {} }, { use: "./second", config: {} }], triggers: [] },
-      modules: [first, second],
+      modules: { "./first": first, "./second": second },
       pipelines: [],
       logger: silentLogger,
     });
@@ -1539,7 +1565,7 @@ describe("boot", () => {
     });
     kestrel = await boot({
       config: { modules: [{ use: "./ok", config: {} }, { use: "./broken", config: {} }], triggers: [] },
-      modules: [fine, broken],
+      modules: { "./ok": fine, "./broken": broken },
       pipelines: [],
       logger,
     });
@@ -1572,7 +1598,7 @@ describe("boot", () => {
     });
     kestrel = await boot({
       config: { modules: [{ use: "./http", config: {} }], triggers: [{ http: "GET /x", pipeline: "ping" }], http: { port: 0 } },
-      modules: [mod],
+      modules: { "./http": mod },
       pipelines: [ping],
       logger: silentLogger,
     });
@@ -1608,7 +1634,7 @@ describe("boot", () => {
     await expect(
       boot({
         config: { modules: [{ use: "./one", config: {} }, { use: "./two", config: {} }], triggers: [] },
-        modules: [first, second],
+        modules: { "./one": first, "./two": second },
         pipelines: [],
         logger: silentLogger,
       }),
@@ -1631,7 +1657,7 @@ describe("boot", () => {
     await expect(
       boot({
         config: { modules: [{ use: "./store", config: {} }], triggers: [] },
-        modules: [broken],
+        modules: { "./store": broken },
         pipelines: [],
         logger: silentLogger,
       }),
@@ -1659,7 +1685,7 @@ describe("boot", () => {
     await expect(
       boot({
         config: { modules: [{ use: "./trigger", config: {} }], triggers: [{ http: "GET //bad", pipeline: "ping" }] },
-        modules: [mod],
+        modules: { "./trigger": mod },
         pipelines: [ping],
         logger: silentLogger,
       }),
@@ -1693,7 +1719,7 @@ describe("boot", () => {
     });
     kestrel = await boot({
       config: { modules: [{ use: "./slow", config: {} }], triggers: [{ http: "GET /x", pipeline: "slow" }], http: { port: 0 } },
-      modules: [mod],
+      modules: { "./slow": mod },
       pipelines: [definePipeline({ name: "slow", steps: ["slow.wait"] })],
       logger: silentLogger,
     });
@@ -1722,7 +1748,7 @@ describe("boot", () => {
     });
     kestrel = await boot({
       config: { modules: [{ use: "./stuck", config: {} }], triggers: [], http: null },
-      modules: [mod],
+      modules: { "./stuck": mod },
       pipelines: [definePipeline({ name: "stuck", steps: ["stuck.wait"] })],
       logger: silentLogger,
     });
@@ -1750,7 +1776,7 @@ describe("boot", () => {
     });
     kestrel = await boot({
       config: { modules: [{ use: "./slow", config: {} }], triggers: [], http: null, longRunThresholdMs: 60_000 },
-      modules: [mod],
+      modules: { "./slow": mod },
       pipelines: [definePipeline({ name: "slow", steps: ["slow.wait"] })],
       logger: silentLogger,
     });
@@ -1782,7 +1808,7 @@ describe("boot", () => {
     });
     kestrel = await boot({
       config: { modules: [{ use: "./ticking", config: {} }], triggers: [{ cron: "* * * * *", pipeline: "ticking" }], http: null },
-      modules: [mod],
+      modules: { "./ticking": mod },
       pipelines: [definePipeline({ name: "ticking", steps: ["ticking.wait"] })],
       logger: silentLogger,
     });
@@ -1819,7 +1845,7 @@ describe("boot", () => {
     });
     kestrel = await boot({
       config: { modules: [{ use: "./twice", config: {} }], triggers: [{ cron: "* * * * *", pipeline: "twice" }], http: null },
-      modules: [mod],
+      modules: { "./twice": mod },
       pipelines: [definePipeline({ name: "twice", steps: ["twice.go"] })],
       logger: silentLogger,
     });
@@ -1852,7 +1878,7 @@ describe("boot", () => {
     });
     const instance = await boot({
       config: { modules: [{ use: "./late", config: {} }], triggers: [], http: null },
-      modules: [mod],
+      modules: { "./late": mod },
       pipelines: [definePipeline({ name: "late", steps: ["late.go"] })],
       logger: silentLogger,
     });
@@ -1892,7 +1918,7 @@ describe("boot", () => {
     });
     kestrel = await boot({
       config: { modules: [{ use: "./ordered", config: {} }], triggers: [{ event: "page.created", pipeline: "ordered" }], http: null },
-      modules: [mod],
+      modules: { "./ordered": mod },
       pipelines: [definePipeline({ name: "ordered", steps: ["ordered.wait"] })],
       logger: silentLogger,
     });
@@ -1933,7 +1959,7 @@ describe("boot", () => {
     });
     kestrel = await boot({
       config: { modules: [{ use: "./quiet", config: {} }], triggers: [{ event: "page.created", pipeline: "quiet" }], http: null },
-      modules: [mod],
+      modules: { "./quiet": mod },
       pipelines: [definePipeline({ name: "quiet", steps: ["quiet.wait"] })],
       logger: silentLogger,
     });
@@ -1965,7 +1991,7 @@ describe("boot", () => {
       });
     kestrel = await boot({
       config: { modules: [{ use: "./first", config: {} }, { use: "./second", config: {} }], triggers: [], http: null },
-      modules: [makeModule("quiesce/first"), makeModule("quiesce/second")],
+      modules: { "./first": makeModule("quiesce/first"), "./second": makeModule("quiesce/second") },
       pipelines: [],
       logger: silentLogger,
     });
@@ -2014,7 +2040,7 @@ describe("boot", () => {
     });
     kestrel = await boot({
       config: { modules: [{ use: "./fine", config: {} }, { use: "./broken", config: {} }], triggers: [], http: null },
-      modules: [fine, broken],
+      modules: { "./fine": fine, "./broken": broken },
       pipelines: [definePipeline({ name: "slow", steps: ["quiesce.wait"] })],
       logger,
     });
@@ -2043,7 +2069,7 @@ describe("boot", () => {
       const outcomes: string[] = [];
       const instance = await boot({
         config: { modules: [{ use: "./logged", config: {} }], triggers: [], http: null, ...(stepLog === undefined ? {} : { stepLog }) },
-        modules: [mod],
+        modules: { "./logged": mod },
         pipelines: [definePipeline({ name: "passing", steps: ["logged.pass"] }), definePipeline({ name: "refused", steps: ["logged.pass", "logged.refuse"] })],
         logger: { ...silentLogger, step: (entry) => outcomes.push(`${entry.step} ${entry.outcome}`) },
       });
@@ -2073,7 +2099,7 @@ describe("boot", () => {
     });
     kestrel = await boot({
       config: { modules: [{ use: "./draining", config: {} }], triggers: [{ http: "GET /slow", pipeline: "draining" }], http: { port: 0 } },
-      modules: [mod],
+      modules: { "./draining": mod },
       pipelines: [definePipeline({ name: "draining", steps: ["draining.wait"] })],
       logger: silentLogger,
     });
@@ -2147,14 +2173,14 @@ describe("boot", () => {
 
     it("sets up a module declaring before ahead of the module providing the contract it names, listed order notwithstanding", async () => {
       const config = { modules: [{ use: "./db" }, { use: "./r" }], triggers: [], http: null };
-      kestrel = await boot({ config, modules: [dbModule, restoreModule], pipelines: [], logger: silentLogger });
+      kestrel = await boot({ config, modules: { "./db": dbModule, "./r": restoreModule }, pipelines: [], logger: silentLogger });
       expect(setupOrder).toEqual(["restore/r", "db/store"]);
       expect(kestrel.warnings).toEqual([]);
     });
 
     it("still reorders when a consumer listed between the restore module and its provider would otherwise pull the provider forward", async () => {
       const config = { modules: [{ use: "./x" }, { use: "./r" }, { use: "./db" }], triggers: [], http: null };
-      kestrel = await boot({ config, modules: [consumerModule, restoreModule, dbModule], pipelines: [], logger: silentLogger });
+      kestrel = await boot({ config, modules: { "./x": consumerModule, "./r": restoreModule, "./db": dbModule }, pipelines: [], logger: silentLogger });
       expect(setupOrder.indexOf("restore/r")).toBeLessThan(setupOrder.indexOf("db/store"));
       expect(kestrel.warnings).toEqual([]);
     });
@@ -2181,7 +2207,7 @@ describe("boot", () => {
         },
       });
       const config = { modules: [{ use: "./db" }, { use: "./blobstore" }, { use: "./restore" }], triggers: [], http: null };
-      await expect(boot({ config, modules: [dbModule, blobstoreModule, dependentRestoreModule], pipelines: [], logger: silentLogger })).rejects.toThrow(
+      await expect(boot({ config, modules: { "./db": dbModule, "./blobstore": blobstoreModule, "./restore": dependentRestoreModule }, pipelines: [], logger: silentLogger })).rejects.toThrow(
         new KestrelBootError("db/store", "dependency cycle: db/store -> restore/dependent -> blobstore/consumer -> db/store", "dependency-cycle"),
       );
     });

@@ -1,7 +1,7 @@
 import { isRecord } from "./guards.ts";
 import type { Rule } from "./plugin.ts";
 import type { Finding } from "./report.ts";
-import { finding, localModuleFiles, upgradingDocs } from "./ruleHelpers.ts";
+import { configuredModules, finding, localModuleFiles, upgradingDocs } from "./ruleHelpers.ts";
 
 const EFFECTS: ReadonlySet<unknown> = new Set(["none", "read", "write"]);
 const PLACEHOLDER = "<arg>";
@@ -34,7 +34,7 @@ export const stepEffectRule: Rule = {
   check(ctx) {
     const files = new Map(localModuleFiles(ctx));
     const findings: Finding[] = [];
-    for (const mod of ctx.project.input.modules) {
+    for (const mod of configuredModules(ctx.project.input)) {
       const file = files.get(mod.name);
       if (file === undefined) continue;
       const prefix = mod.name.split("/")[0] ?? mod.name;

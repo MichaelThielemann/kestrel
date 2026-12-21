@@ -44,7 +44,7 @@ async function bootOnce(accountLimit: number, enforce: "all" | "none") {
       triggers: [],
       http: null,
     },
-    modules: [persistence, authnMulti, module, ratelimit],
+    modules: { "@michaelthielemann/kestrel-persistence-sqlite": persistence, "@michaelthielemann/kestrel-authn-multi": authnMulti, "@michaelthielemann/kestrel-mfa-totp": module, "@michaelthielemann/kestrel-ratelimit-memory": ratelimit },
     pipelines: [
       definePipeline({ name: "login", steps: ["ratelimit.check:loginAccount", "authn.login", "mfa.check", "ratelimit.rememberDevice:loginAccount"] }),
       definePipeline({ name: "setup", steps: ["ratelimit.check:loginAccount", "mfa.startSetup"] }),
@@ -223,7 +223,7 @@ describe("boot with known devices", () => {
         triggers: [],
         http: null,
       },
-      modules: [persistence, authnMulti, module, ratelimit],
+      modules: { "@michaelthielemann/kestrel-persistence-sqlite": persistence, "@michaelthielemann/kestrel-authn-multi": authnMulti, "@michaelthielemann/kestrel-mfa-totp": module, "@michaelthielemann/kestrel-ratelimit-memory": ratelimit },
       pipelines: [definePipeline({ name: "login", steps: ["ratelimit.check:loginAccount", "authn.login", "mfa.check", ...(knownDevices ? ["ratelimit.rememberDevice:loginAccount"] : [])] })],
       logger: silentLogger,
     });

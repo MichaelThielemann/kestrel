@@ -78,7 +78,7 @@ function sevenProblemsInput(): BootInput {
       ],
       http: { port: 0 },
     },
-    modules: [good, badOne, badTwo, orphan],
+    modules: { "./good-store": good, "./bad-one": badOne, "./bad-two": badTwo, "./orphan-consumer": orphan },
     pipelines: [outputPipeline, readPipeline, unknownPipeline, routeA, routeB],
     logger: silentLogger,
   };
@@ -106,13 +106,13 @@ describe("checkBoot: collecting every problem", () => {
   it("a clean boot returns no errors, no warnings and nothing left unchecked", async () => {
     const good = goodProvider();
     const pipeline = definePipeline({ name: "ping", steps: ["good.ping"] });
-    const input: BootInput = { config: { modules: [{ use: "./good-store", config: {} }], triggers: [], http: null }, modules: [good], pipelines: [pipeline], logger: silentLogger };
+    const input: BootInput = { config: { modules: [{ use: "./good-store", config: {} }], triggers: [], http: null }, modules: { "./good-store": good }, pipelines: [pipeline], logger: silentLogger };
     const check = await checkBoot(input, { setup: "all" });
     expect({ errors: check.errors, warnings: check.warnings, notChecked: check.notChecked }).toEqual({ errors: [], warnings: [], notChecked: [] });
   });
 
   it("returns the manifest of the checked engine, equal to what a booted instance describes", async () => {
-    const input = (): BootInput => ({ config: { modules: [{ use: "./good-store", config: {} }], triggers: [{ http: "GET /ping", pipeline: "ping" }], http: null }, modules: [goodProvider()], pipelines: [definePipeline({ name: "ping", steps: ["good.ping"] })], logger: silentLogger });
+    const input = (): BootInput => ({ config: { modules: [{ use: "./good-store", config: {} }], triggers: [{ http: "GET /ping", pipeline: "ping" }], http: null }, modules: { "./good-store": goodProvider() }, pipelines: [definePipeline({ name: "ping", steps: ["good.ping"] })], logger: silentLogger });
     const check = await checkBoot(input(), { setup: "all" });
     const kestrel = await boot(input());
     try {
@@ -139,7 +139,7 @@ describe("checkBoot: collecting every problem", () => {
       }),
       describe: () => ({ read: () => ({ summary: "reads", reads: [], writes: [] }) }),
     });
-    const input: BootInput = { config: { modules: [{ use: "./good-picky", config: {} }], triggers: [], http: null }, modules: [picky], pipelines: [definePipeline({ name: "broken", steps: ["good.read:other"] })], logger: silentLogger };
+    const input: BootInput = { config: { modules: [{ use: "./good-picky", config: {} }], triggers: [], http: null }, modules: { "./good-picky": picky }, pipelines: [definePipeline({ name: "broken", steps: ["good.read:other"] })], logger: silentLogger };
     const check = await checkBoot(input, { setup: "all" });
     expect(check.errors).toEqual([expect.objectContaining({ code: "step-argument", pipeline: "broken", step: "good.read:other", module: "good/picky" })]);
     expect(check.errors[0]?.reason).toContain('unknown kind "other"');
@@ -174,7 +174,7 @@ describe("checkBoot: collecting every problem", () => {
     });
     const input: BootInput = {
       config: { modules: [{ use: "./good-broken", config: { file: 1 } }, { use: "./dependent-one", config: {} }], triggers: [] },
-      modules: [providerBad, dependent],
+      modules: { "./good-broken": providerBad, "./dependent-one": dependent },
       pipelines: [],
       logger: silentLogger,
     };
@@ -190,7 +190,7 @@ describe("checkBoot: collecting every problem", () => {
   it("reports a config schema built with zod 3 before parsing it, and still returns a manifest", async () => {
     const legacySchema = boundaryCast<ModuleDefinition["configSchema"]>({ _def: { typeName: "ZodObject", shape: () => ({}) }, safeParse: () => ({ success: false, error: { issues: [{ code: "invalid_type", path: ["file"], message: "Required" }] } }) }, "host");
     const legacy = defineModule({ name: "legacy/store", provides: [], requires: [], configSchema: legacySchema, setup: async () => ({}) });
-    const input: BootInput = { config: { modules: [{ use: "./legacy-store", config: {} }], triggers: [], http: null }, modules: [legacy], pipelines: [], logger: silentLogger };
+    const input: BootInput = { config: { modules: [{ use: "./legacy-store", config: {} }], triggers: [], http: null }, modules: { "./legacy-store": legacy }, pipelines: [], logger: silentLogger };
     const check = await checkBoot(input, { setup: "all" });
     expect(check.errors).toEqual([{ code: "invalid-config-schema", owner: "legacy/store", module: "legacy/store", reason: "configSchema is not a zod 4 schema; the module must depend on zod ^4.6.6" }]);
     expect(check.notChecked).toContainEqual({ kind: "module", name: "legacy/store", because: "configSchema is not a zod 4 schema" });
@@ -199,7 +199,7 @@ describe("checkBoot: collecting every problem", () => {
   });
 
   it("names the key inside a kestrel.config union that the value fits, instead of the union's own invalid input", async () => {
-    const reasons = async (config: unknown): Promise<string[]> => (await checkBoot({ config: boundaryCast<BootInput["config"]>(config, "host"), modules: [], pipelines: [], logger: silentLogger }, { setup: "all" })).errors.map((e) => e.reason);
+    const reasons = async (config: unknown): Promise<string[]> => (await checkBoot({ config: boundaryCast<BootInput["config"]>(config, "host"), modules: {}, pipelines: [], logger: silentLogger }, { setup: "all" })).errors.map((e) => e.reason);
     expect(await reasons({ modules: [], triggers: [{ event: "page.saved", pipeline: "p", schedule: "daily" }] })).toEqual(['invalid kestrel.config: triggers.0: Unrecognized key: "schedule"']);
     expect(await reasons({ modules: [], triggers: [{ event: "page.saved", cron: "* * * * *", pipeline: "p" }] })).toEqual(["invalid kestrel.config: triggers.0: Invalid input"]);
     expect(await reasons({ modules: [], triggers: [{ cron: 5, pipeline: "p" }] })).toEqual(["invalid kestrel.config: triggers.0.cron: Invalid input: expected string, received number"]);
@@ -213,7 +213,7 @@ describe("checkBoot: collecting every problem", () => {
     const olderCopy = z.object({ licence: z.string().describe("secret"), endpoint: z.string() });
     Object.defineProperty(olderCopy._zod, "version", { value: { major: 4, minor: 0, patch: 0 } });
     const older = defineModule({ name: "older/store", provides: [], requires: [], configSchema: olderCopy, setup: async () => ({}) });
-    const input: BootInput = { config: { modules: [{ use: "./older-store", config: { licence: "older-copy-licence", endpoint: "https://example.org" } }], triggers: [], http: null }, modules: [older], pipelines: [], logger: silentLogger };
+    const input: BootInput = { config: { modules: [{ use: "./older-store", config: { licence: "older-copy-licence", endpoint: "https://example.org" } }], triggers: [], http: null }, modules: { "./older-store": older }, pipelines: [], logger: silentLogger };
     const check = await checkBoot(input, { setup: "all" });
     expect(check.errors).toEqual([{ code: "invalid-config-schema", owner: "older/store", module: "older/store", reason: "configSchema was built with zod 4.0.0; the module must depend on zod ^4.6.6" }]);
     expect(check.notChecked).toContainEqual({ kind: "module", name: "older/store", because: "configSchema was built with zod 4.0.0" });
@@ -227,7 +227,7 @@ describe("checkBoot: collecting every problem", () => {
     z.registry<{ description: string }>().add(olderField, { description: "secret" });
     const configSchema = z.object({ servers: z.array(z.object({ host: z.string(), endpoint: olderField })) });
     const mixed = defineModule({ name: "mixed/store", provides: [], requires: [], configSchema, setup: async () => ({}) });
-    const input: BootInput = { config: { modules: [{ use: "./mixed-store", config: { servers: [{ host: "a", endpoint: "older-copy-endpoint" }] } }], triggers: [], http: null }, modules: [mixed], pipelines: [], logger: silentLogger };
+    const input: BootInput = { config: { modules: [{ use: "./mixed-store", config: { servers: [{ host: "a", endpoint: "older-copy-endpoint" }] } }], triggers: [], http: null }, modules: { "./mixed-store": mixed }, pipelines: [], logger: silentLogger };
     const check = await checkBoot(input, { setup: "all" });
     expect(check.errors).toEqual([{ code: "invalid-config-schema", owner: "mixed/store", module: "mixed/store", reason: "configSchema.servers[].endpoint was built with zod 4.1.12; the module must depend on zod ^4.6.6" }]);
     expect(JSON.stringify(check.manifest)).not.toContain("older-copy-endpoint");
@@ -238,7 +238,7 @@ describe("checkBoot: collecting every problem", () => {
     const setupSpy = vi.fn(async () => ({ ping: () => "pong" }));
     const good = { ...goodProvider(), setup: setupSpy };
     const pipeline = definePipeline({ name: "ping", steps: ["good.ping"] });
-    const input: BootInput = { config: { modules: [{ use: "./good-store", config: {} }], triggers: [], http: null }, modules: [good], pipelines: [pipeline], logger: silentLogger };
+    const input: BootInput = { config: { modules: [{ use: "./good-store", config: {} }], triggers: [], http: null }, modules: { "./good-store": good }, pipelines: [pipeline], logger: silentLogger };
     const check = await checkBoot(input, { setup: "none" });
     expect(setupSpy).not.toHaveBeenCalled();
     expect(check.errors).toEqual([]);
@@ -259,7 +259,7 @@ describe("checkBoot: collecting every problem", () => {
         return {};
       },
     });
-    const input: BootInput = { config: { modules: [{ use: "./good-store", config: {} }, { use: "./other-module", config: {} }], triggers: [], http: null }, modules: [good, other], pipelines: [], logger: silentLogger };
+    const input: BootInput = { config: { modules: [{ use: "./good-store", config: {} }, { use: "./other-module", config: {} }], triggers: [], http: null }, modules: { "./good-store": good, "./other-module": other }, pipelines: [], logger: silentLogger };
     const check = await checkBoot(input, { setup: { only: ["./good-store"] } });
     expect(runSpy).not.toHaveBeenCalled();
     expect(check.notChecked).toContainEqual({ kind: "module", name: "other/module", because: "not selected to run setup()" });
@@ -278,7 +278,7 @@ describe("checkBoot: collecting every problem", () => {
       steps: () => ({ svg: async (ctx: Context) => ok(ctx) }),
       describe: () => ({ svg: { summary: "sanitize", reads: [], writes: [] } }),
     });
-    const input: BootInput = { config: { modules: [{ use: "./sanitize-svg", config: {} }], triggers: [], http: { inlineTypes: ["image/svg+xml"] } }, modules: [sanitizer], pipelines: [], logger: silentLogger };
+    const input: BootInput = { config: { modules: [{ use: "./sanitize-svg", config: {} }], triggers: [], http: { inlineTypes: ["image/svg+xml"] } }, modules: { "./sanitize-svg": sanitizer }, pipelines: [], logger: silentLogger };
     const check = await checkBoot(input, { setup: "none" });
     expect(check.errors).toEqual([]);
   });
@@ -297,7 +297,7 @@ describe("checkBoot: collecting every problem", () => {
       triggers: { event: () => () => {} },
     });
     const onEvent = definePipeline({ name: "onEvent", steps: ["hook.noop"] });
-    const input: BootInput = { config: { modules: [{ use: "./hook-fake", config: {} }], triggers: [{ event: "x", pipeline: "onEvent" }] }, modules: [hookModule], pipelines: [onEvent], logger: silentLogger };
+    const input: BootInput = { config: { modules: [{ use: "./hook-fake", config: {} }], triggers: [{ event: "x", pipeline: "onEvent" }] }, modules: { "./hook-fake": hookModule }, pipelines: [onEvent], logger: silentLogger };
     const check = await checkBoot(input, { setup: "none" });
     expect(check.errors).toEqual([]);
   });
@@ -315,7 +315,7 @@ describe("checkBoot: collecting every problem", () => {
     });
     const grouped = definePipeline({ name: "grouped", steps: [{ atomic: ["good.ping"] }] });
     const good = goodProvider();
-    const input: BootInput = { config: { modules: [{ use: "./scope-fake", config: {} }, { use: "./good-store", config: {} }], triggers: [] }, modules: [scopeModule, good], pipelines: [grouped], logger: silentLogger };
+    const input: BootInput = { config: { modules: [{ use: "./scope-fake", config: {} }, { use: "./good-store", config: {} }], triggers: [] }, modules: { "./scope-fake": scopeModule, "./good-store": good }, pipelines: [grouped], logger: silentLogger };
     const check = await checkBoot(input, { setup: "none" });
     expect(check.errors.map((e) => e.code)).not.toContain("atomic-scope-missing");
   });
@@ -324,7 +324,7 @@ describe("checkBoot: collecting every problem", () => {
     const onEvent = definePipeline({ name: "onEvent", steps: ["good.ping"] });
     const emitter = definePipeline({ name: "emitter", steps: ["good.create", "events.emit:x"] });
     const good = goodProvider();
-    const input: BootInput = { config: { modules: [{ use: "./good-store", config: {} }], triggers: [{ event: "x", pipeline: "onEvent" }] }, modules: [good], pipelines: [onEvent, emitter], logger: silentLogger };
+    const input: BootInput = { config: { modules: [{ use: "./good-store", config: {} }], triggers: [{ event: "x", pipeline: "onEvent" }] }, modules: { "./good-store": good }, pipelines: [onEvent, emitter], logger: silentLogger };
     const check = await checkBoot(input, { setup: "none" });
     expect(check.warnings.map((w) => w.code)).not.toContain("unemitted-event");
   });
@@ -343,7 +343,7 @@ describe("checkBoot: collecting every problem", () => {
     });
     const first = definePipeline({ name: "mergeFirst", steps: ["shaped.merge"] });
     const second = definePipeline({ name: "mergeSecond", steps: ["shaped.merge"] });
-    const input: BootInput = { config: { modules: [{ use: "./shaped-store", config: {} }], triggers: [] }, modules: [shaped], pipelines: [first, second], logger: silentLogger };
+    const input: BootInput = { config: { modules: [{ use: "./shaped-store", config: {} }], triggers: [] }, modules: { "./shaped-store": shaped }, pipelines: [first, second], logger: silentLogger };
     const check = await checkBoot(input, { setup: "all" });
     expect(check.warnings).toEqual([]);
     expect(check.errors).toHaveLength(1);
@@ -363,7 +363,7 @@ describe("checkBoot: collecting every problem", () => {
       describe: () => ({ ok: { summary: "fine", reads: [], writes: [] } }),
     };
     const usesBadStep = definePipeline({ name: "usesBadStep", steps: ["broken.bad"] });
-    const input: BootInput = { config: { modules: [{ use: "./broken-module", config: {} }], triggers: [] }, modules: [broken], pipelines: [usesBadStep], logger: silentLogger };
+    const input: BootInput = { config: { modules: [{ use: "./broken-module", config: {} }], triggers: [] }, modules: { "./broken-module": broken }, pipelines: [usesBadStep], logger: silentLogger };
     const check = await checkBoot(input, { setup: "all" });
     expect(check.errors).toHaveLength(1);
     expect(check.errors[0]?.code).toBe("step-undescribed");
@@ -387,7 +387,7 @@ describe("checkBoot: collecting every problem", () => {
     const onEvent = definePipeline({ name: "onEvent", steps: ["hook.noop"] });
     const input: BootInput = {
       config: { modules: [{ use: "./hook-fake", config: {} }], triggers: [{ event: "x", pipeline: "onEvent" }] },
-      modules: [hookModule],
+      modules: { "./hook-fake": hookModule },
       pipelines: [onEvent],
       logger: silentLogger,
     };
@@ -420,7 +420,7 @@ describe("checkBoot: collecting every problem", () => {
       teardown: teardownTwo,
     });
     const badPipeline = definePipeline({ name: "broken", steps: ["nope.step"] });
-    const input: BootInput = { config: { modules: [{ use: "./clean-one", config: {} }, { use: "./clean-two", config: {} }], triggers: [] }, modules: [first, second], pipelines: [badPipeline], logger: silentLogger };
+    const input: BootInput = { config: { modules: [{ use: "./clean-one", config: {} }, { use: "./clean-two", config: {} }], triggers: [] }, modules: { "./clean-one": first, "./clean-two": second }, pipelines: [badPipeline], logger: silentLogger };
     const check = await checkBoot(input, { setup: "all" });
     expect(check.errors).toHaveLength(1);
     expect(teardownOne).toHaveBeenCalledTimes(1);
@@ -439,7 +439,7 @@ describe("checkBoot: collecting every problem", () => {
       },
       teardown,
     });
-    const input: BootInput = { config: { modules: [{ use: "./store", config: {} }], triggers: [] }, modules: [broken], pipelines: [], logger: silentLogger };
+    const input: BootInput = { config: { modules: [{ use: "./store", config: {} }], triggers: [] }, modules: { "./store": broken }, pipelines: [], logger: silentLogger };
     const check = await checkBoot(input, { setup: "all" });
     expect(check.errors).toContainEqual(expect.objectContaining({ code: "missing-methods", owner: "good/store" }));
     expect(teardown).toHaveBeenCalledTimes(1);
@@ -458,7 +458,7 @@ describe("checkBoot: collecting every problem", () => {
       attach: attachSpy,
     });
     const badPipeline = definePipeline({ name: "broken", steps: ["nope.step"] });
-    const input: BootInput = { config: { modules: [{ use: "./attach-one", config: {} }], triggers: [] }, modules: [withAttach], pipelines: [badPipeline], logger: silentLogger };
+    const input: BootInput = { config: { modules: [{ use: "./attach-one", config: {} }], triggers: [] }, modules: { "./attach-one": withAttach }, pipelines: [badPipeline], logger: silentLogger };
     const check = await checkBoot(input, { setup: "all" });
     expect(attachSpy).not.toHaveBeenCalled();
     expect(check.notChecked).toContainEqual({ kind: "attach", name: "attach/one", because: "a boot problem exists, or a module was not set up" });
@@ -477,7 +477,7 @@ describe("checkBoot: collecting every problem", () => {
       },
       attach: attachSpy,
     });
-    const input: BootInput = { config: { modules: [{ use: "./attach-one", config: {} }], triggers: [], http: null }, modules: [withAttach], pipelines: [], logger: silentLogger };
+    const input: BootInput = { config: { modules: [{ use: "./attach-one", config: {} }], triggers: [], http: null }, modules: { "./attach-one": withAttach }, pipelines: [], logger: silentLogger };
     const check = await checkBoot(input, { setup: "all" });
     expect(attachSpy).toHaveBeenCalledTimes(1);
     expect(detach).toHaveBeenCalledTimes(1);
@@ -494,7 +494,7 @@ describe("checkBoot: collecting every problem", () => {
         throw new Error("cannot connect");
       },
     });
-    const build = (): BootInput => ({ config: { modules: [{ use: "./throwing-one", config: {} }], triggers: [] }, modules: [defineModule({ ...throwing })], pipelines: [], logger: silentLogger });
+    const build = (): BootInput => ({ config: { modules: [{ use: "./throwing-one", config: {} }], triggers: [] }, modules: { "./throwing-one": defineModule({ ...throwing }) }, pipelines: [], logger: silentLogger });
     const check = await checkBoot(build(), { setup: "all" });
     expect(check.errors).toHaveLength(1);
     expect(check.errors[0]).toMatchObject({ code: "setup-failed", owner: "throwing/one" });
@@ -513,7 +513,7 @@ describe("checkBoot: collecting every problem", () => {
       steps: () => ({ create: async (ctx: Context) => ok(ctx) }),
       describe: () => ({}),
     };
-    const build = (): BootInput => ({ config: { modules: [{ use: "./undescribed-one", config: {} }], triggers: [] }, modules: [undescribed], pipelines: [], logger: silentLogger });
+    const build = (): BootInput => ({ config: { modules: [{ use: "./undescribed-one", config: {} }], triggers: [] }, modules: { "./undescribed-one": undescribed }, pipelines: [], logger: silentLogger });
     const check = await checkBoot(build(), { setup: "all" });
     expect(check.errors).toHaveLength(1);
     expect(check.errors[0]).toMatchObject({ code: "step-undescribed", owner: "undescribed/one" });
@@ -522,7 +522,7 @@ describe("checkBoot: collecting every problem", () => {
 
   it("a hand-built pipeline definition with no steps is reported and left out of further checks", async () => {
     const empty = { name: "empty", steps: [] };
-    const input: BootInput = { config: { modules: [], triggers: [] }, modules: [], pipelines: [empty], logger: silentLogger };
+    const input: BootInput = { config: { modules: [], triggers: [] }, modules: {}, pipelines: [empty], logger: silentLogger };
     const check = await checkBoot(input, { setup: "all" });
     expect(check.errors).toEqual([expect.objectContaining({ code: "pipeline-empty" })]);
   });

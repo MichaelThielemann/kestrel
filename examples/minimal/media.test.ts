@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { boot, defineModule, definePipeline } from "@michaelthielemann/kestrel";
+import { boot, defineModule, definePipeline, type ModuleDefinition } from "@michaelthielemann/kestrel";
 import { assertAnonymousAccess } from "@michaelthielemann/kestrel-authz-roles/impl";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -161,7 +161,7 @@ async function bootExample(options: Options = {}): Promise<Example> {
   const hold = options.holdVariantWrites;
   const fault = options.storeFault;
   const failedRenders = options.holdFailedRenders;
-  const modules = loaded.map((mod) => {
+  const wrap = (mod: ModuleDefinition): ModuleDefinition => {
     if ((fault !== undefined || failedRenders !== undefined) && mod.name === "persistence/sqlite") {
       return defineModule({
         ...mod,
@@ -189,7 +189,8 @@ async function bootExample(options: Options = {}): Promise<Example> {
         };
       },
     });
-  });
+  };
+  const modules = Object.fromEntries(Object.entries(loaded).map(([use, mod]) => [use, wrap(mod)]));
   const notes: Array<Record<string, unknown>> = [];
   const probe = defineModule({
     name: "probe/events",
@@ -220,7 +221,7 @@ async function bootExample(options: Options = {}): Promise<Example> {
     pipelines.push(definePipeline({ name: "noteEvent", steps: ["probe.note"] }));
   }
   const config: KestrelConfigInput = { ...configInput, http: null, modules: [...modulesConfig, ...(noting ? [{ use: "probe/events", config: {} }] : [])], triggers };
-  const kestrel = await boot({ config, modules: noting ? [...modules, probe] : modules, pipelines, root, validateOutput: true });
+  const kestrel = await boot({ config, modules: noting ? { ...modules, "probe/events": probe } : modules, pipelines, root, validateOutput: true });
   await kestrel.start();
   return {
     kestrel,

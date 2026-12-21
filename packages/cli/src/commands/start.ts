@@ -92,7 +92,7 @@ export async function run(argv: readonly string[]): Promise<number | undefined> 
     await kestrel.start();
     installFatalHandlers(core, kestrel);
     installShutdown(core, kestrel);
-    core.consoleLogger.info("kestrel started", { modules: modules.length, pipelines: kestrel.pipelines.size, triggers: kestrel.config.triggers.length });
+    core.consoleLogger.info("kestrel started", { modules: config.modules.length, pipelines: kestrel.pipelines.size, triggers: kestrel.config.triggers.length });
     return undefined;
   } catch (err) {
     const host = hostPackage(root);

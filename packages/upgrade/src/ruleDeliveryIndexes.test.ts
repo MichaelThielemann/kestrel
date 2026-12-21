@@ -50,7 +50,7 @@ async function project(options: ProjectOptions): Promise<LoadedProject> {
   const pipelines: PipelineDefinition[] = (options.pipelines ?? []).map((p) => ({ name: p.name, steps: p.steps }));
   return {
     // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion
-    input: { config: { modules: [...(options.deliveryConfig === undefined ? [] : [{ use: DELIVERY, config: options.deliveryConfig }]), ...(options.otherModules ?? []).map((m) => (typeof m === "string" ? { use: m, config: {} } : m))], triggers: (options.triggers ?? []) as never }, modules: [], pipelines },
+    input: { config: { modules: [...(options.deliveryConfig === undefined ? [] : [{ use: DELIVERY, config: options.deliveryConfig }]), ...(options.otherModules ?? []).map((m) => (typeof m === "string" ? { use: m, config: {} } : m))], triggers: (options.triggers ?? []) as never }, modules: {}, pipelines },
     kind: "backend",
     configFile,
     moduleFiles: new Map(),

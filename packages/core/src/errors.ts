@@ -7,9 +7,8 @@
  */
 export type BootErrorCode =
   | "invalid-config"
-  | "module-count"
+  | "module-not-loaded"
   | "module-listed-twice"
-  | "module-entry-mismatch"
   | "contract-provided-twice"
   | "before-and-requires"
   | "missing-provider"
