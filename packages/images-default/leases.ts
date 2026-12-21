@@ -223,6 +223,8 @@ export function createLeases(rt: Runtime) {
     }
     if (!eligible(media.value.contentType)) return ok(undefined);
     if (lease.redo) {
+      const replanned = await rt.planning.replanItem(media.value, lease);
+      if (isErr(replanned)) return replanned;
       const stored = await rt.store.rowsOfItem(mediaId);
       if (isErr(stored)) return stored;
       const written = [...stored.value.values()].filter((row) => row.error !== UNDECODABLE).map((row) => row.id);

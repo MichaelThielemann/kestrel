@@ -98,7 +98,8 @@ answers 409 with `details.field: "location"`.
 New step `media.serve` answers a file at its public URL (`params.id`, `params.name`): the name must
 be exactly the one the item carries, or the request is `NOT_FOUND` — this is what makes `path`
 resolve on a plain origin, with no `/api` prefix. It is cacheable for a year as `immutable`, since
-the bytes behind a given `path` never change.
+the bytes behind a given `path` never change; with `replaceOriginals` they may, and it answers `no-cache` with an
+`ETag` instead (see [Replacing a file](#replacing-a-file)).
 
 With `publicCopy: { prefix }` configured, this module also keeps a copy of every `ready` item's
 original at `<publicCopy.prefix><publicPath without its leading "/">/<id>/<name>` (e.g.
@@ -374,7 +375,7 @@ until it is restored); purging one is not. A deployment without a trash simply d
 pipelines.
 
 Files are held in memory whole: an upload keeps the file (and a metadata-free copy of an image) in the
-process, and `media.serve` reads the whole blob before answering, without `Range` or `ETag` support.
+process, and `media.serve` reads the whole blob before answering, without `Range` support and with an `ETag` only under `replaceOriginals`.
 Each concurrent upload holds roughly two to three times the file size (request body, parsed file, metadata-free copy) and each `/media/` request served by the process holds one copy, so size the process memory accordingly. That suits the default `maxBytes` of 5 MiB. Above 32 MiB the module logs a warning at setup; large files
 and video belong on an external service or in the build as an asset. With `publicCopy`, visitors get the
 files from the static host or object storage, which handle `Range` themselves.
@@ -383,6 +384,7 @@ Config: `allowedTypes` (`image/*`, `application/pdf`, `*` or `*/*`), `deniedType
 `image/svg+xml`, `text/html`, `application/xhtml+xml` — they can carry scripts; both lists are
 patterns matched against the media type without parameters, ignoring case, see above), `maxBytes`,
 `maxPixels` (optional, see [Image dimensions](#image-dimensions)),
+`replaceOriginals` (default `false`, see [Replacing a file](#replacing-a-file)),
 `stripImageMetadata` (default `true`), `unstrippableImages` (`"reject"` default, or `"store"`; see
 [Image metadata](#image-metadata)),
 `prefix` (default `media/`, must end with `/`), `publicPath` (default `/media`), `publicCopy`
@@ -392,6 +394,69 @@ above it, or setup fails), `locales`/`defaultLocale`. `media.list` without `limi
 `defaultLimit` items with the full `total`, refuses a `limit` above `maxLimit` (400), and reads at most
 `maxLimit` of the `ids` it is given. `trashRetentionDays` (default 30, a whole number of at least
 1) is how long an item stays in the trash before `media.selectExpiredTrash` selects it.
+
+## Replacing a file
+
+An upload never changes the bytes behind an existing URL: the same name with other bytes is a `CONFLICT`, and
+`media.serve` answers originals with `max-age=31536000, immutable`. A file that is linked from outside, such as a
+PDF in a newsletter, therefore needs a new name and a new URL for every version. With `replaceOriginals: true`
+`media.replace` puts new bytes under the id of a ready item instead, and the URL stays.
+
+```ts
+{ use: "@michaelthielemann/kestrel-media-default", config: { replaceOriginals: true } }
+```
+
+`media.replace` takes the item in `params.id` and one uploaded file (multipart field `file`, optional
+`provenance` of the new file; `unknown` when omitted):
+
+- The item keeps its id, blob key, public URL, name, folder, alt text, title and description. `size`,
+  `checksum`, `width`, `height`, `provenance`, the metadata state and `updatedAt` follow the new file, and the public
+  copy is written again. The earlier bytes are overwritten and cannot be brought back.
+- The new file must be published as the same type as the stored one: a PDF is replaced by a PDF, a PNG by a PNG.
+  Anything else answers `UNSUPPORTED` (415) with `details: { reason: "type-mismatch", expected: <type> }` and
+  changes nothing; the file is uploaded as a new item instead. Type, size, metadata and `maxPixels` are checked as
+  for `media.upload`, and an SVG must pass `sanitize.svg` before the step like an upload.
+- The bytes the item already holds change nothing: the step answers the item and ends the pipeline itself (200), so
+  a following `events.emit:media.replaced` does not announce a replacement that did not happen.
+- Without `replaceOriginals` the step answers `CONFLICT` (409) with `details.reason: "replace-disabled"`. An id that
+  is not a ready item, a trashed one included, is `NOT_FOUND`.
+- The write order is a claim on the row, the blob, the public copy, then the row again, which records the new
+  checksum last and lifts the claim. The claim is a marker in the row, an owner and an expiry, set by a conditional
+  update; a second replacement, in this process or in another one over the same database
+  (`allowConcurrentProcesses`), is refused with `CONFLICT` (`details.reason: "replace-in-progress"`) before it writes
+  any byte, whether it reads the row before or after the claim. `media.stripStored` takes the same claim before it
+  rewrites an original and leaves an item alone that a replacement holds, which `media.syncPublic` does too for the
+  public copy. A claim that outlives its expiry (`uploadStaleAfterMs`) can be taken over, so a process that stopped
+  halfway does not hold the item for good; the same file sent again then repairs the new bytes left behind the old
+  row. The holder checks that the claim is still its own before each write and stops when it is not, and a write that
+  fails, or a row that changed meanwhile, puts the earlier bytes back as long as it is. What the claim cannot close
+  is the span between that check and the write itself: a holder that stalls there for longer than the expiry can
+  still write once after another process took over, and a public copy that is being written from the stored original
+  when a replacement begins can end up as the earlier bytes until `media.syncPublic` runs again.
+
+The module does not touch what is derived from the original. A pipeline composes the follow-up steps after it:
+
+```
+authn.requireUser, authz.require:media.write, media.replace, events.emit:media.replaced
+```
+
+`images.refresh` on `media.replaced` plans the variants of an image again and renders them from the new bytes,
+and `delivery.markDependents:media` marks the pages that show the item.
+
+### Caching
+
+With `replaceOriginals`, `media.serve` answers an original with `cache-control: private, no-cache` (`public, no-cache`
+with `publicCopy`) and `ETag: "<sha256 of the stored bytes>"`, so a client revalidates on every request and the HTTP
+transports answer a matching `If-None-Match` with an empty 304. Nothing else changes in how it is served.
+
+The option is for a deployment that controls how `/media/` is served, because Kestrel cannot see the host in front of it:
+
+- A static host or object storage that serves the public copy must send no `max-age`/`immutable` for the originals
+  either; for nginx that is `Cache-Control: no-cache` on the `/media/` location, with the host's own `ETag` answering
+  revalidations with 304.
+- A browser or CDN that loaded a file as `immutable` before the option was turned on keeps that copy for up to a year.
+  Turn the option on before files are linked, or purge the CDN for the media paths.
+- A public copy that a CDN caches under its own rules is not purged by the module.
 
 ## Image dimensions
 
@@ -610,6 +675,7 @@ unavailable):
 | `media.trashFolder` | `VALIDATION`, `NOT_FOUND` |
 | `media.listTrash` | `VALIDATION` (unknown locale, limit above `maxLimit`) |
 | `media.selectAllTrash`, `media.selectExpiredTrash` | – |
+| `media.replace` | `VALIDATION` (not exactly one file, invalid provenance, more pixels than `maxPixels`), `NOT_FOUND`, `UNSUPPORTED` (type not allowed, or not the type of the stored file: `details.reason: "type-mismatch"`), `PAYLOAD_TOO_LARGE`, `CONFLICT` (`replaceOriginals` is off: `details.reason: "replace-disabled"`; or the item changed meanwhile) |
 | `media.stripStored` | `CONFLICT` (`stripImageMetadata` is off), `VALIDATION` (`limit` not a whole number from 1 to 500, `after` not a string) |
 | `media.reconcile`, `media.reconcileDelete`, `media.syncPublic`, `media.export:<dir>` | – |
 
@@ -728,12 +794,14 @@ Not included: image resizing, tags, linking media to content documents.
 | `stripImageMetadata` | boolean | no | `true` |
 | `unstrippableImages` | enum | no | `"reject"` |
 | `trashRetentionDays` | integer | no | `30` |
+| `replaceOriginals` | boolean | no | `false` |
 | `storageMigrations` | enum | no | `"check"` |
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|
 | `media.upload` | Upload one or more files (multipart field `file`, repeatable). A single file returns the item; multiple files return per-file results. Idempotent: same folder, same filename and same bytes return the item that is already there, and the step then ends the pipeline itself (200), so no following step – notably events.emit:media.uploaded – runs for an upload that stored nothing | `files` | `result` | { folder?: string, provenance?: string } | object \| object (ends: object \| object) | 400 no file, invalid folder/provenance, or an image with more pixels than maxPixels (`details.reason` `too-many-pixels` with `width`, `height` and `maxPixels`) (per-file for a multi-file request); 409 the folder already has a file with that name, `details.field: "location"` (per-file for a multi-file request); the same bytes again are idempotent, not a conflict; 413 file exceeds maxBytes (per-file for a multi-file request); 415 type not allowed, or an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is "reject" (per-file for a multi-file request) | – | no |
 | `media.uploadWithId` | Upload one file as the item params.id, which must be a lower-case UUID; otherwise media.upload with one file, except that maxPixels is not checked. The same id with the same folder, name and bytes is the item already there, and the step then ends the pipeline itself (200) | `params.id`, `files` | `result` | { folder?: string, provenance?: string } | { id: string, path: string, filename: string, folder: string, contentType: string, size: number, createdAt: number, updatedAt: number, provenance: object, width: number \| null, height: number \| null, alt: string \| null, title: string \| null, description: string \| null, textOrigin: object } (ends: { id: string, path: string, filename: string, folder: string, contentType: string, size: number, createdAt: number, updatedAt: number, provenance: object, width: number \| null, height: number \| null, alt: string \| null, title: string \| null, description: string \| null, textOrigin: object }) | 400 not exactly one file, params.id not a lower-case UUID, or an invalid folder or provenance; 409 the id holds another file (`details.reason` `exists`), or the folder already has a file with that name under another id (`details.field` `location`); 413 file exceeds maxBytes; 415 type not allowed, or an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is "reject"; 503 an upload under params.id is still under way | – | no |
+| `media.replace` | Replace the bytes of the item params.id with the one uploaded file (multipart field `file`): the id, public URL, name, folder and texts stay, size, checksum, dimensions and updatedAt follow the new file, the public copy is written again and the earlier bytes are gone for good. The new file must be published as the same type as the stored one. The same bytes again change nothing, and the step then ends the pipeline itself (200), so no following step – notably events.emit:media.replaced – runs. Refused with 409 unless replaceOriginals is set; with it media.serve answers originals with no-cache and an ETag. The variants of an image are not touched: a following events.emit:media.replaced reaches images.refresh | `params.id`, `files` | `result` | { provenance?: string } | { id: string, path: string, filename: string, folder: string, contentType: string, size: number, createdAt: number, updatedAt: number, provenance: object, width: number \| null, height: number \| null, alt: string \| null, title: string \| null, description: string \| null, textOrigin: object } (ends: { id: string, path: string, filename: string, folder: string, contentType: string, size: number, createdAt: number, updatedAt: number, provenance: object, width: number \| null, height: number \| null, alt: string \| null, title: string \| null, description: string \| null, textOrigin: object }) | 400 not exactly one file, an invalid provenance, or an image with more pixels than maxPixels (`details.reason` `too-many-pixels`); 404 not found or not ready; 409 replaceOriginals is off (`details.reason` `replace-disabled`), the item is being replaced by another request (`details.reason` `replace-in-progress`), or the item changed while it was replaced; 413 file exceeds maxBytes; 415 type not allowed, an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is "reject", or a file that is not published as the type of the stored one (`details.reason` `type-mismatch`, `details.expected` the type) | – | no |
 | `media.planImport` | What media.uploadWithId would meet for params.id and the one file, written to importCheck: new; unchanged (same id and bytes, or the same folder, name and bytes under another item, reason same-file); conflict (reason exists or location). Writes nothing else | `params.id`, `files` | `importCheck` | { folder?: string, provenance?: string } | – | 400 not exactly one file, params.id not a lower-case UUID, or an invalid folder or provenance; 413 file exceeds maxBytes; 415 type not allowed; 503 an upload under params.id is still under way | – | no |
 | `media.update` | Rename, move, set provenance or texts (alt/title/description per locale) with their origin; a text changed without an origin loses the stored one; the file's key and path never change | `params.id` | `result` | { filename?: string, folder?: string, provenance?: object, locale?: string, alt?: string \| null, title?: string \| null, description?: string \| null, textOrigin?: object } ?locale: string | { id: string, path: string, filename: string, folder: string, contentType: string, size: number, createdAt: number, updatedAt: number, provenance: object, width: number \| null, height: number \| null, alt: string \| null, title: string \| null, description: string \| null, textOrigin: object } | 400 invalid name, folder, text (texts are plain text, max 2000 chars) or text origin (kind ai or mixed, tool and model of 1 to 200 characters, only for a text sent in the same change); 404 not found; 409 the folder already has a file with that name, `details.field: "location"` | – | no |
 | `media.get` | Media metadata | `params.id` | `result` | ?locale: string | { id: string, path: string, filename: string, folder: string, contentType: string, size: number, createdAt: number, updatedAt: number, provenance: object, width: number \| null, height: number \| null, alt: string \| null, title: string \| null, description: string \| null, textOrigin: object } | 400 unknown locale; 404 not found | – | no |

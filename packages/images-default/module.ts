@@ -171,6 +171,30 @@ export default defineModule({
       return ok({ ...ctx, result: { id, variants: variants.value } });
     },
 
+    refresh: async (ctx: Context) => {
+      const idsPayload = mediaIds(ctx);
+      if (idsPayload !== undefined) {
+        const items: Array<{ id: string; variants: Variant[] }> = [];
+        for (const id of idsPayload) {
+          const known = await images.exists(id);
+          if (isErr(known)) return ctx.fail(known.error);
+          if (!known.value) continue;
+          const variants = await images.refresh(id);
+          if (isErr(variants)) return ctx.fail(variants.error);
+          items.push({ id, variants: variants.value });
+        }
+        return ok({ ...ctx, result: { items } });
+      }
+      const id = mediaId(ctx);
+      if (!id) return ctx.fail("VALIDATION", "images: missing media id");
+      const known = await images.exists(id);
+      if (isErr(known)) return ctx.fail(known.error);
+      if (!known.value) return ctx.fail("NOT_FOUND", `images: media/${id} not found`);
+      const variants = await images.refresh(id);
+      if (isErr(variants)) return ctx.fail(variants.error);
+      return ok({ ...ctx, result: { id, variants: variants.value } });
+    },
+
     sync: async (ctx: Context) => {
       const job = await images.sync();
       if (isErr(job)) return ctx.fail(job.error);
@@ -321,6 +345,7 @@ export default defineModule({
     listSizes: { effect: "read", summary: "Effective sizes (defaults/config merged with the sizes registered in this process)", reads: [], writes: ["result"], output: { type: "array", items: SIZE_SCHEMA } },
     plan: { effect: "write", summary: "Decide every effective size's format, extension, dimensions and path for one media item (id from params.id or payload.id), or for each id in payload.ids, and make its public copies answer with the original's bytes; never renders", reads: [], writes: ["result"], input: GENERATE_INPUT_SCHEMA, output: { oneOf: [{ type: "object", properties: { id: { type: "string" } }, required: ["id"] }, { type: "object", properties: { ids: { type: "array", items: { type: "string" } } }, required: ["ids"] }] }, errors: { 400: "missing media id" } },
     generate: { effect: "write", summary: "Generate variants for one media item (id from params.id or payload.id), or for each id in payload.ids (unknown ids are skipped)", reads: [], writes: ["result"], input: GENERATE_INPUT_SCHEMA, output: { oneOf: [{ type: "object", properties: { id: { type: "string" }, variants: { type: "array", items: VARIANT_SCHEMA } }, required: ["id", "variants"] }, { type: "object", properties: { items: { type: "array", items: { type: "object", properties: { id: { type: "string" }, variants: { type: "array", items: VARIANT_SCHEMA } }, required: ["id", "variants"] } } }, required: ["items"] }] }, errors: { 400: "missing media id", 404: "media item not found or not ready" } },
+    refresh: { effect: "write", summary: "Plan the variants of one media item (id from params.id or payload.id), or of each id in payload.ids (unknown ids are skipped), again from its original's current bytes and render them again at their paths: for an item whose original was replaced, so dimensions, crops and every rendered size follow the new bytes. An item without variants gets them as images.generate gives them", reads: [], writes: ["result"], input: GENERATE_INPUT_SCHEMA, output: { oneOf: [{ type: "object", properties: { id: { type: "string" }, variants: { type: "array", items: VARIANT_SCHEMA } }, required: ["id", "variants"] }, { type: "object", properties: { items: { type: "array", items: { type: "object", properties: { id: { type: "string" }, variants: { type: "array", items: VARIANT_SCHEMA } }, required: ["id", "variants"] } } }, required: ["items"] }] }, errors: { 400: "missing media id", 404: "media item not found or not ready" } },
     sync: { effect: "write", summary: "Start a sync job, or resume a paused/error/stale one", reads: [], writes: ["result"], output: JOB_SCHEMA, errors: { 409: "a fresh job is already running" } },
     resume: { effect: "write", summary: "Place and render any item left unfinished (a repair pass), then resume a paused/error/stale sync job, or no-op (for cron)", reads: [], writes: ["result"], output: { oneOf: [JOB_SCHEMA, { type: "null" }] }, errors: { 409: "images are shutting down" } },
     retryFailed: {

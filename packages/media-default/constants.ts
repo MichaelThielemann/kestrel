@@ -10,7 +10,7 @@ export const LEGACY_KEYS = "media_legacy_keys";
 /** The schema of {@link COLLECTION} this release reads and writes. */
 export const ITEMS_SCHEMA: Schema = {
   filename: "string", folder: "string", location: { type: "string", unique: true }, contentType: "string", size: "number", key: { type: "string", unique: true }, checksum: "string", sourceChecksum: "string", status: "string", createdAt: "number", updatedAt: "number",
-  provenance: "json", width: "number", height: "number", alt: "json", title: "json", description: "json", svgSanitized: "boolean", trashedAt: "number", trashVersion: "number", textOrigin: "json", metadataState: "string",
+  provenance: "json", width: "number", height: "number", alt: "json", title: "json", description: "json", svgSanitized: "boolean", trashedAt: "number", trashVersion: "number", textOrigin: "json", metadataState: "string", replaceClaim: "string", replaceUntil: "number",
 };
 
 /** The schema of {@link LEGACY_KEYS}: the old key, the item it belonged to (`null` for a blob no row named) and when it was recorded. */
@@ -56,7 +56,7 @@ export const SVG = "image/svg+xml";
 
 export const UPLOAD_STEP = "media.upload";
 
-export const UPLOAD_STEPS = new Set([UPLOAD_STEP, "media.uploadWithId"]);
+export const UPLOAD_STEPS = new Set([UPLOAD_STEP, "media.uploadWithId", "media.replace"]);
 
 export const NAMING_STEPS = new Set([...UPLOAD_STEPS, "media.planImport"]);
 

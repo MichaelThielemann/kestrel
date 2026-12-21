@@ -1,0 +1,44 @@
+import { MAX_ORIGIN_CHARS, TEXT_ORIGIN_KINDS } from "./impl.ts";
+
+export const PROVENANCE = { type: "object", properties: { origin: { type: "string", enum: ["human", "ai", "mixed", "unknown"] }, tool: { type: "string" }, model: { type: "string" }, at: { type: "number" } }, required: ["origin"], description: "who made the file; anything but human is flagged on download (X-Content-Provenance); an upload without provenance is recorded as unknown" };
+export const TEXT_ORIGIN = { type: "object", properties: { kind: { type: "string", enum: [...TEXT_ORIGIN_KINDS], description: "ai: generated and taken over unchanged; mixed: generated, then edited" }, tool: { type: "string", minLength: 1, maxLength: MAX_ORIGIN_CHARS }, model: { type: "string", minLength: 1, maxLength: MAX_ORIGIN_CHARS } }, required: ["kind", "tool", "model"], additionalProperties: false };
+export const NULLABLE_TEXT_ORIGIN = { oneOf: [TEXT_ORIGIN, { type: "null" }] };
+export const TEXT_ORIGINS = { type: "object", properties: { alt: NULLABLE_TEXT_ORIGIN, title: NULLABLE_TEXT_ORIGIN, description: NULLABLE_TEXT_ORIGIN }, required: ["alt", "title", "description"], additionalProperties: false, description: "the origin of each text in the answer's locale; null for a text without a recorded origin. Separate from provenance, which describes the file" };
+export const TEXT_ORIGIN_INPUT = { type: "object", properties: { alt: NULLABLE_TEXT_ORIGIN, title: NULLABLE_TEXT_ORIGIN, description: NULLABLE_TEXT_ORIGIN }, additionalProperties: false, description: "the origin of a text sent in the same change, for locale; a text changed without one loses its stored origin" };
+export const MEDIA_ITEM_SCHEMA = {
+  type: "object",
+  properties: {
+    id: { type: "string" },
+    path: { type: "string", description: "the file's one public URL, <publicPath>/<id>/<name>; the name is fixed at upload, so renaming or moving the item never changes it" },
+    filename: { type: "string" },
+    folder: { type: "string" },
+    contentType: { type: "string" },
+    size: { type: "number" },
+    createdAt: { type: "number" },
+    updatedAt: { type: "number" },
+    provenance: PROVENANCE,
+    width: { type: ["number", "null"] },
+    height: { type: ["number", "null"] },
+    alt: { type: ["string", "null"] },
+    title: { type: ["string", "null"] },
+    description: { type: ["string", "null"] },
+    textOrigin: TEXT_ORIGINS,
+  },
+  required: ["id", "path", "filename", "folder", "contentType", "size", "createdAt", "updatedAt", "provenance", "width", "height", "alt", "title", "description", "textOrigin"],
+  additionalProperties: false,
+};
+export const RECONCILE_SCHEMA = { type: "object", properties: { blobsWithoutRow: { type: "array", items: { type: "string" } }, rowsWithoutBlob: { type: "array", items: { type: "string" } }, legacyKeys: { type: "array", items: { type: "string" }, description: "blobs in the 5.x key layout that media-default:id-key-layout recorded; never deleted" } }, required: ["blobsWithoutRow", "rowsWithoutBlob", "legacyKeys"] };
+export const FAILURE_LIST = { type: "array", items: { type: "object", properties: { id: { type: "string" }, message: { type: "string" } }, required: ["id", "message"] } };
+export const STRIP_STORED_SCHEMA = {
+  type: "object",
+  properties: {
+    ids: { type: "array", items: { type: "string" }, description: "the items whose stored bytes, row or public copy were rewritten; a following events.emit step announces them" },
+    unchanged: { type: "array", items: { type: "string" }, description: "the items that carry no metadata the upload strips, so nothing was written" },
+    failed: { ...FAILURE_LIST, description: "the items it could not clean, with the reason; they stay as they were" },
+    copyFailed: { ...FAILURE_LIST, description: "items in ids whose public copy could not be written; media.syncPublic writes it. Absent when none" },
+    counts: { type: "object", properties: { scanned: { type: "integer" }, changed: { type: "integer" }, unchanged: { type: "integer" }, failed: { type: "integer" } }, required: ["scanned", "changed", "unchanged", "failed"] },
+    next: { type: ["string", "null"], description: "the id to send as after for the next page, null when the walk reached the end of the library" },
+  },
+  required: ["ids", "unchanged", "failed", "counts", "next"],
+};
+export const PUBLIC_SYNC_SCHEMA = { type: "object", properties: { written: { type: "number" }, removed: { type: "number" }, missing: { type: "number" } }, required: ["written", "removed", "missing"] };

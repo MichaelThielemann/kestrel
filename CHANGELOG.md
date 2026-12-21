@@ -462,6 +462,20 @@ section and later are checked against the rule reference.
 - `core`, `migrations-default`: the boot error code `pending-migrations`. A `migrations/default` in mode `check` with a
   migration still pending refuses to start with it, naming the pending ids as before, so a host can tell this refusal
   from any other failed `setup()`, which carries `setup-failed`.
+- `media-default`: the option `replaceOriginals` (default `false`) and the step `media.replace`. With the option, the step
+  puts the bytes of one uploaded file under the id of a ready item and keeps its blob key, public URL, name, folder and
+  texts; `size`, `checksum`, `width`, `height`, `provenance` and `updatedAt` follow the new file and the public copy is
+  written again. The new file must be published as the same type as the stored one, otherwise the step answers
+  `UNSUPPORTED` with `details: { reason: "type-mismatch", expected }`; the same bytes again end the pipeline with 200.
+  Without the option the step answers `CONFLICT` with `details.reason: "replace-disabled"` and `media.serve` keeps
+  answering originals as `immutable`. With it, `media.serve` answers `no-cache` and an `ETag` of the stored checksum
+  instead, which the HTTP transports already turn into a 304 for a matching `If-None-Match`. Turn it on only where every
+  host serving `/media/` revalidates originals; a browser or CDN that loaded a file as `immutable` before keeps it for up
+  to a year. The earlier bytes are overwritten for good; a write that fails halfway puts them back, and a second replacement of the same item is refused with `CONFLICT` (`details.reason: "replace-in-progress"`) while one holds the claim the row carries (`replaceClaim`, `replaceUntil`; a claim that outlives `uploadStaleAfterMs` can be taken over), across processes too; `media.stripStored` takes the same claim and `media.syncPublic` leaves a held item's public copy alone. Also `Media.replace` and `Media.originalsReplaceable` on the
+  module's own interface; `media@1` is unchanged.
+- `images-default`: step `images.refresh` (id from params or payload, or `ids`) plans the stored variant rows of an item
+  again from its current original and renders every variant again at its path, for an item whose original was
+  replaced. A pipeline runs it on `media.replaced`, next to `delivery.markDependents:media`.
 - `kestrel-ops`: a backup records the `siteId` of `<prefix>replica.json` in its manifest next to `env`. `restore` and
   `update rollback` compare it with the marker of the environment's replica before they stop the app, and
   `update deploy` refuses a marker that holds no readable `siteId` before it stops the app. A marker that names

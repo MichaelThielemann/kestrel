@@ -87,7 +87,7 @@ Config: `sizes` (defaults `thumb 320, small 640, medium 1024, large 1600, xl 240
 Steps: `images.register` (`VALIDATION` on an empty or malformed list, `CONFLICT` on a config
 collision), `images.listSizes`, `images.plan` (id from params/payload/event; places without
 rendering), `images.generate` (id from params/payload/event; `VALIDATION` without an id, `NOT_FOUND`
-for an id `media@1` does not report as ready), `images.sync` (`CONFLICT` while a fresh job runs), `images.resume` (cron: also
+for an id `media@1` does not report as ready), `images.refresh` (same input; see below), `images.sync` (`CONFLICT` while a fresh job runs), `images.resume` (cron: also
 places and renders any item whose lease ran out, with a request left open for longer than
 `staleAfterMs`, with a row that already had a render at its path and was left `pending` for longer
 than `staleAfterMs`, with a row left `planned` or in `error` for longer than `staleAfterMs`, with a
@@ -383,13 +383,24 @@ wide, both pass it with `crop` `null`.
 apply the rule on its own. Published pages are rebuilt on `images.variantsChanged`, which is raised
 whenever an entry's `crop` or `?v=` changes.
 
+## Replaced originals
+
+`media.replace` of `media-default` (with `replaceOriginals`) puts new bytes under the id of an item, so the planned
+rows and the renders no longer describe its original. `images.refresh` (id from params/payload/event, or `ids`, the
+step a `media.replaced` event reaches) plans every stored row of the item again from the current bytes (dimensions,
+crops, the placeholder at the path of a row that never rendered) and renders every variant again at its path. A row
+that had failed gets a fresh attempt budget, and an item without rows is rendered as `images.generate` does. The
+paths do not change: a variant's `?v=` follows its render count as for any later render, and `images.variantsChanged`
+is raised once the new renders are at their paths. While another process holds the item's lease, the step leaves
+the item to it and asks it to render again, which also plans the rows again.
+
 ## `images.variantsChanged`
 
 `images-default` raises its own event `images.variantsChanged` (`{ id: null, ids, identity: null,
 params: {} }`, at most 200 ids per event) through the optional `events@1` contract — declared in
 `emits`, never required — whenever it changes what a page would need to re-render for: an item it
 placed (made `available`), the items a size-set change or `images.prune` touched, an item whose
-focus `images.setFraming` changed, and an item once a render with a changed crop, or any render that
+focus `images.setFraming` changed, an item `images.refresh` rendered again, and an item once a render with a changed crop, or any render that
 changed a variant's `?v=`, is at its path (see "Focus and crop"). It never raises
 `media.updated`, which belongs to the pipeline that edits a medium; a pipeline that marks the pages
 showing a medium (`delivery.markDependents:media`) subscribes to both. A rejected emit (no
@@ -613,6 +624,7 @@ A build that bundles these libraries is subject to those licences when it is pas
 | `images.listSizes` | Effective sizes (defaults/config merged with the sizes registered in this process) | – | `result` | – | object[] | – | – | no |
 | `images.plan` | Decide every effective size's format, extension, dimensions and path for one media item (id from params.id or payload.id), or for each id in payload.ids, and make its public copies answer with the original's bytes; never renders | – | `result` | { id?: string \| null, ids?: string[], … } | object \| object | 400 missing media id | – | no |
 | `images.generate` | Generate variants for one media item (id from params.id or payload.id), or for each id in payload.ids (unknown ids are skipped) | – | `result` | { id?: string \| null, ids?: string[], … } | object \| object | 400 missing media id; 404 media item not found or not ready | – | no |
+| `images.refresh` | Plan the variants of one media item (id from params.id or payload.id), or of each id in payload.ids (unknown ids are skipped), again from its original's current bytes and render them again at their paths: for an item whose original was replaced, so dimensions, crops and every rendered size follow the new bytes. An item without variants gets them as images.generate gives them | – | `result` | { id?: string \| null, ids?: string[], … } | object \| object | 400 missing media id; 404 media item not found or not ready | – | no |
 | `images.sync` | Start a sync job, or resume a paused/error/stale one | – | `result` | – | { id: string, state: "running" \| "paused" \| "done" \| "error", total: number, done: number, failed: number, cursor: string, startedAt: number, updatedAt: number, finishedAt: number \| null, error: string \| null, … } | 409 a fresh job is already running | – | no |
 | `images.resume` | Place and render any item left unfinished (a repair pass), then resume a paused/error/stale sync job, or no-op (for cron) | – | `result` | – | object \| null | 409 images are shutting down | – | no |
 | `images.retryFailed` | Put every variant that gave up after maxAttempts back to pending with a fresh attempt budget – all of them, or one media item's (id from params.id or payload.id) – and start the work that regenerates them | – | `result` | { id?: string } | { variants: number, media: number, job: object \| null, … } | 404 media item not found or not ready; 409 images are shutting down | – | no |

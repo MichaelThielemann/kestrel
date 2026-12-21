@@ -17,7 +17,10 @@ export function createUploads(rt: Runtime) {
 
   const sha256 = (data: Uint8Array): string => createHash("sha256").update(data).digest("hex");
 
+  const beingReplaced = (id: string) => err(failure("CONFLICT", `media/default: ${id} is being replaced or has just changed – run it again`, { details: { reason: "replace-in-progress" } }));
+
   const stripOne = async (item: MediaItem): Promise<Result<{ copyError: MediaError | null; changed: boolean }, MediaError>> => {
+    if (rt.rows.claimed(item)) return beingReplaced(item.id);
     const blob = await blobs.get(item.key);
     if (isErr(blob)) return blob;
     if (blob.value === null) return err(failure("NOT_FOUND", `media/default: the stored bytes of ${item.id} are missing`));
@@ -28,17 +31,27 @@ export function createUploads(rt: Runtime) {
     const cleaned = sha256(stripped.data);
     if (current === cleaned && item.checksum === cleaned && item.size === stripped.data.byteLength) {
       if (item.metadataState === "cleaned" || item.metadataState === "clean") return ok({ copyError: null, changed: false });
-      const marked = await db.updateMany<Document>(COLLECTION, { id: item.id, ...READY, key: item.key }, { metadataState: "clean" });
+      const marked = await rt.rows.updateUnclaimed({ id: item.id, ...READY, key: item.key }, { metadataState: "clean" });
       return isErr(marked) ? marked : ok({ copyError: null, changed: false });
     }
-    if (current !== cleaned) {
-      const rewritten = await blobs.put(item.key, stripped.data, { contentType: item.contentType });
-      if (isErr(rewritten)) return rewritten;
+    const held = await rt.rows.claim(item);
+    if (isErr(held)) return held;
+    if (held.value === null) return beingReplaced(item.id);
+    const claim = held.value;
+    let recorded = false;
+    try {
+      if (current !== cleaned) {
+        const rewritten = await blobs.put(item.key, stripped.data, { contentType: item.contentType });
+        if (isErr(rewritten)) return rewritten;
+      }
+      const origin = item.sourceChecksum ?? item.checksum ?? current;
+      const done = await claim.record({ size: stripped.data.byteLength, checksum: cleaned, sourceChecksum: origin === cleaned ? null : origin, updatedAt: now(), metadataState: "cleaned" });
+      if (isErr(done)) return done;
+      if (done.value === 0) return err(failure("CONFLICT", `media/default: ${item.id} changed while its metadata was removed – run it again`));
+      recorded = true;
+    } finally {
+      if (!recorded) await claim.release();
     }
-    const origin = item.sourceChecksum ?? item.checksum ?? current;
-    const recorded = await db.updateMany<Document>(COLLECTION, { id: item.id, ...READY, key: item.key }, { size: stripped.data.byteLength, checksum: cleaned, sourceChecksum: origin === cleaned ? null : origin, updatedAt: now(), metadataState: "cleaned" });
-    if (isErr(recorded)) return recorded;
-    if (recorded.value === 0) return err(failure("CONFLICT", `media/default: ${item.id} changed while its metadata was removed – run it again`));
     const copied = await rt.removal.writeCopy(item.id);
     return ok({ copyError: isErr(copied) ? copied.error : null, changed: true });
   };
@@ -180,5 +193,5 @@ export function createUploads(rt: Runtime) {
     return ok(sameBytes(item, prepared.value) ? { status: "unchanged", existingId: item.id, reason: "same-file" } : { status: "conflict", existingId: item.id, reason: "location" });
   };
 
-  return { stripOne, noteFailure, upload, uploadWithId, planImport };
+  return { stripOne, noteFailure, prepareUpload, upload, uploadWithId, planImport };
 }

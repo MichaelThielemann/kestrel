@@ -180,5 +180,7 @@ export function createReads(rt: Runtime) {
     return { max, fallback: config.defaultLimit ?? max };
   };
 
-  return { get, list, byIds, read, serveFile, file, files, load, scan, count, toPublicItem, anonymousListAllowed, listLimits };
+  const originalsReplaceable: Media["originalsReplaceable"] = () => config.replaceOriginals === true;
+
+  return { originalsReplaceable, get, list, byIds, read, serveFile, file, files, load, scan, count, toPublicItem, anonymousListAllowed, listLimits };
 }

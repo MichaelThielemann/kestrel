@@ -612,6 +612,11 @@
               "default": 30,
               "description": "How many days a trashed item is kept before media.selectExpiredTrash selects it for media.purge"
             },
+            "replaceOriginals": {
+              "type": "boolean",
+              "default": false,
+              "description": "Allow media.replace to put new bytes under an existing item's id and URL, which lets media.serve answer originals with no-cache and an ETag (the sha256 of the stored bytes) instead of immutable. Turn it on only where every host that serves /media/ revalidates originals (for nginx, `Cache-Control: no-cache` on the /media/ location); a browser or CDN that loaded a file as immutable before keeps it for up to a year"
+            },
             "storageMigrations": {
               "type": "string",
               "enum": [
@@ -837,6 +842,17 @@
             "default": 30
           },
           {
+            "path": "replaceOriginals",
+            "type": "boolean",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": false,
+            "redacted": false,
+            "default": false
+          },
+          {
             "path": "storageMigrations",
             "type": "enum",
             "required": false,
@@ -852,6 +868,7 @@
       "steps": [
         "media.upload",
         "media.uploadWithId",
+        "media.replace",
         "media.planImport",
         "media.update",
         "media.get",
@@ -1137,6 +1154,7 @@
         "images.listSizes",
         "images.plan",
         "images.generate",
+        "images.refresh",
         "images.sync",
         "images.resume",
         "images.retryFailed",
@@ -6945,6 +6963,490 @@
       }
     },
     {
+      "name": "media.replace",
+      "module": "media/default",
+      "factory": false,
+      "description": {
+        "effect": "write",
+        "summary": "Replace the bytes of the item params.id with the one uploaded file (multipart field `file`): the id, public URL, name, folder and texts stay, size, checksum, dimensions and updatedAt follow the new file, the public copy is written again and the earlier bytes are gone for good. The new file must be published as the same type as the stored one. The same bytes again change nothing, and the step then ends the pipeline itself (200), so no following step – notably events.emit:media.replaced – runs. Refused with 409 unless replaceOriginals is set; with it media.serve answers originals with no-cache and an ETag. The variants of an image are not touched: a following events.emit:media.replaced reaches images.refresh",
+        "reads": [
+          "params.id",
+          "files"
+        ],
+        "writes": [
+          "result"
+        ],
+        "multipart": true,
+        "input": {
+          "type": "object",
+          "properties": {
+            "provenance": {
+              "type": "string",
+              "description": "origin (human|ai|mixed|unknown) or JSON of the provenance object describing the new file; omitted means unknown"
+            }
+          },
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string",
+              "description": "the file's one public URL, <publicPath>/<id>/<name>; the name is fixed at upload, so renaming or moving the item never changes it"
+            },
+            "filename": {
+              "type": "string"
+            },
+            "folder": {
+              "type": "string"
+            },
+            "contentType": {
+              "type": "string"
+            },
+            "size": {
+              "type": "number"
+            },
+            "createdAt": {
+              "type": "number"
+            },
+            "updatedAt": {
+              "type": "number"
+            },
+            "provenance": {
+              "type": "object",
+              "properties": {
+                "origin": {
+                  "type": "string",
+                  "enum": [
+                    "human",
+                    "ai",
+                    "mixed",
+                    "unknown"
+                  ]
+                },
+                "tool": {
+                  "type": "string"
+                },
+                "model": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "origin"
+              ],
+              "description": "who made the file; anything but human is flagged on download (X-Content-Provenance); an upload without provenance is recorded as unknown"
+            },
+            "width": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "height": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "alt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "title": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "textOrigin": {
+              "type": "object",
+              "properties": {
+                "alt": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "ai",
+                            "mixed"
+                          ],
+                          "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                        },
+                        "tool": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "model": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "tool",
+                        "model"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "title": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "ai",
+                            "mixed"
+                          ],
+                          "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                        },
+                        "tool": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "model": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "tool",
+                        "model"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "description": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "ai",
+                            "mixed"
+                          ],
+                          "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                        },
+                        "tool": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "model": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "tool",
+                        "model"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "alt",
+                "title",
+                "description"
+              ],
+              "additionalProperties": false,
+              "description": "the origin of each text in the answer's locale; null for a text without a recorded origin. Separate from provenance, which describes the file"
+            }
+          },
+          "required": [
+            "id",
+            "path",
+            "filename",
+            "folder",
+            "contentType",
+            "size",
+            "createdAt",
+            "updatedAt",
+            "provenance",
+            "width",
+            "height",
+            "alt",
+            "title",
+            "description",
+            "textOrigin"
+          ],
+          "additionalProperties": false
+        },
+        "terminalOutput": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string",
+              "description": "the file's one public URL, <publicPath>/<id>/<name>; the name is fixed at upload, so renaming or moving the item never changes it"
+            },
+            "filename": {
+              "type": "string"
+            },
+            "folder": {
+              "type": "string"
+            },
+            "contentType": {
+              "type": "string"
+            },
+            "size": {
+              "type": "number"
+            },
+            "createdAt": {
+              "type": "number"
+            },
+            "updatedAt": {
+              "type": "number"
+            },
+            "provenance": {
+              "type": "object",
+              "properties": {
+                "origin": {
+                  "type": "string",
+                  "enum": [
+                    "human",
+                    "ai",
+                    "mixed",
+                    "unknown"
+                  ]
+                },
+                "tool": {
+                  "type": "string"
+                },
+                "model": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "origin"
+              ],
+              "description": "who made the file; anything but human is flagged on download (X-Content-Provenance); an upload without provenance is recorded as unknown"
+            },
+            "width": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "height": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "alt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "title": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "textOrigin": {
+              "type": "object",
+              "properties": {
+                "alt": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "ai",
+                            "mixed"
+                          ],
+                          "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                        },
+                        "tool": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "model": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "tool",
+                        "model"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "title": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "ai",
+                            "mixed"
+                          ],
+                          "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                        },
+                        "tool": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "model": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "tool",
+                        "model"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "description": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "ai",
+                            "mixed"
+                          ],
+                          "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                        },
+                        "tool": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "model": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "tool",
+                        "model"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "alt",
+                "title",
+                "description"
+              ],
+              "additionalProperties": false,
+              "description": "the origin of each text in the answer's locale; null for a text without a recorded origin. Separate from provenance, which describes the file"
+            }
+          },
+          "required": [
+            "id",
+            "path",
+            "filename",
+            "folder",
+            "contentType",
+            "size",
+            "createdAt",
+            "updatedAt",
+            "provenance",
+            "width",
+            "height",
+            "alt",
+            "title",
+            "description",
+            "textOrigin"
+          ],
+          "additionalProperties": false
+        },
+        "errors": {
+          "400": "not exactly one file, an invalid provenance, or an image with more pixels than maxPixels (`details.reason` `too-many-pixels`)",
+          "404": "not found or not ready",
+          "409": "replaceOriginals is off (`details.reason` `replace-disabled`), the item is being replaced by another request (`details.reason` `replace-in-progress`), or the item changed while it was replaced",
+          "413": "file exceeds maxBytes",
+          "415": "type not allowed, an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is \"reject\", or a file that is not published as the type of the stored one (`details.reason` `type-mismatch`, `details.expected` the type)"
+        }
+      }
+    },
+    {
       "name": "media.planImport",
       "module": "media/default",
       "factory": false,
@@ -9826,6 +10328,329 @@
       "description": {
         "effect": "write",
         "summary": "Generate variants for one media item (id from params.id or payload.id), or for each id in payload.ids (unknown ids are skipped)",
+        "reads": [],
+        "writes": [
+          "result"
+        ],
+        "input": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": true,
+          "description": "reached either directly (id/ids) or as the media.uploaded / images.planned event envelope, which carries further fields this step ignores"
+        },
+        "output": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "variants": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "mediaId": {
+                        "type": "string"
+                      },
+                      "size": {
+                        "type": "string"
+                      },
+                      "slot": {
+                        "type": "string"
+                      },
+                      "spec": {
+                        "type": "string"
+                      },
+                      "width": {
+                        "type": "number"
+                      },
+                      "height": {
+                        "type": "number"
+                      },
+                      "format": {
+                        "type": "string"
+                      },
+                      "key": {
+                        "type": "string"
+                      },
+                      "bytes": {
+                        "type": "number"
+                      },
+                      "state": {
+                        "type": "string",
+                        "enum": [
+                          "planned",
+                          "pending",
+                          "done",
+                          "error",
+                          "failed"
+                        ]
+                      },
+                      "error": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "errorCode": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "enum": [
+                          "undecodable",
+                          "render-timeout",
+                          "content-mismatch",
+                          "render-failed",
+                          "empty-render",
+                          "storage-write-failed",
+                          "attempts-exhausted",
+                          "unknown",
+                          null
+                        ],
+                        "description": "the code of error; null while there is no error and for a row stored before codes were recorded"
+                      },
+                      "attempts": {
+                        "type": "number"
+                      },
+                      "updatedAt": {
+                        "type": "number"
+                      },
+                      "crop": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "renderedCrop": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "renders": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "originalWidth": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "originalHeight": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "mediaId",
+                      "size",
+                      "slot",
+                      "spec",
+                      "width",
+                      "height",
+                      "format",
+                      "key",
+                      "bytes",
+                      "state",
+                      "error",
+                      "attempts",
+                      "updatedAt"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "variants"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "variants": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "mediaId": {
+                              "type": "string"
+                            },
+                            "size": {
+                              "type": "string"
+                            },
+                            "slot": {
+                              "type": "string"
+                            },
+                            "spec": {
+                              "type": "string"
+                            },
+                            "width": {
+                              "type": "number"
+                            },
+                            "height": {
+                              "type": "number"
+                            },
+                            "format": {
+                              "type": "string"
+                            },
+                            "key": {
+                              "type": "string"
+                            },
+                            "bytes": {
+                              "type": "number"
+                            },
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "planned",
+                                "pending",
+                                "done",
+                                "error",
+                                "failed"
+                              ]
+                            },
+                            "error": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "errorCode": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "enum": [
+                                "undecodable",
+                                "render-timeout",
+                                "content-mismatch",
+                                "render-failed",
+                                "empty-render",
+                                "storage-write-failed",
+                                "attempts-exhausted",
+                                "unknown",
+                                null
+                              ],
+                              "description": "the code of error; null while there is no error and for a row stored before codes were recorded"
+                            },
+                            "attempts": {
+                              "type": "number"
+                            },
+                            "updatedAt": {
+                              "type": "number"
+                            },
+                            "crop": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "renderedCrop": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "renders": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "originalWidth": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "originalHeight": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "mediaId",
+                            "size",
+                            "slot",
+                            "spec",
+                            "width",
+                            "height",
+                            "format",
+                            "key",
+                            "bytes",
+                            "state",
+                            "error",
+                            "attempts",
+                            "updatedAt"
+                          ]
+                        }
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "variants"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "items"
+              ]
+            }
+          ]
+        },
+        "errors": {
+          "400": "missing media id",
+          "404": "media item not found or not ready"
+        }
+      }
+    },
+    {
+      "name": "images.refresh",
+      "module": "images/default",
+      "factory": false,
+      "description": {
+        "effect": "write",
+        "summary": "Plan the variants of one media item (id from params.id or payload.id), or of each id in payload.ids (unknown ids are skipped), again from its original's current bytes and render them again at their paths: for an item whose original was replaced, so dimensions, crops and every rendered size follow the new bytes. An item without variants gets them as images.generate gives them",
         "reads": [],
         "writes": [
           "result"

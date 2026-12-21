@@ -58,6 +58,10 @@ export interface MediaItem extends Document {
   trashVersion: number | null;
   /** Whether the stored bytes of a JPEG, PNG, WebP or GIF, or of a format whose metadata cannot be removed, are free of metadata; `null` for every other type. */
   metadataState?: MetadataState | null;
+  /** The holder of the claim `media.replace` has on the row while it writes the new bytes; `null` when none is held. */
+  replaceClaim?: string | null;
+  /** When the claim lapses, so that a process that stopped cannot hold the row for good; `null` when none is held. */
+  replaceUntil?: number | null;
 }
 
 /** `pending`: the original may still carry metadata and `media.stripStored` has not looked at it. `cleaned`: its metadata was removed. `clean`: it carried none. `uncleanable`: its format cannot be cleaned, or it cannot be read to its end. A row without a state counts as `pending` for a type in {@link STRIPPABLE_TYPES} and as `uncleanable` for one in {@link UNSTRIPPABLE_TYPES}. */
@@ -67,6 +71,16 @@ export type MetadataState = "pending" | "cleaned" | "clean" | "uncleanable";
 export interface MetadataStatus {
   pending: number;
   uncleanable: Array<{ id: string; filename: string; contentType: string }>;
+}
+
+/** The claim a process holds on a media row while it rewrites the bytes of the item. */
+export interface RowClaim {
+  /** Whether the claim is still this holder's, which it stops being once it lapses and another process takes the row. */
+  owns(): Promise<boolean>;
+  /** Writes `patch` to the row and lifts the claim in the same update; 0 when the row changed or the claim is no longer the holder's. */
+  record(patch: Record<string, unknown>): Promise<Result<number, MediaError>>;
+  /** Lifts the claim without recording anything, after a failed write; does nothing when it is no longer the holder's. */
+  release(): Promise<void>;
 }
 
 /** The item's public shape: no storage key, checksum, status or location. */
@@ -126,6 +140,8 @@ export interface Config {
   unstrippableImages?: "reject" | "store" | undefined;
   /** The most pixels (width times height) an image sent to `upload` may have, read from its header; a larger one is refused with `VALIDATION` and `details.reason: "too-many-pixels"` before anything is stored. Not checked when absent, by `uploadWithId`, or for an image whose dimensions the header does not give (AVIF, HEIC, TIFF). */
   maxPixels?: number | undefined;
+  /** Whether `replace` may put new bytes under an existing item's id and URL, and `media.serve` then answers originals with `no-cache` and an `ETag` instead of `immutable`; `false` when absent. */
+  replaceOriginals?: boolean | undefined;
 }
 
 /** Why a trash, restore, selection or purge left an id alone. */
@@ -230,6 +246,12 @@ export interface Upload {
   created: boolean;
 }
 
+/** `replaced` is false when the bytes sent are the bytes the item already holds, so nothing was written. */
+export interface Replacement {
+  item: MediaItem;
+  replaced: boolean;
+}
+
 export type UploadedFile = { filename: string; contentType: string; data: Uint8Array };
 
 export interface PreparedUpload {
@@ -252,6 +274,8 @@ export interface Media extends MediaFiles {
   upload(file: { filename: string; contentType: string; data: Uint8Array }, folder?: string, provenance?: unknown, svgSanitized?: boolean): Promise<Result<Upload, MediaError>>;
   /** `upload` with the item id given, which must be a lower-case UUID, except that `maxPixels` is not checked. The same id with the same folder, name and bytes is the item already there (`created: false`); the id taken otherwise is `CONFLICT` with `details.reason: "exists"`; the folder and name taken under another id stay `CONFLICT` on `location`; an upload under the id still under way is `TRANSIENT`. */
   uploadWithId(id: string, file: UploadedFile, folder?: string, provenance?: unknown, svgSanitized?: boolean): Promise<Result<Upload, MediaError>>;
+  /** Puts the bytes of `file` under the ready item `id`, keeping its id, key, public URL, name, folder and texts, and records the new `size`, `checksum`, `width`, `height` and `updatedAt`; the public copy is written again. `null` for an id that is not a ready item. Only with `replaceOriginals`, `CONFLICT` (`details.reason: "replace-disabled"`) otherwise. The new file must be published as the same type as the stored one, else `UNSUPPORTED` with `details.reason: "type-mismatch"` and `details.expected`; the type, size, metadata and `maxPixels` checks are those of `upload`. The same bytes again change nothing (`replaced: false`). The earlier bytes are gone for good; the variants of an image are not touched, `images.refresh` renders them again. `provenance` describes the new file; omitted means unknown. */
+  replace(id: string, file: UploadedFile, provenance?: unknown, svgSanitized?: boolean): Promise<Result<Replacement | null, MediaError>>;
   /** What `uploadWithId` would meet, without writing: `new`; `unchanged` for the same id and bytes, or with `reason: "same-file"` for the same folder, name and bytes under another item; `conflict` with `reason` `"exists"` (the id holds something else) or `"location"` (the name is taken by other bytes). */
   planImport(id: string, file: UploadedFile, folder?: string, provenance?: unknown, svgSanitized?: boolean): Promise<Result<ImportCheck, MediaError>>;
   get(id: string, locale?: string): Promise<Result<MediaItem | null, MediaError>>;
@@ -290,6 +314,8 @@ export interface Media extends MediaFiles {
   syncPublic(): Promise<Result<PublicSync, MediaError>>;
   toPublicItem(item: MediaItem): PublicMediaItem;
   publicCopyEnabled(): boolean;
+  /** Whether `replaceOriginals` is on, so an original's bytes may change under its URL and `media.serve` revalidates them. */
+  originalsReplaceable(): boolean;
   anonymousListAllowed(): boolean;
   /** The configured page limits of a list: `max` for `limit` and ids, `fallback` without `limit`. */
   listLimits(): { max: number; fallback: number };

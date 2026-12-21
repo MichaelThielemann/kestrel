@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { MediaFile, MediaFilter } from "@michaelthielemann/kestrel-contracts/media";
 import { eachPage } from "@michaelthielemann/kestrel-contracts/helpers/paging";
 import { mediaTypeAllowed } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
@@ -5,13 +6,13 @@ import type { Document, Filter } from "@michaelthielemann/kestrel-contracts/pers
 import { err, failure, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Runtime } from "./runtime.ts";
-import type { MediaError, MediaItem, Texts } from "./types.ts";
+import type { MediaError, MediaItem, RowClaim, Texts } from "./types.ts";
 import { COLLECTION, FOLDERS, LIVE, READY, SCAN_PAGE, STRIPPABLE_TYPES, TEXT_FIELDS } from "./constants.ts";
 import { isAvailable, isLive, isReady, mediaFileOf } from "./helpers.ts";
 import { textOriginsIn } from "./textOrigin.ts";
 
 export function createRows(rt: Runtime) {
-  const { config, blobs, db, logger, fallbackLocale } = rt.env;
+  const { config, blobs, db, logger, now, fallbackLocale } = rt.env;
 
   const eachRow = async <T extends Document>(collection: string, filter: Record<string, unknown>, fn: (item: T) => Promise<Result<void, MediaError>>): Promise<Result<number, MediaError>> => {
     let n = 0;
@@ -178,5 +179,35 @@ export function createRows(rt: Runtime) {
     }
   };
 
-  return { eachRow, eachItem, unmarked, countPending, eachInSubtree, recursiveFolderItems, scanAll, subtreeItems, folderExists, localeKey, resolveWith, readyRow, availableRow, withBytes, scanReady };
+  const claimed = (row: Pick<MediaItem, "replaceUntil">): boolean => (row.replaceUntil ?? 0) > now();
+
+  const updateUnclaimed = async (base: Filter, patch: Record<string, unknown>): Promise<Result<number, MediaError>> => {
+    for (const free of [{ replaceUntil: { eq: null } }, { replaceUntil: { lte: now() } }]) {
+      const updated = await db.updateMany<Document>(COLLECTION, { ...base, ...free }, patch);
+      if (isErr(updated) || updated.value > 0) return updated;
+    }
+    return ok(0);
+  };
+
+  const claim = async (item: MediaItem): Promise<Result<RowClaim | null, MediaError>> => {
+    if (claimed(item)) return ok(null);
+    const token = randomUUID();
+    const guard = { id: item.id, ...READY, key: item.key, checksum: item.checksum ?? { eq: null }, updatedAt: { eq: item.updatedAt ?? null } };
+    const taken = await db.updateMany<Document>(COLLECTION, { ...guard, replaceClaim: { eq: item.replaceClaim ?? null }, replaceUntil: { eq: item.replaceUntil ?? null } }, { replaceClaim: token, replaceUntil: now() + config.uploadStaleAfterMs });
+    if (isErr(taken)) return taken;
+    if (taken.value === 0) return ok(null);
+    return ok({
+      owns: async () => {
+        const found = await db.findOne<Document>(COLLECTION, { id: item.id, replaceClaim: token });
+        return !isErr(found) && found.value !== null;
+      },
+      record: (patch) => db.updateMany<Document>(COLLECTION, { ...guard, replaceClaim: { eq: token } }, { ...patch, replaceClaim: null, replaceUntil: null }),
+      release: async () => {
+        const released = await db.updateMany<Document>(COLLECTION, { id: item.id, replaceClaim: token }, { replaceClaim: null, replaceUntil: null });
+        if (isErr(released)) logger.error(`media/default: could not release the claim on ${item.id}`, { id: item.id, error: released.error.message });
+      },
+    });
+  };
+
+  return { claimed, updateUnclaimed, claim, eachRow, eachItem, unmarked, countPending, eachInSubtree, recursiveFolderItems, scanAll, subtreeItems, folderExists, localeKey, resolveWith, readyRow, availableRow, withBytes, scanReady };
 }

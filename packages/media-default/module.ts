@@ -11,9 +11,10 @@ import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { logWarn } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { guardStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
+import { MEDIA_ITEM_SCHEMA, PROVENANCE, PUBLIC_SYNC_SCHEMA, RECONCILE_SCHEMA, STRIP_STORED_SCHEMA, TEXT_ORIGIN_INPUT } from "./schemas.ts";
 import { SEARCHED_TEXT_FIELDS } from "./searchTexts.ts";
 import { storage } from "./storage.ts";
-import { createMediaDefault, MAX_ORIGIN_CHARS, MEDIA_KINDS, publishedFileOf, SORTABLE, TEXT_ORIGIN_KINDS, type ListOptions, type Media, type MediaItem, type MediaKind, type MetadataStatus, type SortField, type TrashListOptions } from "./impl.ts";
+import { createMediaDefault, MAX_ORIGIN_CHARS, MEDIA_KINDS, publishedFileOf, SORTABLE, type ListOptions, type Media, type MediaItem, type MediaKind, type MetadataStatus, type SortField, type TrashListOptions } from "./impl.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
 const LARGE_FILE_THRESHOLD = 32 * 1024 * 1024;
@@ -42,6 +43,7 @@ export const configSchema = z
     stripImageMetadata: z.boolean().default(true).describe("Remove EXIF (including GPS), XMP, IPTC, comments and embedded thumbnails from JPEG, PNG, WebP and GIF uploads before they are stored; the EXIF orientation is kept"),
     unstrippableImages: z.enum(["reject", "store"]).default("reject").describe('What media.upload does, while stripImageMetadata is on, with an image whose metadata it cannot remove (AVIF, HEIC, HEIF, TIFF, JPEG XL, or a JPEG, PNG, WebP or GIF that cannot be read to its end): "reject" (default) refuses it with UNSUPPORTED, "store" stores it as sent and keeps its metadata; an item that is already stored is answered as before'),
     trashRetentionDays: z.number().int().min(1).default(30).describe("How many days a trashed item is kept before media.selectExpiredTrash selects it for media.purge"),
+    replaceOriginals: z.boolean().default(false).describe("Allow media.replace to put new bytes under an existing item's id and URL, which lets media.serve answer originals with no-cache and an ETag (the sha256 of the stored bytes) instead of immutable. Turn it on only where every host that serves /media/ revalidates originals (for nginx, `Cache-Control: no-cache` on the /media/ location); a browser or CDN that loaded a file as immutable before keeps it for up to a year"),
     storageMigrations: z.enum(["check", "apply"]).default("check").describe('What setup does with stored data in an older storage shape: "check" refuses to start and names the migration, "apply" runs the migrations that write no blobs. A migration that writes blobs, such as media-default:id-key-layout, never runs at start-up'),
   })
   .strict()
@@ -169,48 +171,6 @@ async function listRefusal(media: Instance, ctx: Context): Promise<StepResult | 
 
 const ANONYMOUS_LIST_MESSAGE = "media/default: anonymous callers read media by id only – sign in to list the library";
 
-const PROVENANCE = { type: "object", properties: { origin: { type: "string", enum: ["human", "ai", "mixed", "unknown"] }, tool: { type: "string" }, model: { type: "string" }, at: { type: "number" } }, required: ["origin"], description: "who made the file; anything but human is flagged on download (X-Content-Provenance); an upload without provenance is recorded as unknown" };
-const TEXT_ORIGIN = { type: "object", properties: { kind: { type: "string", enum: [...TEXT_ORIGIN_KINDS], description: "ai: generated and taken over unchanged; mixed: generated, then edited" }, tool: { type: "string", minLength: 1, maxLength: MAX_ORIGIN_CHARS }, model: { type: "string", minLength: 1, maxLength: MAX_ORIGIN_CHARS } }, required: ["kind", "tool", "model"], additionalProperties: false };
-const NULLABLE_TEXT_ORIGIN = { oneOf: [TEXT_ORIGIN, { type: "null" }] };
-const TEXT_ORIGINS = { type: "object", properties: { alt: NULLABLE_TEXT_ORIGIN, title: NULLABLE_TEXT_ORIGIN, description: NULLABLE_TEXT_ORIGIN }, required: ["alt", "title", "description"], additionalProperties: false, description: "the origin of each text in the answer's locale; null for a text without a recorded origin. Separate from provenance, which describes the file" };
-const TEXT_ORIGIN_INPUT = { type: "object", properties: { alt: NULLABLE_TEXT_ORIGIN, title: NULLABLE_TEXT_ORIGIN, description: NULLABLE_TEXT_ORIGIN }, additionalProperties: false, description: "the origin of a text sent in the same change, for locale; a text changed without one loses its stored origin" };
-const MEDIA_ITEM_SCHEMA = {
-  type: "object",
-  properties: {
-    id: { type: "string" },
-    path: { type: "string", description: "the file's one public URL, <publicPath>/<id>/<name>; the name is fixed at upload, so renaming or moving the item never changes it" },
-    filename: { type: "string" },
-    folder: { type: "string" },
-    contentType: { type: "string" },
-    size: { type: "number" },
-    createdAt: { type: "number" },
-    updatedAt: { type: "number" },
-    provenance: PROVENANCE,
-    width: { type: ["number", "null"] },
-    height: { type: ["number", "null"] },
-    alt: { type: ["string", "null"] },
-    title: { type: ["string", "null"] },
-    description: { type: ["string", "null"] },
-    textOrigin: TEXT_ORIGINS,
-  },
-  required: ["id", "path", "filename", "folder", "contentType", "size", "createdAt", "updatedAt", "provenance", "width", "height", "alt", "title", "description", "textOrigin"],
-  additionalProperties: false,
-};
-const RECONCILE_SCHEMA = { type: "object", properties: { blobsWithoutRow: { type: "array", items: { type: "string" } }, rowsWithoutBlob: { type: "array", items: { type: "string" } }, legacyKeys: { type: "array", items: { type: "string" }, description: "blobs in the 5.x key layout that media-default:id-key-layout recorded; never deleted" } }, required: ["blobsWithoutRow", "rowsWithoutBlob", "legacyKeys"] };
-const FAILURE_LIST = { type: "array", items: { type: "object", properties: { id: { type: "string" }, message: { type: "string" } }, required: ["id", "message"] } };
-const STRIP_STORED_SCHEMA = {
-  type: "object",
-  properties: {
-    ids: { type: "array", items: { type: "string" }, description: "the items whose stored bytes, row or public copy were rewritten; a following events.emit step announces them" },
-    unchanged: { type: "array", items: { type: "string" }, description: "the items that carry no metadata the upload strips, so nothing was written" },
-    failed: { ...FAILURE_LIST, description: "the items it could not clean, with the reason; they stay as they were" },
-    copyFailed: { ...FAILURE_LIST, description: "items in ids whose public copy could not be written; media.syncPublic writes it. Absent when none" },
-    counts: { type: "object", properties: { scanned: { type: "integer" }, changed: { type: "integer" }, unchanged: { type: "integer" }, failed: { type: "integer" } }, required: ["scanned", "changed", "unchanged", "failed"] },
-    next: { type: ["string", "null"], description: "the id to send as after for the next page, null when the walk reached the end of the library" },
-  },
-  required: ["ids", "unchanged", "failed", "counts", "next"],
-};
-const PUBLIC_SYNC_SCHEMA = { type: "object", properties: { written: { type: "number" }, removed: { type: "number" }, missing: { type: "number" } }, required: ["written", "removed", "missing"] };
 const UPLOAD_RESULT_SCHEMA = {
   oneOf: [
     MEDIA_ITEM_SCHEMA,
@@ -318,6 +278,16 @@ export default defineModule({
       const item = media.toPublicItem(uploaded.value.item);
       return uploaded.value.created ? ok({ ...ctx, result: item }) : ctx.done(item);
     },
+    replace: async (ctx: Context): Promise<StepResult> => {
+      if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
+      const [file, ...more] = ctx.files;
+      if (file === undefined || more.length > 0) return ctx.fail("VALIDATION", "media.replace takes exactly one file");
+      const replaced = await media.replace(ctx.params.id, file, ctx.payload.provenance, media.sanitizesSvg(ctx.runId));
+      if (isErr(replaced)) return ctx.fail(replaced.error);
+      if (replaced.value === null) return ctx.fail("NOT_FOUND", `media/${ctx.params.id} not found`);
+      const item = media.toPublicItem(replaced.value.item);
+      return replaced.value.replaced ? ok({ ...ctx, result: item }) : ctx.done(item);
+    },
     planImport: async (ctx: Context): Promise<StepResult> => {
       if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
       const [file, ...more] = ctx.files;
@@ -420,7 +390,8 @@ export default defineModule({
       if (found.value === null) return notFound();
       const { item, data } = found.value;
       const result = binaryResult(data, publishedFileOf(item).contentType, name);
-      const headers: Record<string, string> = { "cache-control": media.publicCopyEnabled() ? "public, max-age=31536000, immutable" : "private, max-age=31536000, immutable" };
+      const scope = media.publicCopyEnabled() ? "public" : "private";
+      const headers: Record<string, string> = media.originalsReplaceable() ? { "cache-control": `${scope}, no-cache`, ...(item.checksum === null ? {} : { etag: `"${item.checksum}"` }) } : { "cache-control": `${scope}, max-age=31536000, immutable` };
       if (item.provenance.origin !== "human") headers["x-content-provenance"] = item.provenance.origin;
       result.headers = headers;
       return ok({ ...ctx, result });
@@ -535,6 +506,17 @@ export default defineModule({
       output: MEDIA_ITEM_SCHEMA,
       terminalOutput: MEDIA_ITEM_SCHEMA,
       errors: { 400: "not exactly one file, params.id not a lower-case UUID, or an invalid folder or provenance", 409: "the id holds another file (`details.reason` `exists`), or the folder already has a file with that name under another id (`details.field` `location`)", 413: "file exceeds maxBytes", 415: "type not allowed, or an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is \"reject\"", 503: "an upload under params.id is still under way" },
+    },
+    replace: {
+      effect: "write",
+      summary: "Replace the bytes of the item params.id with the one uploaded file (multipart field `file`): the id, public URL, name, folder and texts stay, size, checksum, dimensions and updatedAt follow the new file, the public copy is written again and the earlier bytes are gone for good. The new file must be published as the same type as the stored one. The same bytes again change nothing, and the step then ends the pipeline itself (200), so no following step – notably events.emit:media.replaced – runs. Refused with 409 unless replaceOriginals is set; with it media.serve answers originals with no-cache and an ETag. The variants of an image are not touched: a following events.emit:media.replaced reaches images.refresh",
+      reads: ["params.id", "files"],
+      writes: ["result"],
+      multipart: true,
+      input: { type: "object", properties: { provenance: { type: "string", description: "origin (human|ai|mixed|unknown) or JSON of the provenance object describing the new file; omitted means unknown" } }, additionalProperties: false },
+      output: MEDIA_ITEM_SCHEMA,
+      terminalOutput: MEDIA_ITEM_SCHEMA,
+      errors: { 400: "not exactly one file, an invalid provenance, or an image with more pixels than maxPixels (`details.reason` `too-many-pixels`)", 404: "not found or not ready", 409: "replaceOriginals is off (`details.reason` `replace-disabled`), the item is being replaced by another request (`details.reason` `replace-in-progress`), or the item changed while it was replaced", 413: "file exceeds maxBytes", 415: "type not allowed, an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is \"reject\", or a file that is not published as the type of the stored one (`details.reason` `type-mismatch`, `details.expected` the type)" },
     },
     planImport: {
       effect: "read",

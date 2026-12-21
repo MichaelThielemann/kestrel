@@ -125,6 +125,45 @@ describe("media.stripStored on the stored originals", () => {
     expect(again.item.id).toBe(before.id);
   });
 
+  it("leaves an item alone that a replacement holds, and takes it again once the claim has lapsed", async () => {
+    const env = await setup({ replaceOriginals: true });
+    const before = await legacyUpload(env, "photo.jpg", "image/jpeg", jpeg(6));
+    expectOk(await env.db.updateMany(COLLECTION, { id: before.id }, { replaceClaim: "someone", replaceUntil: 20 + 500 }));
+
+    const held = expectOk(await env.media.stripStored());
+    expect(held.counts).toMatchObject({ failed: 1, changed: 0 });
+    expect(held.failed[0]?.message).toContain("is being replaced or has just changed");
+    expect(containsGps(env.blobs.blobs.get(before.key)!)).toBe(true);
+
+    expectOk(await env.db.updateMany(COLLECTION, { id: before.id }, { replaceUntil: 20 }));
+    expect(expectOk(await env.media.stripStored()).ids).toEqual([before.id]);
+    expect(containsGps(env.blobs.blobs.get(before.key)!)).toBe(false);
+    const row = expectOk(await env.db.findOne<{ id: string; replaceClaim?: string | null; replaceUntil?: number | null }>(COLLECTION, { id: before.id }));
+    expect(row).toMatchObject({ replaceClaim: null, replaceUntil: null });
+  });
+
+  it("writes none of its bytes over a replacement that finished after it read the original", async () => {
+    const env = await setup({ replaceOriginals: true });
+    const before = await legacyUpload(env, "photo.jpg", "image/jpeg", jpeg(6));
+    const replacement = jpeg(1, 0x56);
+    const get = env.blobs.get.bind(env.blobs);
+    let raced = false;
+    env.blobs.get = async (key) => {
+      const read = await get(key);
+      if (!raced && key === before.key) {
+        raced = true;
+        expect(expectOk(await env.media.replace(before.id, { filename: "photo.jpg", contentType: "image/jpeg", data: replacement }))?.replaced).toBe(true);
+      }
+      return read;
+    };
+
+    const outcome = expectOk(await env.media.stripStored());
+    expect(outcome.counts).toMatchObject({ failed: 1, changed: 0 });
+    expect(outcome.failed[0]?.message).toContain("is being replaced or has just changed");
+    expect(Buffer.from(env.blobs.blobs.get(before.key)!).includes(Buffer.from([0x12, 0x56]))).toBe(true);
+    expect(expectOk(await env.media.get(before.id))?.checksum).toBe(sha(Buffer.from(env.blobs.blobs.get(before.key)!)));
+  });
+
   it("strips a PNG as well", async () => {
     const env = await setup();
     const item = await legacyUpload(env, "shot.png", "image/png", png());

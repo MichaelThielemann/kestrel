@@ -162,6 +162,8 @@ export interface Images {
   exists(mediaId: string): Promise<Result<boolean, KestrelError>>;
   plan(mediaIds: string[]): Promise<Result<void, KestrelError>>;
   generate(mediaId: string): Promise<Result<Variant[], KestrelError>>;
+  /** Plans the stored rows of an item again from its original's current bytes (dimensions, crops, public placeholders) and renders every variant again at its path; for an original whose bytes were replaced. An item without rows is rendered as `generate` does. */
+  refresh(mediaId: string): Promise<Result<Variant[], KestrelError>>;
   sync(): Promise<Result<Job, KestrelError>>;
   resume(): Promise<Result<Job | null, KestrelError>>;
   retryFailed(mediaId?: string): Promise<Result<RetiredFailures, KestrelError>>;

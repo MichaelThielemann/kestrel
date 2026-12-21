@@ -31,7 +31,7 @@ export function createMaintenance(rt: Runtime) {
         const stripped = await rt.uploads.stripOne(item);
         if (isErr(stripped)) {
           if (stripped.error.code === "UNSUPPORTED") {
-            const marked = await db.updateMany<Document>(COLLECTION, { id: item.id, ...READY, key: item.key }, { metadataState: "uncleanable" });
+            const marked = await rt.rows.updateUnclaimed({ id: item.id, ...READY, key: item.key }, { metadataState: "uncleanable" });
             if (isErr(marked)) return marked;
           }
           outcome.failed.push({ id: item.id, message: stripped.error.message });
@@ -172,6 +172,10 @@ export function createMaintenance(rt: Runtime) {
       if (!isReady({ status })) return ok();
       const key = rt.locations.copyKey(item.id, publishedFileOf(item).name);
       expected.add(key);
+      if (rt.rows.claimed(item)) {
+        protect.add(item.id);
+        return ok();
+      }
       const entry = depth1.get(key);
       if (entry !== undefined && entry.size === item.size) return ok();
       const original = await blobs.get(item.key);

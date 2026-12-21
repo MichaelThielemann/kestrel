@@ -1,6 +1,7 @@
 {
   "additive": [
     { "collection": "media_items", "fields": ["metadataState"], "note": "A nullable column that only records what media.stripStored found: a row without it counts as pending or uncleanable by its content type, so no stored row needs converting." },
+    { "collection": "media_items", "fields": ["replaceClaim", "replaceUntil"], "note": "Nullable columns that only mark a replacement under way: a row without them is not claimed, so no stored row needs converting." },
     { "collection": "images_pruned", "note": "A new collection that starts empty: it holds only records of paths removed by images.prune, so no stored row needs converting." },
     { "collection": "images_variants", "fields": ["errorCode"], "note": "A nullable column that only records the stable code of the error text: a row without it reports the code unknown, so no stored row needs converting." },
     { "collection": "transfer_entries", "fields": ["overwrite"], "note": "A nullable column that the check pass fills with what an overwrite import does with the entry: a row without it reports null until its job is checked again, so no stored row needs converting." },

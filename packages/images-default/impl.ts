@@ -19,6 +19,7 @@ export async function createImages(config: Config, deps: ImagesDeps, now: () => 
     exists: rt.admin.exists,
     plan: rt.planning.planIds,
     generate: rt.planning.generate,
+    refresh: rt.planning.refresh,
     sync: rt.admin.sync,
     resume: rt.admin.resume,
     retryFailed: rt.admin.retryFailed,

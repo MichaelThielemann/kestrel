@@ -250,6 +250,61 @@ export function createPlanning(rt: Runtime) {
     return ok({ changed });
   }
 
+  async function replanItem(item: MediaFile, lease: Lease): Promise<Result<boolean, KestrelError>> {
+    const mediaId = item.id;
+    const stored = await rt.store.rowsOfItem(mediaId);
+    if (isErr(stored)) return stored;
+    if (stored.value.size === 0) return ok(false);
+    const framed = await rt.store.readFraming(mediaId);
+    if (isErr(framed)) return framed;
+    const dims = await originalDimensions(item);
+    if (isErr(dims)) return dims;
+    if (dims.value === null) {
+      const absent = await missingOriginal(item);
+      return isErr(absent) ? absent : ok(false);
+    }
+    const { decodable, ow, oh, original } = dims.value;
+    let touched = false;
+    for (const size of state.effective) {
+      const row = stored.value.get(size.name);
+      if (row === undefined) continue;
+      const fresh = newRow(item, size, decodable, ow, oh, framed.value);
+      const dimsPatch = { spec: fresh.spec, width: fresh.width, height: fresh.height, crop: fresh.crop, originalWidth: fresh.originalWidth, originalHeight: fresh.originalHeight, updatedAt: now() };
+      const patch: Partial<Variant> = row.state === "planned" ? dimsPatch : decodable ? { ...dimsPatch, state: "pending", attempts: 0, error: null, errorCode: null } : { ...dimsPatch, state: "failed", error: UNDECODABLE, errorCode: "undecodable" };
+      const updated = await rt.leases.updateAsRead(row, patch);
+      if (isErr(updated)) return updated;
+      touched = true;
+      if (updated.value === null) {
+        const handed = await rt.leases.handBack(mediaId, true);
+        return isErr(handed) ? handed : ok(touched);
+      }
+      if (config.publicCopy !== undefined && row.state !== "planned" && row.bytes === 0) {
+        const overwritten = await rt.leases.putCopyHeld(lease, fileOf(row), original.data, original.publishedType);
+        if (isErr(overwritten)) return overwritten;
+        if (overwritten.value === "lost") return ok(touched);
+      }
+    }
+    return ok(touched);
+  }
+
+  function refresh(mediaId: string): Promise<Result<Variant[], KestrelError>> {
+    return rt.leases.withItem(
+      mediaId,
+      async (lease) => {
+        const media = await rt.store.readMedia(mediaId);
+        if (isErr(media)) return media;
+        if (media.value === null || !eligible(media.value.contentType)) return ok([]);
+        const replanned = await replanItem(media.value, lease);
+        if (isErr(replanned)) return replanned;
+        return generateOnce(mediaId, lease);
+      },
+      async () => {
+        const handed = await rt.leases.handBack(mediaId, true);
+        return isErr(handed) ? handed : rt.store.currentVariants(mediaId);
+      },
+    );
+  }
+
   async function planIds(mediaIds: string[]): Promise<Result<void, KestrelError>> {
     const changedIds: string[] = [];
     for (const mediaId of mediaIds) {
@@ -284,5 +339,5 @@ export function createPlanning(rt: Runtime) {
     return settled;
   }
 
-  return { generate, planOne, originalDimensions, missingOriginal, plannedCrop, newRows, planItem, planIds, generateOnce };
+  return { generate, refresh, replanItem, planOne, originalDimensions, missingOriginal, plannedCrop, newRows, planItem, planIds, generateOnce };
 }

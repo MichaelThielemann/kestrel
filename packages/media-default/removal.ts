@@ -57,6 +57,7 @@ export function createRemoval(rt: Runtime) {
     const row = await rt.rows.readyRow(id);
     if (isErr(row) || row.value === null) return isErr(row) ? row : ok();
     const item = row.value;
+    if (rt.rows.claimed(item)) return err(failure("CONFLICT", `media/default: ${id} is being replaced, which writes its public copy`, { details: { reason: "replace-in-progress" } }));
     const original = await blobs.get(item.key);
     if (isErr(original)) return original;
     if (original.value === null) {
@@ -68,7 +69,8 @@ export function createRemoval(rt: Runtime) {
     if (isErr(put)) return put;
     const still = await rt.rows.readyRow(id);
     if (isErr(still)) return still;
-    return still.value === null ? blobs.remove(key) : ok();
+    if (still.value === null) return blobs.remove(key);
+    return rt.rows.claimed(still.value) ? err(failure("CONFLICT", `media/default: ${id} began to be replaced while its public copy was written`, { details: { reason: "replace-in-progress" } })) : ok();
   };
 
   const bringBackInto = async (read: MediaItem): Promise<Result<{ filename: string; version: number } | { changed: MediaItem } | null, MediaError>> => {

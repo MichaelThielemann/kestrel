@@ -3,6 +3,7 @@ import { createRows } from "./rows.ts";
 import { createLocations } from "./locations.ts";
 import { createRemoval } from "./removal.ts";
 import { createUploads } from "./uploads.ts";
+import { createReplace } from "./replace.ts";
 import { createReads } from "./reads.ts";
 import { createTrash } from "./trash.ts";
 import { createEditing } from "./editing.ts";
@@ -17,6 +18,7 @@ export class Runtime {
   readonly locations: ReturnType<typeof createLocations>;
   readonly removal: ReturnType<typeof createRemoval>;
   readonly uploads: ReturnType<typeof createUploads>;
+  readonly replacement: ReturnType<typeof createReplace>;
   readonly reads: ReturnType<typeof createReads>;
   readonly trash: ReturnType<typeof createTrash>;
   readonly editing: ReturnType<typeof createEditing>;
@@ -30,6 +32,7 @@ export class Runtime {
     this.locations = createLocations(this);
     this.removal = createRemoval(this);
     this.uploads = createUploads(this);
+    this.replacement = createReplace(this);
     this.reads = createReads(this);
     this.trash = createTrash(this);
     this.editing = createEditing(this);
