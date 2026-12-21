@@ -526,3 +526,47 @@ describe("the model", () => {
     await expect(createContentDefault(model, db)).rejects.toThrow(/reserved for the trash/);
   });
 });
+
+describe("the translation state of a restored locale", () => {
+  const restore = (kind: "document" | "translation", write: string) => [`content.loadTrash:notes?kind=${kind}`, "content.planImport:notes", "content.requireRestorable:notes", write, "content.dropTrash:notes"];
+
+  async function stateOf(instance: ContentDefault, id: string) {
+    const state = await instance.translations.state("notes", id);
+    if (!state.ok || state.value === null) throw new Error("no state");
+    return state.value;
+  }
+
+  it("is the one a trashed translation stated before, not a confirmation", async () => {
+    const { instance } = await boot();
+    const id = await seed(instance);
+    await addTranslation(instance, id, "en", "First");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await instance.update("notes", id, { title: "Zweite" }, { locale: "de" });
+    const before = await stateOf(instance, id);
+    expect(before.locales.en?.stale).toBe(true);
+    await run(["content.trashTranslation:notes"], { params: { id, locale: "en" } }, instance);
+    await instance.removeTranslation("notes", id, "en");
+    const entry = (await items(instance))[0];
+    if (entry === undefined) throw new Error("no entry");
+    const res = await run(restore("translation", "content.update:notes"), { params: { entry: entry.id } }, instance);
+    expect(res.status, res.error).toBe(200);
+    expect(await stateOf(instance, id)).toEqual(before);
+  });
+
+  it("is the one a deleted document and its translations stated before", async () => {
+    const { instance } = await boot();
+    const id = await seed(instance);
+    await addTranslation(instance, id, "en", "First");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await instance.update("notes", id, { title: "Zweite" }, { locale: "de" });
+    const before = await stateOf(instance, id);
+    await run(["content.trash:notes"], { params: { id } }, instance);
+    await instance.remove("notes", id);
+    const document = (await items(instance))[0];
+    if (document === undefined) throw new Error("no entry");
+    const sibling = document.translations[0];
+    expect((await run(restore("document", "content.createWithId:notes"), { params: { entry: document.id } }, instance)).status).toBe(200);
+    expect((await run(restore("translation", "content.update:notes"), { params: { entry: sibling?.id } }, instance)).status).toBe(200);
+    expect(await stateOf(instance, id)).toEqual(before);
+  });
+});

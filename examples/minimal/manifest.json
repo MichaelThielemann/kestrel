@@ -2231,6 +2231,9 @@
         "content.update",
         "content.remove",
         "content.describeModel",
+        "content.translationState",
+        "content.translationStates",
+        "content.markTranslationCurrent",
         "content.trash",
         "content.trashTranslation",
         "content.listTrash",
@@ -14031,6 +14034,264 @@
       }
     },
     {
+      "name": "content.translationState",
+      "module": "content/default",
+      "factory": true,
+      "description": {
+        "effect": "read",
+        "summary": "Where each locale of a <arg> stands against the default locale: translated, when its content last changed, the default-locale state it was saved on, and whether it is stale",
+        "reads": [
+          "params.id"
+        ],
+        "writes": [
+          "result"
+        ],
+        "output": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "source": {
+              "type": "string",
+              "description": "the default locale"
+            },
+            "sourceChangedAt": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "description": "when the localized content of the default locale last changed; null if never recorded"
+            },
+            "locales": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "translated": {
+                    "type": "boolean"
+                  },
+                  "changedAt": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "basedOn": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "description": "the sourceChangedAt this locale was saved or confirmed on"
+                  },
+                  "stale": {
+                    "type": "boolean",
+                    "description": "translated, and the default locale changed after it"
+                  }
+                },
+                "required": [
+                  "translated",
+                  "changedAt",
+                  "basedOn",
+                  "stale"
+                ]
+              }
+            }
+          },
+          "required": [
+            "id",
+            "source",
+            "sourceChangedAt",
+            "locales"
+          ]
+        },
+        "errors": {
+          "404": "not found"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "content.translationStates",
+      "module": "content/default",
+      "factory": true,
+      "description": {
+        "effect": "read",
+        "summary": "The translation state of each of up to 200 <arg> ids; an id that does not exist is left out",
+        "reads": [],
+        "writes": [
+          "result"
+        ],
+        "query": {
+          "ids": {
+            "type": "string",
+            "description": "comma-separated document ids"
+          }
+        },
+        "output": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "source": {
+                "type": "string",
+                "description": "the default locale"
+              },
+              "sourceChangedAt": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "when the localized content of the default locale last changed; null if never recorded"
+              },
+              "locales": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "translated": {
+                      "type": "boolean"
+                    },
+                    "changedAt": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "basedOn": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "description": "the sourceChangedAt this locale was saved or confirmed on"
+                    },
+                    "stale": {
+                      "type": "boolean",
+                      "description": "translated, and the default locale changed after it"
+                    }
+                  },
+                  "required": [
+                    "translated",
+                    "changedAt",
+                    "basedOn",
+                    "stale"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "id",
+              "source",
+              "sourceChangedAt",
+              "locales"
+            ]
+          }
+        },
+        "errors": {
+          "400": "missing ids or more than 200 ids"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "content.markTranslationCurrent",
+      "module": "content/default",
+      "factory": true,
+      "description": {
+        "effect": "write",
+        "summary": "State that one translation of a <arg> (locale from the route or ?locale=) is up to date with the default locale; the content and the document's updatedAt stay as they are. Answers the new state. A stored updatedAt other than expectedUpdatedAt answers 409",
+        "storesDocument": false,
+        "reads": [
+          "params.id"
+        ],
+        "writes": [
+          "result"
+        ],
+        "output": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "source": {
+              "type": "string",
+              "description": "the default locale"
+            },
+            "sourceChangedAt": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "description": "when the localized content of the default locale last changed; null if never recorded"
+            },
+            "locales": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "translated": {
+                    "type": "boolean"
+                  },
+                  "changedAt": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "basedOn": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "description": "the sourceChangedAt this locale was saved or confirmed on"
+                  },
+                  "stale": {
+                    "type": "boolean",
+                    "description": "translated, and the default locale changed after it"
+                  }
+                },
+                "required": [
+                  "translated",
+                  "changedAt",
+                  "basedOn",
+                  "stale"
+                ]
+              }
+            }
+          },
+          "required": [
+            "id",
+            "source",
+            "sourceChangedAt",
+            "locales"
+          ]
+        },
+        "query": {
+          "locale": {
+            "type": "string",
+            "enum": [
+              "de",
+              "en"
+            ]
+          },
+          "expectedUpdatedAt": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "updatedAt of the document as last read; a different stored value answers 409"
+          }
+        },
+        "errors": {
+          "400": "unknown locale, the default locale, or missing id",
+          "404": "document or translation not found",
+          "409": "the stored updatedAt differs from expectedUpdatedAt"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
       "name": "content.trash",
       "module": "content/default",
       "factory": true,
@@ -14274,7 +14535,7 @@
       "factory": true,
       "description": {
         "effect": "write",
-        "summary": "Remove the <arg> entry of params.entry once it is written back; the entries of a restored document's other locales stay as translations to restore",
+        "summary": "Remove the <arg> entry of params.entry once it is written back, and put back the translation state the locale had when it was trashed; the entries of a restored document's other locales stay as translations to restore",
         "reads": [
           "params.entry"
         ],

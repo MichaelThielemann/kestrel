@@ -184,6 +184,9 @@ carries `?confirmed=true`.
 Then the write of the pipeline (`content.createWithId` for a document, `content.update` for a
 translation, with its reference check, index steps and revision record) and `content.dropTrash:<type>`, which
 removes the entry and leaves the translation entries of a restored document as entries of their own to restore.
+A restored locale is not confirmed as up to date: `content.dropTrash` puts back the change stamps the locale held when it
+was trashed, so a translation that was out of date is out of date again, and the default locale's change time is the one
+it had before.
 `content.selectTrash:<type>` (body `ids`, up to 200; the translation entries of each deleted document come along),
 `content.selectAllTrash:<type>` and `content.selectExpiredTrash:<type>` put the entries in `result.entries`, and
 `content.purgeTrash:<type>` deletes them for good. `revisions.removeTrashed:<type>` between selection and purge drops
@@ -230,7 +233,7 @@ rewriting (see site-default), versioning.
 | `content.listTrash:<arg>` | One page of the <arg> trash, newest first: a deleted document, with the entries of its other locales, or a translation removed from a document | – | `result` | ?limit: integer, offset: integer | { items: object[], total: number, recordsActor: boolean, … } | 400 invalid limit or offset | – | yes |
 | `content.loadTrash:<arg>` | Put the trash entry of params.entry into the body and set params.id to its document, so the steps behind it write it back like a save; the entry stays until content.dropTrash | `params.entry` | `params.id`, `body`, `payload` | – | – | 400 missing entry; 404 no such entry of this type and kind | – | yes |
 | `content.requireRestorable:<arg>` | Refuse to write back the entry of params.entry when importCheck names a conflict (a taken or reserved public path, a value that must be unique), or, for a deleted document, when it exists again; with the argument liveField and live, also a document, or a translation of a document, whose liveField holds live, and with always every document and translation, unless the request carries confirmed | `params.entry`, `importCheck?` | – | ?confirmed: boolean | – | 400 missing entry; 404 no such <arg> entry; 409 details.reason names why: path, unique, exists, confirm | – | yes |
-| `content.dropTrash:<arg>` | Remove the <arg> entry of params.entry once it is written back; the entries of a restored document's other locales stay as translations to restore | `params.entry` | – | – | – | 400 missing entry; 404 no such entry | – | yes |
+| `content.dropTrash:<arg>` | Remove the <arg> entry of params.entry once it is written back, and put back the translation state the locale had when it was trashed; the entries of a restored document's other locales stay as translations to restore | `params.entry` | – | – | – | 400 missing entry; 404 no such entry | – | yes |
 | `content.anonymizeTrashActor` | Clear the recorded deleter of every trash entry that names the user in `params.id` or the event payload's `id`; the entries stay | `params.id`, `payload` | `result` | – | { entries: number, … } | 400 no user id, or the module has no trash | – | yes |
 | `content.selectTrash:<arg>` | Select the <arg> trash entries of body.ids, and those of the other locales of each deleted document among them, into result.entries for content.purgeTrash, reporting the unknown ids in result.skipped | – | `result` | { ids: string[] } | { entries: object[], skipped: object[], … } | 400 body.ids must list 1 to 200 entry ids | – | yes |
 | `content.selectAllTrash:<arg>` | Select every <arg> trash entry into result.entries for content.purgeTrash | – | `result` | – | { entries: object[], skipped: object[], … } | – | – | yes |

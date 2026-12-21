@@ -4,6 +4,7 @@ import { localizedColumn } from "@michaelthielemann/kestrel-contracts/helpers/co
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Document, Persistence, Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { BASED_ON, CHANGED, numberOrNull, stampColumn } from "./state.ts";
 
 /** The persistence collection that holds the trashed entries; no content type may take its name. */
 export const TRASH_COLLECTION = "content_trash";
@@ -13,9 +14,15 @@ export const TRASH_MAX_IDS = 200;
 
 const DAY_MS = 86_400_000;
 const PAGE = 500;
+
 const SCALAR_TEXT_LIMIT = 300;
 const NO_PARENT = "";
 const NO_LOCALE = "";
+
+interface Stamps {
+  changedAt: number | null;
+  basedOn: number | null;
+}
 
 /** The secondary indexes of {@link TRASH_COLLECTION}: the list of a type, the entries that belong to a document, and the expiry sweep. */
 export const TRASH_INDEXES: readonly (readonly string[])[] = [["type", "parentEntry", "deletedAt"], ["parentEntry"], ["type", "expiresAt"]];
@@ -32,6 +39,8 @@ export const TRASH_SCHEMA: Schema = {
   expiresAt: "number",
   deletedById: "string",
   deletedByName: "string",
+  changedAt: "number",
+  basedOn: "number",
 };
 
 /** Who deleted: the identity of the run, or `null` members for a run without one. */
@@ -59,10 +68,12 @@ export interface TrashEntry {
   deletedAt: number;
   expiresAt: number;
   deletedBy: TrashActor;
+  /** The translation state the locale had when it was trashed: its change time and the default-locale change time it was based on; `null` where none was recorded. */
+  stamps: { changedAt: number | null; basedOn: number | null };
 }
 
 /** What the trash lists of an entry: its identity, when it goes, and the plain values of its fields, without `json` and `richtext`. */
-export interface TrashItem extends Omit<TrashEntry, "fields" | "parentEntry"> {
+export interface TrashItem extends Omit<TrashEntry, "fields" | "parentEntry" | "stamps"> {
   fields: Record<string, unknown>;
   /** The entries of the other locales of a deleted document, which go with it. */
   translations: Array<{ id: string; locale: string | null }>;
@@ -104,6 +115,12 @@ export interface ContentTrash {
   purge(ids: readonly string[]): Promise<Result<number, ContentError>>;
   /** The number of entries of `type` that a list shows. */
   count(type: string): Promise<Result<number, ContentError>>;
+  /**
+   * Sets the translation stamps of `locale` on the stored document back to the ones an entry kept, without touching its
+   * content or `updatedAt`. A write that brings a locale back states it as up to date like any save; this restores what
+   * it stated before, so restoring is not a confirmation. A type without a localized field is left as it is.
+   */
+  restoreStamps(type: string, documentId: string, locale: string, stamps: { changedAt: number | null; basedOn: number | null }): Promise<Result<void, ContentError>>;
   /** Clears the recorded deleter of every entry that names `userId`; answers how many entries it changed. */
   anonymizeActor(userId: string): Promise<Result<number, ContentError>>;
 }
@@ -119,6 +136,8 @@ interface Row extends Document {
   expiresAt: number;
   deletedById: string;
   deletedByName: string;
+  changedAt: number | null;
+  basedOn: number | null;
 }
 
 const PLAIN_TYPES: ReadonlySet<FieldType> = new Set(["text", "slug", "enum", "number", "boolean", "date", "ref"]);
@@ -134,6 +153,7 @@ function entryOf(row: Row, recordsActor: boolean): TrashEntry {
     fields: row.fields,
     deletedAt: row.deletedAt,
     expiresAt: row.expiresAt,
+    stamps: { changedAt: numberOrNull(row.changedAt), basedOn: numberOrNull(row.basedOn) },
     deletedBy: recordsActor ? { id: row.deletedById === "" ? null : row.deletedById, name: row.deletedByName === "" ? null : row.deletedByName } : { id: null, name: null },
   };
 }
@@ -148,7 +168,22 @@ function chunks<T>(items: readonly T[], size: number): T[][] {
   return out;
 }
 
-export function createContentTrash(model: ContentModel, db: Persistence, now: () => number, retentionDays: number, recordsActor = false): ContentTrash {
+/** The options of `createContentDefault` that switch the trash on and set what it records. */
+export interface TrashOptions {
+  /** Keeps what `content.trash` and `content.trashTranslation` take out of a document for this many days; without it the module has no trash. */
+  trashRetentionDays?: number;
+  /** Records who deleted what the trash keeps; default `false`, so an entry names no one. */
+  trashRecordsActor?: boolean;
+}
+
+export async function createContentTrash(model: ContentModel, db: Persistence, now: () => number, retentionDays: number, recordsActor = false): Promise<ContentTrash> {
+  const prepared = await db.ensureCollection(TRASH_COLLECTION, TRASH_SCHEMA, { indexes: TRASH_INDEXES });
+  if (isErr(prepared)) throw new Error(`content/default: cannot prepare the trash: ${prepared.error.message}`);
+  if (!recordsActor) {
+    const cleared = await db.updateMany(TRASH_COLLECTION, { deletedById: { ne: "" } }, { deletedById: "", deletedByName: "" });
+    if (isErr(cleared)) throw new Error(`content/default: cannot clear the recorded deleters of the trash: ${cleared.error.message}`);
+  }
+
   const locales = model.locales ?? [];
   const defaultLocale = model.defaultLocale;
 
@@ -181,7 +216,7 @@ export function createContentTrash(model: ContentModel, db: Persistence, now: ()
     return { shared, byLocale };
   };
 
-  const rowOf = (typeName: string, documentId: string, kind: "document" | "translation", locale: string | null, parentEntry: string, fields: Record<string, unknown>, at: number, by: TrashActor): Omit<Row, "id"> => ({
+  const rowOf = (typeName: string, documentId: string, kind: "document" | "translation", locale: string | null, parentEntry: string, fields: Record<string, unknown>, at: number, by: TrashActor, stamps: Stamps): Omit<Row, "id"> => ({
     type: typeName,
     documentId,
     kind,
@@ -192,7 +227,11 @@ export function createContentTrash(model: ContentModel, db: Persistence, now: ()
     expiresAt: at + retentionDays * DAY_MS,
     deletedById: recordsActor ? (by.id ?? "") : "",
     deletedByName: recordsActor ? (by.name ?? "") : "",
+    changedAt: stamps.changedAt,
+    basedOn: stamps.basedOn,
   });
+
+  const stampsFrom = (row: Document, locale: string | null): Stamps => (locale === null ? { changedAt: null, basedOn: null } : { changedAt: numberOrNull(row[stampColumn(CHANGED, locale)]), basedOn: numberOrNull(row[stampColumn(BASED_ON, locale)]) });
 
   const plain = (typeName: string, fields: Record<string, unknown>): Record<string, unknown> => {
     const declared = typeOf(typeName).fields;
@@ -224,16 +263,17 @@ export function createContentTrash(model: ContentModel, db: Persistence, now: ()
       const found = await db.findOne<Document>(typeName, { id });
       if (isErr(found)) return found;
       if (found.value === null) return err(failure("NOT_FOUND", `${typeName}/${id} not found`));
-      const { shared, byLocale } = split(typeName, found.value);
+      const stored = found.value;
+      const { shared, byLocale } = split(typeName, stored);
       const held = locales.filter((locale) => byLocale.has(locale));
       const first = held.includes(defaultLocale ?? "") ? defaultLocale : held[0];
       const own = first ?? (Object.values(typeOf(typeName).fields).some((raw) => definition(raw).localized) ? (defaultLocale ?? locales[0]) : undefined);
       const at = now();
-      const document = await db.createOne<Row>(TRASH_COLLECTION, rowOf(typeName, id, "document", own ?? null, NO_PARENT, { ...shared, ...(own === undefined ? {} : (byLocale.get(own) ?? {})) }, at, by));
+      const document = await db.createOne<Row>(TRASH_COLLECTION, rowOf(typeName, id, "document", own ?? null, NO_PARENT, { ...shared, ...(own === undefined ? {} : (byLocale.get(own) ?? {})) }, at, by, stampsFrom(stored, own ?? null)));
       if (isErr(document)) return document;
       const others = held.filter((locale) => locale !== own);
       if (others.length > 0) {
-        const translations = await db.createMany<Row>(TRASH_COLLECTION, others.map((locale) => rowOf(typeName, id, "translation", locale, document.value.id, byLocale.get(locale) ?? {}, at, by)));
+        const translations = await db.createMany<Row>(TRASH_COLLECTION, others.map((locale) => rowOf(typeName, id, "translation", locale, document.value.id, byLocale.get(locale) ?? {}, at, by, stampsFrom(stored, locale))));
         if (isErr(translations)) return translations;
       }
       return ok(refOf(document.value));
@@ -247,7 +287,7 @@ export function createContentTrash(model: ContentModel, db: Persistence, now: ()
       if (found.value === null) return err(failure("NOT_FOUND", `${typeName}/${id} not found`));
       const fields = split(typeName, found.value).byLocale.get(locale);
       if (fields === undefined) return ok(null);
-      const created = await db.createOne<Row>(TRASH_COLLECTION, rowOf(typeName, id, "translation", locale, NO_PARENT, fields, now(), by));
+      const created = await db.createOne<Row>(TRASH_COLLECTION, rowOf(typeName, id, "translation", locale, NO_PARENT, fields, now(), by, stampsFrom(found.value, locale)));
       if (isErr(created)) return created;
       return ok(refOf(created.value));
     },
@@ -334,6 +374,15 @@ export function createContentTrash(model: ContentModel, db: Persistence, now: ()
     async count(typeName) {
       typeOf(typeName);
       return db.count(TRASH_COLLECTION, { type: typeName, parentEntry: NO_PARENT });
+    },
+
+    async restoreStamps(typeName, documentId, locale, stamps) {
+      const tracked = defaultLocale !== undefined && Object.values(typeOf(typeName).fields).some((raw) => definition(raw).localized);
+      if (!tracked || !locales.includes(locale)) return ok(undefined);
+      const patch = { [stampColumn(CHANGED, locale)]: stamps.changedAt, ...(locale === defaultLocale ? {} : { [stampColumn(BASED_ON, locale)]: stamps.basedOn }) };
+      const updated = await db.updateOne<Document>(typeName, documentId, patch);
+      if (isErr(updated)) return updated;
+      return ok(undefined);
     },
 
     async anonymizeActor(userId) {

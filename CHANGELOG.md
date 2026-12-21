@@ -536,7 +536,9 @@ section and later are checked against the rule reference.
   `content.anonymizeTrashActor` clears the recorded deleter of a user who is deleted, and a start without the switch
   clears the deleters stored before, so `content.listTrash` never names one, `content.listTrash` answers
   `recordsActor`, and `content.requireRestorable` takes `liveField` and `live`, or `always`, to refuse a live
-  document, or a translation that comes back onto one, unless the request carries `confirmed=true`; its path refusal names the entry that holds the path as `details.holderId`.
+  document, or a translation that comes back onto one, unless the request carries `confirmed=true`; its path refusal names the entry that holds the path as `details.holderId`. A restored locale keeps the
+  translation state it had when it was trashed (`TranslationStates.restore`): `content.dropTrash` puts the stamps back,
+  so a restore does not confirm a translation as up to date.
 - `revisions-default`: `revisions.removeTrashed:<collection>` drops the revisions of the entries a select step of the
   content trash selected, so the history stays as long as the entry. `missingWriteCompanions` takes an `instead`
   list on a companion, and the boot warning for a delete without `revisions.remove` accepts `content.trash`; a

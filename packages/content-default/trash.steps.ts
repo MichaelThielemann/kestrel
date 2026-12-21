@@ -171,6 +171,11 @@ export function dropTrashStep(content: Instance) {
       const read = await trash.read(entryId);
       if (isErr(read)) return ctx.fail(read.error);
       if (read.value === null || read.value.type !== type) return ctx.fail("NOT_FOUND", `the trash of ${type} has no entry "${entryId}"`);
+      const { locale, documentId, stamps } = read.value;
+      if (locale !== null) {
+        const stated = await trash.restoreStamps(type, documentId, locale, stamps);
+        if (isErr(stated)) return ctx.fail(stated.error);
+      }
       const dropped = await trash.drop(entryId);
       if (isErr(dropped)) return ctx.fail(dropped.error);
       return ok(ctx);

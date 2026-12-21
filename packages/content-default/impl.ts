@@ -12,7 +12,7 @@ import { deepEqual } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { isGeneratedId } from "@michaelthielemann/kestrel-contracts/helpers/transfer";
 import type { ImportCheck } from "@michaelthielemann/kestrel-contracts/transferContext";
 import { collectionIndexes, type TypeIndexes } from "./indexes.ts";
-import { createContentTrash, TRASH_COLLECTION, TRASH_INDEXES, TRASH_SCHEMA, type ContentTrash } from "./trash.ts";
+import { createContentTrash, TRASH_COLLECTION, type ContentTrash, type TrashOptions } from "./trash.ts";
 
 /** The members every document carries and the system sets: `id`, `createdAt`, `updatedAt`. A filter or sort may name them on any type. */
 export const SYSTEM_FIELDS: ReadonlySet<string> = new Set(["id", "createdAt", "updatedAt"]);
@@ -156,15 +156,11 @@ export type { LocaleTranslationState, TranslationState, TranslationStates } from
 export type ContentDefault = Content & { guarded: GuardedWrites; imports: ImportWrites; translations: TranslationStates; trash?: ContentTrash };
 
 /** Behaviour switches of `createContentDefault` that are not part of the `content@1` model. */
-export interface ContentDefaultOptions {
+export interface ContentDefaultOptions extends TrashOptions {
   /** An update that sets a required field to an explicit `null` is refused for fields that are not localized. Default `false`. */
   rejectNullRequired?: boolean;
   /** Secondary indexes per type, as lists of field names of the model (or `createdAt`, `updatedAt`). An index on a localized field is built for every locale. */
   indexes?: TypeIndexes;
-  /** Keeps what `content.trash` and `content.trashTranslation` take out of a document for this many days; without it the module has no trash. */
-  trashRetentionDays?: number;
-  /** Records who deleted what the trash keeps; default `false`, so an entry names no one. */
-  trashRecordsActor?: boolean;
 }
 
 export async function createContentDefault(model: ContentModel, db: Persistence, now: () => number = Date.now, options: ContentDefaultOptions = {}): Promise<ContentDefault> {
@@ -205,15 +201,6 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     }
     const prepared = await db.ensureCollection(name, schema, { indexes: collectionIndexes(model, name, options.indexes ?? {}) });
     if (isErr(prepared)) throw new Error(`content/default: cannot prepare collection "${name}": ${prepared.error.message}`);
-  }
-
-  if (options.trashRetentionDays !== undefined) {
-    const prepared = await db.ensureCollection(TRASH_COLLECTION, TRASH_SCHEMA, { indexes: TRASH_INDEXES });
-    if (isErr(prepared)) throw new Error(`content/default: cannot prepare the trash: ${prepared.error.message}`);
-    if (options.trashRecordsActor !== true) {
-      const cleared = await db.updateMany(TRASH_COLLECTION, { deletedById: { ne: "" } }, { deletedById: "", deletedByName: "" });
-      if (isErr(cleared)) throw new Error(`content/default: cannot clear the recorded deleters of the trash: ${cleared.error.message}`);
-    }
   }
 
   const validate = (typeName: string, data: Record<string, unknown>, mode: "create" | "update", localeOptions?: LocaleOptions): Validation => {
@@ -540,6 +527,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     },
   };
 
+  const trash = options.trashRetentionDays === undefined ? undefined : await createContentTrash(model, db, now, options.trashRetentionDays, options.trashRecordsActor === true);
   const api: ContentDefault = {
     model: () => model,
     validate,
@@ -606,7 +594,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
       update: (typeName, id, patch, options) => updateDocument(typeName, id, patch, options, options?.expectedUpdatedAt),
       removeTranslation: (typeName, id, locale, options) => removeTranslationOf(typeName, id, locale, options?.expectedUpdatedAt),
     },
-    ...(options.trashRetentionDays === undefined ? {} : { trash: createContentTrash(model, db, now, options.trashRetentionDays, options.trashRecordsActor === true) }),
+    ...(trash === undefined ? {} : { trash }),
   };
   return api;
 }
