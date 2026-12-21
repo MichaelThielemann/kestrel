@@ -113,7 +113,9 @@ plus `list`, `read`, `label`, `prune`, `reassignAuthor`, `remove`, `removeTransl
 `result.entries` and drops the revisions of each one's locale, unless that document is stored again in it. A pipeline
 that trashes instead of removing runs it, between the selection and the purge, in place of `remove` and
 `removeTranslation`; the boot warning for a delete without them accepts `content.trash` and
-`content.trashTranslation` in their place.
+`content.trashTranslation` in their place. A pipeline that runs `content.purgeTrash:<collection>` for a recorded
+collection without `revisions.removeTrashed:<collection>` boots with the warning `write-without-revision`, because
+the history of what it deletes for good would stay.
 
 **Not included.** No diff — a block-aware diff belongs in the admin UI. No merge, no conflict
 detection, no undo stack (that is the editor's, per session). No pipelines and no routes: the

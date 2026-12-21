@@ -16,7 +16,7 @@ import "@michaelthielemann/kestrel-contracts/authn";
 import { createContentDefault, LOCALE_CODE, SYSTEM_FIELDS, type ContentDefault } from "./impl.ts";
 import { indexConfigProblems } from "./indexes.ts";
 import { checkLiveWhenWiring, liveWhenConfigProblems, type LiveWhenConfig } from "./live-when.ts";
-import { IDS_INPUT, IDS_REFUSAL, ITEM_SCHEMA, PURGED_SCHEMA, SELECTION_SCHEMA, trashStep, trashTranslationStep, listTrashStep, loadTrashStep, requireRestorableStep, dropTrashStep, selectTrashStep, selectAllTrashStep, selectExpiredTrashStep, purgeTrashStep } from "./trash.steps.ts";
+import { IDS_INPUT, IDS_REFUSAL, ITEM_SCHEMA, PURGED_SCHEMA, SELECTION_SCHEMA, trashStep, trashTranslationStep, listTrashStep, loadTrashStep, requireRestorableStep, dropTrashStep, anonymizeTrashActorStep, selectTrashStep, selectAllTrashStep, selectExpiredTrashStep, purgeTrashStep } from "./trash.steps.ts";
 
 const LOCALE_ISSUE = { error: (issue: { input?: unknown }) => `locale "${String(issue.input)}" is no valid code: a code may only contain letters, digits, "_" and "-"` };
 
@@ -37,10 +37,12 @@ export const configSchema = z
     indexes: z.record(z.string(), z.array(z.array(z.string().min(1)).min(1))).default({}),
     liveWhen: z.record(z.string(), z.record(z.string(), z.unknown())).default({}),
     trashRetentionDays: z.number().int().min(1).optional().describe("How many days content.trash and content.trashTranslation keep what they take out of a document before content.selectExpiredTrash selects it for content.purgeTrash; without it the module has no trash and those steps refuse to boot"),
+    trashRecordsActor: z.boolean().default(false).describe("Whether the trash records who deleted an entry, as its id and username; off by default, so a trash entry names no one. Needs trashRetentionDays"),
     unfilteredPipelines: z.record(z.string(), z.array(z.string().min(1))).default({}),
   })
   .strict()
   .refine((config) => config.defaultLimit === undefined || config.defaultLimit <= config.maxLimit, { message: "defaultLimit must not exceed maxLimit", path: ["defaultLimit"] })
+  .refine((config) => !config.trashRecordsActor || config.trashRetentionDays !== undefined, { message: "trashRecordsActor needs trashRetentionDays", path: ["trashRecordsActor"] })
   .superRefine((config, ctx) => {
     const model: ContentModel = { types: boundaryCast<ContentModel["types"]>(config.types, "host") };
     for (const problem of liveWhenConfigProblems(model, config)) ctx.addIssue({ code: "custom", path: problem.path, message: problem.message });
@@ -374,7 +376,7 @@ function describeContent(content: ContentInstance) {
       reads: [],
       writes: ["result"],
       query: { limit: { type: "integer", minimum: 1, maximum: content.maxLimit }, offset: { type: "integer", minimum: 0 } },
-      output: { type: "object", properties: { items: { type: "array", items: ITEM_SCHEMA }, total: { type: "number" } }, required: ["items", "total"] },
+      output: { type: "object", properties: { items: { type: "array", items: ITEM_SCHEMA }, total: { type: "number" }, recordsActor: { type: "boolean", description: "whether the entries record who deleted them (trashRecordsActor); without it every deletedBy is empty" } }, required: ["items", "total", "recordsActor"] },
       errors: { 400: "invalid limit or offset" },
       atomicSafe: true,
     }),
@@ -388,10 +390,11 @@ function describeContent(content: ContentInstance) {
     }),
     requireRestorable: (arg: string) => ({
       effect: "read" as const,
-      summary: `Refuse to write back the entry of params.entry when importCheck names a conflict (a taken or reserved public path, a value that must be unique), or, for a deleted document, when it exists again`,
+      summary: `Refuse to write back the entry of params.entry when importCheck names a conflict (a taken or reserved public path, a value that must be unique), or, for a deleted document, when it exists again; with the argument liveField and live, also a document whose liveField holds live, unless the request carries confirmed`,
       reads: ["params.entry", "importCheck?"],
       writes: [],
-      errors: { 400: "missing entry", 404: `no such ${typeOf(arg)} entry`, 409: "details.reason names why: path, unique, exists" },
+      query: { confirmed: { type: "boolean", description: "admits a document the argument liveField and live mark as live" } },
+      errors: { 400: "missing entry", 404: `no such ${typeOf(arg)} entry`, 409: "details.reason names why: path, unique, exists, confirm" },
       atomicSafe: true,
     }),
     dropTrash: (arg: string) => ({
@@ -402,6 +405,15 @@ function describeContent(content: ContentInstance) {
       errors: { 400: "missing entry", 404: "no such entry" },
       atomicSafe: true,
     }),
+    anonymizeTrashActor: {
+      effect: "write" as const,
+      summary: "Clear the recorded deleter of every trash entry that names the user in `params.id` or the event payload's `id`; the entries stay",
+      reads: ["params.id", "payload"],
+      writes: ["result"],
+      output: { type: "object", properties: { entries: { type: "number" } }, required: ["entries"] },
+      errors: { 400: "no user id, or the module has no trash" },
+      atomicSafe: true,
+    },
     selectTrash: (arg: string) => ({ effect: "read" as const, summary: `Select the ${typeOf(arg)} trash entries of body.ids, and those of the other locales of each deleted document among them, into result.entries for content.purgeTrash, reporting the unknown ids in result.skipped`, reads: [], writes: ["result"], input: IDS_INPUT, output: SELECTION_SCHEMA, errors: { 400: IDS_REFUSAL }, atomicSafe: true }),
     selectAllTrash: (arg: string) => ({ effect: "read" as const, summary: `Select every ${typeOf(arg)} trash entry into result.entries for content.purgeTrash`, reads: [], writes: ["result"], output: SELECTION_SCHEMA, atomicSafe: true }),
     selectExpiredTrash: (arg: string) => ({ effect: "read" as const, summary: `Select the ${typeOf(arg)} trash entries whose trashRetentionDays have run out into result.entries for content.purgeTrash`, reads: [], writes: ["result"], output: SELECTION_SCHEMA, atomicSafe: true }),
@@ -465,7 +477,7 @@ export default defineModule({
     const model: ContentModel = { types: boundaryCast<ContentModel["types"]>(config.types, "host") };
     if (config.locales !== undefined) model.locales = config.locales;
     if (config.defaultLocale !== undefined) model.defaultLocale = config.defaultLocale;
-    const created = await createContentDefault(model, deps.get(PERSISTENCE), Date.now, { rejectNullRequired: config.rejectNullRequired, indexes: config.indexes, ...(config.trashRetentionDays === undefined ? {} : { trashRetentionDays: config.trashRetentionDays }) });
+    const created = await createContentDefault(model, deps.get(PERSISTENCE), Date.now, { rejectNullRequired: config.rejectNullRequired, indexes: config.indexes, ...(config.trashRetentionDays === undefined ? {} : { trashRetentionDays: config.trashRetentionDays, trashRecordsActor: config.trashRecordsActor }) });
     return { ...created, maxLimit: config.maxLimit, defaultLimit: config.defaultLimit ?? config.maxLimit, rejectNullRequired: config.rejectNullRequired, liveWhen: { liveWhen: config.liveWhen, unfilteredPipelines: config.unfilteredPipelines } };
   },
 
@@ -596,6 +608,7 @@ export default defineModule({
     loadTrash: loadTrashStep(content),
     requireRestorable: requireRestorableStep(content),
     dropTrash: dropTrashStep(content),
+    anonymizeTrashActor: anonymizeTrashActorStep(content),
     selectTrash: selectTrashStep(content),
     selectAllTrash: selectAllTrashStep(content),
     selectExpiredTrash: selectExpiredTrashStep(content),

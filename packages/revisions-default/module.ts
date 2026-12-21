@@ -11,7 +11,7 @@ import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { createRevisionsDefault, documentOf, restoreReportOf, snapshotFields, statusOf, withoutDropped, type RevisionsConfig, type RevisionsDefault } from "./impl.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
-import { missingWriteCompanions } from "@michaelthielemann/kestrel-contracts/helpers/content-writes";
+import { missingWriteCompanions, type MissingWriteCompanion, type WritePipelines } from "@michaelthielemann/kestrel-contracts/helpers/content-writes";
 
 /** The locale recorded when the consumer's content model declares no locales at all. */
 export const NO_LOCALE = "*";
@@ -148,6 +148,23 @@ function recordStep(revisions: Instance, collection: string, anonymous: string |
   };
 }
 
+const PURGE_CHECK = "write-without-revision";
+
+function purgesWithoutRevisionRemoval(manifest: WritePipelines): MissingWriteCompanion[] {
+  const target = (spec: string): string => parseStepArgument(spec.includes(":") ? spec.slice(spec.indexOf(":") + 1) : "").target;
+  const recorded = new Set(manifest.pipelines.flatMap((pipeline) => pipeline.steps.filter((step) => step.name === "revisions.record").map((step) => target(step.spec))));
+  const contentModules = new Set(manifest.modules.filter((module) => module.provides.includes("content@1")).map((module) => module.name));
+  const out: MissingWriteCompanion[] = [];
+  for (const pipeline of manifest.pipelines) {
+    for (const step of pipeline.steps) {
+      if (step.name !== "content.purgeTrash" || !contentModules.has(step.module) || !recorded.has(target(step.spec))) continue;
+      if (pipeline.steps.some((other) => other.name === "revisions.removeTrashed" && target(other.spec) === target(step.spec))) continue;
+      out.push({ check: PURGE_CHECK, pipeline: pipeline.name, message: `pipeline "${pipeline.name}" runs ${step.spec} without revisions.removeTrashed:${target(step.spec)}; the revisions of what it deletes for good stay` });
+    }
+  }
+  return out;
+}
+
 export default defineModule({
   name: "revisions/default",
   provides: [REVISIONS],
@@ -167,7 +184,7 @@ export default defineModule({
       remove: { step: "revisions.remove", after: false, consequence: "a delete through it leaves the document's revisions behind", instead: ["content.trash"] },
       removeTranslation: { step: "revisions.removeTranslation", after: false, consequence: "the translation's revisions stay behind", instead: ["content.trashTranslation"] },
     });
-    for (const warning of missing) kestrel.warn?.(warning);
+    for (const warning of [...missing, ...purgesWithoutRevisionRemoval(kestrel.describe())]) kestrel.warn?.(warning);
   },
 
   steps: (revisions) => ({

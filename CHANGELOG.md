@@ -23,6 +23,10 @@ section and later are checked against the rule reference.
   `"pluginApi": 9` or higher and builds its input that way; a host that declares less is reported as outdated and
   not run.
   Upgrade rule: none, by hand
+- `content-default`: the type name `content_trash` is reserved, because the persistence collection that holds the
+  trash takes it. A content model that has a type of that name fails the config check; rename the type, and move its
+  stored documents to the new collection, before the update.
+  Upgrade rule: none, by hand
 - `content-default`: `content.set` with `?expectedUpdatedAt=0`, and `GuardedWrites.set` with `expectedUpdatedAt: 0`,
   on a single type that was never stored creates the document; once one is stored it answers `CONFLICT` with
   `details: { reason: "stale", updatedAt }`, the stored value. Before, `0` like every other value answered the stale
@@ -527,11 +531,16 @@ section and later are checked against the rule reference.
   collection `content_trash` in front of the removal; `content.listTrash`, `content.selectTrash`,
   `content.selectAllTrash`, `content.selectExpiredTrash` and `content.purgeTrash` list, select and delete entries
   for good, and `content.loadTrash`, `content.requireRestorable` and `content.dropTrash` write one back through
-  `content.createWithId` or `content.update`, `content.planImport` and `site.planImport`. The type name
-  `content_trash` is reserved. `content@1` is unchanged.
+  `content.createWithId` or `content.update`, `content.planImport` and `site.planImport`. `content@1` is unchanged.
+  The trash records who deleted an entry only with `trashRecordsActor: true` (default `false`);
+  `content.anonymizeTrashActor` clears the recorded deleter of a user who is deleted, `content.listTrash` answers
+  `recordsActor`, and `content.requireRestorable` takes `liveField` and `live` to refuse a live document unless the
+  request carries `confirmed=true`; its path refusal names the entry that holds the path as `details.holderId`.
 - `revisions-default`: `revisions.removeTrashed:<collection>` drops the revisions of the entries a select step of the
   content trash selected, so the history stays as long as the entry. `missingWriteCompanions` takes an `instead`
-  list on a companion, and the boot warning for a delete without `revisions.remove` accepts `content.trash`.
+  list on a companion, and the boot warning for a delete without `revisions.remove` accepts `content.trash`; a
+  pipeline that runs `content.purgeTrash` for a recorded collection without `revisions.removeTrashed` boots with the
+  warning `write-without-revision`.
 - `core`, `openapi`: a step description may list in `requiredQuery` the parameters of its `query` a run must carry.
   The runner answers a run without one with `VALIDATION` before the step, with
   `details.problems: [{ path: "$.<name>", message: "is required" }]`, and the OpenAPI output marks the parameter

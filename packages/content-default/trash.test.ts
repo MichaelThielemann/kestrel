@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
+import type { ImportCheck } from "@michaelthielemann/kestrel-contracts/transferContext";
 import type { ContentDocument } from "@michaelthielemann/kestrel-contracts/content";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
@@ -58,7 +59,7 @@ function run(steps: string[], input: Record<string, unknown>, instance: ContentD
   const { identity, ...rest } = input;
   return runPipeline(definePipeline({ name: "test", steps: identity === undefined ? steps : ["test.identify", ...steps] }), rest, {
     modules: [{ module, instance }],
-    steps: { "test.identify": async (ctx: Context) => ok({ ...ctx, identity: ME }) },
+    steps: { "test.identify": async (ctx: Context) => ok({ ...ctx, identity: boundaryCast<NonNullable<Context["identity"]>>(identity, "host") }) },
     writes: { "test.identify": ["identity"] },
   });
 }
@@ -97,7 +98,7 @@ describe("the module without trashRetentionDays", () => {
 
 describe("content.trash", () => {
   it("keeps the document with every locale as one entry and one translation entry per further locale", async () => {
-    const { instance } = await boot();
+    const { instance } = await boot({ trashRetentionDays: 30, trashRecordsActor: true });
     const id = await seed(instance);
     await addTranslation(instance, id, "en", "First");
     const res = await run(["content.trash:notes", "content.listTrash:notes"], { params: { id }, identity: ME }, instance);
@@ -157,6 +158,44 @@ describe("content.trash", () => {
   });
 });
 
+describe("the deleter of an entry", () => {
+  it("is not recorded unless trashRecordsActor is set", async () => {
+    const { instance } = await boot();
+    const id = await seed(instance);
+    const res = await run(["content.trash:notes", "content.listTrash:notes"], { params: { id }, identity: ME }, instance);
+    const page = boundaryCast<{ items: Array<{ deletedBy: unknown }>; recordsActor: boolean }>(res.result, "host");
+    expect(page.recordsActor).toBe(false);
+    expect(page.items[0]?.deletedBy).toEqual({ id: null, name: null });
+  });
+
+  it("is recorded behind the switch and cleared again by content.anonymizeTrashActor", async () => {
+    const { instance, db } = await boot({ trashRetentionDays: 30, trashRecordsActor: true });
+    const first = await seed(instance);
+    const second = await seed(instance, { slug: "second", title: "Zweite" });
+    await run(["content.trash:notes"], { params: { id: first }, identity: ME }, instance);
+    await run(["content.trash:notes"], { params: { id: second }, identity: { id: "user-2", claims: { username: "other" } } }, instance);
+    const listed = await run(["content.listTrash:notes"], {}, instance);
+    expect(boundaryCast<{ recordsActor: boolean }>(listed.result, "host").recordsActor).toBe(true);
+    const cleared = await run(["content.anonymizeTrashActor"], { params: { id: "user-1" } }, instance);
+    expect(cleared.status, cleared.error).toBe(200);
+    expect(cleared.result).toEqual({ entries: 1 });
+    const rows = await db.findMany(TRASH_COLLECTION, {}, { withTotal: false });
+    const deleters = rows.ok ? rows.value.items.map((row) => [row.deletedById, row.deletedByName]) : [];
+    expect(deleters).toEqual(expect.arrayContaining([["", ""], ["user-2", "other"]]));
+    expect(deleters).toHaveLength(2);
+  });
+
+  it("reads the user from the event payload and refuses a run without one", async () => {
+    const { instance } = await boot({ trashRetentionDays: 30, trashRecordsActor: true });
+    expect((await run(["content.anonymizeTrashActor"], { payload: { id: "user-1" } }, instance)).status).toBe(200);
+    expect((await run(["content.anonymizeTrashActor"], {}, instance)).status).toBe(400);
+  });
+
+  it("needs a trash to record into", () => {
+    expect(configSchema.safeParse({ ...MODEL, trashRecordsActor: true }).success).toBe(false);
+  });
+});
+
 describe("content.trashTranslation", () => {
   it("keeps the localized fields of one locale as an entry without parent", async () => {
     const { instance } = await boot();
@@ -201,6 +240,28 @@ describe("restoring an entry with the import steps", () => {
     expect(after?.ok && after.value.items.map((item) => [item.kind, item.locale, item.translations])).toEqual([["translation", "en", []]]);
   });
 
+  it("brings a published document with hidden blocks back as the stored row it was, every column included", async () => {
+    const { instance, db } = await boot();
+    const body = { blocks: [{ type: "text", text: "Sichtbar" }, { type: "text", text: "Versteckt", hidden: true }, { type: "group", slots: { main: [{ type: "text", text: "Tief", hidden: true }] } }] };
+    const id = await seed(instance, { body });
+    await addTranslation(instance, id, "en", "First");
+    const before = await db.findOne("notes", { id });
+    await run(["content.trash:notes"], { params: { id }, identity: ME }, instance);
+    await instance.remove("notes", id);
+    const entry = (await items(instance)).find((item) => item.kind === "document");
+    const res = await run(await restoreSteps("document", "content.createWithId:notes"), { params: { entry: entry?.id } }, instance);
+    expect(res.status, res.error).toBe(200);
+    const sibling = (await items(instance)).find((item) => item.kind === "translation");
+    const second = await run(await restoreSteps("translation", "content.update:notes"), { params: { entry: sibling?.id } }, instance);
+    expect(second.status, second.error).toBe(200);
+    const after = await db.findOne("notes", { id });
+    const stored = (row: typeof before) => (row.ok && row.value !== null ? Object.fromEntries(Object.entries(row.value).filter(([key]) => key !== "createdAt" && key !== "updatedAt")) : null);
+    expect(stored(after)).toEqual(stored(before));
+    expect(Object.keys(stored(after) ?? {}).sort()).toEqual(Object.keys(stored(before) ?? {}).sort());
+    expect(after.ok && after.value?.body).toEqual(body);
+    expect(after.ok && after.value?.status).toBe("published");
+  });
+
   it("writes a translation back onto the stored document", async () => {
     const { instance } = await boot();
     const id = await seed(instance);
@@ -238,6 +299,54 @@ describe("restoring an entry with the import steps", () => {
     const res = await run(await restoreSteps("document", "content.createWithId:notes"), { params: { entry: entry?.id } }, instance);
     expect(res.status).toBe(409);
     expect(res.details).toMatchObject({ reason: "exists" });
+  });
+
+  it("refuses a document the argument marks as live unless the request is confirmed", async () => {
+    const { instance } = await boot();
+    const id = await seed(instance);
+    await run(["content.trash:notes"], { params: { id } }, instance);
+    await instance.remove("notes", id);
+    const [entry] = await items(instance);
+    const steps = ["content.loadTrash:notes?kind=document", "content.planImport:notes", "content.requireRestorable:notes?liveField=status&live=published", "content.createWithId:notes", "content.dropTrash:notes"];
+    const refused = await run(steps, { params: { entry: entry?.id } }, instance);
+    expect(refused.status).toBe(409);
+    expect(refused.details).toMatchObject({ reason: "confirm", field: "status", value: "published" });
+    expect((await instance.trash?.count("notes"))?.ok && (await instance.trash?.count("notes"))).toMatchObject({ value: 1 });
+    const confirmed = await run(steps, { params: { entry: entry?.id }, query: { confirmed: "true" } }, instance);
+    expect(confirmed.status, confirmed.error).toBe(200);
+    expect((await instance.get("notes", id, { locale: "de" })).ok).toBe(true);
+  });
+
+  it("restores a document that is not live without a confirmation", async () => {
+    const { instance } = await boot();
+    const id = await seed(instance, { status: "draft" });
+    await run(["content.trash:notes"], { params: { id } }, instance);
+    await instance.remove("notes", id);
+    const [entry] = await items(instance);
+    const steps = ["content.loadTrash:notes?kind=document", "content.planImport:notes", "content.requireRestorable:notes?liveField=status&live=published", "content.createWithId:notes", "content.dropTrash:notes"];
+    expect((await run(steps, { params: { entry: entry?.id } }, instance)).status).toBe(200);
+  });
+
+  it("names the holder of a taken path in the refusal", async () => {
+    const { instance } = await boot();
+    const id = await seed(instance);
+    await run(["content.trash:notes"], { params: { id } }, instance);
+    const [entry] = await items(instance);
+    const holder = randomUUID();
+    const check = { status: "conflict", reason: "path", path: { path: "/first", conflict: { reason: "taken", id: holder } } };
+    const res = await runPipeline(definePipeline({ name: "test", steps: ["test.check", "content.requireRestorable:notes"] }), { params: { entry: entry?.id ?? "" } }, {
+      modules: [{ module, instance }],
+      steps: { "test.check": async (ctx: Context) => ok({ ...ctx, importCheck: boundaryCast<ImportCheck>(check, "host") }) },
+      writes: { "test.check": ["importCheck"] },
+    });
+    expect(res.status).toBe(409);
+    expect(res.details).toEqual({ reason: "path", path: "/first", pathReason: "taken", holderId: holder });
+  });
+
+  it("refuses an unknown liveField at boot", async () => {
+    const { instance } = await boot();
+    expect(() => module.steps!(instance).requireRestorable("notes?liveField=missing&live=x")).toThrow(/no field/);
+    expect(() => module.steps!(instance).requireRestorable("notes?live=published")).toThrow(/go together/);
   });
 
   it("answers 404 for an entry of another kind or type, and for an unknown one", async () => {

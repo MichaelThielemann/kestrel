@@ -16,21 +16,24 @@ export const IDS_REFUSAL = `body.ids must list 1 to ${String(TRASH_MAX_IDS)} ent
 interface TrashArgument {
   type: string;
   kind: (typeof KINDS)[number] | undefined;
+  live: { field: string; value: string } | undefined;
 }
 
-function argumentOf(content: Instance, verb: string, arg: string, kinds: boolean): TrashArgument {
+function argumentOf(content: Instance, verb: string, arg: string, keys: readonly string[]): TrashArgument {
   const { target, raw } = parseStepArgument(arg);
   const step = `content.${verb}:${arg}`;
   const model = content.model();
   const definition = Object.hasOwn(model.types, target) ? model.types[target] : undefined;
   if (definition === undefined) throw new KestrelBootError("content/default", `${step}: the content model has no type "${target}"`, "step-argument");
   if (definition.kind !== "multi") throw new KestrelBootError("content/default", `${step}: "${target}" is a single type, which has no trash`, "step-argument");
-  const unknown = Object.keys(raw).filter((key) => key !== "kind" || !kinds);
-  if (unknown.length > 0) throw new KestrelBootError("content/default", `${step}: unknown argument ${unknown.map((key) => `"${key}"`).join(", ")}${kinds ? "; the one argument after the type is kind=document or kind=translation" : ""}`, "step-argument");
+  const unknown = Object.keys(raw).filter((key) => !keys.includes(key));
+  if (unknown.length > 0) throw new KestrelBootError("content/default", `${step}: unknown argument ${unknown.map((key) => `"${key}"`).join(", ")}${keys.length > 0 ? `; the arguments after the type are ${keys.join(", ")}` : ""}`, "step-argument");
   const kind = KINDS.find((candidate) => candidate === raw.kind);
   if (raw.kind !== undefined && kind === undefined) throw new KestrelBootError("content/default", `${step}: kind must be ${KINDS.join(" or ")}`, "step-argument");
+  if ((raw.liveField === undefined) !== (raw.live === undefined)) throw new KestrelBootError("content/default", `${step}: liveField and live go together`, "step-argument");
+  if (raw.liveField !== undefined && !Object.hasOwn(definition.fields, raw.liveField)) throw new KestrelBootError("content/default", `${step}: "${target}" has no field "${raw.liveField}"`, "step-argument");
   if (content.trash === undefined) throw new KestrelBootError("content/default", `${step}: the module has no trash; set trashRetentionDays in its config`, "step-argument");
-  return { type: target, kind };
+  return { type: target, kind, live: raw.liveField === undefined || raw.live === undefined ? undefined : { field: raw.liveField, value: raw.live } };
 }
 
 function trashOf(content: Instance): ContentTrash {
@@ -57,6 +60,10 @@ function countOf(payload: Context["payload"], key: "limit" | "offset"): number |
   return Number.isInteger(value) ? value : Number.NaN;
 }
 
+function confirmed(raw: Context["query"][string]): boolean {
+  return first(raw) === "true";
+}
+
 function selectionOf(result: Context["result"]): { entries: unknown[]; skipped: unknown[] } | null {
   if (!isRecord(result) || !Array.isArray(result.entries)) return null;
   return { entries: result.entries, skipped: Array.isArray(result.skipped) ? result.skipped : [] };
@@ -64,7 +71,7 @@ function selectionOf(result: Context["result"]): { entries: unknown[]; skipped: 
 
 function trashed(content: Instance, verb: string, run: (type: string, trash: ContentTrash) => Step) {
   return stepFactory((arg: string) => {
-    const { type } = argumentOf(content, verb, arg, false);
+    const { type } = argumentOf(content, verb, arg, []);
     return run(type, trashOf(content));
   });
 }
@@ -97,13 +104,13 @@ export function listTrashStep(content: Instance) {
     if (offset !== undefined && !(offset >= 0)) return ctx.fail("VALIDATION", "content/default: offset must be a non-negative integer");
     const page = await trash.list(type, { limit: limit ?? content.defaultLimit, ...(offset === undefined ? {} : { offset }) });
     if (isErr(page)) return ctx.fail(page.error);
-    return ok({ ...ctx, result: page.value });
+    return ok({ ...ctx, result: { ...page.value, recordsActor: trash.recordsActor } });
   });
 }
 
 export function loadTrashStep(content: Instance) {
   return stepFactory((arg: string) => {
-    const { type, kind } = argumentOf(content, "loadTrash", arg, true);
+    const { type, kind } = argumentOf(content, "loadTrash", arg, ["kind"]);
     const trash = trashOf(content);
     return async (ctx: Context) => {
       const entryId = ctx.params.entry;
@@ -120,7 +127,7 @@ export function loadTrashStep(content: Instance) {
 
 export function requireRestorableStep(content: Instance) {
   return stepFactory((arg: string) => {
-    const { type } = argumentOf(content, "requireRestorable", arg, false);
+    const { type, live } = argumentOf(content, "requireRestorable", arg, ["liveField", "live"]);
     const trash = trashOf(content);
     return async (ctx: Context) => {
       const entryId = ctx.params.entry;
@@ -130,10 +137,13 @@ export function requireRestorableStep(content: Instance) {
       const entry: TrashEntry | null = read.value;
       if (entry === null || entry.type !== type) return ctx.fail("NOT_FOUND", `the trash of ${type} has no entry "${entryId}"`);
       const check: ImportCheck = ctx.importCheck ?? { status: "new" };
-      if (check.status === "conflict") return ctx.fail("CONFLICT", `${type}/${entry.documentId} cannot be restored: ${check.reason === "path" ? "its public path is taken or reserved" : "another entry holds a value that must be unique"}`, { reason: check.reason ?? "conflict", ...(check.existingId === undefined ? {} : { existingId: check.existingId }), ...(typeof check.path?.path === "string" ? { path: check.path.path } : {}), ...(check.path?.conflict ? { pathReason: check.path.conflict.reason } : {}) });
+      if (check.status === "conflict") return ctx.fail("CONFLICT", `${type}/${entry.documentId} cannot be restored: ${check.reason === "path" ? "its public path is taken or reserved" : "another entry holds a value that must be unique"}`, { reason: check.reason ?? "conflict", ...(check.existingId === undefined ? {} : { existingId: check.existingId }), ...(typeof check.path?.path === "string" ? { path: check.path.path } : {}), ...(check.path?.conflict ? { pathReason: check.path.conflict.reason } : {}), ...(check.path?.conflict?.id === undefined ? {} : { holderId: check.path.conflict.id }) });
       if (entry.kind === "document" && check.status !== "new") {
         const same = check.existingId === undefined || check.existingId === entry.documentId;
         return ctx.fail("CONFLICT", `${type}/${entry.documentId} cannot be restored: ${same ? "it exists again" : "another entry holds a value that must be unique"}`, { reason: same ? "exists" : "unique", existingId: check.existingId ?? entry.documentId });
+      }
+      if (live !== undefined && entry.kind === "document" && entry.fields[live.field] === live.value && !confirmed(ctx.query.confirmed)) {
+        return ctx.fail("CONFLICT", `${type}/${entry.documentId} is live and comes back live; restore it with confirmed=true`, { reason: "confirm", field: live.field, value: live.value });
       }
       return ok(ctx);
     };
@@ -142,7 +152,7 @@ export function requireRestorableStep(content: Instance) {
 
 export function dropTrashStep(content: Instance) {
   return stepFactory((arg: string) => {
-    const { type } = argumentOf(content, "dropTrash", arg, false);
+    const { type } = argumentOf(content, "dropTrash", arg, []);
     const trash = trashOf(content);
     return async (ctx: Context) => {
       const entryId = ctx.params.entry;
@@ -221,3 +231,15 @@ export const ITEM_SCHEMA: JsonSchema = {
   required: ["id", "type", "documentId", "kind", "locale", "fields", "deletedAt", "expiresAt", "deletedBy", "translations"],
 };
 
+
+export function anonymizeTrashActorStep(content: Instance) {
+  return async (ctx: Context) => {
+    const trash = content.trash;
+    if (trash === undefined) return ctx.fail("VALIDATION", "content.anonymizeTrashActor: the module has no trash; set trashRetentionDays in its config");
+    const id = ctx.params.id ?? (typeof ctx.payload.id === "string" ? ctx.payload.id : undefined);
+    if (id === undefined || id === "") return ctx.fail("VALIDATION", "content.anonymizeTrashActor: no user id in params.id or the event payload");
+    const changed = await trash.anonymizeActor(id);
+    if (isErr(changed)) return ctx.fail(changed.error);
+    return ok({ ...ctx, result: { entries: changed.value } });
+  };
+}

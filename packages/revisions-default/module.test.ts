@@ -531,12 +531,12 @@ describe("revisions/default: content writes without a revision step", () => {
       return createFakePersistence();
     },
   });
-  const bootWith = (pipelines: Record<string, string[]>) =>
+  const bootWith = (pipelines: Record<string, string[]>, trash = false) =>
     bootKestrel({
       config: {
         modules: [
           { use: "./persistence-fake.ts" },
-          { use: "@michaelthielemann/kestrel-content-default", config: { types: { pages: { kind: "multi", fields: { title: "text" } }, notes: { kind: "multi", fields: { title: "text" } } } } },
+          { use: "@michaelthielemann/kestrel-content-default", config: { types: { pages: { kind: "multi", fields: { title: "text" } }, notes: { kind: "multi", fields: { title: "text" } } }, ...(trash ? { trashRetentionDays: 30 } : {}) } },
           { use: "@michaelthielemann/kestrel-revisions-default", config: {} },
         ],
         triggers: [],
@@ -563,6 +563,33 @@ describe("revisions/default: content writes without a revision step", () => {
         message: 'pipeline "updatePage" runs content.update:pages without revisions.record:pages after it; a save through it records no revision',
       },
     ]);
+    await kestrel.stop();
+  });
+
+  it("warns for a purge of the content trash of a recorded type that drops no revisions", async () => {
+    const kestrel = await bootWith({
+      createPage: ["content.create:pages", "revisions.record:pages"],
+      purgePages: ["content.selectAllTrash:pages", "content.purgeTrash:pages"],
+      purgeNotes: ["content.selectAllTrash:notes", "content.purgeTrash:notes"],
+    }, true);
+    expect(kestrel.warnings.filter((warning) => warning.code === "module-warning")).toEqual([
+      {
+        code: "module-warning",
+        module: "revisions/default",
+        check: "write-without-revision",
+        pipeline: "purgePages",
+        message: 'pipeline "purgePages" runs content.purgeTrash:pages without revisions.removeTrashed:pages; the revisions of what it deletes for good stay',
+      },
+    ]);
+    await kestrel.stop();
+  });
+
+  it("stays silent for a purge that drops the revisions of what it deletes", async () => {
+    const kestrel = await bootWith({
+      createPage: ["content.create:pages", "revisions.record:pages"],
+      purgePages: ["content.selectAllTrash:pages", "revisions.removeTrashed:pages", "content.purgeTrash:pages"],
+    }, true);
+    expect(kestrel.warnings.filter((warning) => warning.code === "module-warning")).toEqual([]);
     await kestrel.stop();
   });
 

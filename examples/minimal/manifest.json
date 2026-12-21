@@ -1981,6 +1981,11 @@
               "minimum": 1,
               "description": "How many days content.trash and content.trashTranslation keep what they take out of a document before content.selectExpiredTrash selects it for content.purgeTrash; without it the module has no trash and those steps refuse to boot"
             },
+            "trashRecordsActor": {
+              "type": "boolean",
+              "default": false,
+              "description": "Whether the trash records who deleted an entry, as its id and username; off by default, so a trash entry names no one. Needs trashRetentionDays"
+            },
             "unfilteredPipelines": {
               "type": "object",
               "additionalProperties": {
@@ -2192,6 +2197,17 @@
             "redacted": false
           },
           {
+            "path": "trashRecordsActor",
+            "type": "boolean",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": false,
+            "redacted": false,
+            "default": false
+          },
+          {
             "path": "unfilteredPipelines",
             "type": "record",
             "required": false,
@@ -2221,6 +2237,7 @@
         "content.loadTrash",
         "content.requireRestorable",
         "content.dropTrash",
+        "content.anonymizeTrashActor",
         "content.selectTrash",
         "content.selectAllTrash",
         "content.selectExpiredTrash",
@@ -14185,11 +14202,16 @@
             },
             "total": {
               "type": "number"
+            },
+            "recordsActor": {
+              "type": "boolean",
+              "description": "whether the entries record who deleted them (trashRecordsActor); without it every deletedBy is empty"
             }
           },
           "required": [
             "items",
-            "total"
+            "total",
+            "recordsActor"
           ]
         },
         "errors": {
@@ -14226,16 +14248,22 @@
       "factory": true,
       "description": {
         "effect": "read",
-        "summary": "Refuse to write back the entry of params.entry when importCheck names a conflict (a taken or reserved public path, a value that must be unique), or, for a deleted document, when it exists again",
+        "summary": "Refuse to write back the entry of params.entry when importCheck names a conflict (a taken or reserved public path, a value that must be unique), or, for a deleted document, when it exists again; with the argument liveField and live, also a document whose liveField holds live, unless the request carries confirmed",
         "reads": [
           "params.entry",
           "importCheck?"
         ],
         "writes": [],
+        "query": {
+          "confirmed": {
+            "type": "boolean",
+            "description": "admits a document the argument liveField and live mark as live"
+          }
+        },
         "errors": {
           "400": "missing entry",
           "404": "no such <arg> entry",
-          "409": "details.reason names why: path, unique, exists"
+          "409": "details.reason names why: path, unique, exists, confirm"
         },
         "atomicSafe": true
       }
@@ -14254,6 +14282,37 @@
         "errors": {
           "400": "missing entry",
           "404": "no such entry"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "content.anonymizeTrashActor",
+      "module": "content/default",
+      "factory": false,
+      "description": {
+        "effect": "write",
+        "summary": "Clear the recorded deleter of every trash entry that names the user in `params.id` or the event payload's `id`; the entries stay",
+        "reads": [
+          "params.id",
+          "payload"
+        ],
+        "writes": [
+          "result"
+        ],
+        "output": {
+          "type": "object",
+          "properties": {
+            "entries": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "entries"
+          ]
+        },
+        "errors": {
+          "400": "no user id, or the module has no trash"
         },
         "atomicSafe": true
       }

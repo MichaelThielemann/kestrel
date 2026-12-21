@@ -163,6 +163,8 @@ export interface ContentDefaultOptions {
   indexes?: TypeIndexes;
   /** Keeps what `content.trash` and `content.trashTranslation` take out of a document for this many days; without it the module has no trash. */
   trashRetentionDays?: number;
+  /** Records who deleted what the trash keeps; default `false`, so an entry names no one. */
+  trashRecordsActor?: boolean;
 }
 
 export async function createContentDefault(model: ContentModel, db: Persistence, now: () => number = Date.now, options: ContentDefaultOptions = {}): Promise<ContentDefault> {
@@ -600,7 +602,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
       update: (typeName, id, patch, options) => updateDocument(typeName, id, patch, options, options?.expectedUpdatedAt),
       removeTranslation: (typeName, id, locale, options) => removeTranslationOf(typeName, id, locale, options?.expectedUpdatedAt),
     },
-    ...(options.trashRetentionDays === undefined ? {} : { trash: createContentTrash(model, db, now, options.trashRetentionDays) }),
+    ...(options.trashRetentionDays === undefined ? {} : { trash: createContentTrash(model, db, now, options.trashRetentionDays, options.trashRecordsActor === true) }),
   };
   return api;
 }

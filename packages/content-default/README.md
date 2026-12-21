@@ -163,16 +163,23 @@ that belong to no locale and the fields of the default locale (else the first lo
 `translation` entry per further locale, which belongs to it. `content.trashTranslation:<type>` runs in front of
 `content.removeTranslation:<type>` and keeps the localized fields of that locale as one entry of its own. Both
 share one atomic group with the removal, so a refused removal keeps nothing. The entries live in the persistence
-collection `content_trash`, a name no type may take, and record who deleted (`identity`, else anonymous), when, and
-`expiresAt`, `trashRetentionDays` later. `content.listTrash:<type>` answers a page, newest first, of the deleted
-documents and of the translations removed from a stored one, with the plain fields (text, slug, enum, number,
-boolean, date, ref) as they were and the translation entries of each deleted document.
+collection `content_trash`, a name no type may take, and record when it was deleted and `expiresAt`,
+`trashRetentionDays` later. Who deleted (the identity's id and username) is recorded only with
+`trashRecordsActor: true`, default `false`, because the trash would otherwise keep a person's name for as long as
+the entry stays; without it every `deletedBy` is empty. `content.anonymizeTrashActor` clears the recorded deleter of
+every entry that names the user in `params.id` or the event payload's `id`, for a pipeline on `user.deleted`.
+`content.listTrash:<type>` answers a page, newest first, of the deleted documents and of the translations removed
+from a stored one, with the plain fields (text, slug, enum, number, boolean, date, ref) as they were, the
+translation entries of each deleted document and `recordsActor`, whether the entries record their deleter.
 
 An entry is written back with the steps that import a document, so nothing new decides what may be written:
 `content.loadTrash:<type>?kind=document` (or `kind=translation`) puts the entry of `params.entry` in the body and sets
 `params.id` to its document, `content.planImport:<type>` and, for a routed type, `site.planImport:<type>` compare it
 with what is stored, `content.requireRestorable:<type>` refuses a conflict (`409`, `details.reason` `path`,
-`unique` or `exists`), then the write of the pipeline (`content.createWithId` for a document, `content.update` for a
+`unique` or `exists`; for `path` with the `path`, its `pathReason` and, when another document holds it, its
+`holderId`). With `?liveField=<field>&live=<value>` it also refuses a deleted document whose field holds that value,
+because it would come back live: `409` with `details.reason` `confirm`, unless the request carries `?confirmed=true`.
+Then the write of the pipeline (`content.createWithId` for a document, `content.update` for a
 translation, with its reference check, index steps and revision record) and `content.dropTrash:<type>`, which
 removes the entry and leaves the translation entries of a restored document as entries of their own to restore.
 `content.selectTrash:<type>` (body `ids`, up to 200; the translation entries of each deleted document come along),
@@ -198,6 +205,7 @@ rewriting (see site-default), versioning.
 | `indexes` | record | no | `{}` |
 | `liveWhen` | record | no | `{}` |
 | `trashRetentionDays` | integer | no | – |
+| `trashRecordsActor` | boolean | no | `false` |
 | `unfilteredPipelines` | record | no | `{}` |
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
@@ -217,10 +225,11 @@ rewriting (see site-default), versioning.
 | `content.markTranslationCurrent:<arg>` | State that one translation of a <arg> (locale from the route or ?locale=) is up to date with the default locale; the content and the document's updatedAt stay as they are. Answers the new state. A stored updatedAt other than expectedUpdatedAt answers 409 | `params.id` | `result` | ?locale: "de" \| "en", expectedUpdatedAt: integer | { id: string, source: string, sourceChangedAt: number \| null, locales: object, … } | 400 unknown locale, the default locale, or missing id; 404 document or translation not found; 409 the stored updatedAt differs from expectedUpdatedAt | – | yes |
 | `content.trash:<arg>` | Keep the stored <arg> document of params.id, every locale of it, in the trash; the document stays until a step removes it | `params.id`, `identity?` | – | – | – | 400 missing id; 404 not found | – | yes |
 | `content.trashTranslation:<arg>` | Keep one locale of the stored <arg> document of params.id in the trash; a locale that holds nothing keeps nothing | `params.id`, `params.locale?`, `identity?` | – | ?locale: "de" \| "en" | – | 400 missing id or locale, or an unknown locale; 404 not found | – | yes |
-| `content.listTrash:<arg>` | One page of the <arg> trash, newest first: a deleted document, with the entries of its other locales, or a translation removed from a document | – | `result` | ?limit: integer, offset: integer | { items: object[], total: number, … } | 400 invalid limit or offset | – | yes |
+| `content.listTrash:<arg>` | One page of the <arg> trash, newest first: a deleted document, with the entries of its other locales, or a translation removed from a document | – | `result` | ?limit: integer, offset: integer | { items: object[], total: number, recordsActor: boolean, … } | 400 invalid limit or offset | – | yes |
 | `content.loadTrash:<arg>` | Put the trash entry of params.entry into the body and set params.id to its document, so the steps behind it write it back like a save; the entry stays until content.dropTrash | `params.entry` | `params.id`, `body`, `payload` | – | – | 400 missing entry; 404 no such entry of this type and kind | – | yes |
-| `content.requireRestorable:<arg>` | Refuse to write back the entry of params.entry when importCheck names a conflict (a taken or reserved public path, a value that must be unique), or, for a deleted document, when it exists again | `params.entry`, `importCheck?` | – | – | – | 400 missing entry; 404 no such <arg> entry; 409 details.reason names why: path, unique, exists | – | yes |
+| `content.requireRestorable:<arg>` | Refuse to write back the entry of params.entry when importCheck names a conflict (a taken or reserved public path, a value that must be unique), or, for a deleted document, when it exists again; with the argument liveField and live, also a document whose liveField holds live, unless the request carries confirmed | `params.entry`, `importCheck?` | – | ?confirmed: boolean | – | 400 missing entry; 404 no such <arg> entry; 409 details.reason names why: path, unique, exists, confirm | – | yes |
 | `content.dropTrash:<arg>` | Remove the <arg> entry of params.entry once it is written back; the entries of a restored document's other locales stay as translations to restore | `params.entry` | – | – | – | 400 missing entry; 404 no such entry | – | yes |
+| `content.anonymizeTrashActor` | Clear the recorded deleter of every trash entry that names the user in `params.id` or the event payload's `id`; the entries stay | `params.id`, `payload` | `result` | – | { entries: number, … } | 400 no user id, or the module has no trash | – | yes |
 | `content.selectTrash:<arg>` | Select the <arg> trash entries of body.ids, and those of the other locales of each deleted document among them, into result.entries for content.purgeTrash, reporting the unknown ids in result.skipped | – | `result` | { ids: string[] } | { entries: object[], skipped: object[], … } | 400 body.ids must list 1 to 200 entry ids | – | yes |
 | `content.selectAllTrash:<arg>` | Select every <arg> trash entry into result.entries for content.purgeTrash | – | `result` | – | { entries: object[], skipped: object[], … } | – | – | yes |
 | `content.selectExpiredTrash:<arg>` | Select the <arg> trash entries whose trashRetentionDays have run out into result.entries for content.purgeTrash | – | `result` | – | { entries: object[], skipped: object[], … } | – | – | yes |

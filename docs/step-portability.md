@@ -121,6 +121,7 @@ prefix).
 | `content.loadTrash` | none |
 | `content.requireRestorable` | none |
 | `content.dropTrash` | none |
+| `content.anonymizeTrashActor` | none |
 | `content.selectTrash` | none |
 | `content.selectAllTrash` | none |
 | `content.selectExpiredTrash` | none |

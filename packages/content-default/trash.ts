@@ -86,6 +86,8 @@ export interface TrashSelection {
 /** The trash of `content/default`: neither it nor its storage is part of `content@1`. */
 export interface ContentTrash {
   retentionDays: number;
+  /** Whether an entry records who deleted it; without it every entry's `deletedBy` is `{ id: null, name: null }`. */
+  recordsActor: boolean;
   /** Keeps the stored document `id` of `type`, every locale of it, as entries; the document stays until it is removed. */
   trash(type: string, id: string, by: TrashActor): Promise<Result<TrashRef, ContentError>>;
   /** Keeps the localized fields of one locale of a stored document as an entry; `null` when the locale holds nothing. */
@@ -102,6 +104,8 @@ export interface ContentTrash {
   purge(ids: readonly string[]): Promise<Result<number, ContentError>>;
   /** The number of entries of `type` that a list shows. */
   count(type: string): Promise<Result<number, ContentError>>;
+  /** Clears the recorded deleter of every entry that names `userId`; answers how many entries it changed. */
+  anonymizeActor(userId: string): Promise<Result<number, ContentError>>;
 }
 
 interface Row extends Document {
@@ -144,7 +148,7 @@ function chunks<T>(items: readonly T[], size: number): T[][] {
   return out;
 }
 
-export function createContentTrash(model: ContentModel, db: Persistence, now: () => number, retentionDays: number): ContentTrash {
+export function createContentTrash(model: ContentModel, db: Persistence, now: () => number, retentionDays: number, recordsActor = false): ContentTrash {
   const locales = model.locales ?? [];
   const defaultLocale = model.defaultLocale;
 
@@ -186,8 +190,8 @@ export function createContentTrash(model: ContentModel, db: Persistence, now: ()
     fields,
     deletedAt: at,
     expiresAt: at + retentionDays * DAY_MS,
-    deletedById: by.id ?? "",
-    deletedByName: by.name ?? "",
+    deletedById: recordsActor ? (by.id ?? "") : "",
+    deletedByName: recordsActor ? (by.name ?? "") : "",
   });
 
   const plain = (typeName: string, fields: Record<string, unknown>): Record<string, unknown> => {
@@ -213,6 +217,7 @@ export function createContentTrash(model: ContentModel, db: Persistence, now: ()
 
   return {
     retentionDays,
+    recordsActor,
 
     async trash(typeName, id, by) {
       if (typeOf(typeName).kind !== "multi") throw new Error(`content/default: trash() is only for multi types, "${typeName}" is single`);
@@ -329,6 +334,10 @@ export function createContentTrash(model: ContentModel, db: Persistence, now: ()
     async count(typeName) {
       typeOf(typeName);
       return db.count(TRASH_COLLECTION, { type: typeName, parentEntry: NO_PARENT });
+    },
+
+    async anonymizeActor(userId) {
+      return db.updateMany(TRASH_COLLECTION, { deletedById: userId }, { deletedById: "", deletedByName: "" });
     },
   };
 }
