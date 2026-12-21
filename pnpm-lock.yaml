@@ -841,6 +841,9 @@ importers:
       '@michaelthielemann/kestrel-contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@michaelthielemann/kestrel-validate-jsonschema':
+        specifier: workspace:*
+        version: link:../validate-jsonschema
       vitest:
         specifier: ^4.1.12
         version: 4.1.12(@types/node@22.20.7)(jsdom@30.1.3)(vite@8.4.2(@types/node@22.20.7)(yaml@2.9.1))
@@ -977,6 +980,9 @@ importers:
       '@michaelthielemann/kestrel-references-default':
         specifier: workspace:*
         version: link:../references-default
+      '@michaelthielemann/kestrel-validate-jsonschema':
+        specifier: workspace:*
+        version: link:../validate-jsonschema
       '@michaelthielemann/kestrel-workflow-default':
         specifier: workspace:*
         version: link:../workflow-default

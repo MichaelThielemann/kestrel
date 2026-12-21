@@ -24,6 +24,13 @@ used by the editor for UX and by Kestrel for enforcement.
 Besides the formats of `ajv-formats` the check knows `html` (accepts any string, marks the positions
 `validate.sanitize` rewrites) and `timezone` (a string that names an IANA time zone as the running Node's
 `Intl.DateTimeFormat` accepts it, aliases included, a UTC offset such as `+02:00` and a name spelled in another case than `Europe/Berlin` refused).
+Every keyword is evaluated on every path that runs the step, so a bound in a schema (`maxLength`, `minimum`,
+`maximum`, `maxItems`) also holds when a revision is restored and when a derived import or check pipeline of
+`transfer-default` writes an entry: a stored value above the bound is refused with the target (`pages.score`) in
+the message and, for a problem at the field's root, in `details.fields`, never skipped silently. The import report
+marks such an entry `invalid` in the check pass and names the field in its failure. A schema that wraps its type in
+`anyOf` with a `null` branch reports the problem of the null branch (`must be null`) next to the real one; write
+`"type": ["string", "null"]` to get one problem per violation.
 `validate.sanitize:<type>.<field>` rewrites strings at schema positions marked `format: "html"`
 through an allowlist (`HTML_ALLOWLIST` in `sanitize.ts`: text/list/table tags, `a[href|title|target|rel]`,
 `img[src|alt|…]`, `id`/`class`/`lang`/`dir` on every element, schemes http/https/mailto/tel/kestrel,

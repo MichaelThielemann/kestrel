@@ -772,6 +772,10 @@ section and later are checked against the rule reference.
 
 ### Changed
 
+- `validate-jsonschema`, `revisions-default`, `transfer-default`: the README of `validate-jsonschema` states that the bounds a
+  schema sets (`maxLength`, `minimum`, `maximum`, `maxItems`) hold on every path that runs `validate.check`, a restore of a
+  stored revision and a derived import or check pipeline included, and that a stored value above one is refused with the
+  field in the message, never skipped. Tests cover the restore and the import.
 - `authn-single`, `authn-multi`: `describe()` declares the claims of the identity that `login` returns: `roles` (a list of
   strings) for `authn-single`, `username` and `roles` for `authn-multi`, all required. Further claims stay allowed.
 - `upgrade`: the info rule `delivery/dependents` also names a pipeline that runs `delivery.checkBuild` without

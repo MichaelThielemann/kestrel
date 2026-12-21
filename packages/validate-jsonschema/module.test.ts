@@ -123,3 +123,44 @@ describe("validate/jsonschema steps via runPipeline", () => {
     expect(res.result).toEqual({ comment: 5 });
   });
 });
+
+describe("validate/jsonschema steps: configured field bounds", () => {
+  const schemas = {
+    "pages.title": { type: ["string", "null"], maxLength: 5 },
+    "pages.score": { type: ["number", "null"], minimum: 1, maximum: 10 },
+    "pages.tags": { type: ["array", "null"], items: { type: "string" }, maxItems: 2 },
+  };
+
+  async function check(target: string, value: unknown) {
+    const validator = await makeInstance(schemas);
+    return runPipeline(pipeline(`validate.check:${target}`), { body: { [target.slice("pages.".length)]: value } }, { modules: [{ module, instance: validator }] });
+  }
+
+  it("refuses a text longer than maxLength and names the field in the message and in details.fields", async () => {
+    const refused = await check("pages.title", "too long");
+    expect(refused.status).toBe(400);
+    expect(refused.code).toBe("VALIDATION");
+    expect(refused.error).toContain("pages.title");
+    expect(refused.details).toMatchObject({ fields: [{ field: "title", message: "must NOT have more than 5 characters" }] });
+    expect((await check("pages.title", "short")).status).toBe(200);
+  });
+
+  it("refuses a number outside minimum and maximum on both sides", async () => {
+    for (const value of [0, 11]) {
+      const refused = await check("pages.score", value);
+      expect(refused.status).toBe(400);
+      expect(refused.error).toContain("pages.score");
+    }
+    expect((await check("pages.score", 1)).status).toBe(200);
+    expect((await check("pages.score", 10)).status).toBe(200);
+  });
+
+  it("refuses a list with more entries than maxItems and passes null", async () => {
+    const refused = await check("pages.tags", ["a", "b", "c"]);
+    expect(refused.status).toBe(400);
+    expect(refused.error).toContain("pages.tags");
+    expect(refused.details).toMatchObject({ fields: [{ field: "tags", message: "must NOT have more than 2 items" }] });
+    expect((await check("pages.tags", ["a", "b"])).status).toBe(200);
+    expect((await check("pages.tags", null)).status).toBe(200);
+  });
+});

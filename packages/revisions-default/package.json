@@ -42,6 +42,7 @@
     "@michaelthielemann/kestrel": "workspace:*",
     "@michaelthielemann/kestrel-contracts": "workspace:*",
     "@michaelthielemann/kestrel-content-default": "workspace:*",
+    "@michaelthielemann/kestrel-validate-jsonschema": "workspace:*",
     "vitest": "^4.1.12"
   },
   "repository": {
