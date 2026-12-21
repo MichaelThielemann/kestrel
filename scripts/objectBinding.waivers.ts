@@ -33,6 +33,7 @@ export const OBJECT_BINDING_REGISTRY: Record<string, ObjectBindingDisposition> =
 
   [key("content/default", "get")]: { kind: "waiver", reason: "the only request-controlled value beside params.id is the query locale, not an object id." },
   [key("content/default", "update")]: { kind: "waiver", reason: "the input schema is the document's own fields; a reference to another document is validated by references-default, not by content itself." },
+  [key("content/default", "expect")]: { kind: "waiver", reason: "params.id names the only document compared with, and the step writes nothing." },
   [key("content/default", "removeTranslation")]: { kind: "waiver", reason: "the only request-controlled value beside params.id is the query locale, not an object id." },
   [key("content/default", "markTranslationCurrent")]: { kind: "waiver", reason: "the only request-controlled value beside params.id is the query locale, not an object id." },
   [key("content/default", "requireRestorable")]: { kind: "waiver", reason: "params.entry is checked against the type of the step's argument before anything is read from it, and the only other request-controlled value is the boolean query confirmed." },
