@@ -75,12 +75,19 @@ session steps every authn module registers the same way (`identifyUser`, `requir
 `hashPasswordAsync` write `scrypt2$<N>$<r>$<p>$<salt>$<hash>` or, with `{ format: "scrypt" }`, the three-part
 `scrypt$<salt>$<hash>`; `checkPasswordHash` reads either without throwing and says why a hash checks no password,
 a three-part one with further parts included; `verifyPassword` and `verifyPasswordAsync` answer `false` for such a hash.
-`helpers/process-lock` and `helpers/restore-sidecar` hold what the SQLite storage modules (`persistence-sqlite`,
-`replication-sqlite`, `backup-blobstore`) share on a database file. `lockDatabaseFile(file, module,
-allowConcurrentProcesses)` takes the instance lock for a module and answers a `ProcessLock`; modules that name the same
-file in one process must agree on `allowConcurrentProcesses`, which they do through one process-wide map under
-`Symbol.for("kestrel.instanceLocks.claims")` that every copy of the helper shares. `withLockHealth` adds the lock's state
-to a module's own health. `restoreSidecar(file)` names the sidecar `<file>.restored-at` that a restoring module writes
+`helpers/instance-lock`, `helpers/process-lock` and `helpers/restore-sidecar` hold what the SQLite storage modules
+(`persistence-sqlite`, `replication-sqlite`, `backup-blobstore`) share on a database file. `acquireInstanceLock(file,
+{ module, optOut })` takes the lock that keeps a second process off the file: an exclusive SQLite transaction on
+`<file>.instance-lock` (see `instanceLockFile` of `@michaelthielemann/kestrel/instanceLock`) that the operating system
+holds for the process, with the holder's host, PID and start time beside it in `<file>.instance-lock.info`. It answers
+an `InstanceLock` whose `health()` reports a deleted or replaced lock file as `restartRequired`, refuses with
+`instance-locked` naming the holder, and refuses while a `<file>.instance` heartbeat file of Kestrel 6 is younger than
+its TTL. Holders in one process share the lock through a process-wide map under `Symbol.for("kestrel.instanceLocks")`
+that every copy of the helper shares. `lockDatabaseFile(file, module, allowConcurrentProcesses)` takes it for a module
+and answers a `ProcessLock`; modules that name the same file in one process must agree on `allowConcurrentProcesses`,
+which they do through a second process-wide map under `Symbol.for("kestrel.instanceLocks.claims")`. `withLockHealth`
+adds the lock's state to a module's own health. `testing/foreignLock` (`holdForeignLock(file)`, `endForeignLocks()`) starts a second process that holds the lock on a
+file, for tests of code that has to refuse beside one or to survive its loss. `restoreSidecar(file)` names the sidecar `<file>.restored-at` that a restoring module writes
 next to the file: `{ "restoredAtBootStartedAt": <epoch ms>, "reported"?: true, "placed"?: { "generation", "nonce",
 "origin" } }`, with `reported` when the restored file can be older than what was derived from the database before it
 and `placed` for a reported restore from a generation that no `applied.json` acknowledges yet. `markRestoredThisBoot`

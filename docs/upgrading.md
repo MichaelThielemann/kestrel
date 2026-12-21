@@ -288,7 +288,7 @@ A second run finds nothing to do and changes nothing. A run that stops part-way,
 or a killed process, leaves the copy in a state the next run continues from; nothing of what it
 already did is undone, and the result is the same as that of an uninterrupted run. The command
 neither takes nor honours the instance lock that `persistence-sqlite`, `replication-sqlite` and
-`backup-blobstore` take on their database file: a `<file>.instance` that the stopped instance left next to the copy does not stop it, and it says
+`backup-blobstore` take on their database file: a `<file>.instance-lock` or `<file>.instance` that the stopped instance left next to the copy does not stop it, and it says
 so. Make sure no process uses the copy while it runs.
 
 ### SVG files
@@ -564,6 +564,26 @@ runs no step. Before, it logged a warning and ran the pipeline against modules t
 Search for `.run(` calls that can outlive the shutdown, such as timers, signal handlers and queue consumers of
 the host, and stop them before `stop()` or treat the `503` as the end of the work. Runs that start while `stop()`
 is still draining are accepted as before.
+
+### The instance lock
+
+The lock that keeps a second process off a SQLite database file is held by the operating system from 7.0: the files
+`<file>.instance-lock` and `<file>.instance-lock.info` replace the heartbeat file `<file>.instance`, and a killed process
+no longer leaves a lock to wait out. A process of 6.x does not see the new lock, and 7.0 does not see a running 6.x
+process's heartbeat unless the file is there, so 7.0 refuses to start with `instance-locked` while a `<file>.instance`
+whose last heartbeat is younger than its TTL (60 s by default) lies next to the database. Stop the 6.x process before
+the first start of 7.0, and never run both on one file. A `<file>.instance` that a killed 6.x process left behind
+counts as abandoned once its TTL has passed and can be deleted.
+
+Copy and backup scripts that leave `<file>.instance` out leave out `<file>.instance-lock` and `<file>.instance-lock.info`
+as well; the lock needs a local disk. A module of yours that calls `acquireInstanceLock` imports it from
+`@michaelthielemann/kestrel-contracts/helpers/instance-lock` instead of `@michaelthielemann/kestrel/instanceLock` and no
+longer passes `ttlMs` or `heartbeatMs`. The replication note code `lock-heartbeat-failed` is `lock-check-failed`.
+
+Keep one copy of the core in the process. A second, 6.x copy of `@michaelthielemann/kestrel` next to the 7.0 one, a
+broken install that package managers can produce, shares the process-wide registry of lock holders with it and
+misreads the 7.0 holders, so a 7.0 holder is dropped from the registry and the process counts its shares wrongly. `npm ls
+@michaelthielemann/kestrel` must list one version.
 
 ### Cron expressions
 

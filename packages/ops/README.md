@@ -209,9 +209,9 @@ eventually consistent never serves a stale version of any of them. `manifest.jso
 without one is incomplete.
 
 The database comes from the replica, rebuilt from the newest generation, so it is the state the app shipped,
-not a file copied from a disk. The instance-lock file a running app keeps next to its database
-(`instanceLockFile()` of `@michaelthielemann/kestrel/instanceLock`) is therefore never part of a backup, and no
-restore writes or removes it: the `local` target places a restored database as `<file>.restore` and the app
+not a file copied from a disk. The instance-lock files a running app keeps next to its database
+(`instanceLockFile()` of `@michaelthielemann/kestrel/instanceLock` and the `.info` file beside it) are therefore never part of a backup, and no
+restore writes or removes them: the `local` target places a restored database as `<file>.restore` and the app
 applies it at its next start. The originals are the keys the media rows reference, copied server-side into
 `objects/` through the admin client of `kestrel-blobstore-s3` (`createS3Admin().copy` with `ifMatch` set to the
 listed ETag): the store refuses the copy when the original changed in between, a store that ignores

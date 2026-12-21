@@ -4973,7 +4973,7 @@
                       "sync-behind",
                       "other-writer",
                       "database-size",
-                      "lock-heartbeat-failed",
+                      "lock-check-failed",
                       "lock-lost"
                     ]
                   },
@@ -36012,7 +36012,7 @@
                           "sync-behind",
                           "other-writer",
                           "database-size",
-                          "lock-heartbeat-failed",
+                          "lock-check-failed",
                           "lock-lost"
                         ]
                       },

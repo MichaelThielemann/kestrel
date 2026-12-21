@@ -1,10 +1,12 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BLOBSTORE, type Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
+import { acquireInstanceLock } from "@michaelthielemann/kestrel-contracts/helpers/instance-lock";
+import { endForeignLocks, holdForeignLock } from "@michaelthielemann/kestrel-contracts/testing/foreignLock";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Step } from "@michaelthielemann/kestrel/context";
 import type { Contract } from "@michaelthielemann/kestrel/defineContract";
@@ -12,7 +14,7 @@ import type { Manifest, RunEndEvent, RunObserver } from "@michaelthielemann/kest
 import type { Deps, Introspection } from "@michaelthielemann/kestrel/defineModule";
 import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
 import { failure, isKestrelBootError } from "@michaelthielemann/kestrel/errors";
-import { acquireInstanceLock, instanceLockFile, type InstanceLock } from "@michaelthielemann/kestrel/instanceLock";
+import { instanceLockFile, type InstanceLock } from "@michaelthielemann/kestrel/instanceLock";
 import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, ok } from "@michaelthielemann/kestrel/result";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
@@ -983,13 +985,6 @@ function lockFileOf(file: string): string {
   return path;
 }
 
-function holdForeignLock(file: string): string {
-  const now = new Date().toISOString();
-  const content = JSON.stringify({ instanceId: randomUUID(), pid: 4242, pidNamespace: "pid:[4026530001]", processStart: "1", clockStart: 1, bootId: randomUUID(), host: "other-host", startedAt: now, heartbeatAt: now, ttlMs: 60_000, threads: { [randomUUID()]: now } });
-  writeFileSync(lockFileOf(file), content);
-  return content;
-}
-
 function checksums(paths: readonly string[]): Record<string, string | null> {
   return Object.fromEntries(paths.map((path) => [path, existsSync(path) ? createHash("sha256").update(readFileSync(path)).digest("hex") : null]));
 }
@@ -1005,7 +1000,9 @@ function failureOf(promise: Promise<unknown>): Promise<unknown> {
 
 describe("replication/sqlite instance lock", () => {
   const shares: InstanceLock[] = [];
-  afterEach(() => {
+  afterEach(async () => {
+    vi.useRealTimers();
+    await endForeignLocks();
     for (const share of shares.splice(0)) share.release();
   });
 
@@ -1017,7 +1014,7 @@ describe("replication/sqlite instance lock", () => {
     app.prepare("INSERT INTO t (v) VALUES ('live')").run();
     writeFileSync(`${file}.restore`, image(2));
     writeFileSync(`${file}.restored-at`, JSON.stringify({ at: 1 }));
-    holdForeignLock(file);
+    const holder = await holdForeignLock(file);
     const files = [file, `${file}-wal`, `${file}-shm`, `${file}.restore`, `${file}.restored-at`];
     const before = checksums(files);
     const blobs = readsOf(fakeBlobs());
@@ -1026,13 +1023,13 @@ describe("replication/sqlite instance lock", () => {
     const error = await failureOf(module.setup(configSchema.parse({ file }), moduleDeps(blobs, dir, Date.now())));
 
     expect(error).toMatchObject({ code: "instance-locked", module: "replication/sqlite" });
-    expect(String(error)).toContain('host "other-host", pid 4242');
+    expect(String(error)).toContain(`host "${holder.host}", pid ${holder.pid}`);
     expect(checksums(files)).toEqual(before);
     expect(Object.values(before).every((sum) => sum !== null)).toBe(true);
     expect(blobs.keys).toEqual([]);
     app.close();
 
-    rmSync(lockFileOf(file));
+    await holder.release();
     const instance = boundaryCast<Replication>(await module.setup(configSchema.parse({ file }), moduleDeps(blobs, dir, Date.now())), "host");
     open.push(instance);
     expect(existsSync(`${file}.restore`)).toBe(false);
@@ -1042,20 +1039,21 @@ describe("replication/sqlite instance lock", () => {
   it("refuses a file another process holds before it rebuilds the missing file from the replica, creating no file", async () => {
     const dir = freshDir();
     const file = join(dir, "live.db");
-    holdForeignLock(file);
+    await holdForeignLock(file);
     const blobs = readsOf(fakeBlobs());
     place(blobs, "20260101T000000Z", 3, null);
 
     expect(await failureOf(module.setup(configSchema.parse({ file, restoreOnStart: true }), moduleDeps(blobs, freshDir(), Date.now())))).toMatchObject({ code: "instance-locked" });
 
-    expect(readdirSync(dir)).toEqual(["live.db.instance"]);
+    expect(readdirSync(dir).sort()).toEqual(["live.db.instance-lock", "live.db.instance-lock.info"]);
     expect(blobs.keys).toEqual([]);
   });
 
   it("starts beside another process's lock with allowConcurrentProcesses and leaves that lock as it is", async () => {
     const dir = freshDir();
     const file = join(dir, "live.db");
-    const held = holdForeignLock(file);
+    await holdForeignLock(file);
+    const held = readFileSync(`${lockFileOf(file)}.info`, "utf8");
     const blobs = fakeBlobs();
     place(blobs, "20260101T000000Z", 3, null);
 
@@ -1063,7 +1061,7 @@ describe("replication/sqlite instance lock", () => {
     expect(rowsIn(file)).toBe(3);
     await module.teardown!(instance);
 
-    expect(readFileSync(lockFileOf(file), "utf8")).toBe(held);
+    expect(readFileSync(`${lockFileOf(file)}.info`, "utf8")).toBe(held);
   });
 
   it("gives the lock up when it refuses to start for another reason", async () => {
@@ -1117,16 +1115,17 @@ describe("replication/sqlite instance lock", () => {
     expect(existsSync(lockFileOf(file))).toBe(true);
   });
 
-  it("reports a lock that another instance took over as needing a restart", async () => {
+  it("reports a lock file that was deleted as needing a restart", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     const dir = freshDir();
     const file = join(dir, "live.db");
-    shares.push(acquireInstanceLock(file, { module: "test", ttlMs: 300, heartbeatMs: 100 }));
+    shares.push(acquireInstanceLock(file, { module: "test" }));
     const instance = boundaryCast<Replication>(await module.setup(configSchema.parse({ file, restoreOnStart: false }), moduleDeps(fakeBlobs(), dir, Date.now())), "host");
     open.push(instance);
     expect(module.health!(instance)).toMatchObject({ ok: true });
 
-    holdForeignLock(file);
-    await new Promise((resolve) => setTimeout(resolve, 350));
+    rmSync(lockFileOf(file));
+    vi.advanceTimersByTime(5_000);
 
     expect(module.health!(instance)).toMatchObject({ ok: false, restartRequired: true });
   });
@@ -1451,13 +1450,13 @@ describe("replication/sqlite readStatus notes", () => {
     expect(status.note).toBe(status.notes[0]?.text);
   });
 
-  it("codes a failed lock heartbeat as lock-heartbeat-failed after the notes of the replication", async () => {
+  it("codes a failed lock check as lock-check-failed after the notes of the replication", async () => {
     const { instance } = await boot();
     await runPipeline(definePipeline({ name: "snapshot", steps: ["replication.snapshot"] }), {}, { modules: [{ module, instance }] });
     await runPipeline(definePipeline({ name: "prepareRestore", steps: ["replication.prepareRestore"] }), { body: {} }, { modules: [{ module, instance }] });
-    lockHealth(instance, { ok: true, note: "the heartbeat of the lock could not be written: disk full" });
+    lockHealth(instance, { ok: true, note: "the instance lock could not be checked: disk full" });
     const status = await statusOf(instance);
-    expect(status.notes.map((note) => note.code)).toEqual(["restore-prepared", "lock-heartbeat-failed"]);
+    expect(status.notes.map((note) => note.code)).toEqual(["restore-prepared", "lock-check-failed"]);
     expect(status.note).toBe(status.notes.map((note) => note.text).join("; "));
   });
 
@@ -1479,7 +1478,7 @@ describe("replication/sqlite readStatus notes", () => {
         await runPipeline(definePipeline({ name: "snapshot", steps: ["replication.snapshot"] }), {}, { modules: [{ module, instance }] });
         await runPipeline(definePipeline({ name: "prepareRestore", steps: ["replication.prepareRestore"] }), { body: {} }, { modules: [{ module, instance }] });
       }
-      for (const health of [{ ok: true }, { ok: true, note: "the heartbeat could not be written" }, { ok: false, restartRequired: true, reason: "the lock is gone" }] as const) {
+      for (const health of [{ ok: true }, { ok: true, note: "the lock could not be checked" }, { ok: false, restartRequired: true, reason: "the lock is gone" }] as const) {
         lockHealth(instance, health);
         expect((await statusOf(instance)).note).toBe(healthNote());
       }
@@ -1491,6 +1490,6 @@ describe("replication/sqlite readStatus notes", () => {
     const output = module.describe?.(instance).readStatus?.output;
     expect(output).toMatchObject({ properties: { notes: { type: "array", items: { properties: { code: { enum: Object.keys(REPLICATION_NOTE_CODES) } } } } }, required: expect.arrayContaining(["notes"]) as unknown });
     expect(Object.values(REPLICATION_NOTE_CODES).every((situation) => situation.length > 0)).toBe(true);
-    expect(Object.keys(REPLICATION_NOTE_CODES).sort()).toEqual(["database-size", "empty-start", "lock-heartbeat-failed", "lock-lost", "other-writer", "restore-prepared", "sync-behind"]);
+    expect(Object.keys(REPLICATION_NOTE_CODES).sort()).toEqual(["database-size", "empty-start", "lock-check-failed", "lock-lost", "other-writer", "restore-prepared", "sync-behind"]);
   });
 });

@@ -92,14 +92,14 @@ instance with an empty disk: the staged restore is gone and `restoreOnStart` bri
 instead. Restore a deployed app there with `kestrel restore --backup <id>` of `kestrel-ops`.
 
 **One process per file.** The first thing `setup()` does is take the instance lock on `file`, the
-sidecar `<file>.instance` next to it: before it applies a pending restore or restores a missing file.
+lock `<file>.instance-lock` next to it, which the operating system holds for the process: before it applies a pending restore or restores a missing file.
 While another process holds the file, `setup()` fails with `instance-locked`, naming that process's
-host and PID for a readable lock (an unreadable lock file is named instead), and leaves `file`, its `-wal` and `-shm`, `.restore-pending`, `.restore-marker` and
-`.restored-at` as they are; with `restoreOnStart` it creates no file and reads no backup. The lock is
+host and PID, and leaves `file`, its `-wal` and `-shm`, `.restore-pending`, `.restore-marker` and
+`.restored-at` as they are; with `restoreOnStart` it creates no file and reads no backup. The lock files are
 never uploaded with a backup. `persistence/sqlite` and `replication/sqlite` on the same file in the
 same process share it, and teardown gives this module's share up; a `setup()` that fails gives it up
 before boot reports the failure. `health()` answers `{ ok: true }` while the lock holds and `ok: false`
-with `restartRequired: true` once another instance took it over. `allowConcurrentProcesses: true`
+with `restartRequired: true` once the lock file was deleted or replaced, or another instance is recorded as its holder. `allowConcurrentProcesses: true`
 skips the lock; it has to be set alike on every module that names the file, otherwise boot fails
 with `invalid-module-config`. This module is set up before `persistence/sqlite`, so with the option
 here and not there the mismatch shows only after this module has run without a lock, also beside a

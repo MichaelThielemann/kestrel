@@ -200,6 +200,8 @@ describe("createScratchCopy, inside a git repository", () => {
     await mkdir(join(dir, "data"), { recursive: true });
     await writeFile(join(dir, "data", "x.db.instance"), "{}");
     await writeFile(join(dir, "data", "x.db.instance.takeover"), "{}");
+    await writeFile(join(dir, "data", "x.db.instance-lock"), "");
+    await writeFile(join(dir, "data", "x.db.instance-lock.info"), "{}");
 
     const scratch = await createScratchCopy(dir);
     cleanupDirs.push(scratch.dir);
@@ -207,6 +209,8 @@ describe("createScratchCopy, inside a git repository", () => {
     expect(existsSync(join(scratch.dir, "kestrel.config.ts"))).toBe(true);
     expect(existsSync(join(scratch.dir, "data", "x.db.instance"))).toBe(false);
     expect(existsSync(join(scratch.dir, "data", "x.db.instance.takeover"))).toBe(false);
+    expect(existsSync(join(scratch.dir, "data", "x.db.instance-lock"))).toBe(false);
+    expect(existsSync(join(scratch.dir, "data", "x.db.instance-lock.info"))).toBe(false);
   });
 
   it("leaves tracked secrets, database files and oversized files out of the copy", async () => {

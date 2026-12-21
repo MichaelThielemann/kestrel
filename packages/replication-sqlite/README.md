@@ -228,7 +228,7 @@ last successful sync, so alert on the note or on failed runs of the sync pipelin
 succeeds again. Before the second call there is no gap to compare with, and no note.
 
 Each hint has a stable code: `restore-prepared`, `empty-start`, `sync-behind`, `other-writer`, `database-size`,
-`lock-heartbeat-failed` and, when the lock is lost, `lock-lost`. `replication.readStatus` returns them as `notes`, a
+`lock-check-failed` and, when the lock is lost, `lock-lost`. `replication.readStatus` returns them as `notes`, a
 list of `{ code, text }` in the order of the joined `note`; the module exports the codes as `REPLICATION_NOTE_CODES`.
 
 The note reaches an operator in two ways. `replication.readStatus` returns it as `note` (`null` when there is
@@ -422,17 +422,16 @@ generation before them. A replica written only by 5.x releases holds neither kin
 restores its newest generation as before.
 
 **One process per file.** The first thing `setup()` does is take the instance lock on `file`, the
-sidecar `<file>.instance` next to the database: before it applies a prepared restore, rebuilds a
+lock `<file>.instance-lock` next to the database, which the operating system holds for the process: before it applies a prepared restore, rebuilds a
 missing file or checks a skipped restore. While another process holds the file, `setup()` fails
-with `instance-locked`, naming that process's host and PID for a readable lock (an unreadable lock
-file is named instead), and leaves the database, its `-wal`,
+with `instance-locked`, naming that process's host and PID, and leaves the database, its `-wal`,
 `-shm`, `.restore` and `.restored-at` as they are; with `restoreOnStart` it creates no file. The
 lock is never part of a snapshot or segment, so a fresh disk that rebuilds the file from the replica
 takes a lock of its own. `persistence/sqlite` and `backup/blobstore` on the same file in the same
 process share the lock. Teardown gives it up only after the last WAL frames are shipped and the
 generation is sealed, and a `setup()` that fails gives it up before boot reports the failure.
-`health()` answers `ok: false` with `restartRequired: true` once another instance took the lock
-over. `allowConcurrentProcesses: true` skips the lock; it has to be set alike on every module that
+`health()` answers `ok: false` with `restartRequired: true` once the lock file was deleted or replaced, or
+another instance is recorded as its holder. `allowConcurrentProcesses: true` skips the lock; it has to be set alike on every module that
 names the file, otherwise boot fails with `invalid-module-config`. This module is set up before
 `persistence/sqlite`, so with the option here and not there the mismatch shows only after this
 module has run without a lock, also beside a process that holds one: it may have applied a

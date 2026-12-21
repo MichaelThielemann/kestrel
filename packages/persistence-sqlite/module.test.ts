@@ -1,17 +1,19 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { acquireInstanceLock } from "@michaelthielemann/kestrel-contracts/helpers/instance-lock";
+import { endForeignLocks, holdForeignLock } from "@michaelthielemann/kestrel-contracts/testing/foreignLock";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Contract } from "@michaelthielemann/kestrel/defineContract";
 import type { Deps } from "@michaelthielemann/kestrel/defineModule";
 import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
 import { isKestrelBootError } from "@michaelthielemann/kestrel/errors";
-import { acquireInstanceLock, instanceLockFile, type InstanceLock } from "@michaelthielemann/kestrel/instanceLock";
+import { instanceLockFile, type InstanceLock } from "@michaelthielemann/kestrel/instanceLock";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import type { PersistenceSqlite } from "./impl.ts";
@@ -159,7 +161,8 @@ describe("persistence/sqlite module via runPipeline", () => {
 const MODULE_URL = new URL("./module.ts", import.meta.url).href;
 const children: ChildProcess[] = [];
 const shares: InstanceLock[] = [];
-afterEach(() => {
+afterEach(async () => {
+  await endForeignLocks();
   for (const child of children.splice(0)) child.kill("SIGKILL");
   for (const share of shares.splice(0)) share.release();
 });
@@ -168,14 +171,6 @@ function lockFileOf(file: string): string {
   const path = instanceLockFile(file);
   if (path === undefined) throw new Error(`${file} names no lock file`);
   return path;
-}
-
-function holdForeignLock(file: string): string {
-  const now = new Date().toISOString();
-  const record = { instanceId: randomUUID(), pid: 4242, pidNamespace: "pid:[4026530001]", processStart: "1", clockStart: 1, bootId: randomUUID(), host: "other-host", startedAt: now, heartbeatAt: now, ttlMs: 60_000, threads: { [randomUUID()]: now } };
-  const content = JSON.stringify(record);
-  writeFileSync(lockFileOf(file), content);
-  return content;
 }
 
 function checksums(paths: readonly string[]): Record<string, string | null> {
@@ -249,21 +244,22 @@ describe("persistence/sqlite instance lock", () => {
   it("refuses before it creates the database file", async () => {
     const dir = tempDir();
     const file = join(dir, "app.db");
-    holdForeignLock(file);
+    await holdForeignLock(file);
 
     expect(await failureOf(setUp({ file }))).toMatchObject({ code: "instance-locked" });
-    expect(readdirSync(dir)).toEqual(["app.db.instance"]);
+    expect(readdirSync(dir).sort()).toEqual(["app.db.instance-lock", "app.db.instance-lock.info"]);
   });
 
   it("sets up beside another process's lock with allowConcurrentProcesses and leaves that lock as it is", async () => {
     const dir = tempDir();
     const file = join(dir, "app.db");
-    const held = holdForeignLock(file);
+    await holdForeignLock(file);
+    const held = readFileSync(`${lockFileOf(file)}.info`, "utf8");
 
     const db = await setUp({ file, allowConcurrentProcesses: true });
     await module.teardown!(db);
 
-    expect(readFileSync(lockFileOf(file), "utf8")).toBe(held);
+    expect(readFileSync(`${lockFileOf(file)}.info`, "utf8")).toBe(held);
   });
 
   it("reports itself exclusive unless allowConcurrentProcesses is set, an in-memory database included", async () => {
@@ -294,7 +290,7 @@ describe("persistence/sqlite instance lock", () => {
     const copy = join(dir, "copy.db");
     const run = await runPipeline(definePipeline({ name: "snapshot", steps: [`persistence.snapshot:${copy}`] }), {}, { modules: [{ module, instance: db }] });
     expect(run.status).toBe(200);
-    expect(existsSync(`${copy}.instance`)).toBe(false);
+    expect(existsSync(`${copy}.instance-lock`)).toBe(false);
     const snapshot = new DatabaseSync(copy, { readOnly: true });
     const tables = boundaryCast<Array<{ name: string }>>(snapshot.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all(), "host").map((row) => row.name);
     snapshot.close();
@@ -304,15 +300,16 @@ describe("persistence/sqlite instance lock", () => {
     expect(existsSync(lockFileOf(file))).toBe(false);
   });
 
-  it("reports a lock that another instance took over as needing a restart", async () => {
+  it("reports a lock file that was deleted as needing a restart", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     const dir = tempDir();
     const file = join(dir, "app.db");
-    shares.push(acquireInstanceLock(file, { module: "test", ttlMs: 300, heartbeatMs: 100 }));
+    shares.push(acquireInstanceLock(file, { module: "test" }));
     const db = await setUp({ file });
     expect(module.health!(db)).toEqual({ ok: true });
 
-    holdForeignLock(file);
-    await new Promise((resolve) => setTimeout(resolve, 350));
+    rmSync(lockFileOf(file));
+    vi.advanceTimersByTime(5_000);
 
     expect(module.health!(db)).toMatchObject({ ok: false, restartRequired: true });
     await module.teardown!(db);

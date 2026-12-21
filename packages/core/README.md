@@ -76,42 +76,16 @@ root: `boot`, `checkBoot`, `defineContract`, `defineModule`, `definePipeline`, `
 HTTP helpers an adapter needs, the error and result vocabulary) and `@michaelthielemann/kestrel/<name>`
 for `atomic`, `cast`, `catalogue`, `context`, `defineConfig`, `defineContract`, `defineModule`,
 `definePipeline`, `errors`, `instanceLock`, `load`, `logger`, `reads`, `result`, `runner`, `schema` and
-`testing/runPipeline`. `instanceLock` (`acquireInstanceLock`, `instanceLockFile`) keeps a second process off a
-database file: the lock is a sidecar `<file>.instance` next to the database, never a row inside it, so it never
-travels with a replica, snapshot or restore. A lock whose heartbeat (every 10 s) is older than its TTL (60 s, at most
-365 days; the lock file records the holder's, and the longer of that and the caller's applies) is taken over,
-and so is one whose process on the same machine and in the same PID namespace is gone. On Linux that is judged by
-PID and process start time; on macOS and Windows by the PID alone, so a lock whose PID went to a new process waits for
-the TTL. "The same machine" means the same Linux boot id, or the same hostname where the system has none. Any other
-lock makes `acquireInstanceLock` throw a `KestrelBootError` with code `instance-locked` at once. For a readable lock
-the reason names the holder's host, PID and start time and the time from which the lock is taken over; an unreadable
-lock file is refused while it was written within the TTL, and the reason names the file and says so. Both reasons name
-the module setting given as `optOut` that lets several processes share the database on purpose.
-After an unclean stop (a crash, `kill -9`, a power loss, a container restarted in a new PID namespace, a restart of
-the machine) the next start is therefore refused until the old lock's TTL (60 s by default) has passed since its last
-heartbeat, unless the old process is provably gone on this machine: the lock was written on this machine and in this
-PID namespace, and its process no longer runs. On Linux a restart of the machine changes the boot id, so its lock always
-waits for the TTL. Only when the kernel gave a restarted container's new namespace the old one's id is its lock judged by
-PID and start time and taken over at once. A supervisor should restart the service with a delay; for systemd,
-`Restart=on-failure` with `RestartSec=15s`, so that the retries during the TTL do not reach `StartLimitBurst`. A clean
-stop releases the lock at once: the last holder's `release()`, which a module calls when the instance stops, deletes the
-lock file, and the next start takes it without waiting. A process that exits on its own, through `process.exit()`
-or an uncaught exception gives up the lock of its main thread on exit, and a worker thread that ends on its own gives
-up its share. A share that a worker thread still holds when it is terminated or when the process ends stays behind,
-as does the lock of a killed process. Several holders in one process share the lock, also across worker threads and
-whatever hostname the lock records, since the process is told by its PID and start time; the file goes with the last
-release, and within one thread the first holder's options apply.
-In-memory and temporary databases (`:memory:`, an empty name, `file:` URIs whose last `mode` is `memory` or whose
-last `vfs` is `memdb`, as SQLite reads them) take none and `instanceLockFile` returns `undefined` for them; on Windows
-`file:///C:/data/app.db` names the same lock as `C:\data\app.db`. `health()` turns `restartRequired` once another instance
-took the lock over, or once the lock file was gone at a heartbeat that came more than the TTL after the previous one
-(a suspended or blocked process), since another process may have taken the lock and released it in between. Processes
-that take over an abandoned lock at the same moment are kept apart by a takeover marker. A marker of a process on this
-machine is cleared once that process is gone, and after 5 s where the system cannot show the start time of the process
-that now has its PID; only while a marker left behind is being cleared can two processes both win, in a window of two
-system calls, and the one overwritten reports `restartRequired` at its next heartbeat. The lock file and the marker
-appear complete through a hard link; on a file system without hard links, such as FAT or exFAT, they are written in
-place, and a process that reads the lock file in that moment refuses as for an unreadable one.
+`testing/runPipeline`. `instanceLock` (`instanceLockFile`, the types `InstanceLock` and `InstanceLockOptions`) names the
+lock that keeps a second process off a database file: the lock file `<file>.instance-lock` next to the database, never a
+row inside it, so it never travels with a replica, snapshot or restore. It is a SQLite file whose `BEGIN EXCLUSIVE` the
+operating system holds for the process, so a process that ends, also through `kill -9`, gives it up at once and the next
+start takes it without waiting. `instanceLockFile` returns `undefined` for in-memory and temporary databases
+(`:memory:`, an empty name, `file:` URIs whose last `mode` is `memory` or whose last `vfs` is `memdb`, as SQLite reads
+them), which take no lock; on Windows `file:///C:/data/app.db` names the same lock as `C:\data\app.db`. The core holds no
+lock itself: `acquireInstanceLock` of `@michaelthielemann/kestrel-contracts/helpers/instance-lock` takes it, and
+`heartbeatLockFile` names the `<file>.instance` file that Kestrel 6 wrote, which a start refuses while its last
+heartbeat is younger than its TTL.
 `reads` (`observeReads`, `noteRead`, `unobserved`) lets a caller see what the providers
 answered while a function ran, in the same process and async context; `delivery-static` uses it to record what a
 render read (see `docs/contracts.md`). The core imports no contract, no module and no host framework; ESLint

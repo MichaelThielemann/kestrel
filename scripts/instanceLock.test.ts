@@ -1,10 +1,11 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { endForeignLocks, holdForeignLock } from "../packages/contracts/src/testing/foreignLock.ts";
 import { z } from "zod";
 import { BLOBSTORE, type Blobstore } from "../packages/contracts/src/blobstore.ts";
 import { boot, checkBoot, type BootInput, type Kestrel } from "../packages/core/src/boot.ts";
@@ -30,6 +31,7 @@ const FIXTURE = join(ROOT, "fixtures", "upgrade", "5.8.1");
 const dirs: string[] = [];
 const booted: Kestrel[] = [];
 afterEach(async () => {
+  await endForeignLocks();
   for (const kestrel of booted.splice(0)) await kestrel.stop();
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
@@ -46,12 +48,8 @@ function lockFileOf(file: string): string {
   return path;
 }
 
-function holdForeignLock(file: string): string {
-  const now = new Date().toISOString();
-  const content = JSON.stringify({ instanceId: randomUUID(), pid: 4242, pidNamespace: "pid:[4026530001]", processStart: "1", clockStart: 1, bootId: randomUUID(), host: "other-host", startedAt: now, heartbeatAt: now, ttlMs: 60_000, threads: { [randomUUID()]: now } });
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(lockFileOf(file), content);
-  return content;
+function holderRecord(file: string): string {
+  return readFileSync(`${lockFileOf(file)}.info`, "utf8");
 }
 
 function checksums(paths: readonly string[]): Record<string, string | null> {
@@ -151,7 +149,8 @@ describe("instance lock across the storage modules of one boot", () => {
     app.exec("PRAGMA journal_mode = WAL; CREATE TABLE t (id TEXT PRIMARY KEY)");
     app.prepare("INSERT INTO t (id) VALUES ('kept')").run();
     writeFileSync(`${file}.restore`, "staged");
-    const held = holdForeignLock(file);
+    const holder = await holdForeignLock(file);
+    const held = holderRecord(file);
     const files = [file, `${file}-wal`, `${file}-shm`, `${file}.restore`, lockFileOf(file)];
     const before = checksums(files);
     const recording = recordingBlobstore(lockFileOf(file));
@@ -160,9 +159,9 @@ describe("instance lock across the storage modules of one boot", () => {
 
     expect(isKestrelBootError(error)).toBe(true);
     expect(error).toMatchObject({ code: "instance-locked", module: "replication/sqlite" });
-    expect(String(error)).toContain('host "other-host", pid 4242');
+    expect(String(error)).toContain(`host "${holder.host}", pid ${holder.pid}`);
     expect(checksums(files)).toEqual(before);
-    expect(readFileSync(lockFileOf(file), "utf8")).toBe(held);
+    expect(holderRecord(file)).toBe(held);
     app.close();
   });
 
@@ -207,13 +206,14 @@ describe("instance lock across the storage modules of one boot", () => {
   it("boots with allowConcurrentProcesses on every module of a file beside another process's lock", async () => {
     const dir = freshDir();
     const file = join(dir, "kestrel.db");
-    const held = holdForeignLock(file);
+    await holdForeignLock(file);
+    const held = holderRecord(file);
     const recording = recordingBlobstore(lockFileOf(file));
 
     const kestrel = await boot(storageInput(recording.module, {}, { file, allowConcurrentProcesses: true }, { file, allowConcurrentProcesses: true }, dir));
     await kestrel.stop();
 
-    expect(readFileSync(lockFileOf(file), "utf8")).toBe(held);
+    expect(holderRecord(file)).toBe(held);
   });
 });
 
@@ -240,7 +240,7 @@ describe("the 5.8.1 upgrade fixture restored into an empty directory", () => {
     const kestrel = await boot(storageInput(blobstoreFilesystem, { root: blobRoot }, { file }, { file }, work));
     booted.push(kestrel);
 
-    expect(readdirSync(data).sort()).toEqual(expect.arrayContaining(["kestrel.db", "kestrel.db.instance"]));
+    expect(readdirSync(data).sort()).toEqual(expect.arrayContaining(["kestrel.db", "kestrel.db.instance-lock"]));
     for (const [collection, rows] of Object.entries(manifest.collections)) expect([collection, rowCount(file, collection)]).toEqual([collection, rows]);
     expect((await kestrel.run("sync", { trigger: { kind: "event", name: "test" } })).status).toBe(200);
 
@@ -303,27 +303,29 @@ describe("boot checks and the instance lock", () => {
   it("reports instance-locked from checkBoot with every setup while another process holds the real path, and changes no file there", async () => {
     const dir = freshDir();
     const file = join(dir, "kestrel.db");
-    const held = holdForeignLock(file);
+    await holdForeignLock(file);
+    const held = holderRecord(file);
     const recording = recordingBlobstore(lockFileOf(file));
 
     const check = await checkBoot(storageInput(recording.module, {}, { file }, { file }, dir), { setup: "all" });
 
     expect(check.errors.map((problem) => problem.code)).toContain("instance-locked");
-    expect(readdirSync(dir)).toEqual(["kestrel.db.instance"]);
-    expect(readFileSync(lockFileOf(file), "utf8")).toBe(held);
+    expect(readdirSync(dir).sort()).toEqual(["kestrel.db.instance-lock", "kestrel.db.instance-lock.info"]);
+    expect(holderRecord(file)).toBe(held);
   });
 
   it("takes the lock at the real path from checkBoot when the setup list names a storage module", async () => {
     const dir = freshDir();
     const file = join(dir, "kestrel.db");
-    const held = holdForeignLock(file);
+    await holdForeignLock(file);
+    const held = holderRecord(file);
     const recording = recordingBlobstore(lockFileOf(file));
 
     const check = await checkBoot(storageInput(recording.module, {}, { file }, { file }, dir), { setup: { only: ["@michaelthielemann/kestrel-persistence-sqlite"] } });
 
     expect(check.errors.map((problem) => [problem.code, problem.module])).toContainEqual(["instance-locked", "persistence/sqlite"]);
-    expect(readdirSync(dir)).toEqual(["kestrel.db.instance"]);
-    expect(readFileSync(lockFileOf(file), "utf8")).toBe(held);
+    expect(readdirSync(dir).sort()).toEqual(["kestrel.db.instance-lock", "kestrel.db.instance-lock.info"]);
+    expect(holderRecord(file)).toBe(held);
   });
 
   it("runs the storage modules of a sandboxed check against the scratch directory even when the check consents to them", async () => {
@@ -331,7 +333,8 @@ describe("boot checks and the instance lock", () => {
     const scratch = freshDir();
     mkdirSync(join(scratch, "sandbox"));
     const file = join(dir, "kestrel.db");
-    const held = holdForeignLock(file);
+    await holdForeignLock(file);
+    const held = holderRecord(file);
     const recording = recordingBlobstore(lockFileOf(file));
     const input = storageInput(recording.module, {}, { file }, { file }, dir);
     const box = sandboxBootInput(input, { dir: scratch, consent: ["@michaelthielemann/kestrel-replication-sqlite", "@michaelthielemann/kestrel-persistence-sqlite"] });
@@ -339,9 +342,9 @@ describe("boot checks and the instance lock", () => {
     const check = await checkBoot(box.input, { setup: box.setup });
 
     expect(check.errors).toEqual([]);
-    expect(readdirSync(dir)).toEqual(["kestrel.db.instance"]);
-    expect(readFileSync(lockFileOf(file), "utf8")).toBe(held);
-    expect(tree(scratch).filter((path) => path.endsWith(".instance"))).toEqual([]);
+    expect(readdirSync(dir).sort()).toEqual(["kestrel.db.instance-lock", "kestrel.db.instance-lock.info"]);
+    expect(holderRecord(file)).toBe(held);
+    expect(tree(scratch).filter((path) => path.includes(".instance"))).toEqual([]);
   });
 
   it("checks storage modules on two database files with different allowConcurrentProcesses in the sandbox without a configuration error", async () => {
@@ -379,22 +382,23 @@ describe("boot checks and the instance lock", () => {
     expect(existsSync(join(project, "generated.json"))).toBe(true);
     expect(start.started).toBe(true);
     expect(start.code).toBe(0);
-    expect(readdirSync(join(project, "data")).filter((name) => name.endsWith(".instance"))).toEqual([]);
+    expect(readdirSync(join(project, "data")).filter((name) => name.includes(".instance"))).toEqual([]);
   });
 
   it("checks a project with kestrel check --run-setup while another process holds its database, without touching that database", { timeout: 60_000 }, async () => {
     const project = copyProject(MINIMAL, "lock-check");
     dirs.push(project);
     const file = join(project, "data", "kestrel.db");
-    const held = holdForeignLock(file);
+    await holdForeignLock(file);
+    const held = holderRecord(file);
 
     const result = await runCli(["check", "--json", "--root", project, "--run-setup", "@michaelthielemann/kestrel-persistence-sqlite", "--run-setup", "@michaelthielemann/kestrel-replication-sqlite"]);
 
     expect(result.stderr).toBe("");
     expect(result.code).toBe(0);
     expect(result.stdout).not.toContain("instance-locked");
-    expect(readdirSync(join(project, "data"))).toEqual(["kestrel.db.instance"]);
-    expect(readFileSync(lockFileOf(file), "utf8")).toBe(held);
+    expect(readdirSync(join(project, "data")).sort()).toEqual(["kestrel.db.instance-lock", "kestrel.db.instance-lock.info"]);
+    expect(holderRecord(file)).toBe(held);
   });
 
   it("checks a project module that takes the lock on a relative path with kestrel check --run-setup while another process holds that file", { timeout: 60_000 }, async () => {
@@ -403,16 +407,17 @@ describe("boot checks and the instance lock", () => {
     writeFileSync(join(project, "kestrel.config.ts"), 'import { defineConfig } from "@michaelthielemann/kestrel/defineConfig";\n\nexport default defineConfig({\n  modules: [{ use: "./modules/journal.ts", config: {} }],\n  triggers: [],\n});\n');
     writeFileSync(
       join(project, "modules", "journal.ts"),
-      'import { z } from "zod";\nimport { defineModule } from "@michaelthielemann/kestrel/defineModule";\nimport { acquireInstanceLock, type InstanceLock } from "@michaelthielemann/kestrel/instanceLock";\n\nexport default defineModule({\n  name: "journal/local",\n  provides: [],\n  requires: [],\n  configSchema: z.object({}).strict(),\n  async setup(): Promise<InstanceLock> {\n    return acquireInstanceLock("./data/journal.db", { module: "journal/local" });\n  },\n  teardown(lock: InstanceLock) {\n    lock.release();\n  },\n});\n',
+      'import { z } from "zod";\nimport { defineModule } from "@michaelthielemann/kestrel/defineModule";\nimport { acquireInstanceLock } from "@michaelthielemann/kestrel-contracts/helpers/instance-lock";\nimport type { InstanceLock } from "@michaelthielemann/kestrel/instanceLock";\n\nexport default defineModule({\n  name: "journal/local",\n  provides: [],\n  requires: [],\n  configSchema: z.object({}).strict(),\n  async setup(): Promise<InstanceLock> {\n    return acquireInstanceLock("./data/journal.db", { module: "journal/local" });\n  },\n  teardown(lock: InstanceLock) {\n    lock.release();\n  },\n});\n',
     );
     const file = join(project, "data", "journal.db");
-    const held = holdForeignLock(file);
+    await holdForeignLock(file);
+    const held = holderRecord(file);
 
     const result = await runCli(["check", "--json", "--root", project, "--run-setup", "./modules/journal.ts"]);
 
     expect(result.stdout).not.toContain("instance-locked");
     expect(result.code).toBe(0);
-    expect(readdirSync(join(project, "data"))).toEqual(["journal.db.instance"]);
-    expect(readFileSync(lockFileOf(file), "utf8")).toBe(held);
+    expect(readdirSync(join(project, "data")).sort()).toEqual(["journal.db.instance-lock", "journal.db.instance-lock.info"]);
+    expect(holderRecord(file)).toBe(held);
   });
 });

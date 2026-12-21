@@ -62,19 +62,31 @@ database file their `file` names. Each one takes the instance lock on that file 
 its `setup()` does: before it opens the file, applies a staged restore or rebuilds a missing file
 from the replica or the backup. A second process that boots on the same file while the first one
 runs therefore fails with `instance-locked` and leaves the database, its `-wal` and `-shm`, a
-staged restore and the restore records next to it as they were. For a readable lock file the
-reason names the host and PID of the process that holds the file; for one that cannot be read it
-names the lock file instead (see [Error codes](#error-codes)).
+staged restore and the restore records next to it as they were. The reason names the host, PID and
+start time of the process that holds the file (see [Error codes](#error-codes)).
 
-The lock is the file `<file>.instance` next to the database, never a row inside it. It is not part
-of a snapshot, a replica or a backup, and it is not restored with one: a fresh container that
-rebuilds the database from the replica takes a new lock of its own. The lock also writes
-short-lived siblings whose names start with `<file>.instance`; leave all of them out of copies of
-the data directory. An in-memory database (`:memory:`) takes no lock.
+The operating system holds the lock: a `BEGIN EXCLUSIVE` on the file `<file>.instance-lock` next to
+the database, which is a SQLite file of its own and never a row inside the database. Nothing waits
+for a timeout. The lock ends with the process, also after `kill -9`, a crash or a power loss, so the
+next start takes it at once. The holder's host, PID and start time stand beside it in
+`<file>.instance-lock.info`. Both files are not part of a snapshot, a replica or a backup, and they
+are not restored with one: a fresh container that rebuilds the database from the replica takes a
+new lock of its own. Leave both out of copies of the data directory. An in-memory database
+(`:memory:`) takes no lock.
+
+The lock needs a local disk, as does the database itself: `persistence-sqlite` runs it in WAL mode,
+which SQLite does not support on a network file system. On Cloud Foundry an instance does not see
+the lock of another instance, so the lock does not keep two app instances apart there.
+
+Nothing in the process may open the lock file, and nobody may delete or replace it: a read or copy
+in the holding process, or removing the file, ends the lock without telling the holder.
+A check every 5 s, which writes nothing, finds a deleted or replaced lock file and a holder record that
+is missing or names another instance; `kestrel.health()` then reports `ok: false` with
+`restartRequired: true`, and reads no file itself.
 
 The modules of one process that name the same file share one lock, so `replication-sqlite` and
 `persistence-sqlite`, or `replication-sqlite` and `backup-blobstore`, on one file boot together.
-The lock file is removed when the last of them stops. `stop()` tears `persistence-sqlite` down
+The lock files are removed when the last of them stops. `stop()` tears `persistence-sqlite` down
 before `replication-sqlite`, so the lock is held until the replica has received its last WAL frames
 and its seal. A module whose `setup()` fails gives its share up before boot reports the failure.
 
@@ -89,14 +101,16 @@ rebuilt a missing file, and `replication-sqlite` ships and seals a generation wh
 after the failed boot. This happens beside a process that holds the lock as well, so set the
 option alike before the first start.
 
-`kestrel.health()` reports a lost lock as `ok: false` with `restartRequired: true` for each module
-that shares it: another instance took the lock over, or its file was gone after the process had
-not renewed it for longer than its TTL. The process no longer holds the database alone and has to
-be restarted.
+A lost lock is `ok: false` with `restartRequired: true` for each module that shares it. The process
+no longer holds the database alone and has to be restarted.
 
-After a clean `stop()` the next start takes the lock at once. After an unclean stop it can wait for
-the old lock to expire, unless the old process is provably gone on this machine, as described under
-[Error codes](#error-codes).
+Worker threads of one process do not share the lock: a worker that takes it while the main thread
+holds it is refused, naming this process.
+
+A process of Kestrel 6 does not see this lock. While a `<file>.instance` heartbeat file of Kestrel 6
+lies next to the database and its last heartbeat is younger than its TTL, a process of this version
+refuses to start on the file with `instance-locked`. Stop the old process first. A file left behind
+by a killed process of Kestrel 6 stops counting after its TTL (60 s by default) and can be deleted.
 
 ### Host-supplied defaults
 
@@ -265,7 +279,7 @@ or its major differs from the CLI's, it exits 2 before loading anything.
 **`check`, `explain`, `manifest`, `openapi`** load the project named by `--root` (default: the
 current directory) into a scratch copy, which is also the process's working directory while they
 run, and remove the copy afterwards. Nothing is written into the project. The copy leaves out
-`.env` files, database files and instance lock files (`<file>.instance` and its siblings), so a
+`.env` files, database files and instance lock files (`<file>.instance-lock`, `<file>.instance` and their siblings), so a
 module that takes the lock on a relative path takes it in the copy. Storage modules are
 rewritten into the copy by the sandbox described below; a module the sandbox does not know runs its
 `setup()` only when `--run-setup <use>` names it, and otherwise its pipelines are reported as not
@@ -441,22 +455,10 @@ module and reason. A `KestrelBootError` naming another module, such as a `load-f
 Boot recognizes a `KestrelBootError` created by another copy of the core loaded into the same
 process as well; `isKestrelBootError` from `@michaelthielemann/kestrel` makes the same check.
 `instance-locked` is one such code: a module that keeps a second process off its database file
-throws it from `setup()` through `acquireInstanceLock` (`@michaelthielemann/kestrel/instanceLock`)
-when another process holds a lock on the file that has not expired. For a readable lock the reason
-names that process's host, PID and start time and the time from which the lock is taken over. A
-lock file that cannot be read is refused while it was written within the TTL, and the reason names
-the file and says so. In both cases the reason names the module setting that allows several
-processes on purpose.
-
-After an unclean stop (a crash, `kill -9`, a power loss, a container restarted in a new PID
-namespace, a restart of the machine) the next start is refused in this way until the old lock's TTL
-(60 s by default) has passed since its last heartbeat, unless the old process is provably gone on
-this machine: the lock was written on this machine and in this PID namespace, and no process runs
-under its PID (on Linux, under its PID with its start time). On Linux the machine is told by its
-boot id, so a lock from before a restart of the machine always waits for the TTL. A supervisor
-should therefore restart the service with a delay; for systemd, `Restart=on-failure` with
-`RestartSec=15s`, so that the retries during the TTL do not reach `StartLimitBurst`. A clean
-`stop()` releases the lock at once, and the next start takes it without waiting.
+throws it from `setup()` through `acquireInstanceLock` (`@michaelthielemann/kestrel-contracts/helpers/instance-lock`; `@michaelthielemann/kestrel/instanceLock` holds its types and `instanceLockFile`)
+when another process holds the lock on the file. The reason names that process's host, PID and
+start time and the module setting that allows several processes on purpose. A heartbeat lock file of
+Kestrel 6 whose last heartbeat is younger than its TTL is refused the same way, naming the file.
 
 Module code that throws while boot registers or resolves steps is reported like any other problem.
 A module's `steps()` that throws is `steps-threw`, its `describe()` `describe-threw`, both naming

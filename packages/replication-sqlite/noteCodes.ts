@@ -5,7 +5,7 @@ export const REPLICATION_NOTE_CODES = {
   "sync-behind": "no sync has succeeded for several sync intervals",
   "other-writer": "another process writes into the same replica",
   "database-size": "the database file is larger than databaseSizeNoteBytes",
-  "lock-heartbeat-failed": "the heartbeat of the instance lock could not be written",
+  "lock-check-failed": "the instance lock could not be checked",
   "lock-lost": "the instance lock is lost, so the process no longer holds the database alone; the health is not ok",
 } as const;
 

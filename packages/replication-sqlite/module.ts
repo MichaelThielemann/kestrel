@@ -301,7 +301,7 @@ export default defineModule({
     },
     readStatus: async (ctx: Context) => {
       const held = replication.lock.health();
-      const notes: ReplicationNote[] = held.ok ? [...replication.notes(), ...(held.note === undefined ? [] : [{ code: "lock-heartbeat-failed" as const, text: held.note }])] : [{ code: "lock-lost", text: held.reason }];
+      const notes: ReplicationNote[] = held.ok ? [...replication.notes(), ...(held.note === undefined ? [] : [{ code: "lock-check-failed" as const, text: held.note }])] : [{ code: "lock-lost", text: held.reason }];
       const note = notes.length === 0 ? null : notes.map((entry) => entry.text).join("; ");
       return ok({ ...ctx, result: { ...(await replication.status()), note, notes } });
     },

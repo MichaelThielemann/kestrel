@@ -1,7 +1,8 @@
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { ModuleHealth } from "@michaelthielemann/kestrel/defineModule";
 import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
-import { acquireInstanceLock, instanceLockFile, type InstanceLock } from "@michaelthielemann/kestrel/instanceLock";
+import { instanceLockFile, type InstanceLock } from "@michaelthielemann/kestrel/instanceLock";
+import { acquireInstanceLock } from "./instance-lock.ts";
 
 /** One module's hold on the database file it names. */
 export interface ProcessLock {

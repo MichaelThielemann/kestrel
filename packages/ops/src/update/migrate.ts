@@ -162,7 +162,7 @@ export async function migrateCopy(ctx: UpdateContext, input: MigrateInput): Prom
   const data = await ctx.backups.get(ctx.location + keys.db(manifest.id));
   if (data === null || sha256(data) !== manifest.db.sha256) throw new OpsError(`the cutover backup ${input.cutoverBackup}: db.sqlite is missing or differs from its manifest`, 1, "db.sqlite");
   mkdirSync(dirname(outFile), { recursive: true });
-  for (const file of [outFile, cutover]) for (const suffix of ["", "-wal", "-shm", "-journal", ".instance"]) rmSync(file + suffix, { force: true });
+  for (const file of [outFile, cutover]) for (const suffix of ["", "-wal", "-shm", "-journal", ".instance", ".instance-lock", ".instance-lock.info"]) rmSync(file + suffix, { force: true });
   writeFileSync(cutover, data, { mode: 0o600 });
   copyFileSync(cutover, outFile);
   await record("copy", "done", { backupId: manifest.id, sha256: manifest.db.sha256 });

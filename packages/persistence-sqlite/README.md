@@ -40,18 +40,19 @@ as they are read). Size it to the largest collection that is scanned, a small si
 the process memory against the platform's limit. Memory-mapped I/O (`mmap_size`) is not offered.
 
 **One process, one writer.** The module assumes it is the only process that opens `file`, and
-makes sure of it: before it opens the file, `setup()` takes the instance lock on it, the sidecar
-`<file>.instance` next to the database. A second *process* on the same file – a second
+makes sure of it: before it opens the file, `setup()` takes the instance lock on it, the lock
+`<file>.instance-lock` next to the database, which the operating system holds for the process, so a killed
+process gives it up at once. A second *process* on the same file – a second
 `kestrel start` next to a running server, a second dev server, two containers on a shared volume –
 fails to boot with `instance-locked`, naming the host and PID of the process that holds the file
-for a readable lock (an unreadable lock file is named instead), and leaves the file as it is. Writes are only serialised inside one process, and restores swap the
+and leaves the file as it is. Writes are only serialised inside one process, and restores swap the
 file before it is opened, so point each process at its own file, or route all writes through one
 of them. `replication/sqlite` and `backup/blobstore` on the same file in the same process share the
 lock; `replication/sqlite` also opens a second connection to the file (from its first snapshot on it
 holds a read transaction, and it runs its own checkpoints), which is supported. Teardown closes the connection and gives the
 lock up; the lock file goes with the last module of the process that holds it. `:memory:` takes no
-lock. `health()` reports `ok: false` with `restartRequired: true` once another instance took the
-lock over. To share the file between processes on purpose, set `allowConcurrentProcesses: true`
+lock. `health()` reports `ok: false` with `restartRequired: true` once the lock file was deleted or
+replaced, or another instance is recorded as its holder. To share the file between processes on purpose, set `allowConcurrentProcesses: true`
 here and on every other module that names the file; a module of the same file without it fails
 the boot with `invalid-module-config`. The instance reports the choice as `exclusive` (`false` with
 `allowConcurrentProcesses: true`, otherwise `true`), outside the persistence contract; `events-queue` with
