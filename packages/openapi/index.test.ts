@@ -244,3 +244,24 @@ describe("kestrel-openapi", () => {
     expect(create?.responses["200"]?.content["application/json"].schema).toEqual({ type: "object", properties: { id: { type: "string" } }, required: ["id"] });
   });
 });
+
+describe("kestrel-openapi required query parameters", () => {
+  it("marks a query parameter required where a step of the pipeline declares it in requiredQuery", async () => {
+    const guarded = defineModule({
+      name: "guarded/x",
+      provides: [],
+      requires: [],
+      configSchema: z.object({}),
+      async setup() { return {}; },
+      steps: () => ({ save: pass }),
+      describe: () => ({ save: { summary: "Save", reads: [], writes: [], query: { locale: { type: "string" }, expectedUpdatedAt: { type: "integer", minimum: 0 } }, requiredQuery: ["expectedUpdatedAt"] } }),
+    });
+    const kestrel = await boot({ config: { modules: [{ use: "./guarded", config: {} }], triggers: [{ http: "PUT /notes/:id", pipeline: "saveNote" }], http: null }, modules: [guarded], pipelines: [definePipeline({ name: "saveNote", steps: ["guarded.save"] })], logger: silentLogger });
+    const doc = boundaryCast<OpenApiDocument>(generateOpenApi(kestrel, { title: "t", version: "1.0.0" }), "json");
+    expect(doc.paths["/notes/{id}"]?.put?.parameters).toEqual([
+      { name: "id", in: "path", required: true, schema: { type: "string" } },
+      { name: "locale", in: "query", required: false, schema: { type: "string" } },
+      { name: "expectedUpdatedAt", in: "query", required: true, schema: { type: "integer", minimum: 0 } },
+    ]);
+  });
+});

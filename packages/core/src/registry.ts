@@ -61,6 +61,11 @@ function checkDescription(sink: Sink, owner: string, name: string, description: 
     sink.fail("invalid-write-path", owner, `step "${name}" declares an invalid write path "${path}"`, { step: name, path });
     ok = false;
   }
+  for (const key of description.requiredQuery ?? []) {
+    if (description.query !== undefined && Object.hasOwn(description.query, key)) continue;
+    sink.fail("describe-shape", owner, `step "${name}" declares the query parameter "${key}" required, which its query does not declare`, { step: name });
+    ok = false;
+  }
   const effect: unknown = description.effect;
   if (effect !== undefined && !STEP_EFFECTS.some((value) => value === effect)) {
     sink.fail("invalid-effect", owner, `step "${name}" declares effect ${JSON.stringify(effect)}; write "none", "read" or "write"`, { step: name });

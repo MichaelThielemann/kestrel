@@ -357,6 +357,40 @@ describe("index files with a delivered single type", () => {
   });
 });
 
+describe("a single type removed and stored again", () => {
+  it("delivers the recreated document under the same id, and no tombstone of the removed one hides it", async () => {
+    const db = createFakePersistence();
+    let clock = Date.UTC(2026, 9, 1, 8);
+    const now = () => clock;
+    const content = await createContentDefault(singleModel, db, () => (clock += 60_000));
+    const blobs = memoryBlobs();
+    const config = configSchema.parse({ types: { pages: { home: "home" }, imprint: {} }, prefix: "site/", siteUrl: "https://example.org", dependencies: { render: "events" } });
+    const delivery = await createDeliveryStatic(config, { content, site: createSiteDefault(content), renderer: pageRenderer(new Set()), blobs, db, logger: silentLogger, events: quietEvents }, now);
+    instances.push(delivery);
+    const html = (): string | null => blobs.files.get(keyFor("site/", "/impressum", "html")) ?? null;
+    const first = expectOk(await content.set("imprint", { slug: "impressum", title: "Impressum", status: "published" }, { locale: "de" })).id;
+    expectOk(await delivery.publish("imprint", first));
+    expect(html()).toContain("Impressum");
+
+    expectOk(await content.remove("imprint", first));
+    expectOk(await delivery.unpublish("imprint", first));
+    expect(html()).toBeNull();
+    const tombstones = expectOk(await db.findMany<StatusRow>(STATUS, { type: "imprint", docId: first })).items;
+    expect(tombstones.length).toBeGreaterThan(0);
+    expect(tombstones.every((row) => row.state === "deleted")).toBe(true);
+
+    const again = expectOk(await content.set("imprint", { slug: "impressum", title: "Impressum neu", status: "published" }, { locale: "de" })).id;
+    expect(again).toBe(first);
+    expect(expectOk(await delivery.publish("imprint", again)).map((status) => status.state)).toEqual(["live"]);
+    expect(html()).toContain("Impressum neu");
+
+    clock += 3_600_000;
+    expectOk(await delivery.resumeStale());
+    expect(html()).toContain("Impressum neu");
+    expect(expectOk(await delivery.status("imprint", again)).map((status) => ({ locale: status.locale, state: status.state }))).toEqual([{ locale: "de", state: "live" }]);
+  });
+});
+
 const largeModel: ContentModel = {
   locales: ["de", "en"],
   defaultLocale: "de",

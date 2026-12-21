@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { Content, ContentDocument, ContentError, ContentModel, FieldDefinition, FieldError, FieldType, LocaleOptions, TypeDefinition, Validation } from "@michaelthielemann/kestrel-contracts/content";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { localeColumnKey, localizedColumn } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
@@ -109,11 +110,22 @@ export interface WriteOptions extends LocaleOptions {
   expectedUpdatedAt?: number;
 }
 
+/** The `expectedUpdatedAt` of a `set` that expects its single type never to have been stored. */
+export const NEVER_STORED = 0;
+
+/** The id `set` gives a single type it stores first: the same for every write of that type, so two first writes cannot both create it. */
+export function singleId(type: string): string {
+  const hex = createHash("sha1").update(`content/default single ${type}`).digest("hex");
+  const variant = ((Number.parseInt(hex.slice(16, 17), 16) & 0x3) | 0x8).toString(16);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
 /**
  * The writes of `content/default` with a precondition. With `expectedUpdatedAt`, a document whose stored `updatedAt`
  * differs is not written: the write answers `CONFLICT` with `details: { reason: "stale", updatedAt }`, the stored value,
- * or `null` for a single type that was never stored. Comparison and write are one persistence statement. Without
- * `expectedUpdatedAt` they behave like the `content@1` methods of the same name.
+ * or `null` for a single type that was never stored. `set` with {@link NEVER_STORED} expects the single never to have
+ * been stored: it creates it, or answers the stale conflict with the stored `updatedAt`. Comparison and write are one
+ * persistence statement. Without `expectedUpdatedAt` they behave like the `content@1` methods of the same name.
  */
 export interface GuardedWrites {
   set(type: string, data: Record<string, unknown>, options?: WriteOptions): Promise<Result<ContentDocument, ContentError>>;
@@ -313,20 +325,26 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     const fields = validation.data;
     const complete = assertComplete(typeName, toRow(typeName, fields, locale.value), locale.value);
     if (isErr(complete)) return complete;
-    const existing = await single(typeName);
+    let existing = await single(typeName);
     if (isErr(existing)) return existing;
     if (existing.value === null) {
-      if (expected !== undefined) return err(failure("CONFLICT", `${typeName} was never stored`, { details: { reason: "stale", updatedAt: null } }));
+      if (expected !== undefined && expected !== NEVER_STORED) return err(failure("CONFLICT", `${typeName} was never stored`, { details: { reason: "stale", updatedAt: null } }));
       const at = now();
-      const created = await db.createOne<Document>(typeName, { ...toRow(typeName, fields, locale.value), createdAt: at, updatedAt: at });
-      if (isErr(created)) return created;
-      return ok(fromRow(typeName, created.value, locale.value));
+      const id = singleId(typeName);
+      const created = await db.createOne<Document>(typeName, { id, ...toRow(typeName, fields, locale.value), createdAt: at, updatedAt: at });
+      if (!isErr(created)) return ok(fromRow(typeName, created.value, locale.value));
+      if (created.error.code !== "CONFLICT" || typeof created.error.details?.field === "string") return created;
+      existing = await single(typeName);
+      if (isErr(existing)) return existing;
+      if (existing.value === null) return created;
+      if (expected !== undefined) return stale(typeName, existing.value.id, existing.value.updatedAt);
     }
-    if (expected !== undefined && existing.value.updatedAt !== expected) return stale(typeName, existing.value.id, existing.value.updatedAt);
+    const stored = existing.value;
+    if (expected !== undefined && stored.updatedAt !== expected) return stale(typeName, stored.id, stored.updatedAt);
     const cleared: Record<string, unknown> = {};
     for (const [field, raw] of Object.entries(type.fields)) cleared[column(field, contentFieldDefinition(raw), locale.value)] = null;
-    const row = await write(typeName, existing.value, { ...cleared, ...toRow(typeName, fields, locale.value), updatedAt: touched(existing.value) }, expected);
-    if (isErr(row)) return row.error.code === "NOT_FOUND" && expected !== undefined ? stale(typeName, existing.value.id, null) : row;
+    const row = await write(typeName, stored, { ...cleared, ...toRow(typeName, fields, locale.value), updatedAt: touched(stored) }, expected);
+    if (isErr(row)) return row.error.code === "NOT_FOUND" && expected !== undefined ? stale(typeName, stored.id, null) : row;
     return ok(fromRow(typeName, row.value, locale.value));
   };
 

@@ -43,7 +43,8 @@ export function inputCell(description: StepDescription): string {
   const parts: string[] = [];
   if (description.input !== undefined) parts.push(brief(description.input));
   const entries = Object.entries(description.query ?? {});
-  if (entries.length > 0) parts.push(`?${entries.map(([k, v]) => `${k}: ${brief(v, 1)}`).join(", ")}`);
+  const required = new Set(description.requiredQuery ?? []);
+  if (entries.length > 0) parts.push(`?${entries.map(([k, v]) => `${k}${required.has(k) ? " (required)" : ""}: ${brief(v, 1)}`).join(", ")}`);
   return parts.length === 0 ? "–" : parts.join(" ");
 }
 

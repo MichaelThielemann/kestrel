@@ -57,6 +57,10 @@ export function checkDataflowCollecting(sink: Sink, pipeline: ResolvedPipeline, 
       }
       sink.fail("unsatisfied-read", `pipelines/${pipeline.name}`, `step "${step.name}" reads "${read}" but no earlier step writes it (earlier writes: ${written.size === 0 ? "none" : [...written].join(", ")})`, { step: step.name });
     }
+    const requiredQuery = step.description.requiredQuery ?? [];
+    if ((hasCronTrigger || hasEventTrigger) && requiredQuery.length > 0) {
+      sink.fail("unsatisfied-read", `pipelines/${pipeline.name}`, `step "${step.name}" requires the query parameter${requiredQuery.length === 1 ? "" : "s"} ${requiredQuery.map((key) => `"${key}"`).join(", ")}, which a run of the pipeline's ${hasCronTrigger ? "cron" : "event"} trigger never carries`, { step: step.name });
+    }
     for (const write of step.description.writes) {
       if (write.endsWith("?")) optionallyWritten.add(stripOptional(write));
       apply(write, [available, written]);

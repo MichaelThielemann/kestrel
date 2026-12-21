@@ -145,6 +145,13 @@ describe("StepRegistry", () => {
     expect(() => r.register("a/x", "a", { s: pass }, { s: Object.assign(flat("s"), { effect: "writes" }) })).toThrow(/\[a\/x\] step "a\.s" declares effect "writes"; write "none", "read" or "write"/);
   });
 
+  it("rejects a required query parameter its query does not declare, and accepts a declared one", () => {
+    const r = new StepRegistry();
+    expect(() => r.register("a/x", "a", { s: pass }, { s: { ...flat("s"), query: { locale: { type: "string" } }, requiredQuery: ["expectedUpdatedAt"] } })).toThrow(/\[a\/x\] step "a\.s" declares the query parameter "expectedUpdatedAt" required, which its query does not declare/);
+    r.register("a/y", "b", { s: pass }, { s: { ...flat("s"), query: { expectedUpdatedAt: { type: "integer" } }, requiredQuery: ["expectedUpdatedAt"] } });
+    expect(r.names()).toContain("b.s");
+  });
+
   it("checks the effect of a factory description when it is built", () => {
     const r = new StepRegistry();
     const effectOf = (arg: string): StepDescription => Object.assign(flat(arg), { effect: arg === PLACEHOLDER_ARG ? "none" : "delete" });

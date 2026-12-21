@@ -9,6 +9,12 @@ section and later are checked against the rule reference.
 
 ### Breaking
 
+- `content-default`: `content.set` with `?expectedUpdatedAt=0`, and `GuardedWrites.set` with `expectedUpdatedAt: 0`,
+  on a single type that was never stored creates the document; once one is stored it answers `CONFLICT` with
+  `details: { reason: "stale", updatedAt }`, the stored value. Before, `0` like every other value answered the stale
+  `CONFLICT` with `updatedAt: null` for a never-stored single. A client that sent `0` to find out whether a single
+  exists reads it with `content.get` instead.
+  Upgrade rule: none, by hand
 - `examples/minimal`: `deletePageTranslation` requires `pages.delete` and `deleteNewsTranslation` requires
   `news.delete` instead of the `write` permission, as `deletePage` and `deleteNews` do: removing a translation
   discards stored content for good. A project keeps its own pipeline files, so it changes only when it copies the
@@ -386,6 +392,16 @@ section and later are checked against the rule reference.
 
 ### Added
 
+- `core`, `openapi`: a step description may list in `requiredQuery` the parameters of its `query` a run must carry.
+  The runner answers a run without one with `VALIDATION` before the step, with
+  `details.problems: [{ path: "$.<name>", message: "is required" }]`, and the OpenAPI output marks the parameter
+  `required`. Boot refuses a name that `query` does not declare, and a pipeline with a cron or event trigger whose
+  step lists one, since such a run never carries a query.
+- `content-default`: `content.update`, `content.set` and `content.removeTranslation` take the argument
+  `expectedUpdatedAt=required` after the type, for example `content.update:pages?expectedUpdatedAt=required`. It makes
+  the precondition required: a write without `?expectedUpdatedAt=` answers 400 `VALIDATION` naming the parameter and
+  writes nothing, and the description lists it in `requiredQuery`. Without the argument the parameter stays optional.
+  `transfer-default` drops the argument from the import pipelines it derives.
 - `transfer-default`: after the check pass, every entry of `transfer.report` carries
   `overwrite: { action, reason, requires }`, what `transfer.confirm` with `conflictMode: "overwrite"` does with it:
   `action` `replace`, `write`, `unchanged` or `skip`, the skip `reason`, and in `requires` the options
@@ -643,6 +659,9 @@ section and later are checked against the rule reference.
 
 ### Fixed
 
+- `content-default`: two first saves of a single type at the same moment no longer store two documents. A single
+  that `content.set` stores first gets an id derived from the type's name, so the second save finds the first and
+  writes over it, or with a precondition answers the stale `CONFLICT`. Singles stored before keep their ids.
 - `audit-persistence`: `audit.recordModuleEvent` records an event a module raises with its own data, such as
   `transfer.finished`, as `events/queue` and `events/direct` deliver it. Both add `eventId`, `event` and `at` to the
   data, which the step took for the envelope of an `events.emit` step and answered 400, so under `events/queue` the

@@ -12631,7 +12631,7 @@
           "expectedUpdatedAt": {
             "type": "integer",
             "minimum": 0,
-            "description": "updatedAt of the document as last read; a different stored value answers 409"
+            "description": "updatedAt of the document as last read, or 0 for a single that was never stored; a different stored value answers 409"
           }
         },
         "output": {
@@ -40658,7 +40658,7 @@
               "expectedUpdatedAt": {
                 "type": "integer",
                 "minimum": 0,
-                "description": "updatedAt of the document as last read; a different stored value answers 409"
+                "description": "updatedAt of the document as last read, or 0 for a single that was never stored; a different stored value answers 409"
               }
             },
             "output": {
@@ -40939,7 +40939,7 @@
               "expectedUpdatedAt": {
                 "type": "integer",
                 "minimum": 0,
-                "description": "updatedAt of the document as last read; a different stored value answers 409"
+                "description": "updatedAt of the document as last read, or 0 for a single that was never stored; a different stored value answers 409"
               }
             },
             "output": {

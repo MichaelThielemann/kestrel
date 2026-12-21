@@ -680,6 +680,10 @@ match the step's own declaration never reaches the step:
   `?roles=admin` and an empty body would give a step the value its `input` never checked. The
   step then sees a body member only where the body sent it. Query parameters that `input` does
   not describe stay unchecked, as below.
+- A query parameter the step lists in `requiredQuery` (each a key of `query`) must be present: a run without it
+  fails with `VALIDATION`, `$.<name>`: "is required". The OpenAPI output marks such a parameter `required`. Boot
+  fails a pipeline with a cron or event trigger whose step lists one (`unsatisfied-read`), since such a run never
+  carries a query.
 - Query parameters arrive as strings (repeated keys as string arrays). For the check the runner
   builds a coerced copy of the declared keys only: `"10"` → `10` for `integer`/`number`,
   `"true"`/`"false"` → boolean, a single string → `[string]` for an `array`; text that does not
@@ -1092,7 +1096,9 @@ import pipeline that differs only where the origin differs: it starts with `tran
 one staged entry into `body`, `payload`, `params` and `files` and claims it for the run; `authn.identifyActor` takes
 the place of the sign-in steps and identifies the user who created the job, with that user's current roles;
 `authn.requireRecentAuth` is dropped; and the write steps that take a given id (`content.createWithId`,
-`media.uploadWithId`, `authn.importUser`) stand in for the ones that generate it. Every other step stays, in order. A check pipeline
+`media.uploadWithId`, `authn.importUser`) stand in for the ones that generate it. The argument
+`expectedUpdatedAt=required` of `content.update`, `content.set` and `content.removeTranslation` is dropped, since an
+import run has read no document to compare with. Every other step stays, in order. A check pipeline
 runs the steps in front of the first atomic group that write nothing, then the owning modules' `planImport` steps
 and `transfer.recordCheck`. At boot, `attach` derives the pipelines again from the manifest and stops the boot when a
 booted one differs, when a mirrored step reads the request (`token`, `headers`, `ip`) or when a derived pipeline has

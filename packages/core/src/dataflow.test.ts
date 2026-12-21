@@ -47,6 +47,8 @@ const DECLARED: Record<string, Pick<StepDescription, "reads" | "writes">> = {
   "content.setX": { reads: [], writes: ["result.x"] },
 };
 
+const GUARDED: ResolvedPipeline["steps"][number] = { name: "content.set", fn: async (ctx) => ok(ctx), description: { summary: "content.set", reads: [], writes: ["result"], query: { expectedUpdatedAt: { type: "integer" } }, requiredQuery: ["expectedUpdatedAt"] } };
+
 function pipeline(name: string, steps: readonly string[]): ResolvedPipeline {
   return {
     name,
@@ -105,6 +107,15 @@ describe("checkDataflow", () => {
   it("accepts a params read in a pipeline with no trigger at all", () => {
     const p = pipeline("embedded", ["authn.getUser"]);
     expect(() => checkDataflow(p, [], false, false)).not.toThrow();
+  });
+
+  it("rejects a step that requires a query parameter in a pipeline a cron or an event starts, and accepts it behind a route or without a trigger", () => {
+    const p: ResolvedPipeline = { name: "saveSettings", steps: [GUARDED] };
+    expect(() => checkDataflow(p, [], true, false)).toThrow(/\[pipelines\/saveSettings\] step "content.set" requires the query parameter "expectedUpdatedAt", which a run of the pipeline's cron trigger never carries/);
+    expect(() => checkDataflow(p, routes("saveSettings", "PUT /settings"), false, true)).toThrow(/which a run of the pipeline's event trigger never carries/);
+    expect(() => checkDataflow(p, routes("saveSettings", "PUT /settings"), false, false)).not.toThrow();
+    expect(() => checkDataflow(p, [], false, false)).not.toThrow();
+    expect(() => checkDataflow({ name: "saveSettings", steps: [{ ...GUARDED, description: { ...GUARDED.description, requiredQuery: undefined } }] }, [], true, false)).not.toThrow();
   });
 
   it("satisfies a dotted read with a write of its parent", () => {

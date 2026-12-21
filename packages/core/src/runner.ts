@@ -210,6 +210,9 @@ function bodyMembersInQuery(description: ResolvedStep["description"], ctx: Conte
 
 function inputProblems(description: ResolvedStep["description"], ctx: Context): SchemaProblem[] {
   const problems: SchemaProblem[] = description.input === undefined ? [] : [...bodyMembersInQuery(description, ctx), ...validateSchema(description.input, ctx.body)];
+  for (const key of description.requiredQuery ?? []) {
+    if (!Object.hasOwn(ctx.query, key) || ctx.query[key] === undefined) problems.push({ path: `$.${key}`, message: "is required" });
+  }
   const query = description.query;
   if (query !== undefined) {
     const coerced = coerceQuery(query, ctx.query);

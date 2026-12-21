@@ -121,10 +121,11 @@ function operation(route: Route, pipeline: ResolvedPipeline, params: string[], s
   const security = descriptions.map((d) => d.security).filter((s) => s !== undefined);
   const query: Record<string, JsonSchema> = {};
   for (const d of descriptions) Object.assign(query, d.query ?? {});
+  const requiredQuery = new Set(descriptions.flatMap((d) => d.requiredQuery ?? []));
 
   const parameters: unknown[] = [
     ...params.map((name) => ({ name, in: "path", required: true, schema: { type: "string" }, ...(name === "path" ? { description: "rest of the path, may contain slashes" } : {}) })),
-    ...Object.entries(query).map(([name, schema]) => ({ name, in: "query", required: false, schema })),
+    ...Object.entries(query).map(([name, schema]) => ({ name, in: "query", required: requiredQuery.has(name), schema })),
   ];
 
   const op: Record<string, unknown> = {

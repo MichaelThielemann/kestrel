@@ -54,7 +54,22 @@ an atomic group or not. `updatedAt` belongs to the whole document, so a save in 
 another field makes the value stale too. The details carry no field values; a client reloads the
 document through its read pipeline to show what changed. A value that is not a non-negative integer is
 `VALIDATION`; without the parameter the last write wins. `remove` takes no
-precondition. The `content@1` methods themselves never compare: the steps call the module's own
+precondition.
+
+The argument `expectedUpdatedAt=required` after the type (`content.update:pages?expectedUpdatedAt=required`, likewise
+for `set` and `removeTranslation`) makes the parameter required: the step declares it in `requiredQuery`, so a run
+without it answers `VALIDATION` (400) with `details.problems: [{ path: "$.expectedUpdatedAt", message: "is required" }]`
+before the step writes anything, and the OpenAPI output marks it required. Boot refuses any other argument after the
+type of these three steps. The derived import pipelines of `transfer-default` drop the argument.
+
+`set` takes `expectedUpdatedAt=0` for a single type that was never stored: it creates the document, and once one is
+stored it answers the stale `CONFLICT` with the stored `updatedAt`. So the first save of a single carries a
+precondition like every later one. A single that `set` stores first gets an id derived from the type's name, the same
+for every write, so of two first saves at the same moment one creates the document and the other finds it: with `0` it
+answers the stale `CONFLICT`, without a precondition it writes over it, and the type never holds two documents. A single
+can be removed with `content.remove`; the next `set` stores it again under the derived id, so audit entries, delivery
+status and references kept under that id point at the recreated document. A single stored before this version keeps
+its random id until it is removed. The `content@1` methods themselves never compare: the steps call the module's own
 `guarded` writes (`@michaelthielemann/kestrel-content-default/impl`, `GuardedWrites`), which take
 `expectedUpdatedAt` in their options. Every save sets `updatedAt` to at least one millisecond after the
 stored value, so two saves within one millisecond still carry different values.

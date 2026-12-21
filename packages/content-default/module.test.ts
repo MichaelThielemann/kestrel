@@ -15,6 +15,7 @@ import type { RunResult } from "@michaelthielemann/kestrel/runner";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import validateModule, { configSchema as validateConfigSchema } from "@michaelthielemann/kestrel-validate-jsonschema";
 import module, { configSchema } from "./module.ts";
+import { singleId } from "./impl.ts";
 import { isContentWrite } from "@michaelthielemann/kestrel-contracts/helpers/content-writes";
 import type { StepDescription } from "@michaelthielemann/kestrel/defineModule";
 
@@ -713,6 +714,87 @@ describe("content/default: write steps take ?expectedUpdatedAt", () => {
       expect(resolved.query?.expectedUpdatedAt, name).toMatchObject({ type: "integer", minimum: 0 });
       expect(resolved.errors?.[409], name).toMatch(/expectedUpdatedAt/);
     }
+  });
+});
+
+describe("content/default: write steps with expectedUpdatedAt=required", () => {
+  const created = async (instance: unknown) => boundaryCast<ContentDocument>((await run(["content.create:notes"], { body: { slug: "a", title: "A", status: "draft" } }, instance)).result, "host");
+
+  it("answers 400 VALIDATION naming the parameter when a write comes without it, and writes nothing", async () => {
+    const { instance } = await boot();
+    const read = await created(instance);
+    const translated = boundaryCast<ContentDocument>((await run(["content.update:notes"], { params: { id: read.id }, body: { title: "A-en" }, query: { locale: "en" } }, instance)).result, "host");
+    const calls: Array<[string, Record<string, unknown>]> = [
+      ["content.update:notes?expectedUpdatedAt=required", { params: { id: read.id }, body: { title: "B" } }],
+      ["content.set:settings?expectedUpdatedAt=required", { body: { title: "B" } }],
+      ["content.removeTranslation:notes?expectedUpdatedAt=required", { params: { id: read.id }, query: { locale: "en" } }],
+    ];
+    for (const [step, input] of calls) {
+      const res = await run([step], input, instance);
+      expect(res, step).toMatchObject({ status: 400, code: "VALIDATION", details: { problems: [{ path: "$.expectedUpdatedAt", message: "is required" }] } });
+      expect(res.error, step).toContain("expectedUpdatedAt");
+    }
+    const stored = await run(["content.get:notes"], { params: { id: read.id } }, instance);
+    expect(boundaryCast<ContentDocument>(stored.result, "host")).toMatchObject({ title: "A", updatedAt: translated.updatedAt });
+    expect((await run(["content.get:settings"], {}, instance)).result).not.toHaveProperty("id");
+  });
+
+  it("writes with the current value and answers 409 with a stale one, as without the argument", async () => {
+    const { instance } = await boot();
+    const read = await created(instance);
+    const step = "content.update:notes?expectedUpdatedAt=required";
+    const mine = await run([step], { params: { id: read.id }, body: { title: "B" }, query: { expectedUpdatedAt: String(read.updatedAt) } }, instance);
+    expect(mine.status).toBe(200);
+    const stale = await run([step], { params: { id: read.id }, body: { title: "C" }, query: { expectedUpdatedAt: String(read.updatedAt) } }, instance);
+    expect(stale).toMatchObject({ status: 409, details: { reason: "stale" } });
+  });
+
+  it("marks the parameter required in the description, and leaves it optional without the argument", async () => {
+    const { instance } = await boot();
+    const described = module.describe!(instance);
+    for (const name of ["set", "update", "removeTranslation"] as const) {
+      const describe = described[name];
+      if (typeof describe !== "function") throw new Error(`${name} is not a factory`);
+      const type = name === "set" ? "settings" : "notes";
+      const required = describe(`${type}?expectedUpdatedAt=required`);
+      expect(required.requiredQuery, name).toEqual(["expectedUpdatedAt"]);
+      expect(required.errors?.[400], name).toContain("missing expectedUpdatedAt");
+      expect(describe(type).requiredQuery, name).toBeUndefined();
+    }
+  });
+
+  it("refuses at boot any other argument after the type", async () => {
+    const { instance } = await boot();
+    for (const step of ["content.update:notes?expectedUpdatedAt=optional", "content.set:settings?status=draft", "content.removeTranslation:notes?expectedUpdatedAt=required&locale=en"]) {
+      expect(() => run([step], {}, instance), step).toThrow("expectedUpdatedAt=required");
+    }
+  });
+});
+
+describe("content/default: set with expectedUpdatedAt=0", () => {
+  it("creates a single that was never stored and answers 409 with the stored updatedAt once it is", async () => {
+    const { instance } = await boot();
+    const first = await run(["content.set:settings?expectedUpdatedAt=required"], { body: { title: "A" }, query: { expectedUpdatedAt: "0" } }, instance);
+    expect(first.status).toBe(200);
+    const stored = boundaryCast<ContentDocument>(first.result, "host");
+    expect(stored).toMatchObject({ title: "A", id: singleId("settings") });
+    const again = await run(["content.set:settings"], { body: { title: "B" }, query: { expectedUpdatedAt: "0" } }, instance);
+    expect(again).toMatchObject({ status: 409, code: "CONFLICT", details: { reason: "stale", updatedAt: stored.updatedAt } });
+    expect(boundaryCast<ContentDocument>((await run(["content.get:settings"], {}, instance)).result, "host")).toMatchObject({ title: "A" });
+  });
+
+  it("lets one of two first saves at the same time create the single and answers the other 409", async () => {
+    const { instance, db } = await boot();
+    const saves = await Promise.all(["A", "B"].map((title) => run(["content.set:settings"], { body: { title }, query: { expectedUpdatedAt: "0" } }, instance)));
+    expect(saves.map((res) => res.status).sort()).toEqual([200, 409]);
+    expect(await db.count("settings", {})).toEqual({ ok: true, value: 1 });
+  });
+
+  it("keeps one stored single when two first saves without a precondition meet, the later writing over the earlier", async () => {
+    const { instance, db } = await boot();
+    const saves = await Promise.all(["A", "B"].map((title) => run(["content.set:settings"], { body: { title } }, instance)));
+    expect(saves.map((res) => res.status)).toEqual([200, 200]);
+    expect(await db.count("settings", {})).toEqual({ ok: true, value: 1 });
   });
 });
 

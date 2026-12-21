@@ -97,8 +97,20 @@ function withOriginImport(spec: string): string {
   return /[?&]origin=/.test(spec) ? spec : `${spec}&origin=import`;
 }
 
+const GUARDED_WRITES = new Set(["content.update", "content.set", "content.removeTranslation"]);
+
+function withoutPrecondition(spec: string): string {
+  const query = spec.indexOf("?");
+  if (query < 0) return spec;
+  const params = new URLSearchParams(spec.slice(query + 1));
+  params.delete("expectedUpdatedAt");
+  const rest = params.toString();
+  return rest === "" ? spec.slice(0, query) : `${spec.slice(0, query)}?${rest}`;
+}
+
 function substitute(spec: string): string | null {
   const name = nameOf(spec);
+  if (GUARDED_WRITES.has(name)) return withoutPrecondition(spec);
   if (IDENTIFY.has(name)) return "authn.identifyActor";
   if (name === "authn.requireRecentAuth") return null;
   if (name === "content.create") return `content.createWithId${spec.slice(name.length)}`;
@@ -169,7 +181,9 @@ function refuseRequestBound(derived: DerivedTransfer, source: string, steps: rea
  * export pipeline per export route, and the event trigger that runs each. An import pipeline is its save pipeline with the entry's origin changed: it starts with
  * `transfer.loadEntry:<pipeline>`, identifies the job's user with `authn.identifyActor` in place of `authn.requireUser`
  * and `authn.identifyUser`, drops `authn.requireRecentAuth`, writes under the fixed id with `content.createWithId`,
- * `media.uploadWithId` and `authn.importUser`, runs `workflow.guard` with `origin=import`, and, for content whose save
+ * `media.uploadWithId` and `authn.importUser`, runs `workflow.guard` with `origin=import`, drops the argument
+ * `expectedUpdatedAt=required` of `content.update`, `content.set` and `content.removeTranslation`, since an import run
+ * has read no document, and, for content whose save
  * pipeline checks references, rewrites ids with `references.remap`. A check pipeline runs the same prefix, the steps
  * before the first atomic group whose module `moduleOf` names as one that writes nothing (`authz/roles`,
  * `validate/jsonschema`, `sanitize/svg`), the owning module's `planImport` steps and `transfer.recordCheck`; without

@@ -221,7 +221,7 @@ write that only happens on some paths is marked `"<path>?"`.
 A step that reads `ctx.payload` (directly or through a helper) must declare what it reads: `input`
 (a JSON Schema for the body, with `additionalProperties` stated explicitly — `false` unless the
 step deliberately takes open objects) and/or `query` (a map of query-parameter name → schema;
-never closed, undeclared parameters are ignored).
+never closed, undeclared parameters are ignored); `requiredQuery` lists the query parameters a run must carry.
 
 The runner enforces both before the step in every environment (`pipelines.md` § Payload
 Validation). A static test in the core's suite fails for undeclared reads, and the module's

@@ -332,6 +332,19 @@ describe("runPipeline payload validation", () => {
     expect((await run({ limit: "abc" })).details).toEqual({ problems: [{ path: "$.limit", message: "expected integer, got string" }] });
   });
 
+  it("fails a run without a query parameter the step declares required, before the step, and runs it with one", async () => {
+    const { logger } = collectingLogger();
+    let ran = false;
+    const spy: Step = async (ctx: Context) => { ran = true; return ok({ ...ctx, result: "ran" }); };
+    const guarded = { name: "content.update", description: { ...typed, requiredQuery: ["limit"] }, fn: spy };
+    const run = (query: Record<string, unknown>) => runPipeline({ name: "p", steps: [guarded] }, { trigger: http, body: { title: "x" }, query, payload: { ...query, title: "x" } }, logger);
+    const missing = await run({});
+    expect(missing).toMatchObject({ status: 400, code: "VALIDATION", step: "content.update", details: { problems: [{ path: "$.limit", message: "is required" }] } });
+    expect(missing.error).toBe("content.update: payload does not match schema ($.limit is required)");
+    expect(ran).toBe(false);
+    expect(await run({ limit: "1" })).toMatchObject({ status: 200, result: "ran" });
+  });
+
   it("fails a run whose query carries a key the input schema describes and the step does not declare as a query key", async () => {
     const { logger } = collectingLogger();
     let ran = false;

@@ -56,6 +56,23 @@ describe("deriveTransferPipelines", () => {
     expect(derived.triggers).toContainEqual({ event: "transfer.checkCreatePage.scheduled", pipeline: "checkCreatePage" });
   });
 
+  it("drops a required precondition from the content writes it mirrors, since an import run has read no document", () => {
+    const save = [
+      definePipeline({ name: "updatePage", steps: ["authn.requireUser", { atomic: ["workflow.guard:pages", "content.update:pages?expectedUpdatedAt=required", "site.indexPath:pages"] }] }),
+      definePipeline({ name: "setSettings", steps: ["authn.requireUser", "content.set:settings?expectedUpdatedAt=required"] }),
+    ];
+    const routes: TransferRoute[] = [
+      { pipeline: "importUpdatePage", save: "updatePage", kind: "update", collection: "pages" },
+      { pipeline: "importSetSettings", save: "setSettings", kind: "set", collection: "settings" },
+    ];
+    const derived = deriveTransferPipelines(save, routes, { moduleOf }).pipelines;
+    const of = (name: string) => derived.find((pipeline) => pipeline.name === name)?.steps;
+    expect(of("importUpdatePage")).toEqual(["transfer.loadEntry:importUpdatePage", "authn.identifyActor", { atomic: ["workflow.guard:pages?origin=import", "content.update:pages", "site.indexPath:pages"] }]);
+    expect(of("importSetSettings")).toEqual(["transfer.loadEntry:importSetSettings", "authn.identifyActor", "content.set:settings"]);
+    expect(of("checkUpdatePage")).toContain("content.planImport:pages");
+    expect(of("checkSetSettings")).toContain("content.planImport:settings");
+  });
+
   it("refuses a route for a content collection named media or users, which the areas of a transfer file own", () => {
     for (const collection of ["media", "users"]) expect(configSchema.safeParse({ routes: [{ pipeline: "importCreateMedia", save: "createMedia", kind: "create", collection }] }).success).toBe(false);
     expect(configSchema.safeParse({ routes: ROUTES }).success).toBe(true);
