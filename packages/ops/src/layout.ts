@@ -103,6 +103,8 @@ export interface Manifest {
   tool: { name: string; version: string };
   source: { generation: string | null; lastFrameAt: number | null; seal: SealState; sealAt: number | null };
   versions: Record<string, string>;
+  /** The `siteId` of `<prefix>replica.json` when the backup was taken; absent for a replica without a readable marker. */
+  siteId?: string;
   /** The Kestrel major that wrote the backed-up data, present when `versions` does not name it. */
   major?: number;
   node: string;

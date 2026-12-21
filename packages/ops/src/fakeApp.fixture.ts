@@ -58,6 +58,9 @@ const TABLES = [
 
 const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
 
+/** The `siteId` the stand-in app runs its replication with. */
+export const FAKE_SITE_ID = "https://fake.example";
+
 const BOOT_STEPS = ["replication.checkRestored", "delivery.checkBuild"] as const;
 
 const PAGES_MODEL: ContentModel = {
@@ -171,8 +174,8 @@ export class FakeApp implements Target {
     this.replication = createReplicationSqlite(this.replicationSettings(), blobstoreOf(store), Date.now, { checkIntervalMs: 60_000 });
   }
 
-  private replicationSettings(): { file: string; prefix: string; checkpointBytes: number; checkpointSeconds: number; snapshotSeconds: number; retentionSeconds: number; restoreOnStart: boolean } {
-    return { file: this.file, prefix: this.options.prefixes.replica, checkpointBytes: 4 * 1024 * 1024, checkpointSeconds: 300, snapshotSeconds: 86400, retentionSeconds: 172800, restoreOnStart: true };
+  private replicationSettings(): { file: string; prefix: string; checkpointBytes: number; checkpointSeconds: number; snapshotSeconds: number; retentionSeconds: number; restoreOnStart: boolean; siteId: string } {
+    return { file: this.file, prefix: this.options.prefixes.replica, checkpointBytes: 4 * 1024 * 1024, checkpointSeconds: 300, snapshotSeconds: 86400, retentionSeconds: 172800, restoreOnStart: true, siteId: FAKE_SITE_ID };
   }
 
   private async startThroughModule(): Promise<void> {

@@ -113,7 +113,7 @@
             "siteId": {
               "type": "string",
               "minLength": 1,
-              "description": "Names the site this replica belongs to. Set, the start compares it with `<prefix>replica.json` and refuses to start when that names another site; a replica without the file gets it written. Not set: the file is neither read nor written"
+              "description": "Names the site this replica belongs to. The start compares it with `<prefix>replica.json` and refuses to start when that names another site; a replica without the file gets it written. Give every environment its own value, and do not derive it from the credentials of the blobstore"
             },
             "allowConcurrentProcesses": {
               "type": "boolean",
@@ -132,7 +132,8 @@
             }
           },
           "required": [
-            "file"
+            "file",
+            "siteId"
           ],
           "additionalProperties": false
         },
@@ -226,11 +227,11 @@
           {
             "path": "siteId",
             "type": "string",
-            "required": false,
+            "required": true,
             "secret": false,
-            "set": false,
-            "status": "missing",
-            "value": null,
+            "set": true,
+            "status": "set",
+            "value": "minimal-example",
             "redacted": false
           },
           {

@@ -79,7 +79,7 @@ async function boot(): Promise<{ instance: Replication; blobs: ReturnType<typeof
   app.prepare("INSERT INTO t (v) VALUES ('x')").run();
   app.close();
   const blobs = fakeBlobs();
-  const config = configSchema.parse({ file, restoreOnStart: false });
+  const config = configSchema.parse({ siteId: "test-site", file, restoreOnStart: false });
   const instance = boundaryCast<Replication>(await module.setup(config, moduleDeps(blobs, dir)), "host");
   open.push(instance);
   return { instance, blobs };
@@ -168,7 +168,7 @@ describe("replication/sqlite checkRestored", () => {
   async function start(file: string, dir: string, blobs: Blobstore): Promise<{ instance: Replication; bootStartedAt: number }> {
     await new Promise((resolve) => setTimeout(resolve, 5));
     const bootStartedAt = Date.now();
-    const instance = boundaryCast<Replication>(await module.setup(configSchema.parse({ file, restoreOnStart: true }), moduleDeps(blobs, dir, bootStartedAt)), "host");
+    const instance = boundaryCast<Replication>(await module.setup(configSchema.parse({ siteId: "test-site", file, restoreOnStart: true }), moduleDeps(blobs, dir, bootStartedAt)), "host");
     return { instance, bootStartedAt };
   }
 
@@ -256,6 +256,10 @@ function place(blobs: ReturnType<typeof fakeBlobs>, generation: string, rows: nu
   if (origin) blobs.blobs.set(`replica/gen/${generation}/origin.json`, { data: new TextEncoder().encode(JSON.stringify({ kind: "restore", source: "backup-1", requestedAt: "2026-01-01T00:00:00Z", ...origin })), contentType: "application/json" });
 }
 
+function withMarker(blobs: ReturnType<typeof fakeBlobs>, siteId = "test-site"): void {
+  blobs.blobs.set("replica/replica.json", { data: new TextEncoder().encode(JSON.stringify({ siteId })), contentType: "application/json" });
+}
+
 function readJson(blobs: ReturnType<typeof fakeBlobs>, key: string): unknown {
   const blob = blobs.blobs.get(key);
   if (!blob) throw new Error(`${key} is missing`);
@@ -278,7 +282,7 @@ function removeDatabase(file: string): void {
 async function startOn(file: string, blobs: Blobstore, logger: Logger = silentLogger, extra: { siteId?: string } = {}): Promise<{ instance: Replication; bootStartedAt: number }> {
   await new Promise((resolve) => setTimeout(resolve, 5));
   const bootStartedAt = Date.now();
-  const instance = boundaryCast<Replication>(await module.setup(configSchema.parse({ file, restoreOnStart: true, ...extra }), moduleDeps(blobs, freshDir(), bootStartedAt, logger)), "host");
+  const instance = boundaryCast<Replication>(await module.setup(configSchema.parse({ siteId: "test-site", file, restoreOnStart: true, ...extra }), moduleDeps(blobs, freshDir(), bootStartedAt, logger)), "host");
   return { instance, bootStartedAt };
 }
 
@@ -362,7 +366,7 @@ describe("replication/sqlite teardown seal", () => {
       app.exec("PRAGMA journal_mode = WAL; CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)");
       app.prepare("INSERT INTO t (v) VALUES ('x')").run();
       const blobs = fakeBlobs();
-      const instance = boundaryCast<Replication>(await module.setup(configSchema.parse({ file, restoreOnStart: false, snapshotSeconds: 60, retentionSeconds: 60 }), moduleDeps(blobs, dir)), "host");
+      const instance = boundaryCast<Replication>(await module.setup(configSchema.parse({ siteId: "test-site", file, restoreOnStart: false, snapshotSeconds: 60, retentionSeconds: 60 }), moduleDeps(blobs, dir)), "host");
       const generation = (await instance.sync()).ok ? (await instance.status()).generation : null;
       if (generation === null) throw new Error("expected a generation after the first sync");
       place(blobs, "20251201T000000Z", 1, null);
@@ -632,6 +636,7 @@ describe("replication/sqlite restore from a placed generation", () => {
     const file = join(freshDir(), "live.db");
     const blobs = fakeBlobs();
     place(blobs, "20260102T000000Z", 2, { nonce: "nonce-1" });
+    withMarker(blobs);
     blobs.blobs.set("replica/gen/20260102T000000Z/applied.json", { data: new TextEncoder().encode(JSON.stringify({ generation: "20260102T000000Z", nonce: "nonce-1", restoredAt: 1 })), contentType: "application/json" });
     const late = readsOf(listingLate(blobs, ["replica/gen/20260102T000000Z/applied.json"], 1));
     const { instance, bootStartedAt } = await startOn(file, late);
@@ -644,6 +649,7 @@ describe("replication/sqlite restore from a placed generation", () => {
     const file = join(freshDir(), "live.db");
     const blobs = fakeBlobs();
     place(blobs, "20260102T000000Z", 2, { nonce: "nonce-1" });
+    withMarker(blobs);
     const applied = { generation: "20260102T000000Z", nonce: "nonce-1", restoredAt: 1 };
     blobs.blobs.set("replica/gen/20260102T000000Z/applied.json", { data: new TextEncoder().encode(JSON.stringify(applied)), contentType: "application/json" });
     const written: string[] = [];
@@ -688,7 +694,7 @@ describe("replication/sqlite restore from a placed generation", () => {
     const late = listingLate(blobs, ["replica/gen/20260102T000000Z/snapshot.db"], 100);
     vi.useFakeTimers({ toFake: ["setTimeout"] });
     try {
-      const started = module.setup(configSchema.parse({ file, restoreOnStart: true }), moduleDeps(late, freshDir(), Date.now())).then(() => null, (error: unknown) => error);
+      const started = module.setup(configSchema.parse({ siteId: "test-site", file, restoreOnStart: true }), moduleDeps(late, freshDir(), Date.now())).then(() => null, (error: unknown) => error);
       await vi.runAllTimersAsync();
       expect(String(await started)).toMatch(/origin\.json in generation 20260102T000000Z [^]*no snapshot\.db/);
     } finally {
@@ -708,7 +714,7 @@ describe("replication/sqlite restore from a placed generation", () => {
         return blobs.get(key);
       },
     };
-    await expect(module.setup(configSchema.parse({ file, restoreOnStart: true }), moduleDeps(stopping, freshDir(), Date.now()))).rejects.toThrow("process stopped");
+    await expect(module.setup(configSchema.parse({ siteId: "test-site", file, restoreOnStart: true }), moduleDeps(stopping, freshDir(), Date.now()))).rejects.toThrow("process stopped");
 
     const second = await startOn(file, blobs);
     open.push(second.instance);
@@ -866,7 +872,7 @@ describe("replication/sqlite restore of a sealed generation", () => {
     const late = listingLate(blobs, written, 100);
     vi.useFakeTimers({ toFake: ["setTimeout"] });
     try {
-      const started = module.setup(configSchema.parse({ file, restoreOnStart: true }), moduleDeps(late, freshDir(), Date.now())).then(() => null, (error: unknown) => error);
+      const started = module.setup(configSchema.parse({ siteId: "test-site", file, restoreOnStart: true }), moduleDeps(late, freshDir(), Date.now())).then(() => null, (error: unknown) => error);
       await vi.runAllTimersAsync();
       expect(String(await started)).toMatch(/sealed\.json names 1 WAL segments, but repeated listings of replica\/gen\/[^/]+\/wal\/ show only 0/);
     } finally {
@@ -884,7 +890,7 @@ describe("replication/sqlite restore of a sealed generation", () => {
     blobs.blobs.set(`replica/gen/${generation}/wal/000001-000000-20260101T000001Z.wal`, { data: new Uint8Array([1]), contentType: "application/octet-stream" });
     vi.useFakeTimers({ toFake: ["setTimeout"] });
     try {
-      const started = module.setup(configSchema.parse({ file, restoreOnStart: true }), moduleDeps(blobs, freshDir(), Date.now())).then(() => null, (error: unknown) => error);
+      const started = module.setup(configSchema.parse({ siteId: "test-site", file, restoreOnStart: true }), moduleDeps(blobs, freshDir(), Date.now())).then(() => null, (error: unknown) => error);
       await vi.runAllTimersAsync();
       const error = await started;
       expect(error).toBeInstanceOf(Error);
@@ -902,6 +908,7 @@ describe("replication/sqlite restore of an unsealed generation whose listing lac
   function gapped(segments: ReadonlyArray<readonly [number, string]>): ReturnType<typeof fakeBlobs> {
     const blobs = fakeBlobs();
     place(blobs, generation, 1, null);
+    withMarker(blobs);
     for (const [seq, stamp] of segments) blobs.blobs.set(`replica/gen/${generation}/wal/000001-${String(seq).padStart(6, "0")}-${stamp}.wal`, { data: new Uint8Array([1]), contentType: "application/octet-stream" });
     return blobs;
   }
@@ -918,7 +925,7 @@ describe("replication/sqlite restore of an unsealed generation whose listing lac
     };
     vi.useFakeTimers({ toFake: ["setTimeout"] });
     try {
-      const started = module.setup(configSchema.parse({ file, restoreOnStart: true }), moduleDeps(counted, freshDir(), Date.now())).then(() => null, (error: unknown) => error);
+      const started = module.setup(configSchema.parse({ siteId: "test-site", file, restoreOnStart: true }), moduleDeps(counted, freshDir(), Date.now())).then(() => null, (error: unknown) => error);
       await vi.runAllTimersAsync();
       return { error: await started, file, lists };
     } finally {
@@ -1020,7 +1027,7 @@ describe("replication/sqlite instance lock", () => {
     const blobs = readsOf(fakeBlobs());
     place(blobs, "20260101T000000Z", 3, null);
 
-    const error = await failureOf(module.setup(configSchema.parse({ file }), moduleDeps(blobs, dir, Date.now())));
+    const error = await failureOf(module.setup(configSchema.parse({ siteId: "test-site", file }), moduleDeps(blobs, dir, Date.now())));
 
     expect(error).toMatchObject({ code: "instance-locked", module: "replication/sqlite" });
     expect(String(error)).toContain(`host "${holder.host}", pid ${holder.pid}`);
@@ -1030,7 +1037,7 @@ describe("replication/sqlite instance lock", () => {
     app.close();
 
     await holder.release();
-    const instance = boundaryCast<Replication>(await module.setup(configSchema.parse({ file }), moduleDeps(blobs, dir, Date.now())), "host");
+    const instance = boundaryCast<Replication>(await module.setup(configSchema.parse({ siteId: "test-site", file }), moduleDeps(blobs, dir, Date.now())), "host");
     open.push(instance);
     expect(existsSync(`${file}.restore`)).toBe(false);
     expect(rowsIn(file)).toBe(2);
@@ -1043,7 +1050,7 @@ describe("replication/sqlite instance lock", () => {
     const blobs = readsOf(fakeBlobs());
     place(blobs, "20260101T000000Z", 3, null);
 
-    expect(await failureOf(module.setup(configSchema.parse({ file, restoreOnStart: true }), moduleDeps(blobs, freshDir(), Date.now())))).toMatchObject({ code: "instance-locked" });
+    expect(await failureOf(module.setup(configSchema.parse({ siteId: "test-site", file, restoreOnStart: true }), moduleDeps(blobs, freshDir(), Date.now())))).toMatchObject({ code: "instance-locked" });
 
     expect(readdirSync(dir).sort()).toEqual(["live.db.instance-lock", "live.db.instance-lock.info"]);
     expect(blobs.keys).toEqual([]);
@@ -1057,7 +1064,7 @@ describe("replication/sqlite instance lock", () => {
     const blobs = fakeBlobs();
     place(blobs, "20260101T000000Z", 3, null);
 
-    const instance = boundaryCast<Replication>(await module.setup(configSchema.parse({ file, allowConcurrentProcesses: true }), moduleDeps(blobs, dir, Date.now())), "host");
+    const instance = boundaryCast<Replication>(await module.setup(configSchema.parse({ siteId: "test-site", file, allowConcurrentProcesses: true }), moduleDeps(blobs, dir, Date.now())), "host");
     expect(rowsIn(file)).toBe(3);
     await module.teardown!(instance);
 
@@ -1072,7 +1079,7 @@ describe("replication/sqlite instance lock", () => {
     place(blobs, generation, 1, null);
     place(blobs, "20260102T000000Z", 1, null);
 
-    expect(await failureOf(module.setup(configSchema.parse({ file, restoreOnStart: true }), moduleDeps(blobs, dir, Date.now())))).toBeInstanceOf(Error);
+    expect(await failureOf(module.setup(configSchema.parse({ siteId: "test-site", file, restoreOnStart: true }), moduleDeps(blobs, dir, Date.now())))).toBeInstanceOf(Error);
 
     expect(existsSync(lockFileOf(file))).toBe(false);
   });
@@ -1084,7 +1091,7 @@ describe("replication/sqlite instance lock", () => {
     seed.exec("PRAGMA journal_mode = WAL; CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)");
     seed.close();
     const blobs = fakeBlobs();
-    const instance = boundaryCast<Replication>(await module.setup(configSchema.parse({ file, restoreOnStart: false }), moduleDeps(blobs, dir, Date.now())), "host");
+    const instance = boundaryCast<Replication>(await module.setup(configSchema.parse({ siteId: "test-site", file, restoreOnStart: false }), moduleDeps(blobs, dir, Date.now())), "host");
     expect(existsSync(lockFileOf(file))).toBe(true);
     expect((await instance.sync()).ok).toBe(true);
     const lockedDuringPut: boolean[] = [];
@@ -1108,7 +1115,7 @@ describe("replication/sqlite instance lock", () => {
     const dir = freshDir();
     const file = join(dir, "live.db");
     shares.push(acquireInstanceLock(file, { module: "persistence/sqlite" }));
-    const instance = boundaryCast<Replication>(await module.setup(configSchema.parse({ file, restoreOnStart: false }), moduleDeps(fakeBlobs(), dir, Date.now())), "host");
+    const instance = boundaryCast<Replication>(await module.setup(configSchema.parse({ siteId: "test-site", file, restoreOnStart: false }), moduleDeps(fakeBlobs(), dir, Date.now())), "host");
 
     await module.teardown!(instance);
 
@@ -1120,7 +1127,7 @@ describe("replication/sqlite instance lock", () => {
     const dir = freshDir();
     const file = join(dir, "live.db");
     shares.push(acquireInstanceLock(file, { module: "test" }));
-    const instance = boundaryCast<Replication>(await module.setup(configSchema.parse({ file, restoreOnStart: false }), moduleDeps(fakeBlobs(), dir, Date.now())), "host");
+    const instance = boundaryCast<Replication>(await module.setup(configSchema.parse({ siteId: "test-site", file, restoreOnStart: false }), moduleDeps(fakeBlobs(), dir, Date.now())), "host");
     open.push(instance);
     expect(module.health!(instance)).toMatchObject({ ok: true });
 
@@ -1152,7 +1159,7 @@ async function ownReplica(blobs: ReturnType<typeof fakeBlobs>, writes: number, s
   const app = new DatabaseSync(file);
   app.exec("PRAGMA journal_mode = WAL; CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)");
   app.prepare("INSERT INTO t (v) VALUES ('first')").run();
-  const instance = boundaryCast<Replication>(await module.setup(configSchema.parse({ file, restoreOnStart: false }), moduleDeps(blobs, dir)), "host");
+  const instance = boundaryCast<Replication>(await module.setup(configSchema.parse({ siteId: "test-site", file, restoreOnStart: false }), moduleDeps(blobs, dir)), "host");
   expect((await instance.sync()).ok).toBe(true);
   for (let i = 0; i < writes; i++) {
     app.prepare("INSERT INTO t (v) VALUES (?)").run(`row-${i}`);
@@ -1202,7 +1209,7 @@ describe("replication/sqlite start restore log line", () => {
     const first = await startOn(join(freshDir(), "live.db"), blobs, reported.logger);
     open.push(first.instance);
     expect(reported.lines.filter((l) => l.message.includes("restored"))).toHaveLength(1);
-    expect(reported.lines[0]).toMatchObject({ level: "info", data: { generation: "20260102T000000Z", nonce: "nonce-1", ...measured } });
+    expect(reported.lines.find((l) => l.message.includes("restored"))).toMatchObject({ level: "info", data: { generation: "20260102T000000Z", nonce: "nonce-1", ...measured } });
 
     blobs.blobs.set("replica/gen/20260102T000000Z/applied.json", { data: new TextEncoder().encode("{}"), contentType: "application/json" });
     const acknowledged = recordingLogger();
@@ -1327,8 +1334,8 @@ describe("replication/sqlite siteId", () => {
     return { keys, store: { ...blobs, async put(key, data, options) { keys.push(key); return blobs.put(key, data, options); } } };
   };
 
-  it("accepts siteId as an optional non-empty string", () => {
-    expect(configSchema.parse({ file: "a.db" }).siteId).toBeUndefined();
+  it("requires siteId as a non-empty string", () => {
+    expect(() => configSchema.parse({ file: "a.db" })).toThrow(/siteId/);
     expect(configSchema.parse({ file: "a.db", siteId: "https://example.org" }).siteId).toBe("https://example.org");
     expect(() => configSchema.parse({ file: "a.db", siteId: "" })).toThrow();
   });
@@ -1384,23 +1391,6 @@ describe("replication/sqlite siteId", () => {
     await expect(startOn(join(freshDir(), "live.db"), blobs, silentLogger, { siteId: "https://a.example" })).rejects.toThrow(/replica\.json/);
     blobs.blobs.set(markerKey, { data: new TextEncoder().encode(JSON.stringify({ other: 1 })), contentType: "application/json" });
     await expect(startOn(join(freshDir(), "live.db"), blobs, silentLogger, { siteId: "https://a.example" })).rejects.toSatisfy(isKestrelBootError);
-  });
-
-  it("writes no marker and reads none without a siteId, and ignores a marker that is there", async () => {
-    const blobs = fakeBlobs();
-    place(blobs, "20260101T000000Z", 2, null);
-    blobs.blobs.set(markerKey, marker("https://other.example"));
-    const written = puts(blobs);
-    const { instance } = await startOn(join(freshDir(), "live.db"), written.store);
-    open.push(instance);
-    expect((await instance.sync()).ok).toBe(true);
-    expect(written.keys.some((key) => key.endsWith("replica.json"))).toBe(false);
-    expect(readJson(blobs, markerKey)).toEqual({ siteId: "https://other.example" });
-    const fresh = fakeBlobs();
-    const second = await startOn(join(freshDir(), "live.db"), fresh);
-    open.push(second.instance);
-    expect((await second.instance.sync()).ok).toBe(true);
-    expect([...fresh.blobs.keys()].some((key) => key.endsWith("replica.json"))).toBe(false);
   });
 
   it("keeps the marker out of the listing of generations", async () => {

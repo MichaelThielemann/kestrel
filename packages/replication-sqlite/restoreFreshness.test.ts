@@ -73,7 +73,7 @@ function putSnapshot(blobs: ReturnType<typeof fakeBlobs>): void {
 }
 
 function skippedConfig(file: string) {
-  return { file, prefix: "replica/", checkpointBytes: 4 * 1024 * 1024, checkpointSeconds: 300, snapshotSeconds: 24 * 3600, retentionSeconds: 48 * 3600, restoreOnStart: true };
+  return { file, prefix: "replica/", checkpointBytes: 4 * 1024 * 1024, checkpointSeconds: 300, snapshotSeconds: 24 * 3600, retentionSeconds: 48 * 3600, restoreOnStart: true, siteId: "test-site" };
 }
 
 function infoLogger(): { infos: { message: string; data?: Record<string, unknown> }[]; logger: Logger } {

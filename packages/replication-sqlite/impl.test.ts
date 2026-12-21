@@ -393,14 +393,14 @@ describe("replication/sqlite", () => {
     const logger2 = { step() {}, info() {}, error: (m: string) => errors2.push(m) };
     const failingBlobs: Blobstore = {
       async put() { return err(failure("TRANSIENT", "no blobstore")); },
-      async get() { return ok(null); },
+      async get(key) { return ok(key.endsWith("replica.json") ? new TextEncoder().encode(JSON.stringify({ siteId: "test-site" })) : null); },
       async remove() { return ok(); },
       async move() { return ok(); },
       async list() { return ok([]); },
     };
     const cfgBase = { prefix: "replica/", checkpointBytes: 4 * 1024 * 1024, checkpointSeconds: 300, snapshotSeconds: 24 * 3600, retentionSeconds: 48 * 3600, restoreOnStart: false };
-    const first = await module.setup(module.configSchema.parse({ ...cfgBase, file: file1 }), { ...moduleDeps(failingBlobs, dir1), logger: logger1 });
-    const second = await module.setup(module.configSchema.parse({ ...cfgBase, file: file2 }), { ...moduleDeps(fakeBlobs(), dir2), logger: logger2 });
+    const first = await module.setup(module.configSchema.parse({ siteId: "test-site", ...cfgBase, file: file1 }), { ...moduleDeps(failingBlobs, dir1), logger: logger1 });
+    const second = await module.setup(module.configSchema.parse({ siteId: "test-site", ...cfgBase, file: file2 }), { ...moduleDeps(fakeBlobs(), dir2), logger: logger2 });
     await module.teardown!(first);
     await module.teardown!(second);
     app1.close();
@@ -414,7 +414,7 @@ describe("replication/sqlite", () => {
     dirs.push(dir);
     const file = join(dir, "live.db");
     const blobs = fakeBlobs();
-    const cfg = { prefix: "replica/", checkpointBytes: 4 * 1024 * 1024, checkpointSeconds: 300, snapshotSeconds: 24 * 3600, retentionSeconds: 48 * 3600, restoreOnStart: false, file };
+    const cfg = { prefix: "replica/", checkpointBytes: 4 * 1024 * 1024, checkpointSeconds: 300, snapshotSeconds: 24 * 3600, retentionSeconds: 48 * 3600, restoreOnStart: false, file, siteId: "test-site" };
     const instance = await module.setup(module.configSchema.parse(cfg), moduleDeps(blobs, dir));
     const sync = module.steps!(instance).sync;
     blobs.failNext("TRANSIENT");
@@ -429,7 +429,7 @@ describe("replication/sqlite", () => {
     dirs.push(dir);
     const file = join(dir, "live.db");
     const blobs = fakeBlobs();
-    const cfg = { prefix: "replica/", checkpointBytes: 4 * 1024 * 1024, checkpointSeconds: 300, snapshotSeconds: 24 * 3600, retentionSeconds: 48 * 3600, restoreOnStart: false, file };
+    const cfg = { prefix: "replica/", checkpointBytes: 4 * 1024 * 1024, checkpointSeconds: 300, snapshotSeconds: 24 * 3600, retentionSeconds: 48 * 3600, restoreOnStart: false, file, siteId: "test-site" };
     const instance = await module.setup(module.configSchema.parse(cfg), moduleDeps(blobs, dir));
     const prepareRestore = module.steps!(instance).prepareRestore;
     const error = expectErr(await prepareRestore(createContext({ trigger: { kind: "http", name: "t" }, payload: { at: "not-a-date" } })), "VALIDATION");
@@ -442,7 +442,7 @@ describe("replication/sqlite", () => {
     dirs.push(dir);
     const file = join(dir, "live.db");
     const blobs = fakeBlobs();
-    const cfg = { prefix: "replica/", checkpointBytes: 4 * 1024 * 1024, checkpointSeconds: 300, snapshotSeconds: 24 * 3600, retentionSeconds: 48 * 3600, restoreOnStart: false, file };
+    const cfg = { prefix: "replica/", checkpointBytes: 4 * 1024 * 1024, checkpointSeconds: 300, snapshotSeconds: 24 * 3600, retentionSeconds: 48 * 3600, restoreOnStart: false, file, siteId: "test-site" };
     const instance = await module.setup(module.configSchema.parse(cfg), moduleDeps(blobs, dir));
     const prepareRestore = module.steps!(instance).prepareRestore;
     const error = expectErr(await prepareRestore(createContext({ trigger: { kind: "http", name: "t" }, payload: {} })), "NOT_FOUND");

@@ -752,6 +752,21 @@ store: download `<key>`, check it with SQLite's `integrity_check`, and write `{"
 `<key>-sha256`. A `backup.run` from an empty database replaces the only backup. Setup warns when `restoreOnStart` is
 on with `versions: 0`.
 
+### replication-sqlite: `siteId` is required
+
+The config of `replication-sqlite` needs `siteId` from 7.0; a start without it fails with `invalid-module-config`.
+The value names the site the replica belongs to, as any string, and two values name the same site only when they are
+equal character by character. Give every environment its own value, such as one read from a setting that is not part
+of the blobstore's credentials, since a value stored beside them travels with a copied configuration and protects
+nothing. Do not derive it from the site address: the address is the setting that is corrected or moves, and every
+change would stop the start.
+
+The first start with `siteId` takes over a replica that has no `<prefix>replica.json`, which includes every replica
+written before 7.0, writes the file and logs one line. From then on a start with another `siteId` fails before it
+restores or writes anything. A deliberate move, such as a new domain, replaces the file with
+`{ "siteId": "<new value>" }`. `kestrel-ops` records the value in each backup and refuses to place a backup
+under a file that names another site.
+
 ### A field whose column has a type of the other kind stops the start
 
 `persistence-sqlite` refuses a field declared as a number or boolean whose existing column is stored as text, or a
@@ -916,6 +931,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`model/reserved-field-name`](#model-reserved-field-name) | source | manual (error) | a content type of `content-default` with a field named `sortable` or `filter`, which 7.0 refuses at boot |
 | [`audit/retention-days`](#audit-retention-days) | source | ask / auto (warning) | an `audit-persistence` entry of `kestrel.config.*` without `retentionDays`, whose 7.0 default of 90 days lets the next `audit.prune` delete older entries |
 | [`storage/restore-checksum`](#storage-restore-checksum) | source | manual (warning) | a `replication-sqlite` or `backup-blobstore` entry of `kestrel.config.*` in a project that comes from before 6.1, which wrote no checksums, so that 7.0 refuses to restore its snapshots, segments and backups |
+| [`replication/site-id`](#replication-site-id) | source | manual (error) | a `replication-sqlite` entry of `kestrel.config.*` without `siteId`, which 7.0 requires |
 | [`boot/<code>`](#boot-code) | boot | manual | any boot error no rule above claims |
 | `boot/not-checked` | boot | none (warning) | a module or pipeline `checkBoot()` could not check safely |
 | `load/failed` | source | manual | a config, module or pipeline file that failed to load |
@@ -1335,6 +1351,13 @@ checksum](#restores-need-a-checksum), which gives the steps for a project with `
 a disk that is empty at every start. Pass `--from <version>` so that a project that already runs 6.1.0 or later, and
 has written checksums, gets no finding; without `--from` the rule reports every project that lists either module.
 There is no fix, because the steps run against the running instance.
+
+#### replication-site-id
+`replication/site-id` reports each `replication-sqlite` entry of the module list in every `kestrel.config.*` whose
+`config` has no `siteId`, with the file and the line, since 7.0 refuses to start without it. An entry whose `config` is not an
+object literal or spreads another object cannot be read and gives no finding. There is no fix: the value must differ for
+every environment, so the project names it. The finding links to [replication-sqlite: `siteId` is
+required](#replication-sqlite-siteid-is-required).
 
 #### model-reserved-field-name
 `model/reserved-field-name` reads the `content-default` entry of the module list in every `kestrel.config.*` and reports

@@ -2,10 +2,10 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
-import { checksumDocument, checksumKey, markerKey, restoreFromBlobs, type Applied, type Origin, type Seal } from "@michaelthielemann/kestrel-replication-sqlite/impl";
+import { checksumDocument, checksumKey, markerKey, readSiteId, restoreFromBlobs, siteMarkerKey, type Applied, type Origin, type Seal } from "@michaelthielemann/kestrel-replication-sqlite/impl";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok } from "@michaelthielemann/kestrel/result";
-import { REPLICATION_PACKAGE } from "./context.ts";
+import { REPLICATION_PACKAGE, type OpsContext } from "./context.ts";
 import { OpsError } from "./errors.ts";
 import { fixedText } from "./redact.ts";
 import { hex, jsonBytes, parseJsonOrNull, stamp, unstamp, type SealState } from "./layout.ts";
@@ -334,6 +334,8 @@ export interface PromoteInput {
   beforePlace?: (generation: string) => Promise<void>;
   /** The `signingKey` of the app's replication module; set, the checksum of the snapshot carries its signature. */
   signingKey?: string | undefined;
+  /** The `siteId` of the app's replication module; set, the promotion refuses a replica whose `replica.json` names another site or none. */
+  siteId?: string | undefined;
 }
 
 /** A promoted generation. */
@@ -367,6 +369,55 @@ export function promotionName(existing: readonly Generation[], serverNow: number
   return { generation: stamp(at), at };
 }
 
+/** What `<prefix>replica.json` of a replica holds. */
+export type ReplicaSite = { state: "absent" } | { state: "unreadable" } | { state: "named"; siteId: string };
+
+/** Reads the marker beside `gen/`; the tool never writes it. */
+export async function readReplicaSite(store: ObjectStore, prefix: string): Promise<ReplicaSite> {
+  const data = await store.get(siteMarkerKey(prefix));
+  if (data === null) return { state: "absent" };
+  const siteId = readSiteId(data);
+  return siteId === null ? { state: "unreadable" } : { state: "named", siteId };
+}
+
+const siteRefusal = (what: string, found: string, expected: string | null, key: string, backup: string | null): OpsError =>
+  new OpsError(`refusing to place ${what}: ${key} ${found}${expected === null ? "" : `, but ${backup === null ? "the backup" : `backup ${backup}`} was taken from siteId ${JSON.stringify(expected)}`}, so the replica belongs to another site. Check the bucket and prefix of the environment; after a deliberate move of the site, replace ${key} with ${JSON.stringify({ siteId: expected ?? "<new siteId>" })}`, 1, key);
+
+/**
+ * Refuses unless the replica of the environment may receive a generation of `manifest`'s backup: a marker that names
+ * another `siteId` than the backup was taken from, or holds none that can be read, stops the run before the app is
+ * stopped. A missing marker, or a backup that records no site, passes with a line saying so.
+ */
+export async function checkBackupSite(ctx: Pick<OpsContext, "app" | "env" | "out">, manifest: { id: string; siteId?: string | undefined }): Promise<void> {
+  const prefix = ctx.env.app.replicaPrefix;
+  const key = siteMarkerKey(prefix);
+  const marker = await readReplicaSite(ctx.app, prefix);
+  if (marker.state === "unreadable") throw siteRefusal(`backup ${manifest.id}`, "holds no readable siteId", manifest.siteId ?? null, key, manifest.id);
+  if (marker.state === "absent") {
+    if (manifest.siteId !== undefined) ctx.out.warn(`${key} does not exist, so the replica names no site; backup ${manifest.id} was taken from siteId ${JSON.stringify(manifest.siteId)}`);
+    return;
+  }
+  if (manifest.siteId === undefined) {
+    ctx.out.warn(`backup ${manifest.id} records no siteId, so the site of ${key} (${JSON.stringify(marker.siteId)}) could not be compared`);
+    return;
+  }
+  if (marker.siteId !== manifest.siteId) throw siteRefusal(`backup ${manifest.id}`, `names siteId ${JSON.stringify(marker.siteId)}`, manifest.siteId, key, manifest.id);
+}
+
+/** Refuses a marker that holds no readable `siteId`, before an update stops the app: a generation cannot be placed under it. */
+export async function checkReadableSite(ctx: Pick<OpsContext, "app" | "env">): Promise<void> {
+  const key = siteMarkerKey(ctx.env.app.replicaPrefix);
+  if ((await readReplicaSite(ctx.app, ctx.env.app.replicaPrefix)).state === "unreadable") throw siteRefusal("a generation", "holds no readable siteId", null, key, null);
+}
+
+/** Refuses unless `<prefix>replica.json` is missing or names `siteId`. */
+export async function checkSiteMarker(store: ObjectStore, prefix: string, siteId: string): Promise<void> {
+  const marker = await readReplicaSite(store, prefix);
+  const key = siteMarkerKey(prefix);
+  if (marker.state === "unreadable") throw siteRefusal("a generation", "holds no readable siteId", siteId, key, null);
+  if (marker.state === "named" && marker.siteId !== siteId) throw siteRefusal("a generation", `names siteId ${JSON.stringify(marker.siteId)}`, siteId, key, null);
+}
+
 /**
  * Makes `database` the newest replica generation, so the next start of the stopped target restores it. Refuses
  * unless the target is stopped with no instance and the local clock is within {@link MAX_SKEW_MS} of the server's.
@@ -375,6 +426,7 @@ export function promotionName(existing: readonly Generation[], serverNow: number
  */
 export async function promote(input: PromoteInput): Promise<Promoted> {
   checkPromotable(await input.target.status(), input.skewMs);
+  if (input.siteId !== undefined) await checkSiteMarker(input.store, input.prefix, input.siteId);
   const existing = await stableGenerations(input.store, input.prefix, input.poll);
   const { generation, at } = promotionName(existing, input.serverNow());
   if (existing.some((g) => g.name.startsWith(generation))) throw new OpsError(`refusing to promote: generation ${generation} already exists`, 1, generation);

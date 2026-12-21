@@ -611,7 +611,7 @@ describe("replication/sqlite first sync after the process before it was killed",
       root: dir,
       eventTriggers: [],
     };
-    const instance = await replication.setup(replication.configSchema.parse({ file, restoreOnStart: false }), deps);
+    const instance = await replication.setup(replication.configSchema.parse({ siteId: "test-site", file, restoreOnStart: false }), deps);
     try {
       const index = walIndex(file);
       const left = index.frames();

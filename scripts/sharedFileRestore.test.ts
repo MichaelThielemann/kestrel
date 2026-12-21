@@ -95,7 +95,7 @@ describe("replication-sqlite and backup-blobstore configured on the same file", 
       placeChecksummed(blobs.blobs, "replica/gen/20260101T000000Z/snapshot.db", seed);
       placeChecksummed(blobs.blobs, "backups/db", seed);
 
-      const replicationConfig = replicationConfigSchema.parse({ file, prefix: "replica/" });
+      const replicationConfig = replicationConfigSchema.parse({ file, prefix: "replica/", siteId: "test-site" });
       const backupConfig = backupConfigSchema.parse({ file, source: `${file}.snapshot`, key: "backups/db" });
 
       const run = async (): Promise<[Replication | Backup, Replication | Backup]> => {
@@ -126,7 +126,7 @@ describe("replication-sqlite and backup-blobstore configured on the same file", 
     db.exec("PRAGMA journal_mode = WAL; CREATE TABLE t (id INTEGER PRIMARY KEY)");
     db.close();
 
-    const replication = await replicationSqlite.setup(replicationConfigSchema.parse({ file, restoreOnStart: false }), deps(blobs, dir, Date.now()));
+    const replication = await replicationSqlite.setup(replicationConfigSchema.parse({ file, restoreOnStart: false, siteId: "test-site" }), deps(blobs, dir, Date.now()));
     const backup = await backupBlobstore.setup(backupConfigSchema.parse({ file, source: `${file}.snapshot`, key: "backups/db", restoreOnStart: false }), deps(blobs, dir, Date.now()));
     expect(existsSync(lockFile)).toBe(true);
 
@@ -144,7 +144,7 @@ describe("replication-sqlite and backup-blobstore configured on the same file", 
     const db = new DatabaseSync(file);
     db.close();
 
-    const replication = await replicationSqlite.setup(replicationConfigSchema.parse({ file, restoreOnStart: false, allowConcurrentProcesses: true }), deps(blobs, dir, Date.now()));
+    const replication = await replicationSqlite.setup(replicationConfigSchema.parse({ file, restoreOnStart: false, siteId: "test-site", allowConcurrentProcesses: true }), deps(blobs, dir, Date.now()));
     const refused = backupBlobstore.setup(backupConfigSchema.parse({ file, source: `${file}.snapshot`, key: "backups/db", restoreOnStart: false }), deps(blobs, dir, Date.now()));
 
     await expect(refused).rejects.toMatchObject({ code: "invalid-module-config", module: "backup/blobstore" });
@@ -204,7 +204,7 @@ describe("replication-sqlite and backup-blobstore configured on the same file", 
       expect(readFileSync(restoreSidecar(file), "utf8")).toBe(`{"restoredAtBootStartedAt":${bootStartedAt},"reported":true}`);
       expect(reportedRestoreAt(file)).toBe(bootStartedAt);
       placeChecksummed(blobs.blobs, "replica/gen/20260101T000000Z/snapshot.db", emptySqliteDb());
-      const replication = await replicationSqlite.setup(replicationConfigSchema.parse({ file, prefix: "replica/" }), deps(blobs, dir, bootStartedAt));
+      const replication = await replicationSqlite.setup(replicationConfigSchema.parse({ file, prefix: "replica/", siteId: "test-site" }), deps(blobs, dir, bootStartedAt));
       await replicationSqlite.teardown!(replication);
     } finally {
       await backupBlobstore.teardown!(restored);
@@ -234,7 +234,7 @@ describe("replication-sqlite and backup-blobstore configured on the same file", 
         const start = async (): Promise<unknown> =>
           module === "backup"
             ? backupBlobstore.setup(backupConfigSchema.parse({ file, source: `${file}.snapshot`, key: "backups/db" }), deps(blobs, dir, bootStartedAt))
-            : replicationSqlite.setup(replicationConfigSchema.parse({ file, prefix: "replica/" }), deps(blobs, dir, bootStartedAt));
+            : replicationSqlite.setup(replicationConfigSchema.parse({ file, prefix: "replica/", siteId: "test-site" }), deps(blobs, dir, bootStartedAt));
 
         await expect(start()).rejects.toThrow(/was created during this start-up/);
         writeFileSync(restoreSidecar(file), content(bootStartedAt));

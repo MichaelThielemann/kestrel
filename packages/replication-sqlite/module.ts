@@ -13,6 +13,7 @@ import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { applyPendingRestore, createReplicationSqlite, listReplica, listSealedReplica, markerKey, namedByTimeAlone, readOrigin, restoreFromBlobs, signingOf, UNSIGNED_RESTORE, unplacedNewerGenerations, REPLICATION_NOTE_CODES, type Config, type GenerationMarker, type ReplicationNoteCode, type ReplicationNote, type PlacedRestore, type Replication, type ReplicaListing, type ReplicationOptions } from "./impl.ts";
 import { checkSkippedRestore, unacknowledgedRestore } from "./restoreFreshness.ts";
 import { segmentGapError } from "./segmentGap.ts";
+import { readSiteId, siteMarkerKey } from "./siteMarker.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
 export const configSchema = z
@@ -25,7 +26,7 @@ export const configSchema = z
     retentionSeconds: z.number().int().positive().default(48 * 3600),
     restoreOnStart: z.boolean().default(true),
     databaseSizeNoteBytes: z.number().int().positive().optional().describe("Add a note to the health when the database file is larger than this many bytes, measured after each successful sync; health stays ok. Not set: the size is not measured"),
-    siteId: z.string().min(1).optional().describe("Names the site this replica belongs to. Set, the start compares it with `<prefix>replica.json` and refuses to start when that names another site; a replica without the file gets it written. Not set: the file is neither read nor written"),
+    siteId: z.string().min(1).describe("Names the site this replica belongs to. The start compares it with `<prefix>replica.json` and refuses to start when that names another site; a replica without the file gets it written. Give every environment its own value, and do not derive it from the credentials of the blobstore"),
     allowConcurrentProcesses: z.boolean().default(false).describe("Let other processes open the file while this one runs, instead of refusing to start beside them"),
     requireSignatures: z.boolean().default(true).describe("With signingKey: false restores snapshots and segments whose checksum carries no signature of the key or one of another key, once their SHA-256 matched, and logs a warning; for introducing or replacing the key. Without signingKey it has no effect"),
     signingKey: z.string().min(32).optional().describe("secret"),
@@ -75,17 +76,6 @@ interface MissingFileRestore {
   listedBefore: StartListing;
   placed?: PlacedRestore;
   empty?: true;
-}
-
-const siteMarkerKey = (prefix: string): string => `${prefix}replica.json`;
-
-function readSiteId(data: Uint8Array): string | null {
-  try {
-    const parsed: unknown = JSON.parse(new TextDecoder().decode(data));
-    return isRecord(parsed) && typeof parsed.siteId === "string" ? parsed.siteId : null;
-  } catch {
-    return null;
-  }
 }
 
 async function checkSiteMarker(config: Config & { siteId: string }, blobs: Blobstore, logger: Logger): Promise<void> {
@@ -194,10 +184,10 @@ function reportingSteps(manifest: Manifest): Set<string> {
   return new Set(manifest.pipelines.flatMap((pipeline) => pipeline.steps.filter((step) => step.description.writes.includes("result._databaseRestoredAt")).map((step) => step.spec)));
 }
 
-async function start(config: Config, deps: Deps, lock: ProcessLock): Promise<ReplicationInstance> {
+async function start(config: Config & { siteId: string }, deps: Deps, lock: ProcessLock): Promise<ReplicationInstance> {
   const blobs = deps.get(BLOBSTORE);
   const bootStartedAt = deps.bootStartedAt ?? Date.now();
-  if (config.siteId !== undefined) await checkSiteMarker({ ...config, siteId: config.siteId }, blobs, deps.logger);
+  await checkSiteMarker(config, blobs, deps.logger);
   const restoredFromMarker = applyPendingRestore(config.file, () => markRestoredThisBoot(config.file, bootStartedAt, true));
   let restore: MissingFileRestore | undefined;
   if (config.restoreOnStart) {

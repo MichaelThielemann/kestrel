@@ -118,7 +118,7 @@ function storageInput(blobs: ModuleDefinition, blobsConfig: Record<string, unkno
     config: {
       modules: [
         { use: "./blobs", config: blobsConfig },
-        { use: "@michaelthielemann/kestrel-replication-sqlite", config: replication },
+        { use: "@michaelthielemann/kestrel-replication-sqlite", config: { siteId: "test-site", ...replication } },
         { use: "@michaelthielemann/kestrel-persistence-sqlite", config: persistence },
       ],
       triggers: [],
@@ -365,11 +365,11 @@ describe("boot checks and the instance lock", () => {
     const project = copyProject(MINIMAL, "lock-two-files");
     dirs.push(project);
     const config = join(project, "kestrel.config.ts");
-    const replication = '{ use: "@michaelthielemann/kestrel-replication-sqlite", config: { file: "./data/kestrel.db" } }';
+    const replication = '{ use: "@michaelthielemann/kestrel-replication-sqlite", config: { file: "./data/kestrel.db", siteId: "minimal-example" } }';
     const source = readFileSync(config, "utf8");
     expect(source).toContain(replication);
     expect(source).toContain("port: 4000");
-    writeFileSync(config, source.replace(replication, '{ use: "@michaelthielemann/kestrel-replication-sqlite", config: { file: "./data/other.db", allowConcurrentProcesses: true } }').replace("port: 4000", `port: ${await freePort()}`));
+    writeFileSync(config, source.replace(replication, '{ use: "@michaelthielemann/kestrel-replication-sqlite", config: { file: "./data/other.db", siteId: "minimal-example", allowConcurrentProcesses: true } }').replace("port: 4000", `port: ${await freePort()}`));
 
     const check = await runCli(["check", "--json", "--root", project]);
     const openapi = await runCli(["openapi", "--root", project, "--out", join(project, "generated.json")]);

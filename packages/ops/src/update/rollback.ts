@@ -4,7 +4,7 @@ import { acceptSeal, createBackup, readManifest, readSeal } from "../backup.ts";
 import { messageOf, recordQuietly, reportUnchecked, startTarget, stopTarget } from "../context.ts";
 import { OpsError } from "../errors.ts";
 import { fromJsonl, hex, keys, parseJsonOrNull, type BlobEntry, type DerivedEntry, type Manifest, type SealState, type SiteEntry } from "../layout.ts";
-import { buildDatabase, completeGeneration, markerKey, promote, readAcknowledgement, refuseRuntimeBefore6, stableGenerations, type Promoted } from "../replica.ts";
+import { buildDatabase, checkBackupSite, completeGeneration, markerKey, promote, readAcknowledgement, refuseRuntimeBefore6, stableGenerations, type Promoted } from "../replica.ts";
 import { downloadDb, restoreDelivery, restoreOriginals } from "../restore.ts";
 import { appClock, checkClockForPromotion, type ServerClock } from "../serverTime.ts";
 import { deleteSessions, hasAccessChanges, lossReport, sha256, type LossReport } from "../sqlite.ts";
@@ -184,7 +184,7 @@ async function rollBackStopped(ctx: UpdateContext, run: UpdateRun, manifest: Man
   await downloadDb(ctx, manifest, dbFile);
   const sessionsDeleted = deleteSessions(dbFile);
   const clock = await appClock(ctx);
-  const promoted = await promote({ store: ctx.app, prefix: ctx.env.app.replicaPrefix, target: ctx.target, database: dbFile, origin: { kind: "restore", source: manifest.id }, signingKey: ctx.replicaSigningKey, serverNow: clock.now, skewMs: clock.skewMs, clock: ctx.clock, poll: ctx.poll });
+  const promoted = await promote({ store: ctx.app, prefix: ctx.env.app.replicaPrefix, target: ctx.target, database: dbFile, origin: { kind: "restore", source: manifest.id }, signingKey: ctx.replicaSigningKey, siteId: manifest.siteId, serverNow: clock.now, skewMs: clock.skewMs, clock: ctx.clock, poll: ctx.poll });
   await record(ctx, "re-promote", "done", { generation: promoted.generation, nonce: promoted.nonce, sha256: promoted.sha256, sessionsDeleted });
 
   const blobs = await jsonl<BlobEntry>(ctx, keys.blobs(manifest.id));
@@ -253,6 +253,7 @@ export async function rollback(ctx: UpdateContext, run: UpdateRun, reason: Rollb
   refuseRuntimeBefore6(runtimeOf(run.versions?.from ?? null));
   const manifest = await readManifest(ctx, run.cutoverBackup);
   if (manifest === null) throw new OpsError(fixedText`the cutover backup ${literal(run.cutoverBackup)} of run ${literal(run.runId)} does not exist or is incomplete`, 1, run.cutoverBackup);
+  await checkBackupSite(ctx, manifest);
   await record(ctx, "rollback", "started", { phase: "rollback", reason: reason.kind, ...(reason.kind === "automatic" ? { failure: reason.failure } : {}), cutoverBackup: manifest.id });
   const progress = { started: false };
   try {

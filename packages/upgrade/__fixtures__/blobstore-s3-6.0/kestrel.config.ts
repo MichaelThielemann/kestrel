@@ -11,7 +11,7 @@ export default defineConfig({
     { use: "@michaelthielemann/kestrel-media-default", config: {} },
     { use: "@michaelthielemann/kestrel-images-default", config: {} },
     { use: "@michaelthielemann/kestrel-delivery-static", config: { types: {} } },
-    { use: "@michaelthielemann/kestrel-replication-sqlite", config: { file: "./data/replica.db" } },
+    { use: "@michaelthielemann/kestrel-replication-sqlite", config: { file: "./data/replica.db", siteId: "fixture-site" } },
     { use: "@michaelthielemann/kestrel-backup-blobstore", config: { file: "./data/kestrel.db", source: "./data/snapshot.db", key: "kestrel-backup" } },
   ],
   triggers: [],

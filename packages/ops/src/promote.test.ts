@@ -74,6 +74,19 @@ describe("promote", () => {
     await expect(promote(input(new MemoryBucket("b"), { target: target({ state: "stopped", instances: 1 }) }))).rejects.toThrow(/1 running instance/);
   });
 
+  it("refuses a marker of another site and an unreadable one before it writes, and passes an absent marker", async () => {
+    const other = new MemoryBucket("site-other");
+    await memoryStore(other).put("database/replica.json", new TextEncoder().encode(JSON.stringify({ siteId: "b" })));
+    await expect(promote(input(other, { siteId: "a" }))).rejects.toThrow(/names siteId "b"/);
+    const unreadable = new MemoryBucket("site-unreadable");
+    await memoryStore(unreadable).put("database/replica.json", new TextEncoder().encode("{not json"));
+    await expect(promote(input(unreadable, { siteId: "a" }))).rejects.toThrow(/holds no readable siteId/);
+    expect(other.writes.filter((w) => w.key.includes("/gen/"))).toEqual([]);
+    expect(unreadable.writes.filter((w) => w.key.includes("/gen/"))).toEqual([]);
+    const absent = new MemoryBucket("site-absent");
+    expect((await promote(input(absent, { siteId: "a" }))).generation).toMatch(/^\d{8}T\d{6}Z$/);
+  });
+
   it("refuses when this machine's clock is more than 30 s off the store's", async () => {
     await expect(promote(input(new MemoryBucket("c"), { skewMs: 30_001 }))).rejects.toThrow(/clock is 30 s off/);
     await expect(promote(input(new MemoryBucket("d"), { skewMs: -45_000 }))).rejects.toThrow(/-45 s off/);

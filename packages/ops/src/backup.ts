@@ -12,7 +12,7 @@ import { removeStaleProbes } from "./probes.ts";
 import { expiredRunTrails } from "./runTrails.ts";
 import { confirm } from "./questions.ts";
 import { recordSecrets } from "./secrets.ts";
-import { buildDatabase, completeGeneration, kestrelMajor, majorOf, refuseRuntimeBefore6, sealOf, stableGenerations, type SealReport } from "./replica.ts";
+import { buildDatabase, completeGeneration, kestrelMajor, majorOf, readReplicaSite, refuseRuntimeBefore6, sealOf, stableGenerations, type SealReport } from "./replica.ts";
 import { UPDATE_PIN_PREFIX } from "./update/layout.ts";
 import { obsoleteSavedCode } from "./update/savedCode.ts";
 import { integrityCheck, referencedBlobs, sha256, sha256File, tableCounts, vacuumInto } from "./sqlite.ts";
@@ -234,6 +234,7 @@ async function writeBackup(ctx: OpsContext, options: BackupOptions, mode: Exclud
   await recordRecent(ctx, id);
   const versions = options.versions ?? { ...ctx.project.versions, ...facts.packages };
   const major = options.major ?? (kestrelMajor(versions) === null && seal?.seal != null ? (majorOf(seal.seal.kestrelVersion ?? null) ?? 6) : null);
+  const replicaSite = await readReplicaSite(ctx.app, app.replicaPrefix);
   const manifest: Manifest = {
     schema: "kestrel-ops/backup@1",
     id,
@@ -244,6 +245,7 @@ async function writeBackup(ctx: OpsContext, options: BackupOptions, mode: Exclud
     tool: ctx.tool,
     source: seal === null ? { generation: null, lastFrameAt: null, seal: "unreadable", sealAt: null } : { generation: seal.generation, lastFrameAt: seal.lastFrameAt, seal: seal.state, sealAt: seal.seal?.at ?? null },
     versions,
+    ...(replicaSite.state === "named" ? { siteId: replicaSite.siteId } : {}),
     ...(major === null ? {} : { major }),
     node: process.version,
     lockfileSha256: ctx.project.lockfileSha256,

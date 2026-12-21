@@ -11,7 +11,7 @@ import { checkMajor } from "./major.ts";
 import { checkSecrets, type SecretMismatch } from "./secrets.ts";
 import { placedUnstarted, recordPlacement, unfinishedPlacements } from "./placements.ts";
 import { buildable, cutWarnings, replicaPoint, type PointTarget } from "./point.ts";
-import { buildDatabase, checkPromotable, completeGeneration, markerKey, promote, promotionName, readAcknowledgement, refuseRuntimeBefore6, sealOf, stableGenerations, type Acknowledgement, type Generation, type Promoted, type SealReport } from "./replica.ts";
+import { buildDatabase, checkBackupSite, checkPromotable, completeGeneration, markerKey, promote, promotionName, readAcknowledgement, refuseRuntimeBefore6, sealOf, stableGenerations, type Acknowledgement, type Generation, type Promoted, type SealReport } from "./replica.ts";
 import { updateSettings } from "./environments.ts";
 import { appClock, type ServerClock } from "./serverTime.ts";
 import { describeLoss } from "./lossText.ts";
@@ -141,6 +141,7 @@ export async function restoreBackup(ctx: OpsContext, options: RestoreOptions): P
   const manifest = await readManifest(ctx, options.backupId);
   if (manifest === null) throw new OpsError(`backup ${options.backupId} does not exist or is incomplete`, 1, options.backupId);
   if (manifest.env !== ctx.envName) throw new OpsError(`backup ${options.backupId} belongs to environment ${manifest.env}, not ${ctx.envName}`, 1, options.backupId);
+  await checkBackupSite(ctx, manifest);
   if (manifest.db === null) throw noDatabase(manifest);
   if (manifest.site.prefix !== ctx.env.app.deliveryPrefix) throw new OpsError(`backup ${manifest.id} holds the delivery prefix ${manifest.site.prefix}, the environment names ${ctx.env.app.deliveryPrefix}; restoring it would write under the old prefix and empty the current one`, 1, "deliveryPrefix");
   refuseRuntimeBefore6(runtimeVersion(await ctx.target.describe()));

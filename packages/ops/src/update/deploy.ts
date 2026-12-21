@@ -8,7 +8,7 @@ import { maskSecretEnv, secretEnvNames } from "../secrets.ts";
 import { recordPlacement } from "../placements.ts";
 import { fixedText, literal, type Redactor } from "../redact.ts";
 import { confirm } from "../questions.ts";
-import { majorOf, MAX_SKEW_MS, promote, refuseRuntimeBefore6, stableGenerations } from "../replica.ts";
+import { checkReadableSite, majorOf, MAX_SKEW_MS, promote, refuseRuntimeBefore6, stableGenerations } from "../replica.ts";
 import { appClock, checkClockForPromotion, isClockRefusal, type ServerClock } from "../serverTime.ts";
 import { sha256, sha256File } from "../sqlite.ts";
 import { releaseUpdatePin } from "./cleanup.ts";
@@ -40,18 +40,18 @@ const record = (ctx: UpdateContext, step: DeployStep, state: "started" | "done" 
 
 const sleeper = (ctx: UpdateContext) => ctx.poll.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
 
-async function cutoverDatabase(ctx: UpdateContext, backupId: string, file: string): Promise<{ file: string; sha256: string }> {
+async function cutoverDatabase(ctx: UpdateContext, backupId: string, file: string): Promise<{ file: string; sha256: string; siteId: string | undefined }> {
   const manifest = await readManifest(ctx, backupId);
   if (manifest?.db === null || manifest === null) throw new OpsError(`the cutover backup ${backupId} holds no database`, 1, backupId);
   const written = ctx.workspace.path(`${backupId}.db`);
   if (existsSync(written) && sha256File(written) === manifest.db.sha256) {
     copyFileSync(written, file);
-    return { file, sha256: manifest.db.sha256 };
+    return { file, sha256: manifest.db.sha256, siteId: manifest.siteId };
   }
   const data = await ctx.backups.get(ctx.location + keys.db(backupId));
   if (data === null || sha256(data) !== manifest.db.sha256) throw new OpsError(`the database of the cutover backup ${backupId} is missing or differs from its manifest`, 1, keys.db(backupId));
   writeFileSync(file, data);
-  return { file, sha256: manifest.db.sha256 };
+  return { file, sha256: manifest.db.sha256, siteId: manifest.siteId };
 }
 
 function planCopy(ctx: UpdateContext, file: string): string {
@@ -154,6 +154,7 @@ export async function deploy(ctx: UpdateContext): Promise<UpdateOutcome> {
     await record(ctx, "precopy", "done", { copied });
 
     step = "stop";
+    await checkReadableSite(ctx);
     await confirm(ctx.answers, "update-stop", stopQuestion(ctx, plan));
     await record(ctx, "stop", "started");
     stopBegun = true;
@@ -231,7 +232,7 @@ async function afterStop(ctx: UpdateContext, flow: Flow, entry: Entry): Promise<
       if (database === start.file && sha256File(start.file) !== start.sha256) throw new OpsError(fixedText`the database of the cutover backup ${literal(cutover)} changed on disk before its promotion`, 1, "promote");
       const clock = await appClock(ctx);
       const placing = { ...ctx, runId: ctx.run.id };
-      const promoted = await promote({ store: ctx.app, prefix: ctx.env.app.replicaPrefix, target: ctx.target, database, ...(database === start.file ? { verifiedSha256: start.sha256 } : {}), origin: { kind: "upgrade", source: cutover }, signingKey: ctx.replicaSigningKey, serverNow: clock.now, skewMs: clock.skewMs, clock: ctx.clock, poll: ctx.poll, beforePlace: (generation) => recordPlacement(placing, generation) });
+      const promoted = await promote({ store: ctx.app, prefix: ctx.env.app.replicaPrefix, target: ctx.target, database, ...(database === start.file ? { verifiedSha256: start.sha256 } : {}), origin: { kind: "upgrade", source: cutover }, signingKey: ctx.replicaSigningKey, siteId: start.siteId, serverNow: clock.now, skewMs: clock.skewMs, clock: ctx.clock, poll: ctx.poll, beforePlace: (generation) => recordPlacement(placing, generation) });
       flow.promoted = { generation: promoted.generation, nonce: promoted.nonce, at: promoted.at };
       await record(ctx, "promote", "done", { generation: promoted.generation, nonce: promoted.nonce, sha256: promoted.sha256 });
     }

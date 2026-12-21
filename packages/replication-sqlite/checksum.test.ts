@@ -279,7 +279,7 @@ function deps(blobs: Blobstore, logger: Logger = silentLogger): Deps {
 }
 
 async function start(file: string, blobs: Blobstore, logger?: Logger): Promise<Replication> {
-  const instance = boundaryCast<Replication>(await module.setup(configSchema.parse({ file, restoreOnStart: true }), deps(blobs, logger)), "host");
+  const instance = boundaryCast<Replication>(await module.setup(configSchema.parse({ siteId: "test-site", file, restoreOnStart: true }), deps(blobs, logger)), "host");
   open.push(instance);
   return instance;
 }
@@ -292,6 +292,7 @@ describe("replication/sqlite start restore", () => {
     placeSnapshot(blobs, generation, image(2));
     const dir = freshDir();
     const file = join(dir, "live.db");
+    blobs.blobs.set("replica/replica.json", new TextEncoder().encode(JSON.stringify({ siteId: "test-site" })));
     const writes = blobs.blobs.size;
     await expect(start(file, blobs)).rejects.toThrow(`refusing to restore ${file} from generation ${generation}: its snapshot replica/gen/${generation}/snapshot.db is stamped ${new Date(ahead).toISOString()}, more than 5 minutes after this machine's time`);
     await expect(start(file, blobs)).rejects.toThrow(`move replica/gen/${generation}/ out of replica/gen/ to start from the generation before it`);

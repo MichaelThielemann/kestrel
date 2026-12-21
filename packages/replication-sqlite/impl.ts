@@ -1,4 +1,5 @@
 import type { ReplicationNote } from "./noteCodes.ts";
+export { readSiteId, siteMarkerKey } from "./siteMarker.ts";
 import { randomBytes } from "node:crypto";
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { open } from "node:fs/promises";

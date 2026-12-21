@@ -164,7 +164,7 @@ describe("replication/sqlite signatures", () => {
 
   it("takes signingKey as a secret of at least 32 characters and requires signatures by default", () => {
     expect(configSchema.safeParse({ file: "db.sqlite", signingKey: "short" }).success).toBe(false);
-    const parsed = configSchema.parse({ file: "db.sqlite", signingKey: KEY });
+    const parsed = configSchema.parse({ siteId: "test-site", file: "db.sqlite", signingKey: KEY });
     expect(parsed.requireSignatures).toBe(true);
     expect(configSchema.shape.signingKey.description).toBe("secret");
   });
@@ -184,9 +184,9 @@ describe("replication/sqlite signatures", () => {
       root: r.dir,
       eventTriggers: [],
     };
-    await expect(module.setup(configSchema.parse({ file, signingKey: KEY }), deps)).rejects.toThrow("carries no signature");
+    await expect(module.setup(configSchema.parse({ siteId: "test-site", file, signingKey: KEY }), deps)).rejects.toThrow("carries no signature");
     expect(existsSync(file)).toBe(false);
-    const instance = boundaryCast<Replication>(await module.setup(configSchema.parse({ file, signingKey: KEY, requireSignatures: false }), deps), "host");
+    const instance = boundaryCast<Replication>(await module.setup(configSchema.parse({ siteId: "test-site", file, signingKey: KEY, requireSignatures: false }), deps), "host");
     open.push(instance);
     expect(rows(file)).toBe(5);
     expect(warnings.some((message) => message.includes("no signature of signingKey"))).toBe(true);

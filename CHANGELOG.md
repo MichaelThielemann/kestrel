@@ -406,9 +406,23 @@ section and later are checked against the rule reference.
   out `<file>.instance-lock` and `<file>.instance-lock.info` as well; the scratch copy of `kestrel check` and
   `kestrel upgrade migrate` already do.
   Upgrade rule: none, by hand
+- `replication-sqlite`: **`siteId` is required.** The config key names the site a replica belongs to, as any string,
+  and has no default and no derivation from the site address or the blobstore's credentials. The start compares it
+  with `<prefix>replica.json` before it restores or writes anything and fails with a boot error when the file names
+  another site; a replica without the file, which includes every replica written before, is taken over, and the start
+  writes the file. Before, the key was optional and a start without it neither read nor wrote the file. Give every
+  environment its own value from its first start on, read from a setting that is not part of the blobstore's
+  credentials. A config without `siteId` fails the boot with `invalid-module-config`.
+  Upgrade rule: `replication/site-id`
 
 ### Added
 
+- `kestrel-ops`: a backup records the `siteId` of `<prefix>replica.json` in its manifest next to `env`. `restore` and
+  `update rollback` compare it with the marker of the environment's replica before they stop the app, and
+  `update deploy` refuses a marker that holds no readable `siteId` before it stops the app. A marker that names
+  another site, or none that can be read, ends the run with exit 1, naming both values, the backup and the key; a
+  replica without the file, and a backup that records no site, proceed with a line saying so. `kestrel-ops` never
+  writes or changes the file.
 - `core`, `openapi`: a step description may list in `requiredQuery` the parameters of its `query` a run must carry.
   The runner answers a run without one with `VALIDATION` before the step, with
   `details.problems: [{ path: "$.<name>", message: "is required" }]`, and the OpenAPI output marks the parameter

@@ -249,20 +249,19 @@ it strains the process. The note joins the others and reaches the same places, s
 counts, not its `-wal` file, so the buffer of a snapshot can need up to `checkpointBytes` more. A measurement that
 fails leaves the last size as it was and never fails the sync.
 
-The optional `siteId` names the site a replica belongs to, as any string, such as the site's URL; two values name the
-same site only when they are equal character by character. Set, the start reads `<prefix>replica.json` before it
-restores anything or writes anything. When the file names another `siteId`, or none, the start fails with a boot
-error that names both, so a process started with the credentials of another environment does not restore its data
-and does not write its own database over it. The check protects a replica only once its marker exists. A replica
-without the file, which includes every replica written before this version, is taken over: the start writes
-`{ "siteId": "..." }` and logs one line, with the newest generation when it holds generations, so an operator can tell
-whose replica was taken. Every environment therefore needs its own `siteId`, set from its first start on; a process
-that starts with the credentials of another environment and a `siteId` before that environment set its own is not
-stopped. Without `siteId` the file is neither read nor written and
-the start behaves as before. The file lies beside `gen/`, not in it, so listings of generations do not show it, and
-`kestrel-ops` leaves it as it is when it places a generation. After a deliberate move of the site, such as a new
-domain, replace the file with the new value; the value should not come from the same variables as the blobstore's
-credentials, since it would be copied with them.
+The required `siteId` names the site a replica belongs to, as any string, such as the site's URL; two values name the
+same site only when they are equal character by character. It has no default and is not derived from anything. The
+start reads `<prefix>replica.json` before it restores anything or writes anything. When the file names another
+`siteId`, or none, the start fails with a boot error that names both, so a process started with the credentials of
+another environment does not restore its data and does not write its own database over it. The check protects a
+replica only once its marker exists. A replica without the file, which includes every replica written before the key
+was required, is taken over: the start writes `{ "siteId": "..." }` and logs one line, with the newest generation when
+it holds generations, so an operator can tell whose replica was taken. Every environment therefore needs its own
+`siteId`, set from its first start on; a process that starts with the credentials of another environment and a
+`siteId` before that environment set its own is not stopped. The file lies beside `gen/`, not in it, so listings of
+generations do not show it. `kestrel-ops` leaves it as it is, records its value in each backup and refuses to place
+a backup under a file that names another site. After a deliberate move of the site, such as a new domain, replace the file with the new value; the value should not come from the same variables as the
+blobstore's credentials, since it would be copied with them.
 
 Every step returns a `Result`. A blobstore `Err` (`Err(TRANSIENT)`, 503, `retryable`) passes
 through unchanged; `replication.prepareRestore` for a point with no snapshot before it, an
@@ -470,7 +469,7 @@ keys, and nothing keeps a second process from writing.
 | `retentionSeconds` | integer | no | `172800` |
 | `restoreOnStart` | boolean | no | `true` |
 | `databaseSizeNoteBytes` | integer | no | – |
-| `siteId` | string | no | – |
+| `siteId` | string | yes | – |
 | `allowConcurrentProcesses` | boolean | no | `false` |
 | `requireSignatures` | boolean | no | `true` |
 | `signingKey` | string | no | *(secret)* |

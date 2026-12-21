@@ -107,6 +107,11 @@ from.
   replica, for a backup, `restore --at` or an update, refuses an object whose checksum carries no signature of the
   key. Every command reads it when it is set, and exits 2 when its source gives nothing. See "Signed backups and
   replicas" in the operations guide for introducing and replacing the key.
+  A backup records the `siteId` of `<prefix>replica.json`, the marker `replication-sqlite` writes, in its manifest;
+  `restore` and `update rollback` refuse to place it under a marker that names another site or holds no readable
+  one, before they stop the app. That keeps a backup of one site out of another site's replica. It does not protect an
+  environment block that points at the wrong replica as a whole, since `update deploy` and `update rollback` back up
+  and place the same replica. The tool never writes the marker.
 - `backups.prefix` is the backup location; `backups.storage` puts it in another bucket. It must lie outside
   every app prefix and outside anything served publicly: a backup holds the whole database, password hashes
   and second factors included. The app prefixes must not lie inside each other either. While either rule is

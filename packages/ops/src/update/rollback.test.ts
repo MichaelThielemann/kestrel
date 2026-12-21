@@ -165,6 +165,19 @@ describe("rolling an update back", () => {
     for (const text of [...s.h.output.info, ...s.h.output.warn, ...s.h.output.error]) expect(text).not.toContain(OLD_SECRET);
   });
 
+  it("refuses before the stop when the replica marker names another site than the cutover backup records", async () => {
+    const s = await scenario();
+    await s.h.store.put(`${PREFIXES.replica}replica.json`, encode(JSON.stringify({ siteId: "https://a.example" })));
+    const deployed = await deployUntil(s, "verify");
+    const run = await runOf(s, deployed.runId);
+    await s.h.store.put(`${PREFIXES.replica}replica.json`, encode(JSON.stringify({ siteId: "https://b.example" })));
+    const before = [...s.h.target.actions];
+    const { ctx } = await continueRun(s, deployed.runId, "update rollback");
+    await expect(rollback(ctx, run, { kind: "requested" })).rejects.toThrow(/names siteId "https:\/\/b\.example"[^]*https:\/\/a\.example/);
+    expect(s.h.target.actions).toEqual(before);
+    expect((await journalSteps(s, deployed.runId)).filter((step) => step === "rollback started")).toEqual([]);
+  });
+
   it("waits for the seal of the stopped release before it promotes the cutover backup again", async () => {
     const s = await scenario({ from: { runtime: "6.0.0", renders: false }, to: { runtime: "6.1.0" } });
     const deployed = await deployUntil(s, "verify");

@@ -157,6 +157,16 @@ describe("deploying 6.0 to 7.0 on the stand-in target", { timeout: 30_000 }, () 
     expect(s.h.target.current).toBe(before);
   });
 
+  it("refuses a replica marker without a readable siteId before the stop and records no stop", async () => {
+    const s = await scenario();
+    await s.h.store.put(`${PREFIXES.replica}replica.json`, new TextEncoder().encode("{not json"));
+    const outcome = await deploy(s.ctx);
+    expect(outcome.exitCode).toBe(1);
+    expect(s.h.target.actions).not.toContain("stop");
+    expect((await s.h.target.status()).state).toBe("started");
+    expect(await readUpdateRun(s.ctx, s.ctx.run.id).then((run) => run.records.some((r) => r.step === "stop" && r.state === "done"))).toBe(false);
+  });
+
   it("refuses a version change without a receipt before staging", async () => {
     const s = await scenario({}, false);
     const outcome = await deploy(s.ctx);

@@ -125,6 +125,13 @@ database from the replica for its backups. Give it the same key in `app.replicaS
 signature of that key, so a changed replica cannot reach a backup that a later restore would sign again. Without
 it, a placed generation is refused by an app that requires signatures.
 
+`kestrel-ops` leaves `<prefix>replica.json`, which names the site of the replica, as it is. A backup records its
+`siteId`, and `restore` and `update rollback` refuse, before they stop the app, to place it under a marker that names
+another site or holds no readable one; this keeps a backup of one site out of another site's replica. A replica without
+the file, and a backup that records no site, proceed with a line saying so. The check does not protect an environment
+block that points at the wrong replica as a whole, since `update deploy` and `update rollback` back up and place the
+same replica. After a deliberate move of the site, replace the file with `{ "siteId": "<new value>" }`.
+
 `kestrel-ops` signs what it places, whatever it came from: for `restore --backup` and `update rollback` that is
 the database of a backup in its own backup location, whose checksums carry no signature. The signature of a placed
 generation is therefore only as trustworthy as the backup location: keep it out of reach of the app's credentials
