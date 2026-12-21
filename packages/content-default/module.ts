@@ -15,6 +15,7 @@ import "@michaelthielemann/kestrel-contracts/transferContext";
 import "@michaelthielemann/kestrel-contracts/authn";
 import "@michaelthielemann/kestrel-contracts/searchedFields";
 import { createContentDefault, LOCALE_CODE, SYSTEM_FIELDS, type ContentDefault } from "./impl.ts";
+import { expectStep } from "./expect.step.ts";
 import { indexConfigProblems } from "./indexes.ts";
 import { filterNames, filterQuery, filterSpec, readFilter, type FilterSpec } from "./list-filter.ts";
 import { checkLiveWhenWiring, liveWhenConfigProblems, type LiveWhenConfig } from "./live-when.ts";
@@ -593,20 +594,7 @@ export default defineModule({
     selectAllTrash: selectAllTrashStep(content),
     selectExpiredTrash: selectExpiredTrashStep(content),
     purgeTrash: purgeTrashStep(content),
-    expect: stepFactory(
-      checked(content, "expect", (type: string) => {
-        if (content.model().types[type]?.kind === "single") throw new KestrelBootError("content/default", `content.expect:${type}: "${type}" is a single type, which has no id to compare; expect is for multi types`, "step-argument");
-        return async (ctx: Context) => {
-          if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
-          const expected = expectedOf(ctx);
-          if (isErr(expected)) return expected;
-          if (expected.value.expectedUpdatedAt === undefined) return ctx.fail("VALIDATION", `content/default: expect:${type} needs expectedUpdatedAt`);
-          const stored = await content.guarded.expect(type, ctx.params.id, expected.value.expectedUpdatedAt);
-          if (isErr(stored)) return ctx.fail(stored.error);
-          return ok(ctx);
-        };
-      }),
-    ),
+    expect: expectStep(content),
     removeTranslation: stepFactory(checked(content, "removeTranslation", (arg: string) => async (ctx: Context) => {
       const { type } = writeArgument("removeTranslation", arg);
       if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");

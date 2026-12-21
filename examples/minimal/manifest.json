@@ -2248,6 +2248,7 @@
         "content.selectAllTrash",
         "content.selectExpiredTrash",
         "content.purgeTrash",
+        "content.expect",
         "content.removeTranslation"
       ],
       "eventHook": false,
@@ -15002,6 +15003,35 @@
         },
         "errors": {
           "400": "no selection before it"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "content.expect",
+      "module": "content/default",
+      "factory": true,
+      "description": {
+        "effect": "read",
+        "summary": "Refuse the run unless the stored <arg> still has the updatedAt the caller read; writes nothing",
+        "reads": [
+          "params.id"
+        ],
+        "writes": [],
+        "query": {
+          "expectedUpdatedAt": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "updatedAt of the document as last read; a different stored value answers 409"
+          }
+        },
+        "requiredQuery": [
+          "expectedUpdatedAt"
+        ],
+        "errors": {
+          "400": "missing id, or missing expectedUpdatedAt",
+          "404": "not found",
+          "409": "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt)"
         },
         "atomicSafe": true
       }

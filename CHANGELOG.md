@@ -452,6 +452,11 @@ section and later are checked against the rule reference.
   major of the same contract fails the boot with a message that names both; an optional contract no module provides
   in any major stays silent.
   Upgrade rule: none, by hand
+- `workflow-default`: a transition that is `schedulable` and has `comment: "required"` is refused when the
+  definitions are expanded, so a configuration with that combination, which booted before and ended every plan as
+  missed, fails the start. Set `comment` to `"optional"` or `"none"` on such a transition, or set `schedulable` to
+  `false`.
+  Upgrade rule: none, by hand
 
 ### Added
 
@@ -804,8 +809,6 @@ section and later are checked against the rule reference.
   schema sets (`maxLength`, `minimum`, `maximum`, `maxItems`) hold on every path that runs `validate.check`, a restore of a
   stored revision and a derived import or check pipeline included, and that a stored value above one is refused with the
   field in the message, never skipped. Tests cover the restore and the import.
-- `workflow-default`: a transition that is `schedulable` and has `comment: "required"` is refused when the
-  definitions are expanded, since a scheduled run carries no comment. Before, such a plan always ended as missed.
 - `authn-single`, `authn-multi`: `describe()` declares the claims of the identity that `login` returns: `roles` (a list of
   strings) for `authn-single`, `username` and `roles` for `authn-multi`, all required. Further claims stay allowed.
 - `upgrade`: the info rule `delivery/dependents` also names a pipeline that runs `delivery.checkBuild` without

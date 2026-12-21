@@ -135,8 +135,6 @@ export interface GuardedWrites {
   set(type: string, data: Record<string, unknown>, options?: WriteOptions): Promise<Result<ContentDocument, ContentError>>;
   update(type: string, id: string, patch: Record<string, unknown>, options?: WriteOptions): Promise<Result<ContentDocument, ContentError>>;
   removeTranslation(type: string, id: string, locale: string, options?: { expectedUpdatedAt?: number }): Promise<Result<ContentDocument, ContentError>>;
-  /** Writes nothing: `NOT_FOUND` for a document that is gone, the stale `CONFLICT` for one whose stored `updatedAt` is not `expectedUpdatedAt`. */
-  expect(type: string, id: string, expectedUpdatedAt: number): Promise<Result<void, ContentError>>;
 }
 
 /** The write and the check of `content/default` for documents taken from a file; neither is part of `content@1`. */
@@ -459,15 +457,6 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     return ok(fromRow(typeName, row.value, locale.value));
   };
 
-  const expectStored = async (typeName: string, id: string, expected: number): Promise<Result<void, ContentError>> => {
-    const type = typeOf(typeName);
-    const existing = type.kind === "single" ? await single(typeName) : await db.findOne<Document>(typeName, { id });
-    if (isErr(existing)) return existing;
-    if (existing.value === null) return err(failure("NOT_FOUND", `${typeName}/${id} not found`));
-    if (existing.value.updatedAt !== expected) return stale(typeName, existing.value.id, existing.value.updatedAt);
-    return ok();
-  };
-
   const removeTranslationOf = async (typeName: string, id: string, locale: string, expected: number | undefined): Promise<Result<ContentDocument, ContentError>> => {
     const type = typeOf(typeName);
     if (!locales.includes(locale)) return fieldFailure(typeName, [{ field: "locale", message: `unknown locale "${locale}"` }]);
@@ -604,7 +593,6 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
       set: (typeName, data, options) => setDocument(typeName, data, options, options?.expectedUpdatedAt),
       update: (typeName, id, patch, options) => updateDocument(typeName, id, patch, options, options?.expectedUpdatedAt),
       removeTranslation: (typeName, id, locale, options) => removeTranslationOf(typeName, id, locale, options?.expectedUpdatedAt),
-      expect: (typeName, id, expectedUpdatedAt) => expectStored(typeName, id, expectedUpdatedAt),
     },
     ...(trash === undefined ? {} : { trash }),
   };

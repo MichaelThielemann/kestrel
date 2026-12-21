@@ -44,3 +44,33 @@ describe("workflow/default write detection", () => {
     expect(bootProblems(manifestWith({ effect: "write", summary: "Delete a page", reads: ["params.id"], writes: ["result"], errors: { 400: "missing id" } }), WORKFLOWS, true)).toEqual([]);
   });
 });
+
+describe("workflow/default restore from the trash", () => {
+  const CREATES = { effect: "write", summary: "Create a page under a given id", reads: ["params.id", "body"], writes: ["result"], input: { type: "object" } } satisfies StepDescription;
+
+  function restoreManifest(steps: readonly string[]): Manifest {
+    return boundaryCast<Manifest>(
+      {
+        modules: [{ name: "content/custom", provides: ["content@1"] }],
+        triggers: { http: [] },
+        pipelines: [
+          {
+            name: "restorePageFromTrash",
+            steps: steps.map((spec) => ({ spec, name: spec.split(":")[0], module: "content/custom", atomic: 1, description: spec.startsWith("content.createWithId") ? CREATES : { effect: "read", summary: "Read", reads: [], writes: [] } })),
+          },
+        ],
+      },
+      "host",
+    );
+  }
+
+  it("names a restore that writes the page with createWithId and has no guard before it", () => {
+    expect(bootProblems(restoreManifest(["content.loadTrash:pages", "content.createWithId:pages", "content.dropTrash:pages"]), WORKFLOWS, true)).toEqual([
+      expect.stringContaining('writes "pages" with content.createWithId:pages without workflow.guard:pages before it in the same atomic group'),
+    ]);
+  });
+
+  it("accepts the same restore once workflow.guard sits before the write in its atomic group", () => {
+    expect(bootProblems(restoreManifest(["content.loadTrash:pages", "workflow.guard:pages", "content.createWithId:pages", "content.dropTrash:pages"]), WORKFLOWS, true)).toEqual([]);
+  });
+});
