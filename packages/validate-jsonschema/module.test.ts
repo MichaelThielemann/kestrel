@@ -73,6 +73,24 @@ describe("validate/jsonschema steps via runPipeline", () => {
     expect(bad.code).toBe("VALIDATION");
   });
 
+  it("check: names each property the schema does not allow in details.unknownProperties, apart from the messages", async () => {
+    const validator = await makeInstance({ "pages.body": bodySchema, "pages.list": { type: "array", items: bodySchema } });
+    const nested = await runPipeline(pipeline("validate.check:pages.list"), { body: { list: [{ text: "a", colour: "red" }, { text: "b", colour: "blue", size: 1 }, { text: 5 }] } }, { modules: [{ module, instance: validator }] });
+    expect(nested.status).toBe(400);
+    expect(boundaryCast<{ unknownProperties: unknown }>(nested.details, "host").unknownProperties).toEqual([
+      { path: "/0", property: "colour" },
+      { path: "/1", property: "colour" },
+      { path: "/1", property: "size" },
+    ]);
+
+    const root = await runPipeline(pipeline("validate.check:pages.body"), { body: { body: { text: "a", extra: 1 } } }, { modules: [{ module, instance: validator }] });
+    expect(boundaryCast<{ unknownProperties: unknown }>(root.details, "host").unknownProperties).toEqual([{ path: "/", property: "extra" }]);
+
+    const other = await runPipeline(pipeline("validate.check:pages.body"), { body: { body: { text: 5 } } }, { modules: [{ module, instance: validator }] });
+    expect(other.status).toBe(400);
+    expect(other.details).not.toHaveProperty("unknownProperties");
+  });
+
   it("sanitize: cleans format:\"html\" positions of the payload field", async () => {
     const validator = await makeInstance({ "pages.body": bodySchema });
     const res = await runPipeline(pipeline("validate.sanitize:pages.body", "capture.payload"), { body: { body: { text: "hi", html: "<script>alert(1)</script><p>ok</p>" } } }, { modules: [{ module, instance: validator }], steps: { "capture.payload": capture } });

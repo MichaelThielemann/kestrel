@@ -6,7 +6,7 @@ import type { RunEndEvent, RunObserver, RunStartEvent, StepStartEvent } from "./
 import type { ResolvedStep } from "./registry.ts";
 import { failure, isKestrelError, type KestrelError } from "./errors.ts";
 import { isErr, type Result } from "./result.ts";
-import { coerceQuery, resolveOutputSchema, validateSchema, type SchemaProblem } from "./schema.ts";
+import { coerceQuery, resolveOutputSchema, validateSchema, type SchemaProblem, type UnknownProperty } from "./schema.ts";
 import { isPlainObject, isRecord } from "./guards.ts";
 import type { StepDescription } from "./defineModule.ts";
 import { writeRoot } from "./writes.ts";
@@ -208,8 +208,8 @@ function bodyMembersInQuery(description: ResolvedStep["description"], ctx: Conte
     .map((key) => ({ path: `$.${key}`, message: "is a body member and must not be sent in the query" }));
 }
 
-function inputProblems(description: ResolvedStep["description"], ctx: Context): SchemaProblem[] {
-  const problems: SchemaProblem[] = description.input === undefined ? [] : [...bodyMembersInQuery(description, ctx), ...validateSchema(description.input, ctx.body)];
+function inputProblems(description: ResolvedStep["description"], ctx: Context, refused: UnknownProperty[]): SchemaProblem[] {
+  const problems: SchemaProblem[] = description.input === undefined ? [] : [...bodyMembersInQuery(description, ctx), ...validateSchema(description.input, ctx.body, refused)];
   for (const key of description.requiredQuery ?? []) {
     if (!Object.hasOwn(ctx.query, key) || ctx.query[key] === undefined) problems.push({ path: `$.${key}`, message: "is required" });
   }
@@ -218,7 +218,9 @@ function inputProblems(description: ResolvedStep["description"], ctx: Context): 
     const coerced = coerceQuery(query, ctx.query);
     for (const [key, schema] of Object.entries(query)) {
       if (!Object.hasOwn(coerced, key)) continue;
-      for (const problem of validateSchema(schema, coerced[key])) problems.push({ path: `$.${key}${problem.path.slice(1)}`, message: problem.message });
+      const inner: UnknownProperty[] = [];
+      for (const problem of validateSchema(schema, coerced[key], inner)) problems.push({ path: `$.${key}${problem.path.slice(1)}`, message: problem.message });
+      for (const entry of inner) refused.push({ path: `$.${key}${entry.path.slice(1)}`, property: entry.property });
     }
   }
   return problems;
@@ -270,11 +272,13 @@ async function runStep(
     }
     observer.stepEnd?.({ ...stepEvent, ms, status, outcome });
   };
-  const problems = inputProblems(step.description, ctx);
+  const unknownProperties: UnknownProperty[] = [];
+  const problems = inputProblems(step.description, ctx, unknownProperties);
   if (problems.length > 0) {
-    const error = failure("VALIDATION", `${step.name}: payload does not match schema (${problems.map((p) => `${p.path} ${p.message}`).join("; ")})`, { details: { problems } });
+    const details = unknownProperties.length > 0 ? { problems, unknownProperties } : { problems };
+    const error = failure("VALIDATION", `${step.name}: payload does not match schema (${problems.map((p) => `${p.path} ${p.message}`).join("; ")})`, { details });
     log("fail(VALIDATION)", error.status);
-    return { kind: "err", result: { runId, status: error.status, error: error.message, code: error.code, retryable: error.retryable, step: step.name, details: { problems } } };
+    return { kind: "err", result: { runId, status: error.status, error: error.message, code: error.code, retryable: error.retryable, step: step.name, details } };
   }
   try {
     const out: unknown = await step.fn(ctx);

@@ -119,7 +119,8 @@ without Nuxt: [`../examples/h3`](../examples/h3).
   body schema names are ignored (the content write steps leave such a key, say a cache buster `?_=1`, out of
   the document); one the body schema names answers 400, as above. A violation
   answers `400 VALIDATION` with `step` and `details.problems: [{ path: "$.field", message }]`
-  — the same shape `validate.check` uses — before anything is written. The check runs after
+  — the same shape `validate.check` uses — before anything is written; a key a closed schema refuses is also named in
+  `details.unknownProperties: [{ path, property }]`, with `path` the object that carries it (`$` for the body). The check runs after
   authentication and authorization, so a missing login still answers 401.
 - **Errors** always look like
   `{ "error": "<text>", "code": "<CODE>", "retryable": boolean, "runId": "<uuid>", "step"?: "<step>", "details"?: { … } }`.

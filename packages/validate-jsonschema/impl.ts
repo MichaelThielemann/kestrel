@@ -17,7 +17,18 @@ export interface Config {
   watch?: boolean;
 }
 
+/** A property the schema does not allow: `path` is the object that carries it (`/` for the root), in the form of `Problem.path`. */
+export interface UnknownProperty {
+  path: string;
+  property: string;
+}
+
+export interface Inspection extends Validation {
+  unknownProperties: UnknownProperty[];
+}
+
 export interface Validator extends Validate {
+  inspect(target: string, value: unknown): Inspection;
   sanitize(target: string, value: unknown): unknown;
   sanitizeHtml(html: string): string;
   close(): void;
@@ -58,6 +69,32 @@ function format(errors: ErrorObject[] | null | undefined): Problem[] {
   const kept = out.filter((p) => !p.nullBranch || !out.some((other) => other !== p && other.path.startsWith(`${p.path}/`)));
   const problems = kept.map(({ path, message }) => ({ path, message }));
   return problems.length > 0 ? problems : [{ path: "/", message: "does not match the schema" }];
+}
+
+function unescapePointer(segment: string): string {
+  return segment.replaceAll("~1", "/").replaceAll("~0", "~");
+}
+
+function inAlternative(root: unknown, schemaPath: string): boolean {
+  let node = root;
+  const segments = schemaPath.replace(/^#\/?/, "").split("/").filter((segment) => segment !== "").map(unescapePointer);
+  for (const segment of segments) {
+    if (segment === "anyOf") return true;
+    if (segment === "oneOf" && !(isNode(node) && node.discriminator !== undefined)) return true;
+    node = isNode(node) ? node[segment] : undefined;
+  }
+  return false;
+}
+
+function unknownPropertiesOf(errors: ErrorObject[] | null | undefined, root: unknown): UnknownProperty[] {
+  const found = new Map<string, UnknownProperty>();
+  for (const e of errors ?? []) {
+    if (e.keyword !== "additionalProperties" || inAlternative(root, e.schemaPath)) continue;
+    const property = String((e.params as { additionalProperty?: string }).additionalProperty);
+    const path = e.instancePath === "" ? "/" : e.instancePath;
+    found.set(`${path}|${property}`, { path, property });
+  }
+  return [...found.values()];
 }
 
 type Node = Record<string, unknown>;
@@ -263,6 +300,16 @@ export async function createValidator(config: Config, root: string, logger: Logg
     }
   }
 
+  function inspect(target: string, value: unknown): Inspection {
+    const fn = compiled.get(target);
+    if (!fn) throw new Error(`validate/jsonschema: no schema for "${target}"`);
+    const size = measure(value);
+    if (size.depth > config.maxDepth) return { ok: false, problems: [{ path: "/", message: `nesting deeper than ${config.maxDepth}` }], unknownProperties: [] };
+    if (size.nodes > config.maxNodes) return { ok: false, problems: [{ path: "/", message: `more than ${config.maxNodes} nodes` }], unknownProperties: [] };
+    const ok = fn(value);
+    return ok ? { ok: true, problems: [], unknownProperties: [] } : { ok: false, problems: format(fn.errors), unknownProperties: unknownPropertiesOf(fn.errors, fn.schema) };
+  }
+
   return {
     targets: () => [...compiled.keys()],
     sanitize(target, value) {
@@ -271,14 +318,10 @@ export async function createValidator(config: Config, root: string, logger: Logg
       return sanitizeBySchema(schema, schema, value);
     },
     sanitizeHtml: sanitize,
+    inspect,
     check(target, value) {
-      const fn = compiled.get(target);
-      if (!fn) throw new Error(`validate/jsonschema: no schema for "${target}"`);
-      const size = measure(value);
-      if (size.depth > config.maxDepth) return { ok: false, problems: [{ path: "/", message: `nesting deeper than ${config.maxDepth}` }] };
-      if (size.nodes > config.maxNodes) return { ok: false, problems: [{ path: "/", message: `more than ${config.maxNodes} nodes` }] };
-      const ok = fn(value);
-      return ok ? { ok: true, problems: [] } : { ok: false, problems: format(fn.errors) };
+      const { ok, problems } = inspect(target, value);
+      return { ok, problems };
     },
     close() {
       for (const watcher of dirWatchers.values()) watcher.close();

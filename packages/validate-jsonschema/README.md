@@ -16,7 +16,9 @@ later one that already finished.
 Recommended on for standalone dev (`pnpm start`), off in production. Step `validate.check:<type>.<field>` before `content.create/update`: `VALIDATION` (400) with
 `details.problems` (`<path> <message>` per problem, same text also in the error message) and, for
 each problem at the field's root (`path: "/"`), a matching `details.fields` entry
-(`{ field, message }`); an absent or `null` field passes (required-ness is the content
+(`{ field, message }`); a property the schema does not allow (`additionalProperties: false`) is also listed in
+`details.unknownProperties` (`{ path, property }`: `path` is the object that carries it, `/` for the root, in the form of
+a problem's `path`; a key that only an `anyOf` branch or a branch of an undiscriminated `oneOf` refused is not listed), so a client need not read the message text; an absent or `null` field passes (required-ness is the content
 model's job). The schema itself belongs to the frontend (pagebuilder block library): one file,
 used by the editor for UX and by Kestrel for enforcement.
 `validate.sanitize:<type>.<field>` rewrites strings at schema positions marked `format: "html"`
@@ -55,7 +57,7 @@ needs at least two property names, all strings, or the schema fails to compile.
 |---|---|---|---|---|---|---|---|---|
 | `validate.sanitize:<arg>` | Sanitize HTML at format:"html" positions of payload field <arg> | – | `payload.<arg>?` | object | – | – | – | no |
 | `validate.sanitizeHtml:<arg>` | Sanitize the HTML payload field <arg> | – | `payload.<arg>?` | object | – | – | – | no |
-| `validate.check:<arg>` | Validate payload field <arg> against its JSON Schema | – | – | object | – | 400 schema violation (path and message per problem) | – | no |
+| `validate.check:<arg>` | Validate payload field <arg> against its JSON Schema | – | – | object | – | 400 schema violation (path and message per problem, and the properties the schema does not allow) | – | no |
 
 Pipelines in `examples/minimal` using these steps:
 

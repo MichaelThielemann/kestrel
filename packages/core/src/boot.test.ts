@@ -2127,7 +2127,7 @@ describe("boot", () => {
     expect(await runTyped(kestrel, { title: "x" }, { limit: "3" })).toMatchObject({ status: 200, result: "x" });
     expect(await runTyped(kestrel, { title: "x" }, { limit: "x" })).toMatchObject({ status: 400, code: "VALIDATION", details: { problems: [{ path: "$.limit", message: "expected integer, got string" }] } });
     const res = await runTyped(kestrel, { title: "x", nope: 1 });
-    expect(res.details).toEqual({ problems: [{ path: "$.nope", message: "is not allowed by additionalProperties: false" }] });
+    expect(res.details).toEqual({ problems: [{ path: "$.nope", message: "is not allowed by additionalProperties: false" }], unknownProperties: [{ path: "$", property: "nope" }] });
   });
 
   describe("before reorders setup", () => {

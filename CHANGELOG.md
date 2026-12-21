@@ -451,6 +451,14 @@ section and later are checked against the rule reference.
 
 ### Added
 
+- `validate-jsonschema`, `core`: a `VALIDATION` answer lists each property a closed schema refuses
+  (`additionalProperties: false`) in `details.unknownProperties: [{ path, property }]`, next to `details.problems`: the
+  answer of `validate.check` and the answer of a step whose declared `input` or `query` the run does not match.
+  A key that only an `anyOf` branch or a branch of an undiscriminated `oneOf` refused is not listed, as the core does
+  not report it. `path` is the object that carries the property, in the form of the answer's problem paths (`/` or `/blocks/0` for
+  `validate.check`, `$` or `$.rows[1]` for the core). A client reads the field instead of the message text.
+  `validateSchema()` takes an optional third argument that collects the refused keys, and the module's `Validator`
+  gains `inspect()`, which returns the verdict of `check()` plus that list; `validate@1` is unchanged.
 - `kestrel-ops`: a backup records the `siteId` of `<prefix>replica.json` in its manifest next to `env`. `restore` and
   `update rollback` compare it with the marker of the environment's replica before they stop the app, and
   `update deploy` refuses a marker that holds no readable `siteId` before it stops the app. A marker that names

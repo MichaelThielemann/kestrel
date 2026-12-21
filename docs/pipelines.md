@@ -692,7 +692,8 @@ match the step's own declaration never reaches the step:
   `first()` and their own parsers.
 - A violation is a client error: `ctx.fail("VALIDATION", "<step>: payload does not match
   schema (…)", { problems })` with `details.problems: [{ path: "$.field", message }]`, `step`
-  set, log outcome `fail(VALIDATION)`. Because the check runs per step, it happens after
+  set, log outcome `fail(VALIDATION)`; a key a closed schema refuses is also listed in `details.unknownProperties`
+  (`[{ path, property }]`, `path` the object that carries it). Because the check runs per step, it happens after
   `authn.requireUser` and `authz.require:*`: an anonymous client still gets 401, not 400.
 - Semantic validation stays with the modules (`content@1` `validate()`: unknown fields,
   uniqueness, references; `authn` `credentials()`): the schema catches shape and type, the

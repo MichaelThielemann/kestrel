@@ -175,6 +175,43 @@ describe("validate/jsonschema", () => {
     expect(() => v.check("nope.x", {})).toThrow(/no schema/);
   });
 
+  it("inspect: lists the unknown properties with the object that carries each, and check stays the plain verdict", async () => {
+    const v = await createValidator(config, dir, stubLogger());
+    const value = { blocks: [{ type: "hero" }, { type: "text", html: "x", extra: true }], extra: 1 };
+    const inspected = v.inspect("pages.body", value);
+    expect([...inspected.unknownProperties].sort((a, b) => a.path.localeCompare(b.path))).toEqual([
+      { path: "/", property: "extra" },
+      { path: "/blocks/1", property: "extra" },
+    ]);
+    expect(inspected.problems).toEqual(v.check("pages.body", value).problems);
+    expect(v.check("pages.body", value)).not.toHaveProperty("unknownProperties");
+    expect(v.inspect("pages.body", { blocks: [{ type: "text", html: "x" }] })).toEqual({ ok: true, problems: [], unknownProperties: [] });
+  });
+
+  it("inspect: names a key refused inside a discriminated union, but not one an anyOf or plain oneOf branch refused", async () => {
+    const closed = { type: "object", properties: { a: { type: "string" } }, additionalProperties: false };
+    const tagged = (tag: string) => ({ type: "object", properties: { type: { const: tag }, props: closed }, required: ["type"] });
+    const v = await createValidator(
+      {
+        ...config,
+        schemas: {
+          "docs.blocks": { type: "array", items: { oneOf: [tagged("a"), tagged("b")] } },
+          "docs.either": { type: "array", items: { anyOf: [closed, { type: "string" }] } },
+          "docs.plain": { type: "array", items: { oneOf: [closed, { type: "object", required: ["z"] }] } },
+        },
+      },
+      dir,
+      stubLogger(),
+    );
+    expect(v.inspect("docs.blocks", [{ type: "a", props: { b: 1 } }]).unknownProperties).toEqual([{ path: "/0/props", property: "b" }]);
+    const either = v.inspect("docs.either", [{ c: 1 }]);
+    expect(either.ok).toBe(false);
+    expect(either.unknownProperties).toEqual([]);
+    const plain = v.inspect("docs.plain", [{ c: 1 }]);
+    expect(plain.ok).toBe(false);
+    expect(plain.unknownProperties).toEqual([]);
+  });
+
   it("limits nesting depth and node count", async () => {
     const v = await createValidator(config, dir, stubLogger());
     let deep: unknown = "x";

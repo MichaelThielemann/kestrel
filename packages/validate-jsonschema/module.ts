@@ -46,10 +46,11 @@ export default defineModule({
       const field = target.slice(target.indexOf(".") + 1);
       return async (ctx: Context) => {
         if (!(field in ctx.payload) || ctx.payload[field] === null) return ok(ctx);
-        const result = v.check(target, ctx.payload[field]);
+        const result = v.inspect(target, ctx.payload[field]);
         if (result.ok) return ok(ctx);
         const message = `${target}: ${result.problems.map((p) => `${p.path} ${p.message}`).join("; ")}`;
         const details: Record<string, unknown> = { problems: result.problems };
+        if (result.unknownProperties.length > 0) details.unknownProperties = result.unknownProperties;
         const rootProblems = result.problems.filter((p) => p.path === "/");
         if (rootProblems.length > 0) details.fields = rootProblems.map((p) => ({ field, message: p.message }));
         return ctx.fail("VALIDATION", message, details);
@@ -60,6 +61,6 @@ export default defineModule({
   describe: () => ({
     sanitize: (target: string) => ({ effect: "none" as const, summary: `Sanitize HTML at format:"html" positions of payload field ${target}`, reads: [], writes: [`payload.${target.slice(target.indexOf(".") + 1)}?`], input: { type: "object", additionalProperties: true } }),
     sanitizeHtml: (field: string) => ({ effect: "none" as const, summary: `Sanitize the HTML payload field ${field}`, reads: [], writes: [`payload.${field}?`], input: { type: "object", additionalProperties: true } }),
-    check: (target: string) => ({ effect: "none" as const, summary: `Validate payload field ${target} against its JSON Schema`, reads: [], writes: [], input: { type: "object", additionalProperties: true }, errors: { 400: "schema violation (path and message per problem)" } }),
+    check: (target: string) => ({ effect: "none" as const, summary: `Validate payload field ${target} against its JSON Schema`, reads: [], writes: [], input: { type: "object", additionalProperties: true }, errors: { 400: "schema violation (path and message per problem, and the properties the schema does not allow)" } }),
   }),
 });

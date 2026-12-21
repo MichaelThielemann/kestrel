@@ -15077,7 +15077,7 @@
           "additionalProperties": true
         },
         "errors": {
-          "400": "schema violation (path and message per problem)"
+          "400": "schema violation (path and message per problem, and the properties the schema does not allow)"
         }
       }
     },
@@ -20417,7 +20417,7 @@
               "additionalProperties": true
             },
             "errors": {
-              "400": "schema violation (path and message per problem)"
+              "400": "schema violation (path and message per problem, and the properties the schema does not allow)"
             }
           }
         },
@@ -20452,7 +20452,7 @@
               "additionalProperties": true
             },
             "errors": {
-              "400": "schema violation (path and message per problem)"
+              "400": "schema violation (path and message per problem, and the properties the schema does not allow)"
             }
           }
         },
@@ -36858,7 +36858,7 @@
               "additionalProperties": true
             },
             "errors": {
-              "400": "schema violation (path and message per problem)"
+              "400": "schema violation (path and message per problem, and the properties the schema does not allow)"
             }
           }
         },
@@ -36893,7 +36893,7 @@
               "additionalProperties": true
             },
             "errors": {
-              "400": "schema violation (path and message per problem)"
+              "400": "schema violation (path and message per problem, and the properties the schema does not allow)"
             }
           }
         },
@@ -40598,7 +40598,7 @@
               "additionalProperties": true
             },
             "errors": {
-              "400": "schema violation (path and message per problem)"
+              "400": "schema violation (path and message per problem, and the properties the schema does not allow)"
             }
           }
         },
@@ -40903,7 +40903,7 @@
               "additionalProperties": true
             },
             "errors": {
-              "400": "schema violation (path and message per problem)"
+              "400": "schema violation (path and message per problem, and the properties the schema does not allow)"
             }
           }
         },
@@ -44278,7 +44278,7 @@
               "additionalProperties": true
             },
             "errors": {
-              "400": "schema violation (path and message per problem)"
+              "400": "schema violation (path and message per problem, and the properties the schema does not allow)"
             }
           }
         },
@@ -44313,7 +44313,7 @@
               "additionalProperties": true
             },
             "errors": {
-              "400": "schema violation (path and message per problem)"
+              "400": "schema violation (path and message per problem, and the properties the schema does not allow)"
             }
           }
         },

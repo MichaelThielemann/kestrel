@@ -313,7 +313,7 @@ describe("runPipeline payload validation", () => {
     let ran = false;
     const res = await runPipeline({ name: "createPage", steps: [step(async (ctx: Context) => { ran = true; return ok(ctx); })] }, { trigger: http, body: { title: 1, extra: true }, query: {} }, logger);
     expect(res).toMatchObject({ status: 400, code: "VALIDATION", retryable: false, step: "content.create" });
-    expect(res.details).toEqual({ problems: [{ path: "$.title", message: "expected string, got number" }, { path: "$.extra", message: "is not allowed by additionalProperties: false" }] });
+    expect(res.details).toEqual({ problems: [{ path: "$.title", message: "expected string, got number" }, { path: "$.extra", message: "is not allowed by additionalProperties: false" }], unknownProperties: [{ path: "$", property: "extra" }] });
     expect(res.error).toBe("content.create: payload does not match schema ($.title expected string, got number; $.extra is not allowed by additionalProperties: false)");
     expect(ran).toBe(false);
     expect(steps[0]?.outcome).toBe("fail(VALIDATION)");

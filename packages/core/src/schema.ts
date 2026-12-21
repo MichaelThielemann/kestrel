@@ -7,6 +7,12 @@ export interface SchemaProblem {
   message: string;
 }
 
+/** A property a schema with `additionalProperties: false` refuses: `path` is the object that carries it, in the form of {@link SchemaProblem.path}. */
+export interface UnknownProperty {
+  path: string;
+  property: string;
+}
+
 const ROOT = "$";
 
 function child(path: string, key: string): string {
@@ -52,7 +58,7 @@ function present(object: Record<string, unknown>, key: string): boolean {
   return Object.hasOwn(object, key) && object[key] !== undefined;
 }
 
-function check(schema: JsonSchema, value: unknown, path: string, problems: SchemaProblem[]): void {
+function check(schema: JsonSchema, value: unknown, path: string, problems: SchemaProblem[], refused?: UnknownProperty[]): void {
   const types = typeNames(schema.type);
   if (types.length > 0 && !types.some((t) => matchesType(value, t))) {
     problems.push({ path, message: `expected ${types.join(" or ")}, got ${jsonType(value)}` });
@@ -97,11 +103,11 @@ function check(schema: JsonSchema, value: unknown, path: string, problems: Schem
     if (Array.isArray(items)) {
       items.forEach((item, i) => {
         const sub = subSchema(item);
-        if (sub && i < value.length) check(sub, value[i], `${path}[${i}]`, problems);
+        if (sub && i < value.length) check(sub, value[i], `${path}[${i}]`, problems, refused);
       });
     } else {
       const sub = subSchema(items);
-      if (sub) value.forEach((item, i) => check(sub, item, `${path}[${i}]`, problems));
+      if (sub) value.forEach((item, i) => check(sub, item, `${path}[${i}]`, problems, refused));
     }
   }
 
@@ -114,14 +120,16 @@ function check(schema: JsonSchema, value: unknown, path: string, problems: Schem
     }
     for (const [key, raw] of Object.entries(properties)) {
       const sub = subSchema(raw);
-      if (sub && present(value, key)) check(sub, value[key], child(path, key), problems);
+      if (sub && present(value, key)) check(sub, value[key], child(path, key), problems, refused);
     }
     const additional = schema.additionalProperties;
     const additionalSchema = subSchema(additional);
     for (const key of Object.keys(value)) {
       if (Object.hasOwn(properties, key)) continue;
-      if (additional === false) problems.push({ path: child(path, key), message: "is not allowed by additionalProperties: false" });
-      else if (additionalSchema && present(value, key)) check(additionalSchema, value[key], child(path, key), problems);
+      if (additional === false) {
+        problems.push({ path: child(path, key), message: "is not allowed by additionalProperties: false" });
+        refused?.push({ path, property: key });
+      } else if (additionalSchema && present(value, key)) check(additionalSchema, value[key], child(path, key), problems, refused);
     }
     const count = Object.keys(value).filter((key) => present(value, key)).length;
     if (typeof schema.maxProperties === "number" && count > schema.maxProperties) {
@@ -175,11 +183,12 @@ export function coerceQuery(query: Record<string, JsonSchema>, values: Record<st
  * `pattern`, `minLength`, `maxLength`, `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`,
  * `minItems`, `maxItems`, `items`, `properties`, `required`, `additionalProperties` (boolean or schema),
  * `maxProperties`, `oneOf` and `anyOf`. Annotations and any other keyword are not evaluated; `boot()` refuses
- * a step declaration that carries a keyword outside the supported set.
+ * a step declaration that carries a keyword outside the supported set. Each property a closed object schema
+ * refuses is also appended to `refused`, when given.
  */
-export function validateSchema(schema: JsonSchema, value: unknown): SchemaProblem[] {
+export function validateSchema(schema: JsonSchema, value: unknown, refused?: UnknownProperty[]): SchemaProblem[] {
   const problems: SchemaProblem[] = [];
-  check(schema, value, ROOT, problems);
+  check(schema, value, ROOT, problems, refused);
   return problems;
 }
 

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { StepDescription } from "./defineModule.ts";
-import { coerceQuery, findMissingRequired, findSchemaKeywordProblems, resolveOutputSchema, resolveResultSchema, validateSchema } from "./schema.ts";
+import { coerceQuery, findMissingRequired, findSchemaKeywordProblems, resolveOutputSchema, resolveResultSchema, validateSchema, type UnknownProperty } from "./schema.ts";
 
 const step = (partial: Partial<StepDescription>): StepDescription => ({ summary: "s", reads: [], writes: [], ...partial });
 
@@ -43,6 +43,16 @@ describe("validateSchema", () => {
     expect(ok(schema, { title: "x" })).toEqual([]);
     expect(ok(schema, {})).toEqual([{ path: "$.title", message: "is required" }]);
     expect(ok(schema, { title: undefined })).toEqual([{ path: "$.title", message: "is required" }]);
+  });
+
+  it("hands each refused key and the object that carries it to the collector, nested objects and array items included", () => {
+    const schema = { type: "object", properties: { rows: { type: "array", items: { type: "object", properties: { a: { type: "string" } }, additionalProperties: false } } }, additionalProperties: false };
+    const refused: UnknownProperty[] = [];
+    validateSchema(schema, { rows: [{ a: "x" }, { a: "y", "b-c": 1 }], extra: 1 }, refused);
+    expect(refused).toEqual([{ path: "$.rows[1]", property: "b-c" }, { path: "$", property: "extra" }]);
+    const none: UnknownProperty[] = [];
+    validateSchema({ ...schema, additionalProperties: true }, { rows: [], extra: 1 }, none);
+    expect(none).toEqual([]);
   });
 
   it("additionalProperties false rejects unknown keys and true ignores them", () => {
