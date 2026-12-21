@@ -1,0 +1,223 @@
+import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
+import type { ImportCheck } from "@michaelthielemann/kestrel-contracts/transferContext";
+import { first, stepFactory, type Context, type Step } from "@michaelthielemann/kestrel/context";
+import type { JsonSchema } from "@michaelthielemann/kestrel/defineModule";
+import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
+import { isErr, ok } from "@michaelthielemann/kestrel/result";
+import type { ContentDefault } from "./impl.ts";
+import { TRASH_MAX_IDS, type ContentTrash, type TrashActor, type TrashEntry } from "./trash.ts";
+
+type Instance = ContentDefault & { maxLimit: number; defaultLimit: number };
+
+const KINDS = ["document", "translation"] as const;
+export const IDS_REFUSAL = `body.ids must list 1 to ${String(TRASH_MAX_IDS)} entry ids`;
+
+interface TrashArgument {
+  type: string;
+  kind: (typeof KINDS)[number] | undefined;
+}
+
+function argumentOf(content: Instance, verb: string, arg: string, kinds: boolean): TrashArgument {
+  const { target, raw } = parseStepArgument(arg);
+  const step = `content.${verb}:${arg}`;
+  const model = content.model();
+  const definition = Object.hasOwn(model.types, target) ? model.types[target] : undefined;
+  if (definition === undefined) throw new KestrelBootError("content/default", `${step}: the content model has no type "${target}"`, "step-argument");
+  if (definition.kind !== "multi") throw new KestrelBootError("content/default", `${step}: "${target}" is a single type, which has no trash`, "step-argument");
+  const unknown = Object.keys(raw).filter((key) => key !== "kind" || !kinds);
+  if (unknown.length > 0) throw new KestrelBootError("content/default", `${step}: unknown argument ${unknown.map((key) => `"${key}"`).join(", ")}${kinds ? "; the one argument after the type is kind=document or kind=translation" : ""}`, "step-argument");
+  const kind = KINDS.find((candidate) => candidate === raw.kind);
+  if (raw.kind !== undefined && kind === undefined) throw new KestrelBootError("content/default", `${step}: kind must be ${KINDS.join(" or ")}`, "step-argument");
+  if (content.trash === undefined) throw new KestrelBootError("content/default", `${step}: the module has no trash; set trashRetentionDays in its config`, "step-argument");
+  return { type: target, kind };
+}
+
+function trashOf(content: Instance): ContentTrash {
+  if (content.trash === undefined) throw new Error("content/default: no trash; the step factory checks trashRetentionDays at boot");
+  return content.trash;
+}
+
+function actorOf(identity: Context["identity"]): TrashActor {
+  if (identity === undefined) return { id: null, name: null };
+  const { username, name } = identity.claims;
+  return { id: identity.id, name: typeof username === "string" ? username : typeof name === "string" ? name : null };
+}
+
+function idsOf(body: Context["body"], payload: Context["payload"]): string[] | null {
+  const raw = body.ids ?? payload.ids;
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > TRASH_MAX_IDS || !raw.every((id) => typeof id === "string" && id !== "")) return null;
+  return raw.filter((id): id is string => typeof id === "string");
+}
+
+function countOf(payload: Context["payload"], key: "limit" | "offset"): number | undefined {
+  const raw = payload[key];
+  if (raw === undefined || raw === "") return undefined;
+  const value = typeof raw === "number" ? raw : Number(first(raw) ?? Number.NaN);
+  return Number.isInteger(value) ? value : Number.NaN;
+}
+
+function selectionOf(result: Context["result"]): { entries: unknown[]; skipped: unknown[] } | null {
+  if (!isRecord(result) || !Array.isArray(result.entries)) return null;
+  return { entries: result.entries, skipped: Array.isArray(result.skipped) ? result.skipped : [] };
+}
+
+function trashed(content: Instance, verb: string, run: (type: string, trash: ContentTrash) => Step) {
+  return stepFactory((arg: string) => {
+    const { type } = argumentOf(content, verb, arg, false);
+    return run(type, trashOf(content));
+  });
+}
+
+export function trashStep(content: Instance) {
+  return trashed(content, "trash", (type, trash) => async (ctx) => {
+    if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
+    const kept = await trash.trash(type, ctx.params.id, actorOf(ctx.identity));
+    if (isErr(kept)) return ctx.fail(kept.error);
+    return ok(ctx);
+  });
+}
+
+export function trashTranslationStep(content: Instance) {
+  return trashed(content, "trashTranslation", (type, trash) => async (ctx) => {
+    if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
+    const locale = ctx.params.locale ?? first(ctx.payload.locale);
+    if (locale === undefined) return ctx.fail("VALIDATION", "missing locale");
+    const kept = await trash.trashTranslation(type, ctx.params.id, locale, actorOf(ctx.identity));
+    if (isErr(kept)) return ctx.fail(kept.error);
+    return ok(ctx);
+  });
+}
+
+export function listTrashStep(content: Instance) {
+  return trashed(content, "listTrash", (type, trash) => async (ctx) => {
+    const limit = countOf(ctx.payload, "limit");
+    const offset = countOf(ctx.payload, "offset");
+    if (limit !== undefined && (!(limit >= 1) || limit > content.maxLimit)) return ctx.fail("VALIDATION", `content/default: limit must be an integer from 1 to ${String(content.maxLimit)}`);
+    if (offset !== undefined && !(offset >= 0)) return ctx.fail("VALIDATION", "content/default: offset must be a non-negative integer");
+    const page = await trash.list(type, { limit: limit ?? content.defaultLimit, ...(offset === undefined ? {} : { offset }) });
+    if (isErr(page)) return ctx.fail(page.error);
+    return ok({ ...ctx, result: page.value });
+  });
+}
+
+export function loadTrashStep(content: Instance) {
+  return stepFactory((arg: string) => {
+    const { type, kind } = argumentOf(content, "loadTrash", arg, true);
+    const trash = trashOf(content);
+    return async (ctx: Context) => {
+      const entryId = ctx.params.entry;
+      if (!entryId) return ctx.fail("VALIDATION", "missing entry");
+      const read = await trash.read(entryId);
+      if (isErr(read)) return ctx.fail(read.error);
+      const entry = read.value;
+      if (entry === null || entry.type !== type || (kind !== undefined && entry.kind !== kind)) return ctx.fail("NOT_FOUND", `the trash of ${type} has no ${kind ?? "entry"} "${entryId}"`);
+      const fields = { ...entry.fields, ...(entry.locale === null ? {} : { locale: entry.locale }) };
+      return ok({ ...ctx, params: { ...ctx.params, id: entry.documentId }, body: fields, payload: fields });
+    };
+  });
+}
+
+export function requireRestorableStep(content: Instance) {
+  return stepFactory((arg: string) => {
+    const { type } = argumentOf(content, "requireRestorable", arg, false);
+    const trash = trashOf(content);
+    return async (ctx: Context) => {
+      const entryId = ctx.params.entry;
+      if (!entryId) return ctx.fail("VALIDATION", "missing entry");
+      const read = await trash.read(entryId);
+      if (isErr(read)) return ctx.fail(read.error);
+      const entry: TrashEntry | null = read.value;
+      if (entry === null || entry.type !== type) return ctx.fail("NOT_FOUND", `the trash of ${type} has no entry "${entryId}"`);
+      const check: ImportCheck = ctx.importCheck ?? { status: "new" };
+      if (check.status === "conflict") return ctx.fail("CONFLICT", `${type}/${entry.documentId} cannot be restored: ${check.reason === "path" ? "its public path is taken or reserved" : "another entry holds a value that must be unique"}`, { reason: check.reason ?? "conflict", ...(check.existingId === undefined ? {} : { existingId: check.existingId }), ...(typeof check.path?.path === "string" ? { path: check.path.path } : {}), ...(check.path?.conflict ? { pathReason: check.path.conflict.reason } : {}) });
+      if (entry.kind === "document" && check.status !== "new") {
+        const same = check.existingId === undefined || check.existingId === entry.documentId;
+        return ctx.fail("CONFLICT", `${type}/${entry.documentId} cannot be restored: ${same ? "it exists again" : "another entry holds a value that must be unique"}`, { reason: same ? "exists" : "unique", existingId: check.existingId ?? entry.documentId });
+      }
+      return ok(ctx);
+    };
+  });
+}
+
+export function dropTrashStep(content: Instance) {
+  return stepFactory((arg: string) => {
+    const { type } = argumentOf(content, "dropTrash", arg, false);
+    const trash = trashOf(content);
+    return async (ctx: Context) => {
+      const entryId = ctx.params.entry;
+      if (!entryId) return ctx.fail("VALIDATION", "missing entry");
+      const read = await trash.read(entryId);
+      if (isErr(read)) return ctx.fail(read.error);
+      if (read.value === null || read.value.type !== type) return ctx.fail("NOT_FOUND", `the trash of ${type} has no entry "${entryId}"`);
+      const dropped = await trash.drop(entryId);
+      if (isErr(dropped)) return ctx.fail(dropped.error);
+      return ok(ctx);
+    };
+  });
+}
+
+export function selectTrashStep(content: Instance) {
+  return trashed(content, "selectTrash", (type, trash) => async (ctx) => {
+    const ids = idsOf(ctx.body, ctx.payload);
+    if (ids === null) return ctx.fail("VALIDATION", IDS_REFUSAL);
+    const selected = await trash.select(type, ids);
+    if (isErr(selected)) return ctx.fail(selected.error);
+    return ok({ ...ctx, result: selected.value });
+  });
+}
+
+export function selectAllTrashStep(content: Instance) {
+  return trashed(content, "selectAllTrash", (type, trash) => async (ctx) => {
+    const selected = await trash.selectAll(type);
+    if (isErr(selected)) return ctx.fail(selected.error);
+    return ok({ ...ctx, result: selected.value });
+  });
+}
+
+export function selectExpiredTrashStep(content: Instance) {
+  return trashed(content, "selectExpiredTrash", (type, trash) => async (ctx) => {
+    const selected = await trash.selectExpired(type);
+    if (isErr(selected)) return ctx.fail(selected.error);
+    return ok({ ...ctx, result: selected.value });
+  });
+}
+
+export function purgeTrashStep(content: Instance) {
+  return trashed(content, "purgeTrash", (type, trash) => async (ctx) => {
+    const earlier = selectionOf(ctx.result);
+    if (earlier === null) return ctx.fail("VALIDATION", "content.purgeTrash runs after a select step, which names the entries in result.entries");
+    const ids = earlier.entries.flatMap((entry) => (isRecord(entry) && entry.type === type && typeof entry.id === "string" ? [entry.id] : []));
+    const purged = await trash.purge(ids);
+    if (isErr(purged)) return ctx.fail(purged.error);
+    return ok({ ...ctx, result: { ids, skipped: earlier.skipped } });
+  });
+}
+
+const REF_SCHEMA: JsonSchema = {
+  type: "object",
+  properties: { id: { type: "string" }, type: { type: "string" }, documentId: { type: "string" }, kind: { type: "string", enum: [...KINDS] }, locale: { type: ["string", "null"] } },
+  required: ["id", "type", "documentId", "kind", "locale"],
+};
+const SKIPPED_SCHEMA: JsonSchema = { type: "array", items: { type: "object", properties: { id: { type: "string" }, reason: { type: "string" } }, required: ["id", "reason"] } };
+export const SELECTION_SCHEMA: JsonSchema = { type: "object", properties: { entries: { type: "array", items: REF_SCHEMA }, skipped: SKIPPED_SCHEMA }, required: ["entries", "skipped"] };
+export const PURGED_SCHEMA: JsonSchema = { type: "object", properties: { ids: { type: "array", items: { type: "string" } }, skipped: SKIPPED_SCHEMA }, required: ["ids", "skipped"] };
+export const IDS_INPUT: JsonSchema = { type: "object", properties: { ids: { type: "array", items: { type: "string" }, minItems: 1, maxItems: TRASH_MAX_IDS } }, required: ["ids"], additionalProperties: false };
+const ACTOR_SCHEMA: JsonSchema = { type: "object", properties: { id: { type: ["string", "null"] }, name: { type: ["string", "null"] } }, required: ["id", "name"] };
+export const ITEM_SCHEMA: JsonSchema = {
+  type: "object",
+  properties: {
+    id: { type: "string" },
+    type: { type: "string" },
+    documentId: { type: "string" },
+    kind: { type: "string", enum: [...KINDS], description: "`document` for a deleted document, `translation` for a translation removed from a stored document" },
+    locale: { type: ["string", "null"] },
+    fields: { type: "object", description: "the plain fields (text, slug, enum, number, boolean, date, ref) at the time of deletion; json and richtext are left out" },
+    deletedAt: { type: "number" },
+    expiresAt: { type: "number", description: "deletedAt plus trashRetentionDays; from then on content.selectExpiredTrash selects the entry" },
+    deletedBy: ACTOR_SCHEMA,
+    translations: { type: "array", items: { type: "object", properties: { id: { type: "string" }, locale: { type: ["string", "null"] } }, required: ["id", "locale"] }, description: "the entries of the other locales of a deleted document, which a purge takes along" },
+  },
+  required: ["id", "type", "documentId", "kind", "locale", "fields", "deletedAt", "expiresAt", "deletedBy", "translations"],
+};
+

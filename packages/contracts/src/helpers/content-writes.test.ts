@@ -85,6 +85,15 @@ describe("missingWriteCompanions", () => {
     expect(found).toEqual([]);
   });
 
+  it("accepts a step named in instead, for the same type, where the companion is missing", () => {
+    const kept: Partial<Record<"write" | "remove" | "removeTranslation", WriteCompanion>> = {
+      ...REVISIONS,
+      remove: { step: "revisions.remove", after: false, consequence: "revisions stay", instead: ["content.trash"] },
+    };
+    const pipelines = manifest({ createPage: ["content.create:pages", "revisions.record:pages"], deletePage: ["content.trash:pages", "content.remove:pages"], deleteNote: ["content.remove:notes", "revisions.remove:notes"], deleteOther: ["content.trash:notes", "content.remove:pages"] });
+    expect(missingWriteCompanions(pipelines, "write-without-revision", kept).map((found) => found.pipeline)).toEqual(["deleteOther"]);
+  });
+
   it("counts only steps of a content@1 provider, and reads none of them as a write", () => {
     expect(missingWriteCompanions(manifest({ createPage: ["content.create:pages", "revisions.record:pages"], importPage: ["other.create:pages"], readPage: ["content.get:pages"] }), "write-without-revision", REVISIONS)).toEqual([]);
   });

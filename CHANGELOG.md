@@ -522,6 +522,16 @@ section and later are checked against the rule reference.
   `links-default` and `workflow-default` ask no companion of it and its `409` stays declared in the OpenAPI output.
   `content.markTranslationCurrent` declares it. Boot refuses a `storesDocument` that is not a boolean with
   `invalid-store-flag`.
+- `content-default`: a trash for documents. `trashRetentionDays` in the config enables `content.trash` and
+  `content.trashTranslation`, which keep a document with every locale, or one translation, in the persistence
+  collection `content_trash` in front of the removal; `content.listTrash`, `content.selectTrash`,
+  `content.selectAllTrash`, `content.selectExpiredTrash` and `content.purgeTrash` list, select and delete entries
+  for good, and `content.loadTrash`, `content.requireRestorable` and `content.dropTrash` write one back through
+  `content.createWithId` or `content.update`, `content.planImport` and `site.planImport`. The type name
+  `content_trash` is reserved. `content@1` is unchanged.
+- `revisions-default`: `revisions.removeTrashed:<collection>` drops the revisions of the entries a select step of the
+  content trash selected, so the history stays as long as the entry. `missingWriteCompanions` takes an `instead`
+  list on a companion, and the boot warning for a delete without `revisions.remove` accepts `content.trash`.
 - `core`, `openapi`: a step description may list in `requiredQuery` the parameters of its `query` a run must carry.
   The runner answers a run without one with `VALIDATION` before the step, with
   `details.problems: [{ path: "$.<name>", message: "is required" }]`, and the OpenAPI output marks the parameter

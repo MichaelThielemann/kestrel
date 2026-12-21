@@ -12,6 +12,7 @@ import { deepEqual } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { isGeneratedId } from "@michaelthielemann/kestrel-contracts/helpers/transfer";
 import type { ImportCheck } from "@michaelthielemann/kestrel-contracts/transferContext";
 import { collectionIndexes, type TypeIndexes } from "./indexes.ts";
+import { createContentTrash, TRASH_COLLECTION, TRASH_INDEXES, TRASH_SCHEMA, type ContentTrash } from "./trash.ts";
 
 /** The members every document carries and the system sets: `id`, `createdAt`, `updatedAt`. A filter or sort may name them on any type. */
 export const SYSTEM_FIELDS: ReadonlySet<string> = new Set(["id", "createdAt", "updatedAt"]);
@@ -90,6 +91,7 @@ export function validateModel(model: ContentModel): void {
   }
   for (const [name, type] of Object.entries(model.types)) {
     if (!/^[a-z][a-z0-9_]*$/.test(name)) throw new Error(`content/default: invalid type name "${name}"`);
+    if (name === TRASH_COLLECTION) throw new Error(`content/default: type name "${name}" is reserved for the trash`);
     for (const [field, raw] of Object.entries(type.fields)) {
       const def = contentFieldDefinition(raw);
       if (RESERVED.has(field) || field.startsWith("_") || field.includes("__")) throw new Error(`content/default: field name "${field}" of "${name}" is reserved – names starting with "_" belong to the system`);
@@ -150,8 +152,8 @@ export interface ImportWrites {
 
 export type { LocaleTranslationState, TranslationState, TranslationStates } from "./state.ts";
 
-/** `content@1` plus the {@link GuardedWrites}, {@link ImportWrites} and {@link TranslationStates} the steps of `content/default` use. */
-export type ContentDefault = Content & { guarded: GuardedWrites; imports: ImportWrites; translations: TranslationStates };
+/** `content@1` plus the {@link GuardedWrites}, {@link ImportWrites} and {@link TranslationStates} the steps of `content/default` use, and the {@link ContentTrash} when `trashRetentionDays` is configured. */
+export type ContentDefault = Content & { guarded: GuardedWrites; imports: ImportWrites; translations: TranslationStates; trash?: ContentTrash };
 
 /** Behaviour switches of `createContentDefault` that are not part of the `content@1` model. */
 export interface ContentDefaultOptions {
@@ -159,6 +161,8 @@ export interface ContentDefaultOptions {
   rejectNullRequired?: boolean;
   /** Secondary indexes per type, as lists of field names of the model (or `createdAt`, `updatedAt`). An index on a localized field is built for every locale. */
   indexes?: TypeIndexes;
+  /** Keeps what `content.trash` and `content.trashTranslation` take out of a document for this many days; without it the module has no trash. */
+  trashRetentionDays?: number;
 }
 
 export async function createContentDefault(model: ContentModel, db: Persistence, now: () => number = Date.now, options: ContentDefaultOptions = {}): Promise<ContentDefault> {
@@ -199,6 +203,11 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     }
     const prepared = await db.ensureCollection(name, schema, { indexes: collectionIndexes(model, name, options.indexes ?? {}) });
     if (isErr(prepared)) throw new Error(`content/default: cannot prepare collection "${name}": ${prepared.error.message}`);
+  }
+
+  if (options.trashRetentionDays !== undefined) {
+    const prepared = await db.ensureCollection(TRASH_COLLECTION, TRASH_SCHEMA, { indexes: TRASH_INDEXES });
+    if (isErr(prepared)) throw new Error(`content/default: cannot prepare the trash: ${prepared.error.message}`);
   }
 
   const validate = (typeName: string, data: Record<string, unknown>, mode: "create" | "update", localeOptions?: LocaleOptions): Validation => {
@@ -591,6 +600,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
       update: (typeName, id, patch, options) => updateDocument(typeName, id, patch, options, options?.expectedUpdatedAt),
       removeTranslation: (typeName, id, locale, options) => removeTranslationOf(typeName, id, locale, options?.expectedUpdatedAt),
     },
+    ...(options.trashRetentionDays === undefined ? {} : { trash: createContentTrash(model, db, now, options.trashRetentionDays) }),
   };
   return api;
 }

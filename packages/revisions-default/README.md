@@ -108,7 +108,12 @@ it would take their revisions away.
 **Steps.** `revisions.record:<collection>` after `content.create`/`content.update`,
 `revisions.restore:<collection>` before the ordinary update chain (it only fills the body, the
 existing steps validate, sanitize, save, index and publish), `revisions.reportRestore` at its end,
-plus `list`, `read`, `label`, `prune`, `reassignAuthor`, `remove` and `removeTranslation`.
+plus `list`, `read`, `label`, `prune`, `reassignAuthor`, `remove`, `removeTranslation` and `removeTrashed`.
+`revisions.removeTrashed:<collection>` takes the entries a select step of the `content-default` trash put in
+`result.entries` and drops the revisions of each one's locale, unless that document is stored again in it. A pipeline
+that trashes instead of removing runs it, between the selection and the purge, in place of `remove` and
+`removeTranslation`; the boot warning for a delete without them accepts `content.trash` and
+`content.trashTranslation` in their place.
 
 **Not included.** No diff — a block-aware diff belongs in the admin UI. No merge, no conflict
 detection, no undo stack (that is the editor's, per session). No pipelines and no routes: the
@@ -139,6 +144,7 @@ consumer wires those;
 | `revisions.reassignAuthor` | Replace the author of every revision written by the user in `params.id` or the event payload's `id`, with the canonical `{ id, name }` a preceding step's `verifiedUser` (e.g. `authn.verifyUser`) verified. Without a target, the anonymous author `{ id: null, name: null }` | `params.id`, `payload`, `verifiedUser` | `result` | object | { from: string, to: object \| null, revisions: number, … } | 400 no user id, or the former author again | – | yes |
 | `revisions.prune` | Apply the retention rules to every recorded document and locale | – | `result` | – | { inspected: number, removed: number, … } | – | – | yes |
 | `revisions.remove:<arg>` | Drop every revision of a <arg> document, in every locale | `params.id` | – | – | – | 400 missing id | – | yes |
+| `revisions.removeTrashed:<arg>` | Drop the revisions of the <arg> documents and locales a select step of the content trash put in result.entries, each unless the document, in that locale, is stored again | `result` | – | – | – | 400 no selection before it | – | yes |
 | `revisions.removeTranslation:<arg>` | Drop the revisions of one locale of a <arg> document | `params.id` | – | ?locale: string | – | 400 missing id | – | yes |
 
 Used by 18 of 142 pipelines in `examples/minimal`.

@@ -272,6 +272,35 @@ describe("revisions/default module steps", () => {
     expect(page((await run(["revisions.list:pages"], { params: { id: "p1" } }, instance)).result).total).toBe(0);
   });
 
+  it("removeTrashed drops the revisions of the trashed locales of a document that is not stored", async () => {
+    const instance = await boot({}, { ...fakeContent(), get: () => Promise.resolve(ok(null)) });
+    await run(["test.seed", "revisions.record:pages"], {}, instance);
+    await run(["test.seed", "revisions.record:pages"], { query: { locale: "en" } }, instance);
+    const selected = (entries: Array<Record<string, unknown>>) => ({ "test.select": async (ctx: Context) => ok({ ...ctx, result: { entries, skipped: [] } }) });
+    const withSelection = (entries: Array<Record<string, unknown>>) =>
+      runPipeline(definePipeline({ name: "test", steps: ["test.select", "revisions.removeTrashed:pages"] }), {}, { modules: [{ module, instance }], steps: selected(entries), writes: { "test.select": ["result"] } });
+    const ref = (locale: string | null) => ({ id: "e1", type: "pages", documentId: "p1", kind: "translation", locale });
+    expect((await withSelection([ref("en"), { ...ref("en"), type: "other", documentId: "p9" }])).status).toBe(200);
+    expect(page((await run(["revisions.list:pages"], { params: { id: "p1" }, query: { locale: "en" } }, instance)).result).total).toBe(0);
+    expect(page((await run(["revisions.list:pages"], { params: { id: "p1" } }, instance)).result).total).toBe(1);
+    expect((await withSelection([ref(null)])).status).toBe(200);
+    expect(page((await run(["revisions.list:pages"], { params: { id: "p1" } }, instance)).result).total).toBe(0);
+    expect((await run(["revisions.removeTrashed:pages"], {}, instance)).status).toBe(400);
+  });
+
+  it("removeTrashed keeps the revisions of a locale whose translation is stored again", async () => {
+    const content = { ...fakeContent(), get: () => Promise.resolve(ok({ id: "p1", createdAt: 1, updatedAt: 1, _translations: { de: true, en: true } })) };
+    const instance = await boot({}, content);
+    await run(["test.seed", "revisions.record:pages"], { query: { locale: "en" } }, instance);
+    const res = await runPipeline(definePipeline({ name: "test", steps: ["test.select", "revisions.removeTrashed:pages"] }), {}, {
+      modules: [{ module, instance }],
+      steps: { "test.select": async (ctx: Context) => ok({ ...ctx, result: { entries: [{ id: "e1", type: "pages", documentId: "p1", kind: "translation", locale: "en" }], skipped: [] } }) },
+      writes: { "test.select": ["result"] },
+    });
+    expect(res.status).toBe(200);
+    expect(page((await run(["revisions.list:pages"], { params: { id: "p1" }, query: { locale: "en" } }, instance)).result).total).toBe(1);
+  });
+
   it("reassignAuthor moves a history to the user a preceding step verified, ignoring payload.reassignTo", async () => {
     const instance = await boot();
     await run(["test.identify", "test.seed", "revisions.record:pages"], {}, instance);

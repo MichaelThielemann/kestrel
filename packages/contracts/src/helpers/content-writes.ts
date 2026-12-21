@@ -29,6 +29,8 @@ export interface WriteCompanion {
   after: boolean;
   /** What goes wrong in a pipeline that leaves the companion out, for the warning. */
   consequence: string;
+  /** Step names that take the companion's place for the same type, because the change they stand beside is meant to keep what the companion would drop; the check accepts any of them anywhere in the pipeline. */
+  instead?: readonly string[];
 }
 
 /** The part of a booted manifest's pipeline step that {@link contentChangeOf} and {@link missingWriteCompanions} read. */
@@ -84,6 +86,7 @@ export function missingWriteCompanions(manifest: WritePipelines, check: string, 
       if (companion === undefined || !kept.has(type)) return;
       const candidates = companion.after ? pipeline.steps.slice(index + 1) : pipeline.steps;
       if (candidates.some((other) => other.name === companion.step && targetOf(other.spec) === type)) return;
+      if (pipeline.steps.some((other) => (companion.instead ?? []).includes(other.name) && targetOf(other.spec) === type)) return;
       const where = companion.after ? " after it" : "";
       out.push({ check, pipeline: pipeline.name, message: `pipeline "${pipeline.name}" runs ${step.spec} without ${companion.step}:${type}${where}; ${companion.consequence}` });
     });

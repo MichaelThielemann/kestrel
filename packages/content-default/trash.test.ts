@@ -1,0 +1,371 @@
+import { randomUUID } from "node:crypto";
+import { describe, expect, it } from "vitest";
+import type { ContentDocument } from "@michaelthielemann/kestrel-contracts/content";
+import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
+import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import type { Context } from "@michaelthielemann/kestrel/context";
+import type { Contract } from "@michaelthielemann/kestrel/defineContract";
+import type { Deps } from "@michaelthielemann/kestrel/defineModule";
+import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
+import { silentLogger } from "@michaelthielemann/kestrel/logger";
+import { ok } from "@michaelthielemann/kestrel/result";
+import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
+import { createContentDefault, type ContentDefault } from "./impl.ts";
+import module, { configSchema } from "./module.ts";
+import { TRASH_COLLECTION } from "./trash.ts";
+
+const MODEL = {
+  locales: ["de", "en", "fr"],
+  defaultLocale: "de",
+  types: {
+    notes: {
+      kind: "multi",
+      fields: {
+        slug: { type: "slug", required: true, unique: true },
+        title: { type: "text", required: true, localized: true },
+        summary: { type: "text", localized: true },
+        status: { type: "enum", options: ["draft", "published"], required: true },
+        body: "json",
+      },
+    },
+    plain: { kind: "multi", fields: { name: { type: "text", required: true } } },
+    settings: { kind: "single", fields: { title: { type: "text" } } },
+  },
+};
+
+const DAY = 86_400_000;
+
+async function boot(extra: Record<string, unknown> = { trashRetentionDays: 30 }) {
+  const db = createFakePersistence();
+  const deps: Deps = {
+    get: <T>(contract: Contract<T>): T => {
+      if (contract.name !== PERSISTENCE.name) throw new Error(`no provider for "${contract.name}"`);
+      return boundaryCast<T>(db, "host");
+    },
+    find: <T>(contract: Contract<T>): T | undefined => (contract.name === PERSISTENCE.name ? boundaryCast<T>(db, "host") : undefined),
+    logger: silentLogger,
+    root: process.cwd(),
+    eventTriggers: [],
+  };
+  const instance = boundaryCast<ContentDefault>(await module.setup(configSchema.parse({ ...MODEL, ...extra }), deps), "host");
+  return { instance, db };
+}
+
+const ME = { id: "user-1", claims: { username: "editor" } };
+
+function run(steps: string[], input: Record<string, unknown>, instance: ContentDefault) {
+  const { identity, ...rest } = input;
+  return runPipeline(definePipeline({ name: "test", steps: identity === undefined ? steps : ["test.identify", ...steps] }), rest, {
+    modules: [{ module, instance }],
+    steps: { "test.identify": async (ctx: Context) => ok({ ...ctx, identity: ME }) },
+    writes: { "test.identify": ["identity"] },
+  });
+}
+
+async function seed(instance: ContentDefault, fields: Record<string, unknown> = {}): Promise<string> {
+  const created = await instance.create("notes", { slug: "first", title: "Erste", summary: "Kurz", status: "published", body: { blocks: [{ type: "text", text: "Hallo" }] }, ...fields }, { locale: "de" });
+  if (!created.ok) throw new Error(created.error.message);
+  return created.value.id;
+}
+
+async function items(instance: ContentDefault, type = "notes") {
+  const page = await instance.trash?.list(type);
+  if (page === undefined || !page.ok) throw new Error("the trash has no page");
+  return page.value.items;
+}
+
+async function addTranslation(instance: ContentDefault, id: string, locale: string, title: string): Promise<void> {
+  const updated = await instance.update("notes", id, { title }, { locale });
+  if (!updated.ok) throw new Error(updated.error.message);
+}
+
+describe("the module without trashRetentionDays", () => {
+  it("has no trash, and a step of it refuses to boot", async () => {
+    const { instance } = await boot({});
+    expect(instance.trash).toBeUndefined();
+    const steps = module.steps!(instance);
+    expect(() => steps.trash("notes")).toThrow(/no trash/);
+    expect(() => steps.listTrash("notes")).toThrow(/trashRetentionDays/);
+  });
+
+  it("leaves no trash collection behind", async () => {
+    const { db } = await boot({});
+    await expect(Promise.resolve().then(() => db.findMany(TRASH_COLLECTION, {}))).rejects.toThrow(/unknown collection/);
+  });
+});
+
+describe("content.trash", () => {
+  it("keeps the document with every locale as one entry and one translation entry per further locale", async () => {
+    const { instance } = await boot();
+    const id = await seed(instance);
+    await addTranslation(instance, id, "en", "First");
+    const res = await run(["content.trash:notes", "content.listTrash:notes"], { params: { id }, identity: ME }, instance);
+    expect(res.status, res.error).toBe(200);
+    const page = boundaryCast<{ items: Array<Record<string, unknown>>; total: number }>(res.result, "host");
+    expect(page.total).toBe(1);
+    const [item] = page.items;
+    expect(item).toMatchObject({ documentId: id, kind: "document", locale: "de", deletedBy: { id: "user-1", name: "editor" } });
+    expect(item?.fields).toEqual({ slug: "first", title: "Erste", summary: "Kurz", status: "published" });
+    expect(item?.translations).toHaveLength(1);
+    expect(boundaryCast<Array<{ locale: string }>>(item?.translations, "host")[0]?.locale).toBe("en");
+    const expires = Number(item?.expiresAt) - Number(item?.deletedAt);
+    expect(expires).toBe(30 * DAY);
+  });
+
+  it("leaves the document in place for the remove step behind it", async () => {
+    const { instance } = await boot();
+    const id = await seed(instance);
+    await run(["content.trash:notes"], { params: { id } }, instance);
+    expect((await instance.get("notes", id, { locale: "de" })).ok).toBe(true);
+    const found = await instance.get("notes", id, { locale: "de" });
+    expect(found.ok && found.value?.title).toBe("Erste");
+  });
+
+  it("takes the first locale that holds data when the default locale holds none", async () => {
+    const { instance } = await boot();
+    const created = await instance.create("notes", { slug: "english-only", title: "Only", status: "draft" }, { locale: "en" });
+    if (!created.ok) throw new Error(created.error.message);
+    await run(["content.trash:notes"], { params: { id: created.value.id } }, instance);
+    const page = await instance.trash?.list("notes");
+    expect(page?.ok && page.value.items[0]).toMatchObject({ locale: "en", translations: [] });
+  });
+
+  it("keeps a type without localized fields as one entry without locale", async () => {
+    const { instance } = await boot();
+    const created = await instance.create("plain", { name: "Plain" });
+    if (!created.ok) throw new Error(created.error.message);
+    await run(["content.trash:plain"], { params: { id: created.value.id } }, instance);
+    const page = await instance.trash?.list("plain");
+    expect(page?.ok && page.value.items[0]).toMatchObject({ locale: null, fields: { name: "Plain" } });
+  });
+
+  it("answers 404 for a document that is not stored, 400 without an id, and refuses a single type at boot", async () => {
+    const { instance } = await boot();
+    expect((await run(["content.trash:notes"], { params: { id: randomUUID() } }, instance)).status).toBe(404);
+    expect((await run(["content.trash:notes"], {}, instance)).status).toBe(400);
+    expect(() => module.steps!(instance).trash("settings")).toThrow(/single type/);
+    expect(() => module.steps!(instance).trash("missing")).toThrow(/no type/);
+  });
+
+  it("records a run without identity as an anonymous deletion", async () => {
+    const { instance } = await boot();
+    const id = await seed(instance);
+    await run(["content.trash:notes"], { params: { id } }, instance);
+    const page = await instance.trash?.list("notes");
+    expect(page?.ok && page.value.items[0]?.deletedBy).toEqual({ id: null, name: null });
+  });
+});
+
+describe("content.trashTranslation", () => {
+  it("keeps the localized fields of one locale as an entry without parent", async () => {
+    const { instance } = await boot();
+    const id = await seed(instance);
+    await addTranslation(instance, id, "en", "First");
+    const res = await run(["content.trashTranslation:notes", "content.listTrash:notes"], { params: { id, locale: "en" }, identity: ME }, instance);
+    expect(res.status, res.error).toBe(200);
+    const page = boundaryCast<{ items: Array<Record<string, unknown>> }>(res.result, "host");
+    expect(page.items).toHaveLength(1);
+    expect(page.items[0]).toMatchObject({ kind: "translation", locale: "en", documentId: id, fields: { title: "First" }, translations: [] });
+  });
+
+  it("keeps nothing for a locale that holds nothing and refuses an unknown locale", async () => {
+    const { instance } = await boot();
+    const id = await seed(instance);
+    expect((await run(["content.trashTranslation:notes"], { params: { id, locale: "fr" } }, instance)).status).toBe(200);
+    expect((await instance.trash?.count("notes"))?.ok && (await instance.trash?.count("notes"))).toMatchObject({ value: 0 });
+    expect((await run(["content.trashTranslation:notes"], { params: { id, locale: "xx" } }, instance)).status).toBe(400);
+  });
+});
+
+describe("restoring an entry with the import steps", () => {
+  async function restoreSteps(kind: "document" | "translation", write: string): Promise<string[]> {
+    return [`content.loadTrash:notes?kind=${kind}`, "content.planImport:notes", "content.requireRestorable:notes", write, "content.dropTrash:notes"];
+  }
+
+  it("writes a deleted document back under the same id and fields and removes its entry", async () => {
+    const { instance } = await boot();
+    const id = await seed(instance);
+    await addTranslation(instance, id, "en", "First");
+    await run(["content.trash:notes"], { params: { id }, identity: ME }, instance);
+    await instance.remove("notes", id);
+    const listed = await instance.trash?.list("notes");
+    const entry = listed?.ok ? listed.value.items[0] : undefined;
+    if (entry === undefined) throw new Error("no entry");
+    const res = await run(await restoreSteps("document", "content.createWithId:notes"), { params: { entry: entry.id } }, instance);
+    expect(res.status, res.error).toBe(200);
+    expect(boundaryCast<ContentDocument>(res.result, "host")).toMatchObject({ id, slug: "first", title: "Erste", summary: "Kurz", status: "published" });
+    const back = await instance.get("notes", id, { locale: "de" });
+    expect(back.ok && back.value?.body).toEqual({ blocks: [{ type: "text", text: "Hallo" }] });
+    const after = await instance.trash?.list("notes");
+    expect(after?.ok && after.value.items.map((item) => [item.kind, item.locale, item.translations])).toEqual([["translation", "en", []]]);
+  });
+
+  it("writes a translation back onto the stored document", async () => {
+    const { instance } = await boot();
+    const id = await seed(instance);
+    await addTranslation(instance, id, "en", "First");
+    await run(["content.trashTranslation:notes"], { params: { id, locale: "en" } }, instance);
+    await instance.removeTranslation("notes", id, "en");
+    const listed = await instance.trash?.list("notes");
+    const entry = listed?.ok ? listed.value.items[0] : undefined;
+    if (entry === undefined) throw new Error("no entry");
+    const res = await run(await restoreSteps("translation", "content.update:notes"), { params: { entry: entry.id } }, instance);
+    expect(res.status, res.error).toBe(200);
+    const back = await instance.get("notes", id, { locale: "en" });
+    expect(back.ok && back.value?.title).toBe("First");
+    expect((await instance.trash?.count("notes"))?.ok && (await instance.trash?.count("notes"))).toMatchObject({ value: 0 });
+  });
+
+  it("refuses a document whose unique value another document holds now, and keeps the entry", async () => {
+    const { instance } = await boot();
+    const id = await seed(instance);
+    await run(["content.trash:notes"], { params: { id } }, instance);
+    await instance.remove("notes", id);
+    await seed(instance, { title: "Zweite" });
+    const [entry] = await items(instance);
+    const res = await run(await restoreSteps("document", "content.createWithId:notes"), { params: { entry: entry?.id } }, instance);
+    expect(res.status).toBe(409);
+    expect(res.details).toMatchObject({ reason: "unique" });
+    expect((await instance.trash?.count("notes"))?.ok && (await instance.trash?.count("notes"))).toMatchObject({ value: 1 });
+  });
+
+  it("refuses a deleted document that exists again", async () => {
+    const { instance } = await boot();
+    const id = await seed(instance);
+    await run(["content.trash:notes"], { params: { id } }, instance);
+    const [entry] = await items(instance);
+    const res = await run(await restoreSteps("document", "content.createWithId:notes"), { params: { entry: entry?.id } }, instance);
+    expect(res.status).toBe(409);
+    expect(res.details).toMatchObject({ reason: "exists" });
+  });
+
+  it("answers 404 for an entry of another kind or type, and for an unknown one", async () => {
+    const { instance } = await boot();
+    const id = await seed(instance);
+    await run(["content.trash:notes"], { params: { id } }, instance);
+    const [entry] = await items(instance);
+    expect((await run(["content.loadTrash:notes?kind=translation"], { params: { entry: entry?.id } }, instance)).status).toBe(404);
+    expect((await run(["content.loadTrash:plain"], { params: { entry: entry?.id } }, instance)).status).toBe(404);
+    expect((await run(["content.loadTrash:notes"], { params: { entry: randomUUID() } }, instance)).status).toBe(404);
+    expect((await run(["content.loadTrash:notes"], {}, instance)).status).toBe(400);
+  });
+
+  it("refuses an unknown step argument at boot", async () => {
+    const { instance } = await boot();
+    expect(() => module.steps!(instance).loadTrash("notes?kind=other")).toThrow(/kind must be/);
+    expect(() => module.steps!(instance).loadTrash("notes?locale=de")).toThrow(/unknown argument/);
+    expect(() => module.steps!(instance).dropTrash("notes?kind=document")).toThrow(/unknown argument/);
+  });
+});
+
+describe("selecting and purging", () => {
+  async function trashed(instance: ContentDefault, count: number): Promise<string[]> {
+    const ids: string[] = [];
+    for (let at = 0; at < count; at++) {
+      const id = await seed(instance, { slug: `note-${String(at)}`, title: `Note ${String(at)}` });
+      await run(["content.trash:notes"], { params: { id } }, instance);
+      ids.push(id);
+    }
+    return ids;
+  }
+
+  it("selects the entries of body.ids with the translation entries of a deleted document and names unknown ids", async () => {
+    const { instance } = await boot();
+    const id = await seed(instance);
+    await addTranslation(instance, id, "en", "First");
+    await run(["content.trash:notes"], { params: { id } }, instance);
+    const [entry] = await items(instance);
+    const unknown = randomUUID();
+    const res = await run(["content.selectTrash:notes"], { body: { ids: [entry?.id, unknown] } }, instance);
+    expect(res.status, res.error).toBe(200);
+    const selection = boundaryCast<{ entries: Array<{ kind: string; locale: string }>; skipped: unknown[] }>(res.result, "host");
+    expect(selection.entries.map((entry) => [entry.kind, entry.locale]).sort()).toEqual([["document", "de"], ["translation", "en"]]);
+    expect(selection.skipped).toEqual([{ id: unknown, reason: "not_found" }]);
+  });
+
+  it("refuses no ids and more than 200 with 400", async () => {
+    const { instance } = await boot();
+    expect((await run(["content.selectTrash:notes"], { body: { ids: [] } }, instance)).status).toBe(400);
+    expect((await run(["content.selectTrash:notes"], { body: { ids: Array.from({ length: 201 }, () => randomUUID()) } }, instance)).status).toBe(400);
+    expect((await run(["content.selectTrash:notes"], { body: {} }, instance)).status).toBe(400);
+  });
+
+  it("purges the selected entries and the translation entries that belong to them for good", async () => {
+    const { instance } = await boot();
+    const id = await seed(instance);
+    await addTranslation(instance, id, "en", "First");
+    await run(["content.trash:notes"], { params: { id } }, instance);
+    const [other] = await trashed(instance, 1);
+    expect(other).toBeDefined();
+    const target = (await items(instance)).find((item) => item.documentId === id);
+    const res = await run(["content.selectTrash:notes", "content.purgeTrash:notes"], { body: { ids: [target?.id] } }, instance);
+    expect(res.status, res.error).toBe(200);
+    expect(boundaryCast<{ ids: string[] }>(res.result, "host").ids).toHaveLength(2);
+    const left = await instance.trash?.list("notes");
+    expect(left?.ok && left.value.items.map((item) => item.documentId)).toEqual([other]);
+  });
+
+  it("empties the trash of one type and leaves another type's entries", async () => {
+    const { instance } = await boot();
+    await trashed(instance, 3);
+    const plain = await instance.create("plain", { name: "Keep" });
+    if (!plain.ok) throw new Error(plain.error.message);
+    await run(["content.trash:plain"], { params: { id: plain.value.id } }, instance);
+    const res = await run(["content.selectAllTrash:notes", "content.purgeTrash:notes"], {}, instance);
+    expect(res.status, res.error).toBe(200);
+    expect(boundaryCast<{ ids: string[] }>(res.result, "host").ids).toHaveLength(3);
+    expect((await instance.trash?.count("plain"))?.ok && (await instance.trash?.count("plain"))).toMatchObject({ value: 1 });
+    expect((await instance.trash?.count("notes"))?.ok && (await instance.trash?.count("notes"))).toMatchObject({ value: 0 });
+  });
+
+  it("selects only the entries whose retention has run out", async () => {
+    const db = createFakePersistence();
+    let clock = 1_000_000;
+    const instance = await createContentDefault(boundaryCast<Parameters<typeof createContentDefault>[0]>(MODEL, "host"), db, () => clock, { trashRetentionDays: 2 });
+    const old = await instance.create("plain", { name: "Old" });
+    const recent = await instance.create("plain", { name: "Recent" });
+    if (!old.ok || !recent.ok) throw new Error("create failed");
+    await instance.trash?.trash("plain", old.value.id, { id: null, name: null });
+    clock += 2 * DAY - 1;
+    await instance.trash?.trash("plain", recent.value.id, { id: null, name: null });
+    clock += 1;
+    const expired = await instance.trash?.selectExpired("plain");
+    expect(expired?.ok && expired.value.entries.map((entry) => entry.documentId)).toEqual([old.value.id]);
+    clock += 2 * DAY;
+    const later = await instance.trash?.selectExpired("plain");
+    expect(later?.ok && later.value.entries).toHaveLength(2);
+  });
+
+  it("runs purgeTrash only after a select step", async () => {
+    const { instance } = await boot();
+    expect((await run(["content.purgeTrash:notes"], {}, instance)).status).toBe(400);
+  });
+});
+
+describe("the list", () => {
+  it("pages newest first, counts every top-level entry and leaves json and richtext fields out", async () => {
+    const { instance } = await boot();
+    for (let at = 0; at < 5; at++) {
+      const id = await seed(instance, { slug: `n${String(at)}`, title: `T${String(at)}` });
+      await run(["content.trash:notes"], { params: { id } }, instance);
+      await new Promise((done) => setTimeout(done, 2));
+    }
+    const res = await run(["content.listTrash:notes"], { query: { limit: "2", offset: "1" } }, instance);
+    expect(res.status, res.error).toBe(200);
+    const page = boundaryCast<{ items: Array<{ fields: Record<string, unknown> }>; total: number }>(res.result, "host");
+    expect(page.total).toBe(5);
+    expect(page.items.map((item) => item.fields.title)).toEqual(["T3", "T2"]);
+    expect(Object.keys(page.items[0]?.fields ?? {})).not.toContain("body");
+    expect((await run(["content.listTrash:notes"], { query: { limit: "0" } }, instance)).status).toBe(400);
+    expect((await run(["content.listTrash:notes"], { query: { offset: "-1" } }, instance)).status).toBe(400);
+  });
+});
+
+describe("the model", () => {
+  it("keeps the trash collection name for itself", async () => {
+    const db = createFakePersistence();
+    const model = boundaryCast<Parameters<typeof createContentDefault>[0]>({ types: { [TRASH_COLLECTION]: { kind: "multi", fields: { name: "text" } } } }, "host");
+    await expect(createContentDefault(model, db)).rejects.toThrow(/reserved for the trash/);
+  });
+});

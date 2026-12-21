@@ -1,13 +1,13 @@
 import { z } from "zod";
 import "@michaelthielemann/kestrel-contracts/authn";
-import { CONTENT, type Content } from "@michaelthielemann/kestrel-contracts/content";
+import { CONTENT, type Content, type ContentError } from "@michaelthielemann/kestrel-contracts/content";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import "@michaelthielemann/kestrel-contracts/verifiedUser";
 import { REVISIONS, type NewRevision, type RestoreReport, type RevisionAuthor } from "@michaelthielemann/kestrel-contracts/revisions";
 import { first, stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule, type JsonSchema } from "@michaelthielemann/kestrel/defineModule";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
-import { isErr, ok } from "@michaelthielemann/kestrel/result";
+import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { createRevisionsDefault, documentOf, restoreReportOf, snapshotFields, statusOf, withoutDropped, type RevisionsConfig, type RevisionsDefault } from "./impl.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
@@ -91,6 +91,25 @@ function modelFieldsOf(content: Content | undefined, collection: string): string
   return type === undefined ? null : Object.keys(type.fields);
 }
 
+interface TrashedEntry {
+  documentId: string;
+  locale: string | null;
+}
+
+function trashedOf(ctx: Context, collection: string): TrashedEntry[] | null {
+  const result = ctx.result;
+  if (!isRecord(result) || !Array.isArray(result.entries)) return null;
+  return result.entries.flatMap((entry): TrashedEntry[] => (isRecord(entry) && entry.type === collection && typeof entry.documentId === "string" ? [{ documentId: entry.documentId, locale: typeof entry.locale === "string" ? entry.locale : null }] : []));
+}
+
+async function stillStored(revisions: Instance, collection: string, entry: TrashedEntry): Promise<Result<boolean, ContentError>> {
+  if (revisions.content === undefined) return ok(false);
+  const found = await revisions.content.get(collection, entry.documentId, entry.locale === null ? {} : { locale: entry.locale });
+  if (isErr(found)) return found;
+  if (found.value === null) return ok(false);
+  return ok(entry.locale === null || found.value._translations?.[entry.locale] === true);
+}
+
 function inModel<S>(revisions: Instance, verb: string, build: (collection: string) => S): (collection: string) => S {
   return (collection: string) => {
     if (revisions.content !== undefined && !Object.hasOwn(revisions.content.model().types, collection)) {
@@ -145,8 +164,8 @@ export default defineModule({
   attach(_revisions, kestrel) {
     const missing = missingWriteCompanions(kestrel.describe(), "write-without-revision", {
       write: { step: "revisions.record", after: true, consequence: "a save through it records no revision" },
-      remove: { step: "revisions.remove", after: false, consequence: "a delete through it leaves the document's revisions behind" },
-      removeTranslation: { step: "revisions.removeTranslation", after: false, consequence: "the translation's revisions stay behind" },
+      remove: { step: "revisions.remove", after: false, consequence: "a delete through it leaves the document's revisions behind", instead: ["content.trash"] },
+      removeTranslation: { step: "revisions.removeTranslation", after: false, consequence: "the translation's revisions stay behind", instead: ["content.trashTranslation"] },
     });
     for (const warning of missing) kestrel.warn?.(warning);
   },
@@ -236,6 +255,19 @@ export default defineModule({
       return ok(ctx);
     })),
 
+    removeTrashed: stepFactory(inModel(revisions, "removeTrashed", (collection: string) => async (ctx: Context) => {
+      const entries = trashedOf(ctx, collection);
+      if (entries === null) return ctx.fail("VALIDATION", "revisions.removeTrashed runs after a select step of the trash, which names the entries in result.entries");
+      for (const entry of entries) {
+        const kept = await stillStored(revisions, collection, entry);
+        if (isErr(kept)) return ctx.fail(kept.error);
+        if (kept.value) continue;
+        const removed = await revisions.remove(collection, entry.documentId, entry.locale ?? undefined);
+        if (isErr(removed)) return ctx.fail(removed.error);
+      }
+      return ok(ctx);
+    })),
+
     removeTranslation: stepFactory(inModel(revisions, "removeTranslation", (collection: string) => async (ctx: Context) => {
       if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
       const removed = await revisions.remove(collection, ctx.params.id, localeOf(ctx, revisions.defaultLocale));
@@ -312,6 +344,14 @@ export default defineModule({
     },
     prune: { effect: "write", summary: "Apply the retention rules to every recorded document and locale", reads: [], writes: ["result"], output: REPORT_SCHEMA, atomicSafe: true },
     remove: (collection: string) => ({ effect: "write" as const, summary: `Drop every revision of a ${collection} document, in every locale`, reads: ["params.id"], writes: [], errors: { 400: "missing id" }, atomicSafe: true }),
+    removeTrashed: (collection: string) => ({
+      effect: "write" as const,
+      summary: `Drop the revisions of the ${collection} documents and locales a select step of the content trash put in result.entries, each unless the document, in that locale, is stored again`,
+      reads: ["result"],
+      writes: [],
+      errors: { 400: "no selection before it" },
+      atomicSafe: true,
+    }),
     removeTranslation: (collection: string) => ({ effect: "write" as const, summary: `Drop the revisions of one locale of a ${collection} document`, reads: ["params.id"], writes: [], query: LOCALE_QUERY, errors: { 400: "missing id" }, atomicSafe: true }),
   }),
 });

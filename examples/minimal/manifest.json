@@ -1976,6 +1976,11 @@
               },
               "default": {}
             },
+            "trashRetentionDays": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "How many days content.trash and content.trashTranslation keep what they take out of a document before content.selectExpiredTrash selects it for content.purgeTrash; without it the module has no trash and those steps refuse to boot"
+            },
             "unfilteredPipelines": {
               "type": "object",
               "additionalProperties": {
@@ -2177,6 +2182,16 @@
             "default": {}
           },
           {
+            "path": "trashRetentionDays",
+            "type": "integer",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "missing",
+            "value": null,
+            "redacted": false
+          },
+          {
             "path": "unfilteredPipelines",
             "type": "record",
             "required": false,
@@ -2200,9 +2215,16 @@
         "content.update",
         "content.remove",
         "content.describeModel",
-        "content.translationState",
-        "content.translationStates",
-        "content.markTranslationCurrent",
+        "content.trash",
+        "content.trashTranslation",
+        "content.listTrash",
+        "content.loadTrash",
+        "content.requireRestorable",
+        "content.dropTrash",
+        "content.selectTrash",
+        "content.selectAllTrash",
+        "content.selectExpiredTrash",
+        "content.purgeTrash",
         "content.removeTranslation"
       ],
       "eventHook": false,
@@ -2946,6 +2968,7 @@
         "revisions.reassignAuthor",
         "revisions.prune",
         "revisions.remove",
+        "revisions.removeTrashed",
         "revisions.removeTranslation"
       ],
       "eventHook": false,
@@ -13991,241 +14014,37 @@
       }
     },
     {
-      "name": "content.translationState",
+      "name": "content.trash",
       "module": "content/default",
       "factory": true,
       "description": {
-        "effect": "read",
-        "summary": "Where each locale of a <arg> stands against the default locale: translated, when its content last changed, the default-locale state it was saved on, and whether it is stale",
+        "effect": "write",
+        "summary": "Keep the stored <arg> document of params.id, every locale of it, in the trash; the document stays until a step removes it",
         "reads": [
-          "params.id"
+          "params.id",
+          "identity?"
         ],
-        "writes": [
-          "result"
-        ],
-        "output": {
-          "type": "object",
-          "properties": {
-            "id": {
-              "type": "string"
-            },
-            "source": {
-              "type": "string",
-              "description": "the default locale"
-            },
-            "sourceChangedAt": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "description": "when the localized content of the default locale last changed; null if never recorded"
-            },
-            "locales": {
-              "type": "object",
-              "additionalProperties": {
-                "type": "object",
-                "properties": {
-                  "translated": {
-                    "type": "boolean"
-                  },
-                  "changedAt": {
-                    "type": [
-                      "number",
-                      "null"
-                    ]
-                  },
-                  "basedOn": {
-                    "type": [
-                      "number",
-                      "null"
-                    ],
-                    "description": "the sourceChangedAt this locale was saved or confirmed on"
-                  },
-                  "stale": {
-                    "type": "boolean",
-                    "description": "translated, and the default locale changed after it"
-                  }
-                },
-                "required": [
-                  "translated",
-                  "changedAt",
-                  "basedOn",
-                  "stale"
-                ]
-              }
-            }
-          },
-          "required": [
-            "id",
-            "source",
-            "sourceChangedAt",
-            "locales"
-          ]
-        },
+        "writes": [],
         "errors": {
+          "400": "missing id",
           "404": "not found"
         },
         "atomicSafe": true
       }
     },
     {
-      "name": "content.translationStates",
-      "module": "content/default",
-      "factory": true,
-      "description": {
-        "effect": "read",
-        "summary": "The translation state of each of up to 200 <arg> ids; an id that does not exist is left out",
-        "reads": [],
-        "writes": [
-          "result"
-        ],
-        "query": {
-          "ids": {
-            "type": "string",
-            "description": "comma-separated document ids"
-          }
-        },
-        "output": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "source": {
-                "type": "string",
-                "description": "the default locale"
-              },
-              "sourceChangedAt": {
-                "type": [
-                  "number",
-                  "null"
-                ],
-                "description": "when the localized content of the default locale last changed; null if never recorded"
-              },
-              "locales": {
-                "type": "object",
-                "additionalProperties": {
-                  "type": "object",
-                  "properties": {
-                    "translated": {
-                      "type": "boolean"
-                    },
-                    "changedAt": {
-                      "type": [
-                        "number",
-                        "null"
-                      ]
-                    },
-                    "basedOn": {
-                      "type": [
-                        "number",
-                        "null"
-                      ],
-                      "description": "the sourceChangedAt this locale was saved or confirmed on"
-                    },
-                    "stale": {
-                      "type": "boolean",
-                      "description": "translated, and the default locale changed after it"
-                    }
-                  },
-                  "required": [
-                    "translated",
-                    "changedAt",
-                    "basedOn",
-                    "stale"
-                  ]
-                }
-              }
-            },
-            "required": [
-              "id",
-              "source",
-              "sourceChangedAt",
-              "locales"
-            ]
-          }
-        },
-        "errors": {
-          "400": "missing ids or more than 200 ids"
-        },
-        "atomicSafe": true
-      }
-    },
-    {
-      "name": "content.markTranslationCurrent",
+      "name": "content.trashTranslation",
       "module": "content/default",
       "factory": true,
       "description": {
         "effect": "write",
-        "summary": "State that one translation of a <arg> (locale from the route or ?locale=) is up to date with the default locale; the content and the document's updatedAt stay as they are. Answers the new state. A stored updatedAt other than expectedUpdatedAt answers 409",
-        "storesDocument": false,
+        "summary": "Keep one locale of the stored <arg> document of params.id in the trash; a locale that holds nothing keeps nothing",
         "reads": [
-          "params.id"
+          "params.id",
+          "params.locale?",
+          "identity?"
         ],
-        "writes": [
-          "result"
-        ],
-        "output": {
-          "type": "object",
-          "properties": {
-            "id": {
-              "type": "string"
-            },
-            "source": {
-              "type": "string",
-              "description": "the default locale"
-            },
-            "sourceChangedAt": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "description": "when the localized content of the default locale last changed; null if never recorded"
-            },
-            "locales": {
-              "type": "object",
-              "additionalProperties": {
-                "type": "object",
-                "properties": {
-                  "translated": {
-                    "type": "boolean"
-                  },
-                  "changedAt": {
-                    "type": [
-                      "number",
-                      "null"
-                    ]
-                  },
-                  "basedOn": {
-                    "type": [
-                      "number",
-                      "null"
-                    ],
-                    "description": "the sourceChangedAt this locale was saved or confirmed on"
-                  },
-                  "stale": {
-                    "type": "boolean",
-                    "description": "translated, and the default locale changed after it"
-                  }
-                },
-                "required": [
-                  "translated",
-                  "changedAt",
-                  "basedOn",
-                  "stale"
-                ]
-              }
-            }
-          },
-          "required": [
-            "id",
-            "source",
-            "sourceChangedAt",
-            "locales"
-          ]
-        },
+        "writes": [],
         "query": {
           "locale": {
             "type": "string",
@@ -14233,17 +14052,514 @@
               "de",
               "en"
             ]
-          },
-          "expectedUpdatedAt": {
-            "type": "integer",
-            "minimum": 0,
-            "description": "updatedAt of the document as last read; a different stored value answers 409"
           }
         },
         "errors": {
-          "400": "unknown locale, the default locale, or missing id",
-          "404": "document or translation not found",
-          "409": "the stored updatedAt differs from expectedUpdatedAt"
+          "400": "missing id or locale, or an unknown locale",
+          "404": "not found"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "content.listTrash",
+      "module": "content/default",
+      "factory": true,
+      "description": {
+        "effect": "read",
+        "summary": "One page of the <arg> trash, newest first: a deleted document, with the entries of its other locales, or a translation removed from a document",
+        "reads": [],
+        "writes": [
+          "result"
+        ],
+        "query": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string"
+                  },
+                  "documentId": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "document",
+                      "translation"
+                    ],
+                    "description": "`document` for a deleted document, `translation` for a translation removed from a stored document"
+                  },
+                  "locale": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "fields": {
+                    "type": "object",
+                    "description": "the plain fields (text, slug, enum, number, boolean, date, ref) at the time of deletion; json and richtext are left out"
+                  },
+                  "deletedAt": {
+                    "type": "number"
+                  },
+                  "expiresAt": {
+                    "type": "number",
+                    "description": "deletedAt plus trashRetentionDays; from then on content.selectExpiredTrash selects the entry"
+                  },
+                  "deletedBy": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "name": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name"
+                    ]
+                  },
+                  "translations": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "locale": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "locale"
+                      ]
+                    },
+                    "description": "the entries of the other locales of a deleted document, which a purge takes along"
+                  }
+                },
+                "required": [
+                  "id",
+                  "type",
+                  "documentId",
+                  "kind",
+                  "locale",
+                  "fields",
+                  "deletedAt",
+                  "expiresAt",
+                  "deletedBy",
+                  "translations"
+                ]
+              }
+            },
+            "total": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "items",
+            "total"
+          ]
+        },
+        "errors": {
+          "400": "invalid limit or offset"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "content.loadTrash",
+      "module": "content/default",
+      "factory": true,
+      "description": {
+        "effect": "read",
+        "summary": "Put the trash entry of params.entry into the body and set params.id to its document, so the steps behind it write it back like a save; the entry stays until content.dropTrash",
+        "reads": [
+          "params.entry"
+        ],
+        "writes": [
+          "params.id",
+          "body",
+          "payload"
+        ],
+        "errors": {
+          "400": "missing entry",
+          "404": "no such entry of this type and kind"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "content.requireRestorable",
+      "module": "content/default",
+      "factory": true,
+      "description": {
+        "effect": "read",
+        "summary": "Refuse to write back the entry of params.entry when importCheck names a conflict (a taken or reserved public path, a value that must be unique), or, for a deleted document, when it exists again",
+        "reads": [
+          "params.entry",
+          "importCheck?"
+        ],
+        "writes": [],
+        "errors": {
+          "400": "missing entry",
+          "404": "no such <arg> entry",
+          "409": "details.reason names why: path, unique, exists"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "content.dropTrash",
+      "module": "content/default",
+      "factory": true,
+      "description": {
+        "effect": "write",
+        "summary": "Remove the <arg> entry of params.entry once it is written back; the entries of a restored document's other locales stay as translations to restore",
+        "reads": [
+          "params.entry"
+        ],
+        "writes": [],
+        "errors": {
+          "400": "missing entry",
+          "404": "no such entry"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "content.selectTrash",
+      "module": "content/default",
+      "factory": true,
+      "description": {
+        "effect": "read",
+        "summary": "Select the <arg> trash entries of body.ids, and those of the other locales of each deleted document among them, into result.entries for content.purgeTrash, reporting the unknown ids in result.skipped",
+        "reads": [],
+        "writes": [
+          "result"
+        ],
+        "input": {
+          "type": "object",
+          "properties": {
+            "ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "maxItems": 200
+            }
+          },
+          "required": [
+            "ids"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "entries": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string"
+                  },
+                  "documentId": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "document",
+                      "translation"
+                    ]
+                  },
+                  "locale": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "type",
+                  "documentId",
+                  "kind",
+                  "locale"
+                ]
+              }
+            },
+            "skipped": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "reason"
+                ]
+              }
+            }
+          },
+          "required": [
+            "entries",
+            "skipped"
+          ]
+        },
+        "errors": {
+          "400": "body.ids must list 1 to 200 entry ids"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "content.selectAllTrash",
+      "module": "content/default",
+      "factory": true,
+      "description": {
+        "effect": "read",
+        "summary": "Select every <arg> trash entry into result.entries for content.purgeTrash",
+        "reads": [],
+        "writes": [
+          "result"
+        ],
+        "output": {
+          "type": "object",
+          "properties": {
+            "entries": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string"
+                  },
+                  "documentId": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "document",
+                      "translation"
+                    ]
+                  },
+                  "locale": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "type",
+                  "documentId",
+                  "kind",
+                  "locale"
+                ]
+              }
+            },
+            "skipped": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "reason"
+                ]
+              }
+            }
+          },
+          "required": [
+            "entries",
+            "skipped"
+          ]
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "content.selectExpiredTrash",
+      "module": "content/default",
+      "factory": true,
+      "description": {
+        "effect": "read",
+        "summary": "Select the <arg> trash entries whose trashRetentionDays have run out into result.entries for content.purgeTrash",
+        "reads": [],
+        "writes": [
+          "result"
+        ],
+        "output": {
+          "type": "object",
+          "properties": {
+            "entries": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string"
+                  },
+                  "documentId": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "document",
+                      "translation"
+                    ]
+                  },
+                  "locale": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "type",
+                  "documentId",
+                  "kind",
+                  "locale"
+                ]
+              }
+            },
+            "skipped": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "reason"
+                ]
+              }
+            }
+          },
+          "required": [
+            "entries",
+            "skipped"
+          ]
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "content.purgeTrash",
+      "module": "content/default",
+      "factory": true,
+      "description": {
+        "effect": "write",
+        "summary": "Delete the <arg> entries a select step put in result.entries for good, and answer their ids in result.ids",
+        "reads": [
+          "result"
+        ],
+        "writes": [
+          "result"
+        ],
+        "output": {
+          "type": "object",
+          "properties": {
+            "ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "skipped": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "reason"
+                ]
+              }
+            }
+          },
+          "required": [
+            "ids",
+            "skipped"
+          ]
+        },
+        "errors": {
+          "400": "no selection before it"
         },
         "atomicSafe": true
       }
@@ -16185,6 +16501,23 @@
         "writes": [],
         "errors": {
           "400": "missing id"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "revisions.removeTrashed",
+      "module": "revisions/default",
+      "factory": true,
+      "description": {
+        "effect": "write",
+        "summary": "Drop the revisions of the <arg> documents and locales a select step of the content trash put in result.entries, each unless the document, in that locale, is stored again",
+        "reads": [
+          "result"
+        ],
+        "writes": [],
+        "errors": {
+          "400": "no selection before it"
         },
         "atomicSafe": true
       }

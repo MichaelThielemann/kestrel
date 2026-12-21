@@ -12,9 +12,11 @@ import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { KestrelBootError, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import "@michaelthielemann/kestrel-contracts/transferContext";
+import "@michaelthielemann/kestrel-contracts/authn";
 import { createContentDefault, LOCALE_CODE, SYSTEM_FIELDS, type ContentDefault } from "./impl.ts";
 import { indexConfigProblems } from "./indexes.ts";
 import { checkLiveWhenWiring, liveWhenConfigProblems, type LiveWhenConfig } from "./live-when.ts";
+import { IDS_INPUT, IDS_REFUSAL, ITEM_SCHEMA, PURGED_SCHEMA, SELECTION_SCHEMA, trashStep, trashTranslationStep, listTrashStep, loadTrashStep, requireRestorableStep, dropTrashStep, selectTrashStep, selectAllTrashStep, selectExpiredTrashStep, purgeTrashStep } from "./trash.steps.ts";
 
 const LOCALE_ISSUE = { error: (issue: { input?: unknown }) => `locale "${String(issue.input)}" is no valid code: a code may only contain letters, digits, "_" and "-"` };
 
@@ -34,6 +36,7 @@ export const configSchema = z
     rejectNullRequired: z.boolean().default(true),
     indexes: z.record(z.string(), z.array(z.array(z.string().min(1)).min(1))).default({}),
     liveWhen: z.record(z.string(), z.record(z.string(), z.unknown())).default({}),
+    trashRetentionDays: z.number().int().min(1).optional().describe("How many days content.trash and content.trashTranslation keep what they take out of a document before content.selectExpiredTrash selects it for content.purgeTrash; without it the module has no trash and those steps refuse to boot"),
     unfilteredPipelines: z.record(z.string(), z.array(z.string().min(1))).default({}),
   })
   .strict()
@@ -348,6 +351,61 @@ function describeContent(content: ContentInstance) {
       atomicSafe: true,
     }),
     describeModel: { effect: "none" as const, summary: "The content model: locales, default locale and every type with its fields", reads: [], writes: ["result"], output: MODEL_SCHEMA, atomicSafe: true },
+    trash: (arg: string) => ({
+      effect: "write" as const,
+      summary: `Keep the stored ${typeOf(arg)} document of params.id, every locale of it, in the trash; the document stays until a step removes it`,
+      reads: ["params.id", "identity?"],
+      writes: [],
+      errors: { 400: "missing id", 404: "not found" },
+      atomicSafe: true,
+    }),
+    trashTranslation: (arg: string) => ({
+      effect: "write" as const,
+      summary: `Keep one locale of the stored ${typeOf(arg)} document of params.id in the trash; a locale that holds nothing keeps nothing`,
+      reads: ["params.id", "params.locale?", "identity?"],
+      writes: [],
+      query: localeQuery(),
+      errors: { 400: "missing id or locale, or an unknown locale", 404: "not found" },
+      atomicSafe: true,
+    }),
+    listTrash: (arg: string) => ({
+      effect: "read" as const,
+      summary: `One page of the ${typeOf(arg)} trash, newest first: a deleted document, with the entries of its other locales, or a translation removed from a document`,
+      reads: [],
+      writes: ["result"],
+      query: { limit: { type: "integer", minimum: 1, maximum: content.maxLimit }, offset: { type: "integer", minimum: 0 } },
+      output: { type: "object", properties: { items: { type: "array", items: ITEM_SCHEMA }, total: { type: "number" } }, required: ["items", "total"] },
+      errors: { 400: "invalid limit or offset" },
+      atomicSafe: true,
+    }),
+    loadTrash: (arg: string) => ({
+      effect: "read" as const,
+      summary: `Put the ${parseStepArgument(arg).raw.kind ?? "trash"} entry of params.entry into the body and set params.id to its document, so the steps behind it write it back like a save; the entry stays until content.dropTrash`,
+      reads: ["params.entry"],
+      writes: ["params.id", "body", "payload"],
+      errors: { 400: "missing entry", 404: "no such entry of this type and kind" },
+      atomicSafe: true,
+    }),
+    requireRestorable: (arg: string) => ({
+      effect: "read" as const,
+      summary: `Refuse to write back the entry of params.entry when importCheck names a conflict (a taken or reserved public path, a value that must be unique), or, for a deleted document, when it exists again`,
+      reads: ["params.entry", "importCheck?"],
+      writes: [],
+      errors: { 400: "missing entry", 404: `no such ${typeOf(arg)} entry`, 409: "details.reason names why: path, unique, exists" },
+      atomicSafe: true,
+    }),
+    dropTrash: (arg: string) => ({
+      effect: "write" as const,
+      summary: `Remove the ${typeOf(arg)} entry of params.entry once it is written back; the entries of a restored document's other locales stay as translations to restore`,
+      reads: ["params.entry"],
+      writes: [],
+      errors: { 400: "missing entry", 404: "no such entry" },
+      atomicSafe: true,
+    }),
+    selectTrash: (arg: string) => ({ effect: "read" as const, summary: `Select the ${typeOf(arg)} trash entries of body.ids, and those of the other locales of each deleted document among them, into result.entries for content.purgeTrash, reporting the unknown ids in result.skipped`, reads: [], writes: ["result"], input: IDS_INPUT, output: SELECTION_SCHEMA, errors: { 400: IDS_REFUSAL }, atomicSafe: true }),
+    selectAllTrash: (arg: string) => ({ effect: "read" as const, summary: `Select every ${typeOf(arg)} trash entry into result.entries for content.purgeTrash`, reads: [], writes: ["result"], output: SELECTION_SCHEMA, atomicSafe: true }),
+    selectExpiredTrash: (arg: string) => ({ effect: "read" as const, summary: `Select the ${typeOf(arg)} trash entries whose trashRetentionDays have run out into result.entries for content.purgeTrash`, reads: [], writes: ["result"], output: SELECTION_SCHEMA, atomicSafe: true }),
+    purgeTrash: (arg: string) => ({ effect: "write" as const, summary: `Delete the ${typeOf(arg)} entries a select step put in result.entries for good, and answer their ids in result.ids`, reads: ["result"], writes: ["result"], output: PURGED_SCHEMA, errors: { 400: "no selection before it" }, atomicSafe: true }),
   };
 }
 
@@ -407,7 +465,7 @@ export default defineModule({
     const model: ContentModel = { types: boundaryCast<ContentModel["types"]>(config.types, "host") };
     if (config.locales !== undefined) model.locales = config.locales;
     if (config.defaultLocale !== undefined) model.defaultLocale = config.defaultLocale;
-    const created = await createContentDefault(model, deps.get(PERSISTENCE), Date.now, { rejectNullRequired: config.rejectNullRequired, indexes: config.indexes });
+    const created = await createContentDefault(model, deps.get(PERSISTENCE), Date.now, { rejectNullRequired: config.rejectNullRequired, indexes: config.indexes, ...(config.trashRetentionDays === undefined ? {} : { trashRetentionDays: config.trashRetentionDays }) });
     return { ...created, maxLimit: config.maxLimit, defaultLimit: config.defaultLimit ?? config.maxLimit, rejectNullRequired: config.rejectNullRequired, liveWhen: { liveWhen: config.liveWhen, unfilteredPipelines: config.unfilteredPipelines } };
   },
 
@@ -532,6 +590,16 @@ export default defineModule({
         return ok({ ...ctx, result: marked.value });
       };
     })),
+    trash: trashStep(content),
+    trashTranslation: trashTranslationStep(content),
+    listTrash: listTrashStep(content),
+    loadTrash: loadTrashStep(content),
+    requireRestorable: requireRestorableStep(content),
+    dropTrash: dropTrashStep(content),
+    selectTrash: selectTrashStep(content),
+    selectAllTrash: selectAllTrashStep(content),
+    selectExpiredTrash: selectExpiredTrashStep(content),
+    purgeTrash: purgeTrashStep(content),
     removeTranslation: stepFactory(checked(content, "removeTranslation", (arg: string) => async (ctx: Context) => {
       const { type } = writeArgument("removeTranslation", arg);
       if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");

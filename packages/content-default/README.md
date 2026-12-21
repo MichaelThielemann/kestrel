@@ -156,6 +156,29 @@ is given; with the `=required` argument a run without it is refused. It stores n
 field, such as a per-locale status, does not count as content: workflow transitions write it through `content.update`,
 and it is a heuristic, so a type whose enum carries translated wording is not marked stale by a change of it. Boot refuses these steps for a type without a localized field. The same operations are on the instance as
 `translations` (`TranslationStates` in `@michaelthielemann/kestrel-content-default/impl`).
+**Trash.** `trashRetentionDays` (config, a whole number of days, at least 1, no default) gives the module a trash
+and enables its steps; without it each of them fails the boot. `content.trash:<type>` runs in front of
+`content.remove:<type>` and keeps the stored document, every locale of it: one `document` entry holding the fields
+that belong to no locale and the fields of the default locale (else the first locale that holds data), and one
+`translation` entry per further locale, which belongs to it. `content.trashTranslation:<type>` runs in front of
+`content.removeTranslation:<type>` and keeps the localized fields of that locale as one entry of its own. Both
+share one atomic group with the removal, so a refused removal keeps nothing. The entries live in the persistence
+collection `content_trash`, a name no type may take, and record who deleted (`identity`, else anonymous), when, and
+`expiresAt`, `trashRetentionDays` later. `content.listTrash:<type>` answers a page, newest first, of the deleted
+documents and of the translations removed from a stored one, with the plain fields (text, slug, enum, number,
+boolean, date, ref) as they were and the translation entries of each deleted document.
+
+An entry is written back with the steps that import a document, so nothing new decides what may be written:
+`content.loadTrash:<type>?kind=document` (or `kind=translation`) puts the entry of `params.entry` in the body and sets
+`params.id` to its document, `content.planImport:<type>` and, for a routed type, `site.planImport:<type>` compare it
+with what is stored, `content.requireRestorable:<type>` refuses a conflict (`409`, `details.reason` `path`,
+`unique` or `exists`), then the write of the pipeline (`content.createWithId` for a document, `content.update` for a
+translation, with its reference check, index steps and revision record) and `content.dropTrash:<type>`, which
+removes the entry and leaves the translation entries of a restored document as entries of their own to restore.
+`content.selectTrash:<type>` (body `ids`, up to 200; the translation entries of each deleted document come along),
+`content.selectAllTrash:<type>` and `content.selectExpiredTrash:<type>` put the entries in `result.entries`, and
+`content.purgeTrash:<type>` deletes them for good. `revisions.removeTrashed:<type>` between selection and purge drops
+their revisions, so the version history, with the author names it holds, stays exactly as long as the entry.
 
 Not included: referential integrity (see references-default), URL paths and internal link
 rewriting (see site-default), versioning.
@@ -174,6 +197,7 @@ rewriting (see site-default), versioning.
 | `rejectNullRequired` | boolean | no | `true` |
 | `indexes` | record | no | `{}` |
 | `liveWhen` | record | no | `{}` |
+| `trashRetentionDays` | integer | no | – |
 | `unfilteredPipelines` | record | no | `{}` |
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
@@ -191,6 +215,16 @@ rewriting (see site-default), versioning.
 | `content.translationState:<arg>` | Where each locale of a <arg> stands against the default locale: translated, when its content last changed, the default-locale state it was saved on, and whether it is stale | `params.id` | `result` | – | { id: string, source: string, sourceChangedAt: number \| null, locales: object, … } | 404 not found | – | yes |
 | `content.translationStates:<arg>` | The translation state of each of up to 200 <arg> ids; an id that does not exist is left out | – | `result` | ?ids: string | object[] | 400 missing ids or more than 200 ids | – | yes |
 | `content.markTranslationCurrent:<arg>` | State that one translation of a <arg> (locale from the route or ?locale=) is up to date with the default locale; the content and the document's updatedAt stay as they are. Answers the new state. A stored updatedAt other than expectedUpdatedAt answers 409 | `params.id` | `result` | ?locale: "de" \| "en", expectedUpdatedAt: integer | { id: string, source: string, sourceChangedAt: number \| null, locales: object, … } | 400 unknown locale, the default locale, or missing id; 404 document or translation not found; 409 the stored updatedAt differs from expectedUpdatedAt | – | yes |
+| `content.trash:<arg>` | Keep the stored <arg> document of params.id, every locale of it, in the trash; the document stays until a step removes it | `params.id`, `identity?` | – | – | – | 400 missing id; 404 not found | – | yes |
+| `content.trashTranslation:<arg>` | Keep one locale of the stored <arg> document of params.id in the trash; a locale that holds nothing keeps nothing | `params.id`, `params.locale?`, `identity?` | – | ?locale: "de" \| "en" | – | 400 missing id or locale, or an unknown locale; 404 not found | – | yes |
+| `content.listTrash:<arg>` | One page of the <arg> trash, newest first: a deleted document, with the entries of its other locales, or a translation removed from a document | – | `result` | ?limit: integer, offset: integer | { items: object[], total: number, … } | 400 invalid limit or offset | – | yes |
+| `content.loadTrash:<arg>` | Put the trash entry of params.entry into the body and set params.id to its document, so the steps behind it write it back like a save; the entry stays until content.dropTrash | `params.entry` | `params.id`, `body`, `payload` | – | – | 400 missing entry; 404 no such entry of this type and kind | – | yes |
+| `content.requireRestorable:<arg>` | Refuse to write back the entry of params.entry when importCheck names a conflict (a taken or reserved public path, a value that must be unique), or, for a deleted document, when it exists again | `params.entry`, `importCheck?` | – | – | – | 400 missing entry; 404 no such <arg> entry; 409 details.reason names why: path, unique, exists | – | yes |
+| `content.dropTrash:<arg>` | Remove the <arg> entry of params.entry once it is written back; the entries of a restored document's other locales stay as translations to restore | `params.entry` | – | – | – | 400 missing entry; 404 no such entry | – | yes |
+| `content.selectTrash:<arg>` | Select the <arg> trash entries of body.ids, and those of the other locales of each deleted document among them, into result.entries for content.purgeTrash, reporting the unknown ids in result.skipped | – | `result` | { ids: string[] } | { entries: object[], skipped: object[], … } | 400 body.ids must list 1 to 200 entry ids | – | yes |
+| `content.selectAllTrash:<arg>` | Select every <arg> trash entry into result.entries for content.purgeTrash | – | `result` | – | { entries: object[], skipped: object[], … } | – | – | yes |
+| `content.selectExpiredTrash:<arg>` | Select the <arg> trash entries whose trashRetentionDays have run out into result.entries for content.purgeTrash | – | `result` | – | { entries: object[], skipped: object[], … } | – | – | yes |
+| `content.purgeTrash:<arg>` | Delete the <arg> entries a select step put in result.entries for good, and answer their ids in result.ids | `result` | `result` | – | { ids: string[], skipped: object[], … } | 400 no selection before it | – | yes |
 | `content.removeTranslation:<arg>` | Remove one translation of a <arg> (locale from the route or ?locale=); the document stays in its other locales | `params.id` | `result` | ?locale: "de" \| "en", expectedUpdatedAt: integer | { id: string, createdAt: number, updatedAt: number, _locales?: object, _translations?: object, … } | 400 unknown or missing locale; 404 document or translation not found; 409 last translation – remove the document; or expectedUpdatedAt is stale (details.reason "stale", details.updatedAt) | – | yes |
 
 Used by 20 of 142 pipelines in `examples/minimal`.
