@@ -64,8 +64,8 @@ export interface RunningJob {
   kind: JobKind;
   phase: Phase;
   createdAt: number;
-  /** The id of the user who created the job. */
-  userId: string;
+  /** Whether the caller created the job. */
+  mine: boolean;
 }
 
 /** What the module learns from the booted instance when it attaches. */
@@ -91,8 +91,8 @@ export interface TransferDefault {
   stage(jobId: string, userId: string): Promise<Result<JobView, KestrelError>>;
   /** The job, or `null`; with `kind`, also `null` for a job of the other kind. */
   job(jobId: string, kind?: JobKind): Promise<Result<JobView | null, KestrelError>>;
-  /** The jobs that have not ended yet (every phase but finished, failed and cancelled), oldest first, at most {@link RUNNING_LIMIT}; with `kind`, only jobs of that kind. */
-  running(kind?: JobKind): Promise<Result<{ items: RunningJob[]; total: number }, KestrelError>>;
+  /** The jobs that have not ended yet (every phase but finished, failed and cancelled), oldest first, at most {@link RUNNING_LIMIT}; with `kind`, only jobs of that kind; `mine` marks those created by `userId`. */
+  running(userId: string, kind?: JobKind): Promise<Result<{ items: RunningJob[]; total: number }, KestrelError>>;
   /** Removes uploads past `uploadTtlSeconds`, exports past `exportTtlSeconds` and jobs past `jobRetentionDays`, with their parts and staged files. */
   sweep(): Promise<Result<{ removed: number }, KestrelError>>;
   /** Starts the check pass of the caller's staged or checked job in `mode`; `omitHiddenBlocks` drops the hidden blocks of the incoming documents from the block fields their export routes name. */
@@ -331,10 +331,10 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
       return isErr(progress) ? progress : ok({ ...viewOf(row.value, attached.notChecked), progress: progress.value });
     },
 
-    async running(kind) {
+    async running(userId, kind) {
       const page = await db.findMany<JobRow>(JOBS, { phase: { in: RUNNING }, ...(kind === undefined ? {} : { kind }) }, { sort: { createdAt: "asc" }, limit: RUNNING_LIMIT });
       if (isErr(page)) return page;
-      return ok({ items: page.value.items.map((row) => ({ id: row.id, kind: row.kind, phase: row.phase, createdAt: row.createdAt, userId: row.userId })), total: page.value.total });
+      return ok({ items: page.value.items.map((row) => ({ id: row.id, kind: row.kind, phase: row.phase, createdAt: row.createdAt, mine: row.userId === userId })), total: page.value.total });
     },
 
     async sweep() {

@@ -158,7 +158,7 @@ describe("transfer/default kind-scoped steps", () => {
 });
 
 describe("transfer/default running jobs", () => {
-  it("list the jobs that have not ended to every caller, with their creator, and per kind", async () => {
+  it("list the jobs that have not ended to every caller, without their creator, with `mine` for the caller, and per kind", async () => {
     const { run, instance } = await boot();
     const imported = await stagedImport(run);
     const exported = await runningExport(instance);
@@ -170,11 +170,14 @@ describe("transfer/default running jobs", () => {
     expect(all.status).toBe(200);
     expect(all.result).toEqual({
       items: [
-        { id: imported, kind: "import", phase: "staged", createdAt: await created(imported), userId: "user-anna" },
-        { id: exported, kind: "export", phase: "exporting", createdAt: await created(exported), userId: "user-anna" },
+        { id: imported, kind: "import", phase: "staged", createdAt: await created(imported), mine: false },
+        { id: exported, kind: "export", phase: "exporting", createdAt: await created(exported), mine: false },
       ],
       total: 2,
     });
+    const own = await run("transfer.running", {});
+    expect(own.result).toMatchObject({ items: [{ id: imported, mine: true }, { id: exported, mine: true }] });
+    expect(JSON.stringify(own.result)).not.toContain("userId");
     expect((await run("transfer.readRunning:import", {}, "user-ben")).result).toMatchObject({ items: [{ id: imported }], total: 1 });
     expect((await run("transfer.readRunning:export", {}, "user-ben")).result).toMatchObject({ items: [{ id: exported }], total: 1 });
   });

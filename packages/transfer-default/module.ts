@@ -42,7 +42,7 @@ function readJob(transfer: TransferDefault, kind?: JobKind): Step {
 
 function readRunning(transfer: TransferDefault, kind?: JobKind): Step {
   return async (ctx) => {
-    const running = await transfer.running(kind);
+    const running = await transfer.running(userOf(ctx, "running"), kind);
     if (isErr(running)) return ctx.fail(running.error);
     return ok({ ...ctx, result: running.value });
   };
@@ -359,8 +359,8 @@ export default defineModule({
     },
     running: {
       effect: "read",
-      summary: `The transfer jobs of either kind that have not ended yet (every phase but finished, failed and cancelled), oldest first, at most ${RUNNING_LIMIT}: per job its id, kind, phase, when it was created and the id of the user who created it; total counts them all`,
-      reads: [],
+      summary: `The transfer jobs of either kind that have not ended yet (every phase but finished, failed and cancelled), oldest first, at most ${RUNNING_LIMIT}: per job its id, kind, phase, when it was created and whether the caller created it; total counts them all`,
+      reads: ["identity"],
       writes: ["result"],
       output: RUNNING,
     },
@@ -442,7 +442,7 @@ export default defineModule({
     readRunning: (kind: string) => ({
       effect: "read" as const,
       summary: `The transfer jobs of kind ${kind} that have not ended yet, as transfer.running lists them`,
-      reads: [],
+      reads: ["identity"],
       writes: ["result"],
       output: RUNNING,
     }),

@@ -417,8 +417,9 @@ section and later are checked against the rule reference.
   as the `current`-th of the `total` waves the import planned; `null` before it planned, in the relink pass, in every
   other phase and for an export. Steps `transfer.running` and `transfer.readRunning:<kind>` list the jobs that have
   not ended yet, of either kind or of one, oldest first and at most 100, as
-  `{ items: [{ id, kind, phase, createdAt, userId }], total }`, so that every caller the route's permission admits
-  sees that an import or export is running.
+  `{ items: [{ id, kind, phase, createdAt, mine }], total }`, where `mine` is true for the jobs the caller
+  created, so that every caller the route's permission admits sees that an import or export is running, without
+  the creator's id.
 - `validate-jsonschema`: the keyword `x-kestrel-ascending` on an object schema lists two or more property names, for
   example `"x-kestrel-ascending": ["from", "to"]`. For each adjacent pair the later value must not be smaller than
   the earlier one when both are finite numbers or both are strings (strings by UTF-16 code unit, so `"HH:mm"`
