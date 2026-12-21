@@ -240,7 +240,7 @@ export default defineModule({
     listDead: { effect: "read", summary: "Dead-letter events, most recently failed first", reads: [], writes: ["result"], query: { limit: { type: "integer", minimum: 1, maximum: MAX_LIST_LIMIT } }, output: DEAD_SCHEMA, atomicSafe: true },
     retryDead: (arg: string) =>
       arg === "one"
-        ? { effect: "write" as const, summary: "Requeue the dead-letter event named by params.id", reads: ["params.id"], writes: ["result"], output: COUNT("retried"), errors: { 400: "missing id", 404: "no dead event with that id" }, atomicSafe: true }
+        ? { effect: "write" as const, summary: "Requeue the dead-letter event named by params.id", reads: ["params.id"], writes: ["result"], output: COUNT("retried"), errors: { 400: "missing id", 404: "no dead event with that id", 409: "the abandoned run of that event is still going in this process (`RUN_ALIVE`)" }, atomicSafe: true }
         : { effect: "write" as const, summary: "Requeue every dead-letter event", reads: [], writes: ["result"], output: COUNT("retried"), atomicSafe: true },
     listRunning: { effect: "read", summary: "Events a worker claimed and has not finished, across every process, oldest lock first; startedAt is null while the run has not started", reads: [], writes: ["result"], query: { limit: { type: "integer", minimum: 1, maximum: MAX_LIST_LIMIT } }, output: RUNNING_SCHEMA, atomicSafe: true },
     abandon: { effect: "write", summary: "Move the pending or running event named by params.id to the dead-letter state, where events.retryDead can requeue it", reads: ["params.id"], writes: ["result"], output: COUNT("abandoned"), errors: { 400: "missing id", 404: "no pending or running event with that id" }, atomicSafe: true },

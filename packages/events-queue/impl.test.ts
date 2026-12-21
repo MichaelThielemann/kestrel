@@ -865,6 +865,57 @@ describe("events/queue abandon and listRunning", () => {
     expect((await rows())[0]).toMatchObject({ state: "dead", error: ABANDONED, attempts: 0, finishedAt: 1_000_000, lockedAt: null, lockedBy: null, startedAt: null });
   });
 
+  it("refuses to requeue a dead row while its abandoned run is still going, so the delivery never runs twice at once", async () => {
+    const { queue, rows } = await make({ relayMs: 1000 });
+    const run = gate();
+    let active = 0;
+    let peak = 0;
+    queue.setDelivery([{ event: "x", pipeline: "p1" }], async () => {
+      active++;
+      peak = Math.max(peak, active);
+      if (active === 1) await run.opened;
+      active--;
+      return OK;
+    });
+    await queue.enqueue("x", { runId: "run-1" });
+    const relaying = queue.relay("run-1");
+    await untilRunning(rows);
+    const [row] = await rows();
+    expectOk(await queue.abandon(row!.id));
+
+    const refused = await queue.retryDead(row!.id);
+    await queue.tick();
+    expect(peak).toBe(1);
+    expect(refused).toMatchObject({ ok: false, error: { code: "RUN_ALIVE", status: 409 } });
+    expect((await rows())[0]).toMatchObject({ state: "dead" });
+
+    run.open();
+    await relaying;
+    expect(expectOk(await queue.retryDead(row!.id))).toEqual({ retried: 1 });
+    expect((await rows())[0]).toMatchObject({ state: "pending" });
+  });
+
+  it("retryDead:all leaves a dead row whose abandoned run is still going and requeues the others", async () => {
+    const { queue, rows } = await make({ relayMs: 1000 });
+    const run = gate();
+    queue.setDelivery([{ event: "x", pipeline: "p1" }], async () => {
+      await run.opened;
+      return OK;
+    });
+    await queue.enqueue("x", { runId: "run-1" });
+    const relaying = queue.relay("run-1");
+    await untilRunning(rows);
+    await queue.enqueue("x", {});
+    const [live, idle] = await rows();
+    expectOk(await queue.abandon(live!.id));
+    expectOk(await queue.abandon(idle!.id));
+    expect(expectOk(await queue.retryDead("all"))).toEqual({ retried: 1 });
+    expect((await rows()).map((r) => r.state)).toEqual(["dead", "pending"]);
+    run.open();
+    await relaying;
+    expect(expectOk(await queue.retryDead("all"))).toEqual({ retried: 1 });
+  });
+
   it("moves a pending row to dead and frees its coalesceKey for the next event", async () => {
     const { queue, rows } = await make();
     queue.setDelivery([{ event: "x", pipeline: "p1" }], async () => OK);

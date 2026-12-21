@@ -34,7 +34,10 @@ instance has claimed again or delivered. `events.listRunning` lists the `running
 process with `lockedAt`, `lockedBy`, `startedAt` and `attempts`, oldest lock first, and
 `events.abandon` moves the `pending` or `running` row `params.id` to `dead` with the error
 `abandoned by an administrator` (404 for any other row), from where `events.retryDead:one` can
-requeue it; a run of that row that is still going ends without changing it. Delivery is therefore
+requeue it; a run of that row that is still going ends without changing it. While that run goes on
+in the process that started it, `events.retryDead:one` refuses the row with a 409 `RUN_ALIVE`
+(`details.reason` `run-alive`) and `events.retryDead:all` leaves it dead, so the delivery never runs
+twice at once; after the run has ended the row can be requeued. Delivery is therefore
 at least once
 per pipeline; a listener pipeline must be idempotent. `ctx.trigger.deliveryId` is the id of the row
 the run delivers: the same on every redelivery of that row and different for every other pipeline

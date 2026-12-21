@@ -212,6 +212,32 @@ describe("events/queue module steps via runPipeline", () => {
     expect(boundaryCast<{ items: unknown[] }>((await run(["events.listRunning"], {}, instance)).result, "json").items).toEqual([]);
   });
 
+  it("retryDead:one answers 409 RUN_ALIVE while the abandoned run goes on and requeues the row once it has ended", async () => {
+    const { instance } = await setup();
+    let open = () => {};
+    const opened = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    instance.setDelivery([{ event: "x", pipeline: "p" }], async () => {
+      await opened;
+      return { runId: "r", status: 200 };
+    });
+    await run(["events.emit:x"], {}, instance);
+    const ticking = instance.tick();
+    let id = "";
+    for (let i = 0; i < 200 && !id; i++) {
+      id = boundaryCast<{ items: { id: string; startedAt: number | null }[] }>((await run(["events.listRunning"], {}, instance)).result, "json").items.find((r) => r.startedAt !== null)?.id ?? "";
+      if (!id) await new Promise((r) => setTimeout(r, 1));
+    }
+    expect((await run(["events.abandon"], { params: { id } }, instance)).result).toEqual({ abandoned: 1 });
+
+    expect(await run(["events.retryDead:one"], { params: { id } }, instance)).toMatchObject({ status: 409, code: "RUN_ALIVE", retryable: false });
+    expect((await run(["events.retryDead:all"], {}, instance)).result).toEqual({ retried: 0 });
+    open();
+    await ticking;
+    expect((await run(["events.retryDead:one"], { params: { id } }, instance)).result).toEqual({ retried: 1 });
+  });
+
   it.each(["abc", "2.5", "-3", ""])("listDead and listRunning read %j as ?limit the default 50 when a step receives it unvalidated", async (limit) => {
     const { instance } = await setup();
     const asked: number[] = [];

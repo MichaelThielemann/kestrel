@@ -4,14 +4,21 @@ import { relaySummary } from "@michaelthielemann/kestrel-contracts/helpers/event
 import type { DeliveryStatus, RelayEntry, RelayReport } from "@michaelthielemann/kestrel-contracts/events.steps";
 import type { Document, Filter, Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { EventEntry } from "@michaelthielemann/kestrel/defineModule";
+import { customFailure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
-import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
+import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Runner } from "@michaelthielemann/kestrel/runner";
 import { createRunWatch, RUN_TIMED_OUT, type BlockedRun } from "./runTimeout.ts";
 
 export type { BlockedRun } from "./runTimeout.ts";
 
+/** Error code of a requeue refused because the row's abandoned run still goes on in this process. */
+export const RUN_ALIVE = "RUN_ALIVE";
+export const RUN_ALIVE_STATUS = 409;
+export type RunAliveError = KestrelError<typeof RUN_ALIVE>;
+
 export const QUEUE = "events_queue";
+const REQUEUE_PAGE = 500;
 const QUEUE_INDEXES = [["state", "lane", "availableAt"], ["pipeline", "state"]];
 
 export type QueueState = "pending" | "running" | "done" | "dead";
@@ -124,7 +131,10 @@ export interface EventsQueue {
   /** The dead-letter rows across every process: deliveries this module gave up on. */
   deliveryStatus(): Promise<Result<DeliveryStatus, PersistenceError>>;
   listDead(limit: number): Promise<Result<{ items: DeadEntry[] }, PersistenceError>>;
-  retryDead(id: string): Promise<Result<{ retried: number }, PersistenceError>>;
+  /**
+   * Requeues the dead row `id`, or every dead row for `"all"`. A row whose abandoned run is still going in this process is refused with `RUN_ALIVE` (409) for `id` and left out for `"all"`; once the run ends it can be requeued.
+   */
+  retryDead(id: string): Promise<Result<{ retried: number }, PersistenceError | RunAliveError>>;
   /** The rows in `running` across every process, the oldest lock first. */
   listRunning(limit: number): Promise<Result<{ items: RunningEntry[] }, PersistenceError>>;
   /** Moves the `pending` or `running` row `id` to `dead` with its own error; `abandoned: 0` when there is no such row. A run of it that is still going ends without changing the row. */
@@ -311,6 +321,23 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
       if (left > 0) inFlight.set(row.id, left);
       else inFlight.delete(row.id);
     }
+  }
+
+  async function requeueDeadExceptLive(patch: Partial<Omit<QueueRow, "id">>): Promise<Result<number, PersistenceError>> {
+    const ids: string[] = [];
+    for (let offset = 0; ; offset += REQUEUE_PAGE) {
+      const page = await db.findMany<QueueRow>(QUEUE, { state: "dead" }, { sort: { createdAt: "asc" }, limit: REQUEUE_PAGE, offset });
+      if (isErr(page)) return page;
+      for (const row of page.value.items) if (!inFlight.has(row.id)) ids.push(row.id);
+      if (page.value.items.length < REQUEUE_PAGE) break;
+    }
+    let retried = 0;
+    for (let i = 0; i < ids.length; i += REQUEUE_PAGE) {
+      const updated = await db.updateMany<QueueRow>(QUEUE, { state: "dead", id: { in: ids.slice(i, i + REQUEUE_PAGE) } }, patch);
+      if (isErr(updated)) return updated;
+      retried += updated.value;
+    }
+    return ok(retried);
   }
 
   function originalKeyOf(row: QueueRow): string | null {
@@ -758,7 +785,7 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
     async retryDead(id) {
       const patch: Partial<Omit<QueueRow, "id">> = { state: "pending", attempts: 0, availableAt: now(), finishedAt: null, error: null };
       if (id === "all") {
-        const retried = await db.updateMany<QueueRow>(QUEUE, { state: "dead" }, patch);
+        const retried = inFlight.size === 0 ? await db.updateMany<QueueRow>(QUEUE, { state: "dead" }, patch) : await requeueDeadExceptLive(patch);
         if (isErr(retried)) return retried;
         if (retried.value > 0) discoveryDue = true;
         return ok({ retried: retried.value });
@@ -766,6 +793,7 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
       const row = await db.findOne<QueueRow>(QUEUE, { id, state: "dead" });
       if (isErr(row)) return row;
       if (!row.value) return ok({ retried: 0 });
+      if (inFlight.has(id)) return err(customFailure(RUN_ALIVE, RUN_ALIVE_STATUS, `events/queue: the abandoned run of event "${id}" is still going, so it cannot be requeued yet`, { details: { reason: "run-alive", id } }));
       const updated = await db.updateOne<QueueRow>(QUEUE, id, patch);
       if (isErr(updated)) return updated;
       discoveryDue = true;
