@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Identity } from "@michaelthielemann/kestrel-contracts/authn";
 import { AUTHZ, type AuthzError } from "@michaelthielemann/kestrel-contracts/authz";
 import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
-import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
+import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { first, stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";

@@ -1,4 +1,4 @@
-import type { Document } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Document } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { err, failure, isErr, ok } from "@michaelthielemann/kestrel-contracts/errors";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Runtime } from "./runtime.ts";

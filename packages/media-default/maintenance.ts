@@ -1,6 +1,6 @@
 import { mkdir, stat, utimes, writeFile } from "node:fs/promises";
 import { dirname, relative, resolve as resolvePath, sep } from "node:path";
-import type { Document, Filter } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Document, Filter } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { err, failure, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { logWarn } from "@michaelthielemann/kestrel/logger";
 import type { Runtime } from "./runtime.ts";

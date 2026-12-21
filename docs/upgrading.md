@@ -163,7 +163,7 @@ how many still need an answer, how many stay manual.
 
 A project on `events-direct` is offered the switch to `events-queue`, never forced. `check` reports
 `offer/event-queue`: which conditions block it (no event trigger to move, no durable
-`persistence@1`, a serverless marker suggesting no long-lived worker, an open `steps/closed-event-input`
+`persistence@2`, a serverless marker suggesting no long-lived worker, an open `steps/closed-event-input`
 or `modules/emits` finding, or the switched config itself failing to boot on a sandboxed preview), or
 that it can switch. `fix` then asks `switch-to-queue` (default
 **no**), explaining that uploads and similar requests answer at once while other subscribers move to
@@ -872,6 +872,27 @@ before the step that writes the key, such as `authn.identifyUser` or `authn.requ
 `optional-read-order`; move that step in front. A pipeline that runs one of them in a project where no step writes
 the key boots with the warning `unwritten-optional-read`. `pipelines/identity-read-order` lists both.
 
+### persistence@2 replaces persistence@1
+
+`persistence-sqlite` provides `persistence@2` and no longer `persistence@1`. A module of the project that requires
+or optionally uses `persistence@1` fails the boot with a missing provider, and the message names the `persistence@2`
+provider. Rebuild such a module against `@michaelthielemann/kestrel-contracts` 7: `PERSISTENCE` is the new
+contract, and it lives in `@michaelthielemann/kestrel-contracts/persistence2` (the suite in `persistence2.contract.test`),
+so the imports of `.../persistence` change. Two differences reach the code that calls it:
+
+- `findMany` counts only with `withTotal: true`. Without it the page has no `total` and nothing is counted; the
+  compiler lists every place that reads `total` from a result of `findMany`. A call that passed `withTotal: false`
+  drops the option.
+- `ensureCollection(name, schema, { indexes })` declares secondary indexes, lists of field names. A call that passes
+  `indexes` names the complete set for the fields of its `schema`; pass `indexes: []` to drop the last one. A call
+  without `indexes` leaves every index as it is.
+
+The modules that ship with kestrel declare their own indexes. The first start on existing data builds them once while
+the module sets up, which takes milliseconds for thousands of rows; a build that takes longer than a second is
+logged as a warning with the collection and the duration. The file format is unchanged, so going back to 6.x needs no
+conversion: 6.x ignores the new indexes. [`contracts/persistence-v2`](#contracts-persistence-v2) lists the modules of the
+project that still name `persistence@1`.
+
 ## Rule reference
 
 Every finding's `docs` field links to one of the anchors below.
@@ -887,6 +908,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`pipelines/public-write`](#pipelines-public-write) | boot | manual (error / warning) | with authz-roles, a pipeline an HTTP trigger runs, whatever its method, in which a caller without an identity reaches a step that writes or declares no `effect` before a gate, not in `publicWrites` (error); while a module registers `ratelimit.check`, a pipeline in `publicWrites` that does not run it first, not in `unlimitedPublicWrites` (error); an exception list entry naming no pipeline (warning) |
 | [`pipelines/mfa-check`](#pipelines-mfa-check) | load | auto / manual | `authn.login` without `mfa.check` right after it, with mfa-totp |
 | [`pipelines/identity-read-order`](#pipelines-identity-read-order) | boot | manual (error / warning) | a step that declares from 7.0 on that it reads `identity` or `token` before the step that writes it (error), or in a project where no step writes it (warning) |
+| [`contracts/persistence-v2`](#contracts-persistence-v2) | source | manual (error) | a module of the project that requires or optionally uses `persistence@1` |
 | [`steps/effect`](#steps-effect) | source | manual (warning / error) | a step of a project module whose `describe()` entry declares no `effect`, or one other than `none`, `read` and `write` |
 | [`authn/password-hash`](#authn-password-hash) | load | manual | a three-part `scrypt$` hash in authn-single's `passwordHash` or authn-multi's `bootstrap.passwordHash` that checks no password or has further parts |
 | [`authn/hash-format`](#authn-hash-format) | load | none (info) | authn-multi without `hashFormat`, which writes `scrypt2` from 7.0.0 on |
@@ -988,6 +1010,13 @@ registered step writes the key boots with the warning `unwritten-optional-read`,
 add a module whose steps write the key, such as an authn module, or accept the warning. Both are computed from the
 checked manifest, so they show before the update too.
 
+#### contracts-persistence-v2
+From 7.0.0 on `persistence-sqlite` provides `persistence@2` and not `persistence@1`, so a module that requires it can
+no longer boot. The rule lists each module of the project's own files that requires or optionally uses
+`persistence@1`. Rebuild it against `@michaelthielemann/kestrel-contracts` 7 (see
+[persistence@2 replaces persistence@1](#persistence2-replaces-persistence1)); a module from another author needs a
+release of its own that does the same.
+
 #### steps-effect
 From 7.0.0 on every `describe()` entry carries `effect`: `"none"` for a step that touches nothing beyond the run's
 context and its module's configuration, `"read"` for one that reads stored state and changes none, `"write"` for
@@ -1015,7 +1044,7 @@ below 6.1.0 those accounts cannot sign in until their password is set again. Kee
 
 #### model-underscore-field
 A content field name must not start with `_`. `data --db <file>` opens a copy of the store and,
-through `persistence@1`, counts non-null stored values under such a field: one
+through `persistence@2`, counts non-null stored values under such a field: one
 count per locale column for a localized field (`{ ne: null }` on `<field>__<locale>`), one count for an unlocalized
 field. For a declared field `foo` it also counts the column of `_foo`, which a rename from `_foo`
 leaves behind. Every count that is not zero is reported as `data/underscore-field-stored`; a missing
@@ -1376,7 +1405,7 @@ config, not by the rule.
 #### data-reserved-field-stored
 `data/reserved-field-stored` is the count behind [`model/reserved-field-name`](#model-reserved-field-name): for each
 content type, the `data` command counts the non-null stored values in the columns `sortable` and `filter` through
-`persistence@1`, one count per locale column for a localized field, and reports every field with a count that is not
+`persistence@2`, one count per locale column for a localized field, and reports every field with a count that is not
 zero as a warning. It counts a column whether or not the model still declares the field, so the values left behind by a
 rename are reported until they are moved; a column the table does not have is left out. Copy the values to the renamed
 field with a migration before the update; a stored value under the old name is not read by 7.0.

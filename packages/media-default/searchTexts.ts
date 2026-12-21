@@ -1,4 +1,4 @@
-import type { Document } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Document } from "@michaelthielemann/kestrel-contracts/persistence2";
 
 function nameMatches(filename: unknown, query: string): boolean {
   return String(filename).toLowerCase().includes(query.toLowerCase());

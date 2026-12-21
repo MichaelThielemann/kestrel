@@ -414,6 +414,26 @@ section and later are checked against the rule reference.
   environment its own value from its first start on, read from a setting that is not part of the blobstore's
   credentials. A config without `siteId` fails the boot with `invalid-module-config`.
   Upgrade rule: `replication/site-id`
+- `contracts`, `persistence-sqlite` and every module that stores data: **`persistence@2` replaces `persistence@1`**. The
+  contract file is `@michaelthielemann/kestrel-contracts/persistence2` (its suite `persistence2.contract.test`); the
+  export is still `PERSISTENCE`. `persistence@1`, its file `persistence` and its suite are gone, so an import of
+  `@michaelthielemann/kestrel-contracts/persistence` or of `persistence.contract.test` becomes `persistence2` and
+  `persistence-sqlite` provides `persistence@2` only. Two things change for a caller. `findMany` counts only with
+  `withTotal: true`: without it the page has no `total` and the provider runs no count, where `persistence@1`
+  counted unless `withTotal: false` was passed; the compiler lists every read of `total`, and the calls that passed
+  `withTotal: false` drop the option. `ensureCollection(name, schema, { indexes })` takes the secondary indexes of
+  the collection as lists of field names; a call that passes `indexes` names the complete set for the fields of its
+  `schema` (`indexes: []` drops the last one), and a call without it leaves every index as it is. A module that
+  requires or optionally uses `persistence@1` fails the boot with a missing provider whose message names the
+  `persistence@2` provider; rebuild it against `kestrel-contracts` 7. The stored data is unchanged and the new
+  indexes are built once, at the first start. Going back to 6.x needs no conversion. `FindManyOptions` with the new
+  `withTotal` meaning is exported from `persistence2`; the one in `query` is frozen and keeps the `persistence@1`
+  meaning, so a type import of it from `query` for a `persistence@2` call becomes an import from `persistence2`.
+  Upgrade rule: `contracts/persistence-v2`
+- `core`: a module that requires or optionally uses a contract of one major while an active module provides another
+  major of the same contract fails the boot with a message that names both; an optional contract no module provides
+  in any major stays silent.
+  Upgrade rule: none, by hand
 
 ### Added
 
@@ -423,6 +443,26 @@ section and later are checked against the rule reference.
   another site, or none that can be read, ends the run with exit 1, naming both values, the backup and the key; a
   replica without the file, and a backup that records no site, proceed with a line saying so. `kestrel-ops` never
   writes or changes the file.
+- `contracts`: `persistence@2` carries `CollectionOptions` and `IndexDeclaration` for secondary indexes, and
+  `helpers/persistence` exports `checkedIndexes`, which validates a list of declarations the way every provider
+  must (a wiring error for `id`, an unknown field, an empty list or a field twice within one list; identical lists
+  are one index). `fakePersistence` and `ownedPersistence` take the third argument; the fake validates it and
+  otherwise ignores it. `testing/findMany` exports `findManyOf`, which builds the overloaded `findMany` of a test
+  double from one function.
+- `persistence-sqlite`: `ensureCollection` creates the declared indexes as `<collection>_idx_<12 hex digits of the
+  SHA-256 of the JSON field list>`, drops one that a call with `indexes` no longer declares when every field of it
+  is in that call's `schema`, never touches a unique index, and logs a warning with the collection and the
+  duration when one build takes longer than a second. `declaredIndexName` in `./impl` gives the name.
+- `events-queue`, `revisions-default`, `references-default`, `links-default`, `delivery-static`, `authn-multi`,
+  `workflow-default`, `audit-persistence`, `images-default`, `transfer-default`: the collections these modules
+  own declare the indexes their queries read through, so a read by a document, a job, a user or a queue state is no
+  longer a scan over the table.
+- `content-default`: the config key `indexes` declares secondary indexes per type, `{ pages: [["slug"], ["title",
+  "updatedAt"]] }`, as lists of field names of the model or `createdAt` and `updatedAt`. An index that names a
+  localized field is built for every locale, each with that locale's column. A type or field the model does not
+  have fails the config. The module always passes the full list, so removing an entry drops its index.
+- `upgrade`: the rule `contracts/persistence-v2` lists each module of the project that requires or optionally uses
+  `persistence@1`.
 - `core`, `openapi`: a step description may list in `requiredQuery` the parameters of its `query` a run must carry.
   The runner answers a run without one with `VALIDATION` before the step, with
   `details.problems: [{ path: "$.<name>", message: "is required" }]`, and the OpenAPI output marks the parameter

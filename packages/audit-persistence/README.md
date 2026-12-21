@@ -7,7 +7,7 @@ carries their `ids`; they land in `params.ids` as a JSON array (`["m1","m2"]`). 
 `events.emit:user.updated?with=result` records the roles an account has after the change. Provides no contract, only the steps `audit.record`, `audit.recordAs`, `audit.recordActor`, `audit.recordModuleEvent`, `audit.anonymize` and
 `audit.prune`, meant for pipelines started by an event or a cron trigger, and `audit.list` to read the entries back. Results and payloads of
 the originating pipeline are never stored, apart from those roles and the plain members of a module's event that
-`audit.recordModuleEvent` keeps (see below). Requires `persistence@1`.
+`audit.recordModuleEvent` keeps (see below). Requires `persistence@2`.
 
 **Personal data.** An entry names a user by id: `identityId` (who acted) and any param that
 carries a user id (who was acted upon); no token, no body. The only name is the attempted username of a
@@ -93,14 +93,14 @@ manifest and `kestrel check`) with their count and that `audit.prune` removes th
 is older.
 
 An event redelivered with the same `eventId` is skipped: `record` looks the id up before inserting.
-`persistence@1` has no unique constraint, so the check is a read followed by a write — two
+`persistence@2` has no unique constraint, so the check is a read followed by a write — two
 concurrent deliveries of the same event can still both pass it. Events without an `eventId` are
 always inserted. `audit.record` fails `TRANSIENT` (503, retryable) when the persistence backend is
 unavailable; it never fails otherwise.
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
-`@michaelthielemann/kestrel-audit-persistence` – module `audit/persistence`: provides no contract; requires `persistence@1`.
+`@michaelthielemann/kestrel-audit-persistence` – module `audit/persistence`: provides no contract; requires `persistence@2`.
 
 | Config | Type | Required | Default |
 |---|---|---|---|

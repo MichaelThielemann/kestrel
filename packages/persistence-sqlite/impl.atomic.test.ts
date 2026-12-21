@@ -246,7 +246,7 @@ describe("every BEGIN/COMMIT/ROLLBACK failure inside the scope becomes a value",
     );
     expect(outcome.kind).toBe("failed");
     if (outcome.kind === "failed") expect(outcome.phase).toBe("commit");
-    expect((expectOk(await db.findMany("rows", {}))).total).toBe(0);
+    expect((expectOk(await db.findMany("rows", {}, { withTotal: true }))).total).toBe(0);
     await new Promise((r) => setTimeout(r, 30));
     expect(await late).toBeInstanceOf(Error);
     expectOk(await db.createOne("rows", { id: "b", name: "beta" }));

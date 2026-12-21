@@ -63,28 +63,28 @@ describe("module setup order", () => {
   });
 
   it("rule 3: a provider that depends on the declaring module transitively is a dependency cycle, reported with its path", () => {
-    const persistence = mod("persistence/sqlite", { provides: ["persistence@1"] });
-    const blobstore = mod("blobstore/objectstore", { provides: ["blobstore@1"], requires: ["persistence@1"] });
-    const replication = mod("replication/sqlite", { requires: ["blobstore@1"], before: ["persistence@1"] });
+    const persistence = mod("persistence/sqlite", { provides: ["persistence@2"] });
+    const blobstore = mod("blobstore/objectstore", { provides: ["blobstore@1"], requires: ["persistence@2"] });
+    const replication = mod("replication/sqlite", { requires: ["blobstore@1"], before: ["persistence@2"] });
     expect(() => sortModules([persistence, blobstore, replication])).toThrow(
       new KestrelBootError("persistence/sqlite", "dependency cycle: persistence/sqlite -> replication/sqlite -> blobstore/objectstore -> persistence/sqlite", "dependency-cycle"),
     );
   });
 
   it("rule 4: a module declaring emits is set up after the module providing the event trigger hook, unless that module depends on it", () => {
-    const persistence = mod("persistence/sqlite", { provides: ["persistence@1"] });
+    const persistence = mod("persistence/sqlite", { provides: ["persistence@2"] });
     const bus = mod("events/inmemory", { provides: ["events@1"] });
-    const queue = mod("events/queue", { requires: ["persistence@1", "events@1"], hook: true });
-    const migrations = mod("migrations/default", { requires: ["persistence@1", "events@1"], emits: ["migrations.applied"] });
+    const queue = mod("events/queue", { requires: ["persistence@2", "events@1"], hook: true });
+    const migrations = mod("migrations/default", { requires: ["persistence@2", "events@1"], emits: ["migrations.applied"] });
     const order = sortModules([migrations, queue, bus, persistence]).ordered.map((m) => m.name);
     expect(order.indexOf("events/queue")).toBeLessThan(order.indexOf("migrations/default"));
   });
 
   it("rule 4: the soft edge holds even when a consumer of the emitter pulls it forward", () => {
-    const persistence = mod("persistence/sqlite", { provides: ["persistence@1"] });
+    const persistence = mod("persistence/sqlite", { provides: ["persistence@2"] });
     const bus = mod("events/inmemory", { provides: ["events@1"] });
-    const queue = mod("events/queue", { requires: ["persistence@1", "events@1"], hook: true });
-    const migrations = mod("migrations/default", { provides: ["migrations@1"], requires: ["persistence@1", "events@1"], emits: ["migrations.applied"] });
+    const queue = mod("events/queue", { requires: ["persistence@2", "events@1"], hook: true });
+    const migrations = mod("migrations/default", { provides: ["migrations@1"], requires: ["persistence@2", "events@1"], emits: ["migrations.applied"] });
     const consumer = mod("consumer/fake", { requires: ["migrations@1"] });
     const order = sortModules([consumer, persistence, bus, queue, migrations]).ordered.map((m) => m.name);
     expect(order.indexOf("events/queue")).toBeLessThan(order.indexOf("migrations/default"));
@@ -92,13 +92,13 @@ describe("module setup order", () => {
   });
 
   it("rule 4: a module computing its events from config is set up after the event hook module, even with an empty emits", () => {
-    const persistence = mod("persistence/sqlite", { provides: ["persistence@1"] });
+    const persistence = mod("persistence/sqlite", { provides: ["persistence@2"] });
     const bus = mod("events/inmemory", { provides: ["events@1"] });
-    const queue = mod("events/queue", { requires: ["persistence@1", "events@1"], hook: true });
+    const queue = mod("events/queue", { requires: ["persistence@2", "events@1"], hook: true });
     const importer = defineModule({
       name: "importer/default",
       provides: [],
-      requires: [c("persistence@1"), c("events@1")],
+      requires: [c("persistence@2"), c("events@1")],
       emits: [],
       emitsFromConfig: (config: { kinds: string[] }) => config.kinds.map((k) => `importer.${k}.due`),
       configSchema: z.object({ kinds: z.array(z.string()) }),
@@ -116,11 +116,11 @@ describe("module setup order", () => {
 
   it("rules 1-4 pinned together: a wrongly listed backup chain is still sorted safely", () => {
     const blobstore = mod("blobstore/filesystem", { provides: ["blobstore@1"] });
-    const replication = mod("replication/sqlite", { requires: ["blobstore@1"], before: ["persistence@1"] });
-    const persistence = mod("persistence/sqlite", { provides: ["persistence@1"] });
+    const replication = mod("replication/sqlite", { requires: ["blobstore@1"], before: ["persistence@2"] });
+    const persistence = mod("persistence/sqlite", { provides: ["persistence@2"] });
     const bus = mod("events/inmemory", { provides: ["events@1"] });
-    const queue = mod("events/queue", { requires: ["persistence@1", "events@1"], hook: true });
-    const migrations = mod("migrations/default", { requires: ["persistence@1", "events@1"], emits: ["migrations.applied"] });
+    const queue = mod("events/queue", { requires: ["persistence@2", "events@1"], hook: true });
+    const migrations = mod("migrations/default", { requires: ["persistence@2", "events@1"], emits: ["migrations.applied"] });
 
     const order = sortModules([blobstore, migrations, queue, replication, persistence, bus]).ordered.map((m) => m.name);
     expect(order.indexOf("replication/sqlite")).toBeLessThan(order.indexOf("persistence/sqlite"));
@@ -128,9 +128,9 @@ describe("module setup order", () => {
   });
 
   it("a consumer blobstore requiring persistence, with replication declaring before persistence, cannot be made to work", () => {
-    const persistence = mod("persistence/sqlite", { provides: ["persistence@1"] });
-    const blobstore = mod("blobstore/objectstore", { provides: ["blobstore@1"], requires: ["persistence@1"] });
-    const replication = mod("replication/sqlite", { requires: ["blobstore@1"], before: ["persistence@1"] });
+    const persistence = mod("persistence/sqlite", { provides: ["persistence@2"] });
+    const blobstore = mod("blobstore/objectstore", { provides: ["blobstore@1"], requires: ["persistence@2"] });
+    const replication = mod("replication/sqlite", { requires: ["blobstore@1"], before: ["persistence@2"] });
     expect(() => sortModules([blobstore, replication, persistence])).toThrow(
       new KestrelBootError("blobstore/objectstore", "dependency cycle: blobstore/objectstore -> persistence/sqlite -> replication/sqlite -> blobstore/objectstore", "dependency-cycle"),
     );

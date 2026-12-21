@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { guardStorage, storageVersionOf } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
-import { PERSISTENCE, type Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
+import { PERSISTENCE, type Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { createFakePersistence, type FakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";

@@ -4,7 +4,7 @@ import type { Content, ContentDocument, ContentModel, FieldDefinition, FieldType
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { eachPage } from "@michaelthielemann/kestrel-contracts/helpers/paging";
 import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
-import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { FoundRef } from "@michaelthielemann/kestrel-contracts/transferContext";
 import { isGeneratedId } from "@michaelthielemann/kestrel-contracts/helpers/transfer";
 import { mediaTypeMatches } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
@@ -299,7 +299,7 @@ export function createReferencesDefault(config: Config, content: Content, db: Pe
   };
 
   const ready = (async () => {
-    const prepared = await db.ensureCollection(INDEX, { fromType: "string", fromId: "string", field: "string", locale: "string", toTarget: "string", toId: "string", via: "string", broken: "boolean", checkedAt: "number" });
+    const prepared = await db.ensureCollection(INDEX, { fromType: "string", fromId: "string", field: "string", locale: "string", toTarget: "string", toId: "string", via: "string", broken: "boolean", checkedAt: "number" }, { indexes: [["fromType", "fromId"], ["toTarget", "toId"]] });
     if (isErr(prepared)) throw new Error(`references/default: cannot prepare collection "${INDEX}": ${prepared.error.message}`);
   })();
 

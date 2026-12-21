@@ -74,13 +74,13 @@ describe("persistence/sqlite statement cache", () => {
     db.close();
   });
 
-  it("prepares no COUNT for withTotal: false, and one for a page that needs a count", async () => {
+  it("prepares no COUNT without withTotal, and one for a page that needs a count", async () => {
     const db = await open();
     const sqls = prepared();
-    const page = expectOk(await db.findMany<Item>("items", {}, { sort: { n: "asc" }, limit: 2, withTotal: false }));
+    const page = expectOk(await db.findMany<Item>("items", {}, { sort: { n: "asc" }, limit: 2 }));
     expect(page.items).toHaveLength(2);
     expect(sqls().some((sql) => sql.includes("COUNT(*)"))).toBe(false);
-    expect(expectOk(await db.findMany<Item>("items", {}, { sort: { n: "asc" }, limit: 2 })).total).toBe(4);
+    expect(expectOk(await db.findMany<Item>("items", {}, { sort: { n: "asc" }, limit: 2, withTotal: true })).total).toBe(4);
     expect(sqls().filter((sql) => sql.includes("COUNT(*)"))).toHaveLength(1);
     db.close();
   });
@@ -88,9 +88,9 @@ describe("persistence/sqlite statement cache", () => {
   it("answers the total of a page that holds every match without counting", async () => {
     const db = await open();
     const sqls = prepared();
-    expect(expectOk(await db.findMany<Item>("items", {})).total).toBe(4);
-    expect(expectOk(await db.findMany<Item>("items", { n: { gt: 2 } }, { limit: 10 })).total).toBe(2);
-    expect(expectOk(await db.findMany<Item>("items", {}, { limit: 2, offset: 4 })).total).toBe(4);
+    expect(expectOk(await db.findMany<Item>("items", {}, { withTotal: true })).total).toBe(4);
+    expect(expectOk(await db.findMany<Item>("items", { n: { gt: 2 } }, { limit: 10, withTotal: true })).total).toBe(2);
+    expect(expectOk(await db.findMany<Item>("items", {}, { limit: 2, offset: 4, withTotal: true })).total).toBe(4);
     expect(sqls().filter((sql) => sql.includes("COUNT(*)"))).toHaveLength(1);
     db.close();
   });
@@ -98,7 +98,7 @@ describe("persistence/sqlite statement cache", () => {
   it("keeps at most 256 statements, dropping the least recently used", async () => {
     const db = await open();
     const sqls = prepared();
-    const byLength = async (length: number) => expectOk(await db.findMany<Item>("items", { id: { in: Array.from({ length }, (_, i) => `i${i}`) } }, { withTotal: false }));
+    const byLength = async (length: number) => expectOk(await db.findMany<Item>("items", { id: { in: Array.from({ length }, (_, i) => `i${i}`) } }));
     await byLength(1);
     for (let length = 2; length <= STATEMENT_CACHE_LIMIT; length++) await byLength(length);
     expect(sqls()).toHaveLength(STATEMENT_CACHE_LIMIT);

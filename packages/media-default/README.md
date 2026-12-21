@@ -706,7 +706,7 @@ Not included: image resizing, tags, linking media to content documents.
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
-`@michaelthielemann/kestrel-media-default` – module `media/default`: provides `media@1`; requires `blobstore@1`, `persistence@1`; optional `authz@1`.
+`@michaelthielemann/kestrel-media-default` – module `media/default`: provides `media@1`; requires `blobstore@1`, `persistence@2`; optional `authz@1`.
 
 | Config | Type | Required | Default |
 |---|---|---|---|

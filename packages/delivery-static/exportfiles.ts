@@ -128,7 +128,7 @@ export function createExportfiles(rt: Runtime) {
     if (isErr(startedAt)) return startedAt;
     if (startedAt.value === null) return ok(true);
     const since = startedAt.value - claimTtlMs;
-    const changed = await db.findMany<StatusRow>(STATUS, { updatedAt: { gte: since } }, { limit: 1, withTotal: false });
+    const changed = await db.findMany<StatusRow>(STATUS, { updatedAt: { gte: since } }, { limit: 1 });
     if (isErr(changed)) return err(dbFailure(changed.error));
     if (changed.value.items.length > 0) return ok(true);
     const requested = await db.findOne<StateRow>(STATE, { id: INDEXES_REQUESTED, updatedAt: { gte: since } });

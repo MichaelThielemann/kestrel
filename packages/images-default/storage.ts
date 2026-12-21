@@ -1,4 +1,4 @@
-import type { Document, Filter, Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Document, Filter, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Detection, MigrationContext, MigrationNote, ModuleStorage, ShapeMigration, ShapeMigrationError } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { RETIRED, RETIRED_SCHEMA, VARIANTS, VARIANTS_SCHEMA } from "./collections.ts";

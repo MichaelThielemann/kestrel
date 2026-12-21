@@ -4,8 +4,8 @@ import { randomUUID } from "node:crypto";
 import type { AtomicOutcome, AtomicScopeInfo, AtomicVerdict } from "@michaelthielemann/kestrel/atomic";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { err, failure, ok, type Result } from "../errors.ts";
-import { fieldDefinition } from "../helpers/persistence.ts";
-import type { Document, FieldDefinition, FieldType, Filter, FindManyOptions, NewDocument, Page, PageWithoutTotal, Persistence, PersistenceError, Schema } from "../persistence.ts";
+import { checkedIndexes, fieldDefinition } from "../helpers/persistence.ts";
+import type { CollectionOptions, Document, FieldDefinition, FieldType, Filter, FindManyOptions, NewDocument, Page, PageWithoutTotal, Persistence, PersistenceError, Schema } from "../persistence2.ts";
 
 type Row = Record<string, unknown>;
 type SqlValue = string | number | null;
@@ -316,8 +316,8 @@ export function createFakePersistence(): FakePersistence {
     });
   };
 
-  function findMany<T extends Document>(collection: string, filter: Filter, options: FindManyOptions & { withTotal: false }): Promise<Result<PageWithoutTotal<T>, PersistenceError>>;
-  function findMany<T extends Document>(collection: string, filter: Filter, options?: FindManyOptions & { withTotal?: true | undefined }): Promise<Result<Page<T>, PersistenceError>>;
+  function findMany<T extends Document>(collection: string, filter: Filter, options: FindManyOptions & { withTotal: true }): Promise<Result<Page<T>, PersistenceError>>;
+  function findMany<T extends Document>(collection: string, filter: Filter, options?: FindManyOptions & { withTotal?: false | undefined }): Promise<Result<PageWithoutTotal<T>, PersistenceError>>;
   function findMany<T extends Document>(collection: string, filter: Filter, options?: FindManyOptions): Promise<Result<PageWithoutTotal<T> & { total?: number }, PersistenceError>>;
   function findMany<T extends Document>(collection: string, filter: Filter, options: FindManyOptions = {}): Promise<Result<PageWithoutTotal<T> & { total?: number }, PersistenceError>> {
     return routed(collection, () => {
@@ -332,7 +332,7 @@ export function createFakePersistence(): FakePersistence {
       const offset = options.offset ?? 0;
       rows = rows.slice(offset, options.limit === undefined ? undefined : offset + options.limit);
       const items = rows.map((r) => cloneAs<T>(r));
-      return ok(options.withTotal === false ? { items } : { items, total });
+      return ok(options.withTotal === true ? { items, total } : { items });
     });
   }
 
@@ -356,12 +356,13 @@ export function createFakePersistence(): FakePersistence {
       state.acquireTimeoutMs = ms;
     },
     scope,
-    ensureCollection(name, schema) {
+    ensureCollection(name: string, schema: Schema, options?: CollectionOptions) {
       if (inScope()) throw new Error("fakePersistence: ensureCollection must not run inside an atomic scope");
       return routed(name, () => {
         const injectedError = injected();
         if (injectedError) return err(injectedError);
         if ("id" in schema) throw new Error(`fakePersistence: "id" is implicit and must not be declared in the schema of "${name}"`);
+        checkedIndexes("fakePersistence", name, schema, options?.indexes);
         const definitions = Object.fromEntries(Object.entries(schema).map(([field, raw]) => [field, clone(fieldDefinition(raw))]));
         const existing = collections.get(name);
         for (const [field, { type, unique }] of Object.entries(definitions)) {

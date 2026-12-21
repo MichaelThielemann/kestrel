@@ -3,7 +3,7 @@ Admin-managed redirects, plus automatic redirects for documents that moved: the 
 (`rules: json`, list of `{ from, to, status }`, order = priority) is compiled into wildcard rules.
 `from` uses `*` (one segment) / `**` (one or more), `to` is a path or an `http(s)` URL with `$1…`; `status`
 301 (default) | 302 | 307 | 308. Config: `type` (`redirects`), `field` (`rules`), `prefix` (blobstore prefix,
-same as delivery-static), `key` (`redirects.json`), `reservedPaths` (see below). Requires `content@1`, `blobstore@1` and `persistence@1`
+same as delivery-static), `key` (`redirects.json`), `reservedPaths` (see below). Requires `content@1`, `blobstore@1` and `persistence@2`
 (own collections, reached through no other module's contract).
 Steps: `redirects.validate` before `content.set` (`VALIDATION`, `details { row, field, reason, path? }`, message `Row N: …`, also for
 an editor rule that would redirect into an existing automatic redirect and for rules that redirect in a loop); `redirects.recordMoves` applies
@@ -201,7 +201,7 @@ on every request.
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
-`@michaelthielemann/kestrel-redirects-default` – module `redirects/default`: provides no contract; requires `content@1`, `blobstore@1`, `persistence@1`.
+`@michaelthielemann/kestrel-redirects-default` – module `redirects/default`: provides no contract; requires `content@1`, `blobstore@1`, `persistence@2`.
 
 | Config | Type | Required | Default |
 |---|---|---|---|

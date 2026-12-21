@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
-import type { Document, Filter, FindOptions } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Document, Filter } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { findManyOf } from "@michaelthielemann/kestrel-contracts/testing/findMany";
 import { createFakePersistence, type FakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { failure } from "@michaelthielemann/kestrel/errors";
@@ -470,10 +471,10 @@ describe("media/default search ignores case", () => {
     await put(media, "my_file.png");
     const findMany = db.findMany.bind(db);
     const patterns: unknown[] = [];
-    db.findMany = async <T extends Document>(collection: string, filter: Filter, options?: FindOptions) => {
+    db.findMany = findManyOf(async (collection, filter, options) => {
       if (collection === COLLECTION && filter.filename !== undefined) patterns.push(filter.filename);
-      return findMany<T>(collection, filter, options);
-    };
+      return findMany(collection, filter, options);
+    });
     expectOk(await media.list({ q: "my_file" }));
     expectOk(await media.listTrash({ q: "my_file" }));
     expect(patterns).toEqual([{ like: "%my_file%" }, { like: "%my_file%" }]);
@@ -652,14 +653,14 @@ describe("media/default syncPublic with trashed items", () => {
     expectOk(await blobs.put(key, bytes(1), { contentType: "image/png" }));
     const findMany = db.findMany.bind(db);
     let restoredMidway = false;
-    db.findMany = async <T extends Document>(collection: string, filter: Filter, options?: FindOptions) => {
-      const page = await findMany<T>(collection, filter, options);
+    db.findMany = findManyOf(async (collection, filter, options) => {
+      const page = await findMany(collection, filter, options);
       if (!restoredMidway && collection === COLLECTION && options?.sort?.id === "asc") {
         restoredMidway = true;
         expectOk(await media.restore([item.id]));
       }
       return page;
-    };
+    });
     const remove = blobs.remove.bind(blobs);
     const removedDuringSync: string[] = [];
     blobs.remove = async (removed) => {

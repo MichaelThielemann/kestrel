@@ -1,5 +1,5 @@
 import { mediaTypeEssence, NEUTRAL_TYPE } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
-import type { Document } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Document } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { err, failure, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { logWarn } from "@michaelthielemann/kestrel/logger";
 import type { Runtime } from "./runtime.ts";

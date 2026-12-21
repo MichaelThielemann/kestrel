@@ -9,8 +9,8 @@ import { createContentDefault } from "@michaelthielemann/kestrel-content-default
 import { err, failure, ok } from "@michaelthielemann/kestrel-contracts/errors";
 import type { EventData, Events } from "@michaelthielemann/kestrel-contracts/events";
 import { renderFailed } from "@michaelthielemann/kestrel-contracts/helpers/renderer";
-import type { Document, FindOptions, Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
-import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
+import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { findManyOf } from "@michaelthielemann/kestrel-contracts/testing/findMany";
 import type { Renderer } from "@michaelthielemann/kestrel-contracts/renderer";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
@@ -207,7 +207,7 @@ function countingDb(db: Persistence): Persistence & { writes: string[] } {
     writes,
     ensureCollection: (name, schema) => db.ensureCollection(name, schema),
     findOne: (collection, filter) => db.findOne(collection, filter),
-    findMany: (collection: string, filter: Filter, options?: FindOptions) => db.findMany(collection, filter, options),
+    findMany: findManyOf((collection, filter, options) => db.findMany(collection, filter, options)),
     count: (collection, filter) => db.count(collection, filter),
     async createOne(collection, data) {
       const created = await db.createOne(collection, data);
@@ -928,11 +928,11 @@ function probeLoop(db: Persistence): LoopProbe {
     if (collection === STATUS && Object.keys(filter).join() === "claimedAt") current = ++started;
     return updateMany(collection, filter, patch);
   };
-  db.findMany = async <T extends Document>(collection: string, filter: Filter, options?: FindOptions) => {
-    const found = await findMany<T>(collection, filter, options);
+  db.findMany = findManyOf(async (collection, filter, options) => {
+    const found = await findMany(collection, filter, options);
     if (collection === STATUS && options?.limit === 1 && isRecord(filter.staleRetryAt) && "gt" in filter.staleRetryAt) endedStart = current;
     return found;
-  };
+  });
   return {
     async settle(wake) {
       const before = started;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Blobstore } from "../blobstore.ts";
 import { err, failure, isErr, ok, type Result } from "../errors.ts";
-import type { Document, Persistence } from "../persistence.ts";
+import type { Document, Persistence } from "../persistence2.ts";
 import { createFakePersistence } from "../testing/fakePersistence.ts";
 import { expectErr, expectOk } from "../testing/result.ts";
 import {

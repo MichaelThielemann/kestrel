@@ -3,7 +3,7 @@ import "@michaelthielemann/kestrel-contracts/authn";
 import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
 import { MEDIA } from "@michaelthielemann/kestrel-contracts/media";
-import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
+import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { ownedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/persistence.owned";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { binaryResult, first, stepFactory, type Context } from "@michaelthielemann/kestrel/context";

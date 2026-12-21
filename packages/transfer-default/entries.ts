@@ -1,6 +1,6 @@
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import { isErr } from "@michaelthielemann/kestrel/result";
-import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { z } from "zod";
 import { contentEntrySchema, firstIssue, mediaEntrySchema, userEntrySchema, type ContentEntry, type Manifest, type MediaEntry } from "./format.ts";
 import { ENTRIES, UNSCHEDULED, type Area, type Counts, type EntryRow, type Refusal } from "./store.ts";

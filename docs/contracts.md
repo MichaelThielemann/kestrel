@@ -9,10 +9,13 @@ may define its own contracts with the same `defineContract`; the core treats the
 
 ## Rules
 
-- Name: `<capability>@<major>`, e.g. `persistence@1`. A new major version = a new contract.
+- Name: `<capability>@<major>`, e.g. `persistence@2`. A new major version = a new contract.
 - Domain-neutral. No words like `user`, `page`, `email` in the contract.
 - Every contract has exactly one file `<name>.ts` and one test `<name>.contract.test.ts`
-  (in the package under `packages/contracts/src/`). The package also holds step sets and shared
+  (in the package under `packages/contracts/src/`). The file stem is `<capability>` for `@1` and
+  `<capability><N>` for `@N` from 2 on (`persistence2.ts`, `persistence2.contract.test.ts`, subpath
+  `.../persistence2.contract.test`), so a new major sits beside the frozen file of the old one. A
+  `### Breaking` entry that removes a frozen file names the stem (`persistence2.ts`). The package also holds step sets and shared
   runtime helpers that are not contracts; see "What else lives in the contracts package" below.
 - The package exports each shared suite by name
   (`@michaelthielemann/kestrel-contracts/<name>.contract.test`), listed in the package's `exports`
@@ -21,9 +24,10 @@ may define its own contracts with the same `defineContract`; the core treats the
 - New contracts only when a different *implementation* is needed, not different *fields*.
   `blobstore@1` is its own contract (different technology), `user-persistence@1` is not.
 - Contracts don't change once frozen. A capability that needs a different shape becomes a new
-  major (`persistence@2`) next to the old one. There is one exception: `persistence@1`'s `findMany`
-  gained the `withTotal` overloads under the same name in 6.0.0. It sets no precedent; every further
-  change to a frozen contract is a new contract (`name@N+1`) next to the old one.
+  major (`persistence@2`) that is a contract of its own. `persistence@2` replaces `persistence@1`, which
+  the contracts package no longer ships from 7.0 on: it adds secondary indexes to `ensureCollection` and
+  carries `withTotal` of `findMany` from the start. Every change to a frozen contract is a new
+  contract (`name@N+1`).
 - A frozen contract freezes its methods, their meaning and the types its own file defines. A core
   type it returns by reference, such as `Manifest` from `insights@1`'s `manifest()`, belongs to the
   core and grows additively with the core's major; an implementation that passes the core's value
@@ -42,9 +46,10 @@ may define its own contracts with the same `defineContract`; the core treats the
   provider written against the looser suite, so a provider runs the new major's suite before it
   widens its dependency range to that major.
 - The query vocabulary types (`Filter`, `Condition`, `FindOptions`, `Page`) live in
-  `contracts/query.ts` and are shared by `persistence@1`, `content@1` and `site@1`, so no contract
-  file has to import another one for them. `FindManyOptions` (`FindOptions` plus `withTotal`) and
-  `PageWithoutTotal` sit beside them and belong to `persistence@1`'s `findMany` alone.
+  `contracts/query.ts` and are shared by `persistence@2`, `content@1` and `site@1`, so no contract
+  file has to import another one for them. `PageWithoutTotal` sits beside them; `FindManyOptions`
+  (`FindOptions` plus `withTotal`) is declared in `persistence2.ts`, because `query.ts` is frozen and
+  its `FindManyOptions` keeps the `persistence@1` meaning, where an omitted `withTotal` counts.
 - **Every async contract method returns `Promise<Result<T, E>>`**, never a rejection. Absence
   stays inside `Ok` (`Result<T | null, E>` — a `findOne`/`resolve`/`get` that finds nothing is
   not an error); only the *mutation* of something that must exist (`updateOne`, `move`)
@@ -57,14 +62,18 @@ may define its own contracts with the same `defineContract`; the core treats the
   `customFailure`, `Result`, `ok`, `err`, `isErr`, so a contract file needs only one import
   path. Details, the code list and the builder functions: `pipelines.md` § Errors as values.
 
-## Example: `contracts/persistence.ts`
+## Example: `contracts/persistence2.ts`
 
 ```ts
 import { defineContract } from "@michaelthielemann/kestrel/defineContract";
 import { type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
-import type { Filter, FindManyOptions, Page, PageWithoutTotal } from "@michaelthielemann/kestrel-contracts/query";
+import type { Filter, FindOptions, Page, PageWithoutTotal } from "@michaelthielemann/kestrel-contracts/query";
 
-export type { Condition, Filter, FindManyOptions, FindOptions, Page, PageWithoutTotal } from "@michaelthielemann/kestrel-contracts/query";
+export type { Condition, Filter, FindOptions, Page, PageWithoutTotal } from "@michaelthielemann/kestrel-contracts/query";
+
+export interface FindManyOptions extends FindOptions {
+  withTotal?: boolean;   // `true` counts and returns `total`; `false` or omitted returns the page alone
+}
 
 export type FieldType = "string" | "number" | "boolean" | "json";
 export interface FieldDefinition { type: FieldType; unique?: boolean }   // unique: a second non-null value is CONFLICT with details.field
@@ -74,15 +83,19 @@ export interface Document { id: string; [field: string]: unknown }
 
 export type NewDocument<T extends Document> = Omit<T, "id"> & { id?: string };   // no id → UUID
 
+/** An ordered list of declared field names; the provider may use it to answer filters and sorts on a prefix of it faster. */
+export type IndexDeclaration = readonly string[];
+export interface CollectionOptions { indexes?: readonly IndexDeclaration[] }   // never changes a result, only its cost
+
 export type PersistenceError = KestrelError<"CONFLICT" | "NOT_FOUND" | "TRANSIENT">;
 
 export interface Persistence {
-  ensureCollection(name: string, schema: Schema): Promise<Result<void, PersistenceError>>;   // throws when stored rows already violate a new unique field
+  ensureCollection(name: string, schema: Schema, options?: CollectionOptions): Promise<Result<void, PersistenceError>>;   // throws when stored rows already violate a new unique field, or for an index naming `id`, an unknown field, no field or a field twice
   createOne<T extends Document>(collection: string, data: NewDocument<T>): Promise<Result<T, PersistenceError>>;   // CONFLICT: id or a unique value already exists
   createMany<T extends Document>(collection: string, data: NewDocument<T>[]): Promise<Result<T[], PersistenceError>>;   // all or nothing
   findOne<T extends Document>(collection: string, filter: Filter): Promise<Result<T | null, PersistenceError>>;   // nothing found is Ok(null), never an Err
-  findMany<T extends Document>(collection: string, filter: Filter, options: FindManyOptions & { withTotal: false }): Promise<Result<PageWithoutTotal<T>, PersistenceError>>;   // no count over the matches, no `total`
-  findMany<T extends Document>(collection: string, filter: Filter, options?: FindManyOptions & { withTotal?: true | undefined }): Promise<Result<Page<T>, PersistenceError>>;   // `total` counts every match, not only those on the page
+  findMany<T extends Document>(collection: string, filter: Filter, options: FindManyOptions & { withTotal: true }): Promise<Result<Page<T>, PersistenceError>>;   // `total` counts every match, not only those on the page
+  findMany<T extends Document>(collection: string, filter: Filter, options?: FindManyOptions & { withTotal?: false | undefined }): Promise<Result<PageWithoutTotal<T>, PersistenceError>>;   // no count over the matches, no `total`
   findMany<T extends Document>(collection: string, filter: Filter, options?: FindManyOptions): Promise<Result<PageWithoutTotal<T> & { total?: number }, PersistenceError>>;   // `withTotal` known only at run time
   count(collection: string, filter: Filter): Promise<Result<number, PersistenceError>>;
   updateOne<T extends Document>(collection: string, id: string, patch: Partial<Omit<T, "id">>): Promise<Result<T, PersistenceError>>;   // NOT_FOUND: id does not exist; CONFLICT: a unique value already exists
@@ -91,7 +104,7 @@ export interface Persistence {
   deleteMany(collection: string, filter: Filter): Promise<Result<number, PersistenceError>>;
 }
 
-export const PERSISTENCE = defineContract<Persistence>()("persistence@1", [
+export const PERSISTENCE = defineContract<Persistence>()("persistence@2", [
   "ensureCollection", "createOne", "createMany", "findOne", "findMany", "count",
   "updateOne", "updateMany", "deleteOne", "deleteMany",
 ]);
@@ -100,9 +113,20 @@ export const PERSISTENCE = defineContract<Persistence>()("persistence@1", [
 A raw value in a `Condition` means equality; every condition within a filter is AND-combined
 (`{ like: string }` follows SQL semantics: `%` any number of characters, `_` one character).
 
-`findMany` counts every match, not only those on the requested page and returns the count as `total`. A caller that
-only walks pages, such as a prefix scan over a large collection, passes `withTotal: false`: the page then
-has no `total` and the provider runs no count. Leaving `withTotal` out or passing `true` keeps `total`.
+`findMany` counts only on request. A caller that needs the number of every match, not only those on the requested
+page, passes `withTotal: true` and reads it as `total`; without it the page has no `total` and the provider runs no
+count, which spares a scan over a large collection when the caller only walks pages. The compiler finds every read of
+`total` that lacks the option.
+
+`ensureCollection` takes the secondary indexes of a collection in `options.indexes`: lists of declared field names
+(`createdAt` and the like are declared fields; `id` is not one and is indexed already). The module that owns a
+collection declares them; no provider configuration does. An index never changes a result, only its cost, and a
+provider that has no use for it may ignore it. A call that passes `indexes` makes the list the complete set for the
+fields named in its `schema`: an index declared earlier and absent now is dropped when every field of it is in that
+`schema`, and `indexes: []` declares that the collection has none. A call without `indexes` says nothing about
+indexes and leaves all of them as they are, so a tool that calls `ensureCollection` with a partial schema never
+removes an index of the owner. Naming `id`, a field outside `schema`, an empty list or a field twice within one list
+is a wiring error (`throw`); two identical lists are one index.
 
 `E = PersistenceError` is everywhere `CONFLICT | NOT_FOUND | TRANSIENT`; only `createOne`/
 `createMany`/`updateOne`/`updateMany` answer `CONFLICT`, only `updateOne` answers `NOT_FOUND`, every method can return
@@ -199,17 +223,17 @@ always a declared one: a step that ends the run without declaring `terminalOutpu
 `anonymous: "required"`, this is `authz-roles`' own check: another `authz@1` provider has neither the
 step nor the checks, so under it every caller receives the whole answer.
 
-## Contract test: `contracts/persistence.contract.test.ts`
+## Contract test: `contracts/persistence2.contract.test.ts`
 
 Every implementation calls this function with a factory.
 
 ```ts
 import { describe, it, expect, beforeEach } from "vitest";
 import { expectOk, expectErr } from "./testing/result.ts";
-import type { Persistence } from "./persistence.ts";
+import type { Persistence } from "./persistence2.ts";
 
 export function persistenceContractTests(make: () => Promise<Persistence>) {
-  describe("persistence@1", () => {
+  describe("persistence@2", () => {
     let db: Persistence;
     beforeEach(async () => {
       db = await make();
@@ -240,7 +264,7 @@ export function persistenceContractTests(make: () => Promise<Persistence>) {
 Called from the submodule (`packages/persistence-sqlite/impl.test.ts`):
 
 ```ts
-import { persistenceContractTests } from "@michaelthielemann/kestrel-contracts/persistence.contract.test";
+import { persistenceContractTests } from "@michaelthielemann/kestrel-contracts/persistence2.contract.test";
 import { createPersistenceSqlite } from "./impl.ts";
 
 persistenceContractTests(async () => createPersistenceSqlite({ file: ":memory:" }));
@@ -252,7 +276,7 @@ persistenceContractTests(async () => createPersistenceSqlite({ file: ":memory:" 
 |---|---|---|---|
 | `authn@1` | Who you are | `KestrelError<"TRANSIENT">` — wrong credentials are `Ok(null)`, never `Err` | `single` (one user from config), `multi` (users + sessions in persistence) |
 | `authz@1` | Are you allowed to (role/capability, optionally object-scoped) | `KestrelError<"TRANSIENT">` | `roles` |
-| `persistence@1` | Store/find documents (raw storage for modules) | `KestrelError<"CONFLICT" \| "NOT_FOUND" \| "TRANSIENT">` | `sqlite` |
+| `persistence@2` | Store/find documents with secondary indexes the owning module declares (raw storage for modules) | `KestrelError<"CONFLICT" \| "NOT_FOUND" \| "TRANSIENT">` | `sqlite` |
 | `content@1` | Typed documents from a config-declared model: `single`/`multi`, field types, validation, timestamps. Generic document CRUD, no website vocabulary | `KestrelError<"VALIDATION" \| "NOT_FOUND" \| "CONFLICT" \| "TRANSIENT">` | `default` (on persistence) |
 | `site@1` | Website vocabulary over `content@1`: `resolve` (path → document per `SiteRules`), `pathOf` (document → path), `resolveLinks` (internal references → public paths) | `KestrelError<"TRANSIENT">` — an unresolvable path is `Ok(null)` | `default` (on content) |
 | `blobstore@1` | Bytes by key: `put(key, bytes, { contentType? })` (the type is a write-time hint for stores that serve objects directly), `get` → bytes, `remove`, `move`, `list(prefix)` → `{ key, size }` | `KestrelError<"NOT_FOUND" \| "TRANSIENT">` — `move` from a missing key is `NOT_FOUND`, `get`/`remove` of a missing key is `Ok` | `filesystem`, `s3` |
@@ -304,7 +328,7 @@ Not every file under `packages/contracts/src/` is a contract plus its test. The 
   `mergeRelayReport` adds that summary as `_events` on a result. All four build on the frozen shapes
   declared in `events.steps.ts` and may change independently of them.
 - **A shared suite for a capability that is not itself a contract** (`atomic.contract.test.ts`):
-  `atomicScopeTests(make)` is the suite every `persistence@1` provider that also exposes an
+  `atomicScopeTests(make)` is the suite every `persistence@2` provider that also exposes an
   `AtomicScope` (the atomic-group hook from `@michaelthielemann/kestrel/atomic`) must pass. It is
   exported the same way a contract's suite is (`@michaelthielemann/kestrel-contracts/atomic.contract.test`)
   even though `atomic` names a core capability, not a `contracts` file.

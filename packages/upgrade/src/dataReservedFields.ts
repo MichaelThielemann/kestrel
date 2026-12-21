@@ -1,5 +1,5 @@
 import { localizedColumn } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
-import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { countColumn, existingColumns } from "./dataColumns.ts";
 import type { DataContentModel } from "./plugin.ts";
 import type { Finding } from "./report.ts";

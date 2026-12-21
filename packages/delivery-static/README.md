@@ -1,7 +1,7 @@
 # delivery/static
 Static delivery with a publish status per document and locale. Requires `content@1`, `site@1`,
 `renderer@1` (the site's own renderer), `blobstore@1` (filesystem or S3) and
-`persistence@1`. `delivery.publish:<type>` after `content.create/update`: for every locale whose
+`persistence@2`. `delivery.publish:<type>` after `content.create/update`: for every locale whose
 own `statusField` equals `publishedValue` the document (an empty field filled from the default
 locale only when the default locale's own values equal `publishedValue` too, `_translations`
 narrowed to locales that satisfy it themselves, internal links resolved to public paths via
@@ -549,7 +549,7 @@ Not included: CDN invalidation, a sitemap index for more than 50 000 URLs.
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
-`@michaelthielemann/kestrel-delivery-static` – module `delivery/static`: provides no contract; requires `content@1`, `renderer@1`, `blobstore@1`, `persistence@1`, `site@1`; optional `events@1`.
+`@michaelthielemann/kestrel-delivery-static` – module `delivery/static`: provides no contract; requires `content@1`, `renderer@1`, `blobstore@1`, `persistence@2`, `site@1`; optional `events@1`.
 
 | Config | Type | Required | Default |
 |---|---|---|---|

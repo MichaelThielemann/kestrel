@@ -206,7 +206,7 @@ hash, secret, session or token, and an import never writes one.
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
-`@michaelthielemann/kestrel-transfer-default` – module `transfer/default`: provides no contract; requires `persistence@1`, `blobstore@1`, `events@1`; optional `content@1`, `media@1`.
+`@michaelthielemann/kestrel-transfer-default` – module `transfer/default`: provides no contract; requires `persistence@2`, `blobstore@1`, `events@1`; optional `content@1`, `media@1`.
 
 | Config | Type | Required | Default |
 |---|---|---|---|

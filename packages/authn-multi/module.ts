@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { AUTHN } from "@michaelthielemann/kestrel-contracts/authn";
 import { AUTHZ } from "@michaelthielemann/kestrel-contracts/authz";
-import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
+import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { guardStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import "@michaelthielemann/kestrel-contracts/verifiedUser";
 import "@michaelthielemann/kestrel-contracts/transferContext";

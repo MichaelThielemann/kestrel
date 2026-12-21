@@ -128,7 +128,7 @@ the error `can` answers. With `reportVerb` set and no module providing `authz@1`
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
-`@michaelthielemann/kestrel-references-default` – module `references/default`: provides no contract; requires `content@1`, `persistence@1`; optional `media@1`, `authz@1`.
+`@michaelthielemann/kestrel-references-default` – module `references/default`: provides no contract; requires `content@1`, `persistence@2`; optional `media@1`, `authz@1`.
 
 | Config | Type | Required | Default |
 |---|---|---|---|

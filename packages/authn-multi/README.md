@@ -1,5 +1,5 @@
 # authn/multi
-`authn@1` with users and sessions in `persistence@1` (`authn_users`, `authn_sessions`) – sessions
+`authn@1` with users and sessions in `persistence@2` (`authn_users`, `authn_sessions`) – sessions
 survive restarts. Passwords are scrypt hashes; a session row is keyed by the SHA-256 digest of its
 token, never the token itself, so a copy of the database (a replica, a backup) holds no token that
 signs anyone in. It does hold the password hashes: keep those copies as private as the database.
@@ -248,7 +248,7 @@ concerns), an e-mail field.
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
-`@michaelthielemann/kestrel-authn-multi` – module `authn/multi`: provides `authn@1`; requires `persistence@1`; optional `authz@1`.
+`@michaelthielemann/kestrel-authn-multi` – module `authn/multi`: provides `authn@1`; requires `persistence@2`; optional `authz@1`.
 
 | Config | Type | Required | Default |
 |---|---|---|---|

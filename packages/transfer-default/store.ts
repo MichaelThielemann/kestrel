@@ -1,4 +1,4 @@
-import type { Document, Schema } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Document, Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { FoundRef, ImportCheckStatus, ImportPathCheck, TransferReportLine } from "@michaelthielemann/kestrel-contracts/transferContext";
 import type { BrokenSummary, OverwritePlan, OverwriteSummary } from "./plan.ts";
 import type { Part } from "./source.ts";
@@ -46,6 +46,9 @@ export const JOBS_SCHEMA: Schema = {
   attempts: "number",
   exportLock: { type: "string", unique: true },
 };
+
+/** The secondary indexes of {@link ENTRIES}. */
+export const ENTRIES_INDEXES: readonly (readonly string[])[] = [["jobId", "state"]];
 
 /** The schema of {@link ENTRIES} this release reads and writes. */
 export const ENTRIES_SCHEMA: Schema = {

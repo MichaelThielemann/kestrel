@@ -4,7 +4,7 @@ import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Content } from "@michaelthielemann/kestrel-contracts/content";
 import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
-import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Actor, Remap, TransferJob } from "@michaelthielemann/kestrel-contracts/transferContext";
 import type { TransferRoute } from "./derive.ts";
 import type { PlanRow } from "./plan.ts";
@@ -99,7 +99,7 @@ export async function compactRows(db: Persistence, job: JobRow, withData: boolea
     return Object.entries(declared.fields).find(([, type]) => type === "slug")?.[0];
   };
   for (let offset = 0; ; offset += PAGE) {
-    const page = await db.findMany<EntryRow>(ENTRIES, { jobId: job.id }, { sort: { n: "asc" }, limit: PAGE, offset, withTotal: false });
+    const page = await db.findMany<EntryRow>(ENTRIES, { jobId: job.id }, { sort: { n: "asc" }, limit: PAGE, offset });
     if (isErr(page)) return page;
     for (const row of page.value.items) {
       const slugKey = slugField(row.collection);

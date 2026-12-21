@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, it, expect } from "vitest";
-import { persistenceContractTests } from "@michaelthielemann/kestrel-contracts/persistence.contract.test";
+import { persistenceContractTests } from "@michaelthielemann/kestrel-contracts/persistence2.contract.test";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { createContext, type Context } from "@michaelthielemann/kestrel/context";

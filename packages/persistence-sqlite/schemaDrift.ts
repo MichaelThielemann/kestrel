@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { failure } from "@michaelthielemann/kestrel-contracts/errors";
-import type { FieldDefinition, FieldType, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { FieldDefinition, FieldType, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence2";
 
 export interface TableColumn {
   name: string;

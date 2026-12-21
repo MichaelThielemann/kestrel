@@ -4,7 +4,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import { err, isErr, type Result } from "@michaelthielemann/kestrel/result";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
-import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { runShapeMigrations, type ModuleRun } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import { isRecord } from "./guards.ts";
 import { importInstalled } from "./installed.ts";

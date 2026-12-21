@@ -77,7 +77,7 @@ discovery of migration modules, a CLI — all a consumer concern.
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
-`@michaelthielemann/kestrel-migrations-default` – module `migrations/default`: provides `migrations@1`; requires `content@1`, `persistence@1`, `events@1`; optional `validate@1`, `revisions@1`.
+`@michaelthielemann/kestrel-migrations-default` – module `migrations/default`: provides `migrations@1`; requires `content@1`, `persistence@2`, `events@1`; optional `validate@1`, `revisions@1`.
 
 | Config | Type | Required | Default |
 |---|---|---|---|

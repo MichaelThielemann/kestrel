@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isGeneratedId } from "@michaelthielemann/kestrel-contracts/helpers/transfer";
 import { canonicalMediaType, mediaTypeAllowed, mediaTypeEssence, verifiedMediaType } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
-import type { Document } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Document } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { err, failure, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { logWarn } from "@michaelthielemann/kestrel/logger";
 import type { Runtime } from "./runtime.ts";

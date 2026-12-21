@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { lockDatabaseFile, withLockHealth, type ProcessLock } from "@michaelthielemann/kestrel-contracts/helpers/process-lock";
-import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
+import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
@@ -102,7 +102,7 @@ export default defineModule({
       return ok({ ...ctx, result: doc.value });
     }),
     findMany: stepFactory((collection: string) => async (ctx: Context) => {
-      const page = await db.findMany(collection, {});
+      const page = await db.findMany(collection, {}, { withTotal: true });
       if (isErr(page)) return ctx.fail(page.error);
       return ok({ ...ctx, result: page.value });
     }),

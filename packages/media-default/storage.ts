@@ -1,4 +1,4 @@
-import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { answerOf, blobSha256, sha256Of, type Detection, type MigrationContext, type MigrationNote, type MigrationQuestion, type ModuleStorage, type ShapeMigration, storageMigrationFailed, type ShapeMigrationError } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { canonicalMediaType, NEUTRAL_EXTENSION, NEUTRAL_TYPE, publicFormOf } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";

@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { isErr } from "@michaelthielemann/kestrel/result";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
-import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { TableColumn } from "@michaelthielemann/kestrel-persistence-sqlite/impl";
 
 /** What a table or column name has to look like before the `data` command puts it into a statement. */

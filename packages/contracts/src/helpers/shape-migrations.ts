@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Blobstore, BlobstoreError, PutOptions } from "../blobstore.ts";
 import { customFailure, err, failure, isErr, ok, type KestrelError, type Result } from "../errors.ts";
-import type { Document, Persistence, PersistenceError, Schema } from "../persistence.ts";
+import type { Document, Persistence, PersistenceError, Schema } from "../persistence2.ts";
 
 /** The collection that holds one storage version row per module. */
 export const STORAGE_VERSIONS = "kestrel_storage_versions";
@@ -183,7 +183,7 @@ export interface RunReport {
 /**
  * What {@link runShapeMigrations} runs. `apply: false` only detects and plans, and writes no row or blob unless
  * `recordWhenCurrent` is set. `blobWrites: false` leaves every migration with `blobWrites` pending. `detect` and `plan`
- * still prepare the collections they read, because `persistence@1` reads only a collection it was given a schema for;
+ * still prepare the collections they read, because `persistence@2` reads only a collection it was given a schema for;
  * on data in an older shape that adds the release's new nullable fields and unique indexes, so a plan of data that a
  * running older release still writes belongs on a copy.
  */

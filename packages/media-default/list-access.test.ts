@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Identity } from "@michaelthielemann/kestrel-contracts/authn";
 import { AUTHZ, type Authz } from "@michaelthielemann/kestrel-contracts/authz";
 import { BLOBSTORE, type Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
-import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
+import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";

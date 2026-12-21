@@ -4,7 +4,7 @@ import { CONTENT, type Content } from "@michaelthielemann/kestrel-contracts/cont
 import { EVENTS, type Events } from "@michaelthielemann/kestrel-contracts/events";
 import { MIGRATIONS_TEST_MODEL } from "@michaelthielemann/kestrel-contracts/migrations.contract.test";
 import type { Migration } from "@michaelthielemann/kestrel-contracts/migrations";
-import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
+import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { REVISIONS, type Revision, type Revisions } from "@michaelthielemann/kestrel-contracts/revisions";
 import { createFakePersistence, type FakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { ok } from "@michaelthielemann/kestrel-contracts/errors";

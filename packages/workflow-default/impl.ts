@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Content, ContentDocument } from "@michaelthielemann/kestrel-contracts/content";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
-import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { HistoryEntry, TransitionBlock, TransitionOption, Workflow, WorkflowActor, WorkflowDefinition, WorkflowError, WorkflowSchedule, WorkflowStatus, WorkflowTarget } from "@michaelthielemann/kestrel-contracts/workflow";
 import type { ExpandedWorkflow, WorkflowConfig } from "./definitions.ts";
 
@@ -173,7 +173,7 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
     scheduledByName: "string",
     comment: "string",
     at: "number",
-  });
+  }, { indexes: [["collection", "documentId", "locale", "at"]] });
   if (isErr(history)) throw new Error(`workflow/default: cannot prepare "${HISTORY}": ${history.error.message}`);
   const schedules = await db.ensureCollection(SCHEDULES, {
     collection: "string",
@@ -187,7 +187,7 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
     state: "string",
     blocked: "json",
     claimedUntil: "number",
-  });
+  }, { indexes: [["state", "at"]] });
   if (isErr(schedules)) throw new Error(`workflow/default: cannot prepare "${SCHEDULES}": ${schedules.error.message}`);
 
   const newest = await db.findMany<HistoryRow>(HISTORY, {}, { sort: { at: "desc" }, limit: 1 });
@@ -363,6 +363,7 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
         sort: { at: "desc" },
         ...(options.limit === undefined ? {} : { limit: options.limit }),
         ...(options.offset === undefined ? {} : { offset: options.offset }),
+        withTotal: true,
       });
       if (isErr(page)) return err(storageError(page.error));
       return ok({ items: page.value.items.map(entryOf), total: page.value.total });

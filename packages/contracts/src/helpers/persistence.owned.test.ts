@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import type { Persistence } from "../persistence.ts";
+import type { Persistence } from "../persistence2.ts";
 import { ownedPersistence } from "./persistence.owned.ts";
 import { createFakePersistence } from "../testing/fakePersistence.ts";
 import { expectOk } from "../testing/result.ts";
@@ -53,7 +53,7 @@ describe("ownedPersistence", () => {
     });
   }
 
-  it("covers every method of persistence@1", () => {
+  it("covers every method of persistence@2", () => {
     expect(foreignCalls.map(([method]) => method).sort()).toEqual(["count", "createMany", "createOne", "deleteMany", "deleteOne", "ensureCollection", "findMany", "findOne", "updateMany", "updateOne"]);
   });
 
@@ -83,6 +83,22 @@ describe("ownedPersistence", () => {
       "deleteOne:thing_parts",
       "deleteMany:thing_parts",
     ]);
+  });
+
+  it("passes the index options of ensureCollection through and checks them in the store", async () => {
+    const db = await store();
+    const received: unknown[] = [];
+    const original = db.ensureCollection.bind(db);
+    db.ensureCollection = (name, schema, options) => {
+      received.push(options);
+      return original(name, schema, options);
+    };
+    const view = ownedPersistence(db, "things/default", OWN);
+    const options = { indexes: [["name"]] };
+    expectOk(await view.ensureCollection("things", { name: "string" }, options));
+    expect(received).toEqual([options]);
+    await expect(view.ensureCollection("things", { name: "string" }, { indexes: [["missing"]] })).rejects.toThrow(/index field "missing"/);
+    await expect(view.ensureCollection("foreign_rows", { name: "string" }, options)).rejects.toThrow(/not one of this module's collections/);
   });
 
   it("passes an error result of the store through as it is", async () => {

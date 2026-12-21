@@ -9,7 +9,7 @@ import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import { err, isErr, ok } from "@michaelthielemann/kestrel/result";
 import { BLOBSTORE, type Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
-import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
+import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import eventsDirect from "@michaelthielemann/kestrel-events-direct";
 import eventsInmemory from "@michaelthielemann/kestrel-events-inmemory";

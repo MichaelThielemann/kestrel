@@ -1,4 +1,4 @@
-import type { Schema } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
 
 export const COLLECTION = "media_items";
 

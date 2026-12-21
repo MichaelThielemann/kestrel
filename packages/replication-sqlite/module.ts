@@ -3,7 +3,7 @@ import { z } from "zod";
 import { BLOBSTORE, type Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { lockDatabaseFile, withLockHealth, type ProcessLock } from "@michaelthielemann/kestrel-contracts/helpers/process-lock";
 import { markRestoredThisBoot, reportedRestoreAt } from "@michaelthielemann/kestrel-contracts/helpers/restore-sidecar";
-import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
+import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Manifest } from "@michaelthielemann/kestrel";
 import { first, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule, type Deps } from "@michaelthielemann/kestrel/defineModule";

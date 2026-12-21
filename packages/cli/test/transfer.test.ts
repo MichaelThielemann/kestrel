@@ -15,7 +15,7 @@ import authzModule from "@michaelthielemann/kestrel-authz-roles";
 import contentModule from "@michaelthielemann/kestrel-content-default";
 import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
-import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
+import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakeBlobstore } from "@michaelthielemann/kestrel-contracts/testing/fakeBlobstore";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import eventsInmemory from "@michaelthielemann/kestrel-events-inmemory";
@@ -389,7 +389,7 @@ describe("kestrel transfer", () => {
     expect((await source.kestrel.run("seedPage", { trigger: { kind: "http", name: "test" }, payload: { title: "Start", body } })).status).toBe(200);
     const exported = await runWithInput(exportArgs(source.url, source.description), `${PASSWORD}\n`, dir);
     expect(exported.code, exported.stderr).toBe(0);
-    const jobs = expectOk(await source.kestrel.contracts.get(PERSISTENCE).findMany("transfer_jobs", { kind: "export", phase: "finished" }, { withTotal: false }));
+    const jobs = expectOk(await source.kestrel.contracts.get(PERSISTENCE).findMany("transfer_jobs", { kind: "export", phase: "finished" }));
     expect(jobs.items.map((job) => job.manifest)).toMatchObject([{ areas: { content: { pages: { count: 1, hiddenBlocksOmitted: ["body"] } } } }]);
   });
 

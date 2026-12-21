@@ -1,7 +1,7 @@
 {
   "name": "@michaelthielemann/kestrel-persistence-sqlite",
   "version": "6.1.0",
-  "description": "persistence@1 on Node's built-in node:sqlite.",
+  "description": "persistence@2 on Node's built-in node:sqlite.",
   "type": "module",
   "license": "Apache-2.0",
   "author": "Michael Thielemann",

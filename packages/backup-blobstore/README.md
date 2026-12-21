@@ -6,7 +6,7 @@ consistent copy: it runs in WAL mode, and the transactions still in `<file>-wal`
 `source` that names `file` itself, or a `createBackupBlobstore` caller that leaves it out, gets
 `Err(INTERNAL)` from `backup()` while `<file>-wal` holds data, with nothing uploaded. With
 `restoreOnStart` (default) the file is restored during setup when it is missing – for hosts with
-ephemeral disks such as Cloud Foundry. This module declares `before: [persistence@1]`, so it is set
+ephemeral disks such as Cloud Foundry. This module declares `before: [persistence@2]`, so it is set
 up before `persistence-sqlite` by declaration, regardless of where either module sits in
 `kestrel.config.ts`. If the file already exists and holds a restore point when `setup()` runs, was
 not itself just restored, and was created during this very boot (judged by birth time against the

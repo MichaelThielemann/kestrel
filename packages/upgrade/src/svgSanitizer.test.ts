@@ -20,7 +20,7 @@ function otherSanitizeModule(described: boolean): { module: ModuleDefinition; se
       configSchema: z.object({ strict: z.boolean() }).strict(),
       setup: () => {
         setups.push("sanitize/html");
-        return Promise.reject(new Error("needs the contract persistence@1"));
+        return Promise.reject(new Error("needs the contract persistence@2"));
       },
       steps: () => ({ html: (ctx: Context) => Promise.resolve(ok(ctx)) }),
       ...(described ? { describe: () => ({ html: { summary: "cleans HTML", reads: ["files"], writes: ["files"] } }) } : {}),

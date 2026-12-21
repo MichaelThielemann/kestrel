@@ -8,7 +8,7 @@ import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Content } from "@michaelthielemann/kestrel-contracts/content";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
-import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { omitHiddenBlocksIn } from "@michaelthielemann/kestrel-contracts/helpers/blocks";
 import type { FoundRef, ImportCheck, TransferReportLine } from "@michaelthielemann/kestrel-contracts/transferContext";
 import type { TransferConfig } from "./config.ts";
@@ -89,7 +89,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
   const primaryOf = async (job: JobRow, row: EntryRow): Promise<Result<EntryRow | null, KestrelError>> => {
     const area = primaryArea(row);
     const filter = { jobId: job.id, area, ...(area === "content" ? { collection: row.collection } : {}), sourceId: row.sourceId };
-    const found = await db.findMany<EntryRow>(ENTRIES, filter, { sort: { n: "asc" }, limit: 1, withTotal: false });
+    const found = await db.findMany<EntryRow>(ENTRIES, filter, { sort: { n: "asc" }, limit: 1 });
     return isErr(found) ? found : ok(found.value.items[0] ?? null);
   };
 
@@ -113,7 +113,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     for (const ref of refs) byTarget.set(ref.target, (byTarget.get(ref.target) ?? new Set()).add(ref.id));
     for (const [target, sourceIds] of byTarget) {
       const area = target === "media" ? "media" : "content";
-      const found = await db.findMany<EntryRow>(ENTRIES, { jobId: job.id, area, ...(area === "content" ? { collection: target } : {}), sourceId: { in: [...sourceIds] } }, { sort: { n: "asc" }, withTotal: false });
+      const found = await db.findMany<EntryRow>(ENTRIES, { jobId: job.id, area, ...(area === "content" ? { collection: target } : {}), sourceId: { in: [...sourceIds] } }, { sort: { n: "asc" } });
       if (isErr(found)) return found;
       const seen = new Set<string>();
       for (const row of found.value.items) {
@@ -162,7 +162,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
   };
 
   const raiseChecks = async (job: JobRow): Promise<Result<number, KestrelError>> => {
-    const batch = await db.findMany<EntryRow>(ENTRIES, { jobId: job.id, state: "staged" }, { sort: { n: "asc" }, limit: config.raiseBatch, withTotal: false });
+    const batch = await db.findMany<EntryRow>(ENTRIES, { jobId: job.id, state: "staged" }, { sort: { n: "asc" }, limit: config.raiseBatch });
     if (isErr(batch)) return batch;
     for (const row of batch.value.items) {
       if (stopped) break;
@@ -280,7 +280,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
       all.set(next + index, row.decision);
       parents.set(next + index, row.parent);
     });
-    const ids = await db.findMany<EntryRow>(ENTRIES, { jobId: job.id, area: { in: ["details", "flag"] } }, { withTotal: false });
+    const ids = await db.findMany<EntryRow>(ENTRIES, { jobId: job.id, area: { in: ["details", "flag"] } });
     if (isErr(ids)) return ids.error;
     const failed = await apply(job, [...rows.value, ...ids.value.items], all, parents);
     if (failed !== null) return failed;
@@ -308,7 +308,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
 
   const release = async (job: JobRow): Promise<KestrelError | null> => {
     const stale = now() - stuckMs;
-    const stuck = await db.findMany<EntryRow>(ENTRIES, { jobId: job.id, state: { in: ["running", "scheduled", "retrying"] }, updatedAt: { lt: stale } }, { limit: config.raiseBatch, withTotal: false });
+    const stuck = await db.findMany<EntryRow>(ENTRIES, { jobId: job.id, state: { in: ["running", "scheduled", "retrying"] }, updatedAt: { lt: stale } }, { limit: config.raiseBatch });
     if (isErr(stuck)) return stuck.error;
     for (const row of stuck.value.items) {
       const spent = row.state !== "scheduled" && row.attempts >= config.maxAttempts;
@@ -331,7 +331,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
   };
 
   const raisePass = async (job: JobRow, pass: Pass, wave: number | null): Promise<Result<number, KestrelError>> => {
-    const batch = await db.findMany<EntryRow>(ENTRIES, { jobId: job.id, state: "pending", pass, ...(wave === null ? {} : { wave }) }, { sort: { n: "asc" }, limit: config.raiseBatch, withTotal: false });
+    const batch = await db.findMany<EntryRow>(ENTRIES, { jobId: job.id, state: "pending", pass, ...(wave === null ? {} : { wave }) }, { sort: { n: "asc" }, limit: config.raiseBatch });
     if (isErr(batch)) return batch;
     for (const row of batch.value.items) {
       if (stopped) break;
@@ -411,7 +411,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
         if (isErr(left)) return left.error;
         if (left.value > 0) return null;
       }
-      const next = await db.findMany<EntryRow>(ENTRIES, { jobId: job.id, state: "pending", pass: "import" }, { sort: { wave: "asc" }, limit: 1, withTotal: false });
+      const next = await db.findMany<EntryRow>(ENTRIES, { jobId: job.id, state: "pending", pass: "import" }, { sort: { wave: "asc" }, limit: 1 });
       if (isErr(next)) return next.error;
       const wave = next.value.items[0]?.wave ?? null;
       if (wave !== null) {
@@ -434,7 +434,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
   };
 
   const advanceAll = async (): Promise<Result<{ jobs: number }, KestrelError>> => {
-    const jobs = await db.findMany<JobRow>(JOBS, { phase: { in: ["checking", "importing", "relinking"] } }, { sort: { updatedAt: "asc" }, limit: 20, withTotal: false });
+    const jobs = await db.findMany<JobRow>(JOBS, { phase: { in: ["checking", "importing", "relinking"] } }, { sort: { updatedAt: "asc" }, limit: 20 });
     if (isErr(jobs)) return jobs;
     for (const job of jobs.value.items) {
       if (stopped) break;

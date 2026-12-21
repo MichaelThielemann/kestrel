@@ -2,7 +2,7 @@ import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, 
 import type { Identity } from "@michaelthielemann/kestrel-contracts/authn";
 import type { Authz, AuthzError } from "@michaelthielemann/kestrel-contracts/authz";
 import { customFailure, err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
-import type { Document, Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Document, Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { checkPasswordHash, malformedHashError } from "@michaelthielemann/kestrel-contracts/helpers/password";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 
@@ -416,7 +416,7 @@ export async function createMfaTotp(config: Config, db: Persistence, now: () => 
     },
 
     async factorStates() {
-      const rows = await db.findMany<FactorRow>(FACTORS, {}, { withTotal: false });
+      const rows = await db.findMany<FactorRow>(FACTORS, {});
       if (isErr(rows)) return rows;
       const stateOf = (row: FactorRow): FactorState => (row.confirmed ? "confirmed" : row.secret !== "" || row.enrollment !== null ? "pending" : "none");
       return ok(new Map(rows.value.items.map((row) => [row.userId, stateOf(row)])));

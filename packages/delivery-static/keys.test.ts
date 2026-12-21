@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createPersistenceSqlite } from "@michaelthielemann/kestrel-persistence-sqlite/impl";
-import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { dependencyRowId, encodeSegment, scan, setIdOf, statusIdOf } from "./keys.ts";
@@ -71,8 +71,8 @@ describe("delivery/static scan", () => {
     const filters = findMany.mock.calls.map(([, filter]) => filter);
     expect(filters).toEqual([{ id: { gte: "T/x/" } }, { id: { gt: "T/x/199" } }]);
     expect(findMany.mock.calls.map(([, , options]) => options)).toEqual([
-      { sort: { id: "asc" }, limit: 200, withTotal: false },
-      { sort: { id: "asc" }, limit: 200, withTotal: false },
+      { sort: { id: "asc" }, limit: 200 },
+      { sort: { id: "asc" }, limit: 200 },
     ]);
   });
 });

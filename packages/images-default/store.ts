@@ -1,7 +1,7 @@
 import { eachPage } from "@michaelthielemann/kestrel-contracts/helpers/paging";
 import { withEventIdentity } from "@michaelthielemann/kestrel-contracts/helpers/events.envelope";
 import type { MediaFile, MediaFilter, MediaScan } from "@michaelthielemann/kestrel-contracts/media";
-import type { Document, Filter } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Document, Filter } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Runtime } from "./runtime.ts";

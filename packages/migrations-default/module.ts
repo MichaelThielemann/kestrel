@@ -2,7 +2,7 @@ import { z } from "zod";
 import { CONTENT, type Content } from "@michaelthielemann/kestrel-contracts/content";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
 import { MIGRATIONS, type Migration } from "@michaelthielemann/kestrel-contracts/migrations";
-import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
+import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { REVISIONS, type Revisions } from "@michaelthielemann/kestrel-contracts/revisions";
 import { VALIDATE } from "@michaelthielemann/kestrel-contracts/validate";
 import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";

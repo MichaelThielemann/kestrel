@@ -1,4 +1,4 @@
-import type { Document, Filter, Persistence, PersistenceError } from "../persistence.ts";
+import type { Document, Filter, Persistence, PersistenceError } from "../persistence2.ts";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "../errors.ts";
 
 export interface EachPageOptions {
@@ -26,7 +26,7 @@ export async function eachPage<T extends Document, E = PersistenceError>(
   if ("id" in base) return err(failure("VALIDATION", "eachPage: the filter must not name id, which pages the walk"));
   let cursor: Filter | undefined = options.from === undefined ? undefined : { id: { gte: options.from } };
   for (;;) {
-    const page = await db.findMany<T>(collection, cursor === undefined ? base : { ...base, ...cursor }, { sort: { id: "asc" }, limit: options.pageSize, withTotal: false });
+    const page = await db.findMany<T>(collection, cursor === undefined ? base : { ...base, ...cursor }, { sort: { id: "asc" }, limit: options.pageSize });
     if (isErr(page)) return err(page.error);
     const visited = await visit(page.value.items);
     if (isErr(visited)) return err(visited.error);

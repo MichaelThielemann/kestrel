@@ -4,7 +4,7 @@ import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/test
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { createContext, type Context } from "@michaelthielemann/kestrel/context";
 import type { Authz } from "@michaelthielemann/kestrel-contracts/authz";
-import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { ok, type Result } from "@michaelthielemann/kestrel/result";

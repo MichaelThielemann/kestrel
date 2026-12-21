@@ -14,7 +14,7 @@ import contentModule from "@michaelthielemann/kestrel-content-default";
 import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
-import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
+import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakeBlobstore } from "@michaelthielemann/kestrel-contracts/testing/fakeBlobstore";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import eventsDirect from "@michaelthielemann/kestrel-events-direct";

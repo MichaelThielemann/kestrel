@@ -2,7 +2,7 @@ import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content";
-import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { z } from "zod";
 import { createArchiveWriter, type MemberWriter, type WrittenArchive } from "./archive.ts";
 import { contentEntrySchema, contentMember, FIELD_TYPES, firstIssue, FORMAT, FORMAT_VERSION, manifestSchema, MANIFEST_MEMBER, MEDIA_MEMBER, mediaEntrySchema, USERS_MEMBER, userEntrySchema, type CollectionManifest, type Manifest } from "./format.ts";
@@ -42,7 +42,7 @@ async function eachRow(db: Persistence, alive: KeepAlive, filter: Record<string,
     const held = await alive();
     if (isErr(held)) return held;
     if (!held.value) return ok(LOST);
-    const page = await db.findMany<EntryRow>(ENTRIES, filter, { sort: { sourceId: "asc" }, limit: PAGE, offset, withTotal: false });
+    const page = await db.findMany<EntryRow>(ENTRIES, filter, { sort: { sourceId: "asc" }, limit: PAGE, offset });
     if (isErr(page)) return page;
     for (const row of page.value.items) {
       const visited = await visit(row, index++);

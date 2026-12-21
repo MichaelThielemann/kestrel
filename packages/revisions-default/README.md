@@ -1,6 +1,6 @@
 # revisions/default
 
-**What.** `revisions@1` on `persistence@1`: an append-only history per collection, document and
+**What.** `revisions@1` on `persistence@2`: an append-only history per collection, document and
 locale. Every save records a full snapshot of the fields as they were stored, together with the
 author, the status at that moment and a pointer to its parent revision.
 
@@ -117,7 +117,7 @@ consumer wires those;
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
-`@michaelthielemann/kestrel-revisions-default` – module `revisions/default`: provides `revisions@1`; requires `persistence@1`; optional `content@1`.
+`@michaelthielemann/kestrel-revisions-default` – module `revisions/default`: provides `revisions@1`; requires `persistence@2`; optional `content@1`.
 
 | Config | Type | Required | Default |
 |---|---|---|---|

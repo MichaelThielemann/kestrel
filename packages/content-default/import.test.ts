@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import type { ContentDocument } from "@michaelthielemann/kestrel-contracts/content";
-import { PERSISTENCE, type Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
+import { PERSISTENCE, type Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import type { ImportCheck } from "@michaelthielemann/kestrel-contracts/transferContext";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";

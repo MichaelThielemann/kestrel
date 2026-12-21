@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { mediaContractTests } from "@michaelthielemann/kestrel-contracts/media.contract.test";
-import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { findManyOf } from "@michaelthielemann/kestrel-contracts/testing/findMany";
 import { createPersistenceSqlite } from "@michaelthielemann/kestrel-persistence-sqlite/impl";
 import { createFakePersistence, type FakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
@@ -318,11 +319,11 @@ describe("media/default: scan reads only the rows it needs", () => {
     }
     const reads: Array<{ filter: Record<string, unknown>; limit: number; rows: number }> = [];
     const findMany = db.findMany.bind(db);
-    db.findMany = async <T extends Document>(collection: string, filter: Record<string, unknown>, options?: { limit?: number }) => {
-      const page = await findMany<T>(collection, filter, options);
+    db.findMany = findManyOf(async (collection, filter, options) => {
+      const page = await findMany(collection, filter, options);
       if (collection === COLLECTION) reads.push({ filter, limit: options?.limit ?? Number.POSITIVE_INFINITY, rows: page.ok ? page.value.items.length : 0 });
       return page;
-    };
+    });
     return { media, reads };
   }
 

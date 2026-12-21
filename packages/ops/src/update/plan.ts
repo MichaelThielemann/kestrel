@@ -5,7 +5,7 @@ import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { failure, err, isErr, ok } from "@michaelthielemann/kestrel-contracts/errors";
 import { runShapeMigrations, type BlobOps, type ModuleRun, type ModuleStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
-import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { PERSISTENCE_PACKAGE, SANITIZE_SVG_PACKAGE } from "../bundle.ts";
 import { REPLICATION_PACKAGE, reportUnchecked } from "../context.ts";
 import { OpsError } from "../errors.ts";

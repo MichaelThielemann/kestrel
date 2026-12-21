@@ -4,7 +4,8 @@ import type { Content, ContentModel } from "@michaelthielemann/kestrel-contracts
 import { createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
 import { err, failure, ok } from "@michaelthielemann/kestrel-contracts/errors";
 import type { EventData, Events } from "@michaelthielemann/kestrel-contracts/events";
-import type { Document, Filter, FindOptions, Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Document, Filter, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { findManyOf } from "@michaelthielemann/kestrel-contracts/testing/findMany";
 import { renderFailed } from "@michaelthielemann/kestrel-contracts/helpers/renderer";
 import type { Renderer } from "@michaelthielemann/kestrel-contracts/renderer";
 import { createFakePersistence, type FakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
@@ -2488,11 +2489,11 @@ describe("delivery/static dependencies: the orphan sweep", () => {
     let setsRead = 0;
     const counting: Persistence = {
       ...fake,
-      findMany: async <T extends Document>(c: string, f: Filter, o?: FindOptions) => {
-        const page = await fake.findMany<T>(c, f, o);
+      findMany: findManyOf(async (c, f, o) => {
+        const page = await fake.findMany(c, f, o);
         if (c === DEPENDENCY_SETS && page.ok) setsRead += page.value.items.length;
         return page;
-      },
+      }),
       findOne: async <T extends Document>(c: string, f: Filter) => {
         const found = await fake.findOne<T>(c, f);
         if (c === DEPENDENCY_SETS && found.ok && found.value !== null) setsRead += 1;

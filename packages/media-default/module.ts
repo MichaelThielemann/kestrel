@@ -5,7 +5,7 @@ import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { MEDIA } from "@michaelthielemann/kestrel-contracts/media";
 import "@michaelthielemann/kestrel-contracts/searchedFields";
 import "@michaelthielemann/kestrel-contracts/transferContext";
-import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
+import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { binaryResult, first, stepFactory, type Context, type StepResult } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { logWarn } from "@michaelthielemann/kestrel/logger";

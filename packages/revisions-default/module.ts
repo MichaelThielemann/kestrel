@@ -1,7 +1,7 @@
 import { z } from "zod";
 import "@michaelthielemann/kestrel-contracts/authn";
 import { CONTENT, type Content } from "@michaelthielemann/kestrel-contracts/content";
-import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
+import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import "@michaelthielemann/kestrel-contracts/verifiedUser";
 import { REVISIONS, type NewRevision, type RestoreReport, type RevisionAuthor } from "@michaelthielemann/kestrel-contracts/revisions";
 import { first, stepFactory, type Context } from "@michaelthielemann/kestrel/context";

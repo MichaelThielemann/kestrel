@@ -1,5 +1,5 @@
 import { isErr } from "@michaelthielemann/kestrel/result";
-import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { isRecord } from "./guards.ts";
 import type { Finding } from "./report.ts";
 import { upgradingDocs } from "./ruleHelpers.ts";

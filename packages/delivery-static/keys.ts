@@ -1,5 +1,5 @@
 import { eachPage } from "@michaelthielemann/kestrel-contracts/helpers/paging";
-import type { Document, Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Document, Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 
 const PLAIN = /^[A-Za-z0-9._-]$/;

@@ -8,7 +8,7 @@ import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Content } from "@michaelthielemann/kestrel-contracts/content";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
-import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { omitHiddenBlocksIn } from "@michaelthielemann/kestrel-contracts/helpers/blocks";
 import type { Actor } from "@michaelthielemann/kestrel-contracts/transferContext";
 import type { TransferConfig } from "./config.ts";
@@ -240,7 +240,7 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
   };
 
   const advanceAll = async (): Promise<Result<{ jobs: number }, KestrelError>> => {
-    const jobs = await db.findMany<JobRow>(JOBS, { kind: "export", phase: { in: RUNNING } }, { sort: { updatedAt: "asc" }, limit: 20, withTotal: false });
+    const jobs = await db.findMany<JobRow>(JOBS, { kind: "export", phase: { in: RUNNING } }, { sort: { updatedAt: "asc" }, limit: 20 });
     if (isErr(jobs)) return jobs;
     for (const job of jobs.value.items) {
       if (stopped) break;
@@ -290,7 +290,7 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
 
   const rowsOf = async (jobId: string, area: string, collection: string | null, keys: readonly string[]): Promise<Result<Map<string, EntryRow>, KestrelError>> => {
     if (keys.length === 0) return ok(new Map());
-    const found = await db.findMany<EntryRow>(ENTRIES, { jobId, area, ...(collection === null ? {} : { collection }), sourceId: { in: [...keys] } }, { withTotal: false });
+    const found = await db.findMany<EntryRow>(ENTRIES, { jobId, area, ...(collection === null ? {} : { collection }), sourceId: { in: [...keys] } });
     if (isErr(found)) return found;
     return ok(new Map(found.value.items.flatMap((row) => (row.sourceId === null ? [] : [[row.sourceId, row] as const]))));
   };
@@ -404,7 +404,7 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
 
     /** Fails every running export whose `expiresAt` has passed, which removes what it read and frees its creator for another export. */
     async expire(): Promise<Result<{ failed: number }, KestrelError>> {
-      const expired = await db.findMany<JobRow>(JOBS, { kind: "export", phase: { in: RUNNING }, expiresAt: { lt: now() } }, { limit: 100, withTotal: false });
+      const expired = await db.findMany<JobRow>(JOBS, { kind: "export", phase: { in: RUNNING }, expiresAt: { lt: now() } }, { limit: 100 });
       if (isErr(expired)) return expired;
       for (const job of expired.value.items) {
         const failed = await fail(job, { reason: "expired", message: "the export ran longer than the jobs are kept" });

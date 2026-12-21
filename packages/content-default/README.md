@@ -1,5 +1,5 @@
 # content/default
-`content@1` on top of `persistence@1`. The content model comes from config: types with
+`content@1` on top of `persistence@2`. The content model comes from config: types with
 `kind: single | multi` and fields of type `text richtext number boolean date slug json enum ref`
 (`required`, `unique`, `localized`, `options`, `to` per field). A `ref` holds the id of a
 document in `to`; existence and delete protection are checked by `references-default`. Pages, settings, posts are config
@@ -24,6 +24,11 @@ config key `rejectNullRequired` (default `true`) an update that sets a required 
 not list `null` for them. A localized required field stays clearable in a draft; `completeWhen` checks it when the
 locale takes the published state. With `rejectNullRequired: false` an explicit `null` clears any field, whatever
 `required` says.
+The config key `indexes` declares secondary indexes per type: `{ pages: [["slug"], ["title", "updatedAt"]] }`, lists of
+field names of the model or `createdAt` and `updatedAt`. An index naming a localized field is built once per locale,
+each time with that locale's column for every localized field in it. A type or field the model does not have fails
+the config. The module always hands the complete list to the persistence module, so removing an entry drops its
+index; no index exists unless declared.
 Validates every write (unknown fields, types, required, unique, reserved names — persistence backs
 `unique` with an index, so a race that slips past the pre-check still answers the same field-shaped
 error). A field name may not start with `_`: that namespace is reserved for members the system adds
@@ -129,7 +134,7 @@ rewriting (see site-default), versioning.
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
-`@michaelthielemann/kestrel-content-default` – module `content/default`: provides `content@1`; requires `persistence@1`.
+`@michaelthielemann/kestrel-content-default` – module `content/default`: provides `content@1`; requires `persistence@2`.
 
 | Config | Type | Required | Default |
 |---|---|---|---|
@@ -139,6 +144,7 @@ rewriting (see site-default), versioning.
 | `maxLimit` | integer | no | `200` |
 | `defaultLimit` | integer | no | – |
 | `rejectNullRequired` | boolean | no | `true` |
+| `indexes` | record | no | `{}` |
 | `liveWhen` | record | no | `{}` |
 | `unfilteredPipelines` | record | no | `{}` |
 

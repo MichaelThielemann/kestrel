@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { boot, loadConfig, loadModules, loadPipelines, silentLogger, type ModuleDefinition } from "../packages/core/src/index.ts";
 import type { KestrelConfigInput } from "../packages/core/src/defineConfig.ts";
-import type { FieldDefinition, Persistence, Schema } from "../packages/contracts/src/persistence.ts";
+import type { FieldDefinition, Persistence, Schema } from "../packages/contracts/src/persistence2.ts";
 import persistenceSqlite from "../packages/persistence-sqlite/module.ts";
 import eventsInmemory from "../packages/events-inmemory/module.ts";
 import eventsQueue from "../packages/events-queue/module.ts";
@@ -69,7 +69,7 @@ function recordingPersistence(ensured: Map<string, Ensured>): ModuleDefinition {
       const instance = await persistenceSqlite.setup(config, deps);
       if (!hasEnsureCollection(instance)) throw new Error("storage shapes: persistence/sqlite set up no ensureCollection");
       const original = instance.ensureCollection.bind(instance);
-      instance.ensureCollection = (name, schema) => {
+      instance.ensureCollection = (name, schema, options) => {
         const limit = Error.stackTraceLimit;
         Error.stackTraceLimit = 50;
         const stack = new Error("ensureCollection").stack ?? "";
@@ -81,7 +81,7 @@ function recordingPersistence(ensured: Map<string, Ensured>): ModuleDefinition {
         const schemaOf = known?.schema ?? {};
         for (const [field, raw] of Object.entries(schema)) schemaOf[field] = fieldOf(raw);
         ensured.set(name, { package: owner, schema: schemaOf });
-        return original(name, schema);
+        return original(name, schema, options);
       };
       return instance;
     },

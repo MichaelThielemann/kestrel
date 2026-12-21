@@ -41,13 +41,27 @@ export function sortModules(modules: readonly ModuleDefinition[], sink: Sink = t
     }
   }
 
+  const otherMajorOf = (wanted: string, m: ModuleDefinition): string | undefined => {
+    const at = wanted.lastIndexOf("@");
+    if (at < 1) return undefined;
+    const capability = wanted.slice(0, at + 1);
+    const named = new Set([...m.requires, ...(m.optional ?? [])].map((c) => c.name));
+    return [...providerOf.keys()].find((name) => name.startsWith(capability) && name !== wanted && !named.has(name));
+  };
+
+  const otherMajorHint = (wanted: string, m: ModuleDefinition): string => {
+    const other = otherMajorOf(wanted, m);
+    const otherProvider = other === undefined ? undefined : providerOf.get(other);
+    return other === undefined || otherProvider === undefined ? "" : `; ${otherProvider.name} provides "${other}", another major of the same contract`;
+  };
+
   const dependsOn = new Map<ModuleDefinition, ModuleDefinition[]>();
   for (const m of modules) {
     const deps: ModuleDefinition[] = [];
     for (const contract of m.requires) {
       const provider = providerOf.get(contract.name);
       if (!provider) {
-        const reason = `requires "${contract.name}" but no active module provides it`;
+        const reason = `requires "${contract.name}" but no active module provides it${otherMajorHint(contract.name, m)}`;
         sink.fail("missing-provider", m.name, reason);
         exclude(m, reason);
         continue;
@@ -62,7 +76,14 @@ export function sortModules(modules: readonly ModuleDefinition[], sink: Sink = t
     }
     for (const contract of m.optional ?? []) {
       const provider = providerOf.get(contract.name);
-      if (!provider) continue;
+      if (!provider) {
+        const hint = otherMajorHint(contract.name, m);
+        if (hint === "") continue;
+        const reason = `optionally uses "${contract.name}" but no active module provides it${hint}`;
+        sink.fail("missing-provider", m.name, reason);
+        exclude(m, reason);
+        continue;
+      }
       if (provider === m) {
         const reason = `optional "${contract.name}" which it provides itself`;
         sink.fail("provides-itself", m.name, reason);

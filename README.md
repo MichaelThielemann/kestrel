@@ -1,7 +1,7 @@
 # Kestrel
 
 A CMS backend in TypeScript, assembled from interchangeable building blocks instead of shipped as
-one application. A **contract** describes a capability (`persistence@1`, `authn@1`, `content@1`); a
+one application. A **contract** describes a capability (`persistence@2`, `authn@1`, `content@1`); a
 **submodule** implements one and contributes **steps**; a **pipeline** is an ordered list of step
 names and holds the business logic; a **trigger** — an HTTP route, an event or a cron expression —
 starts a pipeline. Two files wire an instance: `kestrel.config.ts` says *which* blocks are active
@@ -29,14 +29,14 @@ running instance with a login, a content type and a step of your own.
 | `@michaelthielemann/kestrel-contracts` | Kestrel standard contracts (persistence, authn, authz, blobstore, events, media and more) with contract test suites. |
 | `@michaelthielemann/kestrel-h3` | Adapter: serves a Kestrel instance's HTTP triggers as an h3 event handler (Nuxt/Nitro). |
 | `@michaelthielemann/kestrel-openapi` | Generates an OpenAPI 3.1 description from a booted Kestrel instance (triggers, pipelines, step descriptions). |
-| `@michaelthielemann/kestrel-audit-persistence` | Step audit.record: writes audit_entries via persistence@1. |
-| `@michaelthielemann/kestrel-authn-multi` | authn@1 with users and sessions stored via persistence@1; user management steps. |
+| `@michaelthielemann/kestrel-audit-persistence` | Step audit.record: writes audit_entries via persistence@2. |
+| `@michaelthielemann/kestrel-authn-multi` | authn@1 with users and sessions stored via persistence@2; user management steps. |
 | `@michaelthielemann/kestrel-authn-single` | authn@1 with one user from config (scrypt hash) and in-memory sessions. |
 | `@michaelthielemann/kestrel-authz-roles` | authz@1 with roles and permissions from config. |
 | `@michaelthielemann/kestrel-backup-blobstore` | Steps backup.run/restore: backs up a local file (e.g. the SQLite database) to blobstore@1, restoring it on start when missing. |
 | `@michaelthielemann/kestrel-blobstore-filesystem` | blobstore@1 on the local filesystem. |
 | `@michaelthielemann/kestrel-blobstore-s3` | blobstore@1 on Amazon S3 or any S3-compatible store. |
-| `@michaelthielemann/kestrel-content-default` | content@1: typed documents from a config-declared model, on top of persistence@1. |
+| `@michaelthielemann/kestrel-content-default` | content@1: typed documents from a config-declared model, on top of persistence@2. |
 | `@michaelthielemann/kestrel-delivery-static` | Steps delivery.publish/unpublish/readStatus/publishAll: renders published documents per locale via renderer@1, stores them in blobstore@1, tracks a publish status and writes sitemap.xml, robots.txt and llms.txt. |
 | `@michaelthielemann/kestrel-events-direct` | Inline event delivery: subscribes event-trigger pipelines to events@1 and runs them within the emitting request. |
 | `@michaelthielemann/kestrel-events-inmemory` | events@1 in process. The bus only; add events-direct or events-queue to deliver event-trigger pipelines. |
@@ -44,11 +44,11 @@ running instance with a login, a content type and a step of your own.
 | `@michaelthielemann/kestrel-images-default` | Steps images.register/generate/sync/resume/prune: image variant size registry, generation on upload, resumable sync; reads media through media@1. |
 | `@michaelthielemann/kestrel-insights` | insights@1: the instance manifest (modules, config schemas, steps, pipelines, triggers) and live per-process run statistics from the core's observer hook. |
 | `@michaelthielemann/kestrel-links-default` | Steps links.extract/check/report/rebuild: finds external URLs in content, checks them periodically and reports broken links. |
-| `@michaelthielemann/kestrel-media-default` | Media uploads: files in blobstore@1, metadata in persistence@1; provides media@1, read access to the ready files. |
-| `@michaelthielemann/kestrel-mfa-totp` | A second factor for any authn@1 module: time-based one-time codes (RFC 6238) with recovery codes, stored via persistence@1. |
+| `@michaelthielemann/kestrel-media-default` | Media uploads: files in blobstore@1, metadata in persistence@2; provides media@1, read access to the ready files. |
+| `@michaelthielemann/kestrel-mfa-totp` | A second factor for any authn@1 module: time-based one-time codes (RFC 6238) with recovery codes, stored via persistence@2. |
 | `@michaelthielemann/kestrel-migrations-default` | migrations@1: applies content migrations once, per document and stored locale, with a ledger. |
 | `@michaelthielemann/kestrel-ops` | Verified backups, restore and replica promotion for a Kestrel instance with SQLite replication and S3-compatible storage. |
-| `@michaelthielemann/kestrel-persistence-sqlite` | persistence@1 on Node's built-in node:sqlite. |
+| `@michaelthielemann/kestrel-persistence-sqlite` | persistence@2 on Node's built-in node:sqlite. |
 | `@michaelthielemann/kestrel-presence-memory` | Steps presence.touch/leave:<type>: who else has a record open, held in memory for 90 seconds after the last touch. |
 | `@michaelthielemann/kestrel-ratelimit-memory` | Step ratelimit.check:<bucket>: fixed-window rate limiting per client ip, in memory. |
 | `@michaelthielemann/kestrel-redirects-default` | Steps redirects.validate/lookup/export/render: admin-managed redirect rules, honoured in site resolution and exported as redirects.json for an edge proxy. |

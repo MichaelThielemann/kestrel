@@ -4,7 +4,7 @@ import { boot as bootKestrel, defineModule, KestrelBootError } from "@michaelthi
 import contentModule from "@michaelthielemann/kestrel-content-default";
 import { createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
 import { CONTENT, type Content, type ContentModel, type TypeDefinition } from "@michaelthielemann/kestrel-contracts/content";
-import { PERSISTENCE, type Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
+import { PERSISTENCE, type Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { RevisionPage, RevisionSummary } from "@michaelthielemann/kestrel-contracts/revisions";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";

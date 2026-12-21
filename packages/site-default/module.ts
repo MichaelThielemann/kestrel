@@ -3,7 +3,7 @@ import { CONTENT, type ContentDocument } from "@michaelthielemann/kestrel-contra
 import { documentSchema } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
-import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
+import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { ownedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/persistence.owned";
 import { SITE, type SiteRules } from "@michaelthielemann/kestrel-contracts/site";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -233,7 +233,7 @@ export default defineModule({
     if (Object.keys(config.routes).length === 0) return createSiteDefault(content);
     const db = deps.find(PERSISTENCE);
     const events = deps.find(EVENTS);
-    if (!db) throw new Error("site/default: routes need a persistence@1 provider to store the path index");
+    if (!db) throw new Error("site/default: routes need a persistence@2 provider to store the path index");
     if (!events) throw new Error("site/default: routes need an events@1 provider to raise site.pathsMoved");
     const routes: RoutesConfig = routesConfig({
       routes: Object.fromEntries(Object.entries(config.routes).map(([type, r]) => [type, { slugField: r.slugField, home: r.home ?? null, liveWhen: r.liveWhen, labelField: r.labelField, parentField: r.parentField ?? null, mount: r.mount === true, requireTranslatedFields: r.requireTranslatedFields }])),

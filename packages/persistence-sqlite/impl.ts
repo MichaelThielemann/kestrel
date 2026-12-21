@@ -8,12 +8,14 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { ModuleHealth } from "@michaelthielemann/kestrel/defineModule";
 import { logWarn, silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
-import { fieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/persistence";
-import type { Document, FieldDefinition, FieldType, Filter, FindManyOptions, NewDocument, Page, PageWithoutTotal, Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence";
+import { checkedIndexes, fieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/persistence";
+import type { CollectionOptions, Document, FieldDefinition, FieldType, Filter, FindManyOptions, NewDocument, Page, PageWithoutTotal, Persistence, PersistenceError, Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
 
+import { reconcileIndexes } from "./indexes.ts";
 import { incompatibleColumns, incompatibleError, warnSchemaDrift, type IncompatibleColumn, type TableColumn } from "./schemaDrift.ts";
 
 export { incompatibleColumns, type IncompatibleColumn, type TableColumn };
+export { declaredIndexName } from "./indexes.ts";
 import { storageFaultOf, type StorageFault, type StorageFaultClass } from "./storageFault.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
@@ -428,8 +430,8 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
     fn();
   };
 
-  function findMany<T extends Document>(collection: string, filter: Filter, options: FindManyOptions & { withTotal: false }): Promise<Result<PageWithoutTotal<T>, PersistenceError>>;
-  function findMany<T extends Document>(collection: string, filter: Filter, options?: FindManyOptions & { withTotal?: true | undefined }): Promise<Result<Page<T>, PersistenceError>>;
+  function findMany<T extends Document>(collection: string, filter: Filter, options: FindManyOptions & { withTotal: true }): Promise<Result<Page<T>, PersistenceError>>;
+  function findMany<T extends Document>(collection: string, filter: Filter, options?: FindManyOptions & { withTotal?: false | undefined }): Promise<Result<PageWithoutTotal<T>, PersistenceError>>;
   function findMany<T extends Document>(collection: string, filter: Filter, options?: FindManyOptions): Promise<Result<PageWithoutTotal<T> & { total?: number }, PersistenceError>>;
   async function findMany<T extends Document>(collection: string, filter: Filter, options: FindManyOptions = {}): Promise<Result<PageWithoutTotal<T> & { total?: number }, PersistenceError>> {
     return routed(collection, () => {
@@ -449,7 +451,7 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
       return run(() => {
         const rows = prepare(sql).all(...params) as Row[];
         const items = rows.map((r) => decode<T>(collection, r));
-        if (options.withTotal === false) return { items };
+        if (options.withTotal !== true) return { items };
         const whole = (options.offset ?? 0) === 0 && (options.limit === undefined || rows.length < options.limit);
         const total = whole ? rows.length : boundaryCast<{ n: number }>(prepare(`SELECT COUNT(*) AS n FROM ${table}${w.sql}`).get(...w.params), "host").n;
         return { items, total };
@@ -508,10 +510,11 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
       return { ok: true };
     },
 
-    async ensureCollection(name, schema) {
+    async ensureCollection(name: string, schema: Schema, options?: CollectionOptions) {
       if (als.getStore()?.state === "open") throw new Error("persistence/sqlite: ensureCollection must not run inside an atomic scope");
       return routed(name, () => {
         const table = quote(name, "collection");
+        const declared = checkedIndexes("persistence/sqlite", name, schema, options?.indexes);
         const definitions: Record<string, FieldDefinition> = {};
         for (const [field, raw] of Object.entries(schema)) {
           if (field === "id") throw new Error(`persistence/sqlite: field "id" is implicit in collection "${name}"`);
@@ -541,6 +544,7 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
               db.exec(`DROP INDEX ${quote(index, "index")}`);
             }
           }
+          if (declared !== null) reconcileIndexes(db, logger, name, table, definitions, declared);
         });
         statements.clear();
         if (isErr(created)) return created;

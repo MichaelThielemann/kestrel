@@ -1,7 +1,7 @@
 {
   "name": "@michaelthielemann/kestrel-audit-persistence",
   "version": "6.1.0",
-  "description": "Step audit.record: writes audit_entries via persistence@1.",
+  "description": "Step audit.record: writes audit_entries via persistence@2.",
   "type": "module",
   "license": "Apache-2.0",
   "author": "Michael Thielemann",

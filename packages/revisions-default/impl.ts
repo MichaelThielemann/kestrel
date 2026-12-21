@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 import { err, failure, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
-import type { Document, Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Document, Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { NewRevision, PruneReport, PruneScope, RestoreReport, Revision, RevisionAuthor, RevisionListOptions, RevisionPage, Revisions, RevisionsError, RevisionSummary } from "@michaelthielemann/kestrel-contracts/revisions";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
@@ -133,7 +133,7 @@ export async function createRevisionsDefault(config: RevisionsConfig, deps: Revi
     bytes: "number",
     skipped: "boolean",
     snapshot: "json",
-  });
+  }, { indexes: [["collection", "documentId", "locale", "createdAt"]] });
   if (isErr(prepared)) throw new Error(`revisions/default: cannot prepare "${ENTRIES}": ${prepared.error.message}`);
   const preparedHeads = await db.ensureCollection(HEADS, { collection: "string", documentId: "string", locale: "string", revisionId: "string", updatedAt: "number" });
   if (isErr(preparedHeads)) throw new Error(`revisions/default: cannot prepare "${HEADS}": ${preparedHeads.error.message}`);
@@ -250,7 +250,7 @@ export async function createRevisionsDefault(config: RevisionsConfig, deps: Revi
 
     async list(collection: string, documentId: string, locale: string, options: RevisionListOptions = {}): Promise<Result<RevisionPage, RevisionsError>> {
       const find = { sort: { createdAt: "desc" as const }, ...(options.limit === undefined ? {} : { limit: Math.min(options.limit, config.maxLimit) }), ...(options.offset === undefined ? {} : { offset: options.offset }) };
-      const page = await db.findMany<EntryRow>(ENTRIES, { collection, documentId, locale }, find);
+      const page = await db.findMany<EntryRow>(ENTRIES, { collection, documentId, locale }, { ...find, withTotal: true });
       if (isErr(page)) return err(storageError(page.error));
       const head = await headOf(collection, documentId, locale);
       if (isErr(head)) return head;

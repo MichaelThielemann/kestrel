@@ -1,7 +1,7 @@
 {
   "name": "@michaelthielemann/kestrel-authn-multi",
   "version": "6.1.0",
-  "description": "authn@1 with users and sessions stored via persistence@1; user management steps.",
+  "description": "authn@1 with users and sessions stored via persistence@2; user management steps.",
   "type": "module",
   "license": "Apache-2.0",
   "author": "Michael Thielemann",

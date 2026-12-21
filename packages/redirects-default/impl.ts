@@ -1,7 +1,7 @@
 import type { Blobstore, BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Content, ContentError } from "@michaelthielemann/kestrel-contracts/content";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
-import type { Document, Filter, Persistence, PersistenceError, Schema } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Document, Filter, Persistence, PersistenceError, Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { unobserved } from "@michaelthielemann/kestrel/reads";
 import { matchWildcardPath } from "./match.ts";
@@ -163,7 +163,7 @@ export async function createRedirects(config: Config, deps: { content: Content; 
 
   async function targetOf(type: string, docId: string, locale: string): Promise<Result<TargetRow | null, RedirectsError>> {
     const found = await db.findOne<TargetRow>(TARGETS, { id: targetKey(type, docId, locale) });
-    if (isErr(found)) return err(transientOnly(found.error, "persistence@1"));
+    if (isErr(found)) return err(transientOnly(found.error, "persistence@2"));
     return ok(found.value);
   }
 
@@ -172,7 +172,7 @@ export async function createRedirects(config: Config, deps: { content: Content; 
     for (;;) {
       const filter: Filter = last === null ? {} : { id: { gt: last } };
       const page = await db.findMany<PathRow>(PATHS, filter, { sort: { id: "asc" }, limit: PAGE });
-      if (isErr(page)) return err(transientOnly(page.error, "persistence@1"));
+      if (isErr(page)) return err(transientOnly(page.error, "persistence@2"));
       for (const row of page.value.items) {
         const visited = await visit(row);
         if (isErr(visited)) return visited;
@@ -199,7 +199,7 @@ export async function createRedirects(config: Config, deps: { content: Content; 
 
   async function autoAt(path: string): Promise<Result<{ to: string } | null, RedirectsError>> {
     const row = await db.findOne<PathRow>(PATHS, { id: path });
-    if (isErr(row)) return err(transientOnly(row.error, "persistence@1"));
+    if (isErr(row)) return err(transientOnly(row.error, "persistence@2"));
     if (!row.value || row.value.kind !== "redirect") return ok(null);
     const target = await targetOf(row.value.type, row.value.docId, row.value.locale);
     if (isErr(target)) return target;
@@ -233,24 +233,24 @@ export async function createRedirects(config: Config, deps: { content: Content; 
 
   async function claimPath(path: string, kind: PathKind, move: Move, wins: (existing: PathRow) => boolean): Promise<Result<void, RedirectsError>> {
     const found = await db.findOne<PathRow>(PATHS, { id: path });
-    if (isErr(found)) return err(transientOnly(found.error, "persistence@1"));
+    if (isErr(found)) return err(transientOnly(found.error, "persistence@2"));
     const patch = { kind, type: move.type, docId: move.id, locale: move.locale, seq: move.seq };
     if (!found.value) {
       const created = await db.createOne<PathRow>(PATHS, { id: path, ...patch });
-      return isErr(created) ? err(transientOnly(created.error, "persistence@1")) : ok(undefined);
+      return isErr(created) ? err(transientOnly(created.error, "persistence@2")) : ok(undefined);
     }
     if (!wins(found.value)) return ok(undefined);
     const updated = await db.updateOne<PathRow>(PATHS, path, patch);
-    return isErr(updated) ? err(transientOnly(updated.error, "persistence@1")) : ok(undefined);
+    return isErr(updated) ? err(transientOnly(updated.error, "persistence@2")) : ok(undefined);
   }
 
   async function applyMove(move: Move): Promise<Result<void, RedirectsError>> {
     const key = targetKey(move.type, move.id, move.locale);
     const target = await db.findOne<TargetRow>(TARGETS, { id: key });
-    if (isErr(target)) return err(transientOnly(target.error, "persistence@1"));
+    if (isErr(target)) return err(transientOnly(target.error, "persistence@2"));
     if (!target.value || move.seq > target.value.seq) {
       const written = target.value ? await db.updateOne<TargetRow>(TARGETS, key, { path: move.to, seq: move.seq }) : await db.createOne<TargetRow>(TARGETS, { id: key, path: move.to, seq: move.seq });
-      if (isErr(written)) return err(transientOnly(written.error, "persistence@1"));
+      if (isErr(written)) return err(transientOnly(written.error, "persistence@2"));
     }
 
     if (move.from !== null) {
@@ -356,7 +356,7 @@ export async function createRedirects(config: Config, deps: { content: Content; 
         if (isErr(at)) return at;
         if (!at.value) return err(failure("NOT_FOUND", `redirects: no automatic redirect at ${path}`));
         const updated = await db.updateOne<PathRow>(PATHS, path, { kind: "removed" });
-        return isErr(updated) ? err(transientOnly(updated.error, "persistence@1")) : ok(undefined);
+        return isErr(updated) ? err(transientOnly(updated.error, "persistence@2")) : ok(undefined);
       }),
   };
 }

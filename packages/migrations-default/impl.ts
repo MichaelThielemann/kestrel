@@ -3,7 +3,7 @@ import { err, failure, isErr, ok, type Result } from "@michaelthielemann/kestrel
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import { migrationFailed } from "@michaelthielemann/kestrel-contracts/helpers/migrations";
 import type { ApplyResult, LedgerEntry, Migration, MigrationContext, Migrations, MigrationsError, PendingMigration } from "@michaelthielemann/kestrel-contracts/migrations";
-import type { Document, Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Document, Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Validate } from "@michaelthielemann/kestrel-contracts/validate";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
@@ -52,7 +52,7 @@ function fromContent(error: ContentError): MigrationsError {
 }
 
 function fromPersistence(error: PersistenceError): MigrationsError {
-  if (error.code === "NOT_FOUND") throw new Error(`migrations: unexpected persistence@1 error ${error.code}: ${error.message}`);
+  if (error.code === "NOT_FOUND") throw new Error(`migrations: unexpected persistence@2 error ${error.code}: ${error.message}`);
   return boundaryCast<MigrationsError>(error, "host");
 }
 

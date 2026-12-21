@@ -4,7 +4,7 @@ import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
 import { eventEnvelope, mergeRelayReport } from "@michaelthielemann/kestrel-contracts/helpers/events.envelope";
 import { withEventIdentity } from "@michaelthielemann/kestrel-contracts/helpers/events.envelope";
 import { DELIVERY_STATUS_SCHEMA, RELAY_SCHEMA } from "@michaelthielemann/kestrel-contracts/events.steps";
-import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
+import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { first, stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule, type JsonSchema } from "@michaelthielemann/kestrel/defineModule";
 import type { Logger } from "@michaelthielemann/kestrel/logger";

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AUTHN } from "@michaelthielemann/kestrel-contracts/authn";
-import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
+import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createAuthnFake, fakeAuthnSteps, FAKE_AUTHN_WRITES } from "@michaelthielemann/kestrel-contracts/testing/fakeAuthn";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { err, failure } from "@michaelthielemann/kestrel-contracts/errors";

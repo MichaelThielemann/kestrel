@@ -13,7 +13,7 @@ import type { Edit } from "./report.ts";
 import { readFileOrUndefined } from "./rules.ts";
 import { queueOfferRule } from "./ruleQueueOffer.ts";
 
-const PERSISTENCE = defineContract<{ x(): void }>()("persistence@1", ["x"]);
+const PERSISTENCE = defineContract<{ x(): void }>()("persistence@2", ["x"]);
 
 function persistenceModule(): ModuleDefinition {
   return { name: "persistence/sqlite", provides: [PERSISTENCE], requires: [], configSchema: z.object({}), async setup() { return {}; } };

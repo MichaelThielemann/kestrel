@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, it, expect, afterAll } from "vitest";
 import { createBlobstoreFilesystem } from "@michaelthielemann/kestrel-blobstore-filesystem/impl";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
-import type { Document, NewDocument, Persistence, Schema } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Document, NewDocument, Persistence, Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { EXTENSION_BY_TYPE } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";

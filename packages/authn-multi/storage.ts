@@ -17,7 +17,7 @@ const SAMPLE = 5;
 async function accounts(ctx: MigrationContext): Promise<Result<User[], ShapeMigrationError>> {
   const prepared = await ctx.db.ensureCollection(USERS, USERS_SCHEMA);
   if (isErr(prepared)) return prepared;
-  const all = await ctx.db.findMany<User>(USERS, {}, { sort: { username: "asc" }, withTotal: false });
+  const all = await ctx.db.findMany<User>(USERS, {}, { sort: { username: "asc" } });
   if (isErr(all)) return all;
   return ok(all.value.items);
 }

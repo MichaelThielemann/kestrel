@@ -94,12 +94,22 @@
       "addedIn": "6.0.1"
     },
     "persistence.contract.test.ts": {
-      "hash": "fb069911cbeefaf57ae575b99d9198dc30ae96f30dddb3f94ba2b3093428bbb2",
-      "addedIn": "6.0.1"
+      "hash": null,
+      "addedIn": "6.0.1",
+      "changedIn": "Unreleased"
     },
     "persistence.ts": {
-      "hash": "d875b543cb498db7eebbd5509cf78e38167c6d75a0bd82ef86fbff9fa30a2717",
-      "addedIn": "6.0.1"
+      "hash": null,
+      "addedIn": "6.0.1",
+      "changedIn": "Unreleased"
+    },
+    "persistence2.contract.test.ts": {
+      "hash": "c4ef2aa6ccc72048ad9d46fca42adf02ef20188e6a18516272ba09e356c65b72",
+      "addedIn": "Unreleased"
+    },
+    "persistence2.ts": {
+      "hash": "df9a2e121a39c29660b69c3f18223f9a138b5daea298671245a5b6aef27956ed",
+      "addedIn": "Unreleased"
     },
     "query.ts": {
       "hash": "8130760702a0c8c2b2c2547d82f4628caa6d990a221d1bfa01fdae9cbc92e52f",

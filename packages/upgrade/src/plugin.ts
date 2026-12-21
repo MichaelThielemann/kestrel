@@ -1,6 +1,6 @@
 import { dirname } from "node:path";
 import type { BootCheck, BootInput, BootProblem } from "@michaelthielemann/kestrel";
-import type { FieldType, Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { FieldType, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { PromptFn } from "./answers.ts";
 import type { UnsetEnvRead } from "./envReads.ts";
 import type { ModelFieldsLocator, StepListLocator } from "./edits.ts";
@@ -69,11 +69,11 @@ export interface LoadResult {
 /** One content field the `data` command's underscore-field counter reads, whether it starts with `_` or not; `localized` decides whether it counts one column or one per locale. */
 export interface DataContentField {
   localized?: boolean;
-  /** The `persistence@1` type the field is stored as; the `data` command compares it with the stored column type of a `persistence-sqlite` collection, and skips a field that names none. */
+  /** The `persistence@2` type the field is stored as; the `data` command compares it with the stored column type of a `persistence-sqlite` collection, and skips a field that names none. */
   type?: FieldType;
 }
 
-/** One content type the `data` command's underscore-field counter reads; `fields` in the shape stored in `persistence@1`, one column (or one per locale) per field. */
+/** One content type the `data` command's underscore-field counter reads; `fields` in the shape stored in `persistence@2`, one column (or one per locale) per field. */
 export interface DataContentType {
   fields: Record<string, DataContentField>;
 }

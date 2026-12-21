@@ -1,5 +1,5 @@
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
-import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import type { Config, Media } from "./types.ts";
 import { Runtime } from "./runtime.ts";

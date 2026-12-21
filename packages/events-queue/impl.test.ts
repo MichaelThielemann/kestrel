@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Document, Filter, FindOptions } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Document, Filter, FindOptions } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { findManyOf } from "@michaelthielemann/kestrel-contracts/testing/findMany";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -754,7 +755,7 @@ describe("events/queue exclusiveStore: the running rows an earlier process left 
   it("fails the start when the running rows cannot be read", async () => {
     const { db, logger } = await leftBehind([{ startedAt: 1_000_000 }]);
     const findMany = db.findMany.bind(db);
-    const failing = { ...db, findMany: <T extends Document>(collection: string, filter: Filter, options?: FindOptions) => (collection === QUEUE && filter.state === "running" ? Promise.resolve(err(failure("TRANSIENT", "store down"))) : findMany<T>(collection, filter, options)) };
+    const failing = { ...db, findMany: findManyOf((collection, filter, options) => (collection === QUEUE && filter.state === "running" ? Promise.resolve(err(failure("TRANSIENT", "store down"))) : findMany(collection, filter, options))) };
     await expect(createEventsQueue({ ...CONFIG, exclusiveStore: true }, { db: failing, logger, now: () => 1_005_000, instanceId: "1@host" })).rejects.toThrow("cannot reclaim the running rows left by an earlier process: store down");
   });
 });
@@ -2461,7 +2462,7 @@ describe("events/queue tick queries", () => {
 
     const paged = spy.mock.calls.filter(([, , options]) => options?.limit !== undefined);
     expect([...new Set(paged.map(([, filter]) => label(filter)))].sort()).toEqual(["claim", "claimLane", "discover", "fanOut", "reclaim"]);
-    for (const [, , options] of paged) expect(options).toMatchObject({ withTotal: false });
+    for (const [, , options] of paged) expect(options?.withTotal).not.toBe(true);
   });
 });
 

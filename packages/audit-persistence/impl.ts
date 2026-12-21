@@ -1,4 +1,4 @@
-import type { Document, Filter, Page, Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Document, Filter, Page, Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { RunEndEvent } from "@michaelthielemann/kestrel";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
@@ -112,7 +112,7 @@ function withoutUser(params: Record<string, string>, identityId: string, usernam
 }
 
 export async function createAuditPersistence(db: Persistence, now: () => number = Date.now): Promise<Audit> {
-  const prepared = await db.ensureCollection(COLLECTION, { eventId: "string", event: "string", at: "number", identityId: "string", ip: "string", params: "json" });
+  const prepared = await db.ensureCollection(COLLECTION, { eventId: "string", event: "string", at: "number", identityId: "string", ip: "string", params: "json" }, { indexes: [["at"]] });
   if (isErr(prepared)) throw new Error(`audit/persistence: ${prepared.error.message}`);
   async function recordOnce(entry: AuditEntry): Promise<Result<{ created: boolean }, PersistenceError>> {
     if (entry.eventId !== null) {
@@ -153,7 +153,7 @@ export async function createAuditPersistence(db: Persistence, now: () => number 
     },
 
     async list(query) {
-      const page = await db.findMany<EntryRow>(COLLECTION, { ...baseFilter(query), ...upperBound(query) }, { sort: { at: "desc" }, limit: query.limit, offset: query.offset });
+      const page = await db.findMany<EntryRow>(COLLECTION, { ...baseFilter(query), ...upperBound(query) }, { sort: { at: "desc" }, limit: query.limit, offset: query.offset, withTotal: true });
       if (isErr(page)) return page;
       const { from } = query;
       let earlier = 0;

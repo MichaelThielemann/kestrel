@@ -17,7 +17,7 @@ import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import { routedSite } from "./__fixtures__/routed.ts";
 import { createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
 import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
-import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
+import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import type { Contract } from "@michaelthielemann/kestrel/defineContract";
 import type { Deps } from "@michaelthielemann/kestrel/defineModule";
@@ -110,7 +110,7 @@ async function bootRouted(options: BootOptions = {}): Promise<{ kestrel: Kestrel
 const http = { kind: "http", name: "test" } as const;
 
 describe("site/default routed: boot", () => {
-  it("routes need persistence@1 and events@1", async () => {
+  it("routes need persistence@2 and events@1", async () => {
     const content = await createContentDefault(MODEL, createFakePersistence());
     const deps = (providers: Record<string, unknown>): Deps => ({
       get<T>(contract: Contract<T>): T {
@@ -123,7 +123,7 @@ describe("site/default routed: boot", () => {
       eventTriggers: [],
     });
     const config = configSchema.parse({ routes: ROUTES });
-    await expect(siteModule.setup(config, deps({ [CONTENT.name]: content }))).rejects.toThrow(/routes need a persistence@1 provider/);
+    await expect(siteModule.setup(config, deps({ [CONTENT.name]: content }))).rejects.toThrow(/routes need a persistence@2 provider/);
     await expect(siteModule.setup(config, deps({ [CONTENT.name]: content, [PERSISTENCE.name]: createFakePersistence() }))).rejects.toThrow(/routes need an events@1 provider/);
   });
 

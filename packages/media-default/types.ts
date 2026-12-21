@@ -1,7 +1,7 @@
 import type { Introspection } from "@michaelthielemann/kestrel";
 import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
 import type { ImportCheck } from "@michaelthielemann/kestrel-contracts/transferContext";
-import type { Document, FindOptions } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Document, FindOptions } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { KestrelError, Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { MEDIA_KINDS, SORTABLE, TEXT_FIELDS } from "./constants.ts";
 import type { StripResult } from "./stripMetadata.ts";

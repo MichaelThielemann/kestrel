@@ -1,4 +1,4 @@
-import type { Document, Filter, FindManyOptions, NewDocument, Page, PageWithoutTotal, Persistence, PersistenceError, Schema } from "../persistence.ts";
+import type { CollectionOptions, Document, Filter, FindManyOptions, NewDocument, Page, PageWithoutTotal, Persistence, PersistenceError, Schema } from "../persistence2.ts";
 import type { Result } from "../errors.ts";
 
 /**
@@ -12,17 +12,17 @@ export function ownedPersistence(db: Persistence, owner: string, collections: re
   const assertOwn = (collection: string): void => {
     if (!own.has(collection)) throw new Error(`${owner}: collection "${collection}" is not one of this module's collections (${listed}); read another module's data through its contract`);
   };
-  function findMany<T extends Document>(collection: string, filter: Filter, options: FindManyOptions & { withTotal: false }): Promise<Result<PageWithoutTotal<T>, PersistenceError>>;
-  function findMany<T extends Document>(collection: string, filter: Filter, options?: FindManyOptions & { withTotal?: true | undefined }): Promise<Result<Page<T>, PersistenceError>>;
+  function findMany<T extends Document>(collection: string, filter: Filter, options: FindManyOptions & { withTotal: true }): Promise<Result<Page<T>, PersistenceError>>;
+  function findMany<T extends Document>(collection: string, filter: Filter, options?: FindManyOptions & { withTotal?: false | undefined }): Promise<Result<PageWithoutTotal<T>, PersistenceError>>;
   function findMany<T extends Document>(collection: string, filter: Filter, options?: FindManyOptions): Promise<Result<PageWithoutTotal<T> & { total?: number }, PersistenceError>>;
   async function findMany<T extends Document>(collection: string, filter: Filter, options?: FindManyOptions): Promise<Result<PageWithoutTotal<T> & { total?: number }, PersistenceError>> {
     assertOwn(collection);
     return db.findMany<T>(collection, filter, options);
   }
   return {
-    async ensureCollection(name: string, schema: Schema) {
+    async ensureCollection(name: string, schema: Schema, options?: CollectionOptions) {
       assertOwn(name);
-      return db.ensureCollection(name, schema);
+      return db.ensureCollection(name, schema, options);
     },
     async createOne<T extends Document>(collection: string, data: NewDocument<T>) {
       assertOwn(collection);

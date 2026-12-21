@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { BLOBSTORE, type Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { CONTENT, type Content, type ContentDocument, type ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import { ok } from "@michaelthielemann/kestrel-contracts/errors";
-import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
+import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { RENDERER, type Renderer } from "@michaelthielemann/kestrel-contracts/renderer";
 import { SITE, type Site } from "@michaelthielemann/kestrel-contracts/site";
 import { createFakePersistence, matchesFilter } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";

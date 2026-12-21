@@ -117,7 +117,7 @@ export function createRemoval(rt: Runtime) {
 
   const resumeLostRenders = async (at: number): Promise<Result<void, DeliveryError>> => {
     for (let offset = 0; ; ) {
-      const page = await db.findMany<StateRow>(STATE, { id: { like: `${LOST_RENDER}%` }, updatedAt: { lte: at - claimTtlMs } }, { sort: { id: "asc" }, limit: ROW_PAGE, offset, withTotal: false });
+      const page = await db.findMany<StateRow>(STATE, { id: { like: `${LOST_RENDER}%` }, updatedAt: { lte: at - claimTtlMs } }, { sort: { id: "asc" }, limit: ROW_PAGE, offset });
       if (isErr(page)) return err(dbFailure(page.error));
       let kept = 0;
       for (const row of page.value.items) {

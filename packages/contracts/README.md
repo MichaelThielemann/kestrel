@@ -1,5 +1,5 @@
 # @michaelthielemann/kestrel-contracts
-The standard contracts: `persistence@1`, `authn@1`, `authz@1`, `blobstore@1`, `events@1`, `content@1`,
+The standard contracts: `persistence@2`, `authn@1`, `authz@1`, `blobstore@1`, `events@1`, `content@1`,
 `site@1`, `renderer@1`, `validate@1`, `revisions@1`, `migrations@1`, `insights@1`, `media@1`, `workflow@1`.
 Each contract is one file plus one `*.contract.test.ts` suite every implementation must pass,
 imported as `@michaelthielemann/kestrel-contracts/<name>.contract.test`. The package's own unit tests
@@ -8,7 +8,7 @@ Every async method answers `Promise<Result<T, E>>` from `@michaelthielemann/kest
 error union of each contract is declared next to it (`PersistenceError`, `ContentError`, …) and
 `errors.ts` re-exports the core error model the contract files build on. A `throw` is left for
 wiring bugs only.
-`testing/fakePersistence` is an in-memory `persistence@1` for tests of modules that need one;
+`testing/fakePersistence` is an in-memory `persistence@2` for tests of modules that need one;
 `failNext(code)` makes its next call answer `Err`. It mirrors SQLite's own semantics so a module
 behaves the same against both: a REAL renders as `%!.15g` (always a fractional digit, exponential
 below 1e-4), `LIKE` folds case for ASCII letters only, and without a declared schema the column type
@@ -25,7 +25,7 @@ prefix sorted by key and answers `NOT_FOUND` when `move` has no source, and it p
 conditions: `createFakeWorkflow()` returns the contract plus the `transition` and `runDue` drivers
 `workflowContractTests` uses in place of a provider's steps, and it passes that suite.
 `helpers/persistence.owned` is not a contract: `ownedPersistence(db, owner, collections)` is a
-`persistence@1` view that reaches only the named collections and throws a wiring error naming
+`persistence@2` view that reaches only the named collections and throws a wiring error naming
 `owner` for any other, before the store is asked — for a module whose storage must stay its own.
 `helpers/persistence`'s `fieldDefinition`, `helpers/renderer`'s `renderFailed` and
 `helpers/migrations`'s `migrationFailed` normalize a schema field and build a contract's own
@@ -172,9 +172,8 @@ and the TypeScript version the hashes come from. `pnpm test` fails when a hash d
 version it is frozen since; a change to a comment or to whitespace does not alter a hash.
 
 A frozen contract file never changes in place, in no release: a different shape is a new contract file next to the
-old one (`persistence@2` beside `persistence@1`), and a request to change a frozen contract goes to the owner. The one
-exception is `persistence@1`'s `findMany`, which gained the `withTotal` overloads under the same name in 6.0.0; it sets
-no precedent, and every further change to a frozen contract is a new contract file.
+old one (`persistence2.ts` for `persistence@2`), and a request to change a frozen contract goes to the owner. A major
+release may remove the old file: 7.0 removes `persistence.ts` and ships `persistence2.ts` in its place.
 `pnpm contracts:freeze` therefore refuses a changed released declaration file. What it records:
 
 - A file new to the surface is recorded as `Unreleased` and may be rehashed until the release.

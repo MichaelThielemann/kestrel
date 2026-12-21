@@ -63,7 +63,7 @@ Not included: link rewriting, retries before reporting, robots.txt.
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
-`@michaelthielemann/kestrel-links-default` – module `links/default`: provides no contract; requires `content@1`, `persistence@1`; optional `authz@1`.
+`@michaelthielemann/kestrel-links-default` – module `links/default`: provides no contract; requires `content@1`, `persistence@2`; optional `authz@1`.
 
 | Config | Type | Required | Default |
 |---|---|---|---|

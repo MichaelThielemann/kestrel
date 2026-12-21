@@ -1,6 +1,6 @@
 import type { Content, ContentDocument, FieldDefinition, FieldType } from "@michaelthielemann/kestrel-contracts/content";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
-import type { Document, Filter, Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Document, Filter, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { isIP } from "node:net";
 import { isPrivateAddress, isPrivateHost, normalizeHostname } from "./address.ts";
 import { httpFetcher, systemResolver, type Fetcher, type Resolver } from "./outbound.ts";
@@ -114,7 +114,7 @@ export async function createLinksDefault(
 ): Promise<Links> {
   const model = content.model();
   const locales = model.locales ?? [];
-  const prepared = await db.ensureCollection(INDEX, { url: "string", fromType: "string", fromId: "string", field: "string", locale: "string", ok: "boolean", status: "number", error: "string", checkedAt: "number" });
+  const prepared = await db.ensureCollection(INDEX, { url: "string", fromType: "string", fromId: "string", field: "string", locale: "string", ok: "boolean", status: "number", error: "string", checkedAt: "number" }, { indexes: [["fromType", "fromId"]] });
   if (isErr(prepared)) throw new Error(`links/default: cannot prepare collection "${INDEX}": ${prepared.error.message}`);
 
   const textFields = (type: string): Array<[string, FieldDefinition]> =>

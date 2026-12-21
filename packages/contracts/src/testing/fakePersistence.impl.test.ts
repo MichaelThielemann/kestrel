@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { atomicScopeTests } from "../atomic.contract.test.ts";
-import { persistenceContractTests } from "../persistence.contract.test.ts";
+import { persistenceContractTests } from "../persistence2.contract.test.ts";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 

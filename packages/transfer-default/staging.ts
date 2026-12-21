@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import { isErr } from "@michaelthielemann/kestrel/result";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
-import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { TransferConfig } from "./config.ts";
 import { EntryWriter, type Origin } from "./entries.ts";
 import { contentMember, isFileMember, jsonFileSchema, firstIssue, MANIFEST_MEMBER, MEDIA_MEMBER, parseManifest, USERS_MEMBER, type Manifest } from "./format.ts";

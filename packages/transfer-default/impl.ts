@@ -3,7 +3,7 @@ import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { ownedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/persistence.owned";
-import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { TransferConfig } from "./config.ts";
 import type { ExportRoute, NotChecked } from "./derive.ts";
 import { createControl, stopBlocking, type Control } from "./control.ts";
@@ -14,7 +14,7 @@ import { chosenBlockFields } from "./hidden-blocks.ts";
 import type { Manifest } from "./format.ts";
 import { partSource, type Part } from "./source.ts";
 import { stageArchive, stagedPrefix, stageJson, type StageOutcome } from "./staging.ts";
-import { COLLECTIONS, ENTRIES, ENTRIES_SCHEMA, JOBS, JOBS_SCHEMA, UNCHECKED, type ConflictMode, type Counts, type JobKind, type JobRow, type Mode, type Phase, type Refusal, type Summary } from "./store.ts";
+import { COLLECTIONS, ENTRIES, ENTRIES_INDEXES, ENTRIES_SCHEMA, JOBS, JOBS_SCHEMA, UNCHECKED, type ConflictMode, type Counts, type JobKind, type JobRow, type Mode, type Phase, type Refusal, type Summary } from "./store.ts";
 
 /** A job as a caller sees it: never the storage keys of its parts. */
 export interface JobView {
@@ -199,8 +199,8 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
   const exporter = createExporter(config, { ...deps, db, now }, { chunkOf: (pipeline) => attached.chunks.get(pipeline) ?? null, omittedByRead: (pipeline) => attached.omittedByRead.get(pipeline) ?? [], kestrelVersion: () => attached.kestrelVersion });
   const control = createControl(config, { db, now });
   const view = async (row: Result<JobRow, KestrelError>): Promise<Result<JobView, KestrelError>> => (isErr(row) ? row : ok(viewOf(row.value, config.exports, attached.notChecked)));
-  for (const [name, schema] of [[JOBS, JOBS_SCHEMA], [ENTRIES, ENTRIES_SCHEMA]] as const) {
-    const ensured = await db.ensureCollection(name, schema);
+  for (const [name, schema, options] of [[JOBS, JOBS_SCHEMA, undefined], [ENTRIES, ENTRIES_SCHEMA, { indexes: ENTRIES_INDEXES }]] as const) {
+    const ensured = await db.ensureCollection(name, schema, options);
     if (isErr(ensured)) throw new Error(`transfer/default: cannot create ${name}: ${ensured.error.message}`);
   }
 
@@ -349,7 +349,7 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
     },
 
     async running(userId, kind) {
-      const page = await db.findMany<JobRow>(JOBS, { phase: { in: RUNNING }, ...(kind === undefined ? {} : { kind }) }, { sort: { createdAt: "asc" }, limit: RUNNING_LIMIT });
+      const page = await db.findMany<JobRow>(JOBS, { phase: { in: RUNNING }, ...(kind === undefined ? {} : { kind }) }, { sort: { createdAt: "asc" }, limit: RUNNING_LIMIT, withTotal: true });
       if (isErr(page)) return page;
       return ok({ items: page.value.items.map((row) => ({ id: row.id, kind: row.kind, phase: row.phase, createdAt: row.createdAt, mine: row.userId === userId })), total: page.value.total });
     },
@@ -358,7 +358,7 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
       const stale = await exporter.expire();
       if (isErr(stale)) return stale;
       const at = now();
-      const expired = await db.findMany<JobRow>(JOBS, { expiresAt: { lt: at }, phase: { in: SWEPT } }, { limit: 100, withTotal: false });
+      const expired = await db.findMany<JobRow>(JOBS, { expiresAt: { lt: at }, phase: { in: SWEPT } }, { limit: 100 });
       if (isErr(expired)) return expired;
       let removed = 0;
       for (const row of expired.value.items) {

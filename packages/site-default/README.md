@@ -51,7 +51,7 @@ A route has `slugField` (default `slug`), `home` (the top-level slug served at t
 default none, so a route without it, such as a mounted collection, has no home and a document slugged
 `home` keeps its own path; a call naming a `home` the route does not have throws), `liveWhen` (the filter a document must pass with its own values in a locale to be
 reachable there; default `{}`), `labelField` (default `title`, names documents in `details.conflicts` and the preview),
-`parentField` (see below) and `requireTranslatedFields` (default `true`, see below). Routed mode needs a `persistence@1` and an `events@1` provider; setup fails
+`parentField` (see below) and `requireTranslatedFields` (default `true`, see below). Routed mode needs a `persistence@2` and an `events@1` provider; setup fails
 without them. `maxDepth` (default 16) bounds a parent chain, `maxCascade` (default 1000) the rows one
 save may change. The in-memory table is updated only in the process that saved, so one process
 serves one database: a second process on the same store would keep answering with the paths it loaded
@@ -246,7 +246,7 @@ persistence settings:
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
-`@michaelthielemann/kestrel-site-default` – module `site/default`: provides `site@1`; requires `content@1`; optional `persistence@1`, `events@1`.
+`@michaelthielemann/kestrel-site-default` – module `site/default`: provides `site@1`; requires `content@1`; optional `persistence@2`, `events@1`.
 
 | Config | Type | Required | Default |
 |---|---|---|---|

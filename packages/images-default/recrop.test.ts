@@ -5,7 +5,8 @@ import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
-import type { Document, Filter, FindOptions, Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Document, Filter, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { findManyOf } from "@michaelthielemann/kestrel-contracts/testing/findMany";
 import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
 import { createFakeMedia, type FakeMedia } from "@michaelthielemann/kestrel-contracts/testing/fakeMedia";
 import { createFakePersistence, type FakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
@@ -1383,13 +1384,13 @@ describe("images/default writes of a variant's path", () => {
     let failing = false;
     const busy: Persistence = {
       ...w.db,
-      findMany: async <T extends Document>(collection: string, filter: Filter, options?: FindOptions) => {
+      findMany: findManyOf(async (collection, filter, options) => {
         if (failing && collection === VARIANTS) {
           failing = false;
           return err(failure("TRANSIENT", "database busy"));
         }
-        return w.db.findMany<T>(collection, filter, options);
-      },
+        return w.db.findMany(collection, filter, options);
+      }),
     };
     const closing = await w.open([SQUARE], undefined, { db: busy });
     expectOk(await closing.generate("m1"));
@@ -1472,11 +1473,11 @@ describe("images/default one writer per item across processes", () => {
           await pause(collection, "findOne");
           return found;
         },
-        findMany: async <T extends Document>(collection: string, filter: Filter, options?: FindOptions) => {
-          const found = await w.db.findMany<T>(collection, filter, options);
+        findMany: findManyOf(async (collection, filter, options) => {
+          const found = await w.db.findMany(collection, filter, options);
           await pause(collection, "findMany");
           return found;
-        },
+        }),
       },
     };
   }
@@ -1669,13 +1670,13 @@ describe("images/default one writer per item across processes", () => {
     let failing = true;
     const busy: Persistence = {
       ...w.db,
-      findMany: async <T extends Document>(collection: string, filter: Filter, options?: FindOptions) => {
+      findMany: findManyOf(async (collection, filter, options) => {
         if (failing && collection === VARIANTS && Reflect.get(filter, "mediaId") === "m1") {
           failing = false;
           return err(failure("TRANSIENT", "database busy"));
         }
-        return w.db.findMany<T>(collection, filter, options);
-      },
+        return w.db.findMany(collection, filter, options);
+      }),
     };
     const first = await w.open([SQUARE], undefined, { db: busy, now: () => LATER });
     expectOk(await first.resume());
@@ -1872,11 +1873,11 @@ describe("images/default writes of a holder whose item or row changed meanwhile"
       const listed = gate();
       const watching: Persistence = {
         ...w.db,
-        findMany: async <T extends Document>(collection: string, filter: Filter, options?: FindOptions) => {
-          const found = await w.db.findMany<T>(collection, filter, options);
+        findMany: findManyOf(async (collection, filter, options) => {
+          const found = await w.db.findMany(collection, filter, options);
           if (collection === VARIANTS && Reflect.get(filter, "state") === "planned") listed.arrive();
           return found;
-        },
+        }),
       };
       const planner = await w.open([THUMB, SQUARE], undefined, { blobs: placing.blobs, db: watching });
       const planning = planner.plan(["m1"]);

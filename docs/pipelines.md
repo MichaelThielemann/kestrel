@@ -103,7 +103,7 @@ Rules:
   the point the pipeline arrives (in a pipeline file or a definition passed to `boot()`).
 - A pipeline may have several groups; each is a separate transaction, run in list order.
 - Every step inside a group must declare `atomicSafe: true` in its `describe()` (default
-  `false`). It means: the step writes only through the scoped `persistence@1` and has no effect
+  `false`). It means: the step writes only through the scoped `persistence@2` and has no effect
   outside it, so a rollback undoes everything it did. It reaches nothing else, issues those calls
   from its own async flow (not a queue, timer or worker pool of its own), starts no work it does
   not await and never runs another pipeline. It says nothing about how long the step runs: a step
@@ -123,7 +123,7 @@ Rules:
   Group only the steps that must commit together; a step whose work grows with a collection holds
   the lock that long.
 - A group needs a module that provides the scope (the `atomicScope` hook on `ModuleDefinition`,
-  next to `attach` and `triggers.event`) — in practice the module providing `persistence@1`. Boot
+  next to `attach` and `triggers.event`) — in practice the module providing `persistence@2`. Boot
   rejects a grouped pipeline with no such module, and rejects two modules that both provide one.
 - `ctx.done()` inside a group **commits**: the work up to that point is intentional, and treating
   an early, successful exit as a rollback would make `done()` mean two different things depending
@@ -522,7 +522,7 @@ become status 500 with code `INTERNAL`.
 An atomic group (see [Atomic Groups](#atomic-groups)) changes what "the request failed" means
 for the steps inside it, and is deliberately narrow about what it does not cover:
 
-- It guarantees one database: `persistence@1`'s writes inside the group either all commit or
+- It guarantees one database: `persistence@2`'s writes inside the group either all commit or
   all roll back. It says nothing about a second system — a blob store, a rendered static
   artefact, an outbound webhook, another process. No `delivery.*` step that renders or writes
   the published output is atomic-safe for exactly this reason: a render plus blob I/O under the process's only write lock is the failure
@@ -816,7 +816,7 @@ A developer should never have to guess what something is called.
 
 | What | Form | Example |
 |---|---|---|
-| Contract | Noun, `@major` | `persistence@1` |
+| Contract | Noun, `@major` | `persistence@2` |
 | Step | `<contract>.<verb>[Object][:arg]`, camelCase. Object only if the verb alone would be ambiguous. | `authn.login`, `authn.requireUser`, `persistence.createOne:pages` |
 | Pipeline | Imperative, camelCase, globally unique | `login`, `createPage` |
 | Event | Fact in the past tense, `<subject>.<participle>` | `auth.loggedIn`, `page.created` |
@@ -906,7 +906,7 @@ during another module's own `setup()` (for example `migrations.applied`) reaches
 bus subscriber but runs no pipeline — the same as with the bus alone.
 
 With `events-queue` instead (same steps and envelope), `emit` writes one row per pipeline
-subscribed to the event directly to the `events_queue` collection of `persistence@1` and returns
+subscribed to the event directly to the `events_queue` collection of `persistence@2` and returns
 immediately, without touching the bus; the HTTP response goes out before any listener runs. A
 programmatic bus subscriber therefore sees only events raised through `events@1` by a module (for
 example `migrations.applied`), never an event a pipeline step emitted.

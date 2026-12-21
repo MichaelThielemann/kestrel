@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { boot as bootKestrel, checkBoot, defineModule, KestrelBootError } from "@michaelthielemann/kestrel";
 import type { ContentDocument } from "@michaelthielemann/kestrel-contracts/content";
-import { PERSISTENCE, type Document } from "@michaelthielemann/kestrel-contracts/persistence";
+import { PERSISTENCE, type Document } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { createContext, type Context, type Step, type StepFactory } from "@michaelthielemann/kestrel/context";

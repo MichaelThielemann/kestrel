@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import sharp from "sharp";
-import type { Schema } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import { isErr, type Result } from "@michaelthielemann/kestrel/result";
 import type { Config, ImagesDeps, Job, Variant } from "./types.ts";
 import type { Env, State } from "./env.ts";
 import { DEFAULT_MAX_ATTEMPTS, publicTreeOf } from "./helpers.ts";
-import { FRAMING, HIDDEN, ITEMS, JOBS, PRUNED, PRUNED_SCHEMA, RETIRED, RETIRED_SCHEMA, SIZES, VARIANTS, VARIANTS_SCHEMA } from "./collections.ts";
+import { FRAMING, HIDDEN, ITEMS, JOBS, PRUNED, PRUNED_SCHEMA, RETIRED, RETIRED_SCHEMA, SIZES, VARIANT_INDEXES, VARIANTS, VARIANTS_SCHEMA } from "./collections.ts";
 import { render, type Renderer } from "./generate.ts";
 import { DEFAULT_SIZES, mergeSizes, type Size } from "./sizes.ts";
 
@@ -28,7 +28,7 @@ export async function prepareEnv(config: Config, deps: ImagesDeps, now: () => nu
     [ITEMS, { mediaId: { type: "string", unique: true }, writer: "string", writerUntil: "number", request: "string", redo: "boolean", updatedAt: "number" }],
   ];
   for (const [collection, schema] of collections) {
-    const prepared = await db.ensureCollection(collection, schema);
+    const prepared = await db.ensureCollection(collection, schema, collection === VARIANTS ? { indexes: VARIANT_INDEXES } : undefined);
     if (isErr(prepared)) throw new Error(`images/default: cannot prepare collection "${collection}": ${prepared.error.message}`);
   }
 

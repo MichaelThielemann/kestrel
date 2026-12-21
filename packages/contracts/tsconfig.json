@@ -21,7 +21,7 @@
     "src/insights.contract.test.ts",
     "src/media.contract.test.ts",
     "src/migrations.contract.test.ts",
-    "src/persistence.contract.test.ts",
+    "src/persistence2.contract.test.ts",
     "src/renderer.contract.test.ts",
     "src/revisions.contract.test.ts",
     "src/site.contract.test.ts",

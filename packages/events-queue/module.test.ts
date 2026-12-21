@@ -7,7 +7,7 @@ import { boot, defineModule, definePipeline, KestrelBootError, silentLogger } fr
 import { EVENTS, type EventData } from "@michaelthielemann/kestrel-contracts/events";
 import { withEventIdentity } from "@michaelthielemann/kestrel-contracts/helpers/events.envelope";
 import { eventDeliveryStepTests, type EventDeliveryFixture } from "@michaelthielemann/kestrel-contracts/events.steps.contract.test";
-import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
+import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { createContext, type Context } from "@michaelthielemann/kestrel/context";
@@ -80,9 +80,9 @@ function run(steps: string[], input: Record<string, unknown>, instance: unknown)
 }
 
 describe("events/queue module shape", () => {
-  it("does not provide events@1 and requires persistence@1 and events@1", () => {
+  it("does not provide events@1 and requires persistence@2 and events@1", () => {
     expect(module.provides).toEqual([]);
-    expect(module.requires.map((c) => c.name).sort()).toEqual(["events@1", "persistence@1"]);
+    expect(module.requires.map((c) => c.name).sort()).toEqual(["events@1", "persistence@2"]);
   });
 
   it("teardown stops the worker the hook started", async () => {

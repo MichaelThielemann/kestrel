@@ -12,7 +12,7 @@ keep the source format (JPEG for a type sharp cannot re-encode as itself, e.g. H
 This module requires `media@1` (`@michaelthielemann/kestrel-contracts/media`) and reads media only
 through it: whether an item exists and is ready, its type, the type the provider publishes it with,
 its size, stored dimensions, folder and display name, and its bytes. It never reads another module's
-collection or a storage key of the original. The module's setup wraps the `persistence@1` handle
+collection or a storage key of the original. The module's setup wraps the `persistence@2` handle
 with `ownedPersistence` before `createImages` ever sees it, so the only handle the implementation
 holds reaches `images_sizes`, `images_variants`, `images_jobs`, `images_retired`, `images_pruned`, `images_hidden`, `images_framing` and `images_items` (`COLLECTIONS`),
 and any other collection is a wiring error that names this module. Boot fails when no active module provides `media@1`
@@ -591,7 +591,7 @@ A build that bundles these libraries is subject to those licences when it is pas
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
-`@michaelthielemann/kestrel-images-default` – module `images/default`: provides no contract; requires `blobstore@1`, `persistence@1`, `media@1`; optional `events@1`.
+`@michaelthielemann/kestrel-images-default` – module `images/default`: provides no contract; requires `blobstore@1`, `persistence@2`, `media@1`; optional `events@1`.
 
 | Config | Type | Required | Default |
 |---|---|---|---|

@@ -2,7 +2,7 @@
 Outbox delivery for event-trigger pipelines: `events@1` stays the bus
 (`@michaelthielemann/kestrel-events-inmemory`), and this module delivers to pipelines instead of
 the bus delivering to programmatic handlers. `emit` writes one row per pipeline subscribed to the
-event to `events_queue` (via `persistence@1`) and returns without touching the bus; an event
+event to `events_queue` (via `persistence@2`) and returns without touching the bus; an event
 nobody subscribes to writes nothing. An in-process worker claims due rows every `pollMs` and runs
 each row's own pipeline with a frozen copy of the payload, then marks the row `done`. A failing
 run counts an attempt for that row alone and requeues it after `backoffSeconds[attempt - 1]` (the
@@ -204,7 +204,7 @@ them a head start the other processes' lanes never would.
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
-`@michaelthielemann/kestrel-events-queue` – module `events/queue`: provides no contract; requires `persistence@1`, `events@1`; provides the event trigger hook.
+`@michaelthielemann/kestrel-events-queue` – module `events/queue`: provides no contract; requires `persistence@2`, `events@1`; provides the event trigger hook.
 
 | Config | Type | Required | Default |
 |---|---|---|---|

@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FIELD_STORAGE } from "@michaelthielemann/kestrel-content-default/impl";
-import type { FieldType } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { FieldType } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createPersistenceSqlite } from "@michaelthielemann/kestrel-persistence-sqlite/impl";
 import { runDataStep } from "./data.ts";
 import { columnTypeFindings, CONTENT_FIELD_STORAGE, storageTypeOf } from "./dataColumnType.ts";

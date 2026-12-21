@@ -3,7 +3,7 @@ import type { Content, ContentDocument } from "@michaelthielemann/kestrel-contra
 import { satisfiesFilter } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
 import { err, failure, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
-import type { Document, Filter, Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Document, Filter, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { defaultLocaleKey, localeKeys, PATHS_MOVED, routesHash, tailOf, type Mounts, type Move, type Route, type RoutesConfig } from "./routes.ts";
 import {
@@ -192,7 +192,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
   async function all<T extends Document>(collection: string, filter: Filter): Promise<T[]> {
     const out: T[] = [];
     for (let offset = 0; ; offset += CHUNK) {
-      const page = need(await db.findMany<T>(collection, filter, { sort: { id: "asc" }, limit: CHUNK, offset }), "persistence@1");
+      const page = need(await db.findMany<T>(collection, filter, { sort: { id: "asc" }, limit: CHUNK, offset }), "persistence@2");
       out.push(...page.items);
       if (page.items.length < CHUNK) return out;
     }
@@ -200,37 +200,37 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
 
   async function byIds<T extends Document>(collection: string, ids: readonly string[]): Promise<T[]> {
     const out: T[] = [];
-    for (const part of chunks(ids)) out.push(...need(await db.findMany<T>(collection, { id: { in: part } }, { limit: part.length }), "persistence@1").items);
+    for (const part of chunks(ids)) out.push(...need(await db.findMany<T>(collection, { id: { in: part } }, { limit: part.length }), "persistence@2").items);
     return out;
   }
 
   async function replaceRows<T extends Document>(collection: string, removed: readonly string[], created: readonly T[]): Promise<void> {
-    for (const part of chunks(removed)) need(await db.deleteMany(collection, { id: { in: part } }), "persistence@1");
+    for (const part of chunks(removed)) need(await db.deleteMany(collection, { id: { in: part } }), "persistence@2");
     for (const part of chunks(created)) {
       const written = await db.createMany<T>(collection, part);
       if (!written.ok && written.error.code === "CONFLICT") throw new Abort(failure("CONFLICT", "site/default: a path was claimed concurrently; save again", { cause: written.error }));
-      need(written, "persistence@1");
+      need(written, "persistence@2");
     }
   }
 
   async function readSeq(): Promise<number> {
-    const row = need(await db.findOne<MetaRow>(META, { id: "seq" }), "persistence@1");
+    const row = need(await db.findOne<MetaRow>(META, { id: "seq" }), "persistence@2");
     return row?.value ?? 0;
   }
 
   async function takeSeq(): Promise<number> {
-    const row = need(await db.findOne<MetaRow>(META, { id: "seq" }), "persistence@1");
+    const row = need(await db.findOne<MetaRow>(META, { id: "seq" }), "persistence@2");
     const value = (row?.value ?? 0) + 1;
-    if (row) need(await db.updateOne<MetaRow>(META, "seq", { value }), "persistence@1");
-    else need(await db.createOne<MetaRow>(META, { id: "seq", hash: null, value, ref: null }), "persistence@1");
+    if (row) need(await db.updateOne<MetaRow>(META, "seq", { value }), "persistence@2");
+    else need(await db.createOne<MetaRow>(META, { id: "seq", hash: null, value, ref: null }), "persistence@2");
     return value;
   }
 
   async function writeRun(runId: string | null, touched: readonly string[], moves: readonly Move[], seq: number): Promise<void> {
     const id = runId ?? randomUUID();
-    const existing = runId === null ? null : need(await db.findOne<RunRow>(RUNS, { id }), "persistence@1");
+    const existing = runId === null ? null : need(await db.findOne<RunRow>(RUNS, { id }), "persistence@2");
     if (!existing) {
-      need(await db.createOne<RunRow>(RUNS, { id, runId, seq, touched: [...touched], moves: [...moves], announced: false, at: now() }), "persistence@1");
+      need(await db.createOne<RunRow>(RUNS, { id, runId, seq, touched: [...touched], moves: [...moves], announced: false, at: now() }), "persistence@2");
       return;
     }
     const merged = new Map<string, Move>();
@@ -240,7 +240,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
       merged.set(key, { ...move, from: before ? before.from : move.from, seq });
     }
     const combined = [...merged.values()].filter((m) => m.from !== m.to);
-    need(await db.updateOne<RunRow>(RUNS, id, { seq, touched: [...new Set([...existing.touched, ...touched])], moves: combined, announced: false }), "persistence@1");
+    need(await db.updateOne<RunRow>(RUNS, id, { seq, touched: [...new Set([...existing.touched, ...touched])], moves: combined, announced: false }), "persistence@2");
   }
 
   async function readBases(type: string, id: string): Promise<Base[] | null> {
@@ -319,7 +319,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     const out: Mounts = {};
     for (const [type, route] of Object.entries(config.routes)) {
       if (!route.mount) continue;
-      out[type] = need(await db.findOne<MetaRow>(META, { id: `mount:${type}` }), "persistence@1")?.ref ?? null;
+      out[type] = need(await db.findOne<MetaRow>(META, { id: `mount:${type}` }), "persistence@2")?.ref ?? null;
     }
     return out;
   }
@@ -327,10 +327,10 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
   async function writeMounts(mounts: Mounts): Promise<void> {
     for (const [type, ref] of Object.entries(mounts)) {
       const id = `mount:${type}`;
-      const row = need(await db.findOne<MetaRow>(META, { id }), "persistence@1");
+      const row = need(await db.findOne<MetaRow>(META, { id }), "persistence@2");
       if (row) {
-        if (row.ref !== ref) need(await db.updateOne<MetaRow>(META, id, { ref }), "persistence@1");
-      } else need(await db.createOne<MetaRow>(META, { id, hash: null, value: null, ref }), "persistence@1");
+        if (row.ref !== ref) need(await db.updateOne<MetaRow>(META, id, { ref }), "persistence@2");
+      } else need(await db.createOne<MetaRow>(META, { id, hash: null, value: null, ref }), "persistence@2");
     }
   }
 
@@ -620,7 +620,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     try {
       await patchMemory(row.touched);
       if (events && row.moves.length > 0) for (const part of chunks(row.moves)) await events.emit(PATHS_MOVED, { moves: part });
-      need(await db.updateOne<RunRow>(RUNS, row.id, { announced: true }), "persistence@1");
+      need(await db.updateOne<RunRow>(RUNS, row.id, { announced: true }), "persistence@2");
       return true;
     } catch (e) {
       logger.error("site/default: announcing path changes failed; site.resumePaths retries", { run: row.runId, seq: row.seq, error: e instanceof Abort ? e.error.message : e instanceof Error ? e.message : String(e) });
@@ -633,13 +633,13 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
   async function announceDue(runId: string | null): Promise<number> {
     let announced = 0;
     if (runId !== null) {
-      const own = need(await db.findOne<RunRow>(RUNS, { id: runId }), "persistence@1");
+      const own = need(await db.findOne<RunRow>(RUNS, { id: runId }), "persistence@2");
       if (own && !own.announced && (await handle(own))) announced++;
     }
     const cutoff = now() - ANNOUNCE_GRACE_MS;
     let after = -1;
     for (;;) {
-      const pending = need(await db.findMany<RunRow>(RUNS, { announced: false, seq: { gt: after } }, { sort: { seq: "asc" }, limit: 100 }), "persistence@1").items;
+      const pending = need(await db.findMany<RunRow>(RUNS, { announced: false, seq: { gt: after } }, { sort: { seq: "asc" }, limit: 100 }), "persistence@2").items;
       for (const row of pending) {
         after = row.seq;
         const due = row.runId === null || row.at < bootedAt || row.at <= cutoff;
@@ -655,9 +655,9 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     await apply(diff(plan.docs, plan.claims, rows), runId, plan.previous);
     await writeMounts(plan.mounts);
     const hash = routesHash(config, model);
-    const meta = need(await db.findOne<MetaRow>(META, { id: "routes" }), "persistence@1");
-    if (meta) need(await db.updateOne<MetaRow>(META, "routes", { hash }), "persistence@1");
-    else need(await db.createOne<MetaRow>(META, { id: "routes", hash, value: null, ref: null }), "persistence@1");
+    const meta = need(await db.findOne<MetaRow>(META, { id: "routes" }), "persistence@2");
+    if (meta) need(await db.updateOne<MetaRow>(META, "routes", { hash }), "persistence@2");
+    else need(await db.createOne<MetaRow>(META, { id: "routes", hash, value: null, ref: null }), "persistence@2");
     return { indexed: new Set(rows.map((r) => docKey(r.type, r.docId))).size, conflicts };
   }
 
@@ -665,14 +665,14 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     const baseSeq = await readSeq();
     const docs = await all<DocRow>(DOCS, {});
     const claims = await all<ClaimRow>(PATHS, {});
-    const previous = need(await db.findOne<MetaRow>(META, { id: "routes" }), "persistence@1") !== null;
+    const previous = need(await db.findOne<MetaRow>(META, { id: "routes" }), "persistence@2") !== null;
     const bases = await readAllBases();
     const mounts = contentMounts(await storedMounts());
     return { baseSeq, previous, bases, docs, claims, mounts };
   }
 
   async function replan(stale: RebuildPlan): Promise<RebuildPlan> {
-    const runs = need(await db.findMany<RunRow>(RUNS, { seq: { gt: stale.baseSeq } }), "persistence@1").items;
+    const runs = need(await db.findMany<RunRow>(RUNS, { seq: { gt: stale.baseSeq } }), "persistence@2").items;
     const keys = new Set(runs.flatMap((r) => r.touched));
     if (keys.size === 0) return { ...stale, baseSeq: await readSeq() };
     const inKeys = (type: string, docId: string) => keys.has(docKey(type, docId));
@@ -686,7 +686,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     const docs = [...stale.docs.filter((r) => !inKeys(r.type, r.docId)), ...(await byIds<DocRow>(DOCS, [...keys].flatMap((k) => locales.map((l) => `${k}/${l}`))))];
     const docIds = [...new Set([...keys].map((k) => k.slice(k.indexOf("/") + 1)))];
     const fresh: ClaimRow[] = [];
-    for (const part of chunks(docIds)) fresh.push(...need(await db.findMany<ClaimRow>(PATHS, { docId: { in: part } }), "persistence@1").items);
+    for (const part of chunks(docIds)) fresh.push(...need(await db.findMany<ClaimRow>(PATHS, { docId: { in: part } }), "persistence@2").items);
     const claims = [...stale.claims.filter((c) => !inKeys(c.type, c.docId)), ...fresh.filter((c) => inKeys(c.type, c.docId))];
     return { baseSeq: await readSeq(), previous: stale.previous, bases, docs, claims, mounts: contentMounts(await storedMounts()) };
   }
@@ -718,9 +718,9 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
       [RUNS, RUN_SCHEMA],
       [META, META_SCHEMA],
     ] as const) {
-      need(await db.ensureCollection(name, schema), "persistence@1");
+      need(await db.ensureCollection(name, schema), "persistence@2");
     }
-    const meta = need(await db.findOne<MetaRow>(META, { id: "routes" }), "persistence@1");
+    const meta = need(await db.findOne<MetaRow>(META, { id: "routes" }), "persistence@2");
     if (meta?.hash !== routesHash(config, model) || (await drifted())) {
       const report = await write(await plan(), null);
       if (report.conflicts.length > 0) logger.error("site/default: paths rebuilt with conflicts; each losing document keeps no path until its slug changes", { conflicts: report.conflicts });
@@ -762,7 +762,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     resume: () =>
       guarded(async () => {
         const announced = await announceDue(null);
-        const pruned = need(await db.deleteMany(RUNS, { announced: true, at: { lt: now() - RUN_RETENTION_MS } }), "persistence@1");
+        const pruned = need(await db.deleteMany(RUNS, { announced: true, at: { lt: now() - RUN_RETENTION_MS } }), "persistence@2");
         return { announced, pruned };
       }),
 

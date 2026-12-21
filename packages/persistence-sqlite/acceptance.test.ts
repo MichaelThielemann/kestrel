@@ -64,9 +64,9 @@ describe("a forced failure inside the group stores nothing", () => {
     );
     expect(result.status).toBe(503);
     expect(result.code).toBe("TRANSIENT");
-    expect((expectOk(await db.findMany("notes", {}))).total).toBe(0);
-    expect((expectOk(await db.findMany("notes_index", {}))).total).toBe(0);
-    expect((expectOk(await db.findMany("notes_queue", {}))).total).toBe(0);
+    expect((expectOk(await db.findMany("notes", {}, { withTotal: true }))).total).toBe(0);
+    expect((expectOk(await db.findMany("notes_index", {}, { withTotal: true }))).total).toBe(0);
+    expect((expectOk(await db.findMany("notes_queue", {}, { withTotal: true }))).total).toBe(0);
     db.close();
     cleanup();
   });
@@ -84,8 +84,8 @@ describe("a forced failure inside the group stores nothing", () => {
       },
     );
     expect(result.status).toBe(503);
-    expect((expectOk(await db.findMany("notes", {}))).total).toBe(1);
-    expect((expectOk(await db.findMany("notes_index", {}))).total).toBe(0);
+    expect((expectOk(await db.findMany("notes", {}, { withTotal: true }))).total).toBe(1);
+    expect((expectOk(await db.findMany("notes_index", {}, { withTotal: true }))).total).toBe(0);
     db.close();
     cleanup();
   });

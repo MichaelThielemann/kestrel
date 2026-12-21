@@ -13,7 +13,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { err } from "@michaelthielemann/kestrel/result";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
-import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { runCli } from "./cli-run.ts";
 import { importInstalled } from "./installed.ts";
 import { runMigrateStep, type MigrateReport } from "./migrate.ts";
@@ -683,7 +683,7 @@ describe("kestrel upgrade migrate on the 5.8.1 data", () => {
       [
         'import { z } from "zod";',
         'import { defineModule } from "@michaelthielemann/kestrel/defineModule";',
-        'import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";',
+        'import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";',
         "export default defineModule({",
         '  name: "sanitize/html", provides: [], requires: [PERSISTENCE], configSchema: z.object({ strict: z.boolean() }).strict(),',
         "  async setup(_config, deps) { return deps.get(PERSISTENCE); },",
@@ -733,7 +733,7 @@ describe("kestrel upgrade migrate on the 5.8.1 data", () => {
       [
         'import { z } from "zod";',
         'import { defineModule } from "@michaelthielemann/kestrel/defineModule";',
-        'import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";',
+        'import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";',
         "export default defineModule({",
         '  name: "sanitize/needy", provides: [], requires: [PERSISTENCE], configSchema: z.object({}).strict(),',
         "  async setup(_config, deps) { return deps.get(PERSISTENCE); },",

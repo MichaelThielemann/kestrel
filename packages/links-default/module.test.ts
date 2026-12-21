@@ -4,7 +4,7 @@ import type { Identity } from "@michaelthielemann/kestrel-contracts/authn";
 import { AUTHZ, type Authz } from "@michaelthielemann/kestrel-contracts/authz";
 import type { Content, ContentDocument, ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
-import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
+import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import type { Manifest } from "@michaelthielemann/kestrel";

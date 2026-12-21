@@ -153,7 +153,7 @@ function unverifiedGuidance(noBootTier: boolean, unchecked: readonly UncheckedPi
 async function offerGate(ctx: InternalRuleContext): Promise<{ unmet: string[]; unverified: boolean; noBootTier: boolean; unchecked: readonly UncheckedPipeline[]; issues: readonly LoadIssue[] }> {
   const unmet: string[] = [];
   if (!ctx.project.input.config.triggers.some((t) => "event" in t)) unmet.push("no event trigger to move to the queue");
-  if (!ctx.project.input.modules.some((m) => m.provides.some((c) => c.name === "persistence@1"))) unmet.push("no loaded module provides persistence@1");
+  if (!ctx.project.input.modules.some((m) => m.provides.some((c) => c.name === "persistence@1" || c.name === "persistence@2"))) unmet.push("no loaded module provides persistence");
   const sqlite = moduleEntry(ctx, "persistence-sqlite");
   if (sqlite !== undefined && isRecord(sqlite.config) && sqlite.config.file === ":memory:") unmet.push("persistence-sqlite's file is :memory:; a queue that vanishes on restart gains nothing");
   if ((await eventPayloadRule.check(ctx)).length > 0) unmet.push("an open steps/closed-event-input finding exists");

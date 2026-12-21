@@ -1,5 +1,5 @@
 # persistence/sqlite
-`persistence@1` on top of Node's built-in `node:sqlite` (no native dependency). One table per
+`persistence@2` on top of Node's built-in `node:sqlite` (no native dependency). One table per
 collection, `id TEXT PRIMARY KEY`, columns from the schema (`boolean` as 0/1, `json` as text).
 `ensureCollection` adds missing columns to existing tables; it never drops or retypes them. It refuses a field
 whose column is stored with a type SQLite compares as text while the field is declared as a number or boolean, or
@@ -20,6 +20,16 @@ declared as `{ type, unique: true }` gets a `UNIQUE INDEX` (`<collection>_<field
 stays repeatable, as in SQLite); the index is dropped again when the declaration goes. Existing rows
 that already share a value make `ensureCollection` throw (collection, field, value, count) – boot
 fails instead of running on data the index cannot cover.
+A collection's owner declares secondary indexes with `ensureCollection(name, schema, { indexes: [["a", "b"]] })`. Each
+becomes `CREATE INDEX <collection>_idx_<12 hex digits of the SHA-256 of the JSON field list>` over those columns, and
+a name of that exact form is the only kind this module ever drops: when a call that passes `indexes` no longer lists
+one and every column of it is in the call's `schema`. A call without `indexes`, such as the partial-schema calls of
+`kestrel upgrade data`, touches none, and `indexes: []` drops the last one. Unique indexes
+(`<collection>_<field>_unique`) are managed by the `unique` declaration alone. An index is built once, outside any
+atomic scope, while the collection is ensured: milliseconds for thousands of rows, and a warning with the collection
+and the duration is logged when one build takes longer than a second. 6.x ignores these indexes, so going back needs
+no conversion. A query uses an index only on a prefix of its fields; a `LIKE` on a leading `%` and a sort over fields
+that are not a prefix still scan.
 Config: `{ file: "./data/kestrel.db", busyTimeoutMs?: 5000, cacheSizeMiB?: 32 }` or `file: ":memory:"`. Directories are
 created on setup.
 
@@ -31,8 +41,8 @@ process crash cannot corrupt the database, only the last transactions can be los
 loses power – pair it with `backup/blobstore` or `replication/sqlite` rather than with `FULL`.
 
 **Page cache.** `cacheSizeMiB` (integer, 1 to 4096, unset by default) sets `PRAGMA cache_size = -<cacheSizeMiB * 1024>`
-on the connection. Without it SQLite keeps its default of about 2 MiB and no pragma is issued. Collections have no
-secondary indexes, so a filter on a non-unique field scans the table. Scans get faster only when the cache holds
+on the connection. Without it SQLite keeps its default of about 2 MiB and no pragma is issued. A filter on a non-unique field
+scans the table unless the module that owns the collection declared an index on it. Scans get faster only when the cache holds
 the scanned tables completely: then repeated scans are served from memory instead of being read from the file
 again. A cache smaller than the table gains nothing and a scan can even run slower than with the default, because
 every scan evicts the pages it needs next. The price is resident memory of up to the cache size (pages are cached
@@ -60,7 +70,7 @@ the boot with `invalid-module-config`. The instance reports the choice as `exclu
 `persistence.snapshot`; see "One process per database file" in `docs/configuration.md` of the
 kestrel repository for the restart behaviour after an unclean stop.
 
-Every `persistence@1` method returns a `Result`. A `SQLITE_BUSY`/`SQLITE_LOCKED` after the busy
+Every `persistence@2` method returns a `Result`. A `SQLITE_BUSY`/`SQLITE_LOCKED` after the busy
 timeout is `Err(TRANSIENT)` (503, `retryable`, `details.retryAfterSeconds: 1`), a
 `UNIQUE constraint failed` is `Err(CONFLICT)` (409) – `createOne` with an id that already exists
 included; for a unique field the error carries `details: { collection, field }` and applies to
@@ -186,7 +196,7 @@ Not included: migrations beyond adding columns, savepoints or nested groups, ful
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
-`@michaelthielemann/kestrel-persistence-sqlite` – module `persistence/sqlite`: provides `persistence@1`.
+`@michaelthielemann/kestrel-persistence-sqlite` – module `persistence/sqlite`: provides `persistence@2`.
 
 | Config | Type | Required | Default |
 |---|---|---|---|

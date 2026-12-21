@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Document } from "../persistence.ts";
+import type { Document } from "../persistence2.ts";
 import { err, failure, ok } from "../errors.ts";
 import { createFakePersistence } from "../testing/fakePersistence.ts";
 import { expectErr, expectOk } from "../testing/result.ts";
@@ -56,7 +56,7 @@ describe("eachPage", () => {
     const db = await store(4);
     const find = vi.spyOn(db, "findMany");
     expectOk(await eachPage<Row>(db, "rows", { pageSize: 3 }, () => ok()));
-    expect(find.mock.calls.map((call) => call[2])).toEqual([{ sort: { id: "asc" }, limit: 3, withTotal: false }, { sort: { id: "asc" }, limit: 3, withTotal: false }]);
+    expect(find.mock.calls.map((call) => call[2])).toEqual([{ sort: { id: "asc" }, limit: 3 }, { sort: { id: "asc" }, limit: 3 }]);
   });
 
   it("returns the error of a page unchanged and visits no later page", async () => {

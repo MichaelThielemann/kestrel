@@ -1,6 +1,6 @@
 # workflow/default
 
-**What.** `workflow@1` on `persistence@1` and `content@1`: a declarative state machine per collection
+**What.** `workflow@1` on `persistence@2` and `content@1`: a declarative state machine per collection
 over an `enum` status field of the documents, with a permission per transition, conditions, a history
 of every transition and transitions planned for a later time.
 
@@ -157,7 +157,7 @@ and records it under the default locale.
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
-`@michaelthielemann/kestrel-workflow-default` – module `workflow/default`: provides `workflow@1`; requires `persistence@1`, `content@1`; optional `events@1`, `authz@1`.
+`@michaelthielemann/kestrel-workflow-default` – module `workflow/default`: provides `workflow@1`; requires `persistence@2`, `content@1`; optional `events@1`, `authz@1`.
 
 | Config | Type | Required | Default |
 |---|---|---|---|

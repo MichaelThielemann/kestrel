@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { contentContractTests } from "@michaelthielemann/kestrel-contracts/content.contract.test";
-import type { Document } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Document } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";

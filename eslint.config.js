@@ -160,7 +160,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ["packages/*/*.interleaving.test.ts", "packages/*/*.permanence.test.ts"],
+    files: ["packages/*/*.interleaving.test.ts", "packages/*/*.permanence.test.ts", "packages/*/*.indexes.test.ts"],
     rules: {
       "no-restricted-imports": "off",
     },

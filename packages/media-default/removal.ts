@@ -1,4 +1,4 @@
-import type { Document } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Document } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { err, failure, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Runtime } from "./runtime.ts";
 import type { MediaError, MediaItem } from "./types.ts";

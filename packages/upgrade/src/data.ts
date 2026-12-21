@@ -8,7 +8,7 @@ import { pathToFileURL } from "node:url";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import { isErr } from "@michaelthielemann/kestrel/result";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
-import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { localizedColumn } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
 import { OFFLINE_COMMAND, refusalOf, runShapeMigrations } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import { err, failure } from "@michaelthielemann/kestrel-contracts/errors";

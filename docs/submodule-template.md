@@ -51,7 +51,7 @@ Nothing else.
 ```ts
 import { z } from "zod";
 import { AUTHN, type Authn } from "@michaelthielemann/kestrel-contracts/authn";
-import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
+import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
@@ -158,7 +158,7 @@ event-trigger pipelines is a separate module's job (also `events-queue`, an outb
 
 ```ts
 import type { Authn, AuthnError, Session } from "@michaelthielemann/kestrel-contracts/authn";
-import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { createHash, scrypt, timingSafeEqual, randomBytes } from "node:crypto";   // or argon2 as a package.json dep
 
@@ -203,9 +203,9 @@ export async function createAuthnMulti(config: Config, db: Persistence): Promise
 }
 ```
 
-Note: `authn_users` and `passwordHash` are decisions made by *this* submodule. `persistence@1`
+Note: `authn_users` and `passwordHash` are decisions made by *this* submodule. `persistence@2`
 knows nothing about them. A different authn submodule is free to use a different schema. Every
-async contract method returns `Result<T, E>` (`contracts.md`); an `Err` from `persistence@1`
+async contract method returns `Result<T, E>` (`contracts.md`); an `Err` from `persistence@2`
 (`TRANSIENT`) is passed through unchanged (`if (isErr(x)) return x;`), wrong credentials are
 `Ok(null)`, never an `Err` — only `throw` is reserved for wiring errors.
 
@@ -280,8 +280,8 @@ steps, the example's pipelines); never edit it by hand, CI compares it.
 
 ```
 # authn/multi
-Multi-user login with username or email plus password. Sessions via token in persistence@1.
-Requires persistence@1. Creates collections authn_users and authn_sessions; `bootstrap` creates
+Multi-user login with username or email plus password. Sessions via token in persistence@2.
+Requires persistence@2. Creates collections authn_users and authn_sessions; `bootstrap` creates
 the first user. Steps for user management (createUser, setPassword, deactivateUser …).
 Not included: self-service registration, password reset (own pipelines).
 ```

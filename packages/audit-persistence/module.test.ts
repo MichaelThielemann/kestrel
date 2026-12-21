@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PERSISTENCE, type Filter } from "@michaelthielemann/kestrel-contracts/persistence";
+import { PERSISTENCE, type Filter } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { withEventIdentity } from "@michaelthielemann/kestrel-contracts/helpers/events.envelope";

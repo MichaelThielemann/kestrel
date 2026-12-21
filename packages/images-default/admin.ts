@@ -1,4 +1,4 @@
-import type { Filter } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Filter } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Runtime } from "./runtime.ts";

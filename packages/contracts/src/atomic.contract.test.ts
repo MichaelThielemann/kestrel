@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AtomicScope } from "@michaelthielemann/kestrel/atomic";
-import type { Document, Persistence } from "./persistence.ts";
+import type { Document, Persistence } from "./persistence2.ts";
 import { expectOk } from "./testing/result.ts";
 
 interface Row extends Document {
@@ -38,7 +38,7 @@ async function holdStore(scope: AtomicScope): Promise<{ release: () => void; hol
   return { release: release.open, holder };
 }
 
-/** The shared suite a `persistence@1` provider that also exposes an `AtomicScope` must pass, against a fresh fixture per test. */
+/** The shared suite a `persistence@2` provider that also exposes an `AtomicScope` must pass, against a fresh fixture per test. */
 export function atomicScopeTests(make: () => Promise<AtomicScopeFixture>): void {
   describe("atomic scope", () => {
     it("a committed scope's writes are visible afterwards", async () => {

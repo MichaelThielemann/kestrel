@@ -1,4 +1,4 @@
-import type { Document } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Document } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { formatPath, reservedMatch, tailOf, type Mounts, type Move, type RoutesConfig } from "./routes.ts";
 
 export const DOCS = "site_docs";

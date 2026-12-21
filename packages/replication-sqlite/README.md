@@ -208,7 +208,7 @@ teardown would otherwise have to take it, and so does a snapshot whose upload ha
 Config: `file`, `prefix`, `checkpointBytes`/`checkpointSeconds`,
 `snapshotSeconds` (24 h), `retentionSeconds` (48 h; the newest generation is always kept),
 `restoreOnStart` (rebuild the file from the replica when missing). This module declares
-`before: [persistence@1]`, so it is set up before `persistence-sqlite` by declaration, regardless
+`before: [persistence@2]`, so it is set up before `persistence-sqlite` by declaration, regardless
 of where either module sits in `kestrel.config.modules`. If the file already exists and holds
 a restore point when `setup()` runs, was not itself just restored, and was created during this very
 boot (judged by birth time against the start of this boot; where the file system reports none, a

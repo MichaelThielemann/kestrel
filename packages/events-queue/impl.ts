@@ -2,7 +2,7 @@ import { hostname } from "node:os";
 import type { EventData } from "@michaelthielemann/kestrel-contracts/events";
 import { relaySummary } from "@michaelthielemann/kestrel-contracts/helpers/events.envelope";
 import type { DeliveryStatus, RelayEntry, RelayReport } from "@michaelthielemann/kestrel-contracts/events.steps";
-import type { Document, Filter, Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Document, Filter, Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { EventEntry } from "@michaelthielemann/kestrel/defineModule";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
@@ -12,6 +12,7 @@ import { createRunWatch, RUN_TIMED_OUT, type BlockedRun } from "./runTimeout.ts"
 export type { BlockedRun } from "./runTimeout.ts";
 
 export const QUEUE = "events_queue";
+const QUEUE_INDEXES = [["state", "lane", "availableAt"], ["pipeline", "state"]];
 
 export type QueueState = "pending" | "running" | "done" | "dead";
 
@@ -208,7 +209,7 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
     coalesceKey: { type: "string", unique: true },
     originKey: "string",
     lane: "string",
-  });
+  }, { indexes: QUEUE_INDEXES });
   if (isErr(ensured)) throw new Error(`events/queue: cannot create the queue collection: ${ensured.error.message}`);
 
   const migrated = await db.updateMany<QueueRow>(QUEUE, { lane: null }, { lane: MAIN_LANE });
@@ -230,7 +231,7 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
       let lastId: string | undefined;
       for (;;) {
         const filter: Filter = lastId === undefined ? { state: { in: [...ACTIVE_STATES] } } : { state: { in: [...ACTIVE_STATES] }, id: { gt: lastId } };
-        const page = await db.findMany<QueueRow>(QUEUE, filter, { sort: { id: "asc" }, limit: DISCOVERY_PAGE, withTotal: false });
+        const page = await db.findMany<QueueRow>(QUEUE, filter, { sort: { id: "asc" }, limit: DISCOVERY_PAGE });
         if (isErr(page)) {
           logger.error("events/queue: cannot scan for a lane an earlier configuration left rows in", { error: page.error.message });
           return [];
@@ -364,7 +365,7 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
 
   async function fanOutUnfanned(): Promise<number> {
     if (!delivery || quiesced) return 0;
-    const stale = await db.findMany<QueueRow>(QUEUE, { pipeline: null, state: { in: ["pending", "running"] } }, { sort: { createdAt: "asc" }, limit: config.batch, withTotal: false });
+    const stale = await db.findMany<QueueRow>(QUEUE, { pipeline: null, state: { in: ["pending", "running"] } }, { sort: { createdAt: "asc" }, limit: config.batch });
     if (isErr(stale)) {
       logger.error("events/queue: cannot list unfanned rows", { error: stale.error.message });
       return 0;
@@ -407,7 +408,7 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
 
   async function reclaimExpiredLocks(scope: Filter): Promise<void> {
     const at = now();
-    const expired = await db.findMany<QueueRow>(QUEUE, { ...scope, state: "running", lockedAt: { lte: at - config.lockTtlSeconds * 1000 } }, { sort: { lockedAt: "asc" }, limit: config.batch, withTotal: false });
+    const expired = await db.findMany<QueueRow>(QUEUE, { ...scope, state: "running", lockedAt: { lte: at - config.lockTtlSeconds * 1000 } }, { sort: { lockedAt: "asc" }, limit: config.batch });
     if (isErr(expired)) throw new Error(expired.error.message);
     let released = 0;
     for (const row of expired.value.items) if ((await reclaimExpired(row, at)) === "released") released++;
@@ -423,7 +424,7 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
     let released = 0;
     let counted = 0;
     for (;;) {
-      const page = await db.findMany<QueueRow>(QUEUE, { state: "running" }, { sort: { lockedAt: "asc" }, limit: config.batch, withTotal: false });
+      const page = await db.findMany<QueueRow>(QUEUE, { state: "running" }, { sort: { lockedAt: "asc" }, limit: config.batch });
       if (isErr(page)) throw new Error(`events/queue: cannot reclaim the running rows left by an earlier process: ${page.error.message}`);
       let changed = 0;
       for (const row of page.value.items) {
@@ -476,7 +477,7 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
     if (!delivery || quiesced) return [];
     const at = now();
     await reclaimExpiredLocks({});
-    const due = await db.findMany<QueueRow>(QUEUE, { state: "pending", pipeline: { ne: null }, lane: MAIN_LANE, availableAt: { lte: at } }, { sort: { availableAt: "asc", createdAt: "asc" }, limit: config.batch, withTotal: false });
+    const due = await db.findMany<QueueRow>(QUEUE, { state: "pending", pipeline: { ne: null }, lane: MAIN_LANE, availableAt: { lte: at } }, { sort: { availableAt: "asc", createdAt: "asc" }, limit: config.batch });
     if (isErr(due)) throw new Error(due.error.message);
     const claimed: Claimed[] = [];
     for (const row of due.value.items) {
@@ -502,7 +503,7 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
     if (!delivery || quiesced) return undefined;
     const at = now();
     await reclaimExpiredLocks({ lane: name });
-    const due = await db.findMany<QueueRow>(QUEUE, { state: "pending", lane: name, availableAt: { lte: at } }, { sort: { availableAt: "asc", createdAt: "asc" }, limit: 1, withTotal: false });
+    const due = await db.findMany<QueueRow>(QUEUE, { state: "pending", lane: name, availableAt: { lte: at } }, { sort: { availableAt: "asc", createdAt: "asc" }, limit: 1 });
     if (isErr(due)) throw new Error(due.error.message);
     const row = due.value.items[0];
     if (!row || quiesced) return undefined;
@@ -771,7 +772,7 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
       return ok({ retried: 1 });
     },
     async listRunning(limit) {
-      const page = await db.findMany<QueueRow>(QUEUE, { state: "running" }, { sort: { lockedAt: "asc" }, limit, withTotal: false });
+      const page = await db.findMany<QueueRow>(QUEUE, { state: "running" }, { sort: { lockedAt: "asc" }, limit });
       if (isErr(page)) return page;
       return ok({ items: page.value.items.map((r) => ({ id: r.id, name: r.name, pipeline: r.pipeline ?? "", lane: r.lane, attempts: r.attempts, lockedAt: r.lockedAt ?? 0, lockedBy: r.lockedBy ?? "", startedAt: typeof r.startedAt === "number" ? r.startedAt : null, createdAt: r.createdAt, runId: r.runId ?? "" })) });
     },

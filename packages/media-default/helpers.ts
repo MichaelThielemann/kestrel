@@ -2,7 +2,7 @@ import { extname, resolve as resolvePath } from "node:path";
 import type { PipelineManifest, PipelineStepManifest } from "@michaelthielemann/kestrel";
 import type { MediaFile, MediaFilesError, MediaFilter } from "@michaelthielemann/kestrel-contracts/media";
 import { mediaTypeEssence, mediaTypeMatches, sniffMediaType } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
-import type { Filter } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Filter } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { err, failure, type KestrelError, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { MediaError, MediaItem, MediaKind, MetadataState, Origin, Provenance, SortField } from "./types.ts";
 import { AVAILABLE, CONTROL_CHARS, MAX_TEXT_CHARS, METADATA_FORMATS, NAMING_STEPS, ORIGINS, READY, REMOVING, SANITIZE_STEP, STORE_HINT, STRIPPABLE_TYPES, TRASHED, UPLOAD_STEPS } from "./constants.ts";

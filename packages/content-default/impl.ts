@@ -5,11 +5,12 @@ import { localeColumnKey, localizedColumn } from "@michaelthielemann/kestrel-con
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { noteRead } from "@michaelthielemann/kestrel/reads";
 import type { Err } from "@michaelthielemann/kestrel/result";
-import type { Document, FieldType as StorageType, Filter, FindOptions, Persistence, PersistenceError, Schema } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Document, FieldType as StorageType, Filter, FindOptions, Persistence, PersistenceError, Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import { deepEqual } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { isGeneratedId } from "@michaelthielemann/kestrel-contracts/helpers/transfer";
 import type { ImportCheck } from "@michaelthielemann/kestrel-contracts/transferContext";
+import { collectionIndexes, type TypeIndexes } from "./indexes.ts";
 
 /** The members every document carries and the system sets: `id`, `createdAt`, `updatedAt`. A filter or sort may name them on any type. */
 export const SYSTEM_FIELDS: ReadonlySet<string> = new Set(["id", "createdAt", "updatedAt"]);
@@ -21,7 +22,7 @@ export const RESERVED_FIELDS: ReadonlySet<string> = new Set(["sortable", "filter
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const ISO_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-/** The `persistence@1` type each content field type is stored as. */
+/** The `persistence@2` type each content field type is stored as. */
 export const FIELD_STORAGE: Readonly<Record<FieldType, StorageType>> = { text: "string", richtext: "string", slug: "string", enum: "string", ref: "string", number: "number", date: "number", boolean: "boolean", json: "json" };
 
 function isCalendarDay(day: string): boolean {
@@ -153,6 +154,8 @@ export type ContentDefault = Content & { guarded: GuardedWrites; imports: Import
 export interface ContentDefaultOptions {
   /** An update that sets a required field to an explicit `null` is refused for fields that are not localized. Default `false`. */
   rejectNullRequired?: boolean;
+  /** Secondary indexes per type, as lists of field names of the model (or `createdAt`, `updatedAt`). An index on a localized field is built for every locale. */
+  indexes?: TypeIndexes;
 }
 
 export async function createContentDefault(model: ContentModel, db: Persistence, now: () => number = Date.now, options: ContentDefaultOptions = {}): Promise<ContentDefault> {
@@ -181,7 +184,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
       if (def.localized) for (const locale of locales) schema[column(field, def, locale)] = stored;
       else schema[field] = stored;
     }
-    const prepared = await db.ensureCollection(name, schema);
+    const prepared = await db.ensureCollection(name, schema, { indexes: collectionIndexes(model, name, options.indexes ?? {}) });
     if (isErr(prepared)) throw new Error(`content/default: cannot prepare collection "${name}": ${prepared.error.message}`);
   }
 
@@ -485,7 +488,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
       const at = locale.value === undefined ? {} : { locale: locale.value };
       const singleType = typeOf(typeName).kind === "single";
       noteRead(singleType ? { kind: "type", type: typeName } : { kind: "query", type: typeName, filter, ...at });
-      const page = await db.findMany<Document>(typeName, toFilter(typeName, filter, locale.value), query);
+      const page = await db.findMany<Document>(typeName, toFilter(typeName, filter, locale.value), { ...query, withTotal: true });
       if (isErr(page)) return page;
       if (!singleType) for (const row of page.value.items) noteRead({ kind: "document", type: typeName, id: row.id, ...at });
       return ok({ items: page.value.items.map((row) => fromRow(typeName, row, locale.value, fallback)), total: page.value.total });

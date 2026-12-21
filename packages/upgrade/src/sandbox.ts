@@ -24,7 +24,7 @@ export interface SandboxResult {
   replaced: readonly string[];
   /** Entries whose config was rewritten to reach only the scratch directory (a table-driven entry, or a `blobstore@1` provider swapped for a stand-in — see `replaced`). */
   rewritten: readonly string[];
-  /** Entries let through unrewritten because they are known-safe (reach nothing but `persistence@1`/`blobstore@1` and need no rewrite) or named in `consent`. */
+  /** Entries let through unrewritten because they are known-safe (reach nothing but `persistence@2`/`blobstore@1` and need no rewrite) or named in `consent`. */
   consented: readonly string[];
   /** Keys of `options.entries` that match no module-list entry, in the order given; a key carrying a `?`/`#` suffix is always one of them. */
   unmatched: readonly string[];
@@ -33,7 +33,7 @@ export interface SandboxResult {
 /**
  * Rewrites the config of kestrel's own storage modules, and of every module `options.entries` names,
  * so their `setup()` reaches only the scratch directory, and reports which other modules would need
- * to run `setup()` outside the sandbox. `setup.only` also carries every known-safe entry (one that reaches nothing but `persistence@1`
+ * to run `setup()` outside the sandbox. `setup.only` also carries every known-safe entry (one that reaches nothing but `persistence@2`
  * or `blobstore@1` and needs no rewrite) plus anything named in `consent`. A module that provides
  * `blobstore@1` but is neither rewritten nor known-safe, such as a network object store, is swapped
  * for a local, filesystem-backed stand-in instead of being left outside the sandbox, so every

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { guardStorage, runShapeMigrations } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
-import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createAuthnMulti, hashPassword, USERS } from "./impl.ts";
 import { storage, USERNAME_KEY } from "./storage.ts";
 

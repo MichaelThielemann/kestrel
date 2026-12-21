@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import type { Document, Filter, Persistence, Schema } from "./persistence.ts";
+import type { Document, Filter, Persistence, Schema } from "./persistence2.ts";
 import { expectErr, expectOk } from "./testing/result.ts";
 
 interface Thing extends Document {
@@ -10,7 +10,7 @@ interface Thing extends Document {
 }
 
 export function persistenceContractTests(make: () => Promise<Persistence>) {
-  describe("persistence@1", () => {
+  describe("persistence@2", () => {
     let db: Persistence;
     beforeEach(async () => {
       db = await make();
@@ -87,10 +87,9 @@ export function persistenceContractTests(make: () => Promise<Persistence>) {
       expect(expectOk(await db.findOne<Thing>("things", { name: "nope" }))).toBeNull();
     });
 
-    it("findMany with empty filter returns everything with total", async () => {
+    it("findMany with empty filter returns everything", async () => {
       expectOk(await seed());
       const page = expectOk(await db.findMany<Thing>("things", {}));
-      expect(page.total).toBe(3);
       expect(page.items.map((d) => d.id).sort()).toEqual(["a", "b", "c"]);
     });
 
@@ -183,10 +182,9 @@ export function persistenceContractTests(make: () => Promise<Persistence>) {
       expect(await idsOf({ n: { in: [] } })).toEqual([]);
     });
 
-    it("findMany sorts, limits and offsets while total stays the full count", async () => {
+    it("findMany sorts, limits and offsets", async () => {
       expectOk(await seed());
       const page = expectOk(await db.findMany<Thing>("things", {}, { sort: { n: "desc" }, limit: 2, offset: 1 }));
-      expect(page.total).toBe(3);
       expect(page.items.map((d) => d.id)).toEqual(["b", "a"]);
     });
 
@@ -211,27 +209,110 @@ export function persistenceContractTests(make: () => Promise<Persistence>) {
     });
 
     describe("withTotal", () => {
-      it("counts every match, not only the page, when it is true or left out", async () => {
+      it("counts every match, not only the page, when it is true", async () => {
         expectOk(await seed());
-        expect(expectOk(await db.findMany<Thing>("things", {}, { limit: 1 })).total).toBe(3);
+        expect(expectOk(await db.findMany<Thing>("things", {}, { limit: 1, withTotal: true })).total).toBe(3);
         expect(expectOk(await db.findMany<Thing>("things", { done: false }, { limit: 1, withTotal: true })).total).toBe(2);
+        expect(expectOk(await db.findMany<Thing>("things", {}, { sort: { n: "desc" }, limit: 2, offset: 1, withTotal: true })).total).toBe(3);
       });
 
-      it("returns the items without a total when it is false", async () => {
+      it("returns the items without a total when it is false or left out", async () => {
         expectOk(await seed());
-        const page = expectOk(await db.findMany<Thing>("things", { done: false }, { sort: { id: "asc" }, limit: 1, withTotal: false }));
-        expect(page.items.map((d) => d.id)).toEqual(["a"]);
-        expect("total" in page).toBe(false);
+        const skipped = expectOk(await db.findMany<Thing>("things", { done: false }, { sort: { id: "asc" }, limit: 1 }));
+        expect(skipped.items.map((d) => d.id)).toEqual(["a"]);
+        expect("total" in skipped).toBe(false);
+        const refused = expectOk(await db.findMany<Thing>("things", { done: false }, { sort: { id: "asc" }, limit: 1 }));
+        expect(refused.items.map((d) => d.id)).toEqual(["a"]);
+        expect("total" in refused).toBe(false);
+        expect("total" in expectOk(await db.findMany<Thing>("things", {}))).toBe(false);
       });
 
       it("types the result by the flag", async () => {
         expectOk(await seed());
-        const counted = expectOk(await db.findMany<Thing>("things", {}));
-        const uncounted = expectOk(await db.findMany<Thing>("things", {}, { withTotal: false }));
+        const counted = expectOk(await db.findMany<Thing>("things", {}, { withTotal: true }));
+        const uncounted = expectOk(await db.findMany<Thing>("things", {}));
         const total: number = counted.total;
         // @ts-expect-error a page requested without a total has none
         void uncounted.total;
         expect(total).toBe(3);
+      });
+    });
+
+    describe("indexes", () => {
+      const schema: Schema = { name: "string", n: "number", done: "boolean", meta: "json" };
+      const names = ["alpha", "beta", "gamma", "delta", "epsilon"];
+      const fill = async (collection: string) => {
+        expectOk(await db.createMany<Document>(collection, names.map((name, i) => ({ id: `r${i}`, name, n: i % 3, done: i % 2 === 0, meta: { i } }))));
+      };
+      const queries: Array<[Filter, { sort?: Record<string, "asc" | "desc">; limit?: number; offset?: number }]> = [
+        [{ name: "beta" }, {}],
+        [{ n: 1, done: false }, { sort: { id: "asc" } }],
+        [{ n: { gte: 1 } }, { sort: { n: "desc", id: "asc" }, limit: 2, offset: 1 }],
+        [{ name: { in: ["alpha", "gamma", "nope"] } }, { sort: { name: "asc" } }],
+        [{ name: { like: "%a" } }, { sort: { name: "asc" } }],
+        [{ done: true }, { sort: { n: "asc", name: "asc" }, limit: 2 }],
+      ];
+
+      it("returns the same results with and without indexes", async () => {
+        expectOk(await db.ensureCollection("plain", schema));
+        expectOk(await db.ensureCollection("indexed", schema, { indexes: [["name"], ["n", "done"], ["done", "n", "name"]] }));
+        await fill("plain");
+        await fill("indexed");
+        for (const [filter, options] of queries) {
+          const plain = expectOk(await db.findMany<Thing>("plain", filter, { ...options, withTotal: true }));
+          const indexed = expectOk(await db.findMany<Thing>("indexed", filter, { ...options, withTotal: true }));
+          expect(indexed).toEqual(plain);
+        }
+      });
+
+      it("accepts the same declaration again, fewer indexes, none and an empty list", async () => {
+        const indexes = [["name"], ["n", "done"]];
+        expectOk(await db.ensureCollection("again", schema, { indexes }));
+        expectOk(await db.ensureCollection("again", schema, { indexes }));
+        expectOk(await db.ensureCollection("again", schema, { indexes: [["name"]] }));
+        expectOk(await db.ensureCollection("again", schema, { indexes: [] }));
+        expectOk(await db.ensureCollection("again", schema));
+        expectOk(await db.createOne("again", { id: "x", name: "x" }));
+        expect(expectOk(await db.findMany("again", { name: "x" })).items).toHaveLength(1);
+      });
+
+      it("keeps the documents and the results when indexes are added to a filled collection", async () => {
+        expectOk(await db.ensureCollection("late", schema));
+        await fill("late");
+        const before = expectOk(await db.findMany<Thing>("late", { n: { gte: 1 } }, { sort: { id: "asc" }, withTotal: true }));
+        expectOk(await db.ensureCollection("late", schema, { indexes: [["n"], ["name", "n"]] }));
+        expect(expectOk(await db.findMany<Thing>("late", { n: { gte: 1 } }, { sort: { id: "asc" }, withTotal: true }))).toEqual(before);
+      });
+
+      it("accepts an index on a unique field and keeps the constraint", async () => {
+        const unique: Schema = { email: { type: "string", unique: true }, name: "string" };
+        expectOk(await db.ensureCollection("people", unique, { indexes: [["email"], ["name", "email"]] }));
+        expectOk(await db.createOne("people", { id: "1", email: "a@x", name: "A" }));
+        expectErr(await db.createOne("people", { id: "2", email: "a@x", name: "B" }), "CONFLICT");
+        expectOk(await db.ensureCollection("people", unique, { indexes: [] }));
+        expectErr(await db.createOne("people", { id: "3", email: "a@x", name: "C" }), "CONFLICT");
+      });
+
+      it("leaves the results of a partial schema call alone", async () => {
+        expectOk(await db.ensureCollection("partial", schema, { indexes: [["name"], ["n"]] }));
+        await fill("partial");
+        expectOk(await db.ensureCollection("partial", { name: "string" }));
+        expectOk(await db.ensureCollection("partial", schema));
+        expect(expectOk(await db.findMany<Thing>("partial", { name: "beta" })).items.map((d) => d.id)).toEqual(["r1"]);
+      });
+
+      it("throws a wiring error for id, an unknown field, an empty list and a repeated field", async () => {
+        await expect(db.ensureCollection("bad", schema, { indexes: [["id"]] })).rejects.toThrow(/id/);
+        await expect(db.ensureCollection("bad", schema, { indexes: [["name", "id"]] })).rejects.toThrow(/id/);
+        await expect(db.ensureCollection("bad", schema, { indexes: [["bogus"]] })).rejects.toThrow(/"bogus"/);
+        await expect(db.ensureCollection("bad", schema, { indexes: [[]] })).rejects.toThrow(/no field/);
+        await expect(db.ensureCollection("bad", schema, { indexes: [["name", "n", "name"]] })).rejects.toThrow(/twice/);
+      });
+
+      it("treats two identical lists as one index", async () => {
+        expectOk(await db.ensureCollection("twin", schema, { indexes: [["name", "n"], ["name", "n"]] }));
+        expectOk(await db.createOne("twin", { id: "1", name: "x", n: 1 }));
+        expect(expectOk(await db.findMany("twin", { name: "x" })).items).toHaveLength(1);
       });
     });
 

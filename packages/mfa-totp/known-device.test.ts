@@ -5,7 +5,7 @@ import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import authnMulti from "@michaelthielemann/kestrel-authn-multi";
 import { hashPassword, USERS } from "@michaelthielemann/kestrel-authn-multi/impl";
-import { PERSISTENCE, type Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
+import { PERSISTENCE, type Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import persistence from "@michaelthielemann/kestrel-persistence-sqlite";
 import ratelimit from "@michaelthielemann/kestrel-ratelimit-memory";
 import { base32Decode, totp } from "./impl.ts";

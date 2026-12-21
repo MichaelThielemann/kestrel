@@ -3,7 +3,7 @@ import { AUTHN, type Authn } from "@michaelthielemann/kestrel-contracts/authn";
 import { AUTHZ } from "@michaelthielemann/kestrel-contracts/authz";
 import "@michaelthielemann/kestrel-contracts/knownDevice";
 import { customFailure, err, failure } from "@michaelthielemann/kestrel-contracts/errors";
-import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
+import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Context } from "@michaelthielemann/kestrel/context";
 import type { Manifest } from "@michaelthielemann/kestrel";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";

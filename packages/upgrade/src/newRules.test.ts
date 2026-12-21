@@ -16,6 +16,7 @@ import { emitsRule, eventPayloadRule } from "./ruleEmitsEvents.ts";
 import { mfaCheckRule } from "./ruleMfaCheck.ts";
 import { hashFormatRule, passwordHashRule } from "./ruleAuthnHash.ts";
 import { stepEffectRule } from "./ruleStepEffect.ts";
+import { persistenceV2Rule } from "./rulePersistenceV2.ts";
 import { publicWriteRule } from "./rulePublicWrite.ts";
 import { identityReadOrderRule } from "./ruleIdentityReadOrder.ts";
 
@@ -594,6 +595,34 @@ describe("steps/effect", () => {
   it("leaves out modules that are no project file", async () => {
     const p = await project({ modules: [stepModule(() => ({ append: { summary: "a", reads: [], writes: [] } }))] });
     expect(await stepEffectRule.check(contextFor(p))).toEqual([]);
+  });
+});
+
+describe("contracts/persistence-v2", () => {
+  const storing = (name: string, requires: string[], optional: string[] = []): ModuleDefinition => ({
+    name,
+    provides: [],
+    requires: requires.map((c) => ({ name: c, methods: [] })),
+    optional: optional.map((c) => ({ name: c, methods: [] })),
+    configSchema: z.object({}),
+    setup: async () => ({}),
+  });
+
+  it("names each project module that requires or optionally uses persistence@1", async () => {
+    const file = join(dir, "notes.ts");
+    const p = await project({ modules: [storing("notes/local", ["persistence@1"], ["persistence@1"]), storing("tags/local", ["persistence@2"])], moduleFiles: { "notes/local": file, "tags/local": join(dir, "tags.ts") } });
+    const findings = await persistenceV2Rule.check(contextFor(p));
+    expect(findings.map((f) => [f.id, f.severity, f.fix.kind])).toEqual([
+      ["contracts/persistence-v2:notes/local:requires", "error", "manual"],
+      ["contracts/persistence-v2:notes/local:optionally uses", "error", "manual"],
+    ]);
+    expect(findings[0]?.where).toEqual({ module: "notes/local", file });
+    expect(findings[0]?.docs).toBe(upgradingDocs("contracts-persistence-v2"));
+  });
+
+  it("leaves out modules that are no project file", async () => {
+    const p = await project({ modules: [storing("notes/package", ["persistence@1"])] });
+    expect(await persistenceV2Rule.check(contextFor(p))).toEqual([]);
   });
 });
 

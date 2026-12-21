@@ -1,7 +1,7 @@
 {
   "name": "@michaelthielemann/kestrel-content-default",
   "version": "6.1.0",
-  "description": "content@1: typed documents from a config-declared model, on top of persistence@1.",
+  "description": "content@1: typed documents from a config-declared model, on top of persistence@2.",
   "type": "module",
   "license": "Apache-2.0",
   "author": "Michael Thielemann",

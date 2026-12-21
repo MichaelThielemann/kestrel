@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { Authn, AuthnError, Identity } from "@michaelthielemann/kestrel-contracts/authn";
 import type { Authz } from "@michaelthielemann/kestrel-contracts/authz";
 import { customFailure, err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
-import type { Document, Persistence, Schema } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Document, Persistence, Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { checkPasswordHash, hashPassword, hashPasswordAsync, malformedHashError, SCRYPT2_PARAMS, verifyParsedPassword, weakerThan, type ParsedPasswordHash, type PasswordHashFormat } from "@michaelthielemann/kestrel-contracts/helpers/password";
 import { requestToken, type SessionCookieOptions } from "@michaelthielemann/kestrel-contracts/helpers/session";
 import { isGeneratedId } from "@michaelthielemann/kestrel-contracts/helpers/transfer";
@@ -183,7 +183,7 @@ function checkImported(user: ImportedUser): Result<string, KestrelError<"VALIDAT
 export async function createAuthnMulti(config: Config, db: Persistence, now: () => number = Date.now, authz?: Authz, logger?: Logger): Promise<AuthnMulti> {
   const usersReady = await db.ensureCollection(USERS, USERS_SCHEMA);
   if (isErr(usersReady)) throw new Error(`authn/multi: setup failed: ${usersReady.error.message}`);
-  const sessionsReady = await db.ensureCollection(SESSIONS, { userId: "string", expiresAt: "number", authTime: "number", lastSeenAt: "number" });
+  const sessionsReady = await db.ensureCollection(SESSIONS, { userId: "string", expiresAt: "number", authTime: "number", lastSeenAt: "number" }, { indexes: [["userId"]] });
   if (isErr(sessionsReady)) throw new Error(`authn/multi: setup failed: ${sessionsReady.error.message}`);
   const recoveriesReady = await db.ensureCollection(RECOVERIES, { appliedAt: "number" });
   if (isErr(recoveriesReady)) throw new Error(`authn/multi: setup failed: ${recoveriesReady.error.message}`);
@@ -258,7 +258,7 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
   };
 
   const nameConflict = async (username: string, ownId?: string): Promise<Result<KestrelError<"CONFLICT"> | null, AuthnMultiError>> => {
-    const all = await db.findMany<User>(USERS, {}, { withTotal: false });
+    const all = await db.findMany<User>(USERS, {});
     if (isErr(all)) return all;
     const folded = foldName(username);
     const other = all.value.items.find((user) => user.id !== ownId && foldName(user.username) === folded);
@@ -382,7 +382,7 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
       const username = credentials[config.identifier];
       const password = credentials.password;
       if (typeof username !== "string" || typeof password !== "string") return ok(null);
-      const candidates = await db.findMany<User>(USERS, {}, { withTotal: false });
+      const candidates = await db.findMany<User>(USERS, {});
       if (isErr(candidates)) return err(transientOnly(candidates.error));
       const found = pickUser(candidates.value.items, username);
       const user = found !== null && found.active ? found : null;

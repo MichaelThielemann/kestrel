@@ -1,6 +1,6 @@
 # mfa/totp
 A second factor for any `authn@1` module: time-based one-time codes (RFC 6238: HMAC-SHA-1, 30 seconds, six
-digits) with recovery codes, in its own collection `mfa_factors` via `persistence@1`. It provides no contract;
+digits) with recovery codes, in its own collection `mfa_factors` via `persistence@2`. It provides no contract;
 it needs `authn@1` (to check a password and to end a session) and uses `authz@1` when `enforce` names
 permissions. With `authn-multi` it meets the multi-factor requirement for an admin sign-in; the users,
 passwords and sessions stay where they are, so adding the module needs no data migration.
@@ -119,7 +119,7 @@ from a running session.
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
-`@michaelthielemann/kestrel-mfa-totp` – module `mfa/totp`: provides no contract; requires `persistence@1`, `authn@1`; optional `authz@1`.
+`@michaelthielemann/kestrel-mfa-totp` – module `mfa/totp`: provides no contract; requires `persistence@2`, `authn@1`; optional `authz@1`.
 
 | Config | Type | Required | Default |
 |---|---|---|---|

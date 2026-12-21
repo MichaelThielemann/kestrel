@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
-import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { TransferConfig } from "./config.ts";
 import { chosenBlockFields } from "./hidden-blocks.ts";
 import type { TransferReportLine } from "@michaelthielemann/kestrel-contracts/transferContext";
@@ -126,7 +126,7 @@ export function createControl(config: TransferConfig, deps: { db: Persistence; n
       const unlinked = await db.updateMany<EntryRow>(ENTRIES, { jobId, outcome: "deferred", reason: "relink-not-run" }, { relink: true, reason: null, updatedAt: now() });
       if (isErr(unlinked)) return unlinked;
       if (failed.value + stopped.value + unlinked.value === 0) return err(failure("CONFLICT", "transfer/default: the job has no failed entries and no unlinked references", { details: { reason: "none-failed" } }));
-      const next = await db.findMany<EntryRow>(ENTRIES, { jobId, state: "pending", pass: "import" }, { sort: { wave: "asc" }, limit: 1, withTotal: false });
+      const next = await db.findMany<EntryRow>(ENTRIES, { jobId, state: "pending", pass: "import" }, { sort: { wave: "asc" }, limit: 1 });
       if (isErr(next)) return next;
       const updated = await db.updateMany<JobRow>(JOBS, { id: jobId, phase: "finished" }, { phase: "importing", wave: next.value.items[0]?.wave ?? null, generation: job.value.generation + 1, finishedAt: null, updatedAt: now() });
       if (isErr(updated)) return updated;
@@ -144,7 +144,7 @@ export function createControl(config: TransferConfig, deps: { db: Persistence; n
 
     /** One page of a job's report, in entry order; `outcome` narrows it to one outcome. */
     async report(jobId: string, limit: number, offset: number, outcome?: string): Promise<Result<{ items: ReportEntry[]; total: number }, KestrelError>> {
-      const page = await db.findMany<EntryRow>(ENTRIES, { jobId, ...(outcome === undefined ? {} : { outcome }) }, { sort: { n: "asc" }, limit, offset });
+      const page = await db.findMany<EntryRow>(ENTRIES, { jobId, ...(outcome === undefined ? {} : { outcome }) }, { sort: { n: "asc" }, limit, offset, withTotal: true });
       if (isErr(page)) return page;
       const items = page.value.items.map((row): ReportEntry => {
         const check = row.check;

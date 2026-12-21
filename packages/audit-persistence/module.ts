@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { PERSISTENCE, type PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence";
+import { PERSISTENCE, type PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";

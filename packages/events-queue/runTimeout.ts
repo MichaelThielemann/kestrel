@@ -1,4 +1,4 @@
-import type { PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, type Result } from "@michaelthielemann/kestrel/result";
 

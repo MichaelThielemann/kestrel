@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import sharp from "sharp";
 import { z } from "zod";
 import { BLOBSTORE, type Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
-import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
+import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { MEDIA } from "@michaelthielemann/kestrel-contracts/media";
 import { createFakeMedia, type FakeMedia } from "@michaelthielemann/kestrel-contracts/testing/fakeMedia";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
@@ -159,7 +159,7 @@ describe("images/default at boot", () => {
     expect(module.requires).toContain(MEDIA);
     expect(module.emits).toEqual(["images.variantsChanged"]);
     const kestrel = await boot({ config: { modules: [{ use: "./blobstore-memory" }, { use: "./persistence-memory" }, { use: "./media-memory" }, images()], triggers: [], http: null }, modules: [blobstoreModule, persistenceModule, mediaModule, module], pipelines: [], logger: silentLogger });
-    expect(kestrel.describe().modules.find((m) => m.name === "images/default")?.requires).toEqual(["blobstore@1", "persistence@1", "media@1"]);
+    expect(kestrel.describe().modules.find((m) => m.name === "images/default")?.requires).toEqual(["blobstore@1", "persistence@2", "media@1"]);
     await kestrel.stop();
   });
 

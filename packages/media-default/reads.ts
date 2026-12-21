@@ -1,5 +1,5 @@
 import type { LoadedMediaFile, MediaFile } from "@michaelthielemann/kestrel-contracts/media";
-import type { Document } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { Document } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { err, isErr, ok } from "@michaelthielemann/kestrel-contracts/errors";
 import { noteRead } from "@michaelthielemann/kestrel/reads";
 import type { Runtime } from "./runtime.ts";
@@ -59,7 +59,7 @@ export function createReads(rt: Runtime) {
       const sliced = find.limit === undefined ? candidates.slice(offset) : candidates.slice(offset, offset + find.limit);
       return ok({ items: sliced.map((i) => rt.rows.resolveWith(i, key.value)), total: candidates.length });
     }
-    const page = await db.findMany<Document>(COLLECTION, filter, { sort, ...find });
+    const page = await db.findMany<Document>(COLLECTION, filter, { sort, ...find, withTotal: true });
     if (isErr(page)) return page;
     return ok({ items: page.value.items.map((i) => rt.rows.resolveWith(i, key.value)), total: page.value.total });
   };

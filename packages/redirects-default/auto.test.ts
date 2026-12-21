@@ -5,7 +5,7 @@ import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Content, ContentDocument } from "@michaelthielemann/kestrel-contracts/content";
 import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
 import { err, failure, ok } from "@michaelthielemann/kestrel-contracts/errors";
-import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence";
+import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { boot, KestrelBootError, type ModuleDefinition } from "@michaelthielemann/kestrel";
@@ -332,16 +332,16 @@ describe("redirects/default at boot", () => {
   const persistenceModule: ModuleDefinition = { name: "persistence/memory", provides: [PERSISTENCE], requires: [], configSchema: empty, setup: async () => createFakePersistence() };
   const redirects = (cfg: Record<string, unknown> = {}) => ({ use: "@michaelthielemann/kestrel-redirects-default", config: cfg });
 
-  it("fails without a persistence@1 provider, naming the contract", async () => {
+  it("fails without a persistence@2 provider, naming the contract", async () => {
     const booting = boot({ config: { modules: [{ use: "./content-default" }, { use: "./blobstore-memory" }, redirects()], triggers: [] }, modules: [contentModule, blobstoreModule, module], pipelines: [], logger: silentLogger });
-    await expect(booting).rejects.toThrow(new KestrelBootError("redirects/default", 'requires "persistence@1" but no active module provides it', "missing-provider"));
+    await expect(booting).rejects.toThrow(new KestrelBootError("redirects/default", 'requires "persistence@2" but no active module provides it', "missing-provider"));
     await expect(booting).rejects.toMatchObject({ code: "missing-provider" });
   });
 
-  it("boots with a persistence@1 provider and requires it", async () => {
-    expect(module.requires.map((c) => c.name)).toContain("persistence@1");
+  it("boots with a persistence@2 provider and requires it", async () => {
+    expect(module.requires.map((c) => c.name)).toContain("persistence@2");
     const kestrel = await boot({ config: { modules: [{ use: "./content-default" }, { use: "./blobstore-memory" }, { use: "./persistence-memory" }, redirects()], triggers: [], http: null }, modules: [contentModule, blobstoreModule, persistenceModule, module], pipelines: [], logger: silentLogger });
-    expect(kestrel.describe().modules.find((m) => m.name === "redirects/default")?.requires).toEqual(["content@1", "blobstore@1", "persistence@1"]);
+    expect(kestrel.describe().modules.find((m) => m.name === "redirects/default")?.requires).toEqual(["content@1", "blobstore@1", "persistence@2"]);
     await kestrel.stop();
   });
 });

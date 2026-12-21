@@ -14,7 +14,7 @@ export function createBase(rt: Runtime) {
     if (!tc) throw new Error(`delivery/static: type "${type}" is not configured for delivery`);
     return tc;
   };
-  const dbFailure = (error: KestrelError): DeliveryError => transientOnly(error, "persistence@1");
+  const dbFailure = (error: KestrelError): DeliveryError => transientOnly(error, "persistence@2");
   const attemptsOf = (row: StatusRow): number => row.staleAttempts ?? 0;
   const backoffMs = (attempts: number): number => (dependencies.backoffSeconds[Math.min(attempts - 1, dependencies.backoffSeconds.length - 1)] ?? 0) * 1000;
 

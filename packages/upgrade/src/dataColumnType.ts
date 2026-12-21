@@ -1,12 +1,12 @@
 import { localizedColumn } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
-import type { FieldDefinition, FieldType } from "@michaelthielemann/kestrel-contracts/persistence";
+import type { FieldDefinition, FieldType } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { COLUMN_TYPE, incompatibleColumns } from "@michaelthielemann/kestrel-persistence-sqlite/impl";
 import { existingColumnTypes } from "./dataColumns.ts";
 import type { DataContentModel } from "./plugin.ts";
 import type { Finding } from "./report.ts";
 import { upgradingDocs } from "./ruleHelpers.ts";
 
-/** The `persistence@1` type each content field type of `content-default` is stored as. */
+/** The `persistence@2` type each content field type of `content-default` is stored as. */
 export const CONTENT_FIELD_STORAGE: Readonly<Record<string, FieldType>> = { text: "string", richtext: "string", slug: "string", enum: "string", ref: "string", number: "number", date: "number", boolean: "boolean", json: "json" };
 
 /** The storage type of a `content-default` field given as its type name, or `undefined` for a name the module does not know. */

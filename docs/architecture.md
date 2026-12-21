@@ -13,7 +13,7 @@ Kestrel itself is a registry of steps, pipelines and triggers, plus a runner.
 
 | Term | Meaning | Where in the repo |
 |---|---|---|
-| **Contract** | `defineContract(name, methods)` + interface, e.g. `persistence@1`. Domain-neutral. | Package `kestrel-contracts` or with the consumer |
+| **Contract** | `defineContract(name, methods)` + interface, e.g. `persistence@2`. Domain-neutral. | Package `kestrel-contracts` or with the consumer |
 | **Module** | Just a name segment, no code. Groups submodules of the same contract. | Prefix in the package name |
 | **Submodule** | Implementation of a contract. Plugin pattern. One package. | `packages/<module>-<submodule>/` |
 | **Step** | Pure function `(ctx) => Promise<Result<Context, KestrelError>>`, provided by a submodule. Success is `ok(ctx)`/`ok({ ...ctx, … })`, an expected failure is `ctx.fail(...)`; `throw` is reserved for wiring errors. | in the submodule |
@@ -83,7 +83,7 @@ In both cases: only pipelines with a trigger are reachable from outside.
    non-hoisted `node_modules` still rejects anything undeclared.
 2. **Contracts are domain-neutral.** Test question: "Would a shop or a forum need the same
    interface?" If not, domain knowledge has slipped into the wrong layer.
-   Example: `persistence@1` knows nothing about users. `authn/multi` brings its own schema.
+   Example: `persistence@2` knows nothing about users. `authn/multi` brings its own schema.
    Routing vocabulary — home slug, language prefix in URLs, path ↔ document,
    `kestrel:<type>:<id>` in public paths — therefore lives in `site@1`, not in `content@1`;
    `content@1` is generic document CRUD.

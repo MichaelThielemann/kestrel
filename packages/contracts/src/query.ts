@@ -21,7 +21,7 @@ export interface Page<T> {
   total: number;
 }
 
-/** What `Persistence.findMany` accepts beyond the shared query options. */
+/** The options of `persistence@1`'s `findMany`, where an omitted `withTotal` counts; `persistence@2` declares its own `FindManyOptions`. */
 export interface FindManyOptions extends FindOptions {
   /** `false` returns the page without `total` and runs no count over the matches; `true` and an omitted value count them. */
   withTotal?: boolean;
