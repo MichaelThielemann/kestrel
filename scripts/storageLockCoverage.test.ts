@@ -29,23 +29,36 @@ function packagesCallingEnsureCollection(): string[] {
     .sort();
 }
 
+function ownedBy(name: string, collection: string): boolean {
+  return sourceFiles(join(workspace, "packages", name)).some((file) => readFileSync(file, "utf8").includes(`"${collection}"`));
+}
+
 describe("the storage-shape lock", () => {
   const lock = parseLock(readFileSync(join(workspace, LOCK_FILE), "utf8"));
   const locked = new Set(Object.values(lock.collections).map((collection) => collection.package));
   const calling = packagesCallingEnsureCollection();
+  const newCollections = lock.additive.filter((entry) => entry.fields === undefined).map((entry) => entry.collection);
+  const covered = (name: string): boolean => locked.has(name) || newCollections.some((collection) => ownedBy(name, collection));
 
   it("finds the packages that create collections", () => {
     expect(calling).toEqual(expect.arrayContaining(["images-default", "media-default", "persistence-sqlite"]));
   });
 
   it.each(calling.filter((name) => EXEMPT[name] === undefined))("holds a collection of %s, whose source calls ensureCollection", (name) => {
-    expect(locked.has(name), `${name} calls ensureCollection but no collection of it is in ${LOCK_FILE}; record it in the boots of scripts/storageRecord.ts or name it in EXEMPT with the reason`).toBe(true);
+    expect(covered(name), `${name} calls ensureCollection but no collection of it is in ${LOCK_FILE}, and no new-collection entry of "additive" names one it owns; record it in the boots of scripts/storageRecord.ts, add such an entry or name it in EXEMPT with the reason`).toBe(true);
   });
 
-  it("exempts only packages that call ensureCollection and have no locked collection", () => {
+  it("exempts only packages that call ensureCollection and are not covered otherwise", () => {
     for (const name of Object.keys(EXEMPT)) {
       expect(calling, name).toContain(name);
-      expect(locked.has(name), name).toBe(false);
+      expect(covered(name), name).toBe(false);
     }
+  });
+
+  it("counts a package as covered by a new-collection entry that names a collection its source holds", () => {
+    expect(newCollections).toContain("inbox_messages");
+    expect(ownedBy("inbox-default", "inbox_messages")).toBe(true);
+    expect(ownedBy("media-default", "inbox_messages")).toBe(false);
+    expect(covered("inbox-default")).toBe(true);
   });
 });

@@ -186,7 +186,10 @@ the derived pipelines can sit in a lane of their own so a long import does not h
 entry that failed transiently is not repeated: `transfer.advance` settles it as failed after `stuckAfterSeconds`,
 and `transfer.retry` repeats it. A failure that is not
 transient (validation, conflict, missing right) fails the entry at once with either module. `transfer.finished`
-is emitted once when a job ends, with `jobId`, `userId`, `kind` and the counts.
+is emitted once when a job ends, with `jobId`, `userId`, `kind`, the counts and `failed`, the number of entries of an
+import that ended `failed`. `transfer.failed` is emitted once, with `jobId`, `userId`, `kind` and `reason`, when a job
+ends in phase `failed` without finishing: an upload or archive that is refused, or an export that cannot be read or
+packed. Both events are declared in `emits`, so `audit.recordModuleEvent:userId` records either.
 
 **Limits.** Each one is module config with a readable error when exceeded: `maxArchiveBytes` and
 `maxUncompressedBytes`, `maxEntries` (archive members, below what a ZIP without ZIP64 records can hold),

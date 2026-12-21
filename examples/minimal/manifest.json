@@ -1775,7 +1775,11 @@
               "logout",
               "changePassword",
               "confirmPassword",
-              "contentModel"
+              "contentModel",
+              "inboxMessages",
+              "inboxUnread",
+              "markInboxRead",
+              "removeInboxMessages"
             ],
             "redacted": false,
             "default": [
@@ -4486,6 +4490,98 @@
         "presence.touch",
         "presence.leave",
         "presence.leaveAll"
+      ],
+      "eventHook": false,
+      "atomicScope": false,
+      "emits": []
+    },
+    {
+      "name": "inbox/default",
+      "use": "@michaelthielemann/kestrel-inbox-default",
+      "version": "6.1.0",
+      "provides": [],
+      "requires": [
+        "persistence@2"
+      ],
+      "optional": [],
+      "config": {
+        "schema": {
+          "type": "object",
+          "properties": {
+            "retentionDays": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 3650,
+              "default": 30,
+              "description": "How many days a message is kept after it was stored, read or not"
+            },
+            "maxPerUser": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "default": 100,
+              "description": "The most messages one user holds; a new one beyond it pushes out the user's oldest"
+            },
+            "types": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][A-Za-z0-9]*(\\.[A-Za-z][A-Za-z0-9]*)*$"
+              },
+              "minItems": 1,
+              "description": "The message types the instance may store; an inbox.deliver step naming another type fails the boot"
+            }
+          },
+          "required": [
+            "types"
+          ],
+          "additionalProperties": false
+        },
+        "variables": [
+          {
+            "path": "retentionDays",
+            "type": "integer",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": 30,
+            "redacted": false,
+            "default": 30
+          },
+          {
+            "path": "maxPerUser",
+            "type": "integer",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": 100,
+            "redacted": false,
+            "default": 100
+          },
+          {
+            "path": "types",
+            "type": "array",
+            "required": true,
+            "secret": false,
+            "set": true,
+            "status": "set",
+            "value": [
+              "account.updated"
+            ],
+            "redacted": false
+          }
+        ]
+      },
+      "steps": [
+        "inbox.deliver",
+        "inbox.list",
+        "inbox.unread",
+        "inbox.markRead",
+        "inbox.remove",
+        "inbox.removeUser",
+        "inbox.prune"
       ],
       "eventHook": false,
       "atomicScope": false,
@@ -18196,6 +18292,330 @@
       }
     },
     {
+      "name": "inbox.deliver",
+      "module": "inbox/default",
+      "factory": true,
+      "description": {
+        "effect": "write",
+        "summary": "Store a <arg> message for the user whose id the event data holds in <to>. A repeat of the same event stores nothing and the user's oldest messages beyond 100 go; refuses a run no event started",
+        "reads": [
+          "payload"
+        ],
+        "writes": [
+          "result"
+        ],
+        "input": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "delivered": {
+              "type": "string",
+              "enum": [
+                "stored",
+                "duplicate",
+                "skipped"
+              ]
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "delivered"
+          ]
+        },
+        "errors": {
+          "400": "a run no event started, or event data without an eventId"
+        }
+      }
+    },
+    {
+      "name": "inbox.list",
+      "module": "inbox/default",
+      "factory": false,
+      "description": {
+        "effect": "read",
+        "summary": "The caller's messages that have not expired, newest first, with the total and the unread count; only the signed-in caller's own, whatever the request names",
+        "reads": [
+          "identity",
+          "payload"
+        ],
+        "writes": [
+          "result"
+        ],
+        "query": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string"
+                  },
+                  "params": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    }
+                  },
+                  "createdAt": {
+                    "type": "number"
+                  },
+                  "read": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "id",
+                  "type",
+                  "params",
+                  "createdAt",
+                  "read"
+                ]
+              }
+            },
+            "total": {
+              "type": "number"
+            },
+            "unread": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "items",
+            "total",
+            "unread"
+          ]
+        },
+        "errors": {
+          "401": "no signed-in caller"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "inbox.unread",
+      "module": "inbox/default",
+      "factory": false,
+      "description": {
+        "effect": "read",
+        "summary": "How many of the caller's messages are unread and have not expired; only the signed-in caller's own, whatever the request names",
+        "reads": [
+          "identity"
+        ],
+        "writes": [
+          "result"
+        ],
+        "output": {
+          "type": "object",
+          "properties": {
+            "unread": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "unread"
+          ]
+        },
+        "errors": {
+          "401": "no signed-in caller"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "inbox.markRead",
+      "module": "inbox/default",
+      "factory": false,
+      "description": {
+        "effect": "write",
+        "summary": "Mark the caller's messages named in `ids`, or every one with `all: true`, as read; only the signed-in caller's own, whatever the request names. Ids of other users' messages change nothing",
+        "reads": [
+          "identity",
+          "payload"
+        ],
+        "writes": [
+          "result"
+        ],
+        "input": {
+          "type": "object",
+          "properties": {
+            "ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "maxItems": 200
+            },
+            "all": {
+              "type": "boolean",
+              "enum": [
+                true
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "changed": {
+              "type": "number"
+            },
+            "unread": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "changed",
+            "unread"
+          ]
+        },
+        "errors": {
+          "400": "neither ids nor all, or both, or more than 200 ids",
+          "401": "no signed-in caller"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "inbox.remove",
+      "module": "inbox/default",
+      "factory": false,
+      "description": {
+        "effect": "write",
+        "summary": "Delete the caller's messages named in `ids`, or every one with `all: true`, at once and for good; only the signed-in caller's own, whatever the request names. Ids of other users' messages change nothing",
+        "reads": [
+          "identity",
+          "payload"
+        ],
+        "writes": [
+          "result"
+        ],
+        "input": {
+          "type": "object",
+          "properties": {
+            "ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "maxItems": 200
+            },
+            "all": {
+              "type": "boolean",
+              "enum": [
+                true
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "removed": {
+              "type": "number"
+            },
+            "unread": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "removed",
+            "unread"
+          ]
+        },
+        "errors": {
+          "400": "neither ids nor all, or both, or more than 200 ids",
+          "401": "no signed-in caller"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "inbox.removeUser",
+      "module": "inbox/default",
+      "factory": false,
+      "description": {
+        "effect": "write",
+        "summary": "Delete every message of the user whose id the event data holds in `id`, e.g. on user.deleted; refuses a run no event started",
+        "reads": [
+          "payload"
+        ],
+        "writes": [
+          "result"
+        ],
+        "input": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "removed": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "removed"
+          ]
+        },
+        "errors": {
+          "400": "a run no event started, or event data without a user id"
+        }
+      }
+    },
+    {
+      "name": "inbox.prune",
+      "module": "inbox/default",
+      "factory": false,
+      "description": {
+        "effect": "write",
+        "summary": "Delete the messages of every user that have expired",
+        "reads": [],
+        "writes": [
+          "result"
+        ],
+        "output": {
+          "type": "object",
+          "properties": {
+            "removed": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "removed"
+          ]
+        }
+      }
+    },
+    {
       "name": "insights.readManifest",
       "module": "insights/default",
       "factory": false,
@@ -26827,6 +27247,248 @@
       ]
     },
     {
+      "name": "inboxAccountUpdated",
+      "steps": [
+        {
+          "spec": "inbox.deliver:account.updated?to=id&unlessActor=true",
+          "name": "inbox.deliver",
+          "module": "inbox/default",
+          "description": {
+            "effect": "write",
+            "summary": "Store a account.updated message for the user whose id the event data holds in id; stores none when the event's own identity is that user. A repeat of the same event stores nothing and the user's oldest messages beyond 100 go; refuses a run no event started",
+            "reads": [
+              "payload"
+            ],
+            "writes": [
+              "result"
+            ],
+            "input": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "output": {
+              "type": "object",
+              "properties": {
+                "delivered": {
+                  "type": "string",
+                  "enum": [
+                    "stored",
+                    "duplicate",
+                    "skipped"
+                  ]
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "delivered"
+              ]
+            },
+            "errors": {
+              "400": "a run no event started, or event data without an eventId"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "inboxMessages",
+      "steps": [
+        {
+          "spec": "authn.requireUser",
+          "name": "authn.requireUser",
+          "module": "authn/multi",
+          "description": {
+            "effect": "read",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "reads": [],
+            "writes": [
+              "token",
+              "identity"
+            ],
+            "security": "required",
+            "errors": {
+              "401": "not authenticated",
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+            }
+          }
+        },
+        {
+          "spec": "authz.requireRole",
+          "name": "authz.requireRole",
+          "module": "authz/roles",
+          "description": {
+            "effect": "none",
+            "summary": "Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names",
+            "reads": [
+              "identity?"
+            ],
+            "writes": [],
+            "errors": {
+              "401": "not authenticated",
+              "403": "this account has no role"
+            }
+          }
+        },
+        {
+          "spec": "inbox.list",
+          "name": "inbox.list",
+          "module": "inbox/default",
+          "description": {
+            "effect": "read",
+            "summary": "The caller's messages that have not expired, newest first, with the total and the unread count; only the signed-in caller's own, whatever the request names",
+            "reads": [
+              "identity",
+              "payload"
+            ],
+            "writes": [
+              "result"
+            ],
+            "query": {
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "offset": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "output": {
+              "type": "object",
+              "properties": {
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "type": {
+                        "type": "string"
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": [
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        }
+                      },
+                      "createdAt": {
+                        "type": "number"
+                      },
+                      "read": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "type",
+                      "params",
+                      "createdAt",
+                      "read"
+                    ]
+                  }
+                },
+                "total": {
+                  "type": "number"
+                },
+                "unread": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "items",
+                "total",
+                "unread"
+              ]
+            },
+            "errors": {
+              "401": "no signed-in caller"
+            },
+            "atomicSafe": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "inboxUnread",
+      "steps": [
+        {
+          "spec": "authn.requireUser",
+          "name": "authn.requireUser",
+          "module": "authn/multi",
+          "description": {
+            "effect": "read",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "reads": [],
+            "writes": [
+              "token",
+              "identity"
+            ],
+            "security": "required",
+            "errors": {
+              "401": "not authenticated",
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+            }
+          }
+        },
+        {
+          "spec": "authz.requireRole",
+          "name": "authz.requireRole",
+          "module": "authz/roles",
+          "description": {
+            "effect": "none",
+            "summary": "Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names",
+            "reads": [
+              "identity?"
+            ],
+            "writes": [],
+            "errors": {
+              "401": "not authenticated",
+              "403": "this account has no role"
+            }
+          }
+        },
+        {
+          "spec": "inbox.unread",
+          "name": "inbox.unread",
+          "module": "inbox/default",
+          "description": {
+            "effect": "read",
+            "summary": "How many of the caller's messages are unread and have not expired; only the signed-in caller's own, whatever the request names",
+            "reads": [
+              "identity"
+            ],
+            "writes": [
+              "result"
+            ],
+            "output": {
+              "type": "object",
+              "properties": {
+                "unread": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "unread"
+              ]
+            },
+            "errors": {
+              "401": "no signed-in caller"
+            },
+            "atomicSafe": true
+          }
+        }
+      ]
+    },
+    {
       "name": "insightsManifest",
       "steps": [
         {
@@ -31040,6 +31702,103 @@
       ]
     },
     {
+      "name": "markInboxRead",
+      "steps": [
+        {
+          "spec": "authn.requireUser",
+          "name": "authn.requireUser",
+          "module": "authn/multi",
+          "description": {
+            "effect": "read",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "reads": [],
+            "writes": [
+              "token",
+              "identity"
+            ],
+            "security": "required",
+            "errors": {
+              "401": "not authenticated",
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+            }
+          }
+        },
+        {
+          "spec": "authz.requireRole",
+          "name": "authz.requireRole",
+          "module": "authz/roles",
+          "description": {
+            "effect": "none",
+            "summary": "Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names",
+            "reads": [
+              "identity?"
+            ],
+            "writes": [],
+            "errors": {
+              "401": "not authenticated",
+              "403": "this account has no role"
+            }
+          }
+        },
+        {
+          "spec": "inbox.markRead",
+          "name": "inbox.markRead",
+          "module": "inbox/default",
+          "description": {
+            "effect": "write",
+            "summary": "Mark the caller's messages named in `ids`, or every one with `all: true`, as read; only the signed-in caller's own, whatever the request names. Ids of other users' messages change nothing",
+            "reads": [
+              "identity",
+              "payload"
+            ],
+            "writes": [
+              "result"
+            ],
+            "input": {
+              "type": "object",
+              "properties": {
+                "ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "minItems": 1,
+                  "maxItems": 200
+                },
+                "all": {
+                  "type": "boolean",
+                  "enum": [
+                    true
+                  ]
+                }
+              },
+              "additionalProperties": false
+            },
+            "output": {
+              "type": "object",
+              "properties": {
+                "changed": {
+                  "type": "number"
+                },
+                "unread": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "changed",
+                "unread"
+              ]
+            },
+            "errors": {
+              "400": "neither ids nor all, or both, or more than 200 ids",
+              "401": "no signed-in caller"
+            },
+            "atomicSafe": true
+          }
+        }
+      ]
+    },
+    {
       "name": "me",
       "steps": [
         {
@@ -33442,6 +34201,35 @@
             },
             "errors": {
               "400": "missing sizes, or a name is still declared or has neither variants nor retired paths"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "pruneInbox",
+      "steps": [
+        {
+          "spec": "inbox.prune",
+          "name": "inbox.prune",
+          "module": "inbox/default",
+          "description": {
+            "effect": "write",
+            "summary": "Delete the messages of every user that have expired",
+            "reads": [],
+            "writes": [
+              "result"
+            ],
+            "output": {
+              "type": "object",
+              "properties": {
+                "removed": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "removed"
+              ]
             }
           }
         }
@@ -36288,6 +37076,141 @@
               "required": [
                 "redirects"
               ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "removeInboxMessages",
+      "steps": [
+        {
+          "spec": "authn.requireUser",
+          "name": "authn.requireUser",
+          "module": "authn/multi",
+          "description": {
+            "effect": "read",
+            "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin",
+            "reads": [],
+            "writes": [
+              "token",
+              "identity"
+            ],
+            "security": "required",
+            "errors": {
+              "401": "not authenticated",
+              "403": "a state-changing request authenticated by the session cookie is not from the same origin"
+            }
+          }
+        },
+        {
+          "spec": "authz.requireRole",
+          "name": "authz.requireRole",
+          "module": "authz/roles",
+          "description": {
+            "effect": "none",
+            "summary": "Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names",
+            "reads": [
+              "identity?"
+            ],
+            "writes": [],
+            "errors": {
+              "401": "not authenticated",
+              "403": "this account has no role"
+            }
+          }
+        },
+        {
+          "spec": "inbox.remove",
+          "name": "inbox.remove",
+          "module": "inbox/default",
+          "description": {
+            "effect": "write",
+            "summary": "Delete the caller's messages named in `ids`, or every one with `all: true`, at once and for good; only the signed-in caller's own, whatever the request names. Ids of other users' messages change nothing",
+            "reads": [
+              "identity",
+              "payload"
+            ],
+            "writes": [
+              "result"
+            ],
+            "input": {
+              "type": "object",
+              "properties": {
+                "ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "minItems": 1,
+                  "maxItems": 200
+                },
+                "all": {
+                  "type": "boolean",
+                  "enum": [
+                    true
+                  ]
+                }
+              },
+              "additionalProperties": false
+            },
+            "output": {
+              "type": "object",
+              "properties": {
+                "removed": {
+                  "type": "number"
+                },
+                "unread": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "removed",
+                "unread"
+              ]
+            },
+            "errors": {
+              "400": "neither ids nor all, or both, or more than 200 ids",
+              "401": "no signed-in caller"
+            },
+            "atomicSafe": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "removeUserInbox",
+      "steps": [
+        {
+          "spec": "inbox.removeUser",
+          "name": "inbox.removeUser",
+          "module": "inbox/default",
+          "description": {
+            "effect": "write",
+            "summary": "Delete every message of the user whose id the event data holds in `id`, e.g. on user.deleted; refuses a run no event started",
+            "reads": [
+              "payload"
+            ],
+            "writes": [
+              "result"
+            ],
+            "input": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "output": {
+              "type": "object",
+              "properties": {
+                "removed": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "removed"
+              ]
+            },
+            "errors": {
+              "400": "a run no event started, or event data without a user id"
             }
           }
         }
@@ -47787,6 +48710,26 @@
       },
       {
         "method": "GET",
+        "path": "/admin/inbox",
+        "pipeline": "inboxMessages"
+      },
+      {
+        "method": "GET",
+        "path": "/admin/inbox/unread",
+        "pipeline": "inboxUnread"
+      },
+      {
+        "method": "POST",
+        "path": "/admin/inbox/read",
+        "pipeline": "markInboxRead"
+      },
+      {
+        "method": "POST",
+        "path": "/admin/inbox/remove",
+        "pipeline": "removeInboxMessages"
+      },
+      {
+        "method": "GET",
         "path": "/admin/news",
         "pipeline": "listNews"
       },
@@ -47950,6 +48893,14 @@
         "pipeline": "auditAuth"
       },
       {
+        "event": "user.updated",
+        "pipeline": "inboxAccountUpdated"
+      },
+      {
+        "event": "user.deleted",
+        "pipeline": "removeUserInbox"
+      },
+      {
         "event": "user.deleted",
         "pipeline": "reassignRevisionAuthor"
       },
@@ -48018,6 +48969,10 @@
       {
         "expression": "* * * * *",
         "pipeline": "replicate"
+      },
+      {
+        "expression": "20 3 * * *",
+        "pipeline": "pruneInbox"
       },
       {
         "expression": "45 3 * * *",

@@ -68,7 +68,7 @@ to 256 characters with control characters replaced by spaces; a finite number or
 object of counts, whose values are numbers or objects of numbers, as JSON of at most 4096 characters. Every other
 member, such as a nested record, an array or a longer object of counts, is left out, and the log line carries the
 same params. The `eventId`, `event` and `at` the delivery module added are not params. A pipeline on `transfer.finished` with `audit.recordModuleEvent:userId` records who ran an import or
-export with `params.jobId`, `params.kind` and `params.counts`. Its `eventId` is the `deliveryId` of the run's
+export with `params.jobId`, `params.kind`, `params.counts` and `params.failed`; one on `transfer.failed` records the job that ended without finishing with `params.jobId`, `params.kind` and `params.reason`. Its `eventId` is the `deliveryId` of the run's
 trigger, which an event bus that redelivers sets (`events/queue` does), so a repeated delivery records nothing; under
 a bus without it the entry has no `eventId` and a repeated delivery records a second entry. Its category is that of
 `audit.record`. The step answers `400` outside a run an

@@ -15,6 +15,7 @@ import type { Manifest } from "./format.ts";
 import { partSource, type Part } from "./source.ts";
 import { stageArchive, stagedPrefix, stageJson, type StageOutcome } from "./staging.ts";
 import { COLLECTIONS, ENTRIES, ENTRIES_INDEXES, ENTRIES_SCHEMA, JOBS, JOBS_SCHEMA, UNCHECKED, type ConflictMode, type Counts, type JobKind, type JobRow, type Mode, type Phase, type Refusal, type Summary } from "./store.ts";
+import { raiseFailed } from "./failed-event.ts";
 
 /** A job as a caller sees it: never the storage keys of its parts. */
 export interface JobView {
@@ -238,7 +239,9 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
     const removed = await removeParts(row.id);
     if (removed !== null) return removed;
     const updated = await db.updateOne<JobRow>(JOBS, row.id, { phase: "failed", parts: [], failure: refusal, updatedAt: now() });
-    return isErr(updated) ? updated.error : null;
+    if (isErr(updated)) return updated.error;
+    await raiseFailed(deps.events, deps.logger, row, refusal.reason);
+    return null;
   };
 
   const checksumOf = async (parts: readonly Part[]): Promise<Result<string, KestrelError>> => {

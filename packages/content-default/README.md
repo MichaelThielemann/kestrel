@@ -193,6 +193,6 @@ rewriting (see site-default), versioning.
 | `content.markTranslationCurrent:<arg>` | State that one translation of a <arg> (locale from the route or ?locale=) is up to date with the default locale; the content and the document's updatedAt stay as they are. Answers the new state. A stored updatedAt other than expectedUpdatedAt answers 409 | `params.id` | `result` | ?locale: "de" \| "en", expectedUpdatedAt: integer | { id: string, source: string, sourceChangedAt: number \| null, locales: object, … } | 400 unknown locale, the default locale, or missing id; 404 document or translation not found; 409 the stored updatedAt differs from expectedUpdatedAt | – | yes |
 | `content.removeTranslation:<arg>` | Remove one translation of a <arg> (locale from the route or ?locale=); the document stays in its other locales | `params.id` | `result` | ?locale: "de" \| "en", expectedUpdatedAt: integer | { id: string, createdAt: number, updatedAt: number, _locales?: object, _translations?: object, … } | 400 unknown or missing locale; 404 document or translation not found; 409 last translation – remove the document; or expectedUpdatedAt is stale (details.reason "stale", details.updatedAt) | – | yes |
 
-Used by 20 of 135 pipelines in `examples/minimal`.
+Used by 20 of 142 pipelines in `examples/minimal`.
 
 <!-- kestrel-docs:end -->

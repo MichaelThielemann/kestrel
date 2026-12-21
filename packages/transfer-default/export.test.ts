@@ -13,6 +13,7 @@ import authzModule from "@michaelthielemann/kestrel-authz-roles";
 import contentModule from "@michaelthielemann/kestrel-content-default";
 import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
+import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
 import { createFakeBlobstore } from "@michaelthielemann/kestrel-contracts/testing/fakeBlobstore";
 import eventsInmemory from "@michaelthielemann/kestrel-events-inmemory";
 import eventsQueue from "@michaelthielemann/kestrel-events-queue";
@@ -347,8 +348,13 @@ describe("transfer/default export", () => {
     const archive = unzipSync(await download(source, editor, pages.id, Number(pages.job.parts)));
     expect(lines(archive, "content/pages.jsonl").find((entry) => entry.id === site.pages.contact)).toEqual({ id: site.pages.contact, locales: { de: { title: "Kontakt", parent: site.pages.team } } });
 
+    const failedEvents: unknown[] = [];
+    source.contracts.get(EVENTS).on("transfer.failed", async (_name, data) => {
+      failedEvents.push({ ...data });
+    });
     const users = await exported(source, editor, { users: true });
     expect(users.job).toMatchObject({ phase: "failed", failure: { reason: "forbidden", member: "users.jsonl" }, parts: 0 });
+    expect(failedEvents).toEqual([expect.objectContaining({ jobId: users.id, userId: site.clara, kind: "export", reason: "forbidden" })]);
 
     const media = await exported(source, editor, { media: true });
     expect(media.job).toMatchObject({ phase: "failed", failure: { reason: "invalid-entry", member: "media.jsonl" }, parts: 0 });

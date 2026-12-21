@@ -21,6 +21,7 @@
     "@michaelthielemann/kestrel-events-inmemory": "workspace:*",
     "@michaelthielemann/kestrel-events-queue": "workspace:*",
     "@michaelthielemann/kestrel-images-default": "workspace:*",
+    "@michaelthielemann/kestrel-inbox-default": "workspace:*",
     "@michaelthielemann/kestrel-insights": "workspace:*",
     "@michaelthielemann/kestrel-links-default": "workspace:*",
     "@michaelthielemann/kestrel-media-default": "workspace:*",

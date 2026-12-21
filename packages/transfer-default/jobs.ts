@@ -18,6 +18,7 @@ import { completeChecks, outsideRefs, planImport, planOverwrite, summarize, targ
 import { compactRows, requestOf, storedKeys, type LoadedEntry } from "./rows.ts";
 
 import { ENTRIES, JOBS, UNSCHEDULED, type EntryCheck, type EntryFailure, type EntryRow, type EntryState, type JobRow, type Outcome, type Pass, type Phase } from "./store.ts";
+import { failedEntries } from "./failed-event.ts";
 
 /** What the scheduler needs besides its config. */
 export interface SchedulerDeps {
@@ -298,7 +299,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     if (isErr(done)) return done.error;
     if (done.value === 1) {
       try {
-        await events.emit("transfer.finished", { jobId: job.id, userId: job.userId, kind: "import", counts: summary });
+        await events.emit("transfer.finished", { jobId: job.id, userId: job.userId, kind: "import", counts: summary, failed: failedEntries(summary) });
       } catch (error) {
         deps.logger?.error("transfer/default: transfer.finished could not be raised", { jobId: job.id, error: error instanceof Error ? error.message : String(error) });
       }

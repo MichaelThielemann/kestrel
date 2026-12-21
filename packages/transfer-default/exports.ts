@@ -18,6 +18,7 @@ import { exportBlockFields } from "./hidden-blocks.ts";
 import { packExport } from "./pack.ts";
 import { stagedPrefix } from "./staging.ts";
 import { ENTRIES, JOBS, UNCHECKED, UNSCHEDULED, type EntryRow, type ExportPlan, type ExportTask, type JobRow, type Refusal } from "./store.ts";
+import { raiseFailed } from "./failed-event.ts";
 
 /** What the exporter needs besides its config. */
 export interface ExporterDeps {
@@ -144,6 +145,7 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
     const failed = await db.updateMany<JobRow>(JOBS, { id: job.id, phase: { in: RUNNING }, ...held }, { phase: "failed", failure: refusal, runId: null, claimedAt: null, exportLock: null, finishedAt: at, expiresAt: at + config.exportTtlSeconds * 1000, busyAt: 0, updatedAt: at });
     if (isErr(failed)) return failed.error;
     if (failed.value !== 1) return null;
+    await raiseFailed(events, deps.logger, job, refusal.reason);
     const parts = await removePrefix(archivePrefix(job.id));
     return parts ?? removeRead(job.id);
   };
@@ -213,7 +215,7 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
     const read = await removeRead(job.id);
     if (read !== null) return read;
     try {
-      await events.emit("transfer.finished", { jobId: job.id, userId: job.userId, kind: "export", counts });
+      await events.emit("transfer.finished", { jobId: job.id, userId: job.userId, kind: "export", counts, failed: 0 });
     } catch (error) {
       deps.logger?.error("transfer/default: transfer.finished could not be raised", { jobId: job.id, error: error instanceof Error ? error.message : String(error) });
     }

@@ -17,6 +17,7 @@ export const ADMITTED_PACKAGES: readonly string[] = [
   "events-queue",
   "h3",
   "images-default",
+  "inbox-default",
   "insights",
   "links-default",
   "media-default",

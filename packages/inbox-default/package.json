@@ -1,0 +1,53 @@
+{
+  "name": "@michaelthielemann/kestrel-inbox-default",
+  "version": "6.1.0",
+  "description": "Steps inbox.deliver/list/unread/markRead/remove: short messages for one signed-in user, stored as a type and parameters, read and removed by that user alone.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "author": "Michael Thielemann",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "exports": {
+    ".": "./module.ts",
+    "./impl": "./impl.ts"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/module.d.ts",
+        "default": "./dist/module.js"
+      },
+      "./impl": {
+        "types": "./dist/impl.d.ts",
+        "default": "./dist/impl.js"
+      }
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -b tsconfig.json"
+  },
+  "peerDependencies": {
+    "@michaelthielemann/kestrel": "workspace:^",
+    "@michaelthielemann/kestrel-contracts": "workspace:^"
+  },
+  "dependencies": {
+    "zod": "^4.6.6"
+  },
+  "devDependencies": {
+    "@michaelthielemann/kestrel": "workspace:*",
+    "@michaelthielemann/kestrel-contracts": "workspace:*",
+    "vitest": "^4.1.12"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MichaelThielemann/kestrel.git",
+    "directory": "packages/inbox-default"
+  },
+  "homepage": "https://github.com/MichaelThielemann/kestrel#readme",
+  "bugs": "https://github.com/MichaelThielemann/kestrel/issues"
+}

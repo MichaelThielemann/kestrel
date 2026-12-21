@@ -17,6 +17,7 @@ export const BACKEND_PACKAGE_NAMES: readonly string[] = [
   "@michaelthielemann/kestrel-events-queue",
   "@michaelthielemann/kestrel-h3",
   "@michaelthielemann/kestrel-images-default",
+  "@michaelthielemann/kestrel-inbox-default",
   "@michaelthielemann/kestrel-insights",
   "@michaelthielemann/kestrel-links-default",
   "@michaelthielemann/kestrel-media-default",

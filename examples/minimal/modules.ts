@@ -22,6 +22,7 @@ import eventsInmemory from "@michaelthielemann/kestrel-events-inmemory";
 import eventsDirect from "@michaelthielemann/kestrel-events-direct";
 import ratelimitMemory from "@michaelthielemann/kestrel-ratelimit-memory";
 import presenceMemory from "@michaelthielemann/kestrel-presence-memory";
+import inboxDefault from "@michaelthielemann/kestrel-inbox-default";
 import insightsDefault from "@michaelthielemann/kestrel-insights";
 import workflowDefault from "@michaelthielemann/kestrel-workflow-default";
 
@@ -49,6 +50,7 @@ const modules = [
   eventsDirect,
   ratelimitMemory,
   presenceMemory,
+  inboxDefault,
   insightsDefault,
   workflowDefault,
 ] as const;

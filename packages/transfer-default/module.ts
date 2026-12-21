@@ -125,7 +125,7 @@ export default defineModule({
   requires: [PERSISTENCE, BLOBSTORE, EVENTS],
   optional: [CONTENT, MEDIA],
   configSchema,
-  emits: ["transfer.finished"],
+  emits: ["transfer.finished", "transfer.failed"],
   emitsFromConfig: (config) => [...config.routes.flatMap((route) => [scheduledEvent(route.pipeline), scheduledEvent(checkPipelineOf(route.pipeline))]), ...config.exports.map((route) => scheduledEvent(route.pipeline))],
 
   async setup(config, deps): Promise<TransferDefault> {

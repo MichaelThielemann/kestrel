@@ -592,6 +592,25 @@ section and later are checked against the rule reference.
   Entries live only in the memory of one process: nothing is stored, emitted or logged, and with several processes
   the list is incomplete. `examples/minimal` wires `POST`/`DELETE /pages/:id/presence` and `presence.leaveAll` in
   `logout`.
+- `inbox-default` (new package `@michaelthielemann/kestrel-inbox-default`, module `inbox/default`, no contract, needs
+  `persistence@2`): short messages for one signed-in user, read and removed by that user alone. A message is a type
+  and a few parameters, never finished text. `inbox.deliver:<type>?to=<path>&params=<paths>&unlessActor=true` runs in
+  an event pipeline and stores one message for the user whose id sits at `to` in the event data, copying only the
+  listed `params`; paths under `identity`, `ip` or `params` and a type outside the configured `types` fail the boot,
+  `unlessActor=true` stores nothing when the event's own identity is the recipient, a repeat of the same event stores
+  nothing, and a user's oldest messages beyond `maxPerUser` (default 100) go. `inbox.list`, `inbox.unread`,
+  `inbox.markRead` and `inbox.remove` act on the caller's own messages only and take no user id from the request.
+  `inbox.removeUser` deletes a deleted account's messages in a run its event started, and `inbox.prune` those older
+  than `retentionDays` (default 30). Messages are stored in the collection `inbox_messages`, indexed by user and time
+  and by expiry; the read state is yes or no, never a time. `inbox.deliver` and `inbox.removeUser` refuse a run no
+  event started. The module raises no event and writes no audit entry. `examples/minimal` wires
+  `GET /admin/inbox`, `GET /admin/inbox/unread`, `POST /admin/inbox/read`, `POST /admin/inbox/remove`, a message on
+  `user.updated` and the clean-up.
+- `transfer-default`: `transfer.failed` is raised once, with `jobId`, `userId`, `kind` and `reason`, when a job ends in
+  phase `failed` without finishing: an upload that is refused (a checksum that does not match, an archive that fails
+  staging), or an export that cannot be read or packed. The module declares it in `emits`, so
+  `audit.recordModuleEvent:userId` records it like `transfer.finished`. `transfer.finished` carries `failed`, the
+  number of entries of an import that ended `failed` (0 for an export).
 - `persistence-sqlite`: the optional `cacheSizeMiB` sets the page cache of the connection (`PRAGMA cache_size`). A
   cache that holds a scanned collection completely makes repeated scans faster and costs that much memory; unset
   keeps SQLite's default and issues no pragma.

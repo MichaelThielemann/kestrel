@@ -60,7 +60,8 @@ async function harness(config: Record<string, unknown> = {}) {
   const db = createFakePersistence();
   const blobs = createFakeBlobstore();
   let clock = 1_000_000;
-  const transfer = await createTransferDefault(configSchema.parse(config), { db, blobs, events: { emit: async () => {}, on: () => () => {} }, now: () => clock });
+  const emitted: Array<{ name: string; data: Record<string, unknown> }> = [];
+  const transfer = await createTransferDefault(configSchema.parse(config), { db, blobs, events: { emit: async (name, data) => void emitted.push({ name, data }), on: () => () => {} }, now: () => clock });
   const upload = async (file: Uint8Array, user = ANNA, partSize = 97) => {
     const job = expectOk(await transfer.createUpload(user, file.length, sha(file)));
     for (let index = 0; index * partSize < file.length; index++) expectOk(await transfer.appendPart(job.id, user, index, file.subarray(index * partSize, (index + 1) * partSize)));
@@ -68,7 +69,7 @@ async function harness(config: Record<string, unknown> = {}) {
   };
   const rows = async (jobId: string) => expectOk(await db.findMany<EntryRow>(ENTRIES, { jobId }, { sort: { n: "asc" } })).items;
   const keys = async (prefix: string) => expectOk(await blobs.list(prefix)).map((blob) => blob.key);
-  return { db, blobs, transfer, upload, rows, keys, advance: (ms: number) => (clock += ms) };
+  return { db, blobs, transfer, upload, rows, keys, emitted, advance: (ms: number) => (clock += ms) };
 }
 
 async function refusalOf(file: Uint8Array, config: Record<string, unknown> = {}) {
@@ -283,9 +284,10 @@ describe("uploads in parts", () => {
   });
 
   it("fails an upload whose bytes do not match its SHA-256 and removes its parts", async () => {
-    const { transfer, keys } = await harness();
+    const { transfer, keys, emitted } = await harness();
     const job = expectOk(await transfer.createUpload(ANNA, 4, sha(encode("abcd"))));
     expect(expectErr(await transfer.appendPart(job.id, ANNA, 0, encode("abce")), "VALIDATION").details).toMatchObject({ reason: "checksum" });
+    expect(emitted).toEqual([{ name: "transfer.failed", data: { jobId: job.id, userId: ANNA, kind: "import", reason: "checksum" } }]);
     expect(expectOk(await transfer.job(job.id))).toMatchObject({ phase: "failed", failure: { reason: "checksum" } });
     expect(await keys("transfer/")).toEqual([]);
   });

@@ -121,7 +121,7 @@ describe("transfer/default with audit/persistence behind events/queue", () => {
     const [entry] = entries;
     expect(entry).toMatchObject({ event: "transfer.finished", identityId: ADMIN, params: { jobId: id, kind: "export" } });
     expect(entry?.eventId).toEqual(expect.any(String));
-    expect(Object.keys(entry?.params ?? {}).sort()).toEqual(["counts", "jobId", "kind"]);
+    expect(Object.keys(entry?.params ?? {}).sort()).toEqual(["counts", "failed", "jobId", "kind"]);
     const job = await call(kestrel, "job", { params: { id } });
     expect(job.phase).toBe("finished");
     expect(JSON.parse(entry?.params.counts ?? "null")).toEqual(job.counts);

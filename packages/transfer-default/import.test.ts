@@ -398,10 +398,16 @@ describe("transfer/default import", () => {
   });
 
   it("reports a locked entry with its reason, stops at it, holds the reference it leaves unlinked, and finishes on retry", async () => {
-    const kestrel = await boot();
+    const finished: Array<Record<string, unknown>> = [];
+    const kestrel = await boot("direct", SAVE, deriveTransferPipelines(SAVE, ROUTES, LOOKUP).pipelines, (instance) => {
+      instance.contracts.get(EVENTS).on("transfer.finished", async (_name, data) => {
+        finished.push({ ...data });
+      });
+    });
     const admin = await seedAdmin(kestrel);
     LOCKED.add("Start");
     const { id, entries } = await run(kestrel, admin, transferFile([]), "migration", "stop");
+    expect(finished).toEqual([expect.objectContaining({ jobId: id, kind: "import", failed: 1 })]);
     const content = (source: string, locale = "de") => entries.find((entry) => entry.area === "content" && entry.sourceId === source && entry.locale === locale);
     expect(content(A)).toMatchObject({ outcome: "failed", failure: { code: "CONFLICT", reason: "locked" } });
     expect(content(A, "en")).toMatchObject({ outcome: "skipped", reason: "stopped" });

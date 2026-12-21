@@ -53,6 +53,9 @@
       "path": "./packages/images-default"
     },
     {
+      "path": "./packages/inbox-default"
+    },
+    {
       "path": "./packages/insights"
     },
     {
