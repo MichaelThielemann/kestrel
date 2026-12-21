@@ -281,7 +281,7 @@ describe("transfer/default import", () => {
     expect((await kestrel.run("checkTransfer", { trigger: http, headers: as, params: { id }, body: { mode: "migration" } })).status).toBe(200);
     const checked = await until(kestrel, admin, id, "checked");
     const once = { neither: 1, includeBroken: 1, removeHiddenBlocks: 1, both: 1 };
-    expect(checked).toMatchObject({ blocking: 1, stopBlocked: true, overwrite: { total: once, areas: { "content.pages": once } } });
+    expect(checked).toMatchObject({ blocking: 1, stopBlocked: true, overwrite: { total: once, areas: { "content.pages": once } }, broken: { total: 0, areas: {} } });
     const planned = (await report(kestrel, admin, id)).filter((entry) => entry.area === "content");
     expect(planned.find((entry) => entry.sourceId === C)?.overwrite).toEqual({ action: "replace", reason: null, requires: [] });
     expect(planned.filter((entry) => entry.sourceId !== C).map((entry) => entry.overwrite?.action)).toEqual(["unchanged", "unchanged", "unchanged"]);

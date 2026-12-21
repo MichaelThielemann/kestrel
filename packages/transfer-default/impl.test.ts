@@ -374,3 +374,39 @@ describe("transfer sweep", () => {
     expect(expectOk(await transfer.exporter.start(ANNA, { users: true })).exportLock).toBe(ANNA);
   });
 });
+
+describe("what a staged or checked job tells a client", () => {
+  const pagesFile = (count: number, fields: Record<string, string>) => {
+    const pages = Array.from({ length: count }, (_, n) => ({ id: randomUUID(), locales: { de: { title: `Seite ${n}` } } }));
+    return encode(JSON.stringify({ manifest: baseManifest({ areas: { content: { pages: { kind: "multi", locales: ["de"], fields, count } } } }), content: { pages } }));
+  };
+  const EXPORTS = [{ pipeline: "exportPages", read: "listPages", area: "content", collection: "pages", blockFields: ["body"] }];
+
+  it("counts every entry an import without includeBroken skips for references to nothing, past the first page of the report", async () => {
+    const { transfer, upload, db } = await harness();
+    const jobId = await upload(pagesFile(1200, { title: "text" }), ANNA, 1 << 20);
+    expect(expectOk(await transfer.stage(jobId, ANNA)).broken).toBeNull();
+    expectOk(await transfer.check(jobId, ANNA, "migration"));
+    const nowhere = { target: "media", id: randomUUID(), field: "body", via: "body", required: false };
+    expectOk(await db.updateMany<EntryRow>(ENTRIES, { jobId, n: { lt: 1100 } }, { state: "settled", passes: ["check"], check: { status: "new", refs: [nowhere] } }));
+    expectOk(await db.updateMany<EntryRow>(ENTRIES, { jobId, n: { gte: 1100 } }, { state: "settled", passes: ["check"], check: { status: "new" } }));
+    expectOk(await transfer.scheduler.advance());
+    const checked = expectOk(await transfer.job(jobId));
+    expect(checked).toMatchObject({ phase: "checked", broken: { total: 1100, areas: { "content.pages": 1100 } } });
+    const page = expectOk(await transfer.control.report(jobId, 500, 1000));
+    expect(page.items.filter((entry) => (entry.problems.broken ?? []).length > 0)).toHaveLength(100);
+    expect(expectOk(await transfer.check(jobId, ANNA, "migration")).broken).toBeNull();
+  });
+
+  it("names per collection the block fields omitHiddenBlocks applies to, as the check's refusal resolves them", async () => {
+    const { transfer, upload } = await harness({ exports: EXPORTS });
+    const withJson = await upload(pagesFile(1, { title: "text", body: "json" }));
+    expect(expectOk(await transfer.job(withJson))?.omittableBlockFields).toBeNull();
+    expect(expectOk(await transfer.stage(withJson, ANNA)).omittableBlockFields).toEqual({ pages: ["body"] });
+    expect(expectOk(await transfer.check(withJson, ANNA, "migration", true))).toMatchObject({ omitHiddenBlocks: true, omittableBlockFields: { pages: ["body"] } });
+    const withoutJson = await upload(pagesFile(1, { title: "text", body: "richtext" }));
+    expect(expectOk(await transfer.stage(withoutJson, ANNA)).omittableBlockFields).toEqual({});
+    expect(expectErr(await transfer.check(withoutJson, ANNA, "migration", true), "VALIDATION").details).toMatchObject({ reason: "omit-hidden-blocks" });
+    expect(expectOk(await transfer.check(withoutJson, ANNA, "migration")).omittableBlockFields).toEqual({});
+  });
+});

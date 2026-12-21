@@ -37,6 +37,25 @@ const OVERWRITE_PLAN: JsonSchema = {
   required: ["action", "reason", "requires"],
 };
 
+const BROKEN_SUMMARY: JsonSchema = {
+  type: ["object", "null"],
+  description: "After the check pass of an import: how many entries an import without includeBroken skips with reason broken-reference (links or media ids that point at nothing), whatever the conflictMode, in total and per area of summary; null before it and for an export",
+  properties: { total: { type: "integer" }, areas: { type: "object", additionalProperties: { type: "integer" } } },
+  required: ["total", "areas"],
+};
+
+/** The body `transfer.startExport` and `transfer.describeExport` take. */
+export const EXPORT_REQUEST: JsonSchema = { type: "object", properties: { content: { type: "array", items: { type: "string" } }, media: { type: "boolean" }, users: { type: "boolean" }, locales: { type: "array", items: { type: "string" } }, omitHiddenBlocks: { type: "boolean" } }, additionalProperties: false };
+
+/** The validation refusals (`400`) of an export request, which `transfer.startExport` and `transfer.describeExport` answer alike. */
+export const EXPORT_REQUEST_REFUSALS = "nothing chosen, a collection, media or users no export pipeline reads, a locale the site does not have, or omitHiddenBlocks without a chosen collection whose export route names blockFields";
+
+/** The message of a body that is not an export request. */
+export const EXPORT_REQUEST_MALFORMED = "content and locales must be lists of names, media, users and omitHiddenBlocks booleans";
+
+/** Per collection, the block fields `omitHiddenBlocks` applies to; empty when the server refuses `omitHiddenBlocks`. */
+export const OMITTABLE_BLOCK_FIELDS: JsonSchema = { type: "object", additionalProperties: { type: "array", items: { type: "string" } } };
+
 /** A transfer job as the steps answer it. */
 export const JOB: JsonSchema = {
   type: "object",
@@ -61,6 +80,7 @@ export const JOB: JsonSchema = {
     includeBroken: { type: "boolean" },
     removeHiddenBlocks: { type: "boolean" },
     omitHiddenBlocks: { type: "boolean" },
+    omittableBlockFields: { ...OMITTABLE_BLOCK_FIELDS, type: ["object", "null"], description: "Per collection, the block fields omitHiddenBlocks applies to, resolved as the server's refusal resolves them: for an import once staged, the json fields of the file's collections that their export routes name in blockFields (transfer.check refuses omitHiddenBlocks while it is empty); for an export, the blockFields of its chosen collections, resolved when it started; null before an import is staged" },
     hiddenBlocks: { type: ["object", "null"], additionalProperties: { type: "integer" } },
     wave: { type: ["integer", "null"] },
     step: {
@@ -71,6 +91,7 @@ export const JOB: JsonSchema = {
     },
     summary: SUMMARY,
     overwrite: OVERWRITE_SUMMARY,
+    broken: BROKEN_SUMMARY,
     blocking: { type: ["integer", "null"], description: "In phase checked: how many entries the check pass found conflicting, changed or invalid; null in every other phase and for an export" },
     stopBlocked: { type: ["boolean", "null"], description: "In phase checked: whether transfer.confirm with conflictMode stop refuses to start, because blocking is above 0; null in every other phase and for an export" },
     finishedAt: { type: ["integer", "null"] },
@@ -78,7 +99,7 @@ export const JOB: JsonSchema = {
     progress: { type: "object", properties: { total: { type: "integer" }, settled: { type: "integer" } }, required: ["total", "settled"] },
     notChecked: { type: "array", items: { type: "object", properties: { pipeline: { type: "string" }, step: { type: "string" } }, required: ["pipeline", "step"] } },
   },
-  required: ["id", "kind", "phase", "size", "received", "parts", "createdAt", "expiresAt", "failure", "manifest", "counts", "mode", "conflictMode", "includeBroken", "removeHiddenBlocks", "omitHiddenBlocks", "hiddenBlocks", "wave", "step", "summary", "overwrite", "blocking", "stopBlocked", "finishedAt", "notChecked"],
+  required: ["id", "kind", "phase", "size", "received", "parts", "createdAt", "expiresAt", "failure", "manifest", "counts", "mode", "conflictMode", "includeBroken", "removeHiddenBlocks", "omitHiddenBlocks", "omittableBlockFields", "hiddenBlocks", "wave", "step", "summary", "overwrite", "broken", "blocking", "stopBlocked", "finishedAt", "notChecked"],
 };
 
 /** The jobs that have not ended yet, as `transfer.running` answers them. */

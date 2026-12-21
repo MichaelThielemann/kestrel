@@ -14,7 +14,7 @@ import { configSchema } from "./config.ts";
 import { checkPipelineOf, compareWithManifest, exportsOmittingHiddenBlocks, manifestPipelines, scheduledEvent } from "./derive.ts";
 import type { ExportRequest } from "./exports.ts";
 import { createTransferDefault, RUNNING_LIMIT, type TransferDefault } from "./impl.ts";
-import { CONFLICT_MODES, JOB, MODES, REPORT, RUNNING } from "./schemas.ts";
+import { CONFLICT_MODES, EXPORT_REQUEST, EXPORT_REQUEST_MALFORMED, EXPORT_REQUEST_REFUSALS, JOB, MODES, OMITTABLE_BLOCK_FIELDS, REPORT, RUNNING } from "./schemas.ts";
 import type { JobKind } from "./store.ts";
 import type { Manifest } from "@michaelthielemann/kestrel";
 
@@ -269,12 +269,20 @@ export default defineModule({
 
     startExport: async (ctx: Context) => {
       const request = exportRequest(ctx.body);
-      if (request === null) return ctx.fail("VALIDATION", "transfer.startExport: content and locales must be lists of names, media, users and omitHiddenBlocks booleans");
+      if (request === null) return ctx.fail("VALIDATION", `transfer.startExport: ${EXPORT_REQUEST_MALFORMED}`);
       const started = await transfer.exporter.start(userOf(ctx, "startExport"), request);
       if (isErr(started)) return ctx.fail(started.error);
       const view = await transfer.job(started.value.id);
       if (isErr(view)) return ctx.fail(view.error);
       return ok({ ...ctx, result: view.value });
+    },
+
+    describeExport: async (ctx: Context) => {
+      const request = exportRequest(ctx.body);
+      if (request === null) return ctx.fail("VALIDATION", `transfer.describeExport: ${EXPORT_REQUEST_MALFORMED}`);
+      const described = transfer.exporter.describe(request);
+      if (isErr(described)) return ctx.fail(described.error);
+      return ok({ ...ctx, result: { omittableBlockFields: described.value.omittableBlockFields } });
     },
 
     exportPart: async (ctx: Context) => {
@@ -467,9 +475,18 @@ export default defineModule({
       summary: "Start an export for the caller: the collections named in content, media and users, in the locales named (all locales of the content model when none are). omitHiddenBlocks (default false) leaves the hidden blocks out of the blockFields of each chosen collection that names them and marks those collections in the manifest. transfer.advance reads it chunk by chunk through the export pipelines, as the caller, and packs it into an archive in parts",
       reads: ["identity", "body"],
       writes: ["result"],
-      input: { type: "object", properties: { content: { type: "array", items: { type: "string" } }, media: { type: "boolean" }, users: { type: "boolean" }, locales: { type: "array", items: { type: "string" } }, omitHiddenBlocks: { type: "boolean" } }, additionalProperties: false },
+      input: EXPORT_REQUEST,
       output: JOB,
-      errors: { 400: "nothing chosen, a collection, media or users no export pipeline reads, a locale the site does not have, or omitHiddenBlocks without a chosen collection whose export route names blockFields", 409: "an export of the caller is still running (`details.reason` `limit`)" },
+      errors: { 400: EXPORT_REQUEST_REFUSALS, 409: "an export of the caller is still running (`details.reason` `limit`)" },
+    },
+    describeExport: {
+      effect: "read",
+      summary: "What transfer.startExport would do with the same body, without starting it: per chosen collection whose export route names blockFields, those fields, the ones omitHiddenBlocks leaves the hidden blocks out of. An empty omittableBlockFields means transfer.startExport refuses omitHiddenBlocks for that choice; every validation refusal (400) of transfer.startExport answers here the same; the running-export limit (409) is not predicted",
+      reads: ["body"],
+      writes: ["result"],
+      input: EXPORT_REQUEST,
+      output: { type: "object", properties: { omittableBlockFields: OMITTABLE_BLOCK_FIELDS }, required: ["omittableBlockFields"] },
+      errors: { 400: EXPORT_REQUEST_REFUSALS },
     },
     exportPart: {
       effect: "read",

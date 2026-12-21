@@ -413,6 +413,18 @@ section and later are checked against the rule reference.
   (`{ neither, includeBroken, removeHiddenBlocks, both }`) in total and per area, and in phase `checked` `blocking`,
   the number of changed, conflicting or invalid entries, and `stopBlocked`, whether `conflictMode: "stop"` refuses to
   start; all three are `null` where they do not apply.
+- `transfer-default`: after the check pass, the job carries `broken: { total, areas }`, the number of entries an
+  import without `includeBroken` skips with reason `broken-reference`, in total and per area of `summary`, whatever
+  the `conflictMode`, decided by the same planning the import runs, so a client knows whether to offer
+  `includeBroken` without paging through the report; `null` before the check pass and for an export.
+- `transfer-default`: the job carries `omittableBlockFields`, per collection the block fields `omitHiddenBlocks`
+  applies to, resolved by the code that refuses the option: for an import from staging on, the `json` fields of the
+  file that the collections' export routes name in `blockFields` (`transfer.check` refuses the option while it is
+  `{}`), for an export the `blockFields` of its chosen collections, resolved when it started; `null` before an import
+  is staged. Step `transfer.describeExport`, wired as a `POST` behind the export permission, takes the body of
+  `transfer.startExport` and answers `{ omittableBlockFields }` for that choice without starting an export, with every
+  validation refusal (`400`) of the start, so a client offers `omitHiddenBlocks` exactly when the start accepts it;
+  the limit of one running export per user (`409`) is not predicted.
 - `transfer-default`: while an import runs its waves, the job carries `step: { current, total }`, the running wave
   as the `current`-th of the `total` waves the import planned; `null` before it planned, in the relink pass, in every
   other phase and for an export. Steps `transfer.running` and `transfer.readRunning:<kind>` list the jobs that have

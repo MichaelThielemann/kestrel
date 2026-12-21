@@ -222,7 +222,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
       }
     }
     const summary = summarize(rows.value.map((row) => ({ area: row.area, collection: row.collection, value: (changed.get(row.n) ?? row.check)?.status ?? "invalid" })));
-    const done = await db.updateMany<JobRow>(JOBS, { id: job.id, phase: "checking" }, { phase: "checked", summary, hiddenBlocks, overwrite: overwrite.summary, busyAt: 0, updatedAt: now() });
+    const done = await db.updateMany<JobRow>(JOBS, { id: job.id, phase: "checking" }, { phase: "checked", summary, hiddenBlocks, overwrite: overwrite.summary, broken: overwrite.broken, busyAt: 0, updatedAt: now() });
     return isErr(done) ? done.error : null;
   };
 

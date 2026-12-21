@@ -14,6 +14,7 @@ import type { Actor } from "@michaelthielemann/kestrel-contracts/transferContext
 import type { TransferConfig } from "./config.ts";
 import { scheduledEvent, type ExportRoute } from "./derive.ts";
 import { contentMember, MEDIA_MEMBER, USERS_MEMBER } from "./format.ts";
+import { exportBlockFields } from "./hidden-blocks.ts";
 import { packExport } from "./pack.ts";
 import { stagedPrefix } from "./staging.ts";
 import { ENTRIES, JOBS, UNCHECKED, UNSCHEDULED, type EntryRow, type ExportPlan, type ExportTask, type JobRow, type Refusal } from "./store.ts";
@@ -45,6 +46,13 @@ export interface ExportRequest {
   locales?: string[];
   /** Leave the hidden blocks out of the block fields each chosen collection's route names; default `false`. */
   omitHiddenBlocks?: boolean;
+}
+
+/** What an export of a request would read: its tasks and, per chosen collection whose route names `blockFields`, those fields. */
+export interface ExportDescription {
+  tasks: ExportTask[];
+  /** The block fields `omitHiddenBlocks` leaves the hidden blocks out of, per chosen collection; empty when `omitHiddenBlocks` is refused. */
+  omittableBlockFields: Record<string, string[]>;
 }
 
 /** What `transfer.loadExportChunk` puts on the context of a run: who acts, and the chunk as a list request would ask for it. */
@@ -356,6 +364,31 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
     return ok(next);
   };
 
+  const describe = (request: ExportRequest): Result<ExportDescription, KestrelError> => {
+    const invalid = (message: string) => err(failure("VALIDATION", `transfer/default: ${message}`));
+    const byArea = (area: ExportRoute["area"], collection?: string): ExportRoute | undefined => config.exports.find((route) => route.area === area && route.collection === collection);
+    const collections = [...new Set(request.content ?? [])];
+    const unknown = collections.find((collection) => byArea("content", collection) === undefined);
+    if (unknown !== undefined) return invalid(`no export pipeline reads the collection "${unknown}"`);
+    if (request.media === true && byArea("media") === undefined) return invalid("no export pipeline reads media");
+    if (request.users === true && byArea("users") === undefined) return invalid("no export pipeline reads users");
+    if (collections.length === 0 && request.media !== true && request.users !== true) return invalid("choose at least one collection, media or users");
+    const blockFields = exportBlockFields(collections, config.exports);
+    if (request.omitHiddenBlocks === true && blockFields.size === 0) return invalid(`omitHiddenBlocks needs a chosen collection whose export route names its block fields (blockFields), and ${collections.length === 0 ? "no collection is chosen" : `none of ${collections.map((collection) => `"${collection}"`).join(", ")} does`}`);
+    const known = deps.content?.model().locales ?? [];
+    const outside = (request.locales ?? []).find((locale) => !known.includes(locale));
+    if (outside !== undefined) return invalid(`the locale "${outside}" is not one of the site's locales`);
+    const locales = request.locales === undefined ? known : [...new Set(request.locales)];
+    if (collections.length > 0 && locales.length === 0) return invalid("content is exported per locale, and no locale is chosen or configured");
+    const tasks: ExportTask[] = [];
+    for (const collection of collections) for (const locale of locales) tasks.push({ pipeline: byArea("content", collection)?.pipeline ?? "", area: "content", collection, locale });
+    const media = byArea("media");
+    if (request.media === true && media !== undefined) for (const locale of locales.length === 0 ? [null] : locales) tasks.push({ pipeline: media.pipeline, area: "media", collection: null, locale });
+    const users = byArea("users");
+    if (request.users === true && users !== undefined) tasks.push({ pipeline: users.pipeline, area: "users", collection: null, locale: null });
+    return ok({ tasks, omittableBlockFields: Object.fromEntries(blockFields) });
+  };
+
   return {
     advance,
     nudge,
@@ -380,30 +413,16 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
       return ok({ failed: expired.value.items.length });
     },
 
-    /** Starts an export of what `request` names for `userId`: one task per collection and locale, per media locale and for users. */
+    /** What an export of `request` would read, or why `start` refuses it: one task per collection and locale, per media locale and for users, and per chosen collection the block fields `omitHiddenBlocks` applies to. */
+    describe,
+
+    /** Starts an export of what `request` names for `userId`, as {@link Exporter.describe} resolves it. */
     async start(userId: string, request: ExportRequest): Promise<Result<JobRow, KestrelError>> {
-      const invalid = (message: string) => err(failure("VALIDATION", `transfer/default: ${message}`));
-      const byArea = (area: ExportRoute["area"], collection?: string): ExportRoute | undefined => config.exports.find((route) => route.area === area && route.collection === collection);
-      const collections = [...new Set(request.content ?? [])];
-      const unknown = collections.find((collection) => byArea("content", collection) === undefined);
-      if (unknown !== undefined) return invalid(`no export pipeline reads the collection "${unknown}"`);
-      if (request.media === true && byArea("media") === undefined) return invalid("no export pipeline reads media");
-      if (request.users === true && byArea("users") === undefined) return invalid("no export pipeline reads users");
-      if (collections.length === 0 && request.media !== true && request.users !== true) return invalid("choose at least one collection, media or users");
-      if (request.omitHiddenBlocks === true && !collections.some((collection) => (byArea("content", collection)?.blockFields ?? []).length > 0)) return invalid(`omitHiddenBlocks needs a chosen collection whose export route names its block fields (blockFields), and ${collections.length === 0 ? "no collection is chosen" : `none of ${collections.map((collection) => `"${collection}"`).join(", ")} does`}`);
-      const known = deps.content?.model().locales ?? [];
-      const outside = (request.locales ?? []).find((locale) => !known.includes(locale));
-      if (outside !== undefined) return invalid(`the locale "${outside}" is not one of the site's locales`);
-      const locales = request.locales === undefined ? known : [...new Set(request.locales)];
-      if (collections.length > 0 && locales.length === 0) return invalid("content is exported per locale, and no locale is chosen or configured");
-      const tasks: ExportTask[] = [];
-      for (const collection of collections) for (const locale of locales) tasks.push({ pipeline: byArea("content", collection)?.pipeline ?? "", area: "content", collection, locale });
-      const media = byArea("media");
-      if (request.media === true && media !== undefined) for (const locale of locales.length === 0 ? [null] : locales) tasks.push({ pipeline: media.pipeline, area: "media", collection: null, locale });
-      const users = byArea("users");
-      if (request.users === true && users !== undefined) tasks.push({ pipeline: users.pipeline, area: "users", collection: null, locale: null });
+      const described = describe(request);
+      if (isErr(described)) return described;
+      const { tasks, omittableBlockFields } = described.value;
       const at = now();
-      const created = await db.createOne<JobRow>(JOBS, { id: randomUUID(), userId, phase: "exporting", size: 0, sha256: "", received: 0, parts: [], createdAt: at, updatedAt: at, expiresAt: at + config.jobRetentionDays * DAY_MS, failure: null, manifest: null, counts: null, ...UNCHECKED, kind: "export", nonce: randomUUID(), plan: { tasks, task: 0, offset: 0, scheduledAt: null, rows: 0, omitHiddenBlocks: request.omitHiddenBlocks === true }, exportLock: userId });
+      const created = await db.createOne<JobRow>(JOBS, { id: randomUUID(), userId, phase: "exporting", size: 0, sha256: "", received: 0, parts: [], createdAt: at, updatedAt: at, expiresAt: at + config.jobRetentionDays * DAY_MS, failure: null, manifest: null, counts: null, ...UNCHECKED, kind: "export", nonce: randomUUID(), plan: { tasks, task: 0, offset: 0, scheduledAt: null, rows: 0, omitHiddenBlocks: request.omitHiddenBlocks === true, omittableBlockFields }, exportLock: userId });
       if (isErr(created)) return created.error.code === "CONFLICT" && created.error.details?.field === "exportLock" ? err(failure("CONFLICT", "transfer/default: an export of the caller is still running; wait for it or cancel it", { details: { reason: "limit" } })) : created;
       nudge();
       return created;

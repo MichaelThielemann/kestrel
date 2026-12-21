@@ -5,11 +5,12 @@ import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { ownedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/persistence.owned";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence";
 import type { TransferConfig } from "./config.ts";
-import type { NotChecked } from "./derive.ts";
+import type { ExportRoute, NotChecked } from "./derive.ts";
 import { createControl, stopBlocking, type Control } from "./control.ts";
 import { createExporter, type Exporter } from "./exports.ts";
 import { createScheduler, type Scheduler, type SchedulerDeps } from "./jobs.ts";
-import type { OverwriteSummary } from "./plan.ts";
+import type { BrokenSummary, OverwriteSummary } from "./plan.ts";
+import { chosenBlockFields } from "./hidden-blocks.ts";
 import type { Manifest } from "./format.ts";
 import { partSource, type Part } from "./source.ts";
 import { stageArchive, stagedPrefix, stageJson, type StageOutcome } from "./staging.ts";
@@ -38,6 +39,13 @@ export interface JobView {
   hiddenBlocks: Record<string, number> | null;
   /** Whether the job leaves hidden blocks out of the block fields its routes name: an export started with `omitHiddenBlocks`, or an import whose check pass was started with it. */
   omitHiddenBlocks: boolean;
+  /**
+   * Per collection, the block fields `omitHiddenBlocks` applies to, as the server resolves it for its refusal: for an
+   * import once staged, the `json` fields of the file's collections that their export routes name in `blockFields`;
+   * for an export, the `blockFields` of its chosen collections, resolved when it started. An empty object means `omitHiddenBlocks` is refused;
+   * `null` before an import is staged.
+   */
+  omittableBlockFields: Record<string, string[]> | null;
   wave: number | null;
   /** While an import runs its waves: the current wave as the `current`-th of the `total` waves it planned; `null` before it planned, in the relink pass that may follow, in every other phase and for an export. */
   step: { current: number; total: number } | null;
@@ -45,6 +53,8 @@ export interface JobView {
   summary: Summary | null;
   /** After the check pass of an import: how many entries an import with `conflictMode` `overwrite` writes over stored ones, per choice of `includeBroken` and `removeHiddenBlocks`, in total and per area; `null` before it and for an export. */
   overwrite: OverwriteSummary | null;
+  /** After the check pass of an import: how many entries an import without `includeBroken` skips with reason `broken-reference` (references to nothing), in total and per area; `null` before it and for an export. */
+  broken: BrokenSummary | null;
   /** In phase `checked`: how many entries the check pass found conflicting, changed or invalid; `null` in every other phase and for an export. */
   blocking: number | null;
   /** In phase `checked`: whether `transfer.confirm` with `conflictMode` `stop` refuses to start (`blocking` above 0); `null` in every other phase and for an export. */
@@ -133,7 +143,12 @@ function stepOf(row: JobRow): JobView["step"] {
   return index < 0 ? null : { current: index + 1, total: row.waves.length };
 }
 
-function viewOf(row: JobRow, notChecked: NotChecked[] = []): JobView {
+function omittableOf(row: JobRow, exports: readonly ExportRoute[]): Record<string, string[]> | null {
+  if (row.kind === "export") return row.plan === null ? null : (row.plan.omittableBlockFields ?? {});
+  return row.manifest === null ? null : Object.fromEntries(chosenBlockFields(row.manifest, exports));
+}
+
+function viewOf(row: JobRow, exports: readonly ExportRoute[], notChecked: NotChecked[] = []): JobView {
   return {
     id: row.id,
     kind: row.kind,
@@ -152,10 +167,12 @@ function viewOf(row: JobRow, notChecked: NotChecked[] = []): JobView {
     removeHiddenBlocks: row.removeHiddenBlocks === true,
     hiddenBlocks: row.hiddenBlocks ?? null,
     omitHiddenBlocks: (row.omitHiddenBlockFields ?? null) !== null || row.plan?.omitHiddenBlocks === true,
+    omittableBlockFields: omittableOf(row, exports),
     wave: row.wave,
     step: stepOf(row),
     summary: row.summary,
     overwrite: row.overwrite ?? null,
+    broken: row.broken ?? null,
     blocking: isCheckedImport(row) ? stopBlocking(row.summary) : null,
     stopBlocked: isCheckedImport(row) ? stopBlocking(row.summary) > 0 : null,
     finishedAt: row.finishedAt,
@@ -181,7 +198,7 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
   const scheduler = createScheduler(config, { ...deps, db, now }, { remapped: () => attached.remapped });
   const exporter = createExporter(config, { ...deps, db, now }, { chunkOf: (pipeline) => attached.chunks.get(pipeline) ?? null, omittedByRead: (pipeline) => attached.omittedByRead.get(pipeline) ?? [], kestrelVersion: () => attached.kestrelVersion });
   const control = createControl(config, { db, now });
-  const view = async (row: Result<JobRow, KestrelError>): Promise<Result<JobView, KestrelError>> => (isErr(row) ? row : ok(viewOf(row.value, attached.notChecked)));
+  const view = async (row: Result<JobRow, KestrelError>): Promise<Result<JobView, KestrelError>> => (isErr(row) ? row : ok(viewOf(row.value, config.exports, attached.notChecked)));
   for (const [name, schema] of [[JOBS, JOBS_SCHEMA], [ENTRIES, ENTRIES_SCHEMA]] as const) {
     const ensured = await db.ensureCollection(name, schema);
     if (isErr(ensured)) throw new Error(`transfer/default: cannot create ${name}: ${ensured.error.message}`);
@@ -255,7 +272,7 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
       if (open.value >= config.maxOpenUploads) return err(failure("CONFLICT", `transfer/default: at most ${config.maxOpenUploads} uploads may be open per user; stage or wait for the earlier ones`, { details: { reason: "limit", limit: "maxOpenUploads" } }));
       const at = now();
       const created = await db.createOne<JobRow>(JOBS, { id: randomUUID(), userId, phase: "uploading", size, sha256, received: 0, parts: [], createdAt: at, updatedAt: at, expiresAt: at + config.uploadTtlSeconds * 1000, failure: null, manifest: null, counts: null, ...UNCHECKED });
-      return isErr(created) ? created : ok(viewOf(created.value));
+      return isErr(created) ? created : ok(viewOf(created.value, config.exports));
     },
 
     async appendPart(jobId, userId, index, data) {
@@ -278,7 +295,7 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
         return isErr(claimed) ? claimed : err(failure("CONFLICT", `transfer/default: part ${index} arrived twice`, { details: { reason: "order", expected: row.parts.length + 1 } }));
       }
       const next: JobRow = { ...row, parts, received };
-      if (received < row.size) return ok(viewOf(next));
+      if (received < row.size) return ok(viewOf(next, config.exports));
       const sum = await checksumOf(parts);
       if (isErr(sum)) return sum;
       if (sum.value !== row.sha256) {
@@ -287,7 +304,7 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
         return err(failed ?? refused(refusal));
       }
       const done = await db.updateOne<JobRow>(JOBS, jobId, { phase: "uploaded", updatedAt: now() });
-      return isErr(done) ? done : ok(viewOf(done.value));
+      return isErr(done) ? done : ok(viewOf(done.value, config.exports));
     },
 
     async stage(jobId, userId) {
@@ -308,7 +325,7 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
         if (removed !== null) return err(removed);
         const at = now();
         const staged = await db.updateOne<JobRow>(JOBS, jobId, { phase: "staged", parts: [], manifest: withoutMembers(outcome.manifest), counts: outcome.counts, updatedAt: at, expiresAt: at + config.jobRetentionDays * DAY_MS });
-        return isErr(staged) ? staged : ok(viewOf(staged.value));
+        return isErr(staged) ? staged : ok(viewOf(staged.value, config.exports));
       }
       const cleaned = await removeStaged(jobId);
       if (cleaned !== null) return err(cleaned);
@@ -325,10 +342,10 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
       if (isErr(row)) return row;
       if (row.value === null || (kind !== undefined && row.value.kind !== kind)) return ok(null);
       const plan = row.value.plan;
-      if (row.value.kind === "export" && plan !== null) return ok({ ...viewOf(row.value, attached.notChecked), progress: { total: plan.tasks.length, settled: Math.min(plan.task, plan.tasks.length) } });
-      if (row.value.counts === null) return ok(viewOf(row.value, attached.notChecked));
+      if (row.value.kind === "export" && plan !== null) return ok({ ...viewOf(row.value, config.exports, attached.notChecked), progress: { total: plan.tasks.length, settled: Math.min(plan.task, plan.tasks.length) } });
+      if (row.value.counts === null) return ok(viewOf(row.value, config.exports, attached.notChecked));
       const progress = await control.progress(jobId);
-      return isErr(progress) ? progress : ok({ ...viewOf(row.value, attached.notChecked), progress: progress.value });
+      return isErr(progress) ? progress : ok({ ...viewOf(row.value, config.exports, attached.notChecked), progress: progress.value });
     },
 
     async running(userId, kind) {

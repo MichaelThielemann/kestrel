@@ -265,12 +265,19 @@ export interface OverwriteSummary {
   areas: Record<string, OverwriteCounts>;
 }
 
+/** How many entries an import without `includeBroken` skips with reason `broken-reference`, in total and per area, the areas named as in {@link summarize}. */
+export interface BrokenSummary {
+  total: number;
+  areas: Record<string, number>;
+}
+
 /**
  * What an import with `conflictMode` `overwrite` does with every entry, decided by {@link planImport} itself under
  * each choice of `includeBroken` and `removeHiddenBlocks`, so the plan of a confirmed import and this answer cannot
- * differ.
+ * differ; `broken` counts the entries skipped with reason `broken-reference` without `includeBroken`, which
+ * {@link planImport} decides before the conflict mode, so the count holds for every conflict mode.
  */
-export function planOverwrite(rows: readonly PlanRow[], routes: readonly TransferRoute[]): { entries: Map<number, OverwritePlan>; summary: OverwriteSummary } {
+export function planOverwrite(rows: readonly PlanRow[], routes: readonly TransferRoute[]): { entries: Map<number, OverwritePlan>; summary: OverwriteSummary; broken: BrokenSummary } {
   const under = (includeBroken: boolean, removeHiddenBlocks: boolean) => planImport(rows, routes, { conflictMode: "overwrite", includeBroken, removeHiddenBlocks }).decisions;
   const both = under(true, true);
   const plans = { neither: under(false, false), includeBroken: under(true, false), removeHiddenBlocks: under(false, true), both };
@@ -282,14 +289,20 @@ export function planOverwrite(rows: readonly PlanRow[], routes: readonly Transfe
   const entries = new Map<number, OverwritePlan>();
   const empty = (): OverwriteCounts => ({ neither: 0, includeBroken: 0, removeHiddenBlocks: 0, both: 0 });
   const summary: OverwriteSummary = { total: empty(), areas: {} };
+  const broken: BrokenSummary = { total: 0, areas: {} };
   for (const row of rows) {
+    const area = row.area === "content" ? `content.${row.collection ?? ""}` : row.area;
+    const without = plans.neither.get(row.n);
+    if (without?.run === false && without.reason === "broken-reference") {
+      broken.areas[area] = (broken.areas[area] ?? 0) + 1;
+      broken.total += 1;
+    }
     const decision = both.get(row.n);
     if (decision === undefined) continue;
     const requires: OverwriteOption[] = [];
     if (decision.run && !runs(plans.removeHiddenBlocks, row.n)) requires.push("includeBroken");
     if (decision.run && !runs(plans.includeBroken, row.n)) requires.push("removeHiddenBlocks");
     entries.set(row.n, decision.run ? { action: decision.replaces === true ? "replace" : "write", reason: null, requires } : { action: decision.outcome === "unchanged" ? "unchanged" : "skip", reason: decision.reason ?? null, requires });
-    const area = row.area === "content" ? `content.${row.collection ?? ""}` : row.area;
     const counts = summary.areas[area] ?? empty();
     for (const choice of ["neither", "includeBroken", "removeHiddenBlocks", "both"] as const) {
       if (!replaces(plans[choice], row.n)) continue;
@@ -298,7 +311,7 @@ export function planOverwrite(rows: readonly PlanRow[], routes: readonly Transfe
     }
     summary.areas[area] = counts;
   }
-  return { entries, summary };
+  return { entries, summary, broken };
 }
 
 /**

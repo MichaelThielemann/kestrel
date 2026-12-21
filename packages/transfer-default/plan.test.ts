@@ -221,4 +221,22 @@ describe("planOverwrite", () => {
     expect(summary.areas).toEqual({ "content.pages": { neither: 1, includeBroken: 2, removeHiddenBlocks: 2, both: 4 }, users: { neither: 1, includeBroken: 1, removeHiddenBlocks: 1, both: 1 } });
     agreesWithPlanImport(rows, ROUTES);
   });
+
+  it("counts the entries skipped for references to nothing as the import without includeBroken skips them, in every conflict mode", () => {
+    const rows: PlanRow[] = [
+      page(0, 1, [], { status: "changed", existingId: id(1), broken }),
+      page(1, 2, [], { broken }),
+      page(2, 2, [], {}, "en"),
+      page(3, 3, [], { status: "invalid", reason: "missing-target", broken }),
+      page(4, 4, [], { status: "unchanged", existingId: id(4), broken }),
+      page(5, 5),
+      { n: 6, area: "media", collection: null, locale: null, sourceId: id(50), check: { status: "new", broken } },
+    ];
+    const { broken: counted } = planOverwrite(rows, ROUTES);
+    expect(counted).toEqual({ total: 4, areas: { "content.pages": 3, media: 1 } });
+    for (const conflictMode of ["skip", "overwrite", "stop"] as const) {
+      const { decisions } = planImport(rows, ROUTES, { conflictMode, includeBroken: false });
+      expect([...decisions.values()].filter((decision) => !decision.run && decision.reason === "broken-reference")).toHaveLength(counted.total);
+    }
+  });
 });

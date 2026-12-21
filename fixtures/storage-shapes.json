@@ -5,7 +5,8 @@
     { "collection": "images_variants", "fields": ["errorCode"], "note": "A nullable column that only records the stable code of the error text: a row without it reports the code unknown, so no stored row needs converting." },
     { "collection": "transfer_entries", "fields": ["overwrite"], "note": "A nullable column that the check pass fills with what an overwrite import does with the entry: a row without it reports null until its job is checked again, so no stored row needs converting." },
     { "collection": "transfer_jobs", "fields": ["overwrite"], "note": "A nullable column that the check pass fills with the counts of entries an overwrite import replaces: a job without it reports null until it is checked again, so no stored row needs converting." },
-    { "collection": "transfer_jobs", "fields": ["waves"], "note": "A nullable column that the import fills with the waves it planned: a job planned without it reports no step, so no stored row needs converting." }
+    { "collection": "transfer_jobs", "fields": ["waves"], "note": "A nullable column that the import fills with the waves it planned: a job planned without it reports no step, so no stored row needs converting." },
+    { "collection": "transfer_jobs", "fields": ["broken"], "note": "A nullable column that the check pass fills with the count of entries an import without includeBroken skips: a job without it reports null until it is checked again, so no stored row needs converting." }
   ],
   "collections": {
     "audit_entries": {

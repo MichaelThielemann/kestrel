@@ -110,7 +110,7 @@ const TOOLS: PipelineDefinition[] = [
   definePipeline({ name: "seedPage", steps: ["content.create:pages"] }),
   definePipeline({ name: "seedPageUpdate", steps: ["content.update:pages"] }),
   definePipeline({ name: "seedSettings", steps: ["content.set:settings"] }),
-  ...["startExport", "exportPart", "createUpload", "uploadPart", "stage", "check", "confirm", "job", "report"].map((step) => definePipeline({ name: `t.${step}`, steps: [...as, `transfer.${step}`] })),
+  ...["startExport", "describeExport", "exportPart", "createUpload", "uploadPart", "stage", "check", "confirm", "job", "report"].map((step) => definePipeline({ name: `t.${step}`, steps: [...as, `transfer.${step}`] })),
   definePipeline({ name: "advanceTransfers", steps: ["transfer.advance"] }),
 ];
 
@@ -284,9 +284,42 @@ describe("transfer/default: hidden blocks in an export", () => {
     expect((await source.run("t.startExport", { trigger: http, headers: site.admin, body: { content: ["pages"], omitHiddenBlocks: "yes" } })).status).toBe(400);
     const mixed = await boot([EXPORTS[0], PLAIN[1]].filter((route): route is ExportRoute => route !== undefined));
     const mixedSite = await seed(mixed);
-    const { archive } = await exportFile(mixed, mixedSite.admin, { content: ["pages", "settings"], omitHiddenBlocks: true });
+    const { job, archive } = await exportFile(mixed, mixedSite.admin, { content: ["pages", "settings"], omitHiddenBlocks: true });
+    expect(job.omittableBlockFields).toEqual({ pages: ["body"] });
     expect(collectionsOf(manifestOf(archive)).settings).not.toHaveProperty("hiddenBlocksOmitted");
     expect(lines(archive, "content/settings.jsonl")[0]).toMatchObject({ locales: { de: { footer: FOOTER } } });
+  });
+
+  it("names before the start, for the chosen collections, the block fields the option applies to, and refuses exactly as the start does", async () => {
+    const mixed = await boot([EXPORTS[0], PLAIN[1]].filter((route): route is ExportRoute => route !== undefined));
+    const site = await seed(mixed);
+    expect(await call(mixed, "t.describeExport", { headers: site.admin, body: { content: ["pages", "settings"] } })).toEqual({ omittableBlockFields: { pages: ["body"] } });
+    expect(await call(mixed, "t.describeExport", { headers: site.admin, body: { content: ["settings"] } })).toEqual({ omittableBlockFields: {} });
+    const described = await mixed.run("t.describeExport", { trigger: http, headers: site.admin, body: { content: ["settings"], omitHiddenBlocks: true } });
+    const started = await mixed.run("t.startExport", { trigger: http, headers: site.admin, body: { content: ["settings"], omitHiddenBlocks: true } });
+    expect(described).toMatchObject({ status: 400 });
+    expect(started).toMatchObject({ status: 400 });
+    for (const refusal of [described, started]) expect(JSON.stringify(refusal)).toMatch(/omitHiddenBlocks needs a chosen collection whose export route names its block fields \(blockFields\), and none of \\"settings\\" does/);
+    expect((await mixed.run("t.describeExport", { trigger: http, headers: site.admin, body: { content: ["unknown"] } })).status).toBe(400);
+    expect((await mixed.run("t.describeExport", { trigger: http, headers: site.admin, body: { content: "pages" } })).status).toBe(400);
+  });
+
+  it("keeps the block fields an export resolved at its start when the export routes change", async () => {
+    const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-transfer-hidden-"));
+    try {
+      const file = join(dir, "site.sqlite");
+      const before = await boot(EXPORTS, file);
+      const site = await seed(before);
+      const { job } = await exportFile(before, site.admin, { content: ["pages", "settings"], omitHiddenBlocks: true });
+      expect(job.omittableBlockFields).toEqual({ pages: ["body"], settings: ["footer"] });
+      await booted.splice(booted.indexOf(before), 1)[0]?.stop();
+
+      const after = await boot(PLAIN, file);
+      expect((await call(after, "t.job", { headers: site.admin, params: { id: String(job.id) } })).omittableBlockFields).toEqual({ pages: ["body"], settings: ["footer"] });
+      expect(await call(after, "t.describeExport", { headers: site.admin, body: { content: ["pages", "settings"] } })).toEqual({ omittableBlockFields: {} });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("refuses at boot a block field that is not a json field of the collection, and block fields on a route of another area or named twice", async () => {
@@ -410,7 +443,7 @@ describe("transfer/default: an import that drops the hidden blocks of a complete
     const target = await boot();
     const owner = { "x-user-id": String((await call(target, "seedUser", { body: { username: "owner", password: "a long enough password", roles: ["admin"] } })).id) };
     const { checked, report } = await importFile(target, owner, file, {}, "migration", OMIT);
-    expect(checked).toMatchObject({ omitHiddenBlocks: true, hiddenBlocks: { pages: 0, settings: 0 } });
+    expect(checked).toMatchObject({ omitHiddenBlocks: true, omittableBlockFields: { pages: ["body"], settings: ["footer"] }, hiddenBlocks: { pages: 0, settings: 0 } });
     expect(report.filter((entry) => entry.outcome !== "created" && entry.outcome !== "updated")).toEqual([]);
     expect(await stored(target, "pages", site.home, "de")).toMatchObject({ title: "Start", body: VISIBLE });
     expect(await stored(target, "pages", site.home, "en")).toMatchObject({ body: [text("hello")] });
@@ -459,6 +492,7 @@ describe("transfer/default: an import that drops the hidden blocks of a complete
     const target = await boot(PLAIN);
     const owner = { "x-user-id": String((await call(target, "seedUser", { body: { username: "owner", password: "a long enough password", roles: ["admin"] } })).id) };
     const id = await stageFile(target, owner, file);
+    expect((await call(target, "t.job", { headers: owner, params: { id } })).omittableBlockFields).toEqual({});
     const refused = await target.run("t.check", { trigger: http, headers: owner, params: { id }, body: { mode: "migration", omitHiddenBlocks: true } });
     expect(refused).toMatchObject({ status: 400, details: { reason: "omit-hidden-blocks" } });
     expect(JSON.stringify(refused)).toContain('omitHiddenBlocks needs a collection of the file whose export route names its block fields (blockFields) as json fields of the file, and none of \\"pages\\", \\"settings\\" does');

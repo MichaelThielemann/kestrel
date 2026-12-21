@@ -37,6 +37,16 @@ export function chosenBlockFields(manifest: unknown, exports: readonly ExportRou
   return chosen;
 }
 
+/** Per chosen collection whose content export route names `blockFields`, those fields: the fields an export with `omitHiddenBlocks` leaves the hidden blocks out of. */
+export function exportBlockFields(collections: readonly string[], exports: readonly ExportRoute[]): Map<string, string[]> {
+  const chosen = new Map<string, string[]>();
+  for (const collection of collections) {
+    const named = exports.find((route) => route.area === "content" && route.collection === collection)?.blockFields ?? [];
+    if (named.length > 0) chosen.set(collection, [...named]);
+  }
+  return chosen;
+}
+
 /**
  * Per collection, the fields whose hidden blocks the incoming documents of a job lack: those the manifest marks and
  * those the import drops them from (`dropped`, the {@link chosenBlockFields} resolved when the check pass started).
