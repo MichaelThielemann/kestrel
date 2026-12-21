@@ -5,7 +5,7 @@ import type { ExpandedWorkflow } from "./definitions.ts";
 /** The argument of `workflow.guard`: the collection, the origin of the write and which content write it precedes. */
 export interface GuardArgument {
   collection: string;
-  origin: "import" | null;
+  origin: "import" | "trash" | null;
   write: "removeTranslation" | null;
 }
 
@@ -14,7 +14,7 @@ export interface TransitionArgument {
   transition: string;
 }
 
-const ORIGINS = ["import"];
+const ORIGINS = ["import", "trash"];
 const WRITES = ["removeTranslation"];
 
 function parsed(step: string, arg: string, workflows: Readonly<Record<string, ExpandedWorkflow>>, allowed: readonly string[]): { collection: string; raw: Record<string, string> } {
@@ -43,13 +43,13 @@ export function transitionArgument(step: string, arg: string, workflows: Readonl
   return { collection, transition };
 }
 
-/** Validates `<collection>[?origin=import][&write=removeTranslation]`; throws at wiring. */
+/** Validates `<collection>[?origin=import|trash][&write=removeTranslation]`; throws at wiring. */
 export function guardArgument(arg: string, workflows: Readonly<Record<string, ExpandedWorkflow>>): GuardArgument {
   const { collection, raw } = parsed("guard", arg, workflows, ["origin", "write"]);
   if (raw.origin !== undefined && !ORIGINS.includes(raw.origin)) throw new Error(`workflow.guard:${arg}: unknown origin "${raw.origin}" (${ORIGINS.join(", ")})`);
   if (raw.write !== undefined && !WRITES.includes(raw.write)) throw new Error(`workflow.guard:${arg}: unknown write "${raw.write}" (${WRITES.join(", ")})`);
   if (raw.origin !== undefined && raw.write !== undefined) throw new Error(`workflow.guard:${arg}: origin and write do not combine`);
-  return { collection, origin: raw.origin === "import" ? "import" : null, write: raw.write === "removeTranslation" ? "removeTranslation" : null };
+  return { collection, origin: raw.origin === "import" ? "import" : raw.origin === "trash" ? "trash" : null, write: raw.write === "removeTranslation" ? "removeTranslation" : null };
 }
 
 const ACTOR: JsonSchema = { type: "object", properties: { id: { type: ["string", "null"] }, name: { type: ["string", "null"] } }, required: ["id", "name"] };

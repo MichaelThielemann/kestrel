@@ -484,6 +484,10 @@ section and later are checked against the rule reference.
   live sessions (start time, last request time, the current one marked), end one of them by its opaque handle or
   every other one. Ending the current session also removes the session cookie. A handle of another user's session
   answers 404. The steps read the stored session rows as they are and record nothing new; `authn@1` is unchanged.
+- `workflow-default`: `workflow.guard:<c>?origin=trash` guards the write that puts a document or a translation back from
+  the trash. It comes back in its stored state when that is the initial state or the caller holds, through `authz@1`,
+  the permission of a transition into it; otherwise in the initial state. Without the origin a restore wrote the
+  stored state as it was, so a caller with `<c>.write` could bring an entry back live. `workflow.guard` takes no origin other than `import` and `trash`.
 - `validate-jsonschema`, `core`: a `VALIDATION` answer lists each property a closed schema refuses
   (`additionalProperties: false`) in `details.unknownProperties: [{ path, property }]`, next to `details.problems`: the
   answer of `validate.check` and the answer of a step whose declared `input` or `query` the run does not match.

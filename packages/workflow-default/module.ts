@@ -73,6 +73,7 @@ function guardStep(workflow: Instance, argument: GuardArgument): Step {
 
     const given = Object.hasOwn(ctx.payload, field) ? ctx.payload[field] : undefined;
     const imported = argument.origin === "import";
+    const restored = argument.origin === "trash";
     const migration = imported && ctx.transferJob?.mode === "migration" ? ctx.transferJob : undefined;
     const replace = (written: string) => {
       migration?.report({ reason: "state-not-kept", document: ctx.params.id ?? "", locale: target.target.locale, field, value: textOf(given), written });
@@ -91,7 +92,7 @@ function guardStep(workflow: Instance, argument: GuardArgument): Step {
       return replace(initial);
     };
     const startFresh = () => {
-      if (migration !== undefined) return keepIfAllowed();
+      if (migration !== undefined || restored) return keepIfAllowed();
       if (imported || given === undefined) return set(initial);
       if (given !== initial) return refuse("transition-required", `a new ${argument.collection} starts in "${initial}"; change "${field}" with a transition`, null);
       return ok(ctx);
@@ -100,12 +101,12 @@ function guardStep(workflow: Instance, argument: GuardArgument): Step {
     if (ctx.params.id === undefined) return startFresh();
     const stored = await workflow.storedState(target);
     if (isErr(stored)) return ctx.fail(stored.error);
-    if (!stored.value.exists) return imported ? startFresh() : ok(ctx);
+    if (!stored.value.exists) return imported || restored ? startFresh() : ok(ctx);
     const state = stored.value.state;
     if (state !== null && states[state]?.locked === true) return refuse("locked", `the document is in "${state}", which only a transition leaves`, state);
     if (state === null) return startFresh();
     if (given === undefined || given === state) return ok(ctx);
-    if (imported) return replace(state);
+    if (imported || restored) return replace(state);
     if (ctx.revisionParent !== undefined) return set(state);
     return refuse("transition-required", `"${field}" is "${state}"; change it with a transition`, state);
   };
@@ -262,8 +263,8 @@ export default defineModule({
   describe: () => ({
     guard: (arg: string) => ({
       effect: "read" as const,
-      summary: `Before a content write of ${parseStepArgument(arg).target}: refuse a change of the workflow state, keep the stored state on a restore or an import, start a migrated document in the file's state only where the job's creator may move it there and report every state not kept, and refuse to remove a live translation`,
-      reads: parseStepArgument(arg).raw.origin === "import" ? ["params.id?", "params.locale?", "payload", "revisionParent?", "identity?", "transferJob?"] : ["params.id?", "params.locale?", "payload", "revisionParent?"],
+      summary: `Before a content write of ${parseStepArgument(arg).target}: refuse a change of the workflow state, keep the stored state on a restore or an import, start a migrated document in the file's state only where the job's creator may move it there and report every state not kept, put a document or translation back from the trash in its state only where the caller may move it there, and refuse to remove a live translation`,
+      reads: ["import", "trash"].includes(parseStepArgument(arg).raw.origin ?? "") ? ["params.id?", "params.locale?", "payload", "revisionParent?", "identity?", "transferJob?"] : ["params.id?", "params.locale?", "payload", "revisionParent?"],
       writes: ["payload?"],
       query: LOCALE_QUERY,
       errors: { 409: "the write would change the workflow state, the document is in a locked state, or the translation is live" },

@@ -104,6 +104,12 @@ the stored state, and a locked state still refuses the write. Every state not ke
 `transferJob.report` as `{ reason: "state-not-kept", document, locale, field, value, written }`, which the job
 report shows on the entry. No mode writes a history row. A write without `?origin=import` ignores `transferJob`.
 
+**Restoring from the trash.** The pipelines that put a document or a translation back from the trash run the
+guard as `?origin=trash`. The write keeps the stored state when it is `initial` or when `identity` holds, through
+`authz@1`, the permission of a transition whose `to` is that state; any other caller, a run without an identity and an
+instance without an `authz@1` provider bring the entry back in `initial`. The state is never refused, so a restore
+does not fail for want of the transition right: it comes back as a draft. A restore does not write a history row.
+
 At attach the module fails boot for a pipeline that writes a workflow collection without the guard
 before the write (in the same atomic group, when the write is in one), or with a guard of the wrong
 kind. A write is recognised from the manifest: a step of a module providing `content@1`, whose
@@ -172,7 +178,7 @@ and records it under the default locale.
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|
-| `workflow.guard:<arg>` | Before a content write of <arg>: refuse a change of the workflow state, keep the stored state on a restore or an import, start a migrated document in the file's state only where the job's creator may move it there and report every state not kept, and refuse to remove a live translation | `params.id?`, `params.locale?`, `payload`, `revisionParent?` | `payload?` | ?locale: string | – | 409 the write would change the workflow state, the document is in a locked state, or the translation is live | portable | yes |
+| `workflow.guard:<arg>` | Before a content write of <arg>: refuse a change of the workflow state, keep the stored state on a restore or an import, start a migrated document in the file's state only where the job's creator may move it there and report every state not kept, put a document or translation back from the trash in its state only where the caller may move it there, and refuse to remove a live translation | `params.id?`, `params.locale?`, `payload`, `revisionParent?` | `payload?` | ?locale: string | – | 409 the write would change the workflow state, the document is in a locked state, or the translation is live | portable | yes |
 | `workflow.apply:<arg>` | Run the transition named by ?transition= on a <arg> document: check staleness, state and conditions, write the state, record the history entry under _workflow | `params.id`, `identity` | `result` | { comment?: string } ?locale: string, expectedUpdatedAt: integer | { _workflow: object, … } | 400 missing id, unknown locale, a malformed expectedUpdatedAt or a missing required comment; 404 no such document; 409 stale, the state does not allow the transition, or a condition blocks it | portable | yes |
 | `workflow.status:<arg>` | The workflow state of a <arg> document and locale, the transitions it allows for the caller and its schedules | `params.id`, `identity` | `result` | ?locale: string | { collection: string, documentId: string, locale: string, state: string \| null, options: object[], schedules: object[], … } | 400 missing id; 404 no such document or locale | portable | yes |
 | `workflow.history:<arg>` | The transitions of a <arg> document and locale, newest first | `params.id` | `result` | ?locale: string, limit: integer, offset: integer | { items: object[], total: number, … } | 400 missing id | portable | yes |

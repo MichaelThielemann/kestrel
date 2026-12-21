@@ -231,6 +231,53 @@ describe("workflow/default in a booted instance", () => {
   });
 });
 
+const FROM_TRASH: PipelineDefinition[] = [
+  definePipeline({ name: "restorePageFromTrash", steps: [...SIGNED, "authz.require:pages.write", { atomic: ["workflow.guard:pages?origin=trash", "content.createWithId:pages"] }] }),
+  definePipeline({ name: "restorePageTranslationFromTrash", steps: [...SIGNED, "authz.require:pages.write", { atomic: ["workflow.guard:pages?origin=trash", "content.update:pages"] }] }),
+];
+
+describe("workflow/default on a restore from the trash", () => {
+  const ID = "0b6f3c1e-6a43-4c55-9d1e-2f7a8b9c0d21";
+  const restore = (user: string, status: string, kestrel: Kestrel) =>
+    kestrel.run("restorePageFromTrash", { trigger, headers: as(user), params: { id: ID }, body: { title: "Back", status } });
+
+  it("brings a once-live document back live for a caller who holds the permission of a transition into that state", async () => {
+    const kestrel = await boot([...PIPELINES, ...FROM_TRASH]);
+    const run = await restore("publisher", "published", kestrel);
+    expect(run.status, run.error).toBe(200);
+    expect(doc(run.result).status).toBe("published");
+  });
+
+  it("brings it back in the initial state for a caller without that permission, instead of refusing or going live", async () => {
+    const kestrel = await boot([...PIPELINES, ...FROM_TRASH]);
+    const run = await restore("editor", "published", kestrel);
+    expect(run.status, run.error).toBe(200);
+    expect(doc(run.result).status).toBe("draft");
+  });
+
+  it("keeps the initial state as it is, whoever restores", async () => {
+    const kestrel = await boot([...PIPELINES, ...FROM_TRASH]);
+    expect(doc((await restore("editor", "draft", kestrel)).result).status).toBe("draft");
+  });
+
+  it("brings a removed translation back in the initial state for a caller who may not publish it, and live for one who may", async () => {
+    const kestrel = await boot([...PIPELINES, ...FROM_TRASH]);
+    const page = await createDraft(kestrel);
+    const english = (user: string) => kestrel.run("restorePageTranslationFromTrash", { trigger, headers: as(user), params: { id: page.id }, query: { locale: "en" }, body: { locale: "en", title: "Back", status: "published" } });
+    const byEditor = await english("editor");
+    expect(byEditor.status, byEditor.error).toBe(200);
+    expect(doc(byEditor.result).status).toBe("draft");
+    const bySecond = await createDraft(kestrel);
+    const byPublisher = await kestrel.run("restorePageTranslationFromTrash", { trigger, headers: as("publisher"), params: { id: bySecond.id }, query: { locale: "en" }, body: { locale: "en", title: "Back", status: "published" } });
+    expect(byPublisher.status, byPublisher.error).toBe(200);
+    expect(doc(byPublisher.result).status).toBe("published");
+  });
+
+  it("is a real origin: any other name is refused at wiring", async () => {
+    await expect(boot([...PIPELINES, definePipeline({ name: "restorePageFromTrash", steps: [{ atomic: ["workflow.guard:pages?origin=bin", "content.createWithId:pages"] }] })])).rejects.toThrow(/unknown origin "bin"/);
+  });
+});
+
 describe("workflow/default in a migration job", () => {
   const ID = "0b6f3c1e-6a43-4c55-9d1e-2f7a8b9c0d11";
   const migrate = (user: string | null, status: string, kestrel: Kestrel) =>
