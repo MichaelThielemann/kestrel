@@ -32,6 +32,7 @@ export const JOBS_SCHEMA: Schema = {
   nonce: "string",
   generation: "number",
   wave: "number",
+  waves: "json",
   planned: "boolean",
   busyAt: "number",
   summary: "json",
@@ -206,6 +207,8 @@ export interface JobRow extends Document {
   nonce: string | null;
   generation: number;
   wave: number | null;
+  /** The waves the import planned, in the order it runs them; `null` before it planned and for an export. */
+  waves?: number[] | null;
   planned: boolean;
   busyAt: number;
   summary: Summary | null;
@@ -286,4 +289,4 @@ export const UNSCHEDULED = {
 } as const satisfies Partial<EntryRow>;
 
 /** The members of a new job that only the check pass and the import set. */
-export const UNCHECKED = { mode: null, conflictMode: null, includeBroken: false, removeHiddenBlocks: false, omitHiddenBlockFields: null, hiddenBlocks: null, overwrite: null, nonce: null, generation: 0, wave: null, planned: false, busyAt: 0, summary: null, finishedAt: null, kind: "import", plan: null, runId: null, claimedAt: null, attempts: 0, exportLock: null } as const satisfies Partial<JobRow>;
+export const UNCHECKED = { mode: null, conflictMode: null, includeBroken: false, removeHiddenBlocks: false, omitHiddenBlockFields: null, hiddenBlocks: null, overwrite: null, nonce: null, generation: 0, wave: null, waves: null, planned: false, busyAt: 0, summary: null, finishedAt: null, kind: "import", plan: null, runId: null, claimedAt: null, attempts: 0, exportLock: null } as const satisfies Partial<JobRow>;

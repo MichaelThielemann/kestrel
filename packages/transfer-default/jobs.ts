@@ -284,8 +284,8 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     if (isErr(ids)) return ids.error;
     const failed = await apply(job, [...rows.value, ...ids.value.items], all, parents);
     if (failed !== null) return failed;
-    const waves = [...all.values()].flatMap((decision) => (decision.run ? [decision.wave] : []));
-    const done = await db.updateMany<JobRow>(JOBS, { id: job.id, phase: "importing" }, { planned: true, wave: waves.length === 0 ? null : Math.min(...waves), busyAt: 0, updatedAt: now() });
+    const waves = [...new Set([...all.values()].flatMap((decision) => (decision.run ? [decision.wave] : [])))].sort((a, b) => a - b);
+    const done = await db.updateMany<JobRow>(JOBS, { id: job.id, phase: "importing" }, { planned: true, wave: waves[0] ?? null, waves, busyAt: 0, updatedAt: now() });
     return isErr(done) ? done.error : null;
   };
 

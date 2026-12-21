@@ -294,6 +294,32 @@ describe("transfer/default import", () => {
     expect(done.filter((entry) => entry.outcome === "updated").map((entry) => entry.entry)).toEqual(planned.filter((entry) => entry.overwrite?.action === "replace").map((entry) => entry.entry));
   });
 
+  it("counts the waves of a running import as steps of the total it planned", async () => {
+    const kestrel = await boot();
+    const admin = await seedAdmin(kestrel);
+    const as = { "x-user-id": admin };
+    const id = await staged(kestrel, admin, transferFile([{ id: CLARA, username: "clara", roles: ["editor"], active: true }]));
+    expect((await kestrel.run("checkTransfer", { trigger: http, headers: as, params: { id }, body: { mode: "migration" } })).status).toBe(200);
+    expect((await until(kestrel, admin, id, "checked")).step).toBeNull();
+    const confirmed = await kestrel.run("confirmTransfer", { trigger: http, headers: as, params: { id }, body: { conflictMode: "skip" } });
+    expect(record(confirmed.result).step).toBeNull();
+    const seen: Array<{ phase: unknown; step: unknown }> = [];
+    for (let round = 0; round < 400; round++) {
+      await kestrel.run("advanceTransfers", { trigger: { kind: "cron", name: "test" } });
+      const job = record((await kestrel.run("readJob", { trigger: http, headers: as, params: { id } })).result);
+      seen.push({ phase: job.phase, step: job.step });
+      if (job.phase === "finished") break;
+    }
+    expect(seen.at(-1)).toEqual({ phase: "finished", step: null });
+    const steps = seen.flatMap(({ step }) => (step === null ? [] : [boundaryCast<{ current: number; total: number }>(step, "json")]));
+    const totals = new Set(steps.map((step) => step.total));
+    expect(totals.size).toBe(1);
+    const total = steps[0]?.total ?? 0;
+    expect(total).toBeGreaterThan(1);
+    expect([...new Set(steps.map((step) => step.current))]).toEqual(Array.from({ length: total }, (_, index) => index + 1));
+    expect(seen.filter(({ phase }) => phase !== "importing").every(({ step }) => step === null)).toBe(true);
+  });
+
   it("never changes the importing account itself, and reports the entry", async () => {
     const kestrel = await boot();
     const admin = await seedAdmin(kestrel);

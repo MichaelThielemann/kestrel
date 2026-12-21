@@ -4,7 +4,8 @@
     { "collection": "images_pruned", "note": "A new collection that starts empty: it holds only records of paths removed by images.prune, so no stored row needs converting." },
     { "collection": "images_variants", "fields": ["errorCode"], "note": "A nullable column that only records the stable code of the error text: a row without it reports the code unknown, so no stored row needs converting." },
     { "collection": "transfer_entries", "fields": ["overwrite"], "note": "A nullable column that the check pass fills with what an overwrite import does with the entry: a row without it reports null until its job is checked again, so no stored row needs converting." },
-    { "collection": "transfer_jobs", "fields": ["overwrite"], "note": "A nullable column that the check pass fills with the counts of entries an overwrite import replaces: a job without it reports null until it is checked again, so no stored row needs converting." }
+    { "collection": "transfer_jobs", "fields": ["overwrite"], "note": "A nullable column that the check pass fills with the counts of entries an overwrite import replaces: a job without it reports null until it is checked again, so no stored row needs converting." },
+    { "collection": "transfer_jobs", "fields": ["waves"], "note": "A nullable column that the import fills with the waves it planned: a job planned without it reports no step, so no stored row needs converting." }
   ],
   "collections": {
     "audit_entries": {

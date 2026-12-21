@@ -39,6 +39,8 @@ export interface JobView {
   /** Whether the job leaves hidden blocks out of the block fields its routes name: an export started with `omitHiddenBlocks`, or an import whose check pass was started with it. */
   omitHiddenBlocks: boolean;
   wave: number | null;
+  /** While an import runs its waves: the current wave as the `current`-th of the `total` waves it planned; `null` before it planned, in the relink pass that may follow, in every other phase and for an export. */
+  step: { current: number; total: number } | null;
   /** Per area, the entries per check status (after the check pass) or per outcome (once finished). */
   summary: Summary | null;
   /** After the check pass of an import: how many entries an import with `conflictMode` `overwrite` writes over stored ones, per choice of `includeBroken` and `removeHiddenBlocks`, in total and per area; `null` before it and for an export. */
@@ -54,6 +56,16 @@ export interface JobView {
   progress?: { total: number; settled: number };
   /** The steps of the save pipelines the check pass does not run, because they are not known to write nothing. */
   notChecked: NotChecked[];
+}
+
+/** A job that has not ended yet, as every caller the route's permission admits sees it. */
+export interface RunningJob {
+  id: string;
+  kind: JobKind;
+  phase: Phase;
+  createdAt: number;
+  /** The id of the user who created the job. */
+  userId: string;
 }
 
 /** What the module learns from the booted instance when it attaches. */
@@ -79,6 +91,8 @@ export interface TransferDefault {
   stage(jobId: string, userId: string): Promise<Result<JobView, KestrelError>>;
   /** The job, or `null`; with `kind`, also `null` for a job of the other kind. */
   job(jobId: string, kind?: JobKind): Promise<Result<JobView | null, KestrelError>>;
+  /** The jobs that have not ended yet (every phase but finished, failed and cancelled), oldest first, at most {@link RUNNING_LIMIT}; with `kind`, only jobs of that kind. */
+  running(kind?: JobKind): Promise<Result<{ items: RunningJob[]; total: number }, KestrelError>>;
   /** Removes uploads past `uploadTtlSeconds`, exports past `exportTtlSeconds` and jobs past `jobRetentionDays`, with their parts and staged files. */
   sweep(): Promise<Result<{ removed: number }, KestrelError>>;
   /** Starts the check pass of the caller's staged or checked job in `mode`; `omitHiddenBlocks` drops the hidden blocks of the incoming documents from the block fields their export routes name. */
@@ -104,9 +118,19 @@ const ZIP_MAGIC = [0x50, 0x4b, 0x03, 0x04];
 const DAY_MS = 86_400_000;
 const OPEN: Phase[] = ["uploading", "uploaded"];
 const SWEPT: Phase[] = [...OPEN, "staging", "staged", "failed", "checked", "finished", "cancelled"];
+const RUNNING: Phase[] = [...OPEN, "staging", "staged", "checking", "checked", "importing", "relinking", "exporting", "packing"];
+
+/** The most jobs {@link TransferDefault.running} lists. */
+export const RUNNING_LIMIT = 100;
 
 function isCheckedImport(row: JobRow): boolean {
   return row.kind === "import" && row.phase === "checked";
+}
+
+function stepOf(row: JobRow): JobView["step"] {
+  if (row.kind !== "import" || row.phase !== "importing" || row.wave === null || !row.waves) return null;
+  const index = row.waves.indexOf(row.wave);
+  return index < 0 ? null : { current: index + 1, total: row.waves.length };
 }
 
 function viewOf(row: JobRow, notChecked: NotChecked[] = []): JobView {
@@ -129,6 +153,7 @@ function viewOf(row: JobRow, notChecked: NotChecked[] = []): JobView {
     hiddenBlocks: row.hiddenBlocks ?? null,
     omitHiddenBlocks: (row.omitHiddenBlockFields ?? null) !== null || row.plan?.omitHiddenBlocks === true,
     wave: row.wave,
+    step: stepOf(row),
     summary: row.summary,
     overwrite: row.overwrite ?? null,
     blocking: isCheckedImport(row) ? stopBlocking(row.summary) : null,
@@ -304,6 +329,12 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
       if (row.value.counts === null) return ok(viewOf(row.value, attached.notChecked));
       const progress = await control.progress(jobId);
       return isErr(progress) ? progress : ok({ ...viewOf(row.value, attached.notChecked), progress: progress.value });
+    },
+
+    async running(kind) {
+      const page = await db.findMany<JobRow>(JOBS, { phase: { in: RUNNING }, ...(kind === undefined ? {} : { kind }) }, { sort: { createdAt: "asc" }, limit: RUNNING_LIMIT });
+      if (isErr(page)) return page;
+      return ok({ items: page.value.items.map((row) => ({ id: row.id, kind: row.kind, phase: row.phase, createdAt: row.createdAt, userId: row.userId })), total: page.value.total });
     },
 
     async sweep() {

@@ -133,7 +133,7 @@ describe("transfer/default kind-scoped steps", () => {
 
   it("refuse to boot without a kind or with any other argument", async () => {
     const { run } = await boot();
-    for (const step of ["readJob", "cancelJob", "readReport"]) {
+    for (const step of ["readJob", "cancelJob", "readReport", "readRunning"]) {
       expect(() => run(`transfer.${step}`, {})).toThrow(KestrelBootError);
       expect(() => run(`transfer.${step}`, {})).toThrow(`step "transfer.${step}" requires an argument`);
       for (const kind of ["Import", "exports", "upload", "import,export"]) {
@@ -154,5 +154,37 @@ describe("transfer/default kind-scoped steps", () => {
     expect(refusal(await run("transfer.job", { params: { id: UNKNOWN_ID } }))).toEqual(refusal(await run("transfer.readJob:import", { params: { id: UNKNOWN_ID } })));
     expect((await run("transfer.cancel", { params: { id: imported } })).result).toMatchObject({ phase: "cancelled" });
     expect((await run("transfer.cancel", { params: { id: exported } })).result).toMatchObject({ phase: "cancelled" });
+  });
+});
+
+describe("transfer/default running jobs", () => {
+  it("list the jobs that have not ended to every caller, with their creator, and per kind", async () => {
+    const { run, instance } = await boot();
+    const imported = await stagedImport(run);
+    const exported = await runningExport(instance);
+    const created = async (id: string): Promise<number | undefined> => {
+      const found = await instance.job(id);
+      return isErr(found) ? undefined : found.value?.createdAt;
+    };
+    const all = await run("transfer.running", {}, "user-ben");
+    expect(all.status).toBe(200);
+    expect(all.result).toEqual({
+      items: [
+        { id: imported, kind: "import", phase: "staged", createdAt: await created(imported), userId: "user-anna" },
+        { id: exported, kind: "export", phase: "exporting", createdAt: await created(exported), userId: "user-anna" },
+      ],
+      total: 2,
+    });
+    expect((await run("transfer.readRunning:import", {}, "user-ben")).result).toMatchObject({ items: [{ id: imported }], total: 1 });
+    expect((await run("transfer.readRunning:export", {}, "user-ben")).result).toMatchObject({ items: [{ id: exported }], total: 1 });
+  });
+
+  it("leave out a job once it is cancelled", async () => {
+    const { run, instance } = await boot();
+    const imported = await stagedImport(run);
+    const exported = await runningExport(instance);
+    expect((await run("transfer.cancel", { params: { id: exported } })).status).toBe(200);
+    expect((await run("transfer.running", {})).result).toMatchObject({ items: [{ id: imported }], total: 1 });
+    expect((await run("transfer.readRunning:export", {})).result).toEqual({ items: [], total: 0 });
   });
 });
