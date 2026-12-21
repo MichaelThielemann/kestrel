@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { PERSISTENCE, type Filter } from "@michaelthielemann/kestrel-contracts/persistence";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
+import { withEventIdentity } from "@michaelthielemann/kestrel-contracts/helpers/events.envelope";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Contract } from "@michaelthielemann/kestrel/defineContract";
 import type { AttachContext, Deps, Introspection, ModuleWarningInput } from "@michaelthielemann/kestrel/defineModule";
@@ -580,6 +581,16 @@ describe("audit/persistence recordModuleEvent", () => {
     expect(lists.result).toMatchObject({ total: 1 });
   });
 
+  it("records the data as a delivery module hands it over, with the eventId, event and at it adds left out of the params", async () => {
+    const { instance, db } = await boot();
+    const delivered = withEventIdentity("transfer.finished", FINISHED);
+    const res = await runPipeline(recordModuleEvent, { trigger: { ...finished, deliveryId: "row-9:auditTransfer" }, payload: delivered }, { modules: [{ module, instance }] });
+    expect(res.status).toBe(200);
+    const [entry] = expectOk(await db.findMany<{ id: string; eventId: string | null; event: string; identityId: string | null; params: Record<string, string> }>(COLLECTION, {})).items;
+    expect(entry).toMatchObject({ eventId: "row-9:auditTransfer", event: "transfer.finished", identityId: USER });
+    expect(entry?.params).toEqual({ jobId: FINISHED.jobId, kind: "import", counts: JSON.stringify(FINISHED.counts) });
+  });
+
   it("records a redelivery of the same delivery once, keyed by the trigger's deliveryId, and every other delivery anew", async () => {
     const { instance, db } = await boot();
     const delivered = { ...finished, deliveryId: "row-1:auditTransfer" };
@@ -635,7 +646,7 @@ describe("audit/persistence recordModuleEvent", () => {
     const res = await runPipeline(recordModuleEvent, { trigger: { kind: "event", name: "user.updated" }, payload: envelope }, { modules: [{ module, instance }] });
     expect(res).toMatchObject({ status: 400, code: "VALIDATION" });
     expect(res.error).toContain("audit.record");
-    expect(res.error).toContain("eventId, event, at, identity");
+    expect(res.error).toContain("events.emit step (identity)");
     expect(expectOk(await db.count(COLLECTION, {}))).toBe(0);
   });
 

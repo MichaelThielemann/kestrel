@@ -41,6 +41,7 @@
   },
   "devDependencies": {
     "@michaelthielemann/kestrel": "workspace:*",
+    "@michaelthielemann/kestrel-audit-persistence": "workspace:*",
     "@michaelthielemann/kestrel-authn-multi": "workspace:*",
     "@michaelthielemann/kestrel-authn-single": "workspace:*",
     "@michaelthielemann/kestrel-authz-roles": "workspace:*",

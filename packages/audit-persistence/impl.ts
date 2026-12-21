@@ -206,7 +206,7 @@ export function entryFromEventData(data: Record<string, unknown>): AuditEntry {
   return { eventId: typeof eventId === "string" ? eventId : null, event, at, identityId, ip: typeof ip === "string" ? ip : null, params: merged };
 }
 
-const ENVELOPE = ["eventId", "event", "at", "identity"];
+const EVENT_IDENTITY = new Set(["eventId", "event", "at"]);
 const PARAM_KEY = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 const COUNT_KEY = /^[A-Za-z0-9_.:-]{1,128}$/;
 const COUNTS_DEPTH = 2;
@@ -233,20 +233,21 @@ function moduleEventParam(value: unknown): string | undefined {
 
 /**
  * Builds the entry for an event a module emitted with its own data and no event envelope: `event` is the name the
- * run was started by, `at` the time it is recorded and the string in `data[userMember]` the acting identity. Of the
- * other members only those named like an identifier are kept as params: a string cut to 256 characters with
- * control characters replaced, a finite number or a boolean as text, and a plain object of counts (numbers, or
- * objects of numbers, under short keys) as JSON of at most {@link COUNTS_PARAM_LENGTH} characters; every other
- * member is left out. Answers why it cannot when the data carries an event envelope or no user id in `userMember`.
+ * run was started by, `at` the time it is recorded and the string in `data[userMember]` the acting identity. The
+ * `eventId`, `event` and `at` every delivery module adds to the data are not params. Of the other members only
+ * those named like an identifier are kept as params: a string cut to 256 characters with control characters
+ * replaced, a finite number or a boolean as text, and a plain object of counts (numbers, or objects of numbers,
+ * under short keys) as JSON of at most {@link COUNTS_PARAM_LENGTH} characters; every other member is left out.
+ * Answers why it cannot when the data carries the envelope of an `events.emit` step (its `identity`) or no
+ * user id in `userMember`.
  */
 export function entryFromModuleEvent(event: string, data: Record<string, unknown>, userMember: string, at: number): AuditEntry | string {
-  const envelope = ENVELOPE.filter((key) => key in data);
-  if (envelope.length > 0) return `the event data carries the event envelope (${envelope.join(", ")}); record it with audit.record`;
+  if ("identity" in data) return "the event data carries the event envelope of an events.emit step (identity); record it with audit.record";
   const identityId = data[userMember];
   if (typeof identityId !== "string" || identityId === "") return `the event data carries no user id in ${userMember}`;
   const params: Record<string, string> = {};
   for (const [key, value] of Object.entries(data)) {
-    if (key === userMember || !PARAM_KEY.test(key)) continue;
+    if (key === userMember || EVENT_IDENTITY.has(key) || !PARAM_KEY.test(key)) continue;
     const param = moduleEventParam(value);
     if (param !== undefined) params[key] = param;
   }

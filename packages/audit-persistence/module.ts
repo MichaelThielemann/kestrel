@@ -207,7 +207,7 @@ export default defineModule({
       reads: ["payload"],
       writes: [],
       input: { type: "object", additionalProperties: true },
-      errors: { 400: `a run no event started, event data with an event envelope, or without a user id in ${userMember}` },
+      errors: { 400: `a run no event started, event data with the envelope of an events.emit step (its identity), or without a user id in ${userMember}` },
     }),
     anonymize: {
       effect: "write",

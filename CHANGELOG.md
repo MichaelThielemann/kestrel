@@ -632,6 +632,11 @@ section and later are checked against the rule reference.
 
 ### Fixed
 
+- `audit-persistence`: `audit.recordModuleEvent` records an event a module raises with its own data, such as
+  `transfer.finished`, as `events/queue` and `events/direct` deliver it. Both add `eventId`, `event` and `at` to the
+  data, which the step took for the envelope of an `events.emit` step and answered 400, so under `events/queue` the
+  delivery was retried until it was dead. The step now tells that envelope by its `identity` only and leaves the
+  three members out of the params.
 - `delivery-static`: a render no longer writes a page's files when an unpublish of the same output lands before the
   write. The render checks for the tombstone right before it stores each page file, so a re-render that overlaps a
   delete does not put the deleted page back into the public output. An unpublish that lands between that check and the

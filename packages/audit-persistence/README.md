@@ -60,18 +60,20 @@ refuses any other at boot.
 
 **Events a module emits.** `audit.record`, `audit.recordAs` and `audit.recordActor` read the envelope a
 pipeline's event carries (`eventId`, `event`, `at`, `identity`, `params`). An event a module declares in its `emits`
-and raises with its own data has none, and those steps fail on it. `audit.recordModuleEvent:<member>` records such an
+and raises with its own data carries only the `eventId`, `event` and `at` the delivery module adds, no `identity`
+and no `params`, so those steps record no one for it. `audit.recordModuleEvent:<member>` records such an
 event: the event is the name the run was started by, `at` the time of recording and `identityId` the user id in the
 data's member `<member>`. Of the other members only those named like an identifier become `params`: a string, cut
 to 256 characters with control characters replaced by spaces; a finite number or a boolean, as text; and a plain
 object of counts, whose values are numbers or objects of numbers, as JSON of at most 4096 characters. Every other
 member, such as a nested record, an array or a longer object of counts, is left out, and the log line carries the
-same params. A pipeline on `transfer.finished` with `audit.recordModuleEvent:userId` records who ran an import or
+same params. The `eventId`, `event` and `at` the delivery module added are not params. A pipeline on `transfer.finished` with `audit.recordModuleEvent:userId` records who ran an import or
 export with `params.jobId`, `params.kind` and `params.counts`. Its `eventId` is the `deliveryId` of the run's
 trigger, which an event bus that redelivers sets (`events/queue` does), so a repeated delivery records nothing; under
 a bus without it the entry has no `eventId` and a repeated delivery records a second entry. Its category is that of
 `audit.record`. The step answers `400` outside a run an
-event started, for data that carries an event envelope (record those with `audit.record`) and for data without a
+event started, for data that carries the envelope of an `events.emit` step, told by its `identity` (record those
+with `audit.record`), and for data without a
 user id in that member. Boot fails for an argument that is not a plain member name and for a pipeline with the step
 that an event no module declares in its `emits` starts.
 
@@ -112,7 +114,7 @@ unavailable; it never fails otherwise.
 | `audit.record` | Persist an audit log entry for an emitted event; its log line's category is security for an event named auth.*, access.* or user.*, change for every other | `payload` | – | object | – | – | – | no |
 | `audit.recordAs:<arg>` | Persist an audit log entry for an emitted event, as audit.record does, with the log line's category <arg> (security or change) | `payload` | – | object | – | – | – | no |
 | `audit.recordActor` | Persist an audit log entry for an emitted event with its caller and address but without its params and id, so it names no one the event was about | `payload` | – | object | – | – | – | no |
-| `audit.recordModuleEvent:<arg>` | Persist an audit log entry for an event a module declares in its emits and raises with its own data, without an event envelope: the event named by the trigger, the trigger's deliveryId as eventId when the event bus gives one (a redelivery records nothing), the time of recording, the acting user from <arg>, and as params the other members that are strings (at most 256 characters), numbers, booleans or plain objects of counts (as JSON); its log line's category is that of audit.record | `payload` | – | object | – | 400 a run no event started, event data with an event envelope, or without a user id in <arg> | – | no |
+| `audit.recordModuleEvent:<arg>` | Persist an audit log entry for an event a module declares in its emits and raises with its own data, without an event envelope: the event named by the trigger, the trigger's deliveryId as eventId when the event bus gives one (a redelivery records nothing), the time of recording, the acting user from <arg>, and as params the other members that are strings (at most 256 characters), numbers, booleans or plain objects of counts (as JSON); its log line's category is that of audit.record | `payload` | – | object | – | 400 a run no event started, event data with the envelope of an events.emit step (its identity), or without a user id in <arg> | – | no |
 | `audit.anonymize` | Strip the user in `params.id` or the event payload's `id` from every audit entry: their identity id, every param holding it and their id in `params.ids` go, and in a run started by an event also the login name in `payload.result.username` from sign-in entries; the event, its time and the other params stay | `params.id`, `payload` | `result` | object | { entries: number, … } | 400 no user id, or an id that is not a UUID | – | no |
 | `audit.list` | List audit entries newest first, filtered by the exact `event`, the acting `identityId` and the span `from`–`to` of `at` in milliseconds, both bounds included | `payload` | `result` | ?event: string, identityId: string, from: integer, to: integer, limit: integer, offset: integer | { items: object[], total: number, … } | 400 a limit outside 1–200, a negative or fractional offset, from or to that is no time in milliseconds, from after to | – | no |
 | `audit.prune` | Remove every audit entry older than the configured `retentionDays` | – | `result` | – | { removed: number, … } | – | – | no |
