@@ -390,10 +390,10 @@ function describeContent(content: ContentInstance) {
     }),
     requireRestorable: (arg: string) => ({
       effect: "read" as const,
-      summary: `Refuse to write back the entry of params.entry when importCheck names a conflict (a taken or reserved public path, a value that must be unique), or, for a deleted document, when it exists again; with the argument liveField and live, also a document whose liveField holds live, unless the request carries confirmed`,
+      summary: `Refuse to write back the entry of params.entry when importCheck names a conflict (a taken or reserved public path, a value that must be unique), or, for a deleted document, when it exists again; with the argument liveField and live, also a document, or a translation of a document, whose liveField holds live, and with always every document and translation, unless the request carries confirmed`,
       reads: ["params.entry", "importCheck?"],
       writes: [],
-      query: { confirmed: { type: "boolean", description: "admits a document the argument liveField and live mark as live" } },
+      query: { confirmed: { type: "boolean", description: "admits an entry the argument liveField and live, or always, mark as live" } },
       errors: { 400: "missing entry", 404: `no such ${typeOf(arg)} entry`, 409: "details.reason names why: path, unique, exists, confirm" },
       atomicSafe: true,
     }),

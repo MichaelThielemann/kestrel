@@ -123,7 +123,7 @@ interface Row extends Document {
 
 const PLAIN_TYPES: ReadonlySet<FieldType> = new Set(["text", "slug", "enum", "number", "boolean", "date", "ref"]);
 
-function entryOf(row: Row): TrashEntry {
+function entryOf(row: Row, recordsActor: boolean): TrashEntry {
   return {
     id: row.id,
     type: row.type,
@@ -134,7 +134,7 @@ function entryOf(row: Row): TrashEntry {
     fields: row.fields,
     deletedAt: row.deletedAt,
     expiresAt: row.expiresAt,
-    deletedBy: { id: row.deletedById === "" ? null : row.deletedById, name: row.deletedByName === "" ? null : row.deletedByName },
+    deletedBy: recordsActor ? { id: row.deletedById === "" ? null : row.deletedById, name: row.deletedByName === "" ? null : row.deletedByName } : { id: null, name: null },
   };
 }
 
@@ -260,7 +260,7 @@ export function createContentTrash(model: ContentModel, db: Persistence, now: ()
       const siblings = ids.length === 0 ? ok({ items: [] as Row[] }) : await db.findMany<Row>(TRASH_COLLECTION, { parentEntry: { in: ids } }, { withTotal: false });
       if (isErr(siblings)) return siblings;
       const items = page.value.items.map((row): TrashItem => {
-        const entry = entryOf(row);
+        const entry = entryOf(row, recordsActor);
         return {
           id: entry.id,
           type: entry.type,
@@ -280,7 +280,7 @@ export function createContentTrash(model: ContentModel, db: Persistence, now: ()
     async read(id) {
       const row = await db.findOne<Row>(TRASH_COLLECTION, { id });
       if (isErr(row)) return row;
-      return ok(row.value === null ? null : entryOf(row.value));
+      return ok(row.value === null ? null : entryOf(row.value, recordsActor));
     },
 
     async drop(id) {

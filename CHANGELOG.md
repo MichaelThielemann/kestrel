@@ -533,9 +533,10 @@ section and later are checked against the rule reference.
   for good, and `content.loadTrash`, `content.requireRestorable` and `content.dropTrash` write one back through
   `content.createWithId` or `content.update`, `content.planImport` and `site.planImport`. `content@1` is unchanged.
   The trash records who deleted an entry only with `trashRecordsActor: true` (default `false`);
-  `content.anonymizeTrashActor` clears the recorded deleter of a user who is deleted, `content.listTrash` answers
-  `recordsActor`, and `content.requireRestorable` takes `liveField` and `live` to refuse a live document unless the
-  request carries `confirmed=true`; its path refusal names the entry that holds the path as `details.holderId`.
+  `content.anonymizeTrashActor` clears the recorded deleter of a user who is deleted, and a start without the switch
+  clears the deleters stored before, so `content.listTrash` never names one, `content.listTrash` answers
+  `recordsActor`, and `content.requireRestorable` takes `liveField` and `live`, or `always`, to refuse a live
+  document, or a translation that comes back onto one, unless the request carries `confirmed=true`; its path refusal names the entry that holds the path as `details.holderId`.
 - `revisions-default`: `revisions.removeTrashed:<collection>` drops the revisions of the entries a select step of the
   content trash selected, so the history stays as long as the entry. `missingWriteCompanions` takes an `instead`
   list on a companion, and the boot warning for a delete without `revisions.remove` accepts `content.trash`; a

@@ -37,8 +37,7 @@ const MODEL = {
 
 const DAY = 86_400_000;
 
-async function boot(extra: Record<string, unknown> = { trashRetentionDays: 30 }) {
-  const db = createFakePersistence();
+async function boot(extra: Record<string, unknown> = { trashRetentionDays: 30 }, db = createFakePersistence()) {
   const deps: Deps = {
     get: <T>(contract: Contract<T>): T => {
       if (contract.name !== PERSISTENCE.name) throw new Error(`no provider for "${contract.name}"`);
@@ -185,6 +184,18 @@ describe("the deleter of an entry", () => {
     expect(deleters).toHaveLength(2);
   });
 
+  it("is cleared from the stored entries and never listed once the switch is turned off", async () => {
+    const db = createFakePersistence();
+    const on = await boot({ trashRetentionDays: 30, trashRecordsActor: true }, db);
+    const id = await seed(on.instance);
+    await run(["content.trash:notes"], { params: { id }, identity: ME }, on.instance);
+    expect((await items(on.instance))[0]?.deletedBy).toEqual({ id: "user-1", name: "editor" });
+    const off = await boot({ trashRetentionDays: 30 }, db);
+    expect((await items(off.instance))[0]?.deletedBy).toEqual({ id: null, name: null });
+    const rows = await db.findMany(TRASH_COLLECTION, {}, { withTotal: false });
+    expect(rows.ok ? rows.value.items.map((row) => [row.deletedById, row.deletedByName]) : []).toEqual([["", ""]]);
+  });
+
   it("reads the user from the event payload and refuses a run without one", async () => {
     const { instance } = await boot({ trashRetentionDays: 30, trashRecordsActor: true });
     expect((await run(["content.anonymizeTrashActor"], { payload: { id: "user-1" } }, instance)).status).toBe(200);
@@ -325,6 +336,43 @@ describe("restoring an entry with the import steps", () => {
     const [entry] = await items(instance);
     const steps = ["content.loadTrash:notes?kind=document", "content.planImport:notes", "content.requireRestorable:notes?liveField=status&live=published", "content.createWithId:notes", "content.dropTrash:notes"];
     expect((await run(steps, { params: { entry: entry?.id } }, instance)).status).toBe(200);
+  });
+
+  it("asks for a confirmation of every document when the argument says always", async () => {
+    const { instance } = await boot();
+    const id = await seed(instance, { status: "draft" });
+    await run(["content.trash:notes"], { params: { id } }, instance);
+    await instance.remove("notes", id);
+    const [entry] = await items(instance);
+    const steps = ["content.loadTrash:notes?kind=document", "content.planImport:notes", "content.requireRestorable:notes?always=true", "content.createWithId:notes", "content.dropTrash:notes"];
+    const refused = await run(steps, { params: { entry: entry?.id } }, instance);
+    expect(refused.status).toBe(409);
+    expect(refused.details).toEqual(expect.objectContaining({ reason: "confirm" }));
+    expect((await run(steps, { params: { entry: entry?.id }, query: { confirmed: "true" } }, instance)).status).toBe(200);
+  });
+
+  it("asks for a confirmation of a translation that comes back onto a live document", async () => {
+    const { instance } = await boot();
+    const live = await seed(instance);
+    const draft = await seed(instance, { slug: "second", title: "Zweite", status: "draft" });
+    for (const id of [live, draft]) {
+      await addTranslation(instance, id, "en", "English");
+      await run(["content.trashTranslation:notes"], { params: { id, locale: "en" } }, instance);
+    }
+    const steps = ["content.loadTrash:notes?kind=translation", "content.requireRestorable:notes?liveField=status&live=published"];
+    const entries = (await items(instance)).filter((entry) => entry.kind === "translation");
+    const onLive = entries.find((entry) => entry.documentId === live);
+    const onDraft = entries.find((entry) => entry.documentId === draft);
+    const refused = await run(steps, { params: { entry: onLive?.id } }, instance);
+    expect(refused.status).toBe(409);
+    expect(refused.details).toMatchObject({ reason: "confirm" });
+    expect((await run(steps, { params: { entry: onLive?.id }, query: { confirmed: "true" } }, instance)).status).toBe(200);
+    expect((await run(steps, { params: { entry: onDraft?.id } }, instance)).status).toBe(200);
+  });
+
+  it("refuses always together with liveField at boot", async () => {
+    const { instance } = await boot();
+    expect(() => module.steps!(instance).requireRestorable("notes?always=true&liveField=status&live=published")).toThrow(/exclude each other/);
   });
 
   it("names the holder of a taken path in the refusal", async () => {

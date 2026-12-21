@@ -17,6 +17,7 @@ interface TrashArgument {
   type: string;
   kind: (typeof KINDS)[number] | undefined;
   live: { field: string; value: string } | undefined;
+  always: boolean;
 }
 
 function argumentOf(content: Instance, verb: string, arg: string, keys: readonly string[]): TrashArgument {
@@ -31,9 +32,11 @@ function argumentOf(content: Instance, verb: string, arg: string, keys: readonly
   const kind = KINDS.find((candidate) => candidate === raw.kind);
   if (raw.kind !== undefined && kind === undefined) throw new KestrelBootError("content/default", `${step}: kind must be ${KINDS.join(" or ")}`, "step-argument");
   if ((raw.liveField === undefined) !== (raw.live === undefined)) throw new KestrelBootError("content/default", `${step}: liveField and live go together`, "step-argument");
+  if (raw.always !== undefined && raw.always !== "true") throw new KestrelBootError("content/default", `${step}: always must be true`, "step-argument");
+  if (raw.always !== undefined && raw.liveField !== undefined) throw new KestrelBootError("content/default", `${step}: always and liveField exclude each other`, "step-argument");
   if (raw.liveField !== undefined && !Object.hasOwn(definition.fields, raw.liveField)) throw new KestrelBootError("content/default", `${step}: "${target}" has no field "${raw.liveField}"`, "step-argument");
   if (content.trash === undefined) throw new KestrelBootError("content/default", `${step}: the module has no trash; set trashRetentionDays in its config`, "step-argument");
-  return { type: target, kind, live: raw.liveField === undefined || raw.live === undefined ? undefined : { field: raw.liveField, value: raw.live } };
+  return { type: target, kind, always: raw.always === "true", live: raw.liveField === undefined || raw.live === undefined ? undefined : { field: raw.liveField, value: raw.live } };
 }
 
 function trashOf(content: Instance): ContentTrash {
@@ -127,7 +130,7 @@ export function loadTrashStep(content: Instance) {
 
 export function requireRestorableStep(content: Instance) {
   return stepFactory((arg: string) => {
-    const { type, live } = argumentOf(content, "requireRestorable", arg, ["liveField", "live"]);
+    const { type, live, always } = argumentOf(content, "requireRestorable", arg, ["liveField", "live", "always"]);
     const trash = trashOf(content);
     return async (ctx: Context) => {
       const entryId = ctx.params.entry;
@@ -142,8 +145,16 @@ export function requireRestorableStep(content: Instance) {
         const same = check.existingId === undefined || check.existingId === entry.documentId;
         return ctx.fail("CONFLICT", `${type}/${entry.documentId} cannot be restored: ${same ? "it exists again" : "another entry holds a value that must be unique"}`, { reason: same ? "exists" : "unique", existingId: check.existingId ?? entry.documentId });
       }
-      if (live !== undefined && entry.kind === "document" && entry.fields[live.field] === live.value && !confirmed(ctx.query.confirmed)) {
-        return ctx.fail("CONFLICT", `${type}/${entry.documentId} is live and comes back live; restore it with confirmed=true`, { reason: "confirm", field: live.field, value: live.value });
+      const holdsLive = (fields: Record<string, unknown>) => always || (live !== undefined && fields[live.field] === live.value);
+      if ((always || live !== undefined) && !confirmed(ctx.query.confirmed)) {
+        let comesBackLive = holdsLive(entry.fields);
+        if (!comesBackLive && entry.kind === "translation") {
+          const stored = await content.get(type, entry.documentId);
+          comesBackLive = isErr(stored) ? false : stored.value !== null && holdsLive(stored.value);
+        }
+        if (comesBackLive) {
+          return ctx.fail("CONFLICT", `${type}/${entry.documentId} is live and comes back live; restore it with confirmed=true`, { reason: "confirm", ...(live === undefined ? {} : { field: live.field, value: live.value }) });
+        }
       }
       return ok(ctx);
     };

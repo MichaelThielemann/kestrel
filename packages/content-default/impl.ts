@@ -210,6 +210,10 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
   if (options.trashRetentionDays !== undefined) {
     const prepared = await db.ensureCollection(TRASH_COLLECTION, TRASH_SCHEMA, { indexes: TRASH_INDEXES });
     if (isErr(prepared)) throw new Error(`content/default: cannot prepare the trash: ${prepared.error.message}`);
+    if (options.trashRecordsActor !== true) {
+      const cleared = await db.updateMany(TRASH_COLLECTION, { deletedById: { ne: "" } }, { deletedById: "", deletedByName: "" });
+      if (isErr(cleared)) throw new Error(`content/default: cannot clear the recorded deleters of the trash: ${cleared.error.message}`);
+    }
   }
 
   const validate = (typeName: string, data: Record<string, unknown>, mode: "create" | "update", localeOptions?: LocaleOptions): Validation => {
