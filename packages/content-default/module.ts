@@ -367,6 +367,16 @@ function describeContent(content: ContentInstance) {
       errors: { 400: `unknown locale, the default locale, or missing id${missing("markTranslationCurrent", arg)}`, 404: "document or translation not found", 409: "the stored updatedAt differs from expectedUpdatedAt" },
       atomicSafe: true,
     }),
+    expect: (arg: string) => ({
+      effect: "read" as const,
+      summary: `Refuse the run unless the stored ${typeOf(arg)} still has the updatedAt the caller read; writes nothing`,
+      reads: ["params.id"],
+      writes: [],
+      query: { expectedUpdatedAt: { type: "integer", minimum: 0, description: "updatedAt of the document as last read; a different stored value answers 409" } },
+      requiredQuery: [EXPECTED],
+      errors: { 400: `missing id, or missing ${EXPECTED}`, 404: "not found", 409: STALE },
+      atomicSafe: true,
+    }),
     describeModel: { effect: "none" as const, summary: "The content model: locales, default locale and every type with its fields", reads: [], writes: ["result"], output: MODEL_SCHEMA, atomicSafe: true },
     trash: (arg: string) => ({ effect: "write" as const, summary: `Keep the stored ${typeOf(arg)} document of params.id, every locale of it, in the trash; the document stays until a step removes it`, reads: ["params.id", "identity?"], writes: [], errors: { 400: "missing id", 404: "not found" }, atomicSafe: true }),
     trashTranslation: (arg: string) => ({ effect: "write" as const, summary: `Keep one locale of the stored ${typeOf(arg)} document of params.id in the trash; a locale that holds nothing keeps nothing`, reads: ["params.id", "params.locale?", "identity?"], writes: [], query: localeQuery(), errors: { 400: "missing id or locale, or an unknown locale", 404: "not found" }, atomicSafe: true }),
@@ -583,6 +593,20 @@ export default defineModule({
     selectAllTrash: selectAllTrashStep(content),
     selectExpiredTrash: selectExpiredTrashStep(content),
     purgeTrash: purgeTrashStep(content),
+    expect: stepFactory(
+      checked(content, "expect", (type: string) => {
+        if (content.model().types[type]?.kind === "single") throw new KestrelBootError("content/default", `content.expect:${type}: "${type}" is a single type, which has no id to compare; expect is for multi types`, "step-argument");
+        return async (ctx: Context) => {
+          if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
+          const expected = expectedOf(ctx);
+          if (isErr(expected)) return expected;
+          if (expected.value.expectedUpdatedAt === undefined) return ctx.fail("VALIDATION", `content/default: expect:${type} needs expectedUpdatedAt`);
+          const stored = await content.guarded.expect(type, ctx.params.id, expected.value.expectedUpdatedAt);
+          if (isErr(stored)) return ctx.fail(stored.error);
+          return ok(ctx);
+        };
+      }),
+    ),
     removeTranslation: stepFactory(checked(content, "removeTranslation", (arg: string) => async (ctx: Context) => {
       const { type } = writeArgument("removeTranslation", arg);
       if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");

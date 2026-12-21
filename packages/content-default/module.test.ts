@@ -771,6 +771,43 @@ describe("content/default: write steps with expectedUpdatedAt=required", () => {
   });
 });
 
+describe("content/default: expect", () => {
+  const created = async (instance: unknown) => boundaryCast<ContentDocument>((await run(["content.create:notes"], { body: { slug: "a", title: "A", status: "draft" } }, instance)).result, "host");
+
+  it("answers 400 VALIDATION naming the parameter when a run comes without it", async () => {
+    const { instance } = await boot();
+    const read = await created(instance);
+    const res = await run(["content.expect:notes"], { params: { id: read.id } }, instance);
+    expect(res).toMatchObject({ status: 400, code: "VALIDATION", details: { problems: [{ path: "$.expectedUpdatedAt", message: "is required" }] } });
+  });
+
+  it("lets a run with the stored value pass and writes nothing", async () => {
+    const { instance } = await boot();
+    const read = await created(instance);
+    const res = await run(["content.expect:notes", "content.get:notes"], { params: { id: read.id }, query: { expectedUpdatedAt: String(read.updatedAt) } }, instance);
+    expect(res.status).toBe(200);
+    expect(boundaryCast<ContentDocument>(res.result, "host").updatedAt).toBe(read.updatedAt);
+  });
+
+  it("answers 409 with the stored value for a stale one and 404 for a document that is gone", async () => {
+    const { instance } = await boot();
+    const read = await created(instance);
+    await run(["content.update:notes"], { params: { id: read.id }, body: { title: "B" } }, instance);
+    const stale = await run(["content.expect:notes"], { params: { id: read.id }, query: { expectedUpdatedAt: String(read.updatedAt) } }, instance);
+    expect(stale).toMatchObject({ status: 409, code: "CONFLICT", details: { reason: "stale" } });
+    const gone = await run(["content.expect:notes"], { params: { id: "00000000-0000-4000-8000-000000000000" }, query: { expectedUpdatedAt: "1" } }, instance);
+    expect(gone.status).toBe(404);
+  });
+
+  it("declares the parameter required, and refuses a single type at boot", async () => {
+    const { instance } = await boot();
+    const describe = module.describe!(instance).expect;
+    if (typeof describe !== "function") throw new Error("expect is not a factory");
+    expect(describe("notes").requiredQuery).toEqual(["expectedUpdatedAt"]);
+    expect(() => run(["content.expect:settings"], {}, instance)).toThrow("single type");
+  });
+});
+
 describe("content/default: set with expectedUpdatedAt=0", () => {
   it("creates a single that was never stored and answers 409 with the stored updatedAt once it is", async () => {
     const { instance } = await boot();

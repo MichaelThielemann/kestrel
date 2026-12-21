@@ -57,6 +57,7 @@ describe("expandDefinitions", () => {
     expect(fails({ pages: { transitions: { go: { from: "draft", to: "published", when: [{ defaultLocaleIn: ["published"] }] } } } })).toThrow(/is not localized/);
     expect(fails({ pages: { transitions: { go: { from: "draft", to: "published", when: [{ notBy: ["send"] }] } } } })).toThrow(/"send" in notBy/);
     expect(fails({ pages: { template: "default", transitions: { archive: false } } })).toThrow(/removes the transition "archive"/);
+    expect(fails({ pages: { transitions: { go: { from: "draft", to: "published", schedulable: true, comment: "required" } } } })).toThrow(/"go" is schedulable and requires a comment/);
     expect(fails({ pages: { states: { gone: { locked: true } }, transitions: { go: { from: "draft", to: "published" } } } })).toThrow(/sets flags on "gone"/);
   });
 });

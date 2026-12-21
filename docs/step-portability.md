@@ -130,6 +130,7 @@ prefix).
 | `content.selectExpiredTrash` | none |
 | `content.purgeTrash` | none |
 | `content.removeTranslation` | none |
+| `content.expect` | none |
 | `site.resolve` | none |
 | `site.resolveLinks` | none |
 | `site.indexPath` | none |

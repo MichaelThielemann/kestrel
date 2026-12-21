@@ -131,6 +131,7 @@ function expandOne(collection: string, raw: WorkflowConfig["collections"][string
     const from = typeof transition.from === "string" ? [transition.from] : transition.from;
     if (from.length === 0) fail(`transition "${name}" starts from no state`);
     for (const state of [...from, transition.to]) if (!has(state)) fail(`transition "${name}" names "${state}", which is not an option of field "${field}"`);
+    if (transition.schedulable === true && transition.comment === "required") fail(`transition "${name}" is schedulable and requires a comment, which a scheduled run cannot carry`);
     transitions[name] = { from, to: transition.to, permission: transition.permission ?? `${collection}.${name}`, schedulable: transition.schedulable ?? false, comment: transition.comment ?? "none" };
     when[name] = transition.when ?? [];
   }

@@ -504,6 +504,10 @@ section and later are checked against the rule reference.
 - `images-default`: step `images.refresh` (id from params or payload, or `ids`) plans the stored variant rows of an item
   again from its current original and renders every variant again at its path, for an item whose original was
   replaced. A pipeline runs it on `media.replaced`, next to `delivery.markDependents:media`.
+- `content-default`: the step `content.expect:<type>` compares the stored `updatedAt` of the document of `params.id`
+  with `?expectedUpdatedAt=`, declared in `requiredQuery`, and answers the stale `CONFLICT` or `NOT_FOUND`, without
+  writing. It is for the pipeline of a write that is not `content.update`, `content.set` or
+  `content.removeTranslation`, and for multi types. `GuardedWrites` gained `expect()`.
 - `kestrel-ops`: a backup records the `siteId` of `<prefix>replica.json` in its manifest next to `env`. `restore` and
   `update rollback` compare it with the marker of the environment's replica before they stop the app, and
   `update deploy` refuses a marker that holds no readable `siteId` before it stops the app. A marker that names
@@ -800,6 +804,8 @@ section and later are checked against the rule reference.
   schema sets (`maxLength`, `minimum`, `maximum`, `maxItems`) hold on every path that runs `validate.check`, a restore of a
   stored revision and a derived import or check pipeline included, and that a stored value above one is refused with the
   field in the message, never skipped. Tests cover the restore and the import.
+- `workflow-default`: a transition that is `schedulable` and has `comment: "required"` is refused when the
+  definitions are expanded, since a scheduled run carries no comment. Before, such a plan always ended as missed.
 - `authn-single`, `authn-multi`: `describe()` declares the claims of the identity that `login` returns: `roles` (a list of
   strings) for `authn-single`, `username` and `roles` for `authn-multi`, all required. Further claims stay allowed.
 - `upgrade`: the info rule `delivery/dependents` also names a pipeline that runs `delivery.checkBuild` without

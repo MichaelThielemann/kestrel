@@ -58,6 +58,8 @@ condition does not fit the field. `expandDefinitions(config, model)` from
 `@michaelthielemann/kestrel-workflow-default/definitions` is the same expansion as a pure function, for a
 pipeline composer that runs before boot.
 
+A transition that is schedulable and requires a comment is refused at boot: a scheduled run carries no comment.
+
 **Conditions.** `"complete"`: every required field has a value in the locale. `{ defaultLocaleIn: [...] }`:
 a locale other than the default one may take the transition only while the default locale is in one of
 these states; it needs a localized status field. `{ notBy: [...] }`: the caller is not the person who ran

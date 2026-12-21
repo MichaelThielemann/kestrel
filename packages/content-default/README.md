@@ -49,6 +49,7 @@ single type, `set` on a multi type, a filter on an unknown field).
 | `content.update:<t>` | `params.id` | `result` | VALIDATION, NOT_FOUND, CONFLICT (stale), TRANSIENT |
 | `content.remove:<t>` | `params.id` | `result` | VALIDATION (missing id), TRANSIENT |
 | `content.removeTranslation:<t>` | `params.id` | `result` | VALIDATION, NOT_FOUND, CONFLICT, TRANSIENT |
+| `content.expect:<t>` | `params.id` | – | VALIDATION, NOT_FOUND, CONFLICT (stale), TRANSIENT |
 
 `set`, `update` and `removeTranslation` take `?expectedUpdatedAt=` in the query: the `updatedAt` of the
 document as the client last read it. When the stored `updatedAt` differs, the step writes nothing and
@@ -60,6 +61,12 @@ another field makes the value stale too. The details carry no field values; a cl
 document through its read pipeline to show what changed. A value that is not a non-negative integer is
 `VALIDATION`; without the parameter the last write wins. `remove` takes no
 precondition.
+
+`content.expect:<t>` writes nothing: it compares the stored `updatedAt` of the document of `params.id` with
+`?expectedUpdatedAt=`, which it declares required, and answers the stale `CONFLICT` (409) when they differ and
+`NOT_FOUND` when the document is gone. It is for a pipeline whose write is not one of the three steps above, such as a
+workflow transition, and for a multi type only; a single type is refused at boot. The check precedes the write by one
+read, so the write itself must still compare (as `workflow.apply` does with the same parameter) to close the gap.
 
 The argument `expectedUpdatedAt=required` after the type (`content.update:pages?expectedUpdatedAt=required`, likewise
 for `set` and `removeTranslation`) makes the parameter required: the step declares it in `requiredQuery`, so a run
@@ -265,6 +272,7 @@ rewriting (see site-default), versioning.
 | `content.selectAllTrash:<arg>` | Select every <arg> trash entry into result.entries for content.purgeTrash | – | `result` | – | { entries: object[], skipped: object[], … } | – | – | yes |
 | `content.selectExpiredTrash:<arg>` | Select the <arg> trash entries whose trashRetentionDays have run out into result.entries for content.purgeTrash | – | `result` | – | { entries: object[], skipped: object[], … } | – | – | yes |
 | `content.purgeTrash:<arg>` | Delete the <arg> entries a select step put in result.entries for good, and answer their ids in result.ids | `result` | `result` | – | { ids: string[], skipped: object[], … } | 400 no selection before it | – | yes |
+| `content.expect:<arg>` | Refuse the run unless the stored <arg> still has the updatedAt the caller read; writes nothing | `params.id` | – | expectedUpdatedAt: integer | – | 400 missing id, or missing expectedUpdatedAt; 404 not found; 409 expectedUpdatedAt is stale (details.reason "stale", details.updatedAt) | – | yes |
 | `content.removeTranslation:<arg>` | Remove one translation of a <arg> (locale from the route or ?locale=); the document stays in its other locales | `params.id` | `result` | ?locale: "de" \| "en", expectedUpdatedAt: integer | { id: string, createdAt: number, updatedAt: number, _locales?: object, _translations?: object, … } | 400 unknown or missing locale; 404 document or translation not found; 409 last translation – remove the document; or expectedUpdatedAt is stale (details.reason "stale", details.updatedAt) | – | yes |
 
 Used by 20 of 142 pipelines in `examples/minimal`.
