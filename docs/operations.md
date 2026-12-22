@@ -180,16 +180,93 @@ as the program uses SQLite to do it.
 **Releases 6.0.0 to 6.1.0.** There, opening the database for writing and closing it again, which plain `sqlite3` does
 even for a `.backup` or a `SELECT`, can delete the `-wal` the server writes to. It takes a server that has read its own
 `-shm` once since it started, which happens after about 8 MiB of writes between two syncs, or a snapshot or a start
-with a `-wal` of 4 MiB or more. Health stays ok, and syncs succeed and ship nothing until the next snapshot, which fails.
+with a `-wal` of 4 MiB or more. Health stays ok, and syncs succeed and ship nothing until the next snapshot, which
+fails. Until the upgrade, use only `sqlite3 -readonly` against such a server, or a replication snapshot.
 
-A server is affected when `ls -l /proc/<pid>/fd` lists `<db>-wal (deleted)`. Then:
+### Is a server affected
 
-1. Do not open the database with anything else. A program that writes to it now can corrupt it when the server stops.
-2. Stop the server normally, with `SIGTERM`, never `SIGKILL`: closing its connections writes the lost log into the
-   database file. A hard stop loses everything written since the log was deleted.
-3. On a disk that outlives the process, run `PRAGMA integrity_check`, start again and call `replication.snapshot`.
-   On a disk that goes with the container, copy the database out after the stop and before the container is removed:
-   the replica holds nothing written since the log was deleted.
+On the server, as the user it runs as or as root:
+
+```sh
+ls -l /proc/[0-9]*/fd 2>/dev/null | grep -- "-wal"
+```
+
+Every line of a healthy server ends in the path of the log, `-> /app/data/kestrel.db-wal`. A line that ends in
+`-> /app/data/kestrel.db-wal (deleted)` means the server writes to a log that no other process can reach, and the
+replica holds nothing written since.
+
+### Rescue a server whose log is deleted
+
+Do not stop, restart, redeploy or scale the server before you have the copy: where its disk goes with the container,
+a stop loses everything written since the log was deleted, a clean one included. Do not open the database with
+anything. The server still holds both files open, and copying them through `/proc` takes no SQLite lock.
+
+1. Save this as `rescue.sh`. It copies the database first and then the deleted log, and copies both again if SQLite
+   started the log over in between.
+
+   ```sh
+   #!/bin/sh
+   # usage: rescue.sh <pid> <absolute database path> <output directory>
+   PID=$1; DB=$2; OUT=$3
+   fd() { for f in /proc/$PID/fd/*; do [ "$(readlink "$f")" = "$1" ] && { echo "$f"; return 0; }; done; return 1; }
+   MAIN=$(fd "$DB") && WAL=$(fd "$DB-wal (deleted)") || { echo "no deleted write-ahead log held by $PID" >&2; exit 2; }
+   mkdir -p "$OUT"
+   for attempt in 1 2 3 4 5 6 7 8 9 10; do
+     head -c 32 "$WAL" > "$OUT/wal-header"
+     cat "$MAIN" > "$OUT/rescue.db"
+     cat "$WAL" > "$OUT/rescue.db-wal"
+     head -c 32 "$WAL" | cmp -s - "$OUT/wal-header" && { echo "copied at attempt $attempt"; exit 0; }
+   done
+   echo "the log started over during every attempt; run again" >&2; exit 1
+   ```
+
+2. Run it with the PID of the `ls -l /proc/<pid>/fd` line that showed the deleted log. The output directory needs
+   room for the database and the log.
+
+   ```sh
+   sh rescue.sh <pid> /app/data/kestrel.db /tmp/rescue
+   ```
+
+3. Copy `rescue.db` and `rescue.db-wal` off the machine, together, and check them there. The first command has to
+   print `ok`; it also folds the log into `rescue.db`, which from then on is the whole database. Compare the counts
+   with what the application shows.
+
+   ```sh
+   sqlite3 rescue.db "PRAGMA integrity_check; PRAGMA wal_checkpoint(TRUNCATE);"
+   for t in $(sqlite3 rescue.db "SELECT name FROM sqlite_schema WHERE type = 'table'"); do
+     echo "$t $(sqlite3 rescue.db "SELECT count(*) FROM \"$t\"")"
+   done
+   ```
+
+The server may keep writing while the script runs: the copy holds every row committed before the attempt that
+succeeded started. Under heavy writes every attempt can fail; run it again. Rows written after the copy are not in it.
+These releases have no switch that stops writes. To lose as little as possible, take the traffic away from the server
+at the platform, run the steps again and stop it then; scheduled pipelines keep writing until the stop. Do not freeze
+the process with `SIGSTOP`: a health check that gets no answer restarts it and discards its disk.
+
+If a program wrote to the database after the log was deleted, the copy mixes both and `integrity_check` can fail.
+Then start from the replica, which is complete up to the deletion.
+
+### Put the rescued database back
+
+**The disk outlives the process.** Stop the server. Move `<db>`, `<db>-wal` and `<db>-shm` aside, copy the checked
+`rescue.db` to `<db>`, start, and call `replication.snapshot`.
+
+**The disk goes with the container.** Place the database into the replica as a new generation, which the next start
+restores (see "Replica layout" in the replication-sqlite README). Stop the app first and keep it stopped until the
+three objects are written, `origin.json` last. Name the generation by the current UTC time, `YYYYMMDDTHHMMSSZ`:
+
+```sh
+GEN=$(date -u +%Y%m%dT%H%M%SZ)
+printf '{"sha256":"%s","size":%s}' "$(sha256sum rescue.db | cut -d' ' -f1)" "$(stat -c %s rescue.db)" > snapshot.db.sha256
+printf '{"kind":"restore","source":"rescue","requestedAt":"%s","nonce":"%s"}' \
+  "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')" > origin.json
+aws s3 cp rescue.db          "s3://<bucket>/<replica prefix>gen/$GEN/snapshot.db"
+aws s3 cp snapshot.db.sha256 "s3://<bucket>/<replica prefix>gen/$GEN/snapshot.db.sha256"
+aws s3 cp origin.json        "s3://<bucket>/<replica prefix>gen/$GEN/origin.json"
+```
+
+Then start the app and check the counts again. Any S3 client does; add the endpoint option your store needs.
 
 ## Taking the data out
 

@@ -974,7 +974,9 @@ section and later are checked against the rule reference.
   missing from the replica and lost on a hard stop, while health stayed ok. Releases 6.0.0 to 6.1.0 are affected. The
   descriptors now stay open (`openDatabaseFile` of `contracts`), and `replication-sqlite` reports a removed or replaced
   `-wal` or `-shm` as not ok with `restartRequired`, refuses writes and ships nothing more (note code `wal-lost`). See
-  "Opening the database next to a running server" in the operations guide.
+  "Opening the database next to a running server" in the operations guide. Until the upgrade, open the database of a
+  running affected server only with `sqlite3 -readonly`, never with a plain `sqlite3` or a script that opens it for
+  writing, and do not stop or restart a server whose log is already deleted before the rescue described there.
 
 - `media-default`: the output schema of `media.stripStored` names `pending`, which every answer already carried, so the
   served OpenAPI document and generated clients see the count the start-up warning tells operators to watch.
