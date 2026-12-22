@@ -299,7 +299,7 @@ describe.skipIf(process.platform === "win32")("replication/sqlite when another f
     const run = await replaced({ storeDown: true });
     await until(() => !run.repl.health().ok);
     run.close();
-    expect(existsSync(`${run.file}.lost`)).toBe(false);
+    expect(existsSync(`${run.file}.lost`)).toBe(true);
     expect(untouched(run.file)).toEqual({ rows: 500, check: "ok" });
   });
 });

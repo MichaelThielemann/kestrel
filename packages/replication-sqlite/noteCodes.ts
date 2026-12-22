@@ -1,6 +1,7 @@
 /** The stable codes of the notes the replication reports in its health and in `replication.readStatus`, with the situation each one stands for. */
 export const REPLICATION_NOTE_CODES = {
   "wal-lost": "the database, its write-ahead log or its shared memory file was removed or replaced under the running process; the health is not ok, and asks for a restart once everything written is in the replica",
+  "earlier-loss": "an earlier process lost files of the database and did not write its log back; a generation of the replica may hold later writes",
   "files-check-failed": "the database files could not be checked",
   "restore-prepared": "a restore is prepared and waits for a restart on this disk",
   "empty-start": "the replica held no snapshot at start, so the database started empty; expected on a first start, a wrong blobstore or prefix on any other",

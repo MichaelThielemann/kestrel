@@ -228,7 +228,8 @@ last successful sync, so alert on the note or on failed runs of the sync pipelin
 succeeds again. Before the second call there is no gap to compare with, and no note.
 
 Each hint has a stable code: `restore-prepared`, `empty-start`, `sync-behind`, `other-writer`, `database-size`,
-`lock-check-failed`, when the lock is lost `lock-lost`, and `wal-lost` and `files-check-failed` (see below). `replication.readStatus` returns them as `notes`, a
+`lock-check-failed`, when the lock is lost `lock-lost`, and `wal-lost`, `earlier-loss` and `files-check-failed` (see
+below). `replication.readStatus` returns them as `notes`, a
 list of `{ code, text }` in the order of the joined `note`; the module exports the codes as `REPLICATION_NOTE_CODES`.
 
 The note reaches an operator in two ways. `replication.readStatus` returns it as `note` (`null` when there is
@@ -458,21 +459,17 @@ time, up to a minute. With two instances on one file, the restart is asked for o
 `health()` asks for the restart. `replication.readStatus` carries the note `wal-lost`, and `sync` and `snapshot` fail
 with `TRANSIENT`.
 
-No database file is deleted over this, and no log of the process stays beside a file it does not belong to:
+No start replaces a database file because of this. When another file took the place of the database, the module
+renames its `-wal` and `-shm` to `<file>.detached-<time>-wal` and `-shm`, and the next start opens the file that was put
+there. At the loss it writes `<file>.lost`, a note for a reader that shipping does not depend on. A clean stop after a
+lost log writes that log back into the file and removes the note. A start that finds it opens the database as it is,
+logs a warning and carries the note `earlier-loss`, naming the generation that may hold later writes; delete the file to
+dismiss it. A file copied over the database in place is not noticed.
 
-- **Another file took the place of the database.** The module renames its `-wal` and `-shm` to
-  `<file>.detached-<time>-wal` and `-shm`. The next start opens the file that was put there; the health report names the
-  sealed generation, which `replication.prepareRestore` returns to.
-- **The log or the database file is gone.** The module writes `<file>.lost`, naming the prefix and the generation. The
-  next start restores that generation, sealed or not, keeps the database file it replaces as `<file>.previous-<time>`,
-  and refuses to start while it cannot, until `<file>.lost` is deleted.
-
-A restore prepared by `replication.prepareRestore` is applied before the note and also keeps the file it replaces. A
-staged file that fails `quick_check` is renamed to `<file>.restore.damaged` and not applied. The newest three
-`previous` and `detached` sets are kept. Without a snapshot of this process in the replica yet there is nothing to ship
-into, and `health()` says to copy the data out. A stop waits for the shipping and has no deadline of its own, so a store
-that hangs holds the process until the platform kills it. A check that fails, such as for a missing permission, leaves
-the note `files-check-failed` and `ok: true`.
+Without a snapshot of this process in the replica yet there is nothing to ship into, and `health()` says to copy the
+data out. A stop waits for the shipping and has no deadline of its own, so a store that hangs holds the process until the
+platform kills it. A check that fails, such as for a missing permission, leaves the note `files-check-failed` and
+`ok: true`.
 
 **Another writer.** Only one process may replicate a database to a prefix. A sync lists the
 replica when its last successful listing is five minutes old or older, notes another writer and removes

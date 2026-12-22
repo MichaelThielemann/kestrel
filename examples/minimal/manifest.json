@@ -5284,6 +5284,7 @@
                     "type": "string",
                     "enum": [
                       "wal-lost",
+                      "earlier-loss",
                       "files-check-failed",
                       "restore-prepared",
                       "empty-start",
@@ -39797,6 +39798,7 @@
                         "type": "string",
                         "enum": [
                           "wal-lost",
+                          "earlier-loss",
                           "files-check-failed",
                           "restore-prepared",
                           "empty-start",

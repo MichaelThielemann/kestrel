@@ -189,35 +189,38 @@ and never delete, move or replace `<db>`, `<db>-wal` or `<db>-shm` while the ser
 ### From 7.0 on: the server reports `wal-lost`
 
 A server reports `wal-lost` when `<db>`, `<db>-wal` or `<db>-shm` was removed or replaced under it. It refuses writes
-at once, and reads too when `<db>` itself is gone. It ships the writes the replica lacks out of the log it holds open
-and seals the generation. Kestrel deletes no database file over this, and leaves no log of its own beside a file it
-does not belong to.
+at once, and reads too when `<db>` itself is gone or replaced. It ships the writes the replica lacks out of the log it
+holds open and seals the generation. No start replaces a database file because of this.
 
-- **Another file is at `<db>`.** Someone put it there. The server moves its own log to `<db>.detached-<time>-wal`,
-  seals what it had and leaves your file alone: the next start opens it. The health report names the sealed generation
-  and the moved log. To return to the state the server had, call `replication.prepareRestore` with that generation and
-  restart.
-- **The log is gone, or `<db>` with nothing in its place.** The server leaves a note, `<db>.lost`. The next start
-  restores the generation it names and keeps the file that is at `<db>` as `<db>.previous-<time>`, with its logs. While
-  the generation cannot be restored, the start refuses and says why. To go on with the file as it is, which lacks
-  writes, delete `<db>.lost`.
-- **Health asks for a restart** (`restartRequired`): everything the server wrote is in the replica. Restart.
+It does not notice a file copied over the database, such as `cp backup.db <db>`: the file stays the same file, so the
+server writes its log into content it does not belong to, and the database is corrupt. Stop the server before any such
+copy.
+
+- **Health asks for a restart** (`restartRequired`): everything the server wrote is in the replica. Restart. On a disk
+  that goes with the container the start restores the sealed generation.
 - **Health is not ok and asks for no restart:** writes are still only in this process. The reason names the last failed
   attempt, such as an unreachable store. Do not restart, redeploy, scale or kill the process; repair the cause and wait,
-  the server tries again, waiting longer each time, up to a minute. A server that is stopped or killed now loses them.
-  When shipping cannot succeed, or the reason says "This cannot be shipped", copy the data out with the steps under
-  "Rescue a server whose log is deleted" and then stop the server.
+  the server tries again, waiting longer each time, up to a minute. When shipping cannot succeed, or the reason says
+  "This cannot be shipped", copy the data out with the steps under "Rescue a server whose log is deleted" and then stop
+  the server.
+- **Another file is at `<db>`.** The server moves its own log to `<db>.detached-<time>-wal` and leaves your file alone:
+  the next start opens it. The health report names the sealed generation and the moved log. To return to the state the
+  server had, call `replication.prepareRestore` with that generation and restart. If the store was unreachable and the
+  server was stopped before it could ship, keep `<db>.detached-*-wal`: it holds what was not shipped. Kestrel never
+  removes these files.
 
-The start keeps the newest three `<db>.previous-<time>` files and the newest three detached logs and removes older ones,
-logging each. Delete them sooner once you need none of them; each is as large as the database or the log was.
+**The note `<db>.lost`.** The server writes it at the loss. A clean stop after a lost log writes that log back into the
+database file and removes the note. If a start finds the note, because the server was killed, the file was replaced or
+the log could not be written back, it opens the database as it is, logs a warning and carries the health note
+`earlier-loss`, with health ok. The note names the generation that may hold later writes. To compare, call
+`replication.prepareRestore` with that generation, which writes `<db>.restore`; look at that file, then restart to put
+it in place of the database, or delete it to keep the database. The retention of the replica removes the generation
+after `retentionSeconds`, so decide before then. Delete `<db>.lost` to dismiss the note.
 
 A stop waits for the shipping. It has no deadline of its own, so a store that hangs holds the process until the
 platform kills it, which loses what was not shipped. A server killed within the second before it notices that another
 file is at `<db>` leaves its log beside that file: delete `<db>-wal` and `<db>-shm` before the next start when you know
 that you replaced the file.
-
-A program that wrote to the database after the files were removed wrote into files of its own. Its rows are not in the
-replica, and the file they are in is kept as `<db>.previous-<time>` when the next start restores.
 
 ### Is a server affected
 
@@ -286,12 +289,11 @@ Then start from the replica, which is complete up to the deletion.
 ### Put the rescued database back
 
 **The disk outlives the process.** Stop the server. Move `<db>`, `<db>-wal` and `<db>-shm` aside and delete
-`<db>.restore` and `<db>.lost` if they exist, copy the checked `rescue.db` to `<db>`, start, and call
-`replication.snapshot`.
+`<db>.restore` if it exists, copy the checked `rescue.db` to `<db>`, start, and call `replication.snapshot`.
 
 The same holds before any change to the database of a stopped server, such as setting a password with
-`kestrel user set-password`: while `<db>.restore` or `<db>.lost` exists, the next start replaces the file and the change
-with it. Start the server once first, or delete the two files if you do not want what they would restore.
+`kestrel user set-password`: while `<db>.restore` exists, the next start replaces the file and the change with it. Start
+the server once first, or delete that file if you do not want what it would restore.
 
 **The disk goes with the container.** Place the database into the replica as a new generation, which the next start
 restores (see "Replica layout" in the replication-sqlite README). Stop the app first and keep it stopped until the

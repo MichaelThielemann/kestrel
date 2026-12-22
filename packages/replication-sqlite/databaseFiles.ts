@@ -7,7 +7,6 @@ import { databaseLossState, isDatabaseSaved, openDatabaseFile, type DatabaseLoss
 import { failure } from "@michaelthielemann/kestrel/errors";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { err, isErr, type Result } from "@michaelthielemann/kestrel/result";
-import { asideName, pruneAside } from "./startFiles.ts";
 
 const SUFFIXES = ["", "-wal", "-shm"];
 const SHM_BACKFILL_ATTEMPTED = 128;
@@ -50,7 +49,7 @@ export interface DatabaseGuard {
  * is missing or another file means a connection of this process works on files nobody else sees. It
  * holds a descriptor of the `-wal`, which carries no SQLite locks, so what was committed stays readable.
  */
-export function guardDatabaseFiles(file: string, logger: Logger, onLoss: (foreign: boolean) => void = () => {}): DatabaseGuard {
+export function guardDatabaseFiles(file: string, logger: Logger, onLoss: () => void = () => {}): DatabaseGuard {
   const state = databaseLossState(file);
   if (state.savers.size === 0) Object.assign(state, { lost: null, replaced: false, detachedLog: null, fenced: false });
   const own = { saved: false };
@@ -80,31 +79,19 @@ export function guardDatabaseFiles(file: string, logger: Logger, onLoss: (foreig
   const gone = (): boolean => seen.has("") && identityOf(file) !== seen.get("");
   const foreign = (): boolean => gone() && identityOf(file) !== undefined;
   const detach = (): void => {
-    const name = asideName(file, "detached");
+    const name = `${file}.detached-${new Date().toISOString().replace(/[-:.]/g, "")}`;
     for (const suffix of SUFFIXES.slice(1)) {
       if (identityOf(file + suffix) !== seen.get(suffix) || !seen.has(suffix)) continue;
       renameSync(file + suffix, name + suffix);
       state.detachedLog = name;
     }
-    pruneAside(file, "detached", logger);
   };
-  const report = (): void => {
+  const watchDatabase = (): void => {
     try {
-      onLoss(foreign());
-    } catch (cause) {
-      logger.error("replication/sqlite: could not leave a note for the next start; trying again", { file, error: cause instanceof Error ? cause.message : String(cause) });
-    }
-  };
-  let wasForeign = false;
-  const watchDatabase = (first: boolean): void => {
-    try {
-      const another = foreign();
       if (!state.replaced && gone()) {
         detach();
         state.replaced = true;
-        report();
-      } else if (first || another !== wasForeign) report();
-      wasForeign = another;
+      }
     } catch (cause) {
       failedToCheck(cause);
     }
@@ -124,7 +111,14 @@ export function guardDatabaseFiles(file: string, logger: Logger, onLoss: (foreig
       state.lost = `replication/sqlite: ${found} while this process had the database open; another program that opened the database, or removed or moved its files, does this`;
       logger.error(`${state.lost}; writes are refused, reads too once the database file itself is gone, and what the replica lacks is shipped from the open log`, { file });
     }
-    watchDatabase(first);
+    watchDatabase();
+    if (first) {
+      try {
+        onLoss();
+      } catch (cause) {
+        logger.warn?.("replication/sqlite: could not leave a note next to the database", { file, error: cause instanceof Error ? cause.message : String(cause) });
+      }
+    }
     if (!state.fenced) {
       try {
         fence.exec("BEGIN IMMEDIATE");
@@ -188,8 +182,6 @@ export interface LossShipping<T> {
   unshippable(): boolean;
   /** True once this process prepared a restore, which the next start applies before anything else. */
   prepared(): boolean;
-  /** Leaves the note the next start acts on; throws when it cannot. */
-  note(): void;
   /** Ships what the replica lacks and seals the generation. */
   seal(): Promise<Result<T | null, BlobstoreError>>;
 }
@@ -207,7 +199,7 @@ export function shipAfterLoss<T extends { generation: string }>(guard: DatabaseG
     if (isDatabaseSaved(guard.state)) {
       const state = `generation ${sealedGeneration ?? "none"} of the replica`;
       if (shipping.prepared()) return `${lost}. Every write of this process is sealed in ${state}. A restore prepared before is applied by the next start instead: delete ${shipping.file}.restore to keep that from happening. Restart the process`;
-      if (!guard.foreign()) return `${lost}. Every write of this process is sealed in ${state}: restart the process. On a disk that outlives it, the next start restores that generation and keeps the file at ${shipping.file} under another name`;
+      if (!guard.foreign()) return `${lost}. Every write of this process is sealed in ${state}: restart the process. A clean stop writes the lost log back into the database file; after a stop that was not clean the next start uses the file as it is and names the generation in a health note`;
       const log = detachedLog === null ? "" : `, and the log it wrote to is ${detachedLog}-wal`;
       return `${lost}. The file at ${shipping.file} is not the one this process wrote; it stays as it is and the next start opens it. What this process had is sealed in ${state}${log}; to return to it, call replication.prepareRestore with that generation and restart. Restart the process`;
     }
@@ -219,7 +211,6 @@ export function shipAfterLoss<T extends { generation: string }>(guard: DatabaseG
   const save = async (): Promise<Result<T | null, BlobstoreError>> => {
     let sealed: Result<T | null, BlobstoreError>;
     try {
-      shipping.note();
       sealed = await shipping.seal();
     } catch (cause) {
       sealed = err(failure("TRANSIENT", cause instanceof Error ? cause.message : String(cause), { cause }));

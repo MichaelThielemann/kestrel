@@ -12,10 +12,10 @@ import { defineModule, type Deps } from "@michaelthielemann/kestrel/defineModule
 import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
-import { applyPendingRestore, createReplicationSqlite, restoreMarker, listReplica, listSealedReplica, markerKey, namedByTimeAlone, readOrigin, restoreFromBlobs, signingOf, UNSIGNED_RESTORE, unplacedNewerGenerations, REPLICATION_NOTE_CODES, type Config, type GenerationMarker, type ReplicationNoteCode, type ReplicationNote, type PlacedRestore, type Replication, type ReplicaListing, type ReplicationOptions } from "./impl.ts";
+import { applyPendingRestore, createReplicationSqlite, listReplica, listSealedReplica, markerKey, namedByTimeAlone, readOrigin, restoreFromBlobs, signingOf, UNSIGNED_RESTORE, unplacedNewerGenerations, REPLICATION_NOTE_CODES, type Config, type GenerationMarker, type ReplicationNoteCode, type ReplicationNote, type PlacedRestore, type Replication, type ReplicaListing, type ReplicationOptions } from "./impl.ts";
 import { checkSkippedRestore, unacknowledgedRestore } from "./restoreFreshness.ts";
 import { segmentGapError } from "./segmentGap.ts";
-import { databasePath, lossMarker, moveInto, readLossMarker, removeLossMarker } from "./startFiles.ts";
+import { databasePath, lossWarning, moveInto } from "./lossNote.ts";
 import { readSiteId, siteMarkerKey } from "./siteMarker.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
@@ -154,38 +154,6 @@ async function restoreMissingFile(config: Config, blobs: Blobstore, logger: Logg
   return recorded === undefined ? startListing : { ...startListing, placed: recorded };
 }
 
-async function sealedSegments(blobs: Blobstore, prefix: string, generation: string): Promise<number | null> {
-  const blob = await blobs.get(markerKey(prefix, generation, "sealed"));
-  if (isErr(blob)) throw new Error(blob.error.message, { cause: blob.error });
-  if (blob.value === null) return null;
-  const seal: unknown = JSON.parse(new TextDecoder().decode(blob.value));
-  return isRecord(seal) && typeof seal.segments === "number" ? seal.segments : null;
-}
-
-async function restoreAfterLoss(config: Config, blobs: Blobstore, logger: Logger, beforeSwap: () => void): Promise<boolean> {
-  const marker = readLossMarker(config.file);
-  if (marker === null || marker.prefix !== config.prefix) return false;
-  const { generation } = marker;
-  if (generation === null) {
-    logger.error("replication/sqlite: a process lost the log of this database before it had a snapshot in the replica, so what it had not copied into the file is gone; starting with the file as it is", { file: config.file });
-    removeLossMarker(config.file);
-    return false;
-  }
-  try {
-    const segments = await sealedSegments(blobs, config.prefix, generation);
-    const listed = await listReplica(blobs, config.prefix);
-    if (isErr(listed)) throw new Error(listed.error.message, { cause: listed.error });
-    const shown = listed.value.points.filter((point) => point.generation === generation && point.kind === "wal").length;
-    if (segments !== null && shown < segments) throw new Error("the listing does not show every segment of the sealed generation yet");
-    if (segments === null) logWarn(logger, "replication/sqlite: the generation is not sealed; writes after its last shipped segment are gone", { generation });
-    const restored = await restoreFromBlobs(blobs, config.prefix, { generation }, restoreMarker(config.file), listed.value.points, listed.value.sizes, { signing: signingOf(config) });
-    if (isErr(restored)) throw new Error(restored.error.message, { cause: restored.error });
-  } catch (cause) {
-    throw new KestrelBootError("replication/sqlite", `replication/sqlite: a process lost the log of ${config.file} while it ran. Generation ${generation} of the replica holds what it had, but cannot be restored: ${cause instanceof Error ? cause.message : String(cause)}. Start again once it can. To go on with the file as it is, which lacks writes, delete ${lossMarker(config.file)}`, "setup-failed");
-  }
-  return applyPendingRestore(config.file, beforeSwap, logger);
-}
-
 interface RestoreMeasure {
   durationMs: number;
   segments: number;
@@ -225,8 +193,7 @@ async function start(config: Config & { siteId: string }, deps: Deps, lock: Proc
   const blobs = deps.get(BLOBSTORE);
   const bootStartedAt = deps.bootStartedAt ?? Date.now();
   await checkSiteMarker(config, blobs, deps.logger);
-  const beforeSwap = (): void => markRestoredThisBoot(config.file, bootStartedAt, true);
-  const restoredFromMarker = applyPendingRestore(config.file, beforeSwap, deps.logger) || (await restoreAfterLoss(config, blobs, deps.logger, beforeSwap));
+  const restoredFromMarker = applyPendingRestore(config.file, () => markRestoredThisBoot(config.file, bootStartedAt, true));
   let restore: MissingFileRestore | undefined;
   if (config.restoreOnStart) {
     if (!existsSync(config.file)) restore = await restoreMissingFile(config, blobs, deps.logger, bootStartedAt);
@@ -237,6 +204,11 @@ async function start(config: Config & { siteId: string }, deps: Deps, lock: Proc
   const options: ReplicationOptions = { logger: deps.logger, kestrelVersion: () => kestrelVersion };
   if (restore !== undefined) options.listedBefore = restore.listedBefore;
   if (restore?.empty === true) options.startNote = emptyStartNote(config.prefix);
+  const earlierLoss = lossWarning(config.file, config.prefix, config.retentionSeconds);
+  if (earlierLoss !== null) {
+    logWarn(deps.logger, earlierLoss, { file: config.file });
+    options.lossNote = earlierLoss;
+  }
   if (placed !== null) {
     options.placedRestore = placed;
     options.onAcknowledged = () => {

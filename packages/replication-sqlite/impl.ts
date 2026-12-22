@@ -17,7 +17,7 @@ import { backfillAttempted, guardDatabaseFiles, shipAfterLoss } from "./database
 import { createListingCache } from "./listingCache.ts";
 import { applySegments, readVerified, SEGMENT_TARGET_BYTES, type Checks } from "./segmentReads.ts";
 import { readSnapshot, type WalState } from "./snapshot.ts";
-import { damageOf, databasePath, moveInto, removeLossMarker, setAside, writeLossMarker } from "./startFiles.ts";
+import { databasePath, removeLossNote, writeLossNote } from "./lossNote.ts";
 import { COPY_BACK, RESTART } from "./workerScripts.ts";
 import { applySegment, FRAME_HEADER_SIZE, FrameScanner, frameSize, parseWalHeader, WAL_HEADER_SIZE, walHeaderChecksum, type WalChecksum, type WalHeader } from "./wal.ts";
 import { emptyWalHeader } from "./walHeader.ts";
@@ -65,6 +65,8 @@ export interface ReplicationOptions {
   onAcknowledged?: () => void;
   /** The note, coded `empty-start`, that the health carries until the instance is closed because the start found nothing to restore. */
   startNote?: string;
+  /** The note, coded `earlier-loss`, that the health carries because an earlier process lost files of the database. */
+  lossNote?: string;
   /**
    * The version of `@michaelthielemann/kestrel` the app runs, asked for each time `sealed.json` or `applied.json` is
    * written and recorded there as `kestrelVersion`. Default, or while it answers `undefined`: neither file names it.
@@ -281,26 +283,14 @@ export function restoreMarker(file: string): string {
   return `${file}.restore`;
 }
 
-/**
- * Puts a database rebuilt by `prepareRestore` at the path of `file`; `beforeSwap` runs first, while the restore can
- * still be applied again. The database at that path stays beside it under another name, the newest three of them.
- * A staged file that fails `quick_check` gets the name `<file>.restore.damaged` and the database stays.
- */
-export function applyPendingRestore(file: string, beforeSwap: () => void = () => {}, logger: Logger = silentLogger): boolean {
+/** Moves a database rebuilt by `prepareRestore` into place; `beforeSwap` runs before the old file is removed, while the restore can still be applied again. */
+export function applyPendingRestore(file: string, beforeSwap: () => void = () => {}): boolean {
   const restored = restoreMarker(file);
   removeImage(partFile(restored));
   if (!existsSync(restored)) return false;
-  const damage = damageOf(restored);
-  if (damage !== null) {
-    renameSync(restored, `${restored}.damaged`);
-    logger.error("replication/sqlite: the prepared restore is damaged and is not applied; the database stays as it is", { file: `${restored}.damaged`, error: damage });
-    return false;
-  }
   beforeSwap();
-  const target = databasePath(file);
-  setAside(target, logger);
-  moveInto(restored, target);
-  removeLossMarker(file);
+  for (const suffix of ["", "-wal", "-shm"]) rmSync(file + suffix, { force: true });
+  renameSync(restored, file);
   return true;
 }
 
@@ -698,10 +688,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
   let orphan: { snapshot: string; origin: string | null } | null = null;
   const onStop = new Set<() => void>();
   const logger = options.logger ?? silentLogger;
-  const noteLoss = (foreign: boolean): void => {
-    if (foreign) removeLossMarker(config.file);
-    else writeLossMarker(config.file, { prefix: config.prefix, generation });
-  };
+  const noteLoss = (): void => writeLossNote(config.file, { prefix: config.prefix, generation, at: new Date(now()).toISOString() });
   const guard = guardDatabaseFiles(file, logger, noteLoss);
   const versionField = (): { kestrelVersion?: string } => {
     const version = options.kestrelVersion?.();
@@ -1076,6 +1063,11 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
   }, options.checkIntervalMs ?? 1000);
   timer.unref();
 
+  const wroteBack = (): boolean => {
+    const { busy, log, checkpointed } = walState();
+    return busy === 0 && log === checkpointed && boundaryCast<{ quick_check: string }>(writeLock.prepare("PRAGMA quick_check").get(), "host").quick_check === "ok";
+  };
+
   let retentionListedAt: number | null = null;
   const prune = async (): Promise<Result<number, BlobstoreError>> => {
     if (retentionListedAt !== null && now() - retentionListedAt < RETENTION_LISTING_MS) return ok(0);
@@ -1232,7 +1224,6 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     retryMs: options.checkIntervalMs ?? 1000,
     unshippable: () => generation === null,
     prepared: () => restorePrepared,
-    note: () => noteLoss(guard.foreign()),
     seal: async () => {
       if (!guard.own.saved) sealedAs = null;
       return sealNow();
@@ -1296,6 +1287,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     if (unchecked !== null) found.push({ code: "files-check-failed", text: unchecked });
     if (restorePrepared) found.push({ code: "restore-prepared", text: "replication/sqlite: a restore is prepared; restart the process on this disk to apply it (a new instance on an empty disk never sees it)" });
     if (options.startNote !== undefined) found.push({ code: "empty-start", text: options.startNote });
+    if (options.lossNote !== undefined) found.push({ code: "earlier-loss", text: options.lossNote });
     const behind = syncBehind();
     if (behind !== null) found.push({ code: "sync-behind", text: behind });
     if (otherWriter !== null) found.push({ code: "other-writer", text: `replication/sqlite: another process writes to this replica (${otherWriter.key}, seen ${new Date(otherWriter.seenAt).toISOString()}); stop it, then run replication.snapshot here so the next restore starts from this process's data` });
@@ -1366,9 +1358,11 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
       restarting?.cancel();
       signalStop();
       if (holding) release();
+      const writtenBack = guard.lost() && !guard.state.replaced && wroteBack();
       guard.close();
       conn.close();
       writeLock.close();
+      if (writtenBack) removeLossNote(config.file);
     },
   };
 }

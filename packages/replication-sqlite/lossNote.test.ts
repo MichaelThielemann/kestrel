@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -10,7 +10,7 @@ import type { Deps } from "@michaelthielemann/kestrel/defineModule";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { err, ok } from "@michaelthielemann/kestrel/result";
-import { applyPendingRestore, restoreMarker, type Replication } from "./impl.ts";
+import { type Replication } from "./impl.ts";
 import replication from "./module.ts";
 
 const cleanups: Array<() => unknown> = [];
@@ -113,113 +113,119 @@ async function until(done: () => boolean): Promise<void> {
   }
 }
 
-const previous = (file: string): string[] => readdirSync(join(file, "..")).filter((name) => /^live\.db\.previous-[0-9TZ]+$/.test(name));
+const askedToRestart = (instance: Replication) => () => {
+  const health = instance.health();
+  return !health.ok && health.restartRequired;
+};
 
-describe.skipIf(process.platform === "win32")("replication/sqlite starting after the log was lost", () => {
-  it("restores the sealed generation and keeps the old file, after a clean stop", async () => {
+const noteOf = (instance: Replication): string => {
+  const health = instance.health();
+  return health.ok ? (health.note ?? "") : "";
+};
+
+async function restarted(file: string, blobs: Blobstore) {
+  const log: string[] = [];
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  const next = await started(file, blobs, log);
+  return { ...next, log, note: noteOf(next.instance), codes: next.instance.notes().map((entry) => entry.code) };
+}
+
+describe.skipIf(process.platform === "win32")("replication/sqlite and the note it leaves after a loss", () => {
+  it("removes the note at a clean stop, which writes the lost log back into the file", async () => {
     const run = await serving();
     run.lose();
-    await until(() => {
-      const health = run.instance.health();
-      return !health.ok && health.restartRequired;
-    });
+    await until(askedToRestart(run.instance));
+    expect(existsSync(`${run.file}.lost`)).toBe(true);
     await run.stop();
-    const log: string[] = [];
-    const next = await started(run.file, run.blobs, log);
+    expect(existsSync(`${run.file}.lost`)).toBe(false);
+    expect(rows(run.file)).toBe(70);
+    const next = await restarted(run.file, run.blobs);
+    expect(next.codes).not.toContain("earlier-loss");
+  });
+
+  it("does the same when nothing could be shipped, and the next start needs no store to use the file", async () => {
+    const run = await serving();
+    run.state.failing = true;
+    run.lose();
+    await until(() => !run.instance.health().ok);
+    await run.stop();
+    expect(rows(run.file)).toBe(70);
+    const next = await restarted(run.file, run.blobs);
     await next.stop();
     expect(rows(run.file)).toBe(70);
-    expect(previous(run.file)).toHaveLength(1);
-    expect(log.some((message) => message.includes("kept the database file"))).toBe(true);
+  });
+
+  it("starts with the local file after a kill and names the generation that may hold later writes, with health ok", async () => {
+    const run = await serving();
+    run.lose();
+    await until(askedToRestart(run.instance));
+    const generation = (await run.instance.status()).generation;
+    const file = run.killedNow();
+    const next = await restarted(file, run.blobs);
+    expect(rows(file)).toBe(50);
+    expect(next.instance.health().ok).toBe(true);
+    expect(next.codes).toContain("earlier-loss");
+    for (const part of [String(generation), "replication.prepareRestore", "retention", `delete ${file}.lost`]) expect(next.note).toContain(part);
+    expect(next.log.some((message) => message.includes(String(generation)))).toBe(true);
+    await next.stop();
+    expect(existsSync(`${file}.lost`)).toBe(true);
+    expect(readdirSync(join(file, "..")).filter((name) => name.includes("previous") || name.endsWith(".restore"))).toEqual([]);
+  });
+
+  it.each([
+    ["empty", ""],
+    ["damaged", "{not json"],
+    ["written for another replica", JSON.stringify({ prefix: "other/", generation: "g", at: "2026-01-01T00:00:00.000Z" })],
+  ])("warns about a note that is %s, names the file and starts", async (_, content) => {
+    const run = await serving();
+    await run.stop();
+    writeFileSync(`${run.file}.lost`, content);
+    const next = await restarted(run.file, run.blobs);
+    expect(next.note).toContain(`${run.file}.lost`);
+    expect(next.log.some((message) => message.includes(".lost"))).toBe(true);
+    expect(rows(run.file)).toBe(70);
+  });
+
+  it("ships and asks for a restart although the note cannot be written", async () => {
+    const run = await serving();
+    mkdirSync(`${run.file}.lost.part`);
+    run.lose();
+    await until(askedToRestart(run.instance));
+    expect([...run.stored.keys()].some((key) => key.endsWith("sealed.json"))).toBe(true);
+  });
+
+  it("leaves a file that was put in place after the stop as it is, whatever the note says", async () => {
+    const run = await serving();
+    run.state.failing = true;
+    run.lose();
+    await until(() => !run.instance.health().ok);
+    const file = run.killedNow();
+    run.state.failing = false;
+    const other = new DatabaseSync(`${file}.other`);
+    other.exec("CREATE TABLE a (x); INSERT INTO a VALUES (1)");
+    other.close();
+    renameSync(`${file}.other`, file);
+    const next = await restarted(file, run.blobs);
+    await next.stop();
+    const db = new DatabaseSync(file);
+    try {
+      expect(db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all().map((row) => row["name"])).toEqual(["a"]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("watches the files a symlinked database file leads to", async () => {
+    const run = await serving({ symlinked: true });
+    run.lose();
+    await until(askedToRestart(run.instance));
+    await run.stop();
+    expect(lstatSync(run.file).isSymbolicLink()).toBe(true);
+    expect(rows(run.target)).toBe(70);
     expect(existsSync(`${run.file}.lost`)).toBe(false);
   });
 
-  it("watches the files a symlinked database file leads to, and restores behind the link", async () => {
-    const run = await serving({ symlinked: true });
-    run.lose();
-    await until(() => {
-      const health = run.instance.health();
-      return !health.ok && health.restartRequired;
-    });
-    await run.stop();
-    const next = await started(run.file, run.blobs);
-    await next.stop();
-    expect(lstatSync(run.file).isSymbolicLink()).toBe(true);
-    expect(rows(run.target)).toBe(70);
-    expect(readdirSync(run.dir).filter((name) => /^target\.db\.previous-[0-9TZ]+$/.test(name))).toHaveLength(1);
-  });
-
-  it("restores the sealed generation when the process was killed right after the seal", async () => {
-    const run = await serving();
-    run.lose();
-    await until(() => [...run.stored.keys()].some((key) => key.endsWith("sealed.json")));
-    const file = run.killedNow();
-    const next = await started(file, run.blobs);
-    await next.stop();
-    expect(rows(file)).toBe(70);
-  });
-
-  it("restores what was shipped when the process was killed before it could ship the rest", async () => {
-    const run = await serving();
-    run.state.stalled = true;
-    run.lose();
-    await until(() => existsSync(`${run.file}.lost`));
-    const file = run.killedNow();
-    const log: string[] = [];
-    const next = await started(file, run.blobs, log);
-    await next.stop();
-    expect(rows(file)).toBe(50);
-    expect(log.some((message) => message.includes("not sealed"))).toBe(true);
-    run.state.release();
-  });
-
-  it("refuses to start while the store cannot be read, and leaves the file", async () => {
-    const run = await serving();
-    run.state.stalled = true;
-    run.lose();
-    await until(() => existsSync(`${run.file}.lost`));
-    const file = run.killedNow();
-    run.state.failing = true;
-    await expect(started(file, run.blobs)).rejects.toThrow("live.db.lost");
-    expect(existsSync(file)).toBe(true);
-    expect(previous(file)).toHaveLength(0);
-    run.state.failing = false;
-    run.state.release();
-  });
-});
-
-describe("replication/sqlite applying a prepared restore", () => {
-  function databaseWith(file: string, count: number): void {
-    const db = new DatabaseSync(file);
-    db.exec(`CREATE TABLE notes (id INTEGER PRIMARY KEY, text TEXT); WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < ${count}) INSERT INTO notes SELECT i, hex(randomblob(300)) FROM c`);
-    db.close();
-  }
-
-  it.each([
-    ["empty", (file: string) => writeFileSync(file, "")],
-    ["cut short", (file: string) => (databaseWith(file, 500), truncateSync(file, 20_000))],
-  ])("refuses a staged file that is %s and leaves the database", (_, damage) => {
-    const file = join(folder(), "live.db");
-    databaseWith(file, 7);
-    damage(restoreMarker(file));
-    expect(applyPendingRestore(file)).toBe(false);
-    expect(rows(file)).toBe(7);
-    expect(existsSync(restoreMarker(file))).toBe(false);
-    expect(existsSync(`${restoreMarker(file)}.damaged`)).toBe(true);
-  });
-
-  it("keeps the files it replaced, the newest three of them", async () => {
-    const file = join(folder(), "live.db");
-    databaseWith(file, 1);
-    for (let i = 2; i <= 6; i++) {
-      databaseWith(restoreMarker(file), i);
-      expect(applyPendingRestore(file)).toBe(true);
-      await new Promise((resolve) => setTimeout(resolve, 3));
-    }
-    expect(rows(file)).toBe(6);
-    expect(previous(file).sort().map((name) => rows(join(file, "..", name)))).toEqual([3, 4, 5]);
-  });
-
-  it.skipIf(process.platform === "win32")("restores a missing database to where a dangling link points, and keeps the link", async () => {
+  it("restores a missing database to where a dangling link points, and keeps the link", async () => {
     const run = await serving();
     await run.stop();
     const dir = folder();

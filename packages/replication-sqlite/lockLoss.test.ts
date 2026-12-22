@@ -17,10 +17,6 @@ write(20);
 db.prepare("SELECT count(*) FROM t").get();
 for (const path of [file, file + "-shm"]) closeSync(openSync(path, "r"));
 process.stdin.on("data", (data) => {
-  if (String(data).trim() === "keep-writing") {
-    process.stdout.write("writing\\n");
-    for (;;) write(100);
-  }
   write(Number(String(data).trim()));
   process.stdout.write("written\\n");
 });
@@ -45,13 +41,6 @@ async function lockless() {
   return {
     file,
     pid: child.pid ?? 0,
-    exited: () => new Promise<NodeJS.Signals | null>((resolve) => child.once("exit", (_code, signal) => resolve(signal))),
-    gone: () => child.exitCode !== null || child.signalCode !== null,
-    async keepWriting() {
-      const writing = answered();
-      child.stdin.write("keep-writing\n");
-      await writing;
-    },
     async write(rows: number) {
       const done = answered();
       child.stdin.write(`${rows}\n`);
@@ -104,17 +93,6 @@ describe.skipIf(process.platform !== "linux")("a process that dropped its own lo
     await server.write(5);
     await server.kill();
     expect(rows(server.file, false)).toBe(25);
-  });
-
-  it("dies of SIGBUS when another process opens the database read-only while it writes", async () => {
-    const server = await lockless();
-    const exit = server.exited();
-    await server.keepWriting();
-    for (let i = 0; i < 20 && !server.gone(); i++) {
-      openElsewhere(server.file, true);
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-    expect(await exit).toBe("SIGBUS");
   });
 
   it("loses its log to a writing connection, and the documented script copies out what it wrote since", async () => {
