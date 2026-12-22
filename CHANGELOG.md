@@ -490,8 +490,10 @@ section and later are checked against the rule reference.
 - `core`: `ModuleWarning.stopsDeploy` marks a boot warning that is safe to start with but not to deploy. `kestrel check
   --db <file>` starts the project on a copy of a SQLite database, reports these warnings as errors under
   `db.problems`, and exits with `2` for a file that is no database or a project without `persistence-sqlite`.
-- `media-default`: the refusal of an upload or replacement whose metadata cannot be removed carries `details: { reason: "metadata-format", format }` (the sniffed type) or `{ reason: "metadata-unreadable" }`, and every entry of `failed` and `copyFailed` of `media.stripStored` carries `reason`: `missing`, `unreadable`, `copy-write` or `unknown`. A client words the failures without comparing messages.
-
+- `media-default`: the refusal of an upload or replacement whose metadata cannot be removed carries
+  `details: { reason: "metadata-format", format }` (the sniffed type) or `{ reason: "metadata-unreadable" }`, and every
+  entry of `failed` and `copyFailed` of `media.stripStored` carries `reason`: `missing`, `unreadable`, `copy-write` or
+  `unknown`. A client words the failures without comparing messages.
 - `revisions-default`: working copies for live pages. With `workingCopies: ["pages"]` in the module config, an edit to a
   locale whose status is live is stored in the table `revisions_working_copies` instead of changing the page, and a
   person with the right to publish applies it later. The steps `revisions.saveCopy`, `readCopy`, `applyCopy`,
