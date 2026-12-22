@@ -45,6 +45,8 @@ export interface ModuleWarning {
   check: string;
   /** The pipeline it concerns; absent when it concerns none. */
   pipeline?: string;
+  /** Present when the module marked the condition as safe to start with but not safe to deploy; see {@link ModuleWarningInput.stopsDeploy}. */
+  stopsDeploy?: true;
 }
 
 interface WarningChannel {
@@ -60,7 +62,7 @@ export function moduleWarningChannel(warnings: BootWarning[], built: () => Manif
         ...introspection,
         warn(input: ModuleWarningInput) {
           if (!open) throw new Error(`${module}: warn() was called after the attach phase ended; report boot warnings from attach()`);
-          const warning: ModuleWarning = { code: "module-warning", message: input.message, module, check: input.check, ...(input.pipeline === undefined ? {} : { pipeline: input.pipeline }) };
+          const warning: ModuleWarning = { code: "module-warning", message: input.message, module, check: input.check, ...(input.pipeline === undefined ? {} : { pipeline: input.pipeline }), ...(input.stopsDeploy === true ? { stopsDeploy: true } : {}) };
           logWarn(logger, warning.message, { module, check: warning.check, ...(warning.pipeline === undefined ? {} : { pipeline: warning.pipeline }) });
           warnings.push(warning);
           built()?.warnings.push(warning);

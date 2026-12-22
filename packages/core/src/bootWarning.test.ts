@@ -40,6 +40,19 @@ describe("module-warning", () => {
     await kestrel.stop();
   });
 
+  it("carries stopsDeploy to kestrel.warnings and the manifest, and omits it otherwise", async () => {
+    const kestrel = await boot(input([attaching("probe/warner", (k) => {
+      k.warn?.({ check: "stopping", message: "stop", stopsDeploy: true });
+      k.warn?.({ check: "plain", message: "plain" });
+    })]));
+    expect(kestrel.warnings).toEqual([
+      { code: "module-warning", message: "stop", module: "probe/warner", check: "stopping", stopsDeploy: true },
+      { code: "module-warning", message: "plain", module: "probe/warner", check: "plain" },
+    ]);
+    expect(kestrel.describe().warnings).toEqual(kestrel.warnings);
+    await kestrel.stop();
+  });
+
   it("reaches a manifest another module built and kept earlier in the attach phase", async () => {
     let kept: Manifest | undefined;
     const keeper = attaching("probe/keeper", (k) => {

@@ -199,6 +199,11 @@ export interface ModuleWarningInput {
   message: string;
   /** The pipeline the condition concerns, when it concerns one. */
   pipeline?: string;
+  /**
+   * Set when the instance is safe to start with the condition but not safe to deploy over production data: tooling that
+   * checks a copy of a database, such as `kestrel check --db` and the update assistant, treats the warning as an error.
+   */
+  stopsDeploy?: true;
 }
 
 /** What a module's `attach` hook receives: the {@link Introspection} of the booted instance and the boot warning channel. */
