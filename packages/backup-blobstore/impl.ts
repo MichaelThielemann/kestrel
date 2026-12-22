@@ -1,6 +1,7 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
+import { openDatabaseFile } from "@michaelthielemann/kestrel-contracts/helpers/database-file";
 import type { Blobstore, BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { logWarn, silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
@@ -217,7 +218,7 @@ export function createBackupBlobstore(config: Config, blobs: Blobstore, now: () 
         if (pending.value > 0) return err(failure("INTERNAL", `backup/blobstore: ${config.file}-wal holds ${pending.value} bytes, so ${config.file} alone is not a consistent copy of the database and nothing was uploaded. Set \`source\` to a snapshot written by \`persistence.snapshot:<path>\` before \`backup.run\``, { details: { file: config.file, walBytes: pending.value } }));
       }
       const source = config.source ?? config.file;
-      const read = await readable(source, async () => new Uint8Array(await readFile(source)));
+      const read = await readable(source, async () => ((await sameFile(source, config.file)) ? readDatabase(source) : new Uint8Array(await readFile(source))));
       if (isErr(read)) return read;
       const data = read.value;
       if (config.versions > 0) {
@@ -258,6 +259,29 @@ export function createBackupBlobstore(config: Config, blobs: Blobstore, now: () 
     },
     versions,
   };
+}
+
+async function sameFile(a: string, b: string): Promise<boolean> {
+  if (resolve(a) === resolve(b)) return true;
+  if (!(await exists(a)) || !(await exists(b))) return false;
+  const [first, second] = await Promise.all([stat(a, { bigint: true }), stat(b, { bigint: true })]);
+  return first.dev === second.dev && first.ino === second.ino;
+}
+
+async function readDatabase(file: string): Promise<Uint8Array> {
+  const reader = await openDatabaseFile(file);
+  if (reader === null) throw Object.assign(new Error(`${file} is missing`), { code: "ENOENT" });
+  try {
+    const data = new Uint8Array((await reader.handle.stat()).size);
+    for (let offset = 0; offset < data.byteLength; ) {
+      const { bytesRead } = await reader.handle.read(data, offset, data.byteLength - offset, offset);
+      if (bytesRead === 0) return data.subarray(0, offset);
+      offset += bytesRead;
+    }
+    return data;
+  } finally {
+    await reader.release();
+  }
 }
 
 function isErrno(cause: unknown): cause is NodeJS.ErrnoException {

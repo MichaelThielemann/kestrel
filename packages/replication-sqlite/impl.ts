@@ -3,7 +3,6 @@ export { readSiteId, siteMarkerKey } from "./siteMarker.ts";
 import { randomBytes } from "node:crypto";
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { open } from "node:fs/promises";
-import { endianness } from "node:os";
 import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Worker } from "node:worker_threads";
@@ -14,6 +13,7 @@ import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { logWarn, silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { checksumDocument, checksumKey, signingOf, UNSIGNED_RESTORE, type Signing } from "./checksum.ts";
+import { backfillAttempted, guardDatabaseFiles } from "./databaseFiles.ts";
 import { createListingCache } from "./listingCache.ts";
 import { applySegments, readVerified, SEGMENT_TARGET_BYTES, type Checks } from "./segmentReads.ts";
 import { readSnapshot, type WalState } from "./snapshot.ts";
@@ -583,28 +583,6 @@ const CHECKPOINTING = 1;
 const RETURNED = 2;
 const START_WAIT_MS = 50;
 const START_POLL_MS = 0.05;
-const SHM_BACKFILL_ATTEMPTED = 128;
-
-function backfillAttempted(file: string): { read: () => number | null; close: () => void } | null {
-  let fd: number;
-  try {
-    fd = openSync(`${file}-shm`, "r");
-  } catch {
-    return null;
-  }
-  const bytes = new Uint8Array(4);
-  const little = endianness() === "LE";
-  return {
-    read: () => {
-      try {
-        return readSync(fd, bytes, 0, 4, SHM_BACKFILL_ATTEMPTED) === 4 ? new DataView(bytes.buffer).getUint32(0, little) : null;
-      } catch {
-        return null;
-      }
-    },
-    close: () => closeSync(fd),
-  };
-}
 
 interface CopyBack {
   start(): void;
@@ -612,18 +590,20 @@ interface CopyBack {
   done: Promise<void>;
 }
 
-function prepareCopyBack(file: string): Promise<CopyBack | null> {
+async function prepareCopyBack(file: string): Promise<CopyBack | null> {
+  const attempted = await backfillAttempted(file);
   const signal = new Int32Array(new SharedArrayBuffer(8));
   let worker: Worker;
   try {
     worker = new Worker(COPY_BACK, { eval: true, workerData: { file, signal: signal.buffer }, execArgv: ["--disable-warning=ExperimentalWarning"] });
   } catch {
-    return Promise.resolve(null);
+    await attempted?.release();
+    return null;
   }
   const done = new Promise<void>((resolve) => {
     worker.once("error", () => resolve());
     worker.once("exit", () => resolve());
-  });
+  }).then(() => attempted?.release());
   const wake = (command: number): boolean => {
     if (Atomics.compareExchange(signal, 0, 0, command) !== 0) return false;
     Atomics.notify(signal, 0);
@@ -631,17 +611,12 @@ function prepareCopyBack(file: string): Promise<CopyBack | null> {
   };
   const copyBack: CopyBack = {
     start: () => {
-      const attempted = backfillAttempted(file);
-      try {
-        const before = attempted?.read() ?? null;
-        if (!wake(RUN)) return;
-        const deadline = performance.now() + START_WAIT_MS;
-        for (let state = Atomics.load(signal, 1); state !== RETURNED && performance.now() < deadline; state = Atomics.load(signal, 1)) {
-          if (state === CHECKPOINTING && (before === null || attempted?.read() !== before)) return;
-          Atomics.wait(signal, 1, state, state === CHECKPOINTING ? START_POLL_MS : Math.max(0, deadline - performance.now()));
-        }
-      } finally {
-        attempted?.close();
+      const before = attempted?.read() ?? null;
+      if (!wake(RUN)) return;
+      const deadline = performance.now() + START_WAIT_MS;
+      for (let state = Atomics.load(signal, 1); state !== RETURNED && performance.now() < deadline; state = Atomics.load(signal, 1)) {
+        if (state === CHECKPOINTING && (before === null || attempted?.read() !== before)) return;
+        Atomics.wait(signal, 1, state, state === CHECKPOINTING ? START_POLL_MS : Math.max(0, deadline - performance.now()));
       }
     },
     cancel: () => {
@@ -748,6 +723,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
   let orphan: { snapshot: string; origin: string | null } | null = null;
   const onStop = new Set<() => void>();
   const logger = options.logger ?? silentLogger;
+  const guard = guardDatabaseFiles(file, logger);
   const versionField = (): { kestrelVersion?: string } => {
     const version = options.kestrelVersion?.();
     return version === undefined ? {} : { kestrelVersion: version };
@@ -785,7 +761,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
   };
 
   const readCommittedSync = (locate: (head: WalHead) => WalCursor): { at: WalCursor; segment: Uint8Array; frames: number; checksum: WalChecksum } | null => {
-    if (!existsSync(walFile)) return null;
+    if (guard.lost() || !existsSync(walFile)) return null;
     const fd = openSync(walFile, "r");
     try {
       const headBytes = new Uint8Array(WAL_HEADER_SIZE);
@@ -870,6 +846,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
 
   let snapshotOrder = 0;
   const takeSnapshot = async (listed?: ReplicaListing): Promise<Result<{ generation: string; bytes: number } | null, BlobstoreError>> => {
+    if (guard.lost()) return err(guard.error());
     const cleared = await removeOrphan();
     if (isErr(cleared)) return cleared;
     if (listed) observe(listed);
@@ -894,6 +871,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
         await copyBack.done;
       }
       const read = await readSnapshot({ file, walFile, probe: walState, now, stopped: halted });
+      if (guard.lost()) return err(guard.error());
       if (read === "stopped") return ok(null);
       if (read === "unsettled") return err(failure("TRANSIENT", "replication/sqlite: the WAL kept starting over while the snapshot read it; the next run tries again"));
       const { image, position, at } = read;
@@ -928,6 +906,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
   };
 
   const shipNewFrames = async (): Promise<Result<{ bytes: number; frames: number }, BlobstoreError>> => {
+    if (guard.lost()) return err(guard.error());
     const currentGeneration = generation;
     if (currentGeneration === null) return ok({ bytes: 0, frames: 0 });
     const flushed = await flushPending();
@@ -935,6 +914,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     if (!existsSync(walFile)) return ok({ bytes: 0, frames: 0 });
     const handle = await open(walFile, "r");
     try {
+      if (guard.lost()) return err(guard.error());
       const headBytes = new Uint8Array(WAL_HEADER_SIZE);
       const head = readHead(headBytes, (await handle.read(headBytes, 0, WAL_HEADER_SIZE, 0)).bytesRead);
       if (!head) return ok({ bytes: 0, frames: 0 });
@@ -1102,7 +1082,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     settling = retried;
   };
   const timer = setInterval(() => {
-    if (closed || stopping || sealedAs !== null) return;
+    if (closed || guard.lost() || stopping || sealedAs !== null) return;
     watchSyncLag();
     if (generation === null) {
       if (!reading && settling === null) checkpointBeforeGeneration();
@@ -1282,6 +1262,8 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
 
   function notes(): ReplicationNote[] {
     const found: ReplicationNote[] = [];
+    const lost = guard.reason();
+    if (lost !== null) found.push({ code: "wal-lost", text: lost });
     if (restorePrepared) found.push({ code: "restore-prepared", text: "replication/sqlite: a restore is prepared; restart the process on this disk to apply it (a new instance on an empty disk never sees it)" });
     if (options.startNote !== undefined) found.push({ code: "empty-start", text: options.startNote });
     const behind = syncBehind();
@@ -1317,6 +1299,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
       exclusive(async (): Promise<Result<(Seal & { generation: string }) | null, BlobstoreError>> => {
         if (sealedAs !== null) return ok(sealedAs);
         if (closed) return err(CLOSED_DURING_SEAL);
+        if (guard.lost()) return err(guard.error());
         const acknowledging = placedRestore !== null && handled;
         if (generation === null) {
           const cleared = await removeOrphan();
@@ -1357,6 +1340,8 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     },
     notes,
     health(): ModuleHealth {
+      const lost = guard.reason();
+      if (lost !== null) return { ok: false, restartRequired: true, reason: lost };
       const list = notes();
       return list.length === 0 ? { ok: true } : { ok: true, note: list.map((note) => note.text).join("; ") };
     },
@@ -1378,6 +1363,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
       restarting?.cancel();
       signalStop();
       if (holding) release();
+      guard.close();
       conn.close();
       writeLock.close();
     },

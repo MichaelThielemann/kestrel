@@ -1,4 +1,5 @@
 import { open, type FileHandle } from "node:fs/promises";
+import { openDatabaseFile } from "@michaelthielemann/kestrel-contracts/helpers/database-file";
 import { FRAME_HEADER_SIZE, frameSize, parseFrameHeader, parseWalHeader, WAL_HEADER_SIZE, walChecksum, walHeaderChecksum, type WalChecksum, type WalHeader } from "./wal.ts";
 
 /** A place in the WAL: the header of its lineage, how many frames from its start, and the checksum after the last of them. */
@@ -212,17 +213,18 @@ async function readImage(source: SnapshotSource, db: FileHandle, wal: FileHandle
 export async function readSnapshot(source: SnapshotSource): Promise<SnapshotRead | "stopped" | "unsettled"> {
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
     if (source.stopped()) return "stopped";
-    const db = await open(source.file, "r");
+    const db = await openDatabaseFile(source.file);
+    if (db === null) throw new Error(`replication/sqlite: ${source.file} is missing`);
     let read: SnapshotRead | "stopped" | "moved";
     try {
       const wal = await openExisting(source.walFile);
       try {
-        read = await readImage(source, db, wal, attempt);
+        read = await readImage(source, db.handle, wal, attempt);
       } finally {
         await wal?.close();
       }
     } finally {
-      await db.close();
+      await db.release();
     }
     if (read !== "moved") return read;
     await new Promise((resolve) => setTimeout(resolve, RETRY_MS));

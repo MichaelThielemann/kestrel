@@ -165,6 +165,32 @@ While `requireSignatures` is `false`, a changed object passes as long as its che
 short. After a key is exposed, replace it the same way and treat the objects written in the meantime as
 untrusted: a holder of the old key could have signed them.
 
+## Opening the database next to a running server
+
+The database of a running server may be read from the same machine, for example with `sqlite3` or a script, as long
+as the program uses SQLite to do it.
+
+- Allowed: `sqlite3 -readonly <db> ".backup <copy>"` and other read-only connections; `kestrel check --db <db>`, which
+  works on a copy of the files.
+- Refused by the instance lock, unless `allowConcurrentProcesses` is set: a second server on the file and
+  `kestrel user set-password`.
+- Not seen by the lock: `sqlite3`, scripts and backup tools. Do not write to the database, and never delete, move or
+  replace `<db>`, `<db>-wal` or `<db>-shm` while the server runs.
+
+**Releases 6.0.0 to 6.1.0.** There, opening the database for writing and closing it again, which plain `sqlite3` does
+even for a `.backup` or a `SELECT`, can delete the `-wal` the server writes to. It takes a server that has read its own
+`-shm` once since it started, which happens after about 8 MiB of writes between two syncs, or a snapshot or a start
+with a `-wal` of 4 MiB or more. Health stays ok, and syncs succeed and ship nothing until the next snapshot, which fails.
+
+A server is affected when `ls -l /proc/<pid>/fd` lists `<db>-wal (deleted)`. Then:
+
+1. Do not open the database with anything else. A program that writes to it now can corrupt it when the server stops.
+2. Stop the server normally, with `SIGTERM`, never `SIGKILL`: closing its connections writes the lost log into the
+   database file. A hard stop loses everything written since the log was deleted.
+3. On a disk that outlives the process, run `PRAGMA integrity_check`, start again and call `replication.snapshot`.
+   On a disk that goes with the container, copy the database out after the stop and before the container is removed:
+   the replica holds nothing written since the log was deleted.
+
 ## Taking the data out
 
 A backup is plain objects (`db.sqlite`, the lists `blobs.jsonl`, `site.jsonl` and `derived.jsonl`, and the originals

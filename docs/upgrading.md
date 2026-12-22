@@ -188,7 +188,9 @@ reads the verified copy through the project's own installed `persistence-sqlite`
 layout stays that module's knowledge, and reports stored `events_queue` rows not yet fanned out to a
 pipeline or a dead-letter row with no pipeline assigned, and translations published without a slug of
 their own ([`data/translation-slug`](#data-translation-slug)). Take a consistent snapshot close to
-cutover (a replication snapshot, or `sqlite3 <db> ".backup <copy>"`).
+cutover (a replication snapshot, or `sqlite3 -readonly <db> ".backup <copy>"`; without `-readonly`, a running
+release from 6.0.0 to 6.1.0 can lose writes, see "Opening the database next to a running server" in
+[operations](operations.md)).
 
 The `data` command also runs the detection step of the storage migrations that module packages such as
 `media-default`, `images-default` and `authn-multi` export under `./storage`, as the project has them installed,
@@ -423,7 +425,7 @@ later switch back, moves stored events through the queue rather than losing them
 stop writes, drain, stop the old process, deploy the new one.
 
 1. Take a consistent snapshot of the database close to the moment of cutover (a replication
-   snapshot, or `sqlite3 <db> ".backup <copy>"` while the process keeps running).
+   snapshot, or `sqlite3 -readonly <db> ".backup <copy>"` while the process keeps running).
 2. Run `kestrel upgrade data --db <copy> --root <project>` against it. `data/queue-unfanned` names
    every event name with rows not yet delivered to any pipeline; `data/queue-dead-unassigned` names
    dead-letter rows with no pipeline assigned yet. Neither blocks a deploy — they describe what the

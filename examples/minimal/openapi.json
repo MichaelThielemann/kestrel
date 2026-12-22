@@ -11707,6 +11707,7 @@
                           "code": {
                             "type": "string",
                             "enum": [
+                              "wal-lost",
                               "restore-prepared",
                               "empty-start",
                               "sync-behind",
