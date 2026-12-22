@@ -58,7 +58,7 @@ export const DEAD_SCHEMA: JsonSchema = {
   properties: {
     items: {
       type: "array",
-      items: { type: "object", properties: { id: { type: "string" }, name: { type: "string" }, pipeline: { type: "string" }, attempts: { type: "number" }, error: { type: "string" }, createdAt: { type: "number" }, availableAt: { type: "number" }, runId: { type: "string" } }, required: ["id", "name", "pipeline", "attempts", "error", "createdAt", "availableAt", "runId"] },
+      items: { type: "object", properties: { id: { type: "string" }, name: { type: "string" }, pipeline: { type: "string" }, attempts: { type: "number" }, error: { type: "string" }, reason: { type: "string", enum: ["abandoned", "crashed", "failed"] }, createdAt: { type: "number" }, availableAt: { type: "number" }, runId: { type: "string" } }, required: ["id", "name", "pipeline", "attempts", "error", "reason", "createdAt", "availableAt", "runId"] },
     },
   },
   required: ["items"],

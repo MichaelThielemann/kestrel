@@ -455,6 +455,10 @@ section and later are checked against the rule reference.
 
 ### Added
 
+- `events-queue`: `events.retryDead:all` answers `{ retried, skipped }`, `skipped` being the number of dead rows it left out
+  because their abandoned run is still going; `events.listDead` gives each entry a `reason`, `"abandoned"`, `"crashed"` or
+  `"failed"`, which names why the row is dead. `EventsQueue.retryDead()` and `DeadEntry` carry the same fields.
+
 - `validate-jsonschema`, `core`: a `VALIDATION` answer lists each property a closed schema refuses
   (`additionalProperties: false`) in `details.unknownProperties: [{ path, property }]`, next to `details.problems`: the
   answer of `validate.check` and the answer of a step whose declared `input` or `query` the run does not match.
@@ -855,8 +859,7 @@ section and later are checked against the rule reference.
 
 - `events-queue`: `events.retryDead:one` refuses a row whose abandoned run is still going in this process, with a 409
   `RUN_ALIVE` (`details.reason` `run-alive`), instead of starting the same delivery a second time beside it;
-  `events.retryDead:all` leaves such a row dead, requeues the others and answers `{ retried, skipped }`, `skipped` being the
-  number of rows it left out. Once the run has ended the row can be
+  `events.retryDead:all` leaves such a row dead and requeues the others. Once the run has ended the row can be
   requeued. `EventsQueue.retryDead()` answers the same refusal as an `Err`.
 - `content-default`: two first saves of a single type at the same moment no longer store two documents. A single
   that `content.set` stores first gets an id derived from the type's name, so the second save finds the first and

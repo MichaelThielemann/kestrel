@@ -85,6 +85,8 @@ export interface QueueStatus {
   lanes: Record<string, LaneStatus>;
 }
 
+export type DeadReason = "abandoned" | "crashed" | "failed";
+
 export interface DeadEntry {
   id: string;
   name: string;
@@ -92,6 +94,8 @@ export interface DeadEntry {
   pipeline: string;
   attempts: number;
   error: string;
+  /** Why the row is dead: an administrator gave it up, the process ended while its handler ran, or its handler failed. */
+  reason: DeadReason;
   createdAt: number;
   availableAt: number;
   /** The run this row's event came from; `""` when the row names none. */
@@ -755,7 +759,7 @@ export async function createEventsQueue(config: Config, deps: QueueDeps): Promis
     async listDead(limit) {
       const page = await db.findMany<QueueRow>(QUEUE, { state: "dead" }, { sort: { finishedAt: "desc" }, limit });
       if (isErr(page)) return page;
-      return ok({ items: page.value.items.map((r) => ({ id: r.id, name: r.name, pipeline: r.pipeline ?? "", attempts: r.attempts, error: r.error ?? "", createdAt: r.createdAt, availableAt: r.availableAt, runId: r.runId ?? "" })) });
+      return ok({ items: page.value.items.map((r) => ({ id: r.id, name: r.name, pipeline: r.pipeline ?? "", attempts: r.attempts, error: r.error ?? "", reason: r.error === ABANDONED ? "abandoned" : r.error === PROCESS_ENDED ? "crashed" : "failed", createdAt: r.createdAt, availableAt: r.availableAt, runId: r.runId ?? "" })) });
     },
     async retryDead(id) {
       const patch: Partial<Omit<QueueRow, "id">> = { state: "pending", attempts: 0, availableAt: now(), finishedAt: null, error: null };

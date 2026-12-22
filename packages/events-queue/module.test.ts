@@ -205,7 +205,7 @@ describe("events/queue module steps via runPipeline", () => {
     expect(await run(["events.abandon"], { params: { id: row!.id } }, instance)).toMatchObject({ status: 404 });
 
     const dead = boundaryCast<{ items: { id: string; error: string }[] }>((await run(["events.listDead"], {}, instance)).result, "json").items;
-    expect(dead).toMatchObject([{ id: row!.id, error: "abandoned by an administrator" }]);
+    expect(dead).toMatchObject([{ id: row!.id, error: "abandoned by an administrator", reason: "abandoned" }]);
     const finishedAt = expectOk(await db.findOne<QueueRow>(QUEUE, { id: row!.id }))!.finishedAt;
     expect(typeof finishedAt).toBe("number");
     expect((await run(["events.readDeliveryStatus"], {}, instance)).result).toMatchObject({ dead: 1, lastDeadAt: finishedAt });

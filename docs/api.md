@@ -1142,7 +1142,7 @@ names and response shapes are not.
 | Suggested route | Step | Response |
 |---|---|---|
 | GET `/admin/events/status` | `events.readQueueStatus` | `{ pending, running, dead, done24h, oldestPendingAt, worker: { running, lastTickAt, blocked }, lanes: { [lane]: { pending, running, oldestPendingAt, blocked } } }` – queue counters and the worker of this process; `blocked` is `{ id, event, pipeline, startedAt }` of a run of this process past `runTimeoutSeconds`, or `null` |
-| GET `/admin/events/dead` | `events.listDead` | `{ items: [{ id, name, pipeline, attempts, error, createdAt, availableAt }] }` – most recently failed first (`?limit`, max 500) |
+| GET `/admin/events/dead` | `events.listDead` | `{ items: [{ id, name, pipeline, attempts, error, reason, createdAt, availableAt }] }` – most recently failed first; `reason` is `abandoned`, `crashed` or `failed` (`?limit`, max 500) |
 | POST `/admin/events/retry` | `events.retryDead:all` | `{ retried, skipped }` – requeues every dead-letter event with `attempts` reset; `skipped` counts the dead events left out because their abandoned run is still going |
 | POST `/admin/events/dead/:id/retry` | `events.retryDead:one` | `{ retried: 1 }` – requeues one; 404 when there is no dead event with that id; 409 `RUN_ALIVE` while the abandoned run of that event is still going |
 | GET `/admin/events/running` | `events.listRunning` | `{ items: [{ id, name, pipeline, lane, attempts, lockedAt, lockedBy, startedAt, createdAt, runId }] }` – the claimed rows of every process, oldest lock first (`?limit`, max 500); `startedAt` is `null` while the run has not started |

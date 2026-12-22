@@ -199,7 +199,7 @@ describe("events/queue worker", () => {
       await queue.tick();
     }
     expect(await rows()).toMatchObject([{ state: "dead", attempts: 3, error: "always" }]);
-    expect(expectOk(await queue.listDead(10)).items).toMatchObject([{ name: "x", pipeline: "p1", attempts: 3, error: "always" }]);
+    expect(expectOk(await queue.listDead(10)).items).toMatchObject([{ name: "x", pipeline: "p1", attempts: 3, error: "always", reason: "failed" }]);
   });
 
   it("claims at most batch rows per tick, oldest first", async () => {
@@ -450,7 +450,7 @@ describe("events/queue crash recovery: a run that started counts an attempt", ()
     expect(row).toMatchObject({ state: "dead", attempts: CONFIG.maxAttempts, error: CRASH, finishedAt: clock.t, lockedAt: null, lockedBy: null, startedAt: null });
     expect(errors).toContainEqual({ message: "events/queue: event moved to dead-letter", data: { id: row!.id, event: "x", pipeline: "p1", attempts: CONFIG.maxAttempts, error: CRASH } });
     const reader = await boot(async () => OK, "2@host");
-    expect(expectOk(await reader.listDead(10)).items).toMatchObject([{ id: row!.id, attempts: CONFIG.maxAttempts, error: CRASH }]);
+    expect(expectOk(await reader.listDead(10)).items).toMatchObject([{ id: row!.id, attempts: CONFIG.maxAttempts, error: CRASH, reason: "crashed" }]);
     expect(expectOk(await reader.deliveryStatus())).toMatchObject({ dead: 1, lastDeadAt: clock.t });
   });
 
