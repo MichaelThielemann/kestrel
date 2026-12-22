@@ -123,19 +123,25 @@ export function checkPathWiring(manifest: ReturnType<Introspection["describe"]>,
 const PATH_REFUSALS = "site.refusals";
 
 /**
- * Every step naming a delete pipeline as `?deletedBy=` that runs `site.indexPath` for a type, with no
- * `site.refusals` of that type and pipeline after it; shaped for `kestrel.warn`.
+ * Every step writing the whole `result` and naming, as `?deletedBy=`, a delete pipeline that runs
+ * `site.indexPath` for a type that can have children or mounts, with no `site.refusals` of that type and
+ * pipeline after it; shaped for `kestrel.warn`.
  */
-export function missingPathRefusals(manifest: ReturnType<Introspection["describe"]>): Array<{ check: string; pipeline: string; message: string }> {
+export function missingPathRefusals(manifest: ReturnType<Introspection["describe"]>, config: RoutesConfig): Array<{ check: string; pipeline: string; message: string }> {
+  const mountable = Object.values(config.routes).some((route) => route.mount);
+  const blockable = (type: string): boolean => {
+    const route = config.routes[type];
+    return route !== undefined && (route.parentField !== null || (type === config.mountTarget && mountable));
+  };
   const indexed = new Map(manifest.pipelines.map((pipeline) => [pipeline.name, pipeline.steps.flatMap((step) => (step.name === "site.indexPath" ? [argumentOf(step.spec).target] : []))]));
   const deletedByOf = (spec: string): string | undefined => (spec.includes(":") ? argumentOf(spec).raw.deletedBy : undefined);
   return manifest.pipelines.flatMap((pipeline) =>
     pipeline.steps.flatMap((step, i) => {
-      const deletedBy = step.name === PATH_REFUSALS ? undefined : deletedByOf(step.spec);
+      const deletedBy = step.description.writes.includes("result") ? deletedByOf(step.spec) : undefined;
       if (deletedBy === undefined) return [];
       const covered = pipeline.steps.slice(i + 1).flatMap((later) => (later.name === PATH_REFUSALS && deletedByOf(later.spec) === deletedBy ? [argumentOf(later.spec).target] : []));
       return (indexed.get(deletedBy) ?? [])
-        .filter((type) => !covered.includes(type))
+        .filter((type) => blockable(type) && !covered.includes(type))
         .map((type) => ({
           check: "referrers-without-path-refusals",
           pipeline: pipeline.name,

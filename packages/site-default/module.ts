@@ -277,7 +277,7 @@ export default defineModule({
     site.deletePipelineRuns = deletePipelineSteps(manifest, "site/default", ["site.refusals"]);
     checkHiddenBlockOrder(manifest);
     if (site.paths) checkPathWiring(manifest, site.paths.config);
-    for (const warning of missingPathRefusals(manifest)) kestrel.warn?.(warning);
+    if (site.paths) for (const warning of missingPathRefusals(manifest, site.paths.config)) kestrel.warn?.(warning);
   },
 
   steps: (site) => ({
