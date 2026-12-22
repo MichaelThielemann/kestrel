@@ -20,6 +20,7 @@ const model: ContentModel = {
 
 const MOVED: RenderWithheld = { kind: "withheld", reason: "redirected", target: "/elsewhere" };
 const GONE: RenderWithheld = { kind: "withheld", reason: "gone" };
+const MOVED_RECORD = { reason: "redirected", target: "/elsewhere" };
 
 function fakeContent() {
   const rows = new Map<string, Record<string, unknown>>();
@@ -416,10 +417,10 @@ describe("delivery/static: markPaths, markWithheld and servedPaths", () => {
     expect(expectOk(await h.delivery.servedPaths())).toEqual({ paths: ["/live", "/error", "/moved", "/gone", "/untouched"] });
   });
 
-  it("marks only the live and failed outputs at the given paths", async () => {
+  it("marks the live, failed and withheld outputs at the given paths, and no draft", async () => {
     const h = await mixed();
-    expect(expectOk(await h.delivery.markPaths(["/live", "/error", "/moved", "/gone", "/draft", "/nowhere"]))).toEqual({ marked: 2 });
-    expect(await h.marked()).toEqual(["a", "b"]);
+    expect(expectOk(await h.delivery.markPaths(["/live", "/error", "/moved", "/gone", "/draft", "/nowhere"]))).toEqual({ marked: 4 });
+    expect(await h.marked()).toEqual(["a", "b", "c", "d"]);
   });
 
   it("marks every output withheld for the reason and no other", async () => {
@@ -607,5 +608,71 @@ describe("delivery/static: marking by reason before the served paths are read", 
     const h = await publishedThenWithheld();
     expectOk(await h.delivery.markWithheld("redirected"));
     expect(h.infos).toContainEqual({ message: "delivery/static: marked the withheld outputs for a re-render", data: { reason: "redirected", marked: 1 } });
+  });
+});
+
+describe("delivery/static: a routing change at an address withheld as gone", () => {
+  async function cover(h: Awaited<ReturnType<typeof harness>>) {
+    expectOk(await h.delivery.markWithheld("redirected"));
+    const { paths } = expectOk(await h.delivery.servedPaths());
+    expectOk(await h.delivery.markPaths(paths.filter((served) => h.answers.at.has(served))));
+  }
+
+  it.each(["keep", "remove"] as const)("renders the page again once, which then says redirected (%s)", async (redirectedFiles) => {
+    const h = await publishedThenWithheld({ redirectedFiles }, GONE);
+    h.answers.at.set("/old", MOVED);
+    await cover(h);
+    expect(await h.marked()).toEqual(["p1"]);
+    await h.drain();
+    expect(await h.marked()).toEqual([]);
+    expect(await h.row("p1")).toMatchObject({ state: "withheld", withheld: MOVED_RECORD, staleAttempts: 0 });
+  });
+
+  it("settles after one render while the site keeps answering gone", async () => {
+    const h = await publishedThenWithheld({}, GONE);
+    await cover(h);
+    await h.drain();
+    expect(await h.marked()).toEqual([]);
+    expect(await h.row("p1")).toMatchObject({ state: "withheld", withheld: { reason: "gone" } });
+  });
+
+  const points = ["before the reason marks", "between the reason marks and the served paths", "between the served paths and the path marks", "after the path marks"] as const;
+  const cases = (["publish", "re-render"] as const).flatMap((kind) => (["keep", "remove"] as const).flatMap((files) => points.map((point) => [kind, files, point] as const)));
+
+  it.each(cases)("withdraws a page that a %s brings back while a rule covers it (%s, commit %s)", async (kind, redirectedFiles, point) => {
+    const h = await publishedThenWithheld({ redirectedFiles }, GONE);
+    h.answers.at.clear();
+    if (kind === "re-render") expectOk(await h.delivery.markAll("pages"));
+    let release = () => {};
+    let arrive = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const reached = new Promise<void>((resolve) => {
+      arrive = resolve;
+    });
+    h.answers.after = async () => {
+      h.answers.after = undefined;
+      arrive();
+      await gate;
+    };
+    const rendering = kind === "publish" ? h.publish("p1") : h.drain();
+    await reached;
+    h.answers.at.set("/old", MOVED);
+    const commitAt = async (at: (typeof points)[number]) => {
+      if (at !== point) return;
+      release();
+      await rendering;
+    };
+    await commitAt("before the reason marks");
+    expectOk(await h.delivery.markWithheld("redirected"));
+    await commitAt("between the reason marks and the served paths");
+    const { paths } = expectOk(await h.delivery.servedPaths());
+    await commitAt("between the served paths and the path marks");
+    expectOk(await h.delivery.markPaths(paths.filter((served) => h.answers.at.has(served))));
+    await commitAt("after the path marks");
+    await h.drain();
+    expect(await h.marked()).toEqual([]);
+    expect(await h.row("p1")).toMatchObject({ state: "withheld", withheld: MOVED_RECORD });
   });
 });

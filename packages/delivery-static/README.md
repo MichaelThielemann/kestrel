@@ -107,11 +107,12 @@ What happens to the files of the last render depends on the reason:
 A withheld page is rendered again by `delivery.publish`, `delivery.markAll`, `delivery.checkBuild`, a move and
 `delivery.markWithheld:<reason>`, with `redirected` or `gone` as the reason. That step marks every output withheld for
 the reason, also one that a render still under way stores afterwards, and logs how many it marked.
-`delivery.markPaths` marks the `live` and `error` outputs at the paths in `result.paths`. `delivery.servedPaths`
-answers the paths of every `live`, `error` and `withheld` output. To re-render the pages a routing change concerns,
-run `delivery.markWithheld:<reason>`, `delivery.servedPaths`, a step that filters `result.paths` and
-`delivery.markPaths`, in this order. The order matters: a render that stores before `markWithheld` has noted the
-change is already in the list `servedPaths` reads afterwards, and one that stores later marks its own page.
+`delivery.markPaths` marks the `live`, `error` and `withheld` outputs at the paths in `result.paths`, so a page
+withheld as `gone` renders again once its path is among them. `delivery.servedPaths` answers the paths of every
+`live`, `error` and `withheld` output. To re-render the pages a routing change concerns, run
+`delivery.markWithheld:<reason>`, `delivery.servedPaths`, a step that filters `result.paths` and `delivery.markPaths`,
+in this order. The order matters: a render that stores before `markWithheld` has noted the change is already in the
+list `servedPaths` reads afterwards, and one that stores later marks its own page.
 
 `delivery.readStaleStatus` answers `withheld: { redirected, gone, redirectedFiles, outputs }`, with `outputs` as the
 first 20 of each reason in id order, as `{ type, docId, locale, path, reason, target, filesKept }` (`target` for
@@ -619,7 +620,7 @@ Not included: CDN invalidation, a sitemap index for more than 50 000 URLs.
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|
-| `delivery.markPaths` | Mark the live and failed outputs at the paths in result.paths for a re-render, and start it outside the request (adds `_markedPaths: { marked }` to the result) | `result.paths` | `result._markedPaths` | – | { _markedPaths: object, … } | 400 result.paths is missing or not a list of strings; 503 the marks or their jobs could not be written | – | no |
+| `delivery.markPaths` | Mark the live, failed and withheld outputs at the paths in result.paths for a re-render, and start it outside the request (adds `_markedPaths: { marked }` to the result) | `result.paths` | `result._markedPaths` | – | { _markedPaths: object, … } | 400 result.paths is missing or not a list of strings; 503 the marks or their jobs could not be written | – | no |
 | `delivery.markWithheld:<arg>` | Mark every output withheld as <arg> for a re-render, also one a render still under way stores, start it outside the request and log how many it marked | – | – | – | – | 503 the marks or their jobs could not be written | – | no |
 | `delivery.servedPaths` | The paths of every live, failed and withheld output of a delivered type and locale, as result.paths | – | `result` | – | { paths: string[], … } | – | – | no |
 | `delivery.publish:<arg>` | Render and store published locales of a <arg> (adds `_delivery` to the result) | `result.id?`, `payload` | `result._delivery` | object | { _delivery: object[], … } | 400 no document id in the result or the event payload | – | no |

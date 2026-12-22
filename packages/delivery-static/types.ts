@@ -149,7 +149,7 @@ export interface Delivery {
   markDependents(type: string, ids: readonly string[]): Promise<Result<{ marked: number }, DeliveryError>>;
   /** Marks the outputs of every delivered locale of every moved document, whichever of its locales moved, since each output embeds the paths of all locales; then marks every output whose last render linked to one of them at a path that changed. A move costs one render per delivered locale of each moved document. */
   markMoved(moves: readonly MovedPath[]): Promise<Result<{ marked: number }, DeliveryError>>;
-  /** Marks the `live` and `error` outputs of delivered types at one of `paths`. */
+  /** Marks the `live`, `error` and `withheld` outputs of delivered types at one of `paths`, whatever the reason of a withheld one. */
   markPaths(paths: readonly string[]): Promise<Result<{ marked: number }, DeliveryError>>;
   /** Marks every output of a delivered type that is withheld for `reason`, and every render still under way that ends withheld for it. */
   markWithheld(reason: WithheldReason): Promise<Result<{ marked: number }, DeliveryError>>;

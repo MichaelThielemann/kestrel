@@ -171,7 +171,7 @@ export function createDependents(rt: Runtime) {
   const markPaths: Delivery["markPaths"] = async (paths) => {
     const outputs = new Set<string>();
     for (const chunk of chunks([...new Set(paths)], MARK_CHUNK)) {
-      const listed = await markListed({ path: { in: chunk }, state: { in: MARKABLE } }, () => true, outputs);
+      const listed = await markListed({ path: { in: chunk }, state: { in: REMARKABLE } }, () => true, outputs);
       if (isErr(listed)) return listed;
     }
     return marked(outputs);
