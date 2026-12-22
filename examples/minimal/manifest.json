@@ -5284,6 +5284,7 @@
                     "type": "string",
                     "enum": [
                       "wal-lost",
+                      "files-check-failed",
                       "restore-prepared",
                       "empty-start",
                       "sync-behind",
@@ -39796,6 +39797,7 @@
                         "type": "string",
                         "enum": [
                           "wal-lost",
+                          "files-check-failed",
                           "restore-prepared",
                           "empty-start",
                           "sync-behind",

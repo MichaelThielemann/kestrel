@@ -1,8 +1,9 @@
 import { mkdtempSync, rmSync } from "node:fs";
+import type * as FsModule from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Blobstore, BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import type { ModuleHealth } from "@michaelthielemann/kestrel/defineModule";
@@ -10,6 +11,17 @@ import { failure } from "@michaelthielemann/kestrel/errors";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import { err, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { createReplicationSqlite, type Replication } from "./impl.ts";
+
+const unmeasurable = vi.hoisted(() => ({ file: "" }));
+
+vi.mock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof FsModule>();
+  const statSync = (path: string, options?: { bigint?: boolean }): unknown => {
+    if (path === unmeasurable.file && options?.bigint !== true) throw new Error("EIO: stat failed");
+    return actual.statSync(path, options);
+  };
+  return { ...actual, statSync };
+});
 
 interface LogLine {
   level: "warn" | "info";
@@ -278,7 +290,7 @@ describe("replication/sqlite health for the size of the database", () => {
     insert();
     expectOk(await repl.sync());
     const note = noteOf(repl.health());
-    rmSync(file, { force: true });
+    unmeasurable.file = file;
     expectOk(await repl.sync());
     expect(noteOf(repl.health())).toBe(note);
   });

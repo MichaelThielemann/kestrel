@@ -27,7 +27,7 @@ const errors = [];
 const logger = { debug() {}, info() {}, warn() {}, error: (message) => errors.push(message) };
 const config = { file, prefix: "replica/", checkpointBytes: 1, checkpointSeconds: 300, snapshotSeconds: 86400, retentionSeconds: 172800, restoreOnStart: false };
 const repl = createReplicationSqlite(config, blobs, Date.now, { copyBackBytes: 0, checkIntervalMs: 20, logger });
-const db = createPersistenceSqlite({ file, busyTimeoutMs: 50 });
+const db = createPersistenceSqlite({ file });
 await db.ensureCollection("notes", { text: "string" });
 let rows = 0;
 const add = async () => {
@@ -56,7 +56,9 @@ if (scenario === "opened-elsewhere") {
   await new Promise((resolve) => setTimeout(resolve, 200));
   const health = repl.health();
   report.health = { ok: health.ok, restartRequired: health.restartRequired === true, namesWal: String(health.reason).includes("-wal") };
+  const before = performance.now();
   report.writeAccepted = await add();
+  report.answeredAtOnce = performance.now() - before < 1000;
   report.syncOk = (await repl.sync()).ok;
   report.sealOk = (await repl.seal()).ok;
   report.notes = repl.notes().map((note) => note.code);
@@ -97,6 +99,6 @@ describe.skipIf(process.platform === "win32")("replication/sqlite beside another
   });
 
   it("asks for a restart, logs and refuses writes once the WAL was removed under it", () => {
-    expect(serve("wal-removed").report).toEqual({ health: { ok: false, restartRequired: true, namesWal: true }, writeAccepted: false, syncOk: false, sealOk: false, notes: ["wal-lost"], logged: 1 });
+    expect(serve("wal-removed").report).toEqual({ health: { ok: false, restartRequired: true, namesWal: true }, writeAccepted: false, answeredAtOnce: true, syncOk: false, sealOk: true, notes: ["wal-lost"], logged: 1 });
   });
 });

@@ -1,6 +1,7 @@
 import { existsSync, renameSync, rmSync } from "node:fs";
 import { z } from "zod";
 import { BLOBSTORE, type Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
+import { databaseLossState, withoutRestartWhileUnsaved, type DatabaseLossState } from "@michaelthielemann/kestrel-contracts/helpers/database-file";
 import { lockDatabaseFile, withLockHealth, type ProcessLock } from "@michaelthielemann/kestrel-contracts/helpers/process-lock";
 import { markRestoredThisBoot, reportedRestoreAt } from "@michaelthielemann/kestrel-contracts/helpers/restore-sidecar";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
@@ -39,7 +40,7 @@ const NOTE = { type: "object", properties: { code: { type: "string", enum: Objec
 
 export { REPLICATION_NOTE_CODES, type ReplicationNote, type ReplicationNoteCode };
 
-type ReplicationInstance = Replication & { logger: Logger; lock: ProcessLock; reportedRestoreAt: () => number | null; reportRuns: Set<string> | null; useKestrelVersion: (version: string) => void };
+type ReplicationInstance = Replication & { loss: DatabaseLossState; logger: Logger; lock: ProcessLock; reportedRestoreAt: () => number | null; reportRuns: Set<string> | null; useKestrelVersion: (version: string) => void };
 
 const TEARDOWN_FAILED = "replication/sqlite: failed to ship pending WAL frames and seal the generation on teardown; the replica lacks the frames committed since the last sync until the next start takes a new snapshot, and the generation stays unsealed";
 
@@ -210,7 +211,7 @@ async function start(config: Config & { siteId: string }, deps: Deps, lock: Proc
   const useKestrelVersion = (version: string): void => {
     kestrelVersion = version;
   };
-  return { ...replication, logger: deps.logger, lock, reportedRestoreAt: () => reportedRestoreAt(config.file), reportRuns: placed === null ? null : new Set<string>(), useKestrelVersion };
+  return { ...replication, loss: databaseLossState(config.file), logger: deps.logger, lock, reportedRestoreAt: () => reportedRestoreAt(config.file), reportRuns: placed === null ? null : new Set<string>(), useKestrelVersion };
 }
 
 export default defineModule({
@@ -250,7 +251,7 @@ export default defineModule({
     });
   },
 
-  health: (r) => withLockHealth(r.lock, r.health()),
+  health: (r) => withoutRestartWhileUnsaved(r.loss, withLockHealth(r.lock, r.health())),
 
   quiesce: (r) => r.quiesce(),
 
@@ -291,7 +292,8 @@ export default defineModule({
     },
     readStatus: async (ctx: Context) => {
       const held = replication.lock.health();
-      const notes: ReplicationNote[] = held.ok ? [...replication.notes(), ...(held.note === undefined ? [] : [{ code: "lock-check-failed" as const, text: held.note }])] : [{ code: "lock-lost", text: held.reason }];
+      const own = replication.notes();
+      const notes: ReplicationNote[] = held.ok ? [...own, ...(held.note === undefined ? [] : [{ code: "lock-check-failed" as const, text: held.note }])] : [{ code: "lock-lost", text: held.reason }, ...own.filter((entry) => entry.code === "wal-lost")];
       const note = notes.length === 0 ? null : notes.map((entry) => entry.text).join("; ");
       return ok({ ...ctx, result: { ...(await replication.status()), note, notes } });
     },

@@ -1,5 +1,7 @@
 import { open, stat, type FileHandle } from "node:fs/promises";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import type { ModuleHealth } from "@michaelthielemann/kestrel/defineModule";
+import { instanceLockFile } from "@michaelthielemann/kestrel/instanceLock";
 
 /** A read handle on a database file or its `-shm` file, see {@link openDatabaseFile}. */
 export interface DatabaseFileReader {
@@ -79,9 +81,9 @@ async function heldHandle(path: string): Promise<FileHandle> {
  * connections. On Windows, which has no such rule and cannot recreate a file while a handle of the
  * deleted one is open, `release` closes the handle. The `-wal` file carries no SQLite locks.
  */
-export async function openDatabaseFile(path: string, platform: NodeJS.Platform = process.platform): Promise<DatabaseFileReader | null> {
+export async function openDatabaseFile(path: string): Promise<DatabaseFileReader | null> {
   try {
-    if (platform === "win32") {
+    if (process.platform === "win32") {
       const handle = await open(path, "r");
       return { handle, release: () => handle.close() };
     }
@@ -92,4 +94,41 @@ export async function openDatabaseFile(path: string, platform: NodeJS.Platform =
     if (isMissing(cause)) return null;
     throw cause;
   }
+}
+
+/** What this process knows about a database whose files were removed or replaced under it, see {@link databaseLossState}. */
+export interface DatabaseLossState {
+  /** What happened, or null while nothing did. A module that writes to the database refuses while it is set. */
+  lost: string | null;
+  /** True once everything the process committed is saved elsewhere, so that a restart loses nothing. */
+  saved: boolean;
+}
+
+const LOSS_KEY = Symbol.for("kestrel.databaseLoss");
+
+function sharedLosses(): Map<string, DatabaseLossState> {
+  const existing: unknown = Reflect.get(globalThis, LOSS_KEY);
+  if (existing instanceof Map) return boundaryCast<Map<string, DatabaseLossState>>(existing, "host");
+  const created = new Map<string, DatabaseLossState>();
+  Reflect.set(globalThis, LOSS_KEY, created);
+  return created;
+}
+
+/**
+ * The record every module of this process shares for the database `file`. It resolves the path, so
+ * ask for it once and keep it. A name that is no file, such as `:memory:`, gets a record of its own.
+ */
+export function databaseLossState(file: string): DatabaseLossState {
+  const key = instanceLockFile(file);
+  const losses = sharedLosses();
+  const known = key === undefined ? undefined : losses.get(key);
+  if (known !== undefined) return known;
+  const created: DatabaseLossState = { lost: null, saved: false };
+  if (key !== undefined) losses.set(key, created);
+  return created;
+}
+
+/** `health` without `restartRequired` while writes of a lost database are not saved yet: a restart would discard them. */
+export function withoutRestartWhileUnsaved(state: DatabaseLossState, health: ModuleHealth): ModuleHealth {
+  return !health.ok && state.lost !== null && !state.saved ? { ...health, restartRequired: false } : health;
 }

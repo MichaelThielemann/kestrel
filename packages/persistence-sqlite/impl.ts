@@ -12,6 +12,7 @@ import { checkedIndexes, checkedRetiredFields, fieldDefinition } from "@michaelt
 import type { CollectionOptions, Document, FieldDefinition, FieldType, Filter, FindManyOptions, NewDocument, Page, PageWithoutTotal, Persistence, PersistenceError, Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
 
 import { reconcileIndexes } from "./indexes.ts";
+import { refusalsOf, StoreRefused, unusableError } from "./refusal.ts";
 import { incompatibleColumns, incompatibleError, warnSchemaDrift, type IncompatibleColumn, type TableColumn } from "./schemaDrift.ts";
 
 export { incompatibleColumns, type IncompatibleColumn, type TableColumn };
@@ -41,18 +42,6 @@ const RESTART_CLASSES: ReadonlySet<StorageFaultClass> = new Set(["IOERR", "CORRU
 
 class AcquireTimeout extends Error {}
 
-class UnusableStore extends Error {
-  constructor() {
-    super("persistence/sqlite: the store is unusable after a failed rollback; restart the process");
-  }
-}
-
-function unusableError(): PersistenceError {
-  return failure("TRANSIENT", "persistence/sqlite: the store is unusable after a failed rollback; restart the process", {
-    details: { reason: "a rollback failed and the connection's state can no longer be proven; the process must be restarted", retryAfterSeconds: 30 },
-  });
-}
-
 interface ScopeStore {
   state: "open" | "committed" | "rolled-back";
 }
@@ -74,7 +63,7 @@ function quote(identifier: string, what: string): string {
 }
 
 export function persistenceFailure(cause: unknown): PersistenceError | null {
-  if (cause instanceof UnusableStore) return unusableError();
+  if (cause instanceof StoreRefused) return cause.error;
   const errcode = isRecord(cause) && typeof cause.errcode === "number" ? cause.errcode : 0;
   const primary = errcode & 0xff;
   if (primary === 5 || primary === 6) return failure("TRANSIENT", "persistence/sqlite: database is busy", { cause, details: { retryAfterSeconds: 1 } });
@@ -170,6 +159,7 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
   }
   const als = new AsyncLocalStorage<ScopeStore>();
   let unusable = false;
+  const refusal = refusalsOf(config.file, () => unusable);
   let storageFault: StorageFault | null = null;
   const noteFault: FaultReporter = (cause) => {
     storageFault ??= storageFaultOf(cause);
@@ -226,9 +216,13 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
       throw new Error(`persistence/sqlite: the atomic scope was rolled back; this call was not executed (collection "${collection}")`);
     }
     if (store?.state === "open") return Promise.resolve(fn());
-    if (unusable) return Promise.resolve(err(unusableError()));
+    const refused = refusal();
+    if (refused !== null) return Promise.resolve(err(refused));
     if (store?.state === "committed") logWarn(logger, "persistence/sqlite: call after the atomic scope committed", { collection });
-    return enqueue(() => (unusable ? err(unusableError()) : fn()), acquireTimeoutMs).catch((cause: unknown) => {
+    return enqueue(() => {
+      const late = refusal();
+      return late === null ? fn() : err(late);
+    }, acquireTimeoutMs).catch((cause: unknown) => {
       if (cause instanceof AcquireTimeout) return err(timedOutWaiting());
       throw cause;
     });
@@ -362,7 +356,8 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
   };
 
   const runScope = async (info: AtomicScopeInfo, body: () => Promise<AtomicVerdict>): Promise<AtomicOutcome> => {
-    if (unusable) return { kind: "failed", phase: "begin", error: unusableError() };
+    const refused = refusal();
+    if (refused !== null) return { kind: "failed", phase: "begin", error: refused };
     const beginError = execOrFail(db, "BEGIN IMMEDIATE", "begin", noteFault);
     if (beginError) return { kind: "failed", phase: "begin", error: beginError };
 
@@ -415,7 +410,8 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
   };
 
   const scope = async (info: AtomicScopeInfo, body: () => Promise<AtomicVerdict>): Promise<AtomicOutcome> => {
-    if (unusable) return { kind: "failed", phase: "begin", error: unusableError() };
+    const refused = refusal();
+    if (refused !== null) return { kind: "failed", phase: "begin", error: refused };
     if (als.getStore() !== undefined) {
       return { kind: "failed", phase: "begin", error: failure("INTERNAL", "persistence/sqlite: an atomic scope is already open in this call chain") };
     }
@@ -426,7 +422,8 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
   };
 
   const whenUsable = (fn: () => void) => (): void => {
-    if (unusable) throw new UnusableStore();
+    const refused = refusal();
+    if (refused !== null) throw new StoreRefused(refused);
     fn();
   };
 
@@ -474,7 +471,8 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
         run();
         return Promise.resolve();
       }
-      if (unusable) return Promise.reject(new UnusableStore());
+      const refused = refusal();
+      if (refused !== null) return Promise.reject(new StoreRefused(refused));
       return enqueue(whenUsable(run));
     },
     snapshot(file) {
@@ -493,7 +491,8 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
         run();
         return Promise.resolve();
       }
-      if (unusable) return Promise.reject(new UnusableStore());
+      const refused = refusal();
+      if (refused !== null) return Promise.reject(new StoreRefused(refused));
       return enqueue(whenUsable(run));
     },
     close() {

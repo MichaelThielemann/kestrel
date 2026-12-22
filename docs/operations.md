@@ -183,6 +183,26 @@ even for a `.backup` or a `SELECT`, can delete the `-wal` the server writes to. 
 with a `-wal` of 4 MiB or more. Health stays ok, and syncs succeed and ship nothing until the next snapshot, which
 fails. Until the upgrade, use only `sqlite3 -readonly` against such a server, or a replication snapshot.
 
+### From 7.0 on: the server reports `wal-lost`
+
+Reading the database from outside does no harm. A server still reports `wal-lost` when `<db>`, `<db>-wal` or
+`<db>-shm` was removed or replaced under it. It refuses every call on the database at once, ships the writes the
+replica lacks out of the log it holds open, and seals the generation.
+
+- **Health asks for a restart** (`restartRequired`): everything the server wrote is in the replica. On a disk that goes
+  with the container, restart. On a disk that outlives the process, move `<db>`, `<db>-wal` and `<db>-shm` aside and
+  restart, so that the start restores from the replica.
+- **Health is not ok and asks for no restart:** writes are still only in this process. The reason names the last failed
+  attempt, such as an unreachable store. Do not restart, redeploy or scale; repair the cause and wait, the server tries
+  again every second. When it cannot succeed, or the reason says that this process has no snapshot in the replica yet,
+  copy the data out with the steps under "Rescue a server whose log is deleted" before anything stops the process.
+  The script there finds a deleted `-wal`; after only the database file was replaced, the files to copy are the ones
+  `ls -l /proc/<pid>/fd` shows as `<db> (deleted)` and `<db>-wal`.
+
+A program that wrote to the database after the files were removed wrote into files of its own. Its rows are not in the
+replica, and where the server's copy of the database takes the place of the file, by a clean stop or by the restore,
+they are gone without a message. Take them out of `<db>` before the restart if you need them.
+
 ### Is a server affected
 
 On the server, as the user it runs as or as root:
@@ -199,7 +219,7 @@ replica holds nothing written since.
 
 Do not stop, restart, redeploy or scale the server before you have the copy: where its disk goes with the container,
 a stop loses everything written since the log was deleted, a clean one included. Do not open the database with
-anything. The server still holds both files open, and copying them through `/proc` takes no SQLite lock.
+anything. The server still holds both files open, and copying them through `/proc` takes no SQLite lock. These steps are written for 6.0.0 to 6.1.0.
 
 1. Save this as `rescue.sh`. It copies the database first and then the deleted log, and copies both again if SQLite
    started the log over in between.

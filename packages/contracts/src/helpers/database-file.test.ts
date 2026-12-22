@@ -17,8 +17,8 @@ function databaseFile(content: string): string {
   return file;
 }
 
-async function opened(file: string, platform?: NodeJS.Platform): Promise<DatabaseFileReader> {
-  const reader = await openDatabaseFile(file, platform);
+async function opened(file: string): Promise<DatabaseFileReader> {
+  const reader = await openDatabaseFile(file);
   if (reader === null) throw new Error(`${file} is missing`);
   return reader;
 }
@@ -59,8 +59,14 @@ describe("openDatabaseFile", () => {
   });
 
   it("closes the handle on release where closing drops no locks", async () => {
-    const reader = await opened(databaseFile("first"), "win32");
-    await reader.release();
-    expect(reader.handle.fd).toBe(-1);
+    const platform = process.platform;
+    Object.defineProperty(process, "platform", { value: "win32" });
+    try {
+      const reader = await opened(databaseFile("first"));
+      await reader.release();
+      expect(reader.handle.fd).toBe(-1);
+    } finally {
+      Object.defineProperty(process, "platform", { value: platform });
+    }
   });
 });

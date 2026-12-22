@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { databaseLossState, withoutRestartWhileUnsaved, type DatabaseLossState } from "@michaelthielemann/kestrel-contracts/helpers/database-file";
 import { lockDatabaseFile, withLockHealth, type ProcessLock } from "@michaelthielemann/kestrel-contracts/helpers/process-lock";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
@@ -52,7 +53,7 @@ export interface PersistenceSqliteInstance extends PersistenceSqlite {
   readonly exclusive: boolean;
 }
 
-const locks = new WeakMap<PersistenceSqlite, ProcessLock>();
+const locks = new WeakMap<PersistenceSqlite, { lock: ProcessLock; loss: DatabaseLossState }>();
 
 export default defineModule({
   name: "persistence/sqlite",
@@ -64,7 +65,7 @@ export default defineModule({
     const lock = lockDatabaseFile(config.file, "persistence/sqlite", config.allowConcurrentProcesses);
     try {
       const db = Object.assign(createPersistenceSqlite(config, { logger: deps.logger }), { exclusive: !config.allowConcurrentProcesses });
-      locks.set(db, lock);
+      locks.set(db, { lock, loss: databaseLossState(config.file) });
       return db;
     } catch (err) {
       lock.release();
@@ -76,15 +77,15 @@ export default defineModule({
     try {
       db.close();
     } finally {
-      locks.get(db)?.release();
+      locks.get(db)?.lock.release();
     }
   },
 
   atomicScope: (db, info, body) => db.scope(info, body),
 
   health: (db) => {
-    const lock = locks.get(db);
-    return lock === undefined ? db.health() : withLockHealth(lock, db.health());
+    const held = locks.get(db);
+    return held === undefined ? db.health() : withoutRestartWhileUnsaved(held.loss, withLockHealth(held.lock, db.health()));
   },
 
   steps: (db) => ({

@@ -228,7 +228,7 @@ last successful sync, so alert on the note or on failed runs of the sync pipelin
 succeeds again. Before the second call there is no gap to compare with, and no note.
 
 Each hint has a stable code: `restore-prepared`, `empty-start`, `sync-behind`, `other-writer`, `database-size`,
-`lock-check-failed`, when the lock is lost `lock-lost`, and `wal-lost` (see below). `replication.readStatus` returns them as `notes`, a
+`lock-check-failed`, when the lock is lost `lock-lost`, and `wal-lost` and `files-check-failed` (see below). `replication.readStatus` returns them as `notes`, a
 list of `{ code, text }` in the order of the joined `note`; the module exports the codes as `REPLICATION_NOTE_CODES`.
 
 The note reaches an operator in two ways. `replication.readStatus` returns it as `note` (`null` when there is
@@ -447,11 +447,17 @@ for writing and closes it again, `sqlite3 <db> ".backup <copy>"` included, delet
 `sqlite3 -readonly` against those releases. What may be done, and what to do when it happened, is in
 "Opening the database next to a running server" of `docs/operations.md`.
 
-The module checks on every sync and every second in between that the `-wal` and the `-shm` next to the file are still
-the ones it started with. Once one was removed or replaced, `health()` answers `ok: false` with `restartRequired: true`,
-the error is logged once, `replication.readStatus` carries the note `wal-lost`, sync, snapshot, seal and prepared restore
-fail with `TRANSIENT` and ship nothing, and the module holds the database's write lock, so writes of this process are
-refused. Rows written between the removal and the check, at most a second, are in the lost log.
+The module checks on every sync and every second in between that the database file, its `-wal` and its `-shm` are
+still the ones it started with, and holds a descriptor of the `-wal`, which carries no SQLite locks. Once one of the
+three was removed or replaced, it logs the error once, holds the database's write lock, and `persistence/sqlite`
+refuses every call on the file at once with `TRANSIENT`. The module then ships what the replica lacks out of the held
+log into the current generation and writes `sealed.json`. Until that succeeded, `health()` is `ok: false` without
+`restartRequired`, in this module and in the others on the file, since a restart would discard those writes; it tries
+again every second. After it, `health()` asks for the restart. `replication.readStatus` carries the note `wal-lost`,
+and `sync` and `snapshot` fail with `TRANSIENT`. Without a snapshot of this process in the replica yet there is nothing
+to ship into, and `health()` stays without `restartRequired`: copy the data out first. A check that fails, such as for a
+missing permission, leaves the note `files-check-failed` and `ok: true`. A database file that is a symlink is not
+watched this way.
 
 **Another writer.** Only one process may replicate a database to a prefix. A sync lists the
 replica when its last successful listing is five minutes old or older, notes another writer and removes

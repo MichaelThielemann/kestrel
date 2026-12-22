@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
+import { databaseLossState, withoutRestartWhileUnsaved, type DatabaseLossState } from "@michaelthielemann/kestrel-contracts/helpers/database-file";
 import { lockDatabaseFile, withLockHealth, type ProcessLock } from "@michaelthielemann/kestrel-contracts/helpers/process-lock";
 import { markRestoredThisBoot, reportedRestoreAt } from "@michaelthielemann/kestrel-contracts/helpers/restore-sidecar";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
@@ -24,7 +25,7 @@ export const configSchema = z
   })
   .strict();
 
-type BackupInstance = Backup & { lock: ProcessLock; reportedRestoreAt: () => number | null; logger: Logger };
+type BackupInstance = Backup & { loss: DatabaseLossState; lock: ProcessLock; reportedRestoreAt: () => number | null; logger: Logger };
 
 const NO_VERSIONS = "backup/blobstore: `restoreOnStart` is on with `versions: 0`, so a `backup.run` that stops between the upload of the backup and of its checksum leaves a backup that the start on an empty disk refuses, and no version exists to repair it from; the boot error names a repair in the store. A `backup.run` from an empty database replaces the only backup. Keep at least one version, whose checksum lets the start check the backup";
 
@@ -53,7 +54,7 @@ export default defineModule({
   async setup(cfg, deps): Promise<BackupInstance> {
     const lock = lockDatabaseFile(cfg.file, "backup/blobstore", cfg.allowConcurrentProcesses);
     try {
-      return { ...(await start(cfg, deps)), lock, logger: deps.logger };
+      return { ...(await start(cfg, deps)), loss: databaseLossState(cfg.file), lock, logger: deps.logger };
     } catch (err) {
       lock.release();
       throw err;
@@ -62,7 +63,7 @@ export default defineModule({
 
   teardown: (backup) => backup.lock.release(),
 
-  health: (backup) => withLockHealth(backup.lock, { ok: true }),
+  health: (backup) => withoutRestartWhileUnsaved(backup.loss, withLockHealth(backup.lock, { ok: true })),
 
   steps: (backup) => ({
     checkRestored: async (ctx: Context) => {

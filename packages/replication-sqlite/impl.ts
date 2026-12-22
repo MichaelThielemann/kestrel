@@ -2,7 +2,6 @@ import type { ReplicationNote } from "./noteCodes.ts";
 export { readSiteId, siteMarkerKey } from "./siteMarker.ts";
 import { randomBytes } from "node:crypto";
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { open } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Worker } from "node:worker_threads";
@@ -13,10 +12,11 @@ import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { logWarn, silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { checksumDocument, checksumKey, signingOf, UNSIGNED_RESTORE, type Signing } from "./checksum.ts";
-import { backfillAttempted, guardDatabaseFiles } from "./databaseFiles.ts";
+import { backfillAttempted, guardDatabaseFiles, shipAfterLoss } from "./databaseFiles.ts";
 import { createListingCache } from "./listingCache.ts";
 import { applySegments, readVerified, SEGMENT_TARGET_BYTES, type Checks } from "./segmentReads.ts";
 import { readSnapshot, type WalState } from "./snapshot.ts";
+import { COPY_BACK, RESTART } from "./workerScripts.ts";
 import { applySegment, FRAME_HEADER_SIZE, FrameScanner, frameSize, parseWalHeader, WAL_HEADER_SIZE, walHeaderChecksum, type WalChecksum, type WalHeader } from "./wal.ts";
 import { emptyWalHeader } from "./walHeader.ts";
 
@@ -556,27 +556,6 @@ const COPY_BACK_BYTES = 8 * 1024 * 1024;
 
 const chunkBytes = (header: WalHeader): number => Math.max(1, Math.floor(READ_CHUNK_BYTES / frameSize(header.pageSize))) * frameSize(header.pageSize);
 
-const COPY_BACK = `
-const { DatabaseSync } = require("node:sqlite");
-const { parentPort, workerData } = require("node:worker_threads");
-const signal = new Int32Array(workerData.signal);
-const db = new DatabaseSync(workerData.file);
-try {
-  const checkpoint = db.prepare("PRAGMA wal_checkpoint(PASSIVE)");
-  parentPort.postMessage("ready");
-  Atomics.wait(signal, 0, 0);
-  if (Atomics.load(signal, 0) === 1) {
-    Atomics.store(signal, 1, 1);
-    Atomics.notify(signal, 1);
-    checkpoint.get();
-    Atomics.store(signal, 1, 2);
-    Atomics.notify(signal, 1);
-  }
-} finally {
-  db.close();
-}
-`;
-
 const RUN = 1;
 const CANCEL = 2;
 const CHECKPOINTING = 1;
@@ -632,25 +611,6 @@ async function prepareCopyBack(file: string): Promise<CopyBack | null> {
 
 const RESTART_RETRY_MS = 1000;
 const RESTART_PROBE_MS = 0.5;
-
-const RESTART = `
-const { DatabaseSync } = require("node:sqlite");
-const { parentPort, workerData } = require("node:worker_threads");
-const signal = new Int32Array(workerData.signal);
-const db = new DatabaseSync(workerData.file);
-let restarted = false;
-try {
-  const restart = db.prepare("PRAGMA wal_checkpoint(RESTART)");
-  const until = Date.now() + workerData.ms;
-  while (!restarted && Atomics.load(signal, 0) === 0 && Date.now() < until) {
-    restarted = restart.get().busy === 0;
-    if (!restarted) Atomics.wait(signal, 0, 0, workerData.probeMs);
-  }
-} finally {
-  db.close();
-}
-parentPort.postMessage(restarted);
-`;
 
 function restartOnWorker(file: string): { done: Promise<boolean>; cancel: () => void } {
   const signal = new Int32Array(new SharedArrayBuffer(4));
@@ -846,7 +806,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
 
   let snapshotOrder = 0;
   const takeSnapshot = async (listed?: ReplicaListing): Promise<Result<{ generation: string; bytes: number } | null, BlobstoreError>> => {
-    if (guard.lost()) return err(guard.error());
+    if (guard.lost()) return err(loss.error());
     const cleared = await removeOrphan();
     if (isErr(cleared)) return cleared;
     if (listed) observe(listed);
@@ -871,7 +831,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
         await copyBack.done;
       }
       const read = await readSnapshot({ file, walFile, probe: walState, now, stopped: halted });
-      if (guard.lost()) return err(guard.error());
+      if (guard.lost()) return err(loss.error());
       if (read === "stopped") return ok(null);
       if (read === "unsettled") return err(failure("TRANSIENT", "replication/sqlite: the WAL kept starting over while the snapshot read it; the next run tries again"));
       const { image, position, at } = read;
@@ -906,15 +866,13 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
   };
 
   const shipNewFrames = async (): Promise<Result<{ bytes: number; frames: number }, BlobstoreError>> => {
-    if (guard.lost()) return err(guard.error());
     const currentGeneration = generation;
     if (currentGeneration === null) return ok({ bytes: 0, frames: 0 });
     const flushed = await flushPending();
     if (isErr(flushed)) return flushed;
-    if (!existsSync(walFile)) return ok({ bytes: 0, frames: 0 });
-    const handle = await open(walFile, "r");
+    const handle = await guard.openWal(walFile);
+    if (handle === null) return ok({ bytes: 0, frames: 0 });
     try {
-      if (guard.lost()) return err(guard.error());
       const headBytes = new Uint8Array(WAL_HEADER_SIZE);
       const head = readHead(headBytes, (await handle.read(headBytes, 0, WAL_HEADER_SIZE, 0)).bytesRead);
       if (!head) return ok({ bytes: 0, frames: 0 });
@@ -968,7 +926,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
       throw e;
     }
     try {
-      return task();
+      return guard.lost() ? "busy" : task();
     } finally {
       writeLock.exec("ROLLBACK");
     }
@@ -1007,7 +965,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
       if (isErr(flushed)) return flushed;
       return ok({ done, bytes, frames });
     };
-    for (let round = 0; round < COPY_BACK_ROUNDS && !stopping && copyBackDue(); round++) {
+    for (let round = 0; round < COPY_BACK_ROUNDS && !stopping && !guard.lost() && copyBackDue(); round++) {
       const copyBack = await prepareCopyBack(file);
       if (closed) {
         copyBack?.cancel();
@@ -1082,7 +1040,12 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     settling = retried;
   };
   const timer = setInterval(() => {
-    if (closed || guard.lost() || stopping || sealedAs !== null) return;
+    if (closed) return;
+    if (guard.lost()) {
+      loss.retry(exclusive);
+      return;
+    }
+    if (stopping || sealedAs !== null) return;
     watchSyncLag();
     if (generation === null) {
       if (!reading && settling === null) checkpointBeforeGeneration();
@@ -1171,6 +1134,10 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
 
   const runSync = async (run: { started: boolean }): Promise<Result<{ generation: string; shippedBytes: number; frames: number; checkpointed: boolean; pruned: number }, BlobstoreError>> => {
     run.started = true;
+    if (guard.lost()) {
+      await loss.save();
+      return err(loss.error());
+    }
     const acknowledging = placedRestore !== null && handled;
     const snapshotTaken = generation === null;
     if (generation === null) {
@@ -1211,6 +1178,41 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     if (generation === null) throw new Error("replication/sqlite: sync ended without a generation");
     return ok({ generation, shippedBytes, frames, checkpointed, pruned: pruned.value });
   };
+  const sealNow = async (): Promise<Result<(Seal & { generation: string }) | null, BlobstoreError>> => {
+    if (sealedAs !== null) return ok(sealedAs);
+    if (closed) return err(CLOSED_DURING_SEAL);
+    const lost = guard.lost();
+    if (lost && generation === null) return err(failure("TRANSIENT", "replication/sqlite: this process has no snapshot in the replica yet"));
+    if (lost && !guard.drained()) return err(failure("TRANSIENT", "replication/sqlite: a write of this process is still open"));
+    const acknowledging = placedRestore !== null && handled;
+    if (generation === null) {
+      const cleared = await removeOrphan();
+      if (isErr(cleared)) return cleared;
+      restarting?.cancel();
+      if (settling) await settling;
+      if (closed) return err(CLOSED_DURING_SEAL);
+      if (walState().log === 0 && dataVersion() === openedVersion) return ok(null);
+      const snap = await takeSnapshot();
+      if (isErr(snap)) return snap;
+      if (snap.value === null) return err(CLOSED);
+    }
+    const shipped = await shipNewFrames();
+    if (isErr(shipped)) return shipped;
+    const current = generation;
+    if (current === null) throw new Error("replication/sqlite: seal ended without a generation");
+    const seal: Seal = { lineage, lastFrame: cursor?.frame ?? 0, segments: seq, at: now(), ...versionField() };
+    const put = await blobs.put(markerKey(config.prefix, current, "sealed"), new TextEncoder().encode(JSON.stringify(seal)), { contentType: "application/json" });
+    if (isErr(put)) return put;
+    sealedAs = { generation: current, ...seal };
+    if (acknowledging) await acknowledge();
+    return ok(sealedAs);
+  };
+
+  const loss = shipAfterLoss(guard, file, logger, async () => {
+    if (!guard.state.saved) sealedAs = null;
+    return sealNow();
+  });
+
   let current: { run: { started: boolean }; result: ReturnType<typeof runSync> } | null = null;
   let followUp: ReturnType<typeof runSync> | null = null;
   const startSync = (): ReturnType<typeof runSync> => {
@@ -1262,8 +1264,10 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
 
   function notes(): ReplicationNote[] {
     const found: ReplicationNote[] = [];
-    const lost = guard.reason();
+    const lost = loss.report();
     if (lost !== null) found.push({ code: "wal-lost", text: lost });
+    const unchecked = guard.checkFailure();
+    if (unchecked !== null) found.push({ code: "files-check-failed", text: unchecked });
     if (restorePrepared) found.push({ code: "restore-prepared", text: "replication/sqlite: a restore is prepared; restart the process on this disk to apply it (a new instance on an empty disk never sees it)" });
     if (options.startNote !== undefined) found.push({ code: "empty-start", text: options.startNote });
     const behind = syncBehind();
@@ -1295,34 +1299,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
         if (isErr(snap)) return snap;
         return snap.value === null ? err(closed ? CLOSED : STOPPING) : ok(snap.value);
       }),
-    seal: () =>
-      exclusive(async (): Promise<Result<(Seal & { generation: string }) | null, BlobstoreError>> => {
-        if (sealedAs !== null) return ok(sealedAs);
-        if (closed) return err(CLOSED_DURING_SEAL);
-        if (guard.lost()) return err(guard.error());
-        const acknowledging = placedRestore !== null && handled;
-        if (generation === null) {
-          const cleared = await removeOrphan();
-          if (isErr(cleared)) return cleared;
-          restarting?.cancel();
-          if (settling) await settling;
-          if (closed) return err(CLOSED_DURING_SEAL);
-          if (walState().log === 0 && dataVersion() === openedVersion) return ok(null);
-          const snap = await takeSnapshot();
-          if (isErr(snap)) return snap;
-          if (snap.value === null) return err(CLOSED);
-        }
-        const shipped = await shipNewFrames();
-        if (isErr(shipped)) return shipped;
-        const current = generation;
-        if (current === null) throw new Error("replication/sqlite: seal ended without a generation");
-        const seal: Seal = { lineage, lastFrame: cursor?.frame ?? 0, segments: seq, at: now(), ...versionField() };
-        const put = await blobs.put(markerKey(config.prefix, current, "sealed"), new TextEncoder().encode(JSON.stringify(seal)), { contentType: "application/json" });
-        if (isErr(put)) return put;
-        sealedAs = { generation: current, ...seal };
-        if (acknowledging) await acknowledge();
-        return ok(sealedAs);
-      }),
+    seal: () => exclusive(() => (guard.lost() ? loss.save() : sealNow())),
     points: listing.points,
     prepareRestore: (target) =>
       exclusive(async () => {
@@ -1340,8 +1317,8 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     },
     notes,
     health(): ModuleHealth {
-      const lost = guard.reason();
-      if (lost !== null) return { ok: false, restartRequired: true, reason: lost };
+      const lost = loss.report();
+      if (lost !== null) return { ok: false, restartRequired: guard.state.saved, reason: lost };
       const list = notes();
       return list.length === 0 ? { ok: true } : { ok: true, note: list.map((note) => note.text).join("; ") };
     },

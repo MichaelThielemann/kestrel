@@ -1,12 +1,14 @@
-import { readSync, statSync } from "node:fs";
+import { closeSync, existsSync, openSync, readSync, statSync } from "node:fs";
+import { open } from "node:fs/promises";
 import { endianness } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import type { BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
-import { openDatabaseFile } from "@michaelthielemann/kestrel-contracts/helpers/database-file";
+import { databaseLossState, openDatabaseFile, type DatabaseLossState } from "@michaelthielemann/kestrel-contracts/helpers/database-file";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
+import { err, isErr, type Result } from "@michaelthielemann/kestrel/result";
 
-const SUFFIXES = ["-wal", "-shm"];
+const SUFFIXES = ["", "-wal", "-shm"];
 const SHM_BACKFILL_ATTEMPTED = 128;
 
 function identityOf(path: string): string | undefined {
@@ -14,55 +16,160 @@ function identityOf(path: string): string | undefined {
   return stats === undefined ? undefined : `${stats.dev}:${stats.ino}`;
 }
 
-function watchDatabaseFiles(file: string): () => string | null {
-  const seen = new Map(SUFFIXES.map((suffix) => [suffix, identityOf(file + suffix)]));
-  return () => {
+/** Positional reads of a write-ahead log. */
+export interface WalReader {
+  read(buffer: Uint8Array, offset: number, length: number, position: number): Promise<{ bytesRead: number }>;
+  close(): Promise<void>;
+}
+
+/** What {@link guardDatabaseFiles} answers. */
+export interface DatabaseGuard {
+  /** The record this process shares for the database; `lost` is set by the first check that finds a file gone. */
+  state: DatabaseLossState;
+  /** Checks the three files, and from the first loss on takes the write lock of the database until it has it. */
+  lost(): boolean;
+  /** True once the write lock is held after a loss, so no write of this process is open or can begin. */
+  drained(): boolean;
+  /**
+   * Opens the write-ahead log the connections of this process write to: `walFile`, or the descriptor the
+   * guard holds once that path names another file or none. Null when there is no log.
+   */
+  openWal(walFile: string): Promise<WalReader | null>;
+  /** Why the last check could not look at the files, or null. */
+  checkFailure(): string | null;
+  close(): void;
+}
+
+/**
+ * Watches `file`, its `-wal` and its `-shm`, which SQLite keeps while a connection is open, so one that
+ * is missing or another file means a connection of this process works on files nobody else sees. It
+ * holds a descriptor of the `-wal`, which carries no SQLite locks, so what was committed stays readable.
+ */
+export function guardDatabaseFiles(file: string, logger: Logger): DatabaseGuard {
+  const state = databaseLossState(file);
+  state.lost = null;
+  state.saved = false;
+  const fence = new DatabaseSync(file);
+  fence.prepare("SELECT count(*) FROM sqlite_master").get();
+  const seen = new Map<string, string>();
+  let walFd: number | null = null;
+  let failed: string | null = null;
+  let fenced = false;
+  const changed = (): string | null => {
     for (const suffix of SUFFIXES) {
       const path = file + suffix;
       const current = identityOf(path);
       const before = seen.get(suffix);
-      if (before === undefined) seen.set(suffix, current);
-      else if (current !== before) return `${path} was ${current === undefined ? "removed" : "replaced by another file"}`;
+      if (before === undefined) {
+        if (current === undefined) continue;
+        if (suffix === "-wal") walFd = openSync(path, "r");
+        seen.set(suffix, current);
+      } else if (current !== before) return `${path} was ${current === undefined ? "removed" : "replaced by another file"}`;
     }
     return null;
+  };
+  const lost = (): boolean => {
+    if (state.lost === null) {
+      let found: string | null;
+      try {
+        found = changed();
+        failed = null;
+      } catch (cause) {
+        failed = `replication/sqlite: the database files could not be checked: ${cause instanceof Error ? cause.message : String(cause)}`;
+        return false;
+      }
+      if (found === null) return false;
+      state.lost = `replication/sqlite: ${found} while this process had the database open; another program that opened the database, or removed or moved its files, does this`;
+      logger.error(`${state.lost}; reads and writes are refused, and what the replica lacks is shipped from the open log`, { file });
+    }
+    if (!fenced) {
+      try {
+        fence.exec("BEGIN IMMEDIATE");
+        fenced = true;
+      } catch {
+        return true;
+      }
+    }
+    return true;
+  };
+  lost();
+  const held = (): WalReader | null => {
+    const fd = walFd;
+    if (fd === null) return null;
+    return {
+      read: (buffer, offset, length, position) => Promise.resolve({ bytesRead: readSync(fd, buffer, offset, length, position) }),
+      close: () => Promise.resolve(),
+    };
+  };
+  return {
+    state,
+    lost,
+    drained: () => fenced,
+    async openWal(walFile) {
+      if (!lost()) {
+        if (!existsSync(walFile)) return null;
+        try {
+          const handle = await open(walFile, "r");
+          if (!lost()) return handle;
+          await handle.close();
+        } catch (cause) {
+          if (!lost()) throw cause;
+        }
+      }
+      return held();
+    },
+    checkFailure: () => failed,
+    close() {
+      if (fenced) fence.exec("ROLLBACK");
+      fence.close();
+      if (walFd !== null) closeSync(walFd);
+      walFd = null;
+      state.lost = null;
+      state.saved = false;
+    },
   };
 }
 
 /**
- * Watches the `-wal` and the `-shm` of `file`, which SQLite keeps while a connection is open, so one
- * that is missing or another file means a connection of this process works on files nobody else sees.
- * From the first `lost()` that finds this, it logs the reason once and holds the write lock of the
- * database, so that writes of this process are refused, until `close()`.
+ * What happens after a loss: `seal` ships what the replica lacks and seals the generation. Only once it
+ * succeeded is the record of the database `saved`, which lets the health ask for a restart.
  */
-export function guardDatabaseFiles(file: string, logger: Logger): { lost(): boolean; reason(): string | null; error(): BlobstoreError; close(): void } {
-  const fence = new DatabaseSync(file);
-  fence.prepare("SELECT count(*) FROM sqlite_master").get();
-  const changed = watchDatabaseFiles(file);
-  let reason: string | null = null;
-  let fenced = false;
+export function shipAfterLoss<T extends { generation: string }>(guard: DatabaseGuard, file: string, logger: Logger, seal: () => Promise<Result<T | null, BlobstoreError>>) {
+  let failed: string | null = null;
+  let retrying = false;
+  const report = (): string | null => {
+    if (guard.state.lost === null) return null;
+    if (guard.state.saved) return `${guard.state.lost}. Every write of this process is in the replica and the generation is sealed: restart the process, on a disk that outlives it after moving the database, its -wal and its -shm aside`;
+    const why = failed === null ? "" : ` (last attempt: ${failed})`;
+    return `${guard.state.lost}. Writes the replica lacks are only in this process, so do not restart it; shipping them is retried${why}. See "Opening the database next to a running server" in the operations guide`;
+  };
+  const save = async (): Promise<Result<T | null, BlobstoreError>> => {
+    let sealed: Result<T | null, BlobstoreError>;
+    try {
+      sealed = await seal();
+    } catch (cause) {
+      sealed = err(failure("TRANSIENT", cause instanceof Error ? cause.message : String(cause), { cause }));
+    }
+    if (isErr(sealed)) {
+      if (failed !== sealed.error.message) logger.error("replication/sqlite: could not ship the writes the replica lacks; they are only in this process, so do not restart it; trying again", { file, error: sealed.error.message });
+      failed = sealed.error.message;
+      return sealed;
+    }
+    if (!guard.state.saved) logger.info("replication/sqlite: shipped and sealed everything this process committed", { file, generation: sealed.value?.generation });
+    guard.state.saved = true;
+    return sealed;
+  };
   return {
-    lost() {
-      if (reason === null) {
-        const found = changed();
-        if (found === null) return false;
-        reason = `replication/sqlite: ${found} while this process had the database open, so what it writes from then on can be lost and nothing more is shipped to the replica; writes are refused until the process restarts. Another program that opened the database, or removed or moved its files, does this`;
-        logger.error(reason, { file });
-      }
-      if (!fenced) {
-        try {
-          fence.exec("BEGIN IMMEDIATE");
-          fenced = true;
-        } catch {
-          return true;
-        }
-      }
-      return true;
-    },
-    reason: () => reason,
-    error: () => failure("TRANSIENT", reason ?? ""),
-    close() {
-      if (fenced) fence.exec("ROLLBACK");
-      fence.close();
+    save,
+    report,
+    error: (): BlobstoreError => failure("TRANSIENT", report() ?? ""),
+    /** Saves through `queue` unless that is done or under way. */
+    retry(queue: (task: typeof save) => Promise<unknown>): void {
+      if (guard.state.saved || retrying) return;
+      retrying = true;
+      void queue(save).finally(() => {
+        retrying = false;
+      });
     },
   };
 }
