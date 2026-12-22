@@ -12,8 +12,9 @@ with partial schemas, as `kestrel upgrade data` does. It warns about what it lea
 type differs from the declared one within the same comparison class, such as `INTEGER` for `REAL`, or has no type
 (collection, field, both types; the column is not converted) and a column the schema no longer names that still
 holds values (collection, column, count; the data stays for a rollback). The second warning repeats at every
-start: no call on the contract can empty a column the schema no longer names, so it ends only when the
-field is declared again or the column is emptied directly on the database; there is no acknowledgement. An
+start unless the collection's owner lists the column in `retiredFields` of `ensureCollection`, which keeps the
+values and silences the warning for that column; otherwise it ends only when the field is declared again or the
+column is emptied directly on the database. An
 empty orphaned column stays silent. `string` and `json` are both `TEXT` and
 are not told apart. Both warnings go through the logger and `ensureCollection` still answers `ok`. A field
 declared as `{ type, unique: true }` gets a `UNIQUE INDEX` (`<collection>_<field>_unique`; `NULL`

@@ -528,6 +528,37 @@ one the route's `liveWhen` names. No rule edits this, because the right entry is
   `kestrel upgrade data` counts the stored values ([`data/reserved-field-stored`](#data-reserved-field-stored)); no rule
   renames them.
 
+### The content model is stored: renames and removals are acknowledged
+
+`content/default` records the declared content model of every type in the persistence collection `content_model`, one row
+per type, and compares it with the declared model at every start. A type may not be named `content_model` (nor
+`content_trash`); rename a type of that name, and move its stored documents to the new collection, before the update.
+Every existing database has no rows yet, so the first start of 7.0 records them and reports nothing.
+
+From then on a start reports what changed without being acknowledged, as a boot warning that also stops a deploy
+(`kestrel check --db <copy>` and `kestrel update` treat it as an error; the instance itself still starts):
+
+| Check | Reported when |
+|---|---|
+| `model-field-removed` | a stored field is no longer declared |
+| `model-field-renamed` | a field is removed and a new one of the same type and `localized` flag is declared in the same start |
+| `model-localized-changed` | a field's `localized` flag differs from the stored one |
+| `model-locale-removed` | a locale of the stored model is no longer in `locales` |
+| `model-type-removed` | a stored type is no longer declared |
+| `model-rename-uncopied`, `model-rename-mismatch` | a `renames` entry whose successor has no values or does not have the type of the old field |
+
+Retire a field in two releases. The first release declares the field that replaces it and a migration that copies the
+values; deploy it and let the migration run. The second release removes the old field from the model and lists it,
+which acknowledges the change: `renames: { article: { summary: "teaser" } }` when `summary` replaces `teaser`, which
+also checks that the types match and that `summary` holds values, or `dropped: { article: ["teaser"] }` when the
+values are given up on purpose. `dropped: { note: true }` gives up a whole type that is no longer declared, and
+`droppedLocales: ["fr"]` a locale. The acknowledgements may stay in the config. Both release steps keep the old
+values in the database, so the previous release can still start.
+
+A field whose type changes between `text` and `json`, or between `number` and `boolean`, while values are stored fails
+the start; the stored values would be misread or overwritten. Move them to a new field the same way. Without stored
+values the change is harmless and goes through.
+
 ### Writing `null` to a required field and zoneless dates
 
 - `rejectNullRequired` of `content-default` is `true` by default: an update that sends `null` for a required field that
@@ -1086,7 +1117,13 @@ step 3, `persistence-sqlite` logs a warning at every start naming the old column
 values it still holds ("is not part of the schema but holds N values"); the data stays in place so that
 the previous release can still boot against the database and be rolled back to. Nothing in the content
 API or in a migration can empty a column the model no longer names, so the warning does not end by
-itself, and there is no setting that acknowledges it. The ways out are to declare the field again, or to
+itself. `content/default` also reports the removed field as `model-field-removed`, or as `model-field-renamed`
+next to a new field of the same type, and `kestrel check --db` and the update assistant treat it as an error until the
+project acknowledges it. As step 3 of the rename, list the old field under `renames` of `content/default`, which
+asserts that the new field replaced it and checks that the values were copied (`model-rename-uncopied`):
+`renames: { <type>: { foo: "_foo" } }`. A field whose values are given up instead is listed under `dropped:
+{ <type>: ["_foo"] }`. Either acknowledgement keeps the values for a rollback and ends the warning of
+`persistence-sqlite`. The other ways out are to declare the field again, or to
 empty the column directly on the database (`UPDATE "<table>" SET "<column>" = NULL` with the instance
 stopped and a backup taken), which gives up the rollback copy of those values. A field declared as a
 number or boolean whose column is stored as text, or the other way round, fails the start from 7.0 on (see

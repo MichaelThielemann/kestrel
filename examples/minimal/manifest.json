@@ -1999,6 +1999,46 @@
                 }
               },
               "default": {}
+            },
+            "renames": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "default": {},
+              "description": "Per type, the new field to the old field it replaces, as the last step of retiring a field over two releases: the old field is removed from the model and its stored values were copied to the new field before. The boot checks that the types match and that the values were copied"
+            },
+            "dropped": {
+              "type": "object",
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  {
+                    "const": true
+                  }
+                ]
+              },
+              "default": {},
+              "description": "Per type, the fields whose stored values are given up on purpose, or true for a type that is no longer declared. A field that is still declared gives up only its previous stored form, for a changed localized flag"
+            },
+            "droppedLocales": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]+$"
+              },
+              "default": [],
+              "description": "Locales whose stored translations are given up on purpose"
             }
           },
           "required": [
@@ -2220,6 +2260,39 @@
             "value": {},
             "redacted": false,
             "default": {}
+          },
+          {
+            "path": "renames",
+            "type": "record",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": {},
+            "redacted": false,
+            "default": {}
+          },
+          {
+            "path": "dropped",
+            "type": "record",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": {},
+            "redacted": false,
+            "default": {}
+          },
+          {
+            "path": "droppedLocales",
+            "type": "array",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": [],
+            "redacted": false,
+            "default": []
           }
         ]
       },

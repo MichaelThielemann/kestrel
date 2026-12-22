@@ -27,6 +27,10 @@ section and later are checked against the rule reference.
   trash takes it. A content model that has a type of that name fails the config check; rename the type, and move its
   stored documents to the new collection, before the update.
   Upgrade rule: none, by hand
+- `content-default`: the type name `content_model` is reserved, because the persistence collection that records the
+  content model takes it. A content model that has a type of that name fails the config check; rename the type, and
+  move its stored documents to the new collection, before the update.
+  Upgrade rule: none, by hand
 - `content-default`: `content.set` with `?expectedUpdatedAt=0`, and `GuardedWrites.set` with `expectedUpdatedAt: 0`,
   on a single type that was never stored creates the document; once one is stored it answers `CONFLICT` with
   `details: { reason: "stale", updatedAt }`, the stored value. Before, `0` like every other value answered the stale
@@ -460,6 +464,25 @@ section and later are checked against the rule reference.
 
 ### Added
 
+- `content-default`: the declared content model is stored, one row per type in the collection `content_model`, and
+  compared with the declared one at every start. A field that is no longer declared (`model-field-removed`, or
+  `model-field-renamed` next to a new field of the same type), a changed `localized` flag, a locale or a type that
+  is no longer declared, a rename whose values were not copied (`model-rename-uncopied`) or whose successor differs in
+  type (`model-rename-mismatch`) is a boot warning that stops a deploy, until the config acknowledges it with the new
+  keys `renames`, `dropped` and `droppedLocales`. The first start on a database without rows reports nothing. The
+  warning texts name the two-release path for retiring a field; see
+  [Upgrading](docs/upgrading.md#the-content-model-is-stored-renames-and-removals-are-acknowledged). A field whose
+  storage type changes between `string` and `json`, or `number` and `boolean`, while values are stored now fails the
+  start, naming the collection and the field; it cannot fire on the first start of 7.0, so it is not breaking.
+- `contracts`: `CollectionOptions.retiredFields` of `persistence@2` lists fields outside the schema that the caller gave
+  up; `persistence-sqlite` keeps their values and does not report their columns as unexpected.
+- `core`: `ModuleWarning.stopsDeploy` marks a boot warning that is safe to start with but not to deploy. `kestrel check
+  --db <file>` starts the project on a copy of a SQLite database, reports these warnings as errors under
+  `db.problems`, and exits with `2` for a file that is no database or a project without `persistence-sqlite`.
+- `ops`: `kestrel update prepare` and the gate of `kestrel update deploy` start the release on a copy of the data and
+  ask the question `database-check` about each warning that stops a deploy, which `--yes` does not answer; the deploy
+  checks the cutover copy again in the journal step `database-check`, and a problem the gate did not accept rolls back
+  automatically.
 - `revisions-default`: working copies for live pages. With `workingCopies: ["pages"]` in the module config, an edit to a
   locale whose status is live is stored in the table `revisions_working_copies` instead of changing the page, and a
   person with the right to publish applies it later. The steps `revisions.saveCopy`, `readCopy`, `applyCopy`,

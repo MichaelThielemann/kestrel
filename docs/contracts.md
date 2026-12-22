@@ -85,7 +85,7 @@ export type NewDocument<T extends Document> = Omit<T, "id"> & { id?: string };  
 
 /** An ordered list of declared field names; the provider may use it to answer filters and sorts on a prefix of it faster. */
 export type IndexDeclaration = readonly string[];
-export interface CollectionOptions { indexes?: readonly IndexDeclaration[] }   // never changes a result, only its cost
+export interface CollectionOptions { indexes?: readonly IndexDeclaration[]; retiredFields?: readonly string[] }   // indexes never change a result, only its cost; retiredFields are fields outside the schema the caller gave up
 
 export type PersistenceError = KestrelError<"CONFLICT" | "NOT_FOUND" | "TRANSIENT">;
 
@@ -127,6 +127,12 @@ fields named in its `schema`: an index declared earlier and absent now is droppe
 indexes and leaves all of them as they are, so a tool that calls `ensureCollection` with a partial schema never
 removes an index of the owner. Naming `id`, a field outside `schema`, an empty list or a field twice within one list
 is a wiring error (`throw`); two identical lists are one index.
+
+`retiredFields` lists fields outside `schema` that the caller has given up. The provider keeps their stored values
+and does not report them as unexpected, so a provider that warns about stored fields the schema no longer names stays
+silent about these; declaring one in `schema` again makes the values readable again. A name that is also in `schema`
+is a wiring error (`throw`); a name without a stored field is ignored. The module that owns a collection decides what
+it retires; no provider configuration does.
 
 `E = PersistenceError` is everywhere `CONFLICT | NOT_FOUND | TRANSIENT`; only `createOne`/
 `createMany`/`updateOne`/`updateMany` answer `CONFLICT`, only `updateOne` answers `NOT_FOUND`, every method can return

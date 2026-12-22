@@ -225,6 +225,35 @@ it had before.
 `content.purgeTrash:<type>` deletes them for good. `revisions.removeTrashed:<type>` between selection and purge drops
 their revisions, so the version history, with the author names it holds, stays exactly as long as the entry.
 
+**Stored content model.** The module records the declared content model of every type in the persistence collection
+`content_model`, one row per type (`type`, `format`, `fields` with the content type and `localized` flag of each field,
+`locales`, `recordedAt`), and compares it with the declared model at every start; a type may not take that name. The
+first start of a database without rows records them and reports nothing. A later start reports what no
+acknowledgement covers as a boot warning with `stopsDeploy`, once per start until it is resolved, and writes a row
+only when it differs. The start never refuses for these; `kestrel check --db <file>` and `kestrel update` turn them
+into errors before a deploy.
+
+| Check | Reported when |
+|---|---|
+| `model-field-removed` | a stored field is no longer declared and is not in `dropped` or `renames` |
+| `model-field-renamed` | one field is removed and one added in the same start, with the same type and `localized` flag |
+| `model-localized-changed` | a declared field's `localized` flag differs from the stored one and `dropped` does not name the field |
+| `model-locale-removed` | a locale of a stored row is no longer in `locales` and not in `droppedLocales` |
+| `model-type-removed` | a stored type is no longer declared and `dropped` does not list it as `true` |
+| `model-rename-uncopied` | a `renames` entry whose type has documents while the new field is empty in all of them |
+| `model-rename-mismatch` | a `renames` entry whose new field differs from the stored old one in type or `localized` flag |
+| `model-format-unknown` | a stored row has a newer `format` than this release knows; that type is not compared |
+
+Retire a field in two releases: the first declares the field that replaces it and a migration copies the values; the
+second removes the old field and lists it. The config keys acknowledge the change, by type and field name only:
+`renames: { article: { summary: "teaser" } }` says `summary` replaces `teaser` and checks the types match and that the
+values were copied, `dropped: { article: ["teaser"] }` gives up the values of a field, or of its previous stored form
+when the field is still declared with another `localized` flag, `dropped: { note: true }` gives up a type that is no
+longer declared, and `droppedLocales: ["fr"]` a locale. The keys may stay in the config. The module hands the columns
+of what was given up to the persistence provider as `retiredFields`, which keeps the values and ends its warning about
+them. A field that changes its type between `text` and `json`, or between `number` and `boolean`, while values are
+stored fails the start; without stored values the change goes through.
+
 Not included: referential integrity (see references-default), URL paths and internal link
 rewriting (see site-default), versioning.
 
@@ -245,6 +274,9 @@ rewriting (see site-default), versioning.
 | `trashRetentionDays` | integer | no | – |
 | `trashRecordsActor` | boolean | no | `false` |
 | `unfilteredPipelines` | record | no | `{}` |
+| `renames` | record | no | `{}` |
+| `dropped` | record | no | `{}` |
+| `droppedLocales` | array | no | `[]` |
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|
