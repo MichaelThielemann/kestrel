@@ -38,9 +38,9 @@ async function start(cfg: Config, deps: Deps): Promise<Backup & { reportedRestor
   const applied = await applyPendingRestore(cfg.file, record, (result) => {
     if (result.outcome === "applied") deps.logger.info("backup/blobstore: the database replaced by the pending restore was kept", { file: result.file, previous: result.previous });
     if (result.outcome !== "rejected") return;
-    rejected = `backup/blobstore: the pending restore of ${cfg.file} failed its check (${result.reason}) and was not applied; this start uses ${cfg.file}, and the rejected file is ${result.setAside}`;
+    rejected = `backup/blobstore: the pending restore of ${cfg.file} failed its check (${result.reason}) and was not applied; this start uses ${cfg.file}, and the rejected file is ${result.setAside}. This note goes away with the next start`;
     deps.logger.error(rejected, { file: cfg.file });
-  });
+  }, (message, details) => logWarn(deps.logger, `backup/blobstore: ${message}`, details));
   if (applied) deps.logger.info("backup/blobstore: applied pending restore", { file: cfg.file, key: applied.key, size: applied.size });
   const backup = createBackupBlobstore(cfg, blobs, Date.now, deps.logger);
   if (cfg.restoreOnStart && !applied) {

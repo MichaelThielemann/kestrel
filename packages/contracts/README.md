@@ -91,7 +91,9 @@ file, for tests of code that has to refuse beside one or to survive its loss. `o
 `helpers/database-file` is how a process with a SQLite connection on a database reads that file or its `-shm` itself:
 closing a descriptor of its own would drop the connection's locks. Its `databaseLossState(file)` is the record the
 modules on one database share once its files are lost, and `withoutRestartWhileUnsaved` keeps their health from asking
-for a restart while writes are unsaved, which `isDatabaseSaved` answers. `restoreSidecar(file)` names the sidecar `<file>.restored-at` that a restoring module writes
+for a restart while writes are unsaved, which `isDatabaseSaved` answers. `applyPreparedRestore(file, prepared, options)`
+of `helpers/prepared-restore` checks a prepared restore at a start and puts it in place of the database, keeping the
+replaced one. `restoreSidecar(file)` names the sidecar `<file>.restored-at` that a restoring module writes
 next to the file: `{ "restoredAtBootStartedAt": <epoch ms>, "reported"?: true, "placed"?: { "generation", "nonce",
 "origin" } }`, with `reported` when the restored file can be older than what was derived from the database before it
 and `placed` for a reported restore from a generation that no `applied.json` acknowledges yet. `markRestoredThisBoot`

@@ -9,6 +9,8 @@ export interface PreparedRestoreOptions {
   databaseOnly?: boolean;
   /** Runs once the prepared file passed its check, before the database is moved; a stop after it applies the restore again. */
   beforeSwap?: () => void;
+  /** Gets a line for every replaced or rejected database that is removed, and one for a folder that cannot be listed. */
+  log?: (message: string, details: Record<string, unknown>) => void;
 }
 
 /**
@@ -21,10 +23,11 @@ export type PreparedRestoreOutcome =
   | { outcome: "applied"; file: string; previous: string | null }
   | { outcome: "rejected"; reason: string; setAside: string };
 
-const PREVIOUS_KEPT = 2;
+const KEPT = 3;
 const MAGIC = "SQLite format 3\0";
-const SQLITE_CORRUPT = 11;
-const SQLITE_NOTADB = 26;
+const SQLITE_ENVIRONMENT = new Set([3, 7, 10, 13, 14, 23]);
+
+type Log = NonNullable<PreparedRestoreOptions["log"]>;
 
 const sizeOf = (path: string): number | null => statSync(path, { throwIfNoEntry: false })?.size ?? null;
 
@@ -100,7 +103,7 @@ function databaseFault(path: string): string | null {
     }
   } catch (cause) {
     const code: unknown = cause instanceof Error && "errcode" in cause ? cause.errcode : undefined;
-    if (cause instanceof Error && (code === SQLITE_CORRUPT || code === SQLITE_NOTADB)) return cause.message;
+    if (cause instanceof Error && typeof code === "number" && !SQLITE_ENVIRONMENT.has(code & 0xff)) return cause.message;
     throw cause;
   }
 }
@@ -111,10 +114,35 @@ function faultOf(prepared: string, databaseOnly: boolean): string | null {
   return databaseFault(prepared);
 }
 
-function prune(target: string, infix: string): void {
-  for (const old of stamped(target, infix, "").slice(0, -PREVIOUS_KEPT)) {
+function prune(target: string, infix: string, log: Log): void {
+  for (const old of stamped(target, infix, "").slice(0, -KEPT)) {
     for (const suffix of ["-wal", "-shm", ""]) rmSync(old + suffix, { force: true });
+    log(`removed ${old}, since the newest ${KEPT} of its kind are kept`, { file: old });
   }
+}
+
+function settle(target: string, prepared: string, log: Log): void {
+  try {
+    settleMovedLog(target);
+  } catch (cause) {
+    const code: unknown = cause instanceof Error && "code" in cause ? cause.code : undefined;
+    if (code !== "EACCES" && code !== "EPERM") throw cause;
+    const unlisted = `cannot list ${dirname(target)}, so an interrupted restore of ${target} cannot be recognized`;
+    if (sizeOf(prepared) !== null) throw new Error(`${unlisted} and the prepared restore ${prepared} is not applied; allow reading the folder or remove ${prepared}`, { cause });
+    log(unlisted, { file: target });
+  }
+}
+
+function copyBeside(prepared: string, target: string): string {
+  const incoming = `${target}.restore-incoming`;
+  try {
+    copyFileSync(prepared, incoming);
+    sync(incoming);
+  } catch (cause) {
+    rmSync(incoming, { force: true });
+    throw new Error(`cannot copy the prepared restore ${prepared} to ${dirname(target)}, which needs ${String(sizeOf(prepared))} bytes there: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
+  }
+  return incoming;
 }
 
 /**
@@ -122,13 +150,14 @@ function prune(target: string, infix: string): void {
  * a symlinked `file` is followed. The prepared file is checked first: it has to pass `quick_check`
  * and hold a table. One that fails gets the name `<file>.restore-rejected-<time>`; while there is no
  * database to start on instead, this throws and leaves it where it is. The database it takes the
- * place of keeps its content as `<target>.previous-<time>`, its `-wal` with it; the newest two such
+ * place of keeps its content as `<target>.previous-<time>`, its `-wal` with it; the newest three such
  * files are kept, and as many rejected ones. A stop at any point leaves a state the next call
- * completes.
+ * completes. A folder that cannot be listed only throws while something is prepared.
  */
 export function applyPreparedRestore(file: string, prepared: string, options: PreparedRestoreOptions = {}): PreparedRestoreOutcome {
   const target = linkTarget(file);
-  settleMovedLog(target);
+  const log: Log = options.log ?? (() => {});
+  settle(target, prepared, log);
   if (sizeOf(prepared) === null) return { outcome: "none" };
   const reason = faultOf(prepared, options.databaseOnly ?? true);
   if (reason !== null) {
@@ -136,16 +165,11 @@ export function applyPreparedRestore(file: string, prepared: string, options: Pr
     const rejected = `${resolve(file)}.restore-rejected-`;
     const setAside = rejected + freeStamp(rejected);
     renameSync(prepared, setAside);
-    prune(resolve(file), ".restore-rejected-");
+    prune(resolve(file), ".restore-rejected-", log);
     return { outcome: "rejected", reason, setAside };
   }
   sync(prepared);
-  let incoming = prepared;
-  if (statSync(dirname(prepared)).dev !== statSync(dirname(target)).dev) {
-    incoming = `${target}.restore-incoming`;
-    copyFileSync(prepared, incoming);
-    sync(incoming);
-  }
+  const incoming = statSync(dirname(prepared)).dev === statSync(dirname(target)).dev ? prepared : copyBeside(prepared, target);
   options.beforeSwap?.();
   const time = freeStamp(`${target}.previous-`);
   let previous: string | null = null;
@@ -162,6 +186,6 @@ export function applyPreparedRestore(file: string, prepared: string, options: Pr
   }
   renameSync(incoming, target);
   if (incoming !== prepared) rmSync(prepared);
-  prune(target, ".previous-");
+  prune(target, ".previous-", log);
   return { outcome: "applied", file: target, previous };
 }

@@ -80,6 +80,7 @@ describe("replication/sqlite start with a prepared restore", () => {
     expect(statSync(join(dir, aside)).size).toBe(8192);
     expect(health).toMatchObject({ ok: true, note: expect.stringContaining(aside) as unknown });
     expect(app.logged.join("\n")).toContain("was not applied");
+    expect(app.logged.join("\n")).toContain("goes away with the next start");
   });
 
   it("refuses to start on an empty prepared file when there is no database", async () => {

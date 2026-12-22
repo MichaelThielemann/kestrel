@@ -197,9 +197,9 @@ async function start(config: Config & { siteId: string }, deps: Deps, lock: Proc
   const restoredFromMarker = applyPendingRestore(config.file, () => markRestoredThisBoot(config.file, bootStartedAt, true), (result) => {
     if (result.outcome === "applied") deps.logger.info("replication/sqlite: applied the prepared restore", { file: result.file, previous: result.previous });
     if (result.outcome !== "rejected") return;
-    rejected = `replication/sqlite: the prepared restore ${restoreMarker(config.file)} failed its check (${result.reason}) and was not applied; this start uses ${config.file}, and the rejected file is ${result.setAside}`;
+    rejected = `replication/sqlite: the prepared restore ${restoreMarker(config.file)} failed its check (${result.reason}) and was not applied; this start uses ${config.file}, and the rejected file is ${result.setAside}. This note goes away with the next start`;
     deps.logger.error(rejected, { file: config.file });
-  });
+  }, (message, details) => logWarn(deps.logger, `replication/sqlite: ${message}`, details));
   let restore: MissingFileRestore | undefined;
   if (config.restoreOnStart) {
     if (!existsSync(config.file)) restore = await restoreMissingFile(config, blobs, deps.logger, bootStartedAt);

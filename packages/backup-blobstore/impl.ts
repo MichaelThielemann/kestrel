@@ -2,7 +2,7 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { openDatabaseFile } from "@michaelthielemann/kestrel-contracts/helpers/database-file";
-import { applyPreparedRestore, type PreparedRestoreOutcome } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
+import { applyPreparedRestore, type PreparedRestoreOptions, type PreparedRestoreOutcome } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
 import type { Blobstore, BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { logWarn, silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
@@ -103,35 +103,29 @@ export function restoreMarker(file: string): string {
   return `${file}.restore-marker`;
 }
 
-async function holdsOtherThanDatabase(file: string): Promise<boolean> {
-  const reader = await openDatabaseFile(file);
-  if (reader === null) return false;
-  try {
-    const head = new Uint8Array(16);
-    const { bytesRead } = await reader.handle.read(head, 0, head.length, 0);
-    return bytesRead > 0 && Buffer.from(head).toString("latin1") !== "SQLite format 3\0";
-  } finally {
-    await reader.release();
-  }
-}
+const DATABASE_LINE = "sqlite";
+
+const isDatabaseContent = (data: Uint8Array): boolean => Buffer.from(data.subarray(0, 16)).toString("latin1") === "SQLite format 3\0";
 
 /**
  * Moves a restore staged by `prepareRestore` into place as `applyPreparedRestore` does; null when
- * none was applied. A `file` that is no SQLite database takes any non-empty one. `beforeSwap` runs
- * before the old file is renamed, while the restore can still be applied again, and `report` gets the outcome.
+ * none was applied. It has to be a database only when `prepareRestore` staged one; otherwise any
+ * non-empty file is taken. `beforeSwap` runs before the old file is renamed, while the restore can
+ * still be applied again, `report` gets the outcome and `log` what is removed.
  */
-export async function applyPendingRestore(file: string, beforeSwap: () => void = () => {}, report: (outcome: PreparedRestoreOutcome) => void = () => {}): Promise<{ key: string; size: number } | null> {
+export async function applyPendingRestore(file: string, beforeSwap: () => void = () => {}, report: (outcome: PreparedRestoreOutcome) => void = () => {}, log?: PreparedRestoreOptions["log"]): Promise<{ key: string; size: number } | null> {
   const marker = restoreMarker(file);
   const pending = pendingRestoreFile(file);
   const staged = await exists(pending);
-  if (!staged) applyPreparedRestore(file, pending);
+  const logged = log === undefined ? {} : { log };
+  if (!staged) applyPreparedRestore(file, pending, logged);
   if (!staged || !(await exists(marker))) {
     await rm(marker, { force: true });
     return null;
   }
-  const key = (await readFile(marker, "utf8")).trim();
+  const [key = "", content] = (await readFile(marker, "utf8")).trim().split("\n");
   const size = (await stat(pending)).size;
-  const result = applyPreparedRestore(file, pending, { beforeSwap, databaseOnly: !(await holdsOtherThanDatabase(file)) });
+  const result = applyPreparedRestore(file, pending, { beforeSwap, databaseOnly: content === DATABASE_LINE, ...logged });
   report(result);
   await rm(marker, { force: true });
   return result.outcome === "applied" ? { key, size } : null;
@@ -197,7 +191,7 @@ export function createBackupBlobstore(config: Config, blobs: Blobstore, now: () 
     return err(failure("CONFLICT", `backup/blobstore: ${key} does not match its checksum ${sumKey} (${again.value?.byteLength ?? 0} bytes with sha256 ${found.actual}, expected ${found.expected.size} bytes with sha256 ${found.expected.sha256}): the backup is damaged or its upload was cut off, so it is not restored. ${remedy}`, { details }));
   };
 
-  const download = async (key: string, destination: string, remedy: string, beforeCommit: () => void = () => {}): Promise<Result<{ size: number } | null, KestrelError<"NOT_FOUND" | "TRANSIENT" | "CONFLICT">>> => {
+  const download = async (key: string, destination: string, remedy: string, beforeCommit: () => void = () => {}): Promise<Result<{ size: number; database: boolean } | null, KestrelError<"NOT_FOUND" | "TRANSIENT" | "CONFLICT">>> => {
     const blob = await blobs.get(key);
     if (isErr(blob)) return blob;
     if (blob.value === null) return ok(null);
@@ -208,7 +202,7 @@ export function createBackupBlobstore(config: Config, blobs: Blobstore, now: () 
     await writeFile(part, blob.value);
     beforeCommit();
     await rename(part, destination);
-    return ok({ size: blob.value.byteLength });
+    return ok({ size: blob.value.byteLength, database: isDatabaseContent(blob.value) });
   };
 
   const putChecksum = (key: string, data: Uint8Array): Promise<Result<void, BlobstoreError>> => blobs.put(checksumKey(config.key, key), checksumDocument(data, signingKey === undefined ? undefined : { signingKey, key: config.key, objectKey: key }), { contentType: "application/json" });
@@ -264,7 +258,7 @@ export function createBackupBlobstore(config: Config, blobs: Blobstore, now: () 
       const downloaded = await download(key, pending, "Restore another version, or run backup.run again to write a new backup");
       if (isErr(downloaded)) return downloaded;
       if (downloaded.value === null) return err(failure("NOT_FOUND", `no backup at ${key}`));
-      await writeFile(restoreMarker(config.file), key);
+      await writeFile(restoreMarker(config.file), downloaded.value.database ? `${key}\n${DATABASE_LINE}` : key);
       return ok({ prepared: true as const, key, size: downloaded.value.size, file: pending });
     },
     async restoreWhenMissing(beforeCommit) {
@@ -272,7 +266,7 @@ export function createBackupBlobstore(config: Config, blobs: Blobstore, now: () 
       const downloaded = await download(config.key, config.file, startRemedy(config.key, config.versions), beforeCommit);
       if (isErr(downloaded)) throw new Error(downloaded.error.message, { cause: downloaded.error });
       if (downloaded.value === null) return { restored: false, key: config.key, size: 0 };
-      return { restored: true, key: config.key, ...downloaded.value };
+      return { restored: true, key: config.key, size: downloaded.value.size };
     },
     versions,
   };

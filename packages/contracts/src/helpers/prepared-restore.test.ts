@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -69,15 +69,18 @@ describe("applyPreparedRestore", () => {
     expect(rows(previous ?? "")).toBe(7);
   });
 
-  it("keeps the newest two replaced databases", () => {
+  it("keeps the newest three replaced databases and logs each removal", () => {
     const { dir, file, prepared } = fresh();
     database(file, 1);
-    for (const count of [2, 3, 4]) {
+    const logged: string[] = [];
+    for (const count of [2, 3, 4, 5, 6]) {
       database(prepared, count);
-      apply(file, prepared);
+      apply(file, prepared, { log: (message, details) => void logged.push(`${message} ${String(details["file"])}`) });
     }
-    expect(previousDatabases(dir).map((name) => rows(join(dir, name)))).toEqual([2, 3]);
-    expect(rows(file)).toBe(4);
+    expect(previousDatabases(dir).map((name) => rows(join(dir, name)))).toEqual([3, 4, 5]);
+    expect(rows(file)).toBe(6);
+    expect(logged).toHaveLength(2);
+    for (const line of logged) expect(line).toMatch(/removed.*\.previous-/);
   });
 
   it.each([
@@ -98,6 +101,45 @@ describe("applyPreparedRestore", () => {
     expect(existsSync(prepared)).toBe(false);
     expect(beside(dir, ".restore-rejected-")).toHaveLength(1);
     expect(previousDatabases(dir)).toEqual([]);
+  });
+
+  it("sets a prepared file with a header SQLite does not support aside", () => {
+    const { file, prepared } = fresh();
+    database(file, 3);
+    database(prepared, 2);
+    const damaged = readFileSync(prepared);
+    damaged[47] = 255;
+    writeFileSync(prepared, damaged);
+    expect(apply(file, prepared)).toMatchObject({ outcome: "rejected" });
+    expect(rows(file)).toBe(3);
+  });
+
+  describe.skipIf(process.platform === "win32" || process.getuid?.() === 0)("in a folder that can be written but not listed", () => {
+    it("goes on without a prepared file and logs it", () => {
+      const { dir, file, prepared } = fresh();
+      database(file, 3);
+      chmodSync(dir, 0o311);
+      const logged: string[] = [];
+      try {
+        expect(apply(file, prepared, { log: (message) => void logged.push(message) })).toEqual({ outcome: "none" });
+      } finally {
+        chmodSync(dir, 0o755);
+      }
+      expect(logged.join("\n")).toContain("cannot list");
+    });
+
+    it("refuses a prepared restore", () => {
+      const { dir, file, prepared } = fresh();
+      database(file, 3);
+      database(prepared, 2);
+      chmodSync(dir, 0o311);
+      try {
+        expect(() => apply(file, prepared)).toThrow(prepared);
+      } finally {
+        chmodSync(dir, 0o755);
+      }
+      expect(rows(file)).toBe(3);
+    });
   });
 
   it("sets a database without a table aside", () => {

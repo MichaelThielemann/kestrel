@@ -6,6 +6,7 @@ import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { ok } from "@michaelthielemann/kestrel/result";
 import { afterEach, describe, expect, it } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import { applyPendingRestore, createBackupBlobstore } from "./impl.ts";
 import module from "./module.ts";
 
 const dirs: string[] = [];
@@ -20,6 +21,15 @@ const blobs: Blobstore = {
   async move() { return ok(); },
   async list() { return ok([]); },
 };
+
+function memory(): Blobstore {
+  const held = new Map<string, Uint8Array>();
+  return {
+    ...blobs,
+    async put(key, data) { held.set(key, new Uint8Array(data)); return ok(); },
+    async get(key) { return ok(held.get(key) ?? null); },
+  };
+}
 
 function database(file: string, count: number): void {
   const db = new DatabaseSync(file);
@@ -37,12 +47,12 @@ function rows(file: string): number {
   }
 }
 
-function prepare(content: (pending: string) => void): { dir: string; file: string } {
+function prepare(content: (pending: string) => void, marker = "backups/db"): { dir: string; file: string } {
   const dir = mkdtempSync(join(tmpdir(), "kestrel-backup-prepared-"));
   dirs.push(dir);
   const file = join(dir, "app.db");
   content(`${file}.restore-pending`);
-  writeFileSync(`${file}.restore-marker`, "backups/db");
+  writeFileSync(`${file}.restore-marker`, marker);
   return { dir, file };
 }
 
@@ -74,11 +84,34 @@ describe("backup/blobstore start with a prepared restore", () => {
     const aside = readdirSync(dir).find((name) => name.includes(".restore-rejected-")) ?? "missing";
     expect(app.health).toMatchObject({ ok: true, note: expect.stringContaining(aside) as unknown });
     expect(app.logged.join("\n")).toContain("was not applied");
+    expect(app.logged.join("\n")).toContain("goes away with the next start");
     expect(readdirSync(dir).filter((name) => name.includes("restore-marker") || name.includes("restore-pending"))).toEqual([]);
   });
 
+  it.each([
+    ["a database", true],
+    ["a file of another kind", false],
+  ])("records at prepareRestore that the content is %s and demands a database only then", async (_name, isDatabase) => {
+    const dir = mkdtempSync(join(tmpdir(), "kestrel-backup-prepared-"));
+    dirs.push(dir);
+    const file = join(dir, "app.db");
+    if (isDatabase) database(file, 2);
+    else writeFileSync(file, "plain text content");
+    const store = memory();
+    const backup = createBackupBlobstore({ file, key: "backups/db", restoreOnStart: false, versions: 0 }, store);
+    expect((await backup.backup()).ok).toBe(true);
+    expect((await backup.prepareRestore()).ok).toBe(true);
+    rmSync(file);
+    writeFileSync(`${file}.restore-pending`, "other text");
+    if (isDatabase) await expect(applyPendingRestore(file)).rejects.toThrow(`${file}.restore-pending`);
+    else {
+      expect(await applyPendingRestore(file)).not.toBeNull();
+      expect(readFileSync(file, "utf8")).toBe("other text");
+    }
+  });
+
   it("refuses to start on a bad prepared file when there is no database, leaving it and its marker", async () => {
-    const { dir, file } = prepare((pending) => writeFileSync(pending, "not a database"));
+    const { dir, file } = prepare((pending) => writeFileSync(pending, "not a database"), "backups/db\nsqlite");
     await expect(boot(file)).rejects.toThrow(`${file}.restore-pending`);
     expect(readdirSync(dir).sort()).toEqual(["app.db.restore-marker", "app.db.restore-pending"]);
     expect(readFileSync(`${file}.restore-pending`, "utf8")).toBe("not a database");

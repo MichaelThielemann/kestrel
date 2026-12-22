@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { Worker } from "node:worker_threads";
 import type { Blobstore, BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { isDatabaseSaved } from "@michaelthielemann/kestrel-contracts/helpers/database-file";
-import { applyPreparedRestore, type PreparedRestoreOutcome } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
+import { applyPreparedRestore, type PreparedRestoreOptions, type PreparedRestoreOutcome } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { ModuleHealth } from "@michaelthielemann/kestrel/defineModule";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
@@ -285,10 +285,10 @@ export function restoreMarker(file: string): string {
   return `${file}.restore`;
 }
 
-/** Moves a database rebuilt by `prepareRestore` into place as `applyPreparedRestore` does and answers whether it did; `beforeSwap` runs before the old file is renamed, while the restore can still be applied again, and `report` gets the outcome. */
-export function applyPendingRestore(file: string, beforeSwap: () => void = () => {}, report: (outcome: PreparedRestoreOutcome) => void = () => {}): boolean {
+/** Moves a database rebuilt by `prepareRestore` into place as `applyPreparedRestore` does and answers whether it did; `beforeSwap` runs before the old file is renamed, while the restore can still be applied again, and `report` gets the outcome, `log` what is removed. */
+export function applyPendingRestore(file: string, beforeSwap: () => void = () => {}, report: (outcome: PreparedRestoreOutcome) => void = () => {}, log?: PreparedRestoreOptions["log"]): boolean {
   removeImage(partFile(restoreMarker(file)));
-  const result = applyPreparedRestore(file, restoreMarker(file), { beforeSwap });
+  const result = applyPreparedRestore(file, restoreMarker(file), { beforeSwap, ...(log === undefined ? {} : { log }) });
   report(result);
   return result.outcome === "applied";
 }

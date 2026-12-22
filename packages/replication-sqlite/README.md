@@ -82,8 +82,8 @@ The next start checks `<file>.restore` before it moves anything: it has to pass 
 One that fails is renamed to `<file>.restore-rejected-<time>`; the start goes on with the current database, logs
 an error and reports the note `restore-rejected`, and without a current database it is refused, naming the file.
 The replaced database is renamed to `<file>.previous-<time>` with its `-wal`, and a symlinked `<file>` is
-followed to its target. The newest two previous and two rejected files are kept, so the disk needs room for up to
-three databases besides the prepared file.
+followed to its target. The newest three previous and three rejected files are kept, so the disk needs room for up to
+four databases besides the prepared file.
 
 A snapshot is read asynchronously in chunks of 1 MiB, with the event loop running between them, into one
 buffer of the database's size; no other copy of the database or the WAL is held. Before it reads, the
