@@ -10,7 +10,9 @@ import { FakeCloudFoundry } from "../../../target-cloudfoundry/src/fakeCloudFoun
 import { FakeDroplets } from "../../../target-cloudfoundry/src/fakeDroplets.fixture.ts";
 import { writeBundle } from "../bundle.ts";
 import { s3Server } from "../fakeS3Server.fixture.ts";
-import { MemoryBucket } from "../memoryStore.ts";
+import { MemoryBucket, memoryStore } from "../memoryStore.ts";
+import { BUILT_RELEASE, seedStoredModel } from "./builtRelease.fixture.ts";
+import { CloudFoundryRun, RUN_LOCATION, RUN_PREFIXES } from "./cloudFoundryRun.fixture.ts";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
 const BUCKET = "kestrel-test";
@@ -149,4 +151,60 @@ describe("a deploy job in a clean container", () => {
       expect(refused.stderr).toContain("update.localBoot");
     }
   }, 180_000);
+  it("prepares and deploys from the bundle with the check of the stored data the built release gives: the release's boot report reaches the tool through update.localBoot", async () => {
+    const address = server.address();
+    const port = typeof address === "object" && address !== null ? address.port : 0;
+    const app = await CloudFoundryRun.create(memoryStore(bucket), { version: "6.0.0" });
+    try {
+      app.addRelease({ version: "6.0.1" });
+      writeFileSync(join(app.root, "releases", "6.0.1", "server.mjs"), BUILT_RELEASE);
+      await seedStoredModel(app.app, join(app.root, "releases", "6.0.1", "server.mjs"), join(base, "seeded.db"));
+      const project = join(base, "project");
+      const scope = join(project, "node_modules", "@michaelthielemann");
+      mkdirSync(scope, { recursive: true });
+      for (const [name, dir] of Object.entries({ "kestrel-ops": "ops", "kestrel-target-cloudfoundry": "target-cloudfoundry" })) symlinkSync(join(REPO, "packages", dir), join(scope, name), "dir");
+      writeFileSync(join(project, "package.json"), JSON.stringify({ name: "example-site", private: true, dependencies: { "@michaelthielemann/kestrel-ops": "*", "@michaelthielemann/kestrel-target-cloudfoundry": "*" } }));
+      const secret = (value: string) => ({ command: ["node", "-e", `process.stdout.write(${JSON.stringify(value)})`] });
+      const environment = {
+        production: true,
+        target: { adapter: "@michaelthielemann/kestrel-target-cloudfoundry", app: APP.name, org: "example-org", space: "dev", dir: "target", readyUrl: app.readyUrl, stopGraceSeconds: 0 },
+        storage: { bucket: BUCKET, endpoint: `http://127.0.0.1:${port}`, region: "us-east-1", forcePathStyle: true, requestChecksumCalculation: "WHEN_REQUIRED", credentials: { accessKeyId: secret("clean-container-key"), secretAccessKey: secret("clean-container-secret") } },
+        app: { replicaPrefix: RUN_PREFIXES.replica, mediaPrefix: RUN_PREFIXES.media, deliveryPrefix: RUN_PREFIXES.delivery, derivedPrefixes: [RUN_PREFIXES.derived] },
+        backups: { prefix: RUN_LOCATION },
+        update: { release: { dir: "releases/6.0.1" }, sealTimeoutSeconds: 2, syncWindowSeconds: 3, renderTimeoutSeconds: 3, readyTimeoutSeconds: 4, localBoot: { command: ["node", "server.mjs"], dir: ".", env: { DB: "{database}", PORT: "{port}" }, readyPath: "/ready", timeoutSeconds: 60 } },
+      };
+      writeFileSync(join(project, "kestrel.environments.json"), JSON.stringify({ environments: { prod: environment } }));
+      writeBundle(project, project, { localBootEnv: { EXTRA_WARNING: "from-host-facts" } });
+      const bundle = join(project, ".kestrel-ops");
+      const info = boundaryCast<{ release: { versions: Record<string, string> } }>(JSON.parse(readFileSync(join(bundle, "bundle.json"), "utf8")), "json");
+      info.release.versions = { "@michaelthielemann/kestrel": "6.0.1", "@michaelthielemann/kestrel-replication-sqlite": "6.0.1" };
+      writeFileSync(join(bundle, "bundle.json"), JSON.stringify(info, null, 2));
+      mkdirSync(join(bundle, "target"));
+      cpSync(bundle, join(app.root, ".kestrel-ops"), { recursive: true });
+      rmSync(project, { recursive: true, force: true });
+      const hook = join(base, "strip-types.mjs");
+      writeFileSync(hook, STRIP_TYPES);
+      const home = join(base, "home");
+      mkdirSync(home);
+      const env = { PATH: [app.cf.bin, dirname(process.execPath)].join(delimiter), HOME: home, CF_STUB_URL: app.cf.url };
+      const runner = join(app.root, ".kestrel-ops", "run.mjs");
+      const answers = join(base, "answers.json");
+      writeFileSync(answers, JSON.stringify({ "unsealed-stop": "accept", "database-check": "accept" }));
+      const call = (...args: string[]) => run(["--disable-warning=ExperimentalWarning", "--import", hook, runner, ...args, "--env", "prod", "--json"], env, app.root);
+
+      const refused = await call("update", "prepare", "--yes");
+      expect(refused.code).not.toBe(0);
+      expect(refused.stdout + refused.stderr).toContain("database-check");
+      expect(refused.stdout + refused.stderr).toContain("model-field-removed");
+      expect(refused.stdout + refused.stderr).toContain("from-host-facts");
+
+      const prepared = await call("update", "prepare", "--yes", "--answers", answers);
+      expect(prepared.code, prepared.stderr + prepared.stdout.slice(-1500)).toBe(0);
+      const deployed = await call("deploy", "--yes", "--answers", answers);
+      expect(deployed.code, deployed.stderr + deployed.stdout.slice(-2500)).toBe(0);
+      expect(JSON.parse(deployed.stdout)).toMatchObject({ state: "verified" });
+    } finally {
+      await app.dispose();
+    }
+  }, 240_000);
 });

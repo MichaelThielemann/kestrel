@@ -85,7 +85,8 @@ export function gateAccepted(data: Record<string, unknown> | undefined): Databas
 /**
  * The rehearsal check of `update prepare`: starts the release on the rehearsal copy, which already holds its storage
  * shape, and asks the same question as the gate about each finding. A refusal to start fails the check; so does an
- * unanswered question, and a failed check writes no receipt.  */
+ * unanswered question, and a failed check writes no receipt.
+ */
 export async function rehearseDatabase(ctx: UpdateContext, database: string): Promise<RehearsalCheck> {
   const result = await ctx.checkDatabase(database);
   if (result.refusal !== null) return { name: "database-check", ok: false, detail: `the release refuses to start on the migrated copy: ${result.refusal}` };

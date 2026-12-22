@@ -8,6 +8,7 @@ import { missingMethods, type Contract } from "./defineContract.ts";
 import { checkDataflow, checkDataflowCollecting } from "./dataflow.ts";
 import { configSchema, type KestrelConfig, type KestrelConfigInput } from "./defineConfig.ts";
 import { stepPrefix, type ContractLookup, type Deps, type EventEntry, type InstanceHealth, type Introspection, type ModuleDefinition, type ModuleHealth, type StepDescription, type StepDescriptions } from "./defineModule.ts";
+import { LOCAL_START_ENV } from "./bootReport.ts";
 import { moduleWarningChannel, type BootWarning, type UnwrittenOptionalReadWarning } from "./bootWarning.ts";
 import { eventsFromConfig, warnUnemittedEvents } from "./emits.ts";
 import { buildManifest, type Manifest } from "./describe.ts";
@@ -735,8 +736,9 @@ export async function boot(input: BootInput): Promise<Kestrel> {
     run,
     async start() {
       const started: { http?: AddressInfo } = {};
-      if (events.length > 0 && eventHook?.triggers?.event) stoppers.push(eventHook.triggers.event(instances.get(eventHook), events, run, logger));
-      if (crons.length > 0) cronStoppers.push(startCron(crons, run, logger, undefined, config.longRunThresholdMs));
+      const background = process.env[LOCAL_START_ENV] !== "1";
+      if (background && events.length > 0 && eventHook?.triggers?.event) stoppers.push(eventHook.triggers.event(instances.get(eventHook), events, run, logger));
+      if (background && crons.length > 0) cronStoppers.push(startCron(crons, run, logger, undefined, config.longRunThresholdMs));
       const http = config.http;
       if (http !== null) {
         server = createHttpServer(routes, run, logger, {

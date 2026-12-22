@@ -5,6 +5,9 @@ import type { BootWarning } from "./bootWarning.ts";
 /** The environment variable that makes a host write the report of its boot into the file it names. */
 export const BOOT_REPORT_ENV = "KESTREL_BOOT_REPORT";
 
+/** The environment variable that makes `start()` leave the scheduler and the event consumers off, so a start of a copy of the data runs nothing in the background. */
+export const LOCAL_START_ENV = "KESTREL_LOCAL_START";
+
 /** What a host writes into the file {@link BOOT_REPORT_ENV} names: the module warnings of its boot. */
 export interface BootReport {
   schema: 1;

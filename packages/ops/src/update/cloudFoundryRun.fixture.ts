@@ -201,7 +201,7 @@ export class CloudFoundryRun {
   private newest = "";
   private instanceOf: CloudFoundryRunOptions["instance"];
   private server: Server | null = null;
-  private readyUrl = "";
+  readyUrl = "";
 
   readonly store: ObjectStore;
 

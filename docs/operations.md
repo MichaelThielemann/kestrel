@@ -557,6 +557,11 @@ each warning that stops a deploy. A start that ends before it is ready refuses t
 migrations; a release that becomes ready without writing the report does too. `kestrel check --db <copy>` stays the
 check for developers and CI.
 
+Every local start of the release, for the content migrations and for the check, gets `KESTREL_LOCAL_START=1`, set by
+the tool after `localBoot.env`. With it `kestrel.start()` starts no scheduler and no event consumer, so no queue
+worker drains the copy's queue and no cron or event-triggered pipeline, such as one that sends mail or calls an
+outside service, runs on a copy of production data. Content migrations run at boot and are not affected.
+
 ### Interrupted runs
 
 The journal of a run lives in the backup location, one object per step, so any machine with access to it can

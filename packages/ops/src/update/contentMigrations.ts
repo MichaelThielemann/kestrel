@@ -10,6 +10,9 @@ import { fixedText, literal } from "../redact.ts";
 import { tables } from "../sqlite.ts";
 import type { UpdateContext } from "./types.ts";
 
+/** The variable every local start of the release gets, which makes the release start no scheduler and no event consumer. */
+export const LOCAL_START_ENV = "KESTREL_LOCAL_START";
+
 /** The table the content migrations record each applied migration in. */
 export const CONTENT_LEDGER = "content_migrations";
 
@@ -97,7 +100,7 @@ export interface LocalStartInput {
 /**
  * Starts the release on this machine through `update.localBoot`, with an environment of exactly the host's
  * `localBootEnv` and the `localBoot.env` values (placeholders `{database}`, `{blobs}`, `{port}` and `{build}` filled
- * in, `localBoot.env` winning, `extraEnv` last), never a variable of this process's environment, waits until it
+ * in, `localBoot.env` winning, `extraEnv` after it and {@link LOCAL_START_ENV} last), never a variable of this process's environment, waits until it
  * answers its ready path with 200 and stops it. Returns the milliseconds until ready; refuses with exit 1 when the
  * process ends before it is ready or is not ready in time.
  */
@@ -108,7 +111,7 @@ export async function startLocally(ctx: UpdateContext, boot: NonNullable<UpdateC
   const places = { database: input.database, blobs: input.blobsDir, port: String(port), build: `kestrel-ops-local-${ctx.runId}` };
   const env: Record<string, string> = { ...ctx.host.localBootEnv };
   for (const [name, value] of Object.entries(boot.env)) env[name] = fill(value, places);
-  Object.assign(env, input.extraEnv);
+  Object.assign(env, input.extraEnv, { [LOCAL_START_ENV]: "1" });
   const [command = "", ...args] = boot.command;
   const started = Date.now();
   const child = spawn(executable(command, dir), args.map((arg) => fill(arg, places)), { cwd: dir, env, stdio: ["ignore", "ignore", "pipe"] });

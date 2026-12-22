@@ -1,7 +1,8 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { BOOT_REPORT_ENV as CORE_ENV } from "@michaelthielemann/kestrel";
+import { BOOT_REPORT_ENV as CORE_ENV, LOCAL_START_ENV as CORE_LOCAL } from "@michaelthielemann/kestrel";
+import { LOCAL_START_ENV } from "./contentMigrations.ts";
 import { localBootCheck, BOOT_REPORT_ENV } from "./databaseBoot.ts";
 import { createUpdateHarness, type UpdateHarness } from "./harness.fixture.ts";
 
@@ -30,6 +31,12 @@ async function check(script: string) {
 describe("the check of a database copy by the local start of the release", { timeout: 30_000 }, () => {
   it("uses the variable the core hosts write the report for", () => {
     expect(BOOT_REPORT_ENV).toBe(CORE_ENV);
+  });
+
+  it("starts the release with the switch that keeps its scheduler and event consumers off", async () => {
+    expect(LOCAL_START_ENV).toBe(CORE_LOCAL);
+    const { run, database } = await check(SERVER(`writeFileSync(process.env.${BOOT_REPORT_ENV}, JSON.stringify({ schema: 1, warnings: [{ module: "probe", check: "env", message: String(process.env.${LOCAL_START_ENV}), stopsDeploy: true }] }));`));
+    expect((await run(database)).problems).toEqual([{ module: "probe", check: "env", message: "1" }]);
   });
 
   it("reads the warnings that stop a deploy from the report once the start is ready, and starts a copy", async () => {

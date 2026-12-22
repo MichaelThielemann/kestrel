@@ -1830,6 +1830,51 @@ describe("boot", () => {
     }
   });
 
+  it("starts no scheduler and no event consumer while KESTREL_LOCAL_START is 1, and starts both without it", async () => {
+    let ticks = 0;
+    let consumers = 0;
+    const mod = defineModule({
+      name: "local/step",
+      provides: [],
+      requires: [],
+      configSchema: z.object({}).strict(),
+      async setup() {
+        return {};
+      },
+      triggers: {
+        event: () => {
+          consumers++;
+          return () => {};
+        },
+      },
+      steps: () => ({ go: async (ctx: Context) => { ticks++; return ok(ctx); } }),
+      describe: () => ({ go: { summary: "count the run", reads: [], writes: [] } }),
+    });
+    const input = {
+      config: { modules: [{ use: "./local", config: {} }], triggers: [{ cron: "* * * * *", pipeline: "local" }, { event: "page.created", pipeline: "local" }], http: null },
+      modules: { "./local": mod },
+      pipelines: [definePipeline({ name: "local", steps: ["local.go"] })],
+      logger: silentLogger,
+    };
+    vi.useFakeTimers();
+    try {
+      for (const local of [true, false]) {
+        ticks = 0;
+        consumers = 0;
+        vi.stubEnv("KESTREL_LOCAL_START", local ? "1" : "");
+        vi.setSystemTime(new Date("2026-01-01T00:00:59.500Z"));
+        const instance = await boot(input);
+        await instance.start();
+        await vi.advanceTimersByTimeAsync(120_000);
+        await instance.stop();
+        expect({ local, ticks: ticks > 0, consumers }).toEqual(local ? { local, ticks: false, consumers: 0 } : { local, ticks: true, consumers: 1 });
+      }
+    } finally {
+      vi.unstubAllEnvs();
+      vi.useRealTimers();
+    }
+  });
+
   it("leaves no cron scheduler running after stop() when start() ran twice", async () => {
     let started = 0;
     const mod = defineModule({
