@@ -117,7 +117,7 @@ beyond the copy.
 
 A copy whose page changed after it began (another locale, an import) cannot be applied: the apply answers 409 stale
 with `details.pageChanged: true` and `details.base`, the snapshot of the revision the copy began from, so a caller
-without the right to read revisions can still merge in three ways. A revision that was pruned meanwhile gives
+without the right to read revisions can still merge in three ways. The apply right shows the working copy and the state it started from, as `base` in this refusal. A revision that was pruned meanwhile gives
 `base: null`, and the caller can only offer the two sides. The caller merges the copy against the page as it is now and saves the result with
 `saveCopy?rebaseOnto=<updatedAt of the page it merged against>`, which keeps the `expectedUpdatedAt` check of the copy
 and moves `baseUpdatedAt` and `baseRevisionId` to that page state; a page that changed again meanwhile answers 409
