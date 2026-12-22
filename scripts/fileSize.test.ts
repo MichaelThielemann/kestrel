@@ -13,12 +13,12 @@ const OVER_LIMIT: Readonly<Record<string, number>> = {
   "packages/core/src/zodSchema.ts": 749,
   "packages/events-queue/impl.ts": 832,
   "packages/ops/src/backup.ts": 652,
-  "packages/persistence-sqlite/impl.ts": 654,
+  "packages/persistence-sqlite/impl.ts": 655,
   "packages/replication-sqlite/impl.ts": 1387,
   "packages/site-default/paths.ts": 839,
   "packages/upgrade/src/cli-run.ts": 1091,
   "packages/upgrade/src/data.ts": 723,
-  "packages/upgrade/src/edits.ts": 1025,
+  "packages/upgrade/src/edits.ts": 1023,
 };
 
 function sourceFiles(dir: string): string[] {

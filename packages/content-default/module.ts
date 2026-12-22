@@ -16,6 +16,7 @@ import "@michaelthielemann/kestrel-contracts/authn";
 import "@michaelthielemann/kestrel-contracts/searchedFields";
 import { createContentDefault, LOCALE_CODE, SYSTEM_FIELDS, type ContentDefault } from "./impl.ts";
 import { expectStep } from "./expect.step.ts";
+import { acknowledgementProblems, acknowledgementShape } from "./model.ts";
 import { indexConfigProblems } from "./indexes.ts";
 import { assertSortableFields, filterNames, filterQuery, filterSpec, readFilter, sortValues, type FilterSpec } from "./list-filter.ts";
 import { checkLiveWhenWiring, liveWhenConfigProblems, type LiveWhenConfig } from "./live-when.ts";
@@ -42,14 +43,14 @@ export const configSchema = z
     trashRetentionDays: z.number().int().min(1).optional().describe("How many days content.trash and content.trashTranslation keep what they take out of a document before content.selectExpiredTrash selects it for content.purgeTrash; without it the module has no trash and those steps refuse to boot"),
     trashRecordsActor: z.boolean().default(false).describe("Whether the trash records who deleted an entry, as its id and username; off by default, so a trash entry names no one. Needs trashRetentionDays"),
     unfilteredPipelines: z.record(z.string(), z.array(z.string().min(1))).default({}),
+    ...acknowledgementShape,
   })
   .strict()
   .refine((config) => config.defaultLimit === undefined || config.defaultLimit <= config.maxLimit, { message: "defaultLimit must not exceed maxLimit", path: ["defaultLimit"] })
   .refine((config) => !config.trashRecordsActor || config.trashRetentionDays !== undefined, { message: "trashRecordsActor needs trashRetentionDays", path: ["trashRecordsActor"] })
   .superRefine((config, ctx) => {
-    const model: ContentModel = { types: boundaryCast<ContentModel["types"]>(config.types, "host") };
-    for (const problem of liveWhenConfigProblems(model, config)) ctx.addIssue({ code: "custom", path: problem.path, message: problem.message });
-    for (const problem of indexConfigProblems(model, config.indexes)) ctx.addIssue({ code: "custom", path: problem.path, message: problem.message });
+    const model: ContentModel = { types: boundaryCast<ContentModel["types"]>(config.types, "host"), ...(config.locales === undefined ? {} : { locales: config.locales }) };
+    for (const problem of [...liveWhenConfigProblems(model, config), ...indexConfigProblems(model, config.indexes), ...acknowledgementProblems(model, config)]) ctx.addIssue({ code: "custom", path: problem.path, message: problem.message });
   });
 
 type ContentInstance = ContentDefault & { maxLimit: number; defaultLimit: number; rejectNullRequired: boolean; liveWhen: LiveWhenConfig };
@@ -71,10 +72,7 @@ const FILTERED = new Set(["get", "list"]);
 const GUARDED = new Set(["set", "update", "removeTranslation", "markTranslationCurrent"]);
 const EXPECTED = "expectedUpdatedAt";
 
-interface WriteArgument {
-  type: string;
-  required: boolean;
-}
+type WriteArgument = { type: string; required: boolean };
 
 function writeArgument(verb: string, arg: string): WriteArgument {
   const { target, raw } = parseStepArgument(arg);
@@ -437,12 +435,13 @@ export default defineModule({
     const model: ContentModel = { types: boundaryCast<ContentModel["types"]>(config.types, "host") };
     if (config.locales !== undefined) model.locales = config.locales;
     if (config.defaultLocale !== undefined) model.defaultLocale = config.defaultLocale;
-    const created = await createContentDefault(model, deps.get(PERSISTENCE), Date.now, { rejectNullRequired: config.rejectNullRequired, indexes: config.indexes, ...(config.trashRetentionDays === undefined ? {} : { trashRetentionDays: config.trashRetentionDays, trashRecordsActor: config.trashRecordsActor }) });
+    const created = await createContentDefault(model, deps.get(PERSISTENCE), Date.now, { rejectNullRequired: config.rejectNullRequired, indexes: config.indexes, acknowledged: { renames: config.renames, dropped: config.dropped, droppedLocales: config.droppedLocales }, ...(config.trashRetentionDays === undefined ? {} : { trashRetentionDays: config.trashRetentionDays, trashRecordsActor: config.trashRecordsActor }) });
     return { ...created, maxLimit: config.maxLimit, defaultLimit: config.defaultLimit ?? config.maxLimit, rejectNullRequired: config.rejectNullRequired, liveWhen: { liveWhen: config.liveWhen, unfilteredPipelines: config.unfilteredPipelines } };
   },
 
   attach: (content, kestrel) => {
     checkLiveWhenWiring(kestrel, content.liveWhen);
+    for (const finding of content.modelFindings) kestrel.warn?.({ check: finding.check, message: finding.message, stopsDeploy: true });
   },
 
   steps: (content) => ({

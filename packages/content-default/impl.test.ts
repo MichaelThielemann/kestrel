@@ -8,6 +8,7 @@ import { createContext, type Context } from "@michaelthielemann/kestrel/context"
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, failure } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Result } from "@michaelthielemann/kestrel/result";
+import { MODEL_COLLECTION } from "./model.ts";
 import { createContentDefault, validateModel } from "./impl.ts";
 import module from "./module.ts";
 
@@ -67,7 +68,7 @@ describe("content/default", () => {
   it("passes a persistence conflict on a column that is no declared field through unchanged", async () => {
     const db = createFakePersistence();
     const conflict = failure("CONFLICT", "duplicate", { details: { field: "constructor" } });
-    const content = await createContentDefault({ types: { notes: { kind: "multi", fields: { text: "text" } } } }, { ...db, createOne: async () => err(conflict) });
+    const content = await createContentDefault({ types: { notes: { kind: "multi", fields: { text: "text" } } } }, { ...db, createOne: async (collection, data) => (collection === MODEL_COLLECTION ? db.createOne(collection, data) : err(conflict)) });
     expect(expectErr(await content.create("notes", { text: "x" }), "CONFLICT")).toBe(conflict);
   });
 

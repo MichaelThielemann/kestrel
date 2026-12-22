@@ -6,12 +6,14 @@ import { BASED_ON, CHANGED, numberOrNull, stampColumn, stampsOf, stateOf, type T
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { noteRead } from "@michaelthielemann/kestrel/reads";
 import type { Err } from "@michaelthielemann/kestrel/result";
-import type { Document, FieldType as StorageType, Filter, FindOptions, Persistence, PersistenceError, Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
+import type { Document, Filter, FindOptions, Persistence, PersistenceError, Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import { deepEqual } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { isGeneratedId } from "@michaelthielemann/kestrel-contracts/helpers/transfer";
 import type { ImportCheck } from "@michaelthielemann/kestrel-contracts/transferContext";
 import { collectionIndexes, type TypeIndexes } from "./indexes.ts";
+import { check, FIELD_STORAGE } from "./check.ts";
+import { loadModelPlan, MODEL_COLLECTION, refuseStoredValues, settleRenames, writeModel, type Acknowledgements, type ModelFinding } from "./model.ts";
 import { createContentTrash, TRASH_COLLECTION, type ContentTrash, type TrashOptions } from "./trash.ts";
 
 /** The members every document carries and the system sets: `id`, `createdAt`, `updatedAt`. A filter or sort may name them on any type. */
@@ -21,41 +23,7 @@ const RESERVED = SYSTEM_FIELDS;
 export const LOCALE_CODE = /^[A-Za-z0-9_-]+$/;
 /** The field names a content type may not declare: `sortable` and `filter` are step arguments of `content.list`. */
 export const RESERVED_FIELDS: ReadonlySet<string> = new Set(["sortable", "filter"]);
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-const ISO_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
-const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-/** The `persistence@2` type each content field type is stored as. */
-export const FIELD_STORAGE: Readonly<Record<FieldType, StorageType>> = { text: "string", richtext: "string", slug: "string", enum: "string", ref: "string", number: "number", date: "number", boolean: "boolean", json: "json" };
-
-function isCalendarDay(day: string): boolean {
-  const ms = Date.parse(day);
-  return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === day;
-}
-
-function check(def: FieldDefinition, value: unknown): { ok: true; value: unknown } | { ok: false; message: string } {
-  switch (def.type) {
-    case "text":
-    case "richtext":
-      return typeof value === "string" ? { ok: true, value } : { ok: false, message: "expected a string" };
-    case "slug":
-      if (typeof value !== "string") return { ok: false, message: "expected a string" };
-      return SLUG.test(value) ? { ok: true, value } : { ok: false, message: 'expected a slug like "my-page"' };
-    case "ref":
-      return typeof value === "string" && value !== "" ? { ok: true, value } : { ok: false, message: "expected a reference id" };
-    case "enum":
-      return typeof value === "string" && (def.options ?? []).includes(value) ? { ok: true, value } : { ok: false, message: `expected one of ${(def.options ?? []).join(", ")}` };
-    case "number":
-      return typeof value === "number" && Number.isFinite(value) ? { ok: true, value } : { ok: false, message: "expected a number" };
-    case "boolean":
-      return typeof value === "boolean" ? { ok: true, value } : { ok: false, message: "expected a boolean" };
-    case "date": {
-      const ms = typeof value === "number" ? value : typeof value === "string" && (ISO_DATE.test(value) || ISO_DATE_TIME.test(value)) && isCalendarDay(value.slice(0, 10)) ? Date.parse(value) : Number.NaN;
-      return Number.isFinite(ms) ? { ok: true, value: ms } : { ok: false, message: "expected an ISO date with offset or milliseconds" };
-    }
-    case "json":
-      return value !== undefined ? { ok: true, value } : { ok: false, message: "expected a value" };
-  }
-}
+export { FIELD_STORAGE };
 
 function hasLocalizedField(model: ContentModel): boolean {
   return Object.values(model.types).some((type) => Object.values(type.fields).some((raw) => contentFieldDefinition(raw).localized === true));
@@ -92,6 +60,7 @@ export function validateModel(model: ContentModel): void {
   for (const [name, type] of Object.entries(model.types)) {
     if (!/^[a-z][a-z0-9_]*$/.test(name)) throw new Error(`content/default: invalid type name "${name}"`);
     if (name === TRASH_COLLECTION) throw new Error(`content/default: type name "${name}" is reserved for the trash`);
+    if (name === MODEL_COLLECTION) throw new Error(`content/default: type name "${name}" is reserved for the stored content model`);
     for (const [field, raw] of Object.entries(type.fields)) {
       const def = contentFieldDefinition(raw);
       if (RESERVED.has(field) || field.startsWith("_") || field.includes("__")) throw new Error(`content/default: field name "${field}" of "${name}" is reserved – names starting with "_" belong to the system`);
@@ -153,7 +122,7 @@ export interface ImportWrites {
 export type { LocaleTranslationState, TranslationState, TranslationStates } from "./state.ts";
 
 /** `content@1` plus the {@link GuardedWrites}, {@link ImportWrites} and {@link TranslationStates} the steps of `content/default` use, and the {@link ContentTrash} when `trashRetentionDays` is configured. */
-export type ContentDefault = Content & { guarded: GuardedWrites; imports: ImportWrites; translations: TranslationStates; trash?: ContentTrash };
+export type ContentDefault = Content & { guarded: GuardedWrites; imports: ImportWrites; translations: TranslationStates; trash?: ContentTrash; modelFindings: readonly ModelFinding[] };
 
 /** Behaviour switches of `createContentDefault` that are not part of the `content@1` model. */
 export interface ContentDefaultOptions extends TrashOptions {
@@ -161,6 +130,8 @@ export interface ContentDefaultOptions extends TrashOptions {
   rejectNullRequired?: boolean;
   /** Secondary indexes per type, as lists of field names of the model (or `createdAt`, `updatedAt`). An index on a localized field is built for every locale. */
   indexes?: TypeIndexes;
+  /** What the project gave up on purpose: renamed and dropped fields, dropped types and locales. Keeps the comparison with the stored content model quiet about them. */
+  acknowledged?: Partial<Acknowledgements>;
 }
 
 export async function createContentDefault(model: ContentModel, db: Persistence, now: () => number = Date.now, options: ContentDefaultOptions = {}): Promise<ContentDefault> {
@@ -185,6 +156,8 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     Object.entries(typeOf(typeName).fields).map(([f, raw]) => [f, contentFieldDefinition(raw)] as [string, FieldDefinition]).filter(([, def]) => def.localized);
   const isTracked = (typeName: string): boolean => defaultLocale !== undefined && locales.length > 0 && localizedFieldsOf(typeName).length > 0;
 
+  const { plan, rows } = await loadModelPlan(db, model, options.acknowledged);
+
   for (const [name, type] of Object.entries(model.types)) {
     const schema: Schema = { createdAt: "number", updatedAt: "number" };
     for (const [field, raw] of Object.entries(type.fields)) {
@@ -199,9 +172,13 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
         schema[stampColumn(BASED_ON, locale)] = "number";
       }
     }
-    const prepared = await db.ensureCollection(name, schema, { indexes: collectionIndexes(model, name, options.indexes ?? {}) });
+    const retiredFields = (plan.retired.get(name) ?? []).filter((column) => !Object.hasOwn(schema, column));
+    const prepared = await db.ensureCollection(name, schema, { indexes: collectionIndexes(model, name, options.indexes ?? {}), retiredFields });
     if (isErr(prepared)) throw new Error(`content/default: cannot prepare collection "${name}": ${prepared.error.message}`);
   }
+  await refuseStoredValues(db, plan);
+  await settleRenames(db, plan, rows);
+  await writeModel(db, plan, rows);
 
   const validate = (typeName: string, data: Record<string, unknown>, mode: "create" | "update", localeOptions?: LocaleOptions): Validation => {
     const type = typeOf(typeName);
@@ -595,6 +572,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
       removeTranslation: (typeName, id, locale, options) => removeTranslationOf(typeName, id, locale, options?.expectedUpdatedAt),
     },
     ...(trash === undefined ? {} : { trash }),
+    modelFindings: plan.findings,
   };
   return api;
 }
