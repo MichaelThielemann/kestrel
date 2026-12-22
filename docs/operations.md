@@ -558,9 +558,11 @@ migrations; a release that becomes ready without writing the report does too. `k
 check for developers and CI.
 
 Every local start of the release, for the content migrations and for the check, gets `KESTREL_LOCAL_START=1`, set by
-the tool after `localBoot.env`. With it `kestrel.start()` starts no scheduler and no event consumer, so no queue
-worker drains the copy's queue and no cron or event-triggered pipeline, such as one that sends mail or calls an
-outside service, runs on a copy of production data. Content migrations run at boot and are not affected.
+the tool after `localBoot.env`. A host reads it and calls `start({ localStart: true })`, which starts no scheduler and no
+event consumer and logs a warning that says so: no queue worker drains the copy's queue and no cron or event-triggered
+pipeline, such as one that sends mail or calls an outside service, runs on a copy of production data. Content
+migrations run at boot and are not affected. A production manifest that sets the variable by mistake shows the warning at
+every start.
 
 ### Interrupted runs
 

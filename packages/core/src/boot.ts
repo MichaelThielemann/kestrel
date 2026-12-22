@@ -8,7 +8,6 @@ import { missingMethods, type Contract } from "./defineContract.ts";
 import { checkDataflow, checkDataflowCollecting } from "./dataflow.ts";
 import { configSchema, type KestrelConfig, type KestrelConfigInput } from "./defineConfig.ts";
 import { stepPrefix, type ContractLookup, type Deps, type EventEntry, type InstanceHealth, type Introspection, type ModuleDefinition, type ModuleHealth, type StepDescription, type StepDescriptions } from "./defineModule.ts";
-import { LOCAL_START_ENV } from "./bootReport.ts";
 import { moduleWarningChannel, type BootWarning, type UnwrittenOptionalReadWarning } from "./bootWarning.ts";
 import { eventsFromConfig, warnUnemittedEvents } from "./emits.ts";
 import { buildManifest, type Manifest } from "./describe.ts";
@@ -59,6 +58,12 @@ export interface StopResult {
   drained: boolean;
 }
 
+/** What {@link Kestrel.start} takes. */
+export interface StartOptions {
+  /** Starts neither the scheduler nor the event consumers, for a start of the release on a copy of the data; logs a warning that says so. Default false. */
+  localStart?: boolean;
+}
+
 export interface Kestrel extends Introspection {
   config: KestrelConfig;
   contracts: ContractLookup & { names(): string[] };
@@ -67,7 +72,7 @@ export interface Kestrel extends Introspection {
   triggers: Triggers;
   warnings: readonly BootWarning[];
   run(pipeline: string, input: ContextInput): Promise<RunResult>;
-  start(): Promise<{ http?: AddressInfo }>;
+  start(options?: StartOptions): Promise<{ http?: AddressInfo }>;
   stop(options?: StopOptions): Promise<StopResult>;
 }
 
@@ -734,9 +739,10 @@ export async function boot(input: BootInput): Promise<Kestrel> {
     observe: introspection.observe,
     health: introspection.health,
     run,
-    async start() {
+    async start(options: StartOptions = {}) {
       const started: { http?: AddressInfo } = {};
-      const background = process.env[LOCAL_START_ENV] !== "1";
+      const background = options.localStart !== true;
+      if (!background) logWarn(logger, "local start: scheduled and event-triggered pipelines are off");
       if (background && events.length > 0 && eventHook?.triggers?.event) stoppers.push(eventHook.triggers.event(instances.get(eventHook), events, run, logger));
       if (background && crons.length > 0) cronStoppers.push(startCron(crons, run, logger, undefined, config.longRunThresholdMs));
       const http = config.http;

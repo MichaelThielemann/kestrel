@@ -182,6 +182,7 @@ describe("a deploy job in a clean container", () => {
       mkdirSync(join(bundle, "target"));
       cpSync(bundle, join(app.root, ".kestrel-ops"), { recursive: true });
       rmSync(project, { recursive: true, force: true });
+      expect(parentsHoldNoModules(join(app.root, ".kestrel-ops"))).toBe(true);
       const hook = join(base, "strip-types.mjs");
       writeFileSync(hook, STRIP_TYPES);
       const home = join(base, "home");

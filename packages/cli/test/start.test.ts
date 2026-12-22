@@ -45,6 +45,15 @@ describe("kestrel start loads the project's core and nothing else", { timeout: 1
     expect(boundaryCast<{ schema: number; warnings: unknown[] }>(JSON.parse(readFileSync(report, "utf8")), "json")).toEqual({ schema: 1, warnings: [] });
   });
 
+  it("starts no scheduler and no event consumer and says so when KESTREL_LOCAL_START is 1", async () => {
+    const dir = await minimalCopy();
+    const result = await startAndStop([], { cwd: dir, env: { KESTREL_LOCAL_START: "1" } });
+    expect(result.started).toBe(true);
+    expect(result.stdout + result.stderr).toContain("scheduled and event-triggered pipelines are off");
+    const quiet = await startAndStop([], { cwd: dir, env: {} });
+    expect(quiet.stdout + quiet.stderr).not.toContain("scheduled and event-triggered pipelines are off");
+  });
+
   it("fails a broken boot with exit 1, names the host package that starts the project, and never imports its plugin", async () => {
     const dir = await minimalCopy();
     const trace = loadTrace(dir);

@@ -1830,9 +1830,10 @@ describe("boot", () => {
     }
   });
 
-  it("starts no scheduler and no event consumer while KESTREL_LOCAL_START is 1, and starts both without it", async () => {
+  it("starts no scheduler and no event consumer with start({ localStart: true }) and says so, and starts both without it", async () => {
     let ticks = 0;
     let consumers = 0;
+    const warnings: string[] = [];
     const mod = defineModule({
       name: "local/step",
       provides: [],
@@ -1854,23 +1855,23 @@ describe("boot", () => {
       config: { modules: [{ use: "./local", config: {} }], triggers: [{ cron: "* * * * *", pipeline: "local" }, { event: "page.created", pipeline: "local" }], http: null },
       modules: { "./local": mod },
       pipelines: [definePipeline({ name: "local", steps: ["local.go"] })],
-      logger: silentLogger,
+      logger: { ...silentLogger, warn: (message: string) => { warnings.push(message); } },
     };
     vi.useFakeTimers();
     try {
-      for (const local of [true, false]) {
+      for (const localStart of [true, false]) {
         ticks = 0;
         consumers = 0;
-        vi.stubEnv("KESTREL_LOCAL_START", local ? "1" : "");
+        warnings.length = 0;
         vi.setSystemTime(new Date("2026-01-01T00:00:59.500Z"));
         const instance = await boot(input);
-        await instance.start();
+        await instance.start({ localStart });
         await vi.advanceTimersByTimeAsync(120_000);
         await instance.stop();
-        expect({ local, ticks: ticks > 0, consumers }).toEqual(local ? { local, ticks: false, consumers: 0 } : { local, ticks: true, consumers: 1 });
+        expect({ localStart, ticks: ticks > 0, consumers }).toEqual(localStart ? { localStart, ticks: false, consumers: 0 } : { localStart, ticks: true, consumers: 1 });
+        expect(warnings.filter((message) => /scheduled and event-triggered pipelines are off/.test(message))).toHaveLength(localStart ? 1 : 0);
       }
     } finally {
-      vi.unstubAllEnvs();
       vi.useRealTimers();
     }
   });
