@@ -119,15 +119,6 @@ export function survivingParent(parentId: string | null, kept: ReadonlySet<strin
   return current;
 }
 
-async function countStored(db: Persistence): Promise<Result<number, PersistenceError> | null> {
-  try {
-    return await db.count(COPIES, {});
-  } catch (cause) {
-    if (cause instanceof Error && /unknown collection|no such table/.test(cause.message)) return null;
-    throw cause;
-  }
-}
-
 export async function createRevisionsDefault(config: RevisionsConfig, deps: RevisionsDeps): Promise<RevisionsDefault> {
   const { db, logger } = deps;
   const clock = deps.now ?? Date.now;
@@ -211,18 +202,17 @@ export async function createRevisionsDefault(config: RevisionsConfig, deps: Revi
     return ok({ inspected: rows.value.length, removed: removed.value });
   };
 
-  let copies: Copies | null = null;
-  if (config.workingCopies.length > 0) {
-    copies = await createCopies(db, config.maxSnapshotBytes, now);
-  } else {
-    const stored = await countStored(db);
-    if (stored === null) {
+  const stored = await createCopies(db, config.maxSnapshotBytes, now);
+  let copies: Copies | null = stored;
+  if (config.workingCopies.length === 0) {
+    const count = await db.count(COPIES, {});
+    if (isErr(count)) {
+      logWarn(logger, `revisions/default: working copies could not be counted while workingCopies is off: ${count.error.message}`, { code: count.error.code });
       copies = null;
-    } else if (isErr(stored)) {
-      logWarn(logger, `revisions/default: working copies could not be counted while workingCopies is off: ${stored.error.message}`, { code: stored.error.code });
-    } else if (stored.value > 0) {
-      copies = await createCopies(db, config.maxSnapshotBytes, now);
-      logWarn(logger, `revisions/default: ${stored.value} working ${stored.value === 1 ? "copy is" : "copies are"} stored but workingCopies is off; they stay until the option returns or their document is removed`, { copies: stored.value });
+    } else if (count.value > 0) {
+      logWarn(logger, `revisions/default: ${count.value} working ${count.value === 1 ? "copy is" : "copies are"} stored but workingCopies is off; they stay until the option returns or their document is removed`, { copies: count.value });
+    } else {
+      copies = null;
     }
   }
 

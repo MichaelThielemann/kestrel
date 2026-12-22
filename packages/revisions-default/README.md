@@ -115,8 +115,10 @@ answers `409`; `dropCopy` deletes it, in the apply pipeline inside the atomic gr
 that applies a copy records its revision under the person who applied it, and the copy's editors are not kept
 beyond the copy.
 
-A copy whose page changed after it began (another locale, an import) cannot be applied: the update behind the apply
-answers 409 stale. The caller merges the copy against the page as it is now and saves the result with
+A copy whose page changed after it began (another locale, an import) cannot be applied: the apply answers 409 stale
+with `details.pageChanged: true` and `details.base`, the snapshot of the revision the copy began from, so a caller
+without the right to read revisions can still merge in three ways. A revision that was pruned meanwhile gives
+`base: null`, and the caller can only offer the two sides. The caller merges the copy against the page as it is now and saves the result with
 `saveCopy?rebaseOnto=<updatedAt of the page it merged against>`, which keeps the `expectedUpdatedAt` check of the copy
 and moves `baseUpdatedAt` and `baseRevisionId` to that page state; a page that changed again meanwhile answers 409
 stale. An ordinary save never moves the base.
@@ -146,7 +148,7 @@ is decided once:
 `revisions.dropCopy:<c>?absorb=true` after the update of an offline page deletes its copy, unless the update only set
 the status. `revisions.markCopies:<c>` after a list adds `_workingCopy: true` to the items that have one in the
 locale of the request, and `revisions.listCopies:<c>` pages the copies themselves, so a filter for pages with a
-pending copy keeps its paging. Without `workingCopies` there is no table; with copies stored and the option off, the
+pending copy keeps its paging. Without `workingCopies` the table exists but stays empty; with copies stored and the option off, the
 boot logs their number, and `remove` still deletes them with the document.
 
 **Steps.** `revisions.record:<collection>` after `content.create`/`content.update`,
@@ -184,7 +186,7 @@ consumer wires those;
 |---|---|---|---|---|---|---|---|---|
 | `revisions.saveCopy:<arg>` | Store the payload as the working copy of the <arg> document in the locale of the run; the document stays as it is. A stale expectedUpdatedAt, the copy's own or the document's when none exists, answers 409 with the current copy. With rebaseOnto, the copy's base moves to the document as it is, once the caller merged against that state | `params.id`, `payload`, `identity?` | `result` | object ?locale: string, expectedUpdatedAt: integer, rebaseOnto: integer | { collection: string, documentId: string, locale: string, snapshot: object, bytes: number, updatedAt: number, baseUpdatedAt: number, baseRevisionId: string \| null, mine: boolean, … } | 400 missing id or expectedUpdatedAt, or a copy over maxSnapshotBytes (details.reason "tooLarge"); 404 no such document; 409 stale (details.reason "stale") | – | yes |
 | `revisions.readCopy:<arg>` | The working copy of one <arg> document and locale, or null; says whether the caller saved into it and names no one else | `params.id`, `identity?` | `result` | ?locale: string | object \| null | 400 missing id | – | yes |
-| `revisions.applyCopy:<arg>` | Put the working copy into the body and payload, as restore does, and require the update behind it to find the document as the copy began from it. expectedUpdatedAt must be the copy's updatedAt as the caller read it; with distinctEditor, a person who saved into the copy is refused | `params.id`, `identity?` | `body`, `payload`, `query`, `appliedCopy` | ?locale: string, expectedUpdatedAt: integer | – | 400 missing id or expectedUpdatedAt; 404 no working copy of this <arg>; 409 stale (details.reason "stale", with the current copy) or sameActor | – | yes |
+| `revisions.applyCopy:<arg>` | Put the working copy into the body and payload, as restore does, and require the update behind it to find the document as the copy began from it. expectedUpdatedAt must be the copy's updatedAt as the caller read it; with distinctEditor, a person who saved into the copy is refused | `params.id`, `identity?` | `body`, `payload`, `query`, `appliedCopy` | ?locale: string, expectedUpdatedAt: integer | – | 400 missing id or expectedUpdatedAt; 404 no working copy of this <arg>; 409 stale (details.reason "stale", with the current copy, or with pageChanged and the snapshot the copy began from) or sameActor | – | yes |
 | `revisions.dropCopy:<arg>` | Delete the working copy of one <arg> document and locale: the state applyCopy put on the context, else the state expectedUpdatedAt names, else whichever is stored; with absorb a save of content (not of the status alone) drops it | `params.id`, `payload`, `identity?`, `appliedCopy?` | – | ?locale: string, expectedUpdatedAt: integer | – | 400 missing id; 409 the copy was saved again since it was read | – | yes |
 | `revisions.keepLive:<arg>` | Refuse a write of <arg> to a locale whose stored status is live, unless it sets the status alone to a value that is not live; with origin=import it lets the write pass, and a copy left behind then meets the conflict check when it is applied | `params.id`, `payload` | – | ?locale: string | – | 409 details.reason "workingCopy": the locale is live | – | yes |
 | `revisions.markCopies:<arg>` | Add _workingCopy: true to the items of a <arg> list that have a working copy in the locale of the run | `result` | `result` | ?locale: string | { items?: object[], … } | – | – | yes |

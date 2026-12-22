@@ -17,6 +17,7 @@ import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { workingCopyProblems } from "./copies.attach.ts";
 import { COPIES } from "./copies.ts";
+import { ENTRIES } from "./impl.ts";
 import module, { configSchema, type Instance } from "./module.ts";
 
 const model: ContentModel = {
@@ -259,6 +260,21 @@ describe("revisions/default working copies: rebase", () => {
     expect((await apply(wired, "bob", id, Number(copy.updatedAt))).status).toBe(200);
   });
 
+  it("refuses an apply to a changed page with the snapshot the copy started from", async () => {
+    const { wired, id, copyAt, pageAt } = await changedPage();
+    const refused = await apply(wired, "bob", id, copyAt);
+    expect(refused.status).toBe(409);
+    expect(refused.details).toMatchObject({ reason: "stale", pageChanged: true, updatedAt: pageAt, base: { title: "Live" } });
+    expect(refused.details).not.toHaveProperty("copy");
+  });
+
+  it("answers without a base when the revision the copy started from is gone", async () => {
+    const { wired, id, copyAt } = await changedPage();
+    await wired.db.deleteMany(ENTRIES, {});
+    const refused = await apply(wired, "bob", id, copyAt);
+    expect(refused.details).toMatchObject({ pageChanged: true, base: null });
+  });
+
   it("keeps the base on an ordinary save and still checks the copy's updatedAt on a rebase", async () => {
     const { wired, id, copyAt, pageAt } = await changedPage();
     const plain = record((await save(wired, "alice", id, copyAt, { title: "Again", status: "published" })).result);
@@ -424,10 +440,11 @@ describe("revisions/default working copies: boot check", () => {
 });
 
 describe("revisions/default working copies: switched off", () => {
-  it("creates no table and wires no steps while workingCopies is empty", async () => {
+  it("keeps an empty table and wires no steps while workingCopies is empty", async () => {
     const wired = await wire({});
     expect(wired.revisions.copies).toBeNull();
-    await expect(wired.db.count(COPIES, {})).rejects.toThrow("unknown collection");
+    const count = await wired.db.count(COPIES, {});
+    expect(count.ok && count.value).toBe(0);
   });
 
   it("warns with the count when copies are stored and the option is off, and still drops them with their document", async () => {

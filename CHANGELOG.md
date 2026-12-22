@@ -467,14 +467,14 @@ section and later are checked against the rule reference.
   `applyCopy` require the `expectedUpdatedAt` of the copy as the caller read it and answer `409` with
   `details: { reason: "stale", updatedAt, copy }` otherwise; `applyCopy` then makes the update behind it require the
   `updatedAt` the copy began from, and with `?distinctEditor=true` refuses, with `details.reason: "sameActor"`, everyone
-  who saved into the copy (`saveCopy?distinctEditor=true` is what remembers them). `saveCopy?rebaseOnto=<updatedAt>` moves the
+  who saved into the copy (`saveCopy?distinctEditor=true` is what remembers them). An apply to a changed page answers 409 with `details.pageChanged` and the base snapshot (`null` once pruned). `saveCopy?rebaseOnto=<updatedAt>` moves the
   base of a copy to the page it was merged against, so a copy whose page changed can be applied after the merge. `keepLive` refuses, with
   `details.reason: "workingCopy"`, a write to a live locale unless it sets the status alone to a value that is not live;
   with `?origin=import` it lets the write pass. A booted pipeline that runs `content.update` or `content.set` of a
   listed collection without `keepLive` in front of it, in the same atomic group, stops the boot unless it applies a copy.
   A copy names nobody: `readCopy` says only whether the caller saved into it, and the table keeps the id of the last
   person who saved, for that and for the clean-up when an account is deleted, and the ids of all of them only where
-  `distinctEditor` is in use. `reassignAuthor` moves both. Without `workingCopies` the module creates no table and
+  `distinctEditor` is in use. `reassignAuthor` moves both. Without `workingCopies` the table stays empty and the module
   behaves as before; with copies stored and the option off, boot logs how many there are. A copy over
   `maxSnapshotBytes` is refused with `details.reason: "tooLarge"` and never stored empty.
 - `transfer-default`: an import pipeline runs `revisions.keepLive` of the save pipeline it mirrors with

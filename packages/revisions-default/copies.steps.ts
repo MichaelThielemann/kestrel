@@ -164,6 +164,13 @@ export function applyCopyStep(revisions: Instance) {
         if (saved !== null && isErr(saved)) return ctx.fail(saved.error);
         if (saved !== null && saved.value) return ctx.fail("CONFLICT", "revisions/default: the person who saved into the working copy cannot apply it", { reason: "sameActor" });
       }
+      const page = await stored(revisions, collection, id, where);
+      if (isErr(page)) return ctx.fail(page.error);
+      if (page.value !== null && page.value.updatedAt !== copy.value.baseUpdatedAt) {
+        const base = copy.value.baseRevisionId === null ? null : await revisions.read(collection, id, copy.value.baseRevisionId);
+        if (base !== null && isErr(base)) return ctx.fail(base.error);
+        return ctx.fail("CONFLICT", "revisions/default: the page changed since the working copy was started", { reason: "stale", pageChanged: true, updatedAt: page.value.updatedAt, base: base?.value?.snapshot ?? null });
+      }
       const fields: Record<string, unknown> = { ...copy.value.snapshot, ...(where === NO_LOCALE ? {} : { locale: where }) };
       return ok({ ...ctx, body: fields, payload: fields, query: { ...ctx.query, expectedUpdatedAt: copy.value.baseUpdatedAt }, appliedCopy: { updatedAt: copy.value.updatedAt } });
     },

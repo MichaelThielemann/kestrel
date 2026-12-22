@@ -333,7 +333,7 @@ export default defineModule({
       reads: ["params.id", "identity?"],
       writes: ["body", "payload", "query", "appliedCopy"],
       query: EXPECTED_QUERY,
-      errors: { 400: "missing id or expectedUpdatedAt", 404: `no working copy of this ${parseStepArgument(arg).target}`, 409: "stale (details.reason \"stale\", with the current copy) or sameActor" },
+      errors: { 400: "missing id or expectedUpdatedAt", 404: `no working copy of this ${parseStepArgument(arg).target}`, 409: "stale (details.reason \"stale\", with the current copy, or with pageChanged and the snapshot the copy began from) or sameActor" },
       atomicSafe: true,
     }),
     dropCopy: (arg: string) => ({
