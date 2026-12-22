@@ -373,6 +373,6 @@ describe("the media.stripStored step", () => {
     expect(description?.reads).toEqual([]);
     expect(description?.writes).toEqual(["result"]);
     expect(Object.keys(boundaryCast<{ properties: Record<string, unknown> }>(description?.input, "host").properties)).toEqual(["limit", "after"]);
-    expect(description?.output).toMatchObject({ required: ["ids", "unchanged", "failed", "counts", "next"] });
+    expect(description?.output).toMatchObject({ required: ["ids", "unchanged", "failed", "counts", "pending", "next"] });
   });
 });

@@ -890,6 +890,8 @@ section and later are checked against the rule reference.
 
 ### Fixed
 
+- `media-default`: the output schema of `media.stripStored` names `pending`, which every answer already carried, so the
+  served OpenAPI document and generated clients see the count the start-up warning tells operators to watch.
 - `events-queue`: `events.retryDead:one` refuses a row whose abandoned run is still going in this process, with a 409
   `RUN_ALIVE` (`details.reason` `run-alive`), instead of starting the same delivery a second time beside it;
   `events.retryDead:all` leaves such a row dead and requeues the others. Once the run has ended the row can be

@@ -9962,6 +9962,10 @@
                 "failed"
               ]
             },
+            "pending": {
+              "type": "integer",
+              "description": "originals in the library that media.stripStored has not looked at yet; run it again until this is 0"
+            },
             "next": {
               "type": [
                 "string",
@@ -9975,6 +9979,7 @@
             "unchanged",
             "failed",
             "counts",
+            "pending",
             "next"
           ]
         },
@@ -44174,6 +44179,10 @@
                     "failed"
                   ]
                 },
+                "pending": {
+                  "type": "integer",
+                  "description": "originals in the library that media.stripStored has not looked at yet; run it again until this is 0"
+                },
                 "next": {
                   "type": [
                     "string",
@@ -44187,6 +44196,7 @@
                 "unchanged",
                 "failed",
                 "counts",
+                "pending",
                 "next"
               ]
             },

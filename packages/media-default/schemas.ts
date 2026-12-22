@@ -37,8 +37,9 @@ export const STRIP_STORED_SCHEMA = {
     failed: { ...FAILURE_LIST, description: "the items it could not clean, with the reason; they stay as they were" },
     copyFailed: { ...FAILURE_LIST, description: "items in ids whose public copy could not be written; media.syncPublic writes it. Absent when none" },
     counts: { type: "object", properties: { scanned: { type: "integer" }, changed: { type: "integer" }, unchanged: { type: "integer" }, failed: { type: "integer" } }, required: ["scanned", "changed", "unchanged", "failed"] },
+    pending: { type: "integer", description: "originals in the library that media.stripStored has not looked at yet; run it again until this is 0" },
     next: { type: ["string", "null"], description: "the id to send as after for the next page, null when the walk reached the end of the library" },
   },
-  required: ["ids", "unchanged", "failed", "counts", "next"],
+  required: ["ids", "unchanged", "failed", "counts", "pending", "next"],
 };
 export const PUBLIC_SYNC_SCHEMA = { type: "object", properties: { written: { type: "number" }, removed: { type: "number" }, missing: { type: "number" } }, required: ["written", "removed", "missing"] };
