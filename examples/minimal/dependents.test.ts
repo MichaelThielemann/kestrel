@@ -170,7 +170,8 @@ async function bootExample(options: Options): Promise<Example> {
     definePipeline({ name: "speakerDependents", steps: ["delivery.markDependents:speakers"] }),
     definePipeline({ name: "lineupDependents", steps: ["delivery.markDependents:lineups"] }),
     definePipeline({ name: "staleStatus", steps: ["delivery.readStaleStatus"] }),
-    definePipeline({ name: "requeueRedirectCoverage", steps: ["delivery.servedPaths", "redirects.coveredPaths", "delivery.markPaths", "delivery.markWithheld:redirected"] }),
+    definePipeline({ name: "requeueRedirectCoverage", steps: ["delivery.markWithheld:redirected", "delivery.servedPaths", "redirects.coveredPaths", "delivery.markPaths"] }),
+    definePipeline({ name: "requeueGone", steps: ["delivery.markWithheld:gone"] }),
     definePipeline({ name: "buildCheck", steps: ["replication.checkRestored", "delivery.checkBuild"] }),
   );
   let triggers = [...configInput.triggers];
@@ -643,6 +644,7 @@ for (const redirectedFiles of ["keep", "remove"] as const) {
         const { token } = await seed(example);
         await settled(example);
         expect(page(example, "/info")).toContain("<h1>Info</h1>");
+        expect(await example.kestrel.run("requeueGone", { trigger })).toMatchObject({ status: 200 });
         await call(example, "setRedirects", { token, body: { rules: [{ from: "/info", to: "/programm" }] } });
         await call(example, "requeueRedirectCoverage");
         await settled(example);

@@ -99,7 +99,6 @@ function fakeRenderer(answers: Answers): Renderer {
   };
 }
 
-const logger: Logger = { step() {}, info() {}, error() {} };
 
 interface Options {
   redirectedFiles?: "keep" | "remove";
@@ -111,6 +110,8 @@ async function harness(options: Options = {}) {
   const { content, put } = fakeContent();
   const blobs = fakeBlobs();
   const db = options.db ?? createFakePersistence();
+  const infos: Array<{ message: string; data: Record<string, unknown> | undefined }> = [];
+  const logger: Logger = { step() {}, info: (message, data) => void infos.push({ message, data }), error() {} };
   const answers: Answers = { at: new Map(), perFormat: new Map(), failing: new Set(), version: 1, during: undefined, after: undefined };
   const events = { emit: async () => {}, on: () => () => {} };
   const clock = { at: 1_000_000 };
@@ -131,7 +132,7 @@ async function harness(options: Options = {}) {
   const drain = async () => {
     for (const docId of await marked()) expectOk(await delivery.republishOutput({ type: "pages", docId, locale: "" }));
   };
-  return { delivery, put, blobs, db, answers, clock, publish, pageFiles, row, marked, drain };
+  return { delivery, infos, put, blobs, db, answers, clock, publish, pageFiles, row, marked, drain };
 }
 
 const withheldPage = { id: "p1", slug: "old" };
@@ -540,5 +541,58 @@ describe("delivery/static: a withheld answer that is already outdated when it is
     expect(touches(null, change, self, "/old", null)).toBe(false);
     expect(touches([], change, self, null, "redirected")).toBe(true);
     expect(touches([], change, self, null, "gone")).toBe(false);
+  });
+});
+
+describe("delivery/static: marking by reason before the served paths are read", () => {
+  const points = ["before the reason marks", "between the reason marks and the served paths", "between the served paths and the path marks"] as const;
+  const cases = (["first publish", "move"] as const).flatMap((kind) => (["keep", "remove"] as const).flatMap((files) => (["added", "removed"] as const).flatMap((rule) => points.map((point) => [kind, files, rule, point] as const))));
+
+  it.each(cases)("settles a %s (%s) when the rule is %s and the render commits %s", async (kind, redirectedFiles, rule, point) => {
+    const h = await harness({ redirectedFiles });
+    h.put("p1", "old");
+    if (kind === "move") {
+      await h.publish("p1");
+      h.put("p1", "new");
+    }
+    const path = kind === "move" ? "/new" : "/old";
+    if (rule === "removed") h.answers.at.set(path, MOVED);
+    let release = () => {};
+    let arrive = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const reached = new Promise<void>((resolve) => {
+      arrive = resolve;
+    });
+    h.answers.after = async () => {
+      h.answers.after = undefined;
+      arrive();
+      await gate;
+    };
+    const publishing = h.publish("p1");
+    await reached;
+    if (rule === "removed") h.answers.at.clear();
+    else h.answers.at.set(path, MOVED);
+    const commitAt = async (at: (typeof points)[number]) => {
+      if (at !== point) return;
+      release();
+      await publishing;
+    };
+    await commitAt("before the reason marks");
+    expectOk(await h.delivery.markWithheld("redirected"));
+    await commitAt("between the reason marks and the served paths");
+    const { paths } = expectOk(await h.delivery.servedPaths());
+    await commitAt("between the served paths and the path marks");
+    expectOk(await h.delivery.markPaths(paths.filter((served) => h.answers.at.has(served))));
+    await h.drain();
+    expect(await h.marked()).toEqual([]);
+    expect(await h.row("p1")).toMatchObject({ state: rule === "added" ? "withheld" : "live", path });
+  });
+
+  it("logs how many outputs it marked", async () => {
+    const h = await publishedThenWithheld();
+    expectOk(await h.delivery.markWithheld("redirected"));
+    expect(h.infos).toContainEqual({ message: "delivery/static: marked the withheld outputs for a re-render", data: { reason: "redirected", marked: 1 } });
   });
 });

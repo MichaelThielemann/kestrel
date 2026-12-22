@@ -17792,32 +17792,9 @@
       "factory": true,
       "description": {
         "effect": "write",
-        "summary": "Mark every output withheld as <arg> for a re-render, also one a render still under way stores, and start it outside the request (adds `_markedWithheld: { marked }` to the result)",
-        "reads": [
-          "result?"
-        ],
-        "writes": [
-          "result._markedWithheld"
-        ],
-        "extendsOutput": {
-          "type": "object",
-          "properties": {
-            "_markedWithheld": {
-              "type": "object",
-              "properties": {
-                "marked": {
-                  "type": "integer"
-                }
-              },
-              "required": [
-                "marked"
-              ]
-            }
-          },
-          "required": [
-            "_markedWithheld"
-          ]
-        },
+        "summary": "Mark every output withheld as <arg> for a re-render, also one a render still under way stores, start it outside the request and log how many it marked",
+        "reads": [],
+        "writes": [],
         "errors": {
           "503": "the marks or their jobs could not be written"
         }

@@ -489,7 +489,9 @@ section and later are checked against the rule reference.
   a stored editor rule redirects.
 - `delivery-static`: the step `delivery.markPaths` marks the `live` and `error` outputs at the paths in `result.paths`
   for a re-render, `delivery.markWithheld:redirected` and `delivery.markWithheld:gone` every output withheld for that
-  reason, and `delivery.servedPaths` answers the paths of every live, failed and withheld output.
+  reason, and `delivery.servedPaths` answers the paths of every live, failed and withheld output. After a routing
+  change, run `delivery.markWithheld:redirected` before `delivery.servedPaths`, the path filter and
+  `delivery.markPaths`.
 - `content-default`: the declared content model is stored, one row per type in the collection `content_model`, and
   compared with the declared one at every start. A field that is no longer declared (`model-field-removed`, or
   `model-field-renamed` next to a new field of the same type), a changed `localized` flag, a locale or a type that

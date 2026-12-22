@@ -236,7 +236,7 @@ export default defineModule({
       return async (ctx: Context) => {
         const marked = await delivery.markWithheld(reason);
         if (isErr(marked)) return ctx.fail(marked.error);
-        return ok({ ...ctx, result: { ...previousResult(ctx), _markedWithheld: marked.value } });
+        return ok(ctx);
       };
     }),
     servedPaths: async (ctx: Context) => {
@@ -355,10 +355,9 @@ export default defineModule({
     },
     markWithheld: (reason: string) => ({
       effect: "write" as const,
-      summary: `Mark every output withheld as ${reason} for a re-render, also one a render still under way stores, and start it outside the request (adds \`_markedWithheld: { marked }\` to the result)`,
-      reads: ["result?"],
-      writes: ["result._markedWithheld"],
-      extendsOutput: { type: "object", properties: { _markedWithheld: MARKED }, required: ["_markedWithheld"] },
+      summary: `Mark every output withheld as ${reason} for a re-render, also one a render still under way stores, start it outside the request and log how many it marked`,
+      reads: [],
+      writes: [],
       errors: { 503: "the marks or their jobs could not be written" },
     }),
     servedPaths: {

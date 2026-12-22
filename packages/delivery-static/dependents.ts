@@ -9,7 +9,7 @@ import { chunks, idExcludes, transientOnly } from "./helpers.ts";
 import type { Runtime } from "./runtime.ts";
 
 export function createDependents(rt: Runtime) {
-  const { content, site, db, now, model, locales, deliveredTypes, deliveredLocales } = rt.env;
+  const { content, site, db, logger, now, model, locales, deliveredTypes, deliveredLocales } = rt.env;
   const { typeConfig, dbFailure, pagedRows } = rt.base;
 
   const markDependents: Delivery["markDependents"] = async (type, ids) => {
@@ -183,7 +183,9 @@ export function createDependents(rt: Runtime) {
     const outputs = new Set<string>();
     const listed = await markListed({ state: "withheld" }, (row) => row.withheld?.reason === reason, outputs);
     if (isErr(listed)) return listed;
-    return marked(outputs);
+    const done = await marked(outputs);
+    if (!isErr(done)) logger.info("delivery/static: marked the withheld outputs for a re-render", { reason, marked: done.value.marked });
+    return done;
   };
 
   const servedPaths: Delivery["servedPaths"] = async () => {
