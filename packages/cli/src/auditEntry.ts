@@ -20,13 +20,13 @@ function reasonOf(core: ProjectCore, err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-function recorder(kestrel: Kestrel): NonNullable<AuditedBoot["record"]> {
+function recorder(kestrel: Kestrel, thrown: () => string | undefined): NonNullable<AuditedBoot["record"]> {
   return async (event, accountId) => {
     const ran = await kestrel.run(RECORD_STEP, {
       trigger: { kind: "event", name: event },
       payload: { eventId: randomUUID(), event, at: Date.now(), identity: { id: "cli" }, params: { id: accountId } },
     });
-    return ran.status === 200 ? undefined : (ran.error ?? `status ${ran.status}`);
+    return ran.status === 200 ? undefined : (thrown() ?? ran.error ?? `status ${ran.status}`);
   };
 }
 
@@ -44,14 +44,21 @@ export async function bootAudited(
   uses: ReadonlySet<string>,
   pipelines: readonly PipelineDefinition[],
 ): Promise<AuditedBoot> {
-  const start = (wanted: ReadonlySet<string>, run: readonly PipelineDefinition[]): Promise<Kestrel> =>
-    core.boot({ config: { ...config, modules: config.modules.filter((entry) => wanted.has(entry.use)), triggers: [], http: null }, modules, pipelines: run, logger: core.silentLogger, root });
+  const start = (wanted: ReadonlySet<string>, run: readonly PipelineDefinition[], logger = core.silentLogger): Promise<Kestrel> =>
+    core.boot({ config: { ...config, modules: config.modules.filter((entry) => wanted.has(entry.use)), triggers: [], http: null }, modules, pipelines: run, logger, root });
   const audit = listed.find((entry) => stepPrefix(entry.module.name) === AUDIT_PREFIX);
   if (audit === undefined) return { kestrel: await start(uses, pipelines) };
+  let thrown: string | undefined;
+  const logger = {
+    ...core.silentLogger,
+    error(message: string, data?: Record<string, unknown>): void {
+      if (message === `pipeline "${RECORD_STEP}" step "${RECORD_STEP}" threw` && typeof data?.message === "string") thrown = data.message.replace(/\s+/g, " ");
+    },
+  };
   try {
     const needed = audit.module.requires.flatMap((contract) => moduleClosure(listed, contract.name));
-    const kestrel = await start(new Set([...uses, audit.use, ...needed]), [...pipelines, { name: RECORD_STEP, steps: [RECORD_STEP] }]);
-    return kestrel.steps.has(RECORD_STEP) ? { kestrel, record: recorder(kestrel) } : { kestrel };
+    const kestrel = await start(new Set([...uses, audit.use, ...needed]), [...pipelines, { name: RECORD_STEP, steps: [RECORD_STEP] }], logger);
+    return kestrel.steps.has(RECORD_STEP) ? { kestrel, record: recorder(kestrel, () => thrown) } : { kestrel };
   } catch (err) {
     if (err instanceof core.KestrelBootError && err.code === "instance-locked") throw err;
     const kestrel = await start(uses, pipelines);

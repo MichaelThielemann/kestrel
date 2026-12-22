@@ -1,5 +1,6 @@
 import { symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import { boot, silentLogger, type Kestrel, type RunResult } from "@michaelthielemann/kestrel";
 import { AUTHN, type Authn } from "@michaelthielemann/kestrel-contracts/authn";
@@ -9,14 +10,29 @@ import { CLI_DIR, copyProject, MINIMAL, removeDir, runWithInput, tempDir } from 
 
 const PASSWORD = "Correct-Horse-Battery-1";
 
-function project(label: string, mfa: { requireEnrollmentCode?: boolean } = {}): string {
+const WITHOUT_END_SESSIONS = `import multi from "@michaelthielemann/kestrel-authn-multi";
+export default {
+  ...multi,
+  name: "authn/custom",
+  async setup(config, deps) {
+    const { endSessions, ...rest } = await multi.setup(config, deps);
+    return rest;
+  },
+  steps: undefined,
+  describe: undefined,
+  attach: undefined,
+};
+`;
+
+function project(label: string, mfa: { requireEnrollmentCode?: boolean } = {}, options: { mfaDefaults?: Record<string, unknown>; authn?: string } = {}): string {
   const dir = tempDir(label);
   symlinkSync(join(CLI_DIR, "node_modules"), join(dir, "node_modules"), "dir");
   writeFileSync(join(dir, "package.json"), JSON.stringify({ type: "module" }));
+  writeFileSync(join(dir, "authn.js"), WITHOUT_END_SESSIONS);
   const modules = [
     { use: "@michaelthielemann/kestrel-persistence-sqlite", config: { file: "./data/kestrel.db" } },
-    { use: "@michaelthielemann/kestrel-authn-multi", config: { identifier: "username", minPasswordLength: 8, sessionTtlSeconds: 3600, bootstrap: { username: "admin", passwordHash: "scrypt$154f59bdfe2d034df7e9e4656a660413$5da171463df807a5e548951ba97f43f10af3b1992559e028c24fce6a65fe3664e410689a9ae565b1ff6b48d22c25a8d3652f06389dcbffd2d406b116148739fd", roles: ["admin"] } } },
-    { use: "@michaelthielemann/kestrel-mfa-totp", config: { secretKey: "ab".repeat(32), ...mfa } },
+    { use: options.authn ?? "@michaelthielemann/kestrel-authn-multi", config: { identifier: "username", minPasswordLength: 8, sessionTtlSeconds: 3600, bootstrap: { username: "admin", passwordHash: "scrypt$154f59bdfe2d034df7e9e4656a660413$5da171463df807a5e548951ba97f43f10af3b1992559e028c24fce6a65fe3664e410689a9ae565b1ff6b48d22c25a8d3652f06389dcbffd2d406b116148739fd", roles: ["admin"] } } },
+    { use: "@michaelthielemann/kestrel-mfa-totp", config: { secretKey: "ab".repeat(32), ...mfa }, ...(options.mfaDefaults === undefined ? {} : { defaults: { from: "host", values: options.mfaDefaults } }) },
   ];
   writeFileSync(join(dir, "kestrel.config.ts"), `export default { modules: ${JSON.stringify(modules)}, triggers: [], http: null };\n`);
   return dir;
@@ -145,6 +161,64 @@ describe("kestrel user reset-mfa", { timeout: 120_000 }, () => {
       expect(result.code).toBe(0);
       expect(result.stdout).toContain('"admin" had no second factor');
       expect(result.stdout).toMatch(/^enrollment code: \S+$/m);
+    } finally {
+      removeDir(dir);
+    }
+  });
+
+  it("honors requireEnrollmentCode when it comes from the entry's defaults", async () => {
+    const dir = project("mfa-defaults", {}, { mfaDefaults: { requireEnrollmentCode: true } });
+    try {
+      const result = await reset(dir);
+      expect(result.code).toBe(0);
+      expect(result.stdout).toMatch(/^enrollment code: \S+$/m);
+      expect(result.stdout).not.toContain("password alone");
+    } finally {
+      removeDir(dir);
+    }
+  });
+
+  it("does not call a setup that was never confirmed a second factor", async () => {
+    const dir = project("mfa-pending");
+    try {
+      expect((await runWithInput(["user", "set-password", "admin"], `${PASSWORD}\n`, dir)).code).toBe(0);
+      await withServer(dir, (server) => startSetup(server));
+      const result = await reset(dir);
+      expect(result.code).toBe(0);
+      expect(result.stdout).toContain('"admin" had no confirmed second factor; the pending setup is discarded');
+      expect(result.stdout).not.toContain("removed the second factor");
+    } finally {
+      removeDir(dir);
+    }
+  });
+
+  it("asks for endSessions only where the second factor is reset", async () => {
+    const dir = project("mfa-custom-authn", {}, { authn: "./authn.js" });
+    try {
+      const password = await runWithInput(["user", "set-password", "admin"], `${PASSWORD}\n`, dir);
+      expect(password.stderr).toBe("");
+      expect(password.code).toBe(0);
+      const result = await reset(dir);
+      expect(result.code).toBe(2);
+      expect(result.stderr).toContain("endSessions");
+      expect(result.stderr).toContain("nothing changed");
+    } finally {
+      removeDir(dir);
+    }
+  });
+
+  it("says that the factor may be gone when issuing the enrollment code fails", async () => {
+    const dir = project("mfa-half", { requireEnrollmentCode: true });
+    try {
+      await enrolled(dir);
+      const db = new DatabaseSync(join(dir, "data", "kestrel.db"));
+      db.exec("create trigger refuse before insert on mfa_factors begin select raise(abort, 'no room'); end");
+      db.close();
+      const result = await reset(dir);
+      expect(result.code).toBe(1);
+      expect(result.stdout).toBe("");
+      expect(result.stderr).toContain("the second factor may already be removed");
+      expect(result.stderr).toContain("run the command again");
     } finally {
       removeDir(dir);
     }

@@ -14,13 +14,13 @@ const AUDIT_USE = "@michaelthielemann/kestrel-audit-persistence";
 
 type Entry = { use: string; config: Record<string, unknown> };
 
-const customAudit = (steps: string): string => `import { z } from "zod";
+const customAudit = (steps: string, members = ""): string => `import { z } from "zod";
 export default {
   name: "audit/custom",
   provides: [],
   requires: [],
   configSchema: z.object({}),
-  setup: () => ({}),
+  setup: () => ({}),${members}
   steps: () => ({ ${steps} }),
   describe: () => ({ ${steps === "" ? "" : `record: { effect: "write", summary: "Fails", reads: [], writes: [] }`} }),
 };
@@ -32,6 +32,9 @@ function project(label: string, extra: readonly Entry[]): string {
   writeFileSync(join(dir, "package.json"), JSON.stringify({ type: "module" }));
   writeFileSync(join(dir, "failing-audit.js"), customAudit(`record: (ctx) => ctx.fail("TRANSIENT", "the audit store is full")`));
   writeFileSync(join(dir, "other-audit.js"), customAudit(""));
+  writeFileSync(join(dir, "throwing-audit.js"), customAudit(`record: () => { throw new Error("the audit disk is gone"); }`));
+  writeFileSync(join(dir, "silent-audit.js"), customAudit(`record: () => new Promise(() => {})`));
+  writeFileSync(join(dir, "stuck-audit.js"), customAudit(`record: (ctx) => ({ ok: true, value: ctx })`, `\n  teardown: () => new Promise(() => {}),`));
   const modules = [
     { use: PERSISTENCE_USE, config: { file: "./data/kestrel.db" } },
     { use: AUTHN_USE, config: { identifier: "username", minPasswordLength: 8, sessionTtlSeconds: 3600, bootstrap: { username: "admin", passwordHash: "scrypt$154f59bdfe2d034df7e9e4656a660413$5da171463df807a5e548951ba97f43f10af3b1992559e028c24fce6a65fe3664e410689a9ae565b1ff6b48d22c25a8d3652f06389dcbffd2d406b116148739fd", roles: ["admin"] } } },
@@ -83,7 +86,7 @@ describe("kestrel user audit entry", { timeout: 120_000 }, () => {
         const result = await run(dir);
         expect(result.code).toBe(0);
         expect(result.stderr).toBe("");
-        expect(result.stdout).toContain("; recorded in the audit log\n");
+        expect(result.stdout).toContain("\nrecorded in the audit log\n");
         const { rows, accountId } = await stored(dir);
         expect(rows).toHaveLength(1);
         const [row] = rows;
@@ -118,6 +121,45 @@ describe("kestrel user audit entry", { timeout: 120_000 }, () => {
         expect(result.stdout).not.toContain("audit");
         expect(result.stderr).toContain(`${done}, but no audit entry was written: `);
         expect(result.stderr).not.toContain("boot failed");
+      } finally {
+        removeDir(dir);
+      }
+    });
+  }
+
+  for (const { command, run, done } of COMMANDS) {
+    it(`${command} names what the audit module threw`, async () => {
+      const dir = project("audit-throws", [{ use: "./throwing-audit.js", config: {} }]);
+      try {
+        const result = await run(dir);
+        expect(result.code).toBe(0);
+        expect(result.stderr).toContain(`${done}, but no audit entry was written: the audit disk is gone`);
+      } finally {
+        removeDir(dir);
+      }
+    });
+
+    it(`${command} prints its result and gives up on an audit entry that never settles`, async () => {
+      const dir = project("audit-silent", [{ use: "./silent-audit.js", config: {} }]);
+      try {
+        const result = await run(dir);
+        expect(result.code).toBe(0);
+        expect(result.stdout).toContain("sessions are ended");
+        if (command === "reset-mfa") expect(result.stdout).toMatch(/^enrollment code: \S+$/m);
+        expect(result.stderr).toContain(`${done}, but no audit entry was written: the audit module did not answer within 5 s`);
+      } finally {
+        removeDir(dir);
+      }
+    });
+
+    it(`${command} prints its result and gives up on modules that never shut down`, async () => {
+      const dir = project("audit-stuck", [{ use: "./stuck-audit.js", config: {} }]);
+      try {
+        const result = await run(dir);
+        expect(result.code).toBe(0);
+        expect(result.stdout).toContain("recorded in the audit log");
+        if (command === "reset-mfa") expect(result.stdout).toMatch(/^enrollment code: \S+$/m);
+        expect(result.stderr).toContain("the modules did not shut down within 5 s");
       } finally {
         removeDir(dir);
       }

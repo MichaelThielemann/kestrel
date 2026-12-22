@@ -85,17 +85,20 @@ kestrel help [<command>] | kestrel --help | kestrel --version
   database file. The password is read without echo and asked twice on a terminal, or taken as the first
   line of standard input (`read -rs PW && printf '%s\n' "$PW" | kestrel user set-password admin; unset PW`);
   it is never an argument and is never printed or logged. It must meet the module's `minPasswordLength` and is
-  hashed in its `hashFormat`. The command boots only the module that provides `authn@1` and what it requires,
-  without triggers, replication or HTTP. The server must be stopped and the database file reachable from where
+  hashed in its `hashFormat`. The command boots only the module that provides `authn@1`, the audit module and
+  what they require, without triggers, replication or HTTP. The server must be stopped and the database file reachable from where
   the command runs: `persistence-sqlite` holds an instance lock on the file, and the command is refused with exit
   `1` while a running server holds it. The lock is never bypassed, so the command does not work inside a
   container that runs the server. With `replication-sqlite`, the command does not ship the changed file: a
   change made without the server shipping it afterwards is lost on the next restore from the replica, so use it
   only where the server process starts next and ships the file; an audit entry written by the command shares that
   fate. With an audit module in the project (`audit-persistence`), the command records the entry `user.passwordSet`
-  with `identityId` `cli`, the account's id in `params.id`, no `ip` and nothing else, and its output ends in
-  `recorded in the audit log`. An audit module that does not boot or cannot store the entry does not stop the
-  change: the command says on standard error that no entry was written and why, and still exits `0`. The
+  with `identityId` `cli`, the account's id in `params.id`, no `ip` and nothing else, and prints
+  `recorded in the audit log` after the result. An audit module that does not boot or cannot store the entry does
+  not stop the change: the command says on standard error that no entry was written and why, and still exits `0`.
+  It prints the result before it writes the entry, and waits at most 5 seconds for the entry and for the modules
+  to shut down. An audit module that cannot be imported, such as a package that is not installed, stops the
+  command with nothing changed. The
   account is found by its name or email as stored, ignoring case when that is unambiguous. Exit `0` done, `1`
   refused or failed, `2` usage or configuration error. A second factor stays as it is; `user reset-mfa` removes it.
   Where the server cannot be stopped, for example on Cloud Foundry, use the `recovery` option instead; see

@@ -6,7 +6,7 @@ export interface ListedModule {
   readonly module: ModuleDefinition;
 }
 
-/** The `use` of every module that provides the user module's contract, and of every module those need, in config order. */
+/** The `use` of every module that provides `contract`, and of every module those need, in config order. */
 export function moduleClosure(listed: readonly ListedModule[], contract: string): string[] {
   const wanted = new Set<string>();
   const visit = (name: string): void => {
