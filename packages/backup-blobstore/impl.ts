@@ -107,10 +107,22 @@ const DATABASE_LINE = "sqlite";
 
 const isDatabaseContent = (data: Uint8Array): boolean => Buffer.from(data.subarray(0, 16)).toString("latin1") === "SQLite format 3\0";
 
+async function holdsDatabase(file: string): Promise<boolean> {
+  const reader = await openDatabaseFile(file);
+  if (reader === null) return false;
+  try {
+    const head = new Uint8Array(16);
+    await reader.handle.read(head, 0, head.length, 0);
+    return isDatabaseContent(head);
+  } finally {
+    await reader.release();
+  }
+}
+
 /**
  * Moves a restore staged by `prepareRestore` into place as `applyPreparedRestore` does; null when
- * none was applied. It has to be a database only when `prepareRestore` staged one; otherwise any
- * non-empty file is taken. `beforeSwap` runs before the old file is renamed, while the restore can
+ * none was applied. It has to be a database when `prepareRestore` staged one or `file` is one;
+ * otherwise any non-empty file is taken. `beforeSwap` runs before the old file is renamed, while the restore can
  * still be applied again, `report` gets the outcome and `log` what is removed.
  */
 export async function applyPendingRestore(file: string, beforeSwap: () => void = () => {}, report: (outcome: PreparedRestoreOutcome) => void = () => {}, log?: PreparedRestoreOptions["log"]): Promise<{ key: string; size: number } | null> {
@@ -125,7 +137,7 @@ export async function applyPendingRestore(file: string, beforeSwap: () => void =
   }
   const [key = "", content] = (await readFile(marker, "utf8")).trim().split("\n");
   const size = (await stat(pending)).size;
-  const result = applyPreparedRestore(file, pending, { beforeSwap, databaseOnly: content === DATABASE_LINE, ...logged });
+  const result = applyPreparedRestore(file, pending, { beforeSwap, databaseOnly: content === DATABASE_LINE || (await holdsDatabase(file)), ...logged });
   report(result);
   await rm(marker, { force: true });
   return result.outcome === "applied" ? { key, size } : null;

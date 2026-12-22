@@ -91,8 +91,8 @@ so only a start on the same disk applies them. On an ephemeral disk, such as Clo
 instance with an empty disk: the staged restore is gone and `restoreOnStart` brings back the latest backup
 instead. Restore a deployed app there with `kestrel restore --backup <id>` of `kestrel-ops`.
 
-The next start checks the staged file before it moves anything: where `backup.restore` staged a SQLite database,
-it has to pass `quick_check` and hold a table; any other backup only has to hold something. A file that
+The next start checks the staged file before it moves anything: where `backup.restore` staged a SQLite database
+or `file` is one, the staged file has to pass `quick_check` and hold a table; otherwise it only has to hold something. A file that
 fails is renamed to `<file>.restore-rejected-<time>`; the start goes on with the current file, logs an error and
 shows a health note, and without a current file it is refused, naming the staged file. The replaced file is
 renamed to `<file>.previous-<time>` with its `-wal`, and a symlinked `<file>` is followed to its target. The newest

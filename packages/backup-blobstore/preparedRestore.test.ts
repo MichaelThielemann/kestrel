@@ -110,6 +110,15 @@ describe("backup/blobstore start with a prepared restore", () => {
     }
   });
 
+  it("keeps a healthy database when the prepared file lost its header and the marker names no database", async () => {
+    const { dir, file } = prepare((pending) => writeFileSync(pending, Buffer.alloc(4096)));
+    database(file, 3);
+    const app = await boot(file);
+    await app.stop();
+    expect(rows(file)).toBe(3);
+    expect(readdirSync(dir).filter((name) => name.includes(".restore-rejected-"))).toHaveLength(1);
+  });
+
   it("refuses to start on a bad prepared file when there is no database, leaving it and its marker", async () => {
     const { dir, file } = prepare((pending) => writeFileSync(pending, "not a database"), "backups/db\nsqlite");
     await expect(boot(file)).rejects.toThrow(`${file}.restore-pending`);
