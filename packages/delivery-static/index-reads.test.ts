@@ -9,7 +9,7 @@ import { err, failure, isErr, ok, type Result } from "@michaelthielemann/kestrel
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import { renderFailed } from "@michaelthielemann/kestrel-contracts/helpers/renderer";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
-import type { Renderer } from "@michaelthielemann/kestrel-contracts/renderer";
+import type { Renderer } from "@michaelthielemann/kestrel-contracts/renderer2";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { createPersistenceSqlite } from "@michaelthielemann/kestrel-persistence-sqlite/impl";
@@ -111,7 +111,7 @@ const pageRenderer = (failing: ReadonlySet<string>): Renderer => ({
   async render(input) {
     if (failing.has(input.id)) return err(renderFailed("renderer unavailable"));
     const body = typeof input.document.body === "string" ? input.document.body : "";
-    return ok({ data: `<html><body><nav>Menü</nav><main><h1>${String(input.document.title)}</h1>${body}</main></body></html>`, contentType: "text/html", extension: "html" });
+    return ok({ kind: "rendered", data: `<html><body><nav>Menü</nav><main><h1>${String(input.document.title)}</h1>${body}</main></body></html>`, contentType: "text/html", extension: "html" });
   },
 });
 

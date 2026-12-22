@@ -1,7 +1,7 @@
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { ObservedRead } from "@michaelthielemann/kestrel/reads";
 import type { OutputRef } from "./keys.ts";
-import type { ChangeRow, DeliveryError, Flight, StateRow } from "./types.ts";
+import type { ChangeRow, DeliveryError, Flight, StateRow, WithheldReason } from "./types.ts";
 import { CHANGES, CHANGE_KEEP, CHANGE_PAGE, CHANGE_PRUNE_EVERY, SEQUENCE, SEQUENCE_TRIES, STATE } from "./constants.ts";
 import { sequenceId, touches, transient } from "./helpers.ts";
 import type { Runtime } from "./runtime.ts";
@@ -59,12 +59,12 @@ export function createChanges(rt: Runtime) {
     return ok({ since: since.value });
   };
 
-  const overlapped = async (flight: Flight, self: OutputRef, reads: readonly ObservedRead[] | null, livePath: string | null): Promise<Result<boolean, DeliveryError>> => {
+  const overlapped = async (flight: Flight, self: OutputRef, reads: readonly ObservedRead[] | null, livePath: string | null, withheld: WithheldReason | null): Promise<Result<boolean, DeliveryError>> => {
     let last = sequenceId(flight.since);
     for (;;) {
       const page = await db.findMany<ChangeRow>(CHANGES, { id: { gt: last } }, { sort: { id: "asc" }, limit: CHANGE_PAGE });
       if (isErr(page)) return err(dbFailure(page.error));
-      for (const change of page.value.items) if (touches(reads, change, self, livePath)) return ok(true);
+      for (const change of page.value.items) if (touches(reads, change, self, livePath, withheld)) return ok(true);
       const tail = page.value.items.at(-1);
       if (page.value.items.length < CHANGE_PAGE || tail === undefined) break;
       last = tail.id;

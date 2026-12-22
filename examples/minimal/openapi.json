@@ -9763,6 +9763,9 @@
                     "errors": {
                       "type": "number"
                     },
+                    "withheld": {
+                      "type": "number"
+                    },
                     "redirects": {
                       "type": "object",
                       "properties": {
@@ -9841,7 +9844,8 @@
                     "documents",
                     "errors",
                     "live",
-                    "redirects"
+                    "redirects",
+                    "withheld"
                   ]
                 }
               }
@@ -9961,7 +9965,8 @@
                         "enum": [
                           "live",
                           "error",
-                          "draft"
+                          "draft",
+                          "withheld"
                         ]
                       },
                       "path": {
@@ -9974,6 +9979,53 @@
                         "type": [
                           "string",
                           "null"
+                        ]
+                      },
+                      "withheld": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "reason": {
+                                "type": "string",
+                                "enum": [
+                                  "redirected"
+                                ]
+                              },
+                              "target": {
+                                "type": "string"
+                              },
+                              "filesKept": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "reason",
+                              "target",
+                              "filesKept"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "reason": {
+                                "type": "string",
+                                "enum": [
+                                  "gone"
+                                ]
+                              },
+                              "filesKept": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "reason",
+                              "filesKept"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
                         ]
                       },
                       "publishedAt": {
@@ -10015,6 +10067,7 @@
                       "docId",
                       "locale",
                       "state",
+                      "withheld",
                       "updatedAt",
                       "stale",
                       "staleSince",

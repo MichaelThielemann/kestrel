@@ -37,17 +37,6 @@ export function createExportfiles(rt: Runtime) {
     },
   });
 
-  const publishedExists = async (): Promise<Result<boolean, DeliveryError>> => {
-    for (const type of deliveredTypes) {
-      for (const locale of locales.length > 0 ? locales : [undefined]) {
-        const page = await content.list(type, filterFor(type), { ...(locale === undefined ? {} : { locale }), limit: 1 });
-        if (isErr(page)) return err(transientOnly(page.error, "content@1"));
-        if (page.value.items.length > 0) return ok(true);
-      }
-    }
-    return ok(false);
-  };
-
   const indexFiles = createIndexFiles(
     { siteUrl, sitemap: config.sitemap, robots, llms: config.llms, prefix: config.prefix, precompress: config.precompress },
     {
@@ -68,7 +57,7 @@ export function createExportfiles(rt: Runtime) {
           if (isErr(visited)) return err(transientOnly(visited.error, "index export"));
           return ok();
         }),
-      publishedExists,
+      publishedExists: () => rt.orphans.publishedWithoutRow("withheld"),
       written: {
         read: async (file) => {
           const row = await db.findOne<StateRow>(STATE, { id: file });
@@ -136,5 +125,5 @@ export function createExportfiles(rt: Runtime) {
     return ok(requested.value !== null);
   };
 
-  return { filterFor, htmlKeyOf, candidateOf, publishedExists, indexFiles, isOutcome, readOutcome, recorded, exportIndexesNow, exportLlmsFullNow, recordIndexesRequest, indexesBehind };
+  return { filterFor, htmlKeyOf, candidateOf, indexFiles, isOutcome, readOutcome, recorded, exportIndexesNow, exportLlmsFullNow, recordIndexesRequest, indexesBehind };
 }

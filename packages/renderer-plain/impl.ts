@@ -1,5 +1,5 @@
 import { ok } from "@michaelthielemann/kestrel/result";
-import type { Renderer, RenderInput, RenderOutput } from "@michaelthielemann/kestrel-contracts/renderer";
+import type { Renderer, RenderInput, RenderOutcome } from "@michaelthielemann/kestrel-contracts/renderer2";
 
 export interface Config {
   titleField: string;
@@ -28,7 +28,7 @@ export function createRendererPlain(config: Config): Renderer {
     formats: () => ["html"],
     async render(input) {
       if (input.format !== "html") throw new Error(`renderer/plain: unsupported format "${input.format}"`);
-      return ok<RenderOutput>({ data: renderHtml(config, input), contentType: "text/html; charset=utf-8", extension: "html" });
+      return ok<RenderOutcome>({ kind: "rendered", data: renderHtml(config, input), contentType: "text/html; charset=utf-8", extension: "html" });
     },
   };
 }

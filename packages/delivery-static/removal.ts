@@ -3,7 +3,7 @@ import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { DeliveryError, PendingRemoval, StateRow, StatusRow } from "./types.ts";
 import { LOST_RENDER, MARKABLE, PATH_CHANGE, ROW_PAGE, STATE, STATUS } from "./constants.ts";
-import { keyFor, transientOnly } from "./helpers.ts";
+import { filesKept, keyFor, transientOnly, withheldWithoutFiles } from "./helpers.ts";
 import type { Runtime } from "./runtime.ts";
 
 export function createRemoval(rt: Runtime) {
@@ -30,7 +30,10 @@ export function createRemoval(rt: Runtime) {
     const filter: Filter = excludeId === undefined ? { path, state: { in: MARKABLE } } : { path, state: { in: MARKABLE }, id: { ne: excludeId } };
     const owners = await db.count(STATUS, filter);
     if (isErr(owners)) return err(dbFailure(owners.error));
-    return ok(owners.value > 0);
+    if (owners.value > 0) return ok(true);
+    const withheld = await db.findMany<StatusRow>(STATUS, { path, state: "withheld" }, { limit: ROW_PAGE });
+    if (isErr(withheld)) return err(dbFailure(withheld.error));
+    return ok(withheld.value.items.some((row) => row.id !== excludeId && filesKept(row)));
   };
 
   const keysUnderOwnPath = (row: Pick<StatusRow, "path" | "writtenKeys">): Record<string, string> | null => {
@@ -38,11 +41,11 @@ export function createRemoval(rt: Runtime) {
     if (path === null || row.writtenKeys === null) return null;
     return Object.values(row.writtenKeys).some((key) => underPath(key, path)) ? row.writtenKeys : null;
   };
-  const recordedKeys = (row: Pick<StatusRow, "path" | "writtenKeys">): Record<string, string> => (row.path === null ? {} : (keysUnderOwnPath(row) ?? legacyKeysFor(row.path)));
+  const recordedKeys = (row: Pick<StatusRow, "path" | "writtenKeys" | "withheld">): Record<string, string> => (row.path === null || withheldWithoutFiles(row) ? {} : (keysUnderOwnPath(row) ?? legacyKeysFor(row.path)));
 
-  const ownedKeys = async (row: Pick<StatusRow, "id" | "path" | "writtenKeys">): Promise<Record<string, string>> => {
+  const ownedKeys = async (row: Pick<StatusRow, "id" | "path" | "writtenKeys" | "withheld">): Promise<Record<string, string>> => {
     const path = row.path;
-    if (path === null) return {};
+    if (path === null || withheldWithoutFiles(row)) return {};
     const own = keysUnderOwnPath(row);
     if (own !== null) return own;
     const derived = legacyKeysFor(path);

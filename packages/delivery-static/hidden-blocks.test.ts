@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import { ok } from "@michaelthielemann/kestrel-contracts/errors";
-import type { Renderer } from "@michaelthielemann/kestrel-contracts/renderer";
+import type { Renderer } from "@michaelthielemann/kestrel-contracts/renderer2";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
@@ -55,7 +55,7 @@ function documentDump(): Renderer {
   return {
     formats: () => ["html"],
     async render(input) {
-      return ok({ data: `<pre>${JSON.stringify(input.document)}</pre>`, contentType: "text/html", extension: "html" });
+      return ok({ kind: "rendered", data: `<pre>${JSON.stringify(input.document)}</pre>`, contentType: "text/html", extension: "html" });
     },
   };
 }

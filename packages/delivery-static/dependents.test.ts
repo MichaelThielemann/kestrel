@@ -7,7 +7,7 @@ import type { EventData, Events } from "@michaelthielemann/kestrel-contracts/eve
 import type { Document, Filter, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { findManyOf } from "@michaelthielemann/kestrel-contracts/testing/findMany";
 import { renderFailed } from "@michaelthielemann/kestrel-contracts/helpers/renderer";
-import type { Renderer } from "@michaelthielemann/kestrel-contracts/renderer";
+import type { Renderer } from "@michaelthielemann/kestrel-contracts/renderer2";
 import { createFakePersistence, type FakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { createSiteDefault } from "@michaelthielemann/kestrel-site-default/impl";
@@ -109,7 +109,7 @@ function readingRenderer(content: Content) {
       await pause(input.id);
       if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
       const links = JSON.stringify(input.document._links ?? {});
-      return ok({ data: `<h1>${String(input.document.title)}</h1><p>${typeof settings?.title === "string" ? settings.title : ""}</p><ul>${names.join(",")}</ul><nav>${links}</nav>`, contentType: "text/html", extension: "html" });
+      return ok({ kind: "rendered", data: `<h1>${String(input.document.title)}</h1><p>${typeof settings?.title === "string" ? settings.title : ""}</p><ul>${names.join(",")}</ul><nav>${links}</nav>`, contentType: "text/html", extension: "html" });
     },
   };
   return {
@@ -338,7 +338,7 @@ describe("delivery/static dependencies: what a render records", () => {
   it("a render that did not read its own document through the instance is stored with unknown dependencies, with one warning per type", async () => {
     const db = createFakePersistence();
     const content = await createContentDefault(model, db);
-    const blind: Renderer = { formats: () => ["html"], render: async (input) => ok({ data: `<h1>${String(input.document.title)}</h1>`, contentType: "text/html", extension: "html" }) };
+    const blind: Renderer = { formats: () => ["html"], render: async (input) => ok({ kind: "rendered", data: `<h1>${String(input.document.title)}</h1>`, contentType: "text/html", extension: "html" }) };
     const h = await harness({ db, content, renderer: blind });
     const a = await h.page({ slug: "a", title: "A", status: "published" });
     const b = await h.page({ slug: "b", title: "B", status: "published" });
@@ -1277,7 +1277,7 @@ describe("delivery/static dependencies: the background loop", () => {
         expectOk(await content.get("settings", undefined, { locale: input.locale ?? "de" }));
         await new Promise((resolve) => setTimeout(resolve, 5));
         running -= 1;
-        return ok({ data: `<h1>${String(input.document.title)}</h1>`, contentType: "text/html", extension: "html" });
+        return ok({ kind: "rendered", data: `<h1>${String(input.document.title)}</h1>`, contentType: "text/html", extension: "html" });
       },
     };
     const h = await harness({ render: "background", db, content, renderer: slow });
@@ -1332,7 +1332,7 @@ describe("delivery/static dependencies: the background loop", () => {
         expectOk(await content.get("pages", input.id, { locale: input.locale ?? "de" }));
         expectOk(await content.get("settings", undefined, { locale: input.locale ?? "de" }));
         await new Promise((resolve) => setTimeout(resolve, 3));
-        return ok({ data: `<h1>${String(input.document.title)}</h1>`, contentType: "text/html", extension: "html" });
+        return ok({ kind: "rendered", data: `<h1>${String(input.document.title)}</h1>`, contentType: "text/html", extension: "html" });
       },
     };
     const one = await harness({ render: "background", db, content, blobs, renderer: counting });
@@ -1433,7 +1433,7 @@ describe("delivery/static dependencies: markAll, checkBuild and the recovery pas
     const renderer: Renderer = {
       formats: () => ["html", "json"],
       async render(input) {
-        return ok({ data: `<h1>${String(input.document.title)}</h1>`, contentType: "text/html", extension: input.format });
+        return ok({ kind: "rendered", data: `<h1>${String(input.document.title)}</h1>`, contentType: "text/html", extension: input.format });
       },
     };
     const wide = await harness({ db: fake, content, renderer, formats: ["html", "json"], render: "background" });
@@ -1523,7 +1523,7 @@ describe("delivery/static dependencies: markAll, checkBuild and the recovery pas
   it("readStaleStatus counts waiting, failed, rendering and unknown outputs and the oldest mark", async () => {
     const h = await harness();
     const ids = await seed(h);
-    expect(expectOk(await h.delivery.readStaleStatus())).toEqual({ stale: 0, failed: 0, rendering: 0, unknown: 0, oldestStaleAt: null, abandoned: 0, exports: { indexes: null, llmsFull: null }, undelivered: null, orphans: null });
+    expect(expectOk(await h.delivery.readStaleStatus())).toEqual({ stale: 0, failed: 0, rendering: 0, unknown: 0, oldestStaleAt: null, abandoned: 0, exports: { indexes: null, llmsFull: null }, undelivered: null, orphans: null, withheld: { redirected: 0, gone: 0, redirectedFiles: "keep", outputs: [] } });
     const kontakt = (await h.row(ids.kontakt))!;
     expectOk(await h.db.updateMany<StatusRow>(STATUS, { id: kontakt.id }, { depSet: null }));
     const before = Date.now();
@@ -2558,7 +2558,7 @@ describe("delivery/static dependencies: keys recorded before this version", () =
     const renderer: Renderer = {
       formats: () => ["html", "json"],
       async render(input) {
-        return ok({ data: `<h1>${String(input.document.title)}</h1>`, contentType: "text/html", extension: input.format });
+        return ok({ kind: "rendered", data: `<h1>${String(input.document.title)}</h1>`, contentType: "text/html", extension: input.format });
       },
     };
     const h1 = await harness({ db: fake, content, renderer, formats: ["html", "json"] });

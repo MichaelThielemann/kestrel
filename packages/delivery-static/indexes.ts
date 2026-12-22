@@ -164,7 +164,7 @@ export interface IndexFilesDeps {
   filterFor(type: string): Filter;
   /** Visits every candidate of `type` in pages. */
   candidates(type: string, visit: (page: IndexCandidate[]) => Promise<Result<void, KestrelError>>): Promise<Result<void, KestrelError>>;
-  /** Whether any document of a delivered type is published in any delivered locale. */
+  /** Whether a document of a delivered type is published in a delivered locale whose output is not withheld. */
   publishedExists(): Promise<Result<boolean, KestrelError>>;
   /** The sha256 (hex) of the `sitemap.xml` or `llms-full.txt` an export last wrote under the prefix, kept across restarts; `null` when none. */
   written: {

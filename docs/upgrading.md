@@ -948,6 +948,33 @@ logged as a warning with the collection and the duration. The file format is unc
 conversion: 6.x ignores the new indexes. [`contracts/persistence-v2`](#contracts-persistence-v2) lists the modules of the
 project that still name `persistence@1`.
 
+### renderer@2 replaces renderer@1
+
+`delivery-static` requires `renderer@2`, and `renderer-plain` provides it instead of `renderer@1`. A module of the
+project that provides or uses `renderer@1` fails the boot with a missing provider. Rebuild it against
+`@michaelthielemann/kestrel-contracts` 7: the contract lives in `@michaelthielemann/kestrel-contracts/renderer2`
+(the suite in `renderer2.contract.test`). `render()` answers `{ kind: "rendered", ... }` with the members of the old
+result, or `{ kind: "withheld", reason: "redirected", target }` or `{ kind: "withheld", reason: "gone" }` when the
+address is not shown as a page. A renderer of another author needs a release of its own.
+[`contracts/renderer-v2`](#contracts-renderer-v2) lists the modules of the project that still name `renderer@1`.
+
+### delivery-static: redirected and gone addresses
+
+A withheld answer is not a failure. The page gets the state `withheld`, is not retried, and leaves `sitemap.xml`,
+`llms.txt` and `llms-full.txt`. `PublishStatus` has the new member `withheld`, `delivery.readStaleStatus` answers
+`withheld: { redirected, gone, redirectedFiles, outputs }`, and `delivery.publishAll` counts `withheld`. Code that
+switches over the state of a page or compares these results literally needs the new members.
+
+The files of a redirected address stay as they are by default, so nothing changes at the address on a static host.
+Set `redirectedFiles: "remove"` in the module config when something in front of the files answers the redirect at
+once; the files go with the next render of each page. The files of a gone address are always removed.
+
+Pages that stand as failed at a redirected address from before 7.0 settle with one run of `delivery.retryStale`
+(the retry button for failed pages) once the site's renderer answers them as redirected. The status table gets one
+nullable column, `withheld`. After going back to 6.x, run `delivery.publishAll:<type>` for every delivered type, or save each withheld page. A
+"publish all" wired to `delivery.markAll` does not bring them back: 6.x marks no withheld row and creates none for a
+document that has one.
+
 ## Rule reference
 
 Every finding's `docs` field links to one of the anchors below.
@@ -964,6 +991,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`pipelines/mfa-check`](#pipelines-mfa-check) | load | auto / manual | `authn.login` without `mfa.check` right after it, with mfa-totp |
 | [`pipelines/identity-read-order`](#pipelines-identity-read-order) | boot | manual (error / warning) | a step that declares from 7.0 on that it reads `identity` or `token` before the step that writes it (error), or in a project where no step writes it (warning) |
 | [`contracts/persistence-v2`](#contracts-persistence-v2) | source | manual (error) | a module of the project that requires or optionally uses `persistence@1` |
+| [`contracts/renderer-v2`](#contracts-renderer-v2) | source | manual (error) | a module of the project that provides, requires or optionally uses `renderer@1` |
 | [`steps/effect`](#steps-effect) | source | manual (warning / error) | a step of a project module whose `describe()` entry declares no `effect`, or one other than `none`, `read` and `write` |
 | [`authn/password-hash`](#authn-password-hash) | load | manual | a three-part `scrypt$` hash in authn-single's `passwordHash` or authn-multi's `bootstrap.passwordHash` that checks no password or has further parts |
 | [`authn/hash-format`](#authn-hash-format) | load | none (info) | authn-multi without `hashFormat`, which writes `scrypt2` from 7.0.0 on |
@@ -1071,6 +1099,13 @@ no longer boot. The rule lists each module of the project's own files that requi
 `persistence@1`. Rebuild it against `@michaelthielemann/kestrel-contracts` 7 (see
 [persistence@2 replaces persistence@1](#persistence2-replaces-persistence1)); a module from another author needs a
 release of its own that does the same.
+
+#### contracts-renderer-v2
+From 7.0.0 on `delivery-static` requires `renderer@2`, so a module that provides only `renderer@1` can no longer serve
+it. The rule lists each module of the project's own files that provides, requires or optionally uses `renderer@1`.
+Rebuild it against `@michaelthielemann/kestrel-contracts` 7 (see
+[renderer@2 replaces renderer@1](#renderer2-replaces-renderer1)); a module from another author needs a release of its
+own that does the same.
 
 #### steps-effect
 From 7.0.0 on every `describe()` entry carries `effect`: `"none"` for a step that touches nothing beyond the run's

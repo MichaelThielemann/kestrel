@@ -2,20 +2,20 @@ import { randomUUID } from "node:crypto";
 import { publishedLocale } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
 import { omitHiddenBlocksIn } from "@michaelthielemann/kestrel-contracts/helpers/blocks";
 import { err, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
-import type { RenderInput, RenderOutput, RendererError } from "@michaelthielemann/kestrel-contracts/renderer";
+import type { RenderInput, RenderOutcome as RendererOutcome, RenderOutput, RendererError } from "@michaelthielemann/kestrel-contracts/renderer2";
 import { observeReads, type ObservedRead } from "@michaelthielemann/kestrel/reads";
 import { copyKeyOf, gzipBytes, isCompressible } from "./compress.ts";
 import { statusIdOf, type OutputRef } from "./keys.ts";
 import { STATUS } from "./constants.ts";
-import type { Delivery, DeliveryError, Flight, PublishStatus, RenderOutcome, StatusRow, Work } from "./types.ts";
-import { bytes, errorText, keyFor, reservedMatch, transientOnly } from "./helpers.ts";
+import type { Delivery, DeliveryError, Flight, PublishStatus, RenderOutcome, StatusRow, Withheld, Work } from "./types.ts";
+import { bytes, errorText, filesKept, keyFor, reservedMatch, transientOnly } from "./helpers.ts";
 import type { Runtime } from "./runtime.ts";
 
 export function createRender(rt: Runtime) {
   const { config, content, site, renderer, blobs, db, dependencies, locales, uploadedAssets, state } = rt.env;
   const { typeConfig, readRow } = rt.base;
 
-  const renderWithTimeout = async (input: RenderInput): Promise<Result<RenderOutput, RendererError> | "timeout"> => {
+  const renderWithTimeout = async (input: RenderInput): Promise<Result<RendererOutcome, RendererError> | "timeout"> => {
     const rendering = renderer.render(input);
     const settled = rendering.then(
       (value) => ({ value }),
@@ -39,12 +39,17 @@ export function createRender(rt: Runtime) {
     return winner.value;
   };
 
-  const renderFormats = async (type: string, id: string, locale: string | undefined, path: string, document: Record<string, unknown>): Promise<{ outputs: Array<{ format: string; output: RenderOutput }> } | { failure: string }> => {
+  const renderFormats = async (type: string, id: string, locale: string | undefined, path: string, document: Record<string, unknown>): Promise<{ outputs: Array<{ format: string; output: RenderOutput }> } | { withheld: Withheld } | { failure: string }> => {
     const outputs: Array<{ format: string; output: RenderOutput }> = [];
+    const answers: Withheld[] = [];
     for (const format of config.formats) {
       const rendered = await renderWithTimeout({ type, id, ...(locale === undefined ? {} : { locale }), path, format, document });
       if (rendered === "timeout") return { failure: `render timed out after ${dependencies.renderTimeoutSeconds}s` };
       if (isErr(rendered)) return { failure: rendered.error.message };
+      if (rendered.value.kind === "withheld") {
+        answers.push(rendered.value.reason === "gone" ? { reason: "gone" } : { reason: "redirected", target: rendered.value.target });
+        continue;
+      }
       for (const asset of rendered.value.assets ?? []) {
         const assetPath = asset.path.replace(/^\/+/, "");
         if (assetPath === "" || assetPath.split("/").some((p) => p === "..")) throw new Error(`delivery/static: invalid asset path ${JSON.stringify(asset.path)}`);
@@ -53,7 +58,10 @@ export function createRender(rt: Runtime) {
       }
       outputs.push({ format, output: rendered.value });
     }
-    return { outputs };
+    const [first] = answers;
+    if (first === undefined) return { outputs };
+    if (outputs.length > 0 || answers.some((answer) => answer.reason !== first.reason)) return { failure: `the formats disagree on whether ${path} is withheld` };
+    return { withheld: first };
   };
 
   const publishLocale = async (type: string, id: string, locale: string | undefined): Promise<Result<RenderOutcome, DeliveryError>> => {
@@ -120,7 +128,7 @@ export function createRender(rt: Runtime) {
     if (isErr(linked)) return err(transientOnly(linked.error, "site@1"));
     const doc = linked.value;
     const path = site.pathOf(type, doc, options);
-    const keptPath = before !== null && (before.state === "live" || before.state === "error") ? before.path : null;
+    const keptPath = before !== null && (before.state === "live" || before.state === "error" || (before.state === "withheld" && filesKept(before))) ? before.path : null;
     const failed = (message: string, work: Omit<Work, "failure" | "set">, reads: ObservedRead[]): Promise<Result<RenderOutcome, DeliveryError>> =>
       rt.commit.commit(flight, output, before, renderId, { state: "error", path: keptPath, error: message }, { ...work, set: { kind: "failure", reads }, failure: message });
     if (path === null) return rt.commit.commit(flight, output, before, renderId, { state: "error", path: null, error: "no public path" }, { renderPath: null, written: {}, set: { kind: "empty" }, failure: null });
@@ -132,6 +140,7 @@ export function createRender(rt: Runtime) {
     if (renderScope.result.status === "rejected") return failed(errorText(renderScope.result.reason), { renderPath: null, written: {} }, reads);
     const rendered = renderScope.result.value;
     if ("failure" in rendered) return failed(rendered.failure, { renderPath: null, written: {} }, reads);
+    if ("withheld" in rendered) return rt.commit.commit(flight, output, before, renderId, { state: "withheld", path, error: null, withheld: rendered.withheld }, { renderPath: null, written: {}, set: { kind: "none" }, failure: null });
 
     const written: Record<string, string> = {};
     const recorded = new Set(Object.values(before?.writtenKeys ?? {}));

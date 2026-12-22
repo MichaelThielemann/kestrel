@@ -5,7 +5,7 @@ import type { Content, ContentModel } from "@michaelthielemann/kestrel-contracts
 import { createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
 import { err, failure, ok } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
-import type { Renderer } from "@michaelthielemann/kestrel-contracts/renderer";
+import type { Renderer } from "@michaelthielemann/kestrel-contracts/renderer2";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { createSiteDefault } from "@michaelthielemann/kestrel-site-default/impl";
@@ -77,6 +77,7 @@ function rendererWith(script: string): Renderer {
     async render(input) {
       const html = input.format === "html";
       return ok({
+        kind: "rendered",
         data: html ? `<h1>${String(input.document.title)}</h1>` : "pdf bytes",
         contentType: html ? "text/html" : "application/pdf",
         extension: input.format,

@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { err, isErr, ok } from "@michaelthielemann/kestrel-contracts/errors";
+import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
+import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
 import { canonicalJson } from "./dependencies.ts";
 import { dependencyPrefix, scan, statusIdOf } from "./keys.ts";
-import type { Delivery, DependencyRow, StatusRow } from "./types.ts";
-import { ALL_OUTPUTS, DEPENDENCIES, MARKABLE, MARK_CHUNK, PAGE, STATUS } from "./constants.ts";
+import type { Delivery, DeliveryError, DependencyRow, StatusRow } from "./types.ts";
+import { ALL_OUTPUTS, DEPENDENCIES, MARKABLE, MARK_CHUNK, PAGE, REMARKABLE, STATUS, WITHHELD_CHANGE } from "./constants.ts";
 import { chunks, idExcludes, transientOnly } from "./helpers.ts";
 import type { Runtime } from "./runtime.ts";
 
@@ -89,7 +90,7 @@ export function createDependents(rt: Runtime) {
         if (isErr(listed)) return listed;
       }
     }
-    const marked = await rt.marking.markRows(own, MARKABLE);
+    const marked = await rt.marking.markRows(own, REMARKABLE);
     if (isErr(marked)) return marked;
     let total = marked.value;
     for (const [type, ids] of byType) {
@@ -131,6 +132,7 @@ export function createDependents(rt: Runtime) {
               path: null,
               writtenKeys: {},
               error: null,
+              withheld: null,
               publishedAt: null,
               updatedAt: at,
               version: 0,
@@ -152,5 +154,47 @@ export function createDependents(rt: Runtime) {
     return ok({ marked: dispatched.value });
   };
 
-  return { markDependents, markMoved, markAll };
+  const delivered = { type: { in: deliveredTypes }, locale: { in: deliveredLocales } };
+
+  const markListed = async (filter: Filter, keep: (row: StatusRow) => boolean, outputs: Set<string>) =>
+    pagedRows({ ...delivered, ...filter }, (rows) => {
+      for (const row of rows) if (keep(row)) outputs.add(row.id);
+      return ok();
+    });
+
+  const marked = async (outputs: ReadonlySet<string>): Promise<Result<{ marked: number }, DeliveryError>> => {
+    const count = await rt.marking.markRows([...outputs], REMARKABLE);
+    if (isErr(count)) return count;
+    return ok({ marked: count.value });
+  };
+
+  const markPaths: Delivery["markPaths"] = async (paths) => {
+    const outputs = new Set<string>();
+    for (const chunk of chunks([...new Set(paths)], MARK_CHUNK)) {
+      const listed = await markListed({ path: { in: chunk }, state: { in: MARKABLE } }, () => true, outputs);
+      if (isErr(listed)) return listed;
+    }
+    return marked(outputs);
+  };
+
+  const markWithheld: Delivery["markWithheld"] = async (reason) => {
+    const recorded = await rt.changes.recordChange(WITHHELD_CHANGE, [reason]);
+    if (isErr(recorded)) return recorded;
+    const outputs = new Set<string>();
+    const listed = await markListed({ state: "withheld" }, (row) => row.withheld?.reason === reason, outputs);
+    if (isErr(listed)) return listed;
+    return marked(outputs);
+  };
+
+  const servedPaths: Delivery["servedPaths"] = async () => {
+    const paths = new Set<string>();
+    const listed = await pagedRows({ ...delivered, state: { in: REMARKABLE }, path: { ne: null } }, (rows) => {
+      for (const row of rows) if (row.path !== null) paths.add(row.path);
+      return ok();
+    });
+    if (isErr(listed)) return listed;
+    return ok({ paths: [...paths] });
+  };
+
+  return { markDependents, markMoved, markAll, markPaths, markWithheld, servedPaths };
 }

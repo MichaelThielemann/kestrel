@@ -1,17 +1,17 @@
 import { err, isErr, ok } from "@michaelthielemann/kestrel-contracts/errors";
 import { logWarn } from "@michaelthielemann/kestrel/logger";
 import { INDEX_FILE_NAMES, isIndexFileName, readIndexFile } from "./indexes.ts";
-import { ALL_OUTPUTS, BUILD, ORPHANS, PAGE, RESTORE, RESUME_MIN_AGE_MS, ROW_PAGE, STATE, STATUS, INDEXES_OUTCOME, LLMS_FULL_OUTCOME, MARKABLE } from "./constants.ts";
-import { transient, transientOnly } from "./helpers.ts";
+import { ALL_OUTPUTS, BUILD, ORPHANS, PAGE, RESTORE, RESUME_MIN_AGE_MS, ROW_PAGE, STATE, STATUS, INDEXES_OUTCOME, LLMS_FULL_OUTCOME, MARKABLE, WITHHELD_LISTED } from "./constants.ts";
+import { filesKept, transient, transientOnly } from "./helpers.ts";
 import { Runtime } from "./runtime.ts";
 import { prepareEnv } from "./setup.ts";
-import type { Config, Delivery, DeliveryDeps, StateRow, StatusRow } from "./types.ts";
+import type { Config, Delivery, DeliveryDeps, StaleStatus, StateRow, StatusRow } from "./types.ts";
 
 export { STATUS, DEPENDENCIES, DEPENDENCY_SETS, STATE, CHANGES, OUTPUT_STALE, INDEXES_STALE, LLMS_STALE } from "./constants.ts";
 export { normalizeSiteUrl, pageUrl } from "./site-url.ts";
 export { INDEX_FILE_NAMES, INDEX_FILE_TYPES, isIndexFileName, type IndexFile, type IndexFileName } from "./indexes.ts";
 export { keyFor, reservedMatch } from "./helpers.ts";
-export type { Config, DependenciesConfig, Delivery, DeliveryDeps, DeliveryError, ExportOutcome, MovedPath, OutputTarget, PublishStatus, RowState, StaleStatus, State, StatusRow, TypeConfig, UndeliveredCount } from "./types.ts";
+export type { Config, DependenciesConfig, Delivery, DeliveryDeps, DeliveryError, ExportOutcome, MovedPath, OutputTarget, PublishStatus, RowState, StaleStatus, State, StatusRow, TypeConfig, UndeliveredCount, Withheld, WithheldOutput, WithheldReason, WithheldStatus } from "./types.ts";
 
 export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, now: () => number = Date.now): Promise<Delivery> {
   const rt = new Runtime(await prepareEnv(config, deps, now));
@@ -37,6 +37,7 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
       let documents = 0;
       let live = 0;
       let errors = 0;
+      let withheld = 0;
       for (let offset = 0; ; offset += PAGE) {
         const page = await content.list(type, {}, { limit: PAGE, offset });
         if (isErr(page)) return err(transientOnly(page.error, "content@1"));
@@ -47,11 +48,12 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
           for (const s of statuses.value) {
             if (s.state === "live") live += 1;
             if (s.state === "error") errors += 1;
+            if (s.state === "withheld") withheld += 1;
           }
         }
         if (page.value.items.length < PAGE) break;
       }
-      return ok({ documents, live, errors });
+      return ok({ documents, live, errors, withheld });
     },
     exportIndexes: rt.exportfiles.exportIndexesNow,
     exportLlmsFull: rt.exportfiles.exportLlmsFullNow,
@@ -64,6 +66,9 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
     markDependents: rt.dependents.markDependents,
     markMoved: rt.dependents.markMoved,
     markAll: rt.dependents.markAll,
+    markPaths: rt.dependents.markPaths,
+    markWithheld: rt.dependents.markWithheld,
+    servedPaths: rt.dependents.servedPaths,
     async checkBuild(build, databaseRestoredAt = null) {
       const stored = await db.findOne<StateRow>(STATE, { id: BUILD });
       if (isErr(stored)) return err(dbFailure(stored.error));
@@ -220,7 +225,17 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
       const undelivered = delivered.value === null || delivered.value.outputs.length === 0 ? null : { at: delivered.value.at, outputs: delivered.value.outputs };
       const orphans = await rt.orphans.readScan();
       if (isErr(orphans)) return orphans;
-      return ok({ stale, failed: failedCount, rendering, unknown, oldestStaleAt: oldest.value.items[0]?.staleAt ?? null, abandoned: state.abandoned, exports: { indexes: indexes.value, llmsFull: llmsFull.value }, undelivered, orphans: orphans.value });
+      const withheld: StaleStatus["withheld"] = { redirected: 0, gone: 0, redirectedFiles: config.redirectedFiles, outputs: [] };
+      const listed = await pagedRows({ state: "withheld", type: { in: deliveredTypes }, locale: { in: rt.env.deliveredLocales } }, (rows) => {
+        for (const row of rows) {
+          if (row.withheld === undefined || row.withheld === null || row.path === null) continue;
+          withheld[row.withheld.reason] += 1;
+          if (withheld.outputs.length < WITHHELD_LISTED) withheld.outputs.push({ type: row.type, docId: row.docId, locale: row.locale, path: row.path, ...row.withheld, filesKept: filesKept(row) });
+        }
+        return ok();
+      });
+      if (isErr(listed)) return listed;
+      return ok({ withheld, stale, failed: failedCount, rendering, unknown, oldestStaleAt: oldest.value.items[0]?.staleAt ?? null, abandoned: state.abandoned, exports: { indexes: indexes.value, llmsFull: llmsFull.value }, undelivered, orphans: orphans.value });
     },
     async close() {
       state.stopping = true;

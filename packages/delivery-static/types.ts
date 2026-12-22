@@ -4,7 +4,7 @@ import type { Content } from "@michaelthielemann/kestrel-contracts/content";
 import type { KestrelError, Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
-import type { Renderer } from "@michaelthielemann/kestrel-contracts/renderer";
+import type { Renderer, RenderWithheld } from "@michaelthielemann/kestrel-contracts/renderer2";
 import type { Site } from "@michaelthielemann/kestrel-contracts/site";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import type { ObservedRead } from "@michaelthielemann/kestrel/reads";
@@ -16,10 +16,20 @@ export type Config = z.output<typeof configSchema>;
 export type TypeConfig = Config["types"][string];
 export type DependenciesConfig = Config["dependencies"];
 
-export type State = "live" | "error" | "draft";
+export type State = "live" | "error" | "draft" | "withheld";
 export type RowState = State | "deleted";
 
 export type DeliveryError = KestrelError<"TRANSIENT">;
+
+type WithoutKind<T> = T extends unknown ? Omit<T, "kind"> : never;
+
+export type WithheldReason = RenderWithheld["reason"];
+
+/** Why the renderer does not show an address, and for `redirected` where it leads. */
+export type Withheld = WithoutKind<RenderWithheld>;
+
+/** `filesKept` says that the files of the last render are still stored under the address. */
+export type WithheldStatus = Withheld & { filesKept: boolean };
 
 /** A status row as stored. `version` is compared on every status write; `deleted` rows are tombstones and never leave this module. */
 export interface StatusRow extends Document {
@@ -31,6 +41,8 @@ export interface StatusRow extends Document {
   /** The blob key each format wrote for this row's live or error output; `null` when they are not recorded yet. */
   writtenKeys: Record<string, string> | null;
   error: string | null;
+  /** Set while `state` is `withheld`; a tombstone keeps it. */
+  withheld?: Withheld | null;
   publishedAt: number | null;
   updatedAt: number;
   version: number | null;
@@ -58,6 +70,8 @@ export interface PublishStatus {
   state: State;
   path: string | null;
   error: string | null;
+  /** `null` unless `state` is `withheld`. */
+  withheld: WithheldStatus | null;
   publishedAt: number | null;
   updatedAt: number;
   /** Marked for a re-render because something its last render read changed. */
@@ -110,7 +124,11 @@ export interface StaleStatus {
   undelivered: { at: number; outputs: UndeliveredCount[] } | null;
   /** The last scan for page outputs no status row owns: when it ran, how many paths it found and the first 20; `null` before the first scan. The scan only reports. */
   orphans: { at: number; count: number; paths: string[] } | null;
+  /** The withheld outputs by reason, the first 20 of them, and what `redirectedFiles` does with the files of a redirected address. */
+  withheld: { redirected: number; gone: number; redirectedFiles: Config["redirectedFiles"]; outputs: WithheldOutput[] };
 }
+
+export type WithheldOutput = { type: string; docId: string; locale: string; path: string } & WithheldStatus;
 
 export interface OutputTarget {
   type: string;
@@ -122,7 +140,7 @@ export interface Delivery {
   publish(type: string, id: string): Promise<Result<PublishStatus[], DeliveryError>>;
   unpublish(type: string, id: string): Promise<Result<number, DeliveryError>>;
   status(type: string, id: string): Promise<Result<PublishStatus[], DeliveryError>>;
-  publishAll(type: string): Promise<Result<{ documents: number; live: number; errors: number }, DeliveryError>>;
+  publishAll(type: string): Promise<Result<{ documents: number; live: number; errors: number; withheld: number }, DeliveryError>>;
   /** Writes sitemap.xml, robots.txt and llms.txt from the status rows and the published documents, and records the outcome. */
   exportIndexes(): Promise<Result<{ entries: number }, DeliveryError>>;
   /** Writes llms-full.txt from the stored HTML when `llms.full` is set, and records the outcome. */
@@ -131,6 +149,12 @@ export interface Delivery {
   markDependents(type: string, ids: readonly string[]): Promise<Result<{ marked: number }, DeliveryError>>;
   /** Marks the outputs of every delivered locale of every moved document, whichever of its locales moved, since each output embeds the paths of all locales; then marks every output whose last render linked to one of them at a path that changed. A move costs one render per delivered locale of each moved document. */
   markMoved(moves: readonly MovedPath[]): Promise<Result<{ marked: number }, DeliveryError>>;
+  /** Marks the `live` and `error` outputs of delivered types at one of `paths`. */
+  markPaths(paths: readonly string[]): Promise<Result<{ marked: number }, DeliveryError>>;
+  /** Marks every output of a delivered type that is withheld for `reason`, and every render still under way that ends withheld for it. */
+  markWithheld(reason: WithheldReason): Promise<Result<{ marked: number }, DeliveryError>>;
+  /** The paths of every `live`, `error` and `withheld` output of a delivered type and locale, each once. */
+  servedPaths(): Promise<Result<{ paths: string[] }, DeliveryError>>;
   /** Marks every output of a delivered type, creating a marked `draft` row for each document and locale without one. */
   markAll(type: string): Promise<Result<{ marked: number }, DeliveryError>>;
   /** Marks every output of every delivered type when `build` differs from the stored one or `databaseRestoredAt` names a restore not handled yet, then stores both. */
@@ -206,11 +230,7 @@ export interface StateRow extends Document {
   updatedAt: number | null;
 }
 
-export interface Target {
-  state: State;
-  path: string | null;
-  error: string | null;
-}
+export type Target = { path: string | null; error: string | null } & ({ state: Exclude<State, "withheld"> } | { state: "withheld"; withheld: Withheld });
 
 export type SetPlan = { kind: "none" } | { kind: "empty" } | { kind: "known"; reads: ObservedRead[]; rendererReads: ObservedRead[] } | { kind: "failure"; reads: ObservedRead[] };
 

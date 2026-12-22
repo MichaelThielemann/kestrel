@@ -1,6 +1,6 @@
 # delivery/static
 Static delivery with a publish status per document and locale. Requires `content@1`, `site@1`,
-`renderer@1` (the site's own renderer), `blobstore@1` (filesystem or S3) and
+`renderer@2` (the site's own renderer), `blobstore@1` (filesystem or S3) and
 `persistence@2`. `delivery.publish:<type>` after `content.create/update`: for every locale whose
 own `statusField` equals `publishedValue` the document (an empty field filled from the default
 locale only when the default locale's own values equal `publishedValue` too, `_translations`
@@ -10,7 +10,7 @@ path `site.pathOf` returns (default locale unprefixed unless `prefixPrimary`; a 
 set, is passed to `site@1` and its slug maps to `/`; without it the `site@1` provider's own rule applies,
 which for a routed type in `site-default` is the route's `home`, possibly none);
 other locales are removed. Outcome per
-locale in `delivery_publish_status` (`live` | `error` | `draft`, `path`, `error`, `publishedAt`); a render that fails before
+locale in `delivery_publish_status` (`live` | `error` | `draft` | `withheld`, `path`, `error`, `withheld`, `publishedAt`); a render that fails before
 it writes keeps the previous live output (a failed blob write can leave pages of earlier formats already replaced, see the render failure handling below), but a locale that is published yet has no public path
 (`state: "error"`, error `no public path`: it has no slug of its own in that locale, since a locale
 never takes another locale's slug, or `site.pathOf` answers `null` because another document holds the
@@ -57,7 +57,7 @@ owns. A page whose path equals or lies under one of them is not written; its sta
 `error` with `path <path> is reserved (<reserved>)`, and the previous live output (if any) stays. A
 renderer asset under a reserved path fails the same way, naming the asset's own path.
 Every `Delivery` method returns a `Result`; a failure is an `Err(KestrelError)`, never an exception.
-A render failure (`RENDER_FAILED` or `TRANSIENT` from `renderer@1`) is not a step failure: it is
+A render failure (`RENDER_FAILED` or `TRANSIENT` from `renderer@2`) is not a step failure: it is
 recorded on the status row as `state: "error"` with the message and the remaining locales are still
 published. Only wiring bugs throw (unknown type, unconfigured type, an asset path that is empty or contains a
 `..` segment).
@@ -78,12 +78,41 @@ published. Only wiring bugs throw (unknown type, unconfigured type, an asset pat
 | `delivery.requestIndexes` | – | – | TRANSIENT |
 | `delivery.resumeStale` | – | `result` | TRANSIENT |
 | `delivery.retryStale` | – | `result.retried` | TRANSIENT |
+| `delivery.markPaths` | `result.paths` | `result._markedPaths` | VALIDATION, TRANSIENT |
+| `delivery.markWithheld:<reason>` | – | `result._markedWithheld` | TRANSIENT |
+| `delivery.servedPaths` | – | `result` (`{ paths }`) | TRANSIENT |
 | `delivery.readStaleStatus` | – | `result` | TRANSIENT |
 | `delivery.readIndexFile:<file>` | – | `result` (the file) | NOT_FOUND (not exported), TRANSIENT |
 
 Status rows (`readStatus`, `_delivery`) also carry `stale` (marked for a re-render), `staleSince`, `staleFailed`
 (the re-render failed `dependencies.maxAttempts` times), `staleError` and `dependencies` (how many dependencies the
 last render recorded, `null` when they are unknown).
+
+## Withheld addresses
+
+`renderer@2` can answer that an address is not shown as a page: `{ kind: "withheld", reason: "redirected", target }`
+or `{ kind: "withheld", reason: "gone" }`. That is no failure. The row gets `state: "withheld"` and keeps `path`; it
+is not retried, and `sitemap.xml`, `llms.txt` and `llms-full.txt` leave it out. `withheld` on the row holds
+`{ reason, target }` or `{ reason }`, the status reads add `filesKept`. When one format is rendered and another
+withheld, or two formats give different reasons, the render fails.
+
+What happens to the files of the last render depends on the reason:
+
+- `gone`: they are removed.
+- `redirected`: with `redirectedFiles: "keep"` (default) they stay, so the address serves the last rendered state
+  until something in front of the files answers the redirect. They still belong to the row: unpublishing, moving or
+  rendering the page again removes or replaces them. With `redirectedFiles: "remove"` they are removed; use it when
+  the redirect is answered at once. A changed setting reaches a page with its next render.
+
+A withheld page is rendered again by `delivery.publish`, `delivery.markAll`, `delivery.checkBuild`, a move and
+`delivery.markWithheld:<reason>`, with `redirected` or `gone` as the reason. That step marks every output withheld for
+the reason, also one that a render still under way stores afterwards. `delivery.markPaths` marks the `live` and `error`
+outputs at the paths in `result.paths`. `delivery.servedPaths` answers the paths of every `live`, `error` and
+`withheld` output. With a step that filters `result.paths` in between, the three re-render the pages a routing change
+concerns.
+
+`delivery.readStaleStatus` answers `withheld: { redirected, gone, redirectedFiles, outputs }`, with `outputs` as the
+first 20 `{ type, docId, locale, path, reason, target, filesKept }` (`target` for `redirected` only).
 
 ## Publishing on save
 
@@ -528,7 +557,7 @@ still succeeds and answers `orphans: 0`. It answers `{ released, swept, dispatch
 `undelivered` listing `{ type, locale, count }` for the outputs this pass unpublished (`locale` is `""` on a site
 without locales). `delivery.retryStale` gives outputs that failed `maxAttempts` times new attempts.
 `delivery.readStaleStatus` answers `{ stale, failed, rendering, unknown, oldestStaleAt, abandoned, exports,
-undelivered, orphans }`, with `undelivered` as `{ at, outputs }` for the outputs unpublished since the delivered types or
+undelivered, orphans, withheld }`, with `undelivered` as `{ at, outputs }` for the outputs unpublished since the delivered types or
 locales last changed, or `null` when that change unpublished none, and `orphans` as `{ at, count, paths }` of the last
 orphan scan (see below), or `null` before the first one.
 
@@ -549,7 +578,7 @@ Not included: CDN invalidation, a sitemap index for more than 50 000 URLs.
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
-`@michaelthielemann/kestrel-delivery-static` – module `delivery/static`: provides no contract; requires `content@1`, `renderer@1`, `blobstore@1`, `persistence@2`, `site@1`; optional `events@1`.
+`@michaelthielemann/kestrel-delivery-static` – module `delivery/static`: provides no contract; requires `content@1`, `renderer@2`, `blobstore@1`, `persistence@2`, `site@1`; optional `events@1`.
 
 | Config | Type | Required | Default |
 |---|---|---|---|
@@ -560,6 +589,7 @@ Not included: CDN invalidation, a sitemap index for more than 50 000 URLs.
 | `fallback` | boolean | no | `true` |
 | `reservedPaths` | array | no | `[]` |
 | `precompress` | boolean | no | `false` |
+| `redirectedFiles` | enum | no | `"keep"` |
 | `orphanScanSeconds` | integer | no | `86400` |
 | `siteUrl` | string | no | – |
 | `sitemap` | boolean | no | `true` |
@@ -586,21 +616,24 @@ Not included: CDN invalidation, a sitemap index for more than 50 000 URLs.
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|
+| `delivery.markPaths` | Mark the live and failed outputs at the paths in result.paths for a re-render, and start it outside the request (adds `_markedPaths: { marked }` to the result) | `result.paths` | `result._markedPaths` | – | { _markedPaths: object, … } | 400 result.paths is missing or not a list of strings; 503 the marks or their jobs could not be written | – | no |
+| `delivery.markWithheld:<arg>` | Mark every output withheld as <arg> for a re-render, also one a render still under way stores, and start it outside the request (adds `_markedWithheld: { marked }` to the result) | `result?` | `result._markedWithheld` | – | { _markedWithheld: object, … } | 503 the marks or their jobs could not be written | – | no |
+| `delivery.servedPaths` | The paths of every live, failed and withheld output of a delivered type and locale, as result.paths | – | `result` | – | { paths: string[], … } | – | – | no |
 | `delivery.publish:<arg>` | Render and store published locales of a <arg> (adds `_delivery` to the result) | `result.id?`, `payload` | `result._delivery` | object | { _delivery: object[], … } | 400 no document id in the result or the event payload | – | no |
 | `delivery.unpublish:<arg>` | Remove rendered output of a <arg> | `params.id`, `payload` | – | object | – | 400 no document id in params or the event payload | – | no |
 | `delivery.readStatus:<arg>` | Publish status per locale of a <arg> | `params.id` | `result` | – | object[] | 400 missing id | – | yes |
-| `delivery.publishAll:<arg>` | Re-render every <arg> | – | `result` | – | { documents: number, live: number, errors: number, … } | – | – | no |
+| `delivery.publishAll:<arg>` | Re-render every <arg> | – | `result` | – | { documents: number, live: number, errors: number, withheld: number, … } | – | – | no |
 | `delivery.exportIndexes` | Write sitemap.xml, robots.txt and llms.txt from the outputs that serve a file (live or error) of every delivered type, skipping noindex pages (adds `_indexes: { entries }` to the result) | – | `result._indexes` | – | { _indexes: object, … } | 503 a file could not be written or a dependency failed | – | no |
 | `delivery.exportLlmsFull` | Write llms-full.txt from the stored HTML of the same entries when `llms.full` is set (adds `_llmsFull: { entries }` to the result) | – | `result._llmsFull` | – | { _llmsFull: object, … } | 503 the file could not be written or a dependency failed | – | no |
 | `delivery.markDependents:<arg>` | Mark every published output whose last render read the changed <arg> (payload id and ids) for a re-render, and start it outside the request (adds `_dependents: { marked }` to the result) | `payload` | `result._dependents` | object | { _dependents: object, … } | 503 the marks or their jobs could not be written | – | no |
 | `delivery.markMoved` | Mark the outputs of every delivered locale of every document in payload.moves (site.pathsMoved) and every output linking to one of them for a re-render at its new path, and start it outside the request (adds `_moved: { marked }` to the result) | `payload` | `result._moved` | { moves: object[], … } | { _moved: object, … } | 400 payload.moves is missing or malformed; 503 the marks or their jobs could not be written | – | no |
 | `delivery.markAll:<arg>` | Mark every <arg> output for a re-render in the background, including documents that were never delivered (adds `marked` to the result) | – | `result` | – | { marked: integer, … } | 503 the marks or their jobs could not be written | – | no |
 | `delivery.checkBuild` | Mark every delivered output for a re-render when payload.build differs from the stored build or result._databaseRestoredAt, set by an earlier step, names a database restore not handled yet, then store both | `payload`, `result._databaseRestoredAt?` | `result` | { build: string, … } | { changed: boolean, restored: boolean, marked: integer, … } | 400 payload.build is missing; 503 the marks could not be written; the build is not stored | – | no |
-| `delivery.republishOutput` | Render one marked output (payload type, docId, locale) under a claim; a failed render is recorded on the output and answered as an error so the event delivery retries it | `payload` | `result` | { type: string, docId: string, locale: string, … } | { rendered: boolean, state: "live" \| "error" \| "draft" \| null, … } | 400 payload needs type, docId and locale; 503 the render failed or another render holds the output | – | no |
+| `delivery.republishOutput` | Render one marked output (payload type, docId, locale) under a claim; a failed render is recorded on the output and answered as an error so the event delivery retries it | `payload` | `result` | { type: string, docId: string, locale: string, … } | { rendered: boolean, state: "live" \| "error" \| "draft" \| "withheld" \| null, … } | 400 payload needs type, docId and locale; 503 the render failed or another render holds the output | – | no |
 | `delivery.requestIndexes` | Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full`) without running it here | – | – | – | – | 503 with dependencies.render "events": the export request could not be queued | – | no |
 | `delivery.resumeStale` | Release expired render claims, unpublish the outputs of types and locales that are no longer delivered, remove old tombstones and orphaned dependency sets, start the re-renders a stopped process or a lost job left marked, and ask for an index export when the index files may be behind | – | `result` | – | { released: integer, swept: integer, dispatched: integer, aged: integer, orphans: integer, undelivered: object[], … } | – | – | no |
 | `delivery.retryStale` | Reset the attempts of every output whose re-render failed maxAttempts times and start it again (adds `retried` to the result) | – | `result` | – | { retried: integer, … } | – | – | no |
-| `delivery.readStaleStatus` | How many outputs wait for a re-render, failed it, are rendering or have unknown dependencies, the oldest mark, the renders this process abandoned at the timeout, the last index and llms-full.txt exports, and the outputs unpublished because their type or locale is no longer delivered | – | `result` | – | { stale: integer, failed: integer, rendering: integer, unknown: integer, oldestStaleAt: number \| null, abandoned: integer, exports: object, undelivered: object \| null, orphans: object \| null, … } | – | – | yes |
+| `delivery.readStaleStatus` | How many outputs wait for a re-render, failed it, are rendering or have unknown dependencies, the oldest mark, the renders this process abandoned at the timeout, the last index and llms-full.txt exports, and the outputs unpublished because their type or locale is no longer delivered | – | `result` | – | { stale: integer, failed: integer, rendering: integer, unknown: integer, oldestStaleAt: number \| null, abandoned: integer, exports: object, undelivered: object \| null, orphans: object \| null, withheld: object, … } | – | – | yes |
 | `delivery.readIndexFile:<arg>` | Answer <arg> as the last export stored it under the prefix, with the content type the export writes it with, its sha256 as ETag and `cache-control: no-cache`; no permission check (the file is public) and it never starts an export | – | `result` | – | – | 404 no <arg> has been exported; 503 the blob store could not be read | – | no |
 
 Pipelines in `examples/minimal` using these steps:

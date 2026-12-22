@@ -471,8 +471,23 @@ section and later are checked against the rule reference.
   `false`.
   Upgrade rule: none, by hand
 
+- `contracts`, `renderer-plain`, `delivery-static`: **`renderer@2` replaces `renderer@1`**. The contract is
+  `@michaelthielemann/kestrel-contracts/renderer2`; `render()` answers `{ kind: "rendered", ... }` or
+  `{ kind: "withheld" }` with the reason `redirected` (and its `target`) or `gone`. A renderer of the project or of
+  another author needs a release of its own.
+  Upgrade rule: `contracts/renderer-v2`
+- `delivery-static`: a withheld page has the new state `withheld` instead of `error`; `PublishStatus`,
+  `delivery.readStaleStatus` and `delivery.publishAll` have new `withheld` members. It is not retried and leaves
+  `sitemap.xml`, `llms.txt` and `llms-full.txt`. The files of a gone address are removed. The files of a redirected
+  address are kept, so without the new setting `redirectedFiles: "remove"` nothing changes at the address on a static
+  host.
+  Upgrade rule: none, by hand
+
 ### Added
 
+- `delivery-static`: the step `delivery.markPaths` marks the `live` and `error` outputs at the paths in `result.paths`
+  for a re-render, `delivery.markWithheld:redirected` and `delivery.markWithheld:gone` every output withheld for that
+  reason, and `delivery.servedPaths` answers the paths of every live, failed and withheld output.
 - `content-default`: the declared content model is stored, one row per type in the collection `content_model`, and
   compared with the declared one at every start. A field that is no longer declared (`model-field-removed`, or
   `model-field-renamed` next to a new field of the same type), a changed `localized` flag, a locale or a type that

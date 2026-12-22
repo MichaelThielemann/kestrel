@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Content, ContentDocument, ContentModel } from "@michaelthielemann/kestrel-contracts/content";
-import type { Renderer } from "@michaelthielemann/kestrel-contracts/renderer";
+import type { Renderer } from "@michaelthielemann/kestrel-contracts/renderer2";
 import type { Site } from "@michaelthielemann/kestrel-contracts/site";
 import { ok } from "@michaelthielemann/kestrel-contracts/errors";
 import { createFakePersistence, matchesFilter } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
@@ -108,7 +108,7 @@ function fakeBlobs(): Blobstore & { text(key: string): string | undefined } {
 const renderer: Renderer = {
   formats: () => ["html"],
   async render(input) {
-    return ok({ data: `<html><body><nav>Menu</nav><main><h1>${String(input.document.title)}</h1><p>Body of <a href="/kontakt">${input.path}</a></p></main></body></html>`, contentType: "text/html", extension: "html" });
+    return ok({ kind: "rendered", data: `<html><body><nav>Menu</nav><main><h1>${String(input.document.title)}</h1><p>Body of <a href="/kontakt">${input.path}</a></p></main></body></html>`, contentType: "text/html", extension: "html" });
   },
 };
 
@@ -217,7 +217,7 @@ describe("delivery/static llms export", () => {
   });
 
   it("uses the whole body when the renderer emits no <main>", async () => {
-    const noMain: Renderer = { formats: () => ["html"], render: async (input) => ok({ data: `<html><body><p>${String(input.document.title)}</p></body></html>`, contentType: "text/html", extension: "html" }) };
+    const noMain: Renderer = { formats: () => ["html"], render: async (input) => ok({ kind: "rendered", data: `<html><body><p>${String(input.document.title)}</p></body></html>`, contentType: "text/html", extension: "html" }) };
     const { content, put } = fakeContent();
     const blobs = fakeBlobs();
     const logger = fakeLogger();

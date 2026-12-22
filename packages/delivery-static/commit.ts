@@ -7,7 +7,7 @@ import { readsOf } from "./helpers.ts";
 import type { Runtime } from "./runtime.ts";
 
 export function createCommit(rt: Runtime) {
-  const { db, logger, now, state } = rt.env;
+  const { config, db, logger, now, state } = rt.env;
   const { dbFailure, backoffMs, toPublic, readRow, logged } = rt.base;
 
   const commit = async (flight: Flight, output: OutputRef, before: StatusRow | null, renderId: string, target: Target, work: Work): Promise<Result<RenderOutcome, DeliveryError>> => {
@@ -24,19 +24,24 @@ export function createCommit(rt: Runtime) {
     };
     const at = now();
     const version = (before?.version ?? 0) + 1;
-    const newKeys: Record<string, string> | null = target.state === "live" ? work.written : target.path === null ? {} : null;
     const oldPath = before === null ? null : before.path;
+    const withheld = target.state === "withheld" ? target.withheld : null;
+    const keeps = withheld?.reason === "redirected" && config.redirectedFiles === "keep";
+    const kept = keeps && before !== null && oldPath === target.path ? rt.removal.recordedKeys(before) : {};
+    const newKeys: Record<string, string> | null = target.state === "live" ? work.written : target.state === "withheld" ? kept : target.path === null ? {} : null;
     const leftPath = before !== null && oldPath !== null && oldPath !== target.path ? rt.removal.leftBehind(oldPath, Object.values(rt.removal.recordedKeys(before)), false) : [];
     const currentKeys = new Set(Object.values(work.written));
     const leftFormats = before !== null && oldPath !== null && oldPath === target.path && target.state === "live" ? rt.removal.leftBehind(oldPath, Object.values(rt.removal.recordedKeys(before)).filter((key) => !currentKeys.has(key)), true) : [];
+    const leftWithheld = before !== null && oldPath !== null && oldPath === target.path && target.state === "withheld" && Object.keys(kept).length === 0 ? rt.removal.leftBehind(oldPath, Object.values(rt.removal.recordedKeys(before)), true) : [];
     const leftPartway = work.renderPath !== null && work.renderPath !== target.path ? rt.removal.leftBehind(work.renderPath, Object.values(work.written), false) : [];
     const carried = before === null ? null : rt.removal.pendingOf(before);
-    const pendingList = [...(carried ?? []), ...leftPath, ...leftFormats, ...leftPartway];
+    const pendingList = [...(carried ?? []), ...leftPath, ...leftFormats, ...leftWithheld, ...leftPartway];
     const pending = pendingList.length === 0 ? null : pendingList;
     const fields: Partial<Omit<StatusRow, "id">> = {
       state: target.state,
       path: target.path,
       error: target.error,
+      withheld,
       updatedAt: at,
       version,
       depSet: set?.setId ?? null,
@@ -63,6 +68,7 @@ export function createCommit(rt: Runtime) {
         path: target.path,
         writtenKeys: newKeys,
         error: target.error,
+        withheld,
         publishedAt: target.state === "live" ? at : null,
         updatedAt: at,
         version: 1,
@@ -104,7 +110,8 @@ export function createCommit(rt: Runtime) {
       const keepsItsMark = work.failure !== null && typeof before?.staleToken === "string";
       let overlaps = false;
       if (target.state !== "draft" && !keepsItsMark) {
-        const checked = await rt.changes.overlapped(flight, output, set === null ? null : readsOf(work.set), target.state === "live" ? target.path : null);
+        const reads = withheld !== null ? [] : set === null ? null : readsOf(work.set);
+        const checked = await rt.changes.overlapped(flight, output, reads, target.state === "live" ? target.path : null, withheld?.reason ?? null);
         if (isErr(checked)) logger.error("delivery/static: could not read the change log, the output is marked again to be safe", { ...output, error: checked.error.message });
         overlaps = isErr(checked) || checked.value;
       }
@@ -148,7 +155,7 @@ export function createCommit(rt: Runtime) {
       }
     }
     await dropOwnSet();
-    if (stillServed) {
+    if (stillServed || current?.state === "withheld") {
       const remarked = await rt.marking.remark(current.id, output, "after a newer write won against its render");
       if (isErr(remarked)) return remarked;
     }

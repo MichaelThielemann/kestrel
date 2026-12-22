@@ -2,7 +2,7 @@ import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Content } from "@michaelthielemann/kestrel-contracts/content";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
-import type { Renderer } from "@michaelthielemann/kestrel-contracts/renderer";
+import type { Renderer } from "@michaelthielemann/kestrel-contracts/renderer2";
 import type { Site } from "@michaelthielemann/kestrel-contracts/site";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import type { createIndexFiles } from "./indexes.ts";

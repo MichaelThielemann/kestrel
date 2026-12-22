@@ -11,7 +11,7 @@ import type { EventData, Events } from "@michaelthielemann/kestrel-contracts/eve
 import { renderFailed } from "@michaelthielemann/kestrel-contracts/helpers/renderer";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { findManyOf } from "@michaelthielemann/kestrel-contracts/testing/findMany";
-import type { Renderer } from "@michaelthielemann/kestrel-contracts/renderer";
+import type { Renderer } from "@michaelthielemann/kestrel-contracts/renderer2";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { createSiteDefault } from "@michaelthielemann/kestrel-site-default/impl";
@@ -270,7 +270,7 @@ async function harness(options: Options = {}) {
       state.renders += 1;
       if (state.held !== undefined && input.path !== "/neu") await state.held;
       if (state.down) return err(renderFailed("renderer unavailable"));
-      return ok({ data: `<html><body><main><h1>${String(input.document.title)}</h1></main></body></html>`, contentType: "text/html", extension: "html" });
+      return ok({ kind: "rendered", data: `<html><body><main><h1>${String(input.document.title)}</h1></main></body></html>`, contentType: "text/html", extension: "html" });
     },
   };
   const emitted: Array<{ name: string; data: EventData }> = [];

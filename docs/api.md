@@ -859,20 +859,23 @@ browser.
 ## Static delivery (the second traffic light)
 
 When a page is created or changed, `delivery-static` renders every language whose own `status` is
-`published` through the site's renderer (`renderer@1`, a module the site brings) and stores the result in the blob store: `site/<slug>/index.html` (primary
+`published` through the site's renderer (`renderer@2`, a module the site brings) and stores the result in the blob store: `site/<slug>/index.html` (primary
 language), `site/en/<slug>/index.html`, home page (`slug = home`) → `site/index.html` and
 `site/en/index.html` respectively. Assets delivered by the renderer (`_assets/…`) land under
 `site/_assets/…`. Languages that are no longer published are removed.
 
 | Method | Path | Response |
 |---|---|---|
-| GET | `/admin/publish-status/pages/:id` | `[{ locale, state: live \| error \| draft, path, error, publishedAt, updatedAt, stale, staleSince, staleFailed, staleError, dependencies }]` (`pages.manage`) |
-| POST | `/admin/publish-all/pages` | `{ documents, live, errors, redirects: { rules, skipped, skippedRules } }` – re-render everything, and afterwards also rewrite `redirects.json` and ask for an export of `sitemap.xml`, `robots.txt` and `llms.txt` (the pipeline chains `redirects.export` and `delivery.requestIndexes` onto `delivery.publishAll:pages`) (`pages.manage`) |
+| GET | `/admin/publish-status/pages/:id` | `[{ locale, state: live \| error \| draft \| withheld, path, error, withheld, publishedAt, updatedAt, stale, staleSince, staleFailed, staleError, dependencies }]` (`pages.manage`) |
+| POST | `/admin/publish-all/pages` | `{ documents, live, errors, withheld, redirects: { rules, skipped, skippedRules } }` – re-render everything, and afterwards also rewrite `redirects.json` and ask for an export of `sitemap.xml`, `robots.txt` and `llms.txt` (the pipeline chains `redirects.export` and `delivery.requestIndexes` onto `delivery.publishAll:pages`) (`pages.manage`) |
 
 `state`: `live` = delivered, `draft` = not published in that language, `error` = rendering or saving
 failed (`error` names the cause; the last `live` output stays in place). A failed render also marks
 the page for a re-render (`stale: true`, the cause in `staleError`), which runs after `backoffSeconds`,
 up to `maxAttempts` times; a page without a public path (`error: "no public path"`) is not marked.
+`withheld` = the site does not show the address as a page; `withheld` then holds `{ reason: "redirected",
+target, filesKept }` or `{ reason: "gone", filesKept }`, otherwise `null` (see the `delivery-static` README,
+"Withheld addresses").
 
 A page is also re-rendered when something it shows changes, without being saved itself: each render
 records what it read (with `renderer-plain`, the paths of the pages it links to; with a renderer that
@@ -1241,20 +1244,22 @@ both with `users.manage`. A repeat that finds nothing left to change answers `re
 
 ## What a site provides for delivery
 
-A Kestrel module (step-only or a contract module) that fulfills `renderer@1`:
+A Kestrel module (step-only or a contract module) that fulfills `renderer@2`:
 
 ```ts
 interface Renderer {
   formats(): string[];                                   // e.g. ["html"] or ["html", "pdf"]
-  render(input: { type, id, locale?, path, format, document }): Promise<Result<{
-    data: Uint8Array | string; contentType: string; extension: string;
-    assets?: Array<{ path: string; data: Uint8Array | string; contentType: string }>;   // scripts, CSS – for hydration
-  }, RendererError>>;
+  render(input: { type, id, locale?, path, format, document }): Promise<Result<
+    | { kind: "rendered"; data: Uint8Array | string; contentType: string; extension: string;
+        assets?: Array<{ path: string; data: Uint8Array | string; contentType: string }> }   // scripts, CSS – for hydration
+    | { kind: "withheld"; reason: "redirected"; target: string }
+    | { kind: "withheld"; reason: "gone" },
+  RendererError>>;
 }
 ```
 
 `path` is the page's eventual path (`/en/kontakt`), `document` the resolved document (with
-fallback). The contract test `@michaelthielemann/kestrel-contracts/renderer.contract.test` must
+fallback). The contract test `@michaelthielemann/kestrel-contracts/renderer2.contract.test` must
 pass. How rendering happens (Nitro `localFetch`, `renderToString`) is up to that module.
 
 ## Not in this instance

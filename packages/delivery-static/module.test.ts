@@ -3,7 +3,7 @@ import { BLOBSTORE, type Blobstore } from "@michaelthielemann/kestrel-contracts/
 import { CONTENT, type Content, type ContentDocument, type ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import { ok } from "@michaelthielemann/kestrel-contracts/errors";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
-import { RENDERER, type Renderer } from "@michaelthielemann/kestrel-contracts/renderer";
+import { RENDERER, type Renderer } from "@michaelthielemann/kestrel-contracts/renderer2";
 import { SITE, type Site } from "@michaelthielemann/kestrel-contracts/site";
 import { createFakePersistence, matchesFilter } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -96,7 +96,7 @@ function fakeRenderer(): Renderer {
   return {
     formats: () => ["html"],
     async render(input) {
-      return ok({ data: `<h1>${String(input.document.title)}</h1>`, contentType: "text/html", extension: "html" });
+      return ok({ kind: "rendered", data: `<h1>${String(input.document.title)}</h1>`, contentType: "text/html", extension: "html" });
     },
   };
 }

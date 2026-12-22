@@ -116,12 +116,22 @@
       "addedIn": "6.0.1"
     },
     "renderer.contract.test.ts": {
-      "hash": "3f58615b73d08aa8286e013e9424828515f41bd1f7c17169e9f5288a5002d58b",
-      "addedIn": "6.0.1"
+      "hash": null,
+      "addedIn": "6.0.1",
+      "changedIn": "Unreleased"
     },
     "renderer.ts": {
-      "hash": "a1eb29012483374880b43d945a6636ad0f949d1e15c7fa67220420bc8c6164dc",
-      "addedIn": "6.0.1"
+      "hash": null,
+      "addedIn": "6.0.1",
+      "changedIn": "Unreleased"
+    },
+    "renderer2.contract.test.ts": {
+      "hash": "6b6619b2cb6afa54c99c9e4045bcf132fa31fbf95a8411c99c6917c3ad46733e",
+      "addedIn": "Unreleased"
+    },
+    "renderer2.ts": {
+      "hash": "8e60b893cbaad0c4dbc4de36b212806a938dcb6bd28589ea4e342f5ec0f4acd7",
+      "addedIn": "Unreleased"
     },
     "revisions.contract.test.ts": {
       "hash": "022982e76d1345a3679e7d21046080fec8ae8672ab0dbcdea4d32cd00fa64af8",

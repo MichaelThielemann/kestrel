@@ -17,6 +17,7 @@ import { mfaCheckRule } from "./ruleMfaCheck.ts";
 import { hashFormatRule, passwordHashRule } from "./ruleAuthnHash.ts";
 import { stepEffectRule } from "./ruleStepEffect.ts";
 import { persistenceV2Rule } from "./rulePersistenceV2.ts";
+import { rendererV2Rule } from "./ruleRendererV2.ts";
 import { publicWriteRule } from "./rulePublicWrite.ts";
 import { identityReadOrderRule } from "./ruleIdentityReadOrder.ts";
 
@@ -625,6 +626,35 @@ describe("contracts/persistence-v2", () => {
   it("leaves out modules that are no project file", async () => {
     const p = await project({ modules: [storing("notes/package", ["persistence@1"])] });
     expect(await persistenceV2Rule.check(contextFor(p))).toEqual([]);
+  });
+});
+
+describe("contracts/renderer-v2", () => {
+  const rendering = (name: string, provides: string[], requires: string[] = [], optional: string[] = []): ModuleDefinition => ({
+    name,
+    provides: provides.map((c) => ({ name: c, methods: [] })),
+    requires: requires.map((c) => ({ name: c, methods: [] })),
+    optional: optional.map((c) => ({ name: c, methods: [] })),
+    configSchema: z.object({}),
+    setup: async () => ({}),
+  });
+
+  it("names each project module that provides, requires or optionally uses renderer@1", async () => {
+    const file = join(dir, "site.ts");
+    const p = await project({ modules: [rendering("site/local", ["renderer@1"], ["renderer@1"], ["renderer@1"]), rendering("new/local", ["renderer@2"])], moduleFiles: { "site/local": file, "new/local": join(dir, "new.ts") } });
+    const findings = await rendererV2Rule.check(contextFor(p));
+    expect(findings.map((f) => [f.id, f.severity, f.fix.kind])).toEqual([
+      ["contracts/renderer-v2:site/local:provides", "error", "manual"],
+      ["contracts/renderer-v2:site/local:requires", "error", "manual"],
+      ["contracts/renderer-v2:site/local:optionally uses", "error", "manual"],
+    ]);
+    expect(findings[0]?.where).toEqual({ module: "site/local", file });
+    expect(findings[0]?.docs).toBe(upgradingDocs("contracts-renderer-v2"));
+  });
+
+  it("leaves out modules that are no project file", async () => {
+    const p = await project({ modules: [rendering("site/package", ["renderer@1"])] });
+    expect(await rendererV2Rule.check(contextFor(p))).toEqual([]);
   });
 });
 

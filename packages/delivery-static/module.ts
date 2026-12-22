@@ -3,14 +3,14 @@ import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
-import { RENDERER } from "@michaelthielemann/kestrel-contracts/renderer";
+import { RENDERER } from "@michaelthielemann/kestrel-contracts/renderer2";
 import { SITE } from "@michaelthielemann/kestrel-contracts/site";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { binaryResult, stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule, type Introspection } from "@michaelthielemann/kestrel/defineModule";
 import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
-import { createDeliveryStatic, INDEX_FILE_NAMES, INDEXES_STALE, isIndexFileName, LLMS_STALE, normalizeSiteUrl, OUTPUT_STALE, type Delivery, type MovedPath } from "./impl.ts";
+import { createDeliveryStatic, INDEX_FILE_NAMES, INDEXES_STALE, isIndexFileName, LLMS_STALE, normalizeSiteUrl, OUTPUT_STALE, type Delivery, type MovedPath, type WithheldReason } from "./impl.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
 const dependenciesSchema = z
@@ -55,6 +55,7 @@ export const configSchema = z
     fallback: z.boolean().default(true),
     reservedPaths: z.array(z.string().regex(/^(\/[A-Za-z0-9._-]+)+$/)).default([]),
     precompress: z.boolean().default(false),
+    redirectedFiles: z.enum(["keep", "remove"]).default("keep").describe("What happens to the files of the last render once the renderer answers that the address is redirected; the files of a gone address are always removed"),
     orphanScanSeconds: z.number().int().positive().nullable().default(86400),
     siteUrl: siteUrlSchema.optional(),
     sitemap: z.boolean().default(true),
@@ -96,6 +97,12 @@ function documentId(ctx: Context): string | null {
   return typeof ctx.payload.id === "string" ? ctx.payload.id : null;
 }
 
+const WITHHELD_REASONS: readonly WithheldReason[] = ["redirected", "gone"];
+
+function isWithheldReason(value: string): value is WithheldReason {
+  return WITHHELD_REASONS.some((reason) => reason === value);
+}
+
 function changedIds(payload: Record<string, unknown>): string[] {
   const ids = Array.isArray(payload.ids) ? payload.ids.filter((v): v is string => typeof v === "string") : [];
   if (typeof payload.id === "string") ids.push(payload.id);
@@ -129,7 +136,16 @@ function checkEventsWiring(kestrel: Introspection, llmsFull: boolean): void {
 const ENVELOPE_INPUT = { type: "object", additionalProperties: true };
 const NULLABLE_NUMBER = { type: ["number", "null"] };
 const NULLABLE_STRING = { type: ["string", "null"] };
-const STATE = { type: "string", enum: ["live", "error", "draft"] };
+const STATE = { type: "string", enum: ["live", "error", "draft", "withheld"] };
+
+const FILES_KEPT = { type: "boolean" };
+
+function withheldVariants(properties: Record<string, unknown>, required: string[]) {
+  return [
+    { type: "object", properties: { ...properties, reason: { type: "string", enum: ["redirected"] }, target: { type: "string" }, filesKept: FILES_KEPT }, required: [...required, "reason", "target", "filesKept"] },
+    { type: "object", properties: { ...properties, reason: { type: "string", enum: ["gone"] }, filesKept: FILES_KEPT }, required: [...required, "reason", "filesKept"] },
+  ];
+}
 
 const STATUS_SCHEMA = {
   type: "object",
@@ -140,6 +156,7 @@ const STATUS_SCHEMA = {
     state: STATE,
     path: NULLABLE_STRING,
     error: NULLABLE_STRING,
+    withheld: { anyOf: [...withheldVariants({}, []), { type: "null" }] },
     publishedAt: NULLABLE_NUMBER,
     updatedAt: { type: "number" },
     stale: { type: "boolean" },
@@ -148,7 +165,7 @@ const STATUS_SCHEMA = {
     staleError: NULLABLE_STRING,
     dependencies: NULLABLE_NUMBER,
   },
-  required: ["type", "docId", "locale", "state", "updatedAt", "stale", "staleSince", "staleFailed", "staleError", "dependencies"],
+  required: ["type", "docId", "locale", "state", "withheld", "updatedAt", "stale", "staleSince", "staleFailed", "staleError", "dependencies"],
 };
 
 const MARKED = { type: "object", properties: { marked: { type: "integer" } }, required: ["marked"] };
@@ -169,8 +186,18 @@ const STALE_STATUS_SCHEMA = {
     exports: { type: "object", properties: { indexes: EXPORT_OUTCOME, llmsFull: EXPORT_OUTCOME }, required: ["indexes", "llmsFull"] },
     undelivered: { type: ["object", "null"], properties: { at: { type: "number" }, outputs: UNDELIVERED_COUNTS }, required: ["at", "outputs"] },
     orphans: { type: ["object", "null"], properties: { at: { type: "number" }, count: { type: "integer" }, paths: { type: "array", items: { type: "string" } } }, required: ["at", "count", "paths"] },
+    withheld: {
+      type: "object",
+      properties: {
+        redirected: { type: "integer" },
+        gone: { type: "integer" },
+        redirectedFiles: { type: "string", enum: ["keep", "remove"] },
+        outputs: { type: "array", items: { anyOf: withheldVariants({ type: { type: "string" }, docId: { type: "string" }, locale: { type: "string" }, path: { type: "string" } }, ["type", "docId", "locale", "path"]) } },
+      },
+      required: ["redirected", "gone", "redirectedFiles", "outputs"],
+    },
   },
-  required: ["stale", "failed", "rendering", "unknown", "oldestStaleAt", "abandoned", "exports", "undelivered", "orphans"],
+  required: ["stale", "failed", "rendering", "unknown", "oldestStaleAt", "abandoned", "exports", "undelivered", "orphans", "withheld"],
 };
 
 const ENTRIES = { type: "object", properties: { entries: { type: "integer" } }, required: ["entries"] };
@@ -197,6 +224,26 @@ export default defineModule({
   },
 
   steps: (delivery) => ({
+    markPaths: async (ctx: Context) => {
+      const paths: unknown = isRecord(ctx.result) ? ctx.result.paths : undefined;
+      if (!Array.isArray(paths) || !paths.every((path): path is string => typeof path === "string")) return ctx.fail("VALIDATION", "delivery.markPaths: result.paths must be a list of strings");
+      const marked = await delivery.markPaths(paths);
+      if (isErr(marked)) return ctx.fail(marked.error);
+      return ok({ ...ctx, result: { ...previousResult(ctx), _markedPaths: marked.value } });
+    },
+    markWithheld: stepFactory((reason: string) => {
+      if (!isWithheldReason(reason)) throw new KestrelBootError("delivery/static", `delivery.markWithheld takes one of ${WITHHELD_REASONS.join(", ")}, not "${reason}"`, "step-argument");
+      return async (ctx: Context) => {
+        const marked = await delivery.markWithheld(reason);
+        if (isErr(marked)) return ctx.fail(marked.error);
+        return ok({ ...ctx, result: { ...previousResult(ctx), _markedWithheld: marked.value } });
+      };
+    }),
+    servedPaths: async (ctx: Context) => {
+      const served = await delivery.servedPaths();
+      if (isErr(served)) return ctx.fail(served.error);
+      return ok({ ...ctx, result: served.value });
+    },
     publish: stepFactory((type: string) => async (ctx: Context) => {
       const id = documentId(ctx);
       if (id === null) return ctx.fail("VALIDATION", "delivery.publish: no document id in the result or the event payload");
@@ -298,6 +345,29 @@ export default defineModule({
   }),
 
   describe: () => ({
+    markPaths: {
+      effect: "write",
+      summary: "Mark the live and failed outputs at the paths in result.paths for a re-render, and start it outside the request (adds `_markedPaths: { marked }` to the result)",
+      reads: ["result.paths"],
+      writes: ["result._markedPaths"],
+      extendsOutput: { type: "object", properties: { _markedPaths: MARKED }, required: ["_markedPaths"] },
+      errors: { 400: "result.paths is missing or not a list of strings", 503: "the marks or their jobs could not be written" },
+    },
+    markWithheld: (reason: string) => ({
+      effect: "write" as const,
+      summary: `Mark every output withheld as ${reason} for a re-render, also one a render still under way stores, and start it outside the request (adds \`_markedWithheld: { marked }\` to the result)`,
+      reads: ["result?"],
+      writes: ["result._markedWithheld"],
+      extendsOutput: { type: "object", properties: { _markedWithheld: MARKED }, required: ["_markedWithheld"] },
+      errors: { 503: "the marks or their jobs could not be written" },
+    }),
+    servedPaths: {
+      effect: "read",
+      summary: "The paths of every live, failed and withheld output of a delivered type and locale, as result.paths",
+      reads: [],
+      writes: ["result"],
+      output: { type: "object", properties: { paths: { type: "array", items: { type: "string" } } }, required: ["paths"] },
+    },
     publish: (type: string) => ({
       effect: "write" as const,
       summary: `Render and store published locales of a ${type} (adds \`_delivery\` to the result)`,
@@ -321,7 +391,7 @@ export default defineModule({
       summary: `Re-render every ${type}`,
       reads: [],
       writes: ["result"],
-      output: { type: "object", properties: { documents: { type: "number" }, live: { type: "number" }, errors: { type: "number" } }, required: ["documents", "live", "errors"] },
+      output: { type: "object", properties: { documents: { type: "number" }, live: { type: "number" }, errors: { type: "number" }, withheld: { type: "number" } }, required: ["documents", "live", "errors", "withheld"] },
     }),
     exportIndexes: {
       effect: "write",
@@ -380,7 +450,7 @@ export default defineModule({
       reads: ["payload"],
       writes: ["result"],
       input: { type: "object", properties: { type: { type: "string" }, docId: { type: "string" }, locale: { type: "string" } }, required: ["type", "docId", "locale"], additionalProperties: true },
-      extendsOutput: { type: "object", properties: { rendered: { type: "boolean" }, state: { type: ["string", "null"], enum: ["live", "error", "draft", null] } }, required: ["rendered", "state"] },
+      extendsOutput: { type: "object", properties: { rendered: { type: "boolean" }, state: { type: ["string", "null"], enum: ["live", "error", "draft", "withheld", null] } }, required: ["rendered", "state"] },
       errors: { 400: "payload needs type, docId and locale", 503: "the render failed or another render holds the output" },
     },
     requestIndexes: {

@@ -4,7 +4,7 @@ import { logWarn } from "@michaelthielemann/kestrel/logger";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { DeliveryError, StateRow } from "./types.ts";
 import { INDEX_FILE, ORPHANS, ORPHAN_CANDIDATES, ORPHAN_SCAN, ORPHAN_SCAN_PATHS, PAGE, SITE_FILES, STATE, STATUS } from "./constants.ts";
-import { reservedMatch, transientOnly } from "./helpers.ts";
+import { reservedMatch, transientOnly, withheldWithoutFiles } from "./helpers.ts";
 import type { Runtime } from "./runtime.ts";
 
 export function createOrphans(rt: Runtime) {
@@ -61,7 +61,7 @@ export function createOrphans(rt: Runtime) {
           const written = pageFileOf(key);
           if (written !== null) extensions.add(written.extension);
         }
-        if (row.path === null) continue;
+        if (row.path === null || withheldWithoutFiles(row)) continue;
         ownedPaths.add(row.path);
         for (const key of Object.values(rt.removal.legacyKeysFor(row.path))) owned.add(key);
       }
@@ -114,7 +114,7 @@ export function createOrphans(rt: Runtime) {
     const live = await db.count(STATUS, { state: "live" });
     if (isErr(live)) return err(dbFailure(live.error));
     if (live.value === 0) return ok("no output is live");
-    const missing = await publishedWithoutRow("live");
+    const missing = await publishedWithoutRow({ in: ["live", "withheld"] });
     if (isErr(missing)) return missing;
     return ok(missing.value ? "a published document has no live output" : null);
   };

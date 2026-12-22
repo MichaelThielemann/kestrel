@@ -11,7 +11,8 @@
     { "collection": "transfer_jobs", "fields": ["waves"], "note": "A nullable column that the import fills with the waves it planned: a job planned without it reports no step, so no stored row needs converting." },
     { "collection": "storage_fields", "fields": ["_changed__de", "_changed__en", "_basedOn__de", "_basedOn__en"], "note": "Nullable columns, two per locale of a type with a localized field, that only record when the localized content of a locale changed and which change of the default locale a translation was saved on: a row without them is never stale until the default locale changes, so no stored row needs converting." },
     { "collection": "transfer_jobs", "fields": ["broken"], "note": "A nullable column that the check pass fills with the count of entries an import without includeBroken skips: a job without it reports null until it is checked again, so no stored row needs converting." },
-    { "collection": "inbox_messages", "note": "A new collection that starts empty: it holds only messages stored after the module is configured, so no stored row needs converting." }
+    { "collection": "inbox_messages", "note": "A new collection that starts empty: it holds only messages stored after the module is configured, so no stored row needs converting." },
+    { "collection": "delivery_publish_status", "fields": ["withheld"], "note": "A nullable column that only records why an address is withheld: a row without it is not withheld, so no stored row needs converting." }
   ],
   "collections": {
     "audit_entries": {

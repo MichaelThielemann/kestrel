@@ -40,6 +40,7 @@ export async function prepareEnv(config: Config, deps: DeliveryDeps, now: () => 
       path: "string",
       writtenKeys: "json",
       error: "string",
+      withheld: "json",
       publishedAt: "number",
       updatedAt: "number",
       version: "number",

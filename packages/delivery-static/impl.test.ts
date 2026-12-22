@@ -4,7 +4,7 @@ import type { Content, ContentDocument, ContentModel } from "@michaelthielemann/
 import { err, failure, ok } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { renderFailed } from "@michaelthielemann/kestrel-contracts/helpers/renderer";
-import type { Renderer } from "@michaelthielemann/kestrel-contracts/renderer";
+import type { Renderer } from "@michaelthielemann/kestrel-contracts/renderer2";
 import type { Site } from "@michaelthielemann/kestrel-contracts/site";
 import { createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
 import { createSiteDefault } from "@michaelthielemann/kestrel-site-default/impl";
@@ -80,6 +80,7 @@ function fakeRenderer(failFor: Set<string> = new Set()): Renderer & { calls: str
       documents.push(input.document);
       if (failFor.has(input.path)) return err(renderFailed(`boom at ${input.path}`));
       return ok({
+        kind: "rendered",
         data: `<h1>${String(input.document.title)}</h1>`,
         contentType: input.format === "pdf" ? "application/pdf" : "text/html",
         extension: input.format,
@@ -176,7 +177,7 @@ describe("delivery/static", () => {
     put("p1", { slug__de: "p1", title__de: "1", status__de: "published" });
     put("p2", { slug__de: "p2", title__de: "2", status__de: "published" });
     put("p3", { slug__de: "p3", title__de: "3", status__de: "draft" });
-    expect(expectOk(await delivery.publishAll("pages"))).toEqual({ documents: 3, live: 1, errors: 1 });
+    expect(expectOk(await delivery.publishAll("pages"))).toEqual({ documents: 3, live: 1, errors: 1, withheld: 0 });
   });
 
   it("answers a transient persistence failure with a retryable TRANSIENT", async () => {
@@ -333,7 +334,7 @@ function fakeHtmlRenderer(html: string): Renderer {
   return {
     formats: () => ["html"],
     async render() {
-      return ok({ data: html, contentType: "text/html", extension: "html" });
+      return ok({ kind: "rendered", data: html, contentType: "text/html", extension: "html" });
     },
   };
 }
@@ -375,7 +376,7 @@ describe("delivery/static: reservedPaths", () => {
     const renderer: Renderer = {
       formats: () => ["html"],
       async render() {
-        return ok({ data: "<h1>x</h1>", contentType: "text/html", extension: "html", assets: [{ path: "/media/x.js", data: "1", contentType: "text/javascript" }] });
+        return ok({ kind: "rendered", data: "<h1>x</h1>", contentType: "text/html", extension: "html", assets: [{ path: "/media/x.js", data: "1", contentType: "text/javascript" }] });
       },
     };
     const reserved = configSchema.parse({ ...config, reservedPaths: ["/media"] });
@@ -393,7 +394,7 @@ describe("delivery/static: reservedPaths", () => {
     const renderer: Renderer = {
       formats: () => ["html"],
       async render() {
-        return ok({ data: reservedAsset ? "<h1>new</h1>" : "<h1>old</h1>", contentType: "text/html", extension: "html", assets: reservedAsset ? [{ path: "/media/x.js", data: "1", contentType: "text/javascript" }] : [] });
+        return ok({ kind: "rendered", data: reservedAsset ? "<h1>new</h1>" : "<h1>old</h1>", contentType: "text/html", extension: "html", assets: reservedAsset ? [{ path: "/media/x.js", data: "1", contentType: "text/javascript" }] : [] });
       },
     };
     const reserved = configSchema.parse({ ...config, reservedPaths: ["/media"] });
@@ -415,7 +416,7 @@ describe("delivery/static: reservedPaths", () => {
     const renderer: Renderer = {
       formats: () => ["html"],
       async render() {
-        return ok({ data: `<h1>build ${build}</h1>`, contentType: "text/html", extension: "html", assets: [{ path: `/_app/build-${build}.js`, data: "1", contentType: "text/javascript" }] });
+        return ok({ kind: "rendered", data: `<h1>build ${build}</h1>`, contentType: "text/html", extension: "html", assets: [{ path: `/_app/build-${build}.js`, data: "1", contentType: "text/javascript" }] });
       },
     };
     const deps = { content, site, renderer, db, logger: fakeLogger() };
@@ -440,6 +441,7 @@ describe("delivery/static: reservedPaths", () => {
       async render(input) {
         const html = input.format === "html";
         return ok({
+          kind: "rendered",
           data: `${input.format} build ${build}`,
           contentType: html ? "text/html" : "application/pdf",
           extension: input.format,
@@ -476,6 +478,7 @@ describe("delivery/static: reservedPaths", () => {
       formats: () => ["html", "pdf"],
       async render(input) {
         return ok({
+          kind: "rendered",
           data: input.format,
           contentType: input.format === "html" ? "text/html" : "application/pdf",
           extension: input.format,
@@ -574,7 +577,7 @@ function mismatchedRenderer(): Renderer {
     formats: () => ["html", "pdf"],
     async render(input) {
       const extension = input.format === "html" ? "htm" : "pdf-doc";
-      return ok({ data: `<h1>${String(input.document.title)}</h1>`, contentType: input.format === "pdf" ? "application/pdf" : "text/html", extension });
+      return ok({ kind: "rendered", data: `<h1>${String(input.document.title)}</h1>`, contentType: input.format === "pdf" ? "application/pdf" : "text/html", extension });
     },
   };
 }
@@ -692,7 +695,7 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
     const renderer: Renderer = {
       formats: () => ["html"],
       async render() {
-        return ok({ data: "<main>Rendered body text</main>", contentType: "text/html", extension: "htm" });
+        return ok({ kind: "rendered", data: "<main>Rendered body text</main>", contentType: "text/html", extension: "htm" });
       },
     };
     const withFull = configSchema.parse({ ...config, formats: ["html"], llms: { full: true } });
@@ -758,7 +761,7 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
     const renderer: Renderer = {
       formats: () => ["html"],
       async render() {
-        return ok({ data: "<main>A's own body</main>", contentType: "text/html", extension: "html" });
+        return ok({ kind: "rendered", data: "<main>A's own body</main>", contentType: "text/html", extension: "html" });
       },
     };
     const withFull = configSchema.parse({ ...config, formats: ["html"], llms: { full: true } });

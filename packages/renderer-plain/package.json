@@ -1,7 +1,7 @@
 {
   "name": "@michaelthielemann/kestrel-renderer-plain",
   "version": "6.1.0",
-  "description": "renderer@1 reference: a plain HTML page from a document (title, fields, JSON). For examples and tests.",
+  "description": "renderer@2 reference: a plain HTML page from a document (title, fields, JSON). For examples and tests.",
   "type": "module",
   "license": "Apache-2.0",
   "author": "Michael Thielemann",

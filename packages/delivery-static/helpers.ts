@@ -2,8 +2,8 @@ import { failure, type KestrelError } from "@michaelthielemann/kestrel-contracts
 import type { ObservedRead } from "@michaelthielemann/kestrel/reads";
 import type { OutputRef } from "./keys.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
-import type { Change, DeliveryError, SetPlan } from "./types.ts";
-import { PATH_CHANGE, SEQUENCE_WIDTH } from "./constants.ts";
+import type { Change, DeliveryError, SetPlan, StatusRow, WithheldReason } from "./types.ts";
+import { PATH_CHANGE, SEQUENCE_WIDTH, WITHHELD_CHANGE } from "./constants.ts";
 
 export function isTransientError(error: KestrelError): error is DeliveryError {
   return error.code === "TRANSIENT";
@@ -34,8 +34,9 @@ export function sequenceId(n: number): string {
   return String(n).padStart(SEQUENCE_WIDTH, "0");
 }
 
-export function touches(reads: readonly ObservedRead[] | null, change: Change, self: OutputRef, livePath: string | null): boolean {
+export function touches(reads: readonly ObservedRead[] | null, change: Change, self: OutputRef, livePath: string | null, withheld: WithheldReason | null): boolean {
   if (change.type === PATH_CHANGE) return livePath !== null && change.ids.includes(livePath);
+  if (change.type === WITHHELD_CHANGE) return withheld !== null && change.ids.includes(withheld);
   const ids = change.type === self.type ? change.ids.filter((id) => id !== self.docId) : change.ids;
   if (change.ids.length > 0 && ids.length === 0) return false;
   if (reads === null) return true;
@@ -67,4 +68,13 @@ export function idExcludes(filter: Record<string, unknown>, id: string): boolean
     if (Array.isArray(condition.in)) return !condition.in.includes(id);
   }
   return false;
+}
+
+export function filesKept(row: Pick<StatusRow, "writtenKeys">): boolean {
+  return Object.keys(row.writtenKeys ?? {}).length > 0;
+}
+
+/** A withheld row, or the tombstone of one, that stores no file: it owns nothing under its path. */
+export function withheldWithoutFiles(row: Pick<StatusRow, "writtenKeys" | "withheld">): boolean {
+  return row.withheld !== undefined && row.withheld !== null && row.writtenKeys !== null && !filesKept(row);
 }

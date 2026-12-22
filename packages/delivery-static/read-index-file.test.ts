@@ -9,7 +9,7 @@ import { CONTENT, type ContentModel } from "@michaelthielemann/kestrel-contracts
 import { createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
 import { err, failure, ok } from "@michaelthielemann/kestrel-contracts/errors";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
-import { RENDERER, type Renderer } from "@michaelthielemann/kestrel-contracts/renderer";
+import { RENDERER, type Renderer } from "@michaelthielemann/kestrel-contracts/renderer2";
 import { SITE, type Site } from "@michaelthielemann/kestrel-contracts/site";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
@@ -45,7 +45,7 @@ const site: Site = {
 const renderer: Renderer = {
   formats: () => ["html"],
   async render(input) {
-    return ok({ data: `<html><body><main><h1>${String(input.document.title)}</h1></main></body></html>`, contentType: "text/html", extension: "html" });
+    return ok({ kind: "rendered", data: `<html><body><main><h1>${String(input.document.title)}</h1></main></body></html>`, contentType: "text/html", extension: "html" });
   },
 };
 

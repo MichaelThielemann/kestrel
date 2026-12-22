@@ -5,7 +5,7 @@ import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content"
 import { createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
 import { ok } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
-import type { Renderer } from "@michaelthielemann/kestrel-contracts/renderer";
+import type { Renderer } from "@michaelthielemann/kestrel-contracts/renderer2";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { createSiteDefault, createSitePaths, routesConfig, type Move } from "@michaelthielemann/kestrel-site-default/impl";
@@ -77,7 +77,7 @@ function memoryBlobs(): Blobstore & { files: Map<string, string> } {
 const renderer: Renderer = {
   formats: () => ["html"],
   async render(input) {
-    return ok({ data: `<h1>${String(input.document.title)}</h1>${typeof input.document.body === "string" ? input.document.body : ""}`, contentType: "text/html", extension: "html" });
+    return ok({ kind: "rendered", data: `<h1>${String(input.document.title)}</h1>${typeof input.document.body === "string" ? input.document.body : ""}`, contentType: "text/html", extension: "html" });
   },
 };
 

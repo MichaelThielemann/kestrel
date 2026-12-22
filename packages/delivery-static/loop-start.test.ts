@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import { ok } from "@michaelthielemann/kestrel-contracts/errors";
-import type { Renderer } from "@michaelthielemann/kestrel-contracts/renderer";
+import type { Renderer } from "@michaelthielemann/kestrel-contracts/renderer2";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
 import { createSiteDefault } from "@michaelthielemann/kestrel-site-default/impl";
@@ -42,7 +42,7 @@ const blobs: Blobstore = {
 const renderer: Renderer = {
   formats: () => ["html"],
   async render() {
-    return ok({ data: "<p></p>", contentType: "text/html", extension: "html" });
+    return ok({ kind: "rendered", data: "<p></p>", contentType: "text/html", extension: "html" });
   },
 };
 

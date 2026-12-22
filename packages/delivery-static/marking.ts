@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { statusIdOf, type OutputRef } from "./keys.ts";
 import type { DeliveryError, RowState, StatusRow } from "./types.ts";
-import { MARKABLE, MARK_CHUNK, OUTPUT_STALE, STATUS } from "./constants.ts";
+import { MARKABLE, REMARKABLE, MARK_CHUNK, OUTPUT_STALE, STATUS } from "./constants.ts";
 import { chunks, errorText, transient } from "./helpers.ts";
 import type { Runtime } from "./runtime.ts";
 
@@ -54,7 +54,7 @@ export function createMarking(rt: Runtime) {
   };
 
   const remark = async (rowId: string, output: OutputRef, why: string): Promise<Result<void, DeliveryError>> => {
-    const token = await writeMarks([rowId], MARKABLE);
+    const token = await writeMarks([rowId], REMARKABLE);
     if (isErr(token)) {
       logger.error(`delivery/static: could not mark an output ${why}`, { ...output, error: token.error.message });
       return err(transient(`delivery/static: could not mark ${output.type}/${output.docId}/${output.locale} ${why} – try again (${token.error.message})`));

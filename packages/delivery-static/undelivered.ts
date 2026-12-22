@@ -5,7 +5,7 @@ import { statusIdOf, type OutputRef } from "./keys.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { DeliveredSet, DeliveryError, StateRow, StatusRow, UndeliveredCount } from "./types.ts";
 import { DELIVERED_CONFIG, DELIVERED_SWEEP, STATE, STATUS, UNPUBLISH_TRIES } from "./constants.ts";
-import { transient } from "./helpers.ts";
+import { transient, withheldWithoutFiles } from "./helpers.ts";
 import type { Runtime } from "./runtime.ts";
 
 export function createUndelivered(rt: Runtime) {
@@ -121,7 +121,7 @@ export function createUndelivered(rt: Runtime) {
           continue;
         }
         if (row.depSet !== null) logged("could not remove the dependency set of an output that is no longer delivered, the sweep removes it", output)(await rt.depsets.retireSet(row.depSet, false));
-        if (row.path !== null) addCounts(retired, [{ type: row.type, locale: row.locale, count: 1 }]);
+        if (row.path !== null && !withheldWithoutFiles(row)) addCounts(retired, [{ type: row.type, locale: row.locale, count: 1 }]);
       }
       return ok();
     });
@@ -146,7 +146,7 @@ export function createUndelivered(rt: Runtime) {
     const present = new Set(pending.map((r) => r.locale));
     for (const locale of locales.length > 0 ? locales : [""]) {
       if (present.has(locale)) continue;
-      const blocked = await db.createOne<StatusRow>(STATUS, { id: statusIdOf(type, id, locale), type, docId: id, locale, state: "deleted", path: null, writtenKeys: {}, error: null, publishedAt: null, updatedAt: now(), version: 1, depSet: null, depCount: null, staleAt: null, staleToken: null, staleRetryAt: null, staleAttempts: 0, staleError: null, claimedBy: null, claimedAt: null, pendingRemoval: null });
+      const blocked = await db.createOne<StatusRow>(STATUS, { id: statusIdOf(type, id, locale), type, docId: id, locale, state: "deleted", path: null, writtenKeys: {}, error: null, withheld: null, publishedAt: null, updatedAt: now(), version: 1, depSet: null, depCount: null, staleAt: null, staleToken: null, staleRetryAt: null, staleAttempts: 0, staleError: null, claimedBy: null, claimedAt: null, pendingRemoval: null });
       if (!isErr(blocked)) continue;
       if (blocked.error.code !== "CONFLICT") return err(dbFailure(blocked.error));
       const raced = await readRow(type, id, locale);

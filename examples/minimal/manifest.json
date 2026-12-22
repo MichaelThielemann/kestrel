@@ -14,7 +14,7 @@
     "revisions@1",
     "validate@1",
     "migrations@1",
-    "renderer@1",
+    "renderer@2",
     "insights@1",
     "workflow@1"
   ],
@@ -3327,7 +3327,7 @@
       "use": "@michaelthielemann/kestrel-renderer-plain",
       "version": "6.1.0",
       "provides": [
-        "renderer@1"
+        "renderer@2"
       ],
       "requires": [],
       "optional": [],
@@ -3385,7 +3385,7 @@
       "provides": [],
       "requires": [
         "content@1",
-        "renderer@1",
+        "renderer@2",
         "blobstore@1",
         "persistence@2",
         "site@1"
@@ -3463,6 +3463,15 @@
             "precompress": {
               "type": "boolean",
               "default": false
+            },
+            "redirectedFiles": {
+              "type": "string",
+              "enum": [
+                "keep",
+                "remove"
+              ],
+              "default": "keep",
+              "description": "What happens to the files of the last render once the renderer answers that the address is redirected; the files of a gone address are always removed"
             },
             "orphanScanSeconds": {
               "anyOf": [
@@ -3724,6 +3733,17 @@
             "value": false,
             "redacted": false,
             "default": false
+          },
+          {
+            "path": "redirectedFiles",
+            "type": "enum",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": "keep",
+            "redacted": false,
+            "default": "keep"
           },
           {
             "path": "orphanScanSeconds",
@@ -4026,6 +4046,9 @@
         ]
       },
       "steps": [
+        "delivery.markPaths",
+        "delivery.markWithheld",
+        "delivery.servedPaths",
         "delivery.publish",
         "delivery.unpublish",
         "delivery.readStatus",
@@ -17725,6 +17748,108 @@
       }
     },
     {
+      "name": "delivery.markPaths",
+      "module": "delivery/static",
+      "factory": false,
+      "description": {
+        "effect": "write",
+        "summary": "Mark the live and failed outputs at the paths in result.paths for a re-render, and start it outside the request (adds `_markedPaths: { marked }` to the result)",
+        "reads": [
+          "result.paths"
+        ],
+        "writes": [
+          "result._markedPaths"
+        ],
+        "extendsOutput": {
+          "type": "object",
+          "properties": {
+            "_markedPaths": {
+              "type": "object",
+              "properties": {
+                "marked": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "marked"
+              ]
+            }
+          },
+          "required": [
+            "_markedPaths"
+          ]
+        },
+        "errors": {
+          "400": "result.paths is missing or not a list of strings",
+          "503": "the marks or their jobs could not be written"
+        }
+      }
+    },
+    {
+      "name": "delivery.markWithheld",
+      "module": "delivery/static",
+      "factory": true,
+      "description": {
+        "effect": "write",
+        "summary": "Mark every output withheld as <arg> for a re-render, also one a render still under way stores, and start it outside the request (adds `_markedWithheld: { marked }` to the result)",
+        "reads": [
+          "result?"
+        ],
+        "writes": [
+          "result._markedWithheld"
+        ],
+        "extendsOutput": {
+          "type": "object",
+          "properties": {
+            "_markedWithheld": {
+              "type": "object",
+              "properties": {
+                "marked": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "marked"
+              ]
+            }
+          },
+          "required": [
+            "_markedWithheld"
+          ]
+        },
+        "errors": {
+          "503": "the marks or their jobs could not be written"
+        }
+      }
+    },
+    {
+      "name": "delivery.servedPaths",
+      "module": "delivery/static",
+      "factory": false,
+      "description": {
+        "effect": "read",
+        "summary": "The paths of every live, failed and withheld output of a delivered type and locale, as result.paths",
+        "reads": [],
+        "writes": [
+          "result"
+        ],
+        "output": {
+          "type": "object",
+          "properties": {
+            "paths": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "paths"
+          ]
+        }
+      }
+    },
+    {
       "name": "delivery.publish",
       "module": "delivery/static",
       "factory": true,
@@ -17764,7 +17889,8 @@
                     "enum": [
                       "live",
                       "error",
-                      "draft"
+                      "draft",
+                      "withheld"
                     ]
                   },
                   "path": {
@@ -17777,6 +17903,53 @@
                     "type": [
                       "string",
                       "null"
+                    ]
+                  },
+                  "withheld": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "reason": {
+                            "type": "string",
+                            "enum": [
+                              "redirected"
+                            ]
+                          },
+                          "target": {
+                            "type": "string"
+                          },
+                          "filesKept": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "reason",
+                          "target",
+                          "filesKept"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "reason": {
+                            "type": "string",
+                            "enum": [
+                              "gone"
+                            ]
+                          },
+                          "filesKept": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "reason",
+                          "filesKept"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   },
                   "publishedAt": {
@@ -17818,6 +17991,7 @@
                   "docId",
                   "locale",
                   "state",
+                  "withheld",
                   "updatedAt",
                   "stale",
                   "staleSince",
@@ -17890,7 +18064,8 @@
                 "enum": [
                   "live",
                   "error",
-                  "draft"
+                  "draft",
+                  "withheld"
                 ]
               },
               "path": {
@@ -17903,6 +18078,53 @@
                 "type": [
                   "string",
                   "null"
+                ]
+              },
+              "withheld": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "reason": {
+                        "type": "string",
+                        "enum": [
+                          "redirected"
+                        ]
+                      },
+                      "target": {
+                        "type": "string"
+                      },
+                      "filesKept": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "reason",
+                      "target",
+                      "filesKept"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "reason": {
+                        "type": "string",
+                        "enum": [
+                          "gone"
+                        ]
+                      },
+                      "filesKept": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "reason",
+                      "filesKept"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
                 ]
               },
               "publishedAt": {
@@ -17944,6 +18166,7 @@
               "docId",
               "locale",
               "state",
+              "withheld",
               "updatedAt",
               "stale",
               "staleSince",
@@ -17981,12 +18204,16 @@
             },
             "errors": {
               "type": "number"
+            },
+            "withheld": {
+              "type": "number"
             }
           },
           "required": [
             "documents",
             "live",
-            "errors"
+            "errors",
+            "withheld"
           ]
         }
       }
@@ -18312,6 +18539,7 @@
                 "live",
                 "error",
                 "draft",
+                "withheld",
                 null
               ]
             }
@@ -18591,6 +18819,109 @@
                 "count",
                 "paths"
               ]
+            },
+            "withheld": {
+              "type": "object",
+              "properties": {
+                "redirected": {
+                  "type": "integer"
+                },
+                "gone": {
+                  "type": "integer"
+                },
+                "redirectedFiles": {
+                  "type": "string",
+                  "enum": [
+                    "keep",
+                    "remove"
+                  ]
+                },
+                "outputs": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string"
+                          },
+                          "docId": {
+                            "type": "string"
+                          },
+                          "locale": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "reason": {
+                            "type": "string",
+                            "enum": [
+                              "redirected"
+                            ]
+                          },
+                          "target": {
+                            "type": "string"
+                          },
+                          "filesKept": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "docId",
+                          "locale",
+                          "path",
+                          "reason",
+                          "target",
+                          "filesKept"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string"
+                          },
+                          "docId": {
+                            "type": "string"
+                          },
+                          "locale": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "reason": {
+                            "type": "string",
+                            "enum": [
+                              "gone"
+                            ]
+                          },
+                          "filesKept": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "docId",
+                          "locale",
+                          "path",
+                          "reason",
+                          "filesKept"
+                        ]
+                      }
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "redirected",
+                "gone",
+                "redirectedFiles",
+                "outputs"
+              ]
             }
           },
           "required": [
@@ -18602,7 +18933,8 @@
             "abandoned",
             "exports",
             "undelivered",
-            "orphans"
+            "orphans",
+            "withheld"
           ]
         },
         "atomicSafe": true
@@ -34003,7 +34335,8 @@
                     "enum": [
                       "live",
                       "error",
-                      "draft"
+                      "draft",
+                      "withheld"
                     ]
                   },
                   "path": {
@@ -34016,6 +34349,53 @@
                     "type": [
                       "string",
                       "null"
+                    ]
+                  },
+                  "withheld": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "reason": {
+                            "type": "string",
+                            "enum": [
+                              "redirected"
+                            ]
+                          },
+                          "target": {
+                            "type": "string"
+                          },
+                          "filesKept": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "reason",
+                          "target",
+                          "filesKept"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "reason": {
+                            "type": "string",
+                            "enum": [
+                              "gone"
+                            ]
+                          },
+                          "filesKept": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "reason",
+                          "filesKept"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   },
                   "publishedAt": {
@@ -34057,6 +34437,7 @@
                   "docId",
                   "locale",
                   "state",
+                  "withheld",
                   "updatedAt",
                   "stale",
                   "staleSince",
@@ -35626,12 +36007,16 @@
                 },
                 "errors": {
                   "type": "number"
+                },
+                "withheld": {
+                  "type": "number"
                 }
               },
               "required": [
                 "documents",
                 "live",
-                "errors"
+                "errors",
+                "withheld"
               ]
             }
           }
@@ -35789,7 +36174,8 @@
                         "enum": [
                           "live",
                           "error",
-                          "draft"
+                          "draft",
+                          "withheld"
                         ]
                       },
                       "path": {
@@ -35802,6 +36188,53 @@
                         "type": [
                           "string",
                           "null"
+                        ]
+                      },
+                      "withheld": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "reason": {
+                                "type": "string",
+                                "enum": [
+                                  "redirected"
+                                ]
+                              },
+                              "target": {
+                                "type": "string"
+                              },
+                              "filesKept": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "reason",
+                              "target",
+                              "filesKept"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "reason": {
+                                "type": "string",
+                                "enum": [
+                                  "gone"
+                                ]
+                              },
+                              "filesKept": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "reason",
+                              "filesKept"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
                         ]
                       },
                       "publishedAt": {
@@ -35843,6 +36276,7 @@
                       "docId",
                       "locale",
                       "state",
+                      "withheld",
                       "updatedAt",
                       "stale",
                       "staleSince",
