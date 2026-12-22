@@ -3,6 +3,8 @@ import type { Contract } from "@michaelthielemann/kestrel/defineContract";
 import type { KestrelConfigInput } from "@michaelthielemann/kestrel/defineConfig";
 import type { Kestrel, ModuleDefinition, PipelineDefinition } from "@michaelthielemann/kestrel";
 import { parseStrict } from "../args.ts";
+import { bootAudited } from "../auditEntry.ts";
+import { moduleClosure, type ListedModule } from "../moduleClosure.ts";
 import { readPassword } from "../password.ts";
 import { importProjectCore, type ProjectCore } from "../projectCore.ts";
 import { COMMAND_USAGE } from "../usage.ts";
@@ -28,25 +30,6 @@ function fail(message: string): number {
   return 2;
 }
 
-interface ListedModule {
-  readonly use: string;
-  readonly module: ModuleDefinition;
-}
-
-/** The `use` of every module that provides the user module's contract, and of every module those need, in config order. */
-export function moduleClosure(listed: readonly ListedModule[], contract: string): string[] {
-  const wanted = new Set<string>();
-  const visit = (name: string): void => {
-    for (const { use, module } of listed) {
-      if (wanted.has(use) || !module.provides.some((c) => c.name === name)) continue;
-      wanted.add(use);
-      for (const required of module.requires) visit(required.name);
-    }
-  };
-  visit(contract);
-  return listed.map((entry) => entry.use).filter((use) => wanted.has(use));
-}
-
 function authnContract(modules: Readonly<Record<string, ModuleDefinition>>, uses: readonly string[]): Contract<unknown> | undefined {
   for (const use of uses) {
     const found = modules[use]?.provides.find((c) => c.name === AUTHN_CONTRACT);
@@ -56,20 +39,24 @@ function authnContract(modules: Readonly<Record<string, ModuleDefinition>>, uses
 }
 
 type Account = { id: string };
-type Outcome = { done: string } | { refused: string; exit: 1 | 2 };
+type Refusal = { refused: string; exit: 1 | 2 };
+type Done = { done: string; rest?: string; recorded?: boolean; warning?: string };
+type Outcome = Done | Refusal;
 
 interface Action {
   readonly uses: readonly string[];
   readonly pipelines: readonly PipelineDefinition[];
+  readonly audit: { readonly event: string; readonly did: string };
   act(kestrel: Kestrel, users: UserAdmin, account: Account, name: string): Promise<Outcome>;
 }
 
-type Plan = (config: KestrelConfigInput, listed: readonly ListedModule[]) => Action | { refused: string; exit: 1 | 2 };
+type Plan = (config: KestrelConfigInput, listed: readonly ListedModule[]) => Action | Refusal;
 
 function setPassword(password: string): Plan {
   return () => ({
     uses: [],
     pipelines: [],
+    audit: { event: "user.passwordSet", did: "password set" },
     async act(_kestrel, users, account, name) {
       const set = await users.setPassword(account.id, password);
       if (!set.ok) return { refused: `the password was not changed: ${set.error.message}`, exit: 1 };
@@ -91,6 +78,7 @@ const resetMfa: Plan = (config, listed) => {
   return {
     uses: [factors.use, ...factors.module.requires.flatMap((contract) => moduleClosure(listed, contract.name))],
     pipelines: ["mfa.listFactorStates", "mfa.reset", "mfa.forget"].map((step) => ({ name: step, steps: [step] })),
+    audit: { event: "user.secondFactorReset", did: "second factor reset" },
     async act(kestrel, users, account, name) {
       const states = await runStep(kestrel, "mfa.listFactorStates");
       if ("error" in states) return { refused: `could not read the second factors: ${states.error}`, exit: 1 };
@@ -103,11 +91,11 @@ const resetMfa: Plan = (config, listed) => {
       if ("error" in removed) return { refused: `the sessions are ended, but the second factor was not reset: ${removed.error}`, exit: 1 };
       const what = hasFactor ? `removed the second factor of "${name}"; its sessions are ended` : `"${name}" had no second factor; its sessions are ended`;
       if (!needsCode) {
-        return { done: `${what}\nThe account can set up a new factor with its password alone. Until it has, anyone who knows the password can do so in its place; if the password may be known, set a new one with "kestrel user set-password".` };
+        return { done: what, rest: `The account can set up a new factor with its password alone. Until it has, anyone who knows the password can do so in its place; if the password may be known, set a new one with "kestrel user set-password".` };
       }
       const code: unknown = typeof removed.result === "object" && removed.result !== null ? Reflect.get(removed.result, "enrollmentCode") : undefined;
       if (typeof code !== "string") return { refused: "the second factor was reset, but no enrollment code came back; run the command again", exit: 1 };
-      return { done: `${what}\nenrollment code: ${code}\nHand the code to the account's owner on another channel. Setting up a new factor needs it together with the password, and it is not shown again.` };
+      return { done: what, rest: `enrollment code: ${code}\nHand the code to the account's owner on another channel. Setting up a new factor needs it together with the password, and it is not shown again.` };
     },
   };
 };
@@ -124,9 +112,8 @@ async function onAccount(core: ProjectCore, root: string, name: string, plan: Pl
   if (contract === undefined) return { refused: `no module of this project provides ${AUTHN_CONTRACT}`, exit: 2 };
   const action = plan(config, listed);
   if ("refused" in action) return action;
-  const uses = new Set([...authn, ...action.uses]);
-  const subset: KestrelConfigInput = { ...config, modules: config.modules.filter((entry) => uses.has(entry.use)), triggers: [], http: null };
-  const kestrel = await core.boot({ config: subset, modules, pipelines: action.pipelines, logger: core.silentLogger, root });
+  const booted = await bootAudited(core, root, config, modules, listed, new Set([...authn, ...action.uses]), action.pipelines);
+  const { kestrel } = booted;
   try {
     const users = kestrel.contracts.get(contract);
     if (!isUserAdmin(users)) return { refused: `the module that provides ${AUTHN_CONTRACT} does not manage users (it has no listUsers, setPassword and endSessions); only authn-multi does`, exit: 2 };
@@ -135,7 +122,11 @@ async function onAccount(core: ProjectCore, root: string, name: string, plan: Pl
     const folded = listedUsers.value.filter((u) => u.username.normalize("NFC").toLowerCase() === name.normalize("NFC").trim().toLowerCase());
     const account = listedUsers.value.find((u) => u.username === name) ?? (folded.length === 1 ? folded[0] : undefined);
     if (account === undefined) return { refused: `no account named "${name}"; accounts are matched on their ${users.identifier}`, exit: 1 };
-    return await action.act(kestrel, users, account, name);
+    const outcome = await action.act(kestrel, users, account, name);
+    if ("refused" in outcome) return outcome;
+    const reason = booted.record === undefined ? booted.unavailable : await booted.record(action.audit.event, account.id).catch((err: unknown) => String(err));
+    if (reason !== undefined) return { ...outcome, warning: `${action.audit.did}, but no audit entry was written: ${reason}` };
+    return { ...outcome, recorded: booted.record !== undefined };
   } finally {
     await kestrel.stop();
   }
@@ -155,7 +146,8 @@ function report(outcome: Outcome): number {
     process.stderr.write(`kestrel user: ${outcome.refused}\n`);
     return outcome.exit;
   }
-  process.stdout.write(`${outcome.done}\n`);
+  if (outcome.warning !== undefined) process.stderr.write(`kestrel user: ${outcome.warning}\n`);
+  process.stdout.write(`${outcome.done}${outcome.recorded === true ? "; recorded in the audit log" : ""}\n${outcome.rest === undefined ? "" : `${outcome.rest}\n`}`);
   return 0;
 }
 
@@ -163,8 +155,8 @@ function report(outcome: Outcome): number {
  * `kestrel user set-password <name>` sets a new password for an account in the stored users of the project in the
  * current directory (or `--root`); `kestrel user reset-mfa <name>` removes its second factor and, when
  * `mfa/totp` has `requireEnrollmentCode`, prints the enrollment code for the next setup. Both end the account's
- * sessions and boot only the user module, the second-factor module where needed and what those require, without
- * triggers; a password is never printed or logged. A database file that a running server holds is refused by the
+ * sessions and boot only the user module, the second-factor module where needed, the audit module and what those
+ * require, without triggers; with an audit module the change is recorded, and a failing entry only warns; a password is never printed or logged. A database file that a running server holds is refused by the
  * module's instance lock; the command never bypasses it.
  */
 export async function run(argv: readonly string[]): Promise<number> {

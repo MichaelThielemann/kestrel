@@ -58,6 +58,10 @@ The `category` of a security entry is `security`. For an entry from `audit.recor
 `audit.recordAs:<category>` records like `audit.record` with the category it names, `security` or `change`, and
 refuses any other at boot.
 
+**Entries from the command line.** `kestrel user set-password` and `kestrel user reset-mfa` run `audit.record` on
+a stopped server and record `user.passwordSet` and `user.secondFactorReset` with `identityId` `cli`, the account's
+id in `params.id` and no `ip`. Account ids of `authn-multi` are UUIDs, so `cli` names no account.
+
 **Events a module emits.** `audit.record`, `audit.recordAs` and `audit.recordActor` read the envelope a
 pipeline's event carries (`eventId`, `event`, `at`, `identity`, `params`). An event a module declares in its `emits`
 and raises with its own data carries only the `eventId`, `event` and `at` the delivery module adds, no `identity`

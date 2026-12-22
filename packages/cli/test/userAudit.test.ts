@@ -1,0 +1,179 @@
+import { symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { boot, silentLogger } from "@michaelthielemann/kestrel";
+import { createAuditPersistence } from "@michaelthielemann/kestrel-audit-persistence/impl";
+import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { loadConfig, loadModules } from "@michaelthielemann/kestrel/load";
+import { CLI_DIR, removeDir, runWithInput, tempDir } from "./harness.ts";
+
+const PASSWORD = "Correct-Horse-Battery-1";
+const PERSISTENCE_USE = "@michaelthielemann/kestrel-persistence-sqlite";
+const AUTHN_USE = "@michaelthielemann/kestrel-authn-multi";
+const AUDIT_USE = "@michaelthielemann/kestrel-audit-persistence";
+
+type Entry = { use: string; config: Record<string, unknown> };
+
+const customAudit = (steps: string): string => `import { z } from "zod";
+export default {
+  name: "audit/custom",
+  provides: [],
+  requires: [],
+  configSchema: z.object({}),
+  setup: () => ({}),
+  steps: () => ({ ${steps} }),
+  describe: () => ({ ${steps === "" ? "" : `record: { effect: "write", summary: "Fails", reads: [], writes: [] }`} }),
+};
+`;
+
+function project(label: string, extra: readonly Entry[]): string {
+  const dir = tempDir(label);
+  symlinkSync(join(CLI_DIR, "node_modules"), join(dir, "node_modules"), "dir");
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ type: "module" }));
+  writeFileSync(join(dir, "failing-audit.js"), customAudit(`record: (ctx) => ctx.fail("TRANSIENT", "the audit store is full")`));
+  writeFileSync(join(dir, "other-audit.js"), customAudit(""));
+  const modules = [
+    { use: PERSISTENCE_USE, config: { file: "./data/kestrel.db" } },
+    { use: AUTHN_USE, config: { identifier: "username", minPasswordLength: 8, sessionTtlSeconds: 3600, bootstrap: { username: "admin", passwordHash: "scrypt$154f59bdfe2d034df7e9e4656a660413$5da171463df807a5e548951ba97f43f10af3b1992559e028c24fce6a65fe3664e410689a9ae565b1ff6b48d22c25a8d3652f06389dcbffd2d406b116148739fd", roles: ["admin"] } } },
+    { use: "@michaelthielemann/kestrel-mfa-totp", config: { secretKey: "ab".repeat(32), requireEnrollmentCode: true } },
+    ...extra,
+  ];
+  writeFileSync(join(dir, "kestrel.config.ts"), `export default { modules: ${JSON.stringify(modules)}, triggers: [], http: null };\n`);
+  return dir;
+}
+
+async function stored(dir: string): Promise<{ rows: Record<string, unknown>[]; accountId: unknown }> {
+  const previous = process.cwd();
+  process.chdir(dir);
+  try {
+    const config = await loadConfig(join(dir, "kestrel.config.ts"));
+    const modules = await loadModules(dir, config);
+    const server = await boot({ config: { ...config, modules: config.modules.filter((m) => m.use === PERSISTENCE_USE || m.use === AUTHN_USE) }, modules, pipelines: [], root: dir, logger: silentLogger });
+    try {
+      const db = server.contracts.get(PERSISTENCE);
+      await createAuditPersistence(db);
+      const entries = await db.findMany("audit_entries", {});
+      const users = await db.findMany("authn_users", {});
+      if (!users.ok) throw new Error(users.error.message);
+      if (!entries.ok) throw new Error(entries.error.message);
+      return { rows: entries.value.items.map((row) => ({ ...row })), accountId: users.value.items[0]?.id };
+    } finally {
+      await server.stop();
+    }
+  } finally {
+    process.chdir(previous);
+  }
+}
+
+const setPassword = (dir: string, password = PASSWORD, name = "admin") => runWithInput(["user", "set-password", name], `${password}\n`, dir);
+const resetMfa = (dir: string) => runWithInput(["user", "reset-mfa", "admin"], "", dir);
+
+const COMMANDS = [
+  { command: "set-password", run: setPassword, event: "user.passwordSet", done: "password set" },
+  { command: "reset-mfa", run: resetMfa, event: "user.secondFactorReset", done: "second factor reset" },
+] as const;
+
+const audit: Entry = { use: AUDIT_USE, config: {} };
+
+describe("kestrel user audit entry", { timeout: 120_000 }, () => {
+  for (const { command, run, event, done } of COMMANDS) {
+    it(`${command} stores one entry that names the account id and nothing else about anyone`, async () => {
+      const dir = project("audit-entry", [audit]);
+      try {
+        const result = await run(dir);
+        expect(result.code).toBe(0);
+        expect(result.stderr).toBe("");
+        expect(result.stdout).toContain("; recorded in the audit log\n");
+        const { rows, accountId } = await stored(dir);
+        expect(rows).toHaveLength(1);
+        const [row] = rows;
+        expect(Object.keys(row ?? {}).sort()).toEqual(["at", "event", "eventId", "id", "identityId", "ip", "params"]);
+        expect(row).toMatchObject({ event, identityId: "cli", ip: null, params: { id: accountId } });
+        expect(row?.params).toEqual({ id: accountId });
+        expect(JSON.stringify(row)).not.toContain(PASSWORD);
+        expect(JSON.stringify(row)).not.toContain("scrypt");
+      } finally {
+        removeDir(dir);
+      }
+    });
+
+    it(`${command} goes through without an entry when the audit module cannot boot, and says why`, async () => {
+      const dir = project("audit-boot", [{ use: AUDIT_USE, config: { retentionDays: -1 } }]);
+      try {
+        const result = await run(dir);
+        expect(result.code).toBe(0);
+        expect(result.stdout).not.toContain("audit");
+        expect(result.stderr).toContain(`${done}, but no audit entry was written: boot failed in audit/persistence`);
+        expect((await stored(dir)).rows).toEqual([]);
+      } finally {
+        removeDir(dir);
+      }
+    });
+
+    it(`${command} goes through when the entry cannot be recorded, and says why`, async () => {
+      const dir = project("audit-record", [{ use: "./failing-audit.js", config: {} }]);
+      try {
+        const result = await run(dir);
+        expect(result.code).toBe(0);
+        expect(result.stdout).not.toContain("audit");
+        expect(result.stderr).toContain(`${done}, but no audit entry was written: `);
+        expect(result.stderr).not.toContain("boot failed");
+      } finally {
+        removeDir(dir);
+      }
+    });
+  }
+
+  it("treats an audit module without the recording step like no audit module", async () => {
+    const dir = project("audit-none", [{ use: "./other-audit.js", config: {} }]);
+    try {
+      const result = await setPassword(dir);
+      expect(result).toEqual({ code: 0, stdout: 'password set for "admin"; its sessions are ended\n', stderr: "" });
+    } finally {
+      removeDir(dir);
+    }
+  });
+
+  it("prints what it always printed without an audit module", async () => {
+    const dir = project("audit-absent", []);
+    try {
+      expect(await setPassword(dir)).toEqual({ code: 0, stdout: 'password set for "admin"; its sessions are ended\n', stderr: "" });
+    } finally {
+      removeDir(dir);
+    }
+  });
+
+  it("stores no entry for a refused password or an unknown account", async () => {
+    const dir = project("audit-refused", [audit]);
+    try {
+      expect((await setPassword(dir, "short")).code).toBe(1);
+      expect((await setPassword(dir, PASSWORD, "nobody")).code).toBe(1);
+      expect((await stored(dir)).rows).toEqual([]);
+    } finally {
+      removeDir(dir);
+    }
+  });
+
+  it("stores no entry while a running server holds the database", async () => {
+    const dir = project("audit-locked", [audit]);
+    const previous = process.cwd();
+    try {
+      process.chdir(dir);
+      const config = await loadConfig(join(dir, "kestrel.config.ts"));
+      const modules = await loadModules(dir, config);
+      const server = await boot({ config, modules, pipelines: [], root: dir, logger: silentLogger });
+      try {
+        const result = await setPassword(dir);
+        expect(result.code).toBe(1);
+        expect(result.stderr).toContain("stop the server");
+      } finally {
+        await server.stop();
+        process.chdir(previous);
+      }
+      expect((await stored(dir)).rows).toEqual([]);
+    } finally {
+      process.chdir(previous);
+      removeDir(dir);
+    }
+  });
+});

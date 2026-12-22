@@ -902,6 +902,9 @@ section and later are checked against the rule reference.
 
 ### Changed
 
+- `cli`: with an audit module in the project, `kestrel user set-password` records `user.passwordSet` and
+  `kestrel user reset-mfa` records `user.secondFactorReset`, both with `identityId` `cli` and the account's id. A
+  failing audit module only warns.
 - `validate-jsonschema`, `revisions-default`, `transfer-default`: the README of `validate-jsonschema` states that the bounds a
   schema sets (`maxLength`, `minimum`, `maximum`, `maxItems`) hold on every path that runs `validate.check`, a restore of a
   stored revision and a derived import or check pipeline included, and that a stored value above one is refused with the
