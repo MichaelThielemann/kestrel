@@ -10,6 +10,8 @@ import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { createRevisionsDefault, documentOf, restoreReportOf, snapshotFields, statusOf, withoutDropped, type RevisionsConfig, type RevisionsDefault } from "./impl.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import { COPY_OR_NULL, COPY_SCHEMA, EXPECTED_QUERY, MARK, PAGE, applyCopyStep, dropCopyStep, keepLiveStep, listCopiesStep, markCopiesStep, readCopyStep, saveCopyStep } from "./copies.steps.ts";
+import { workingCopyProblems } from "./copies.attach.ts";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import { missingWriteCompanions, type MissingWriteCompanion, type WritePipelines } from "@michaelthielemann/kestrel-contracts/helpers/content-writes";
 
@@ -24,10 +26,11 @@ export const configSchema = z
     statusField: z.string().min(1).default("status"),
     liveStatuses: z.array(z.string().min(1)).default(["published"]),
     maxLimit: z.number().int().positive().default(100),
+    workingCopies: z.array(z.string().min(1)).default([]).describe("The collections whose live locales keep edits in a working copy until a person with the right applies it; empty leaves the feature off, and the table is then not created"),
   })
   .strict();
 
-type Instance = RevisionsDefault & { config: RevisionsConfig; defaultLocale: string; content?: Content; logger: Logger };
+export type Instance = RevisionsDefault & { config: RevisionsConfig; defaultLocale: string; content?: Content; logger: Logger };
 
 const AUTHOR_SCHEMA: JsonSchema = { type: "object", properties: { id: { type: ["string", "null"] }, name: { type: ["string", "null"] } }, required: ["id", "name"] };
 const SUMMARY_PROPERTIES: Record<string, JsonSchema> = {
@@ -178,16 +181,25 @@ export default defineModule({
     return { ...revisions, config, defaultLocale: content?.model().defaultLocale ?? NO_LOCALE, logger: deps.logger, ...(content === undefined ? {} : { content }) };
   },
 
-  attach(_revisions, kestrel) {
+  attach(revisions, kestrel) {
     const missing = missingWriteCompanions(kestrel.describe(), "write-without-revision", {
       write: { step: "revisions.record", after: true, consequence: "a save through it records no revision" },
       remove: { step: "revisions.remove", after: false, consequence: "a delete through it leaves the document's revisions behind", instead: ["content.trash"] },
       removeTranslation: { step: "revisions.removeTranslation", after: false, consequence: "the translation's revisions stay behind", instead: ["content.trashTranslation"] },
     });
     for (const warning of [...missing, ...purgesWithoutRevisionRemoval(kestrel.describe())]) kestrel.warn?.(warning);
+    const bypasses = workingCopyProblems(kestrel.describe(), revisions.config.workingCopies);
+    if (bypasses.length > 0) throw new Error(bypasses.join("\n"));
   },
 
   steps: (revisions) => ({
+    saveCopy: saveCopyStep(revisions),
+    readCopy: readCopyStep(revisions),
+    applyCopy: applyCopyStep(revisions),
+    dropCopy: dropCopyStep(revisions),
+    keepLive: keepLiveStep(revisions),
+    markCopies: markCopiesStep(revisions),
+    listCopies: listCopiesStep(revisions),
     record: stepFactory((arg: string) => {
       const { target, raw } = parseStepArgument(arg);
       const unknown = Object.keys(raw).filter((key) => key !== "author");
@@ -294,6 +306,72 @@ export default defineModule({
   }),
 
   describe: (revisions) => ({
+    saveCopy: (arg: string) => ({
+      effect: "write" as const,
+      summary: `Store the payload as the working copy of the ${parseStepArgument(arg).target} document in the locale of the run; the document stays as it is. A stale expectedUpdatedAt, the copy's own or the document's when none exists, answers 409 with the current copy`,
+      reads: ["params.id", "payload", "identity?"],
+      writes: ["result"],
+      input: { type: "object", additionalProperties: true },
+      query: EXPECTED_QUERY,
+      output: COPY_SCHEMA,
+      errors: { 400: "missing id or expectedUpdatedAt, or a copy over maxSnapshotBytes (details.reason \"tooLarge\")", 404: "no such document", 409: "stale (details.reason \"stale\")" },
+      atomicSafe: true,
+    }),
+    readCopy: (arg: string) => ({
+      effect: "read" as const,
+      summary: `The working copy of one ${parseStepArgument(arg).target} document and locale, or null; says whether the caller saved into it and names no one else`,
+      reads: ["params.id", "identity?"],
+      writes: ["result"],
+      query: LOCALE_QUERY,
+      output: COPY_OR_NULL,
+      errors: { 400: "missing id" },
+      atomicSafe: true,
+    }),
+    applyCopy: (arg: string) => ({
+      effect: "read" as const,
+      summary: `Put the working copy into the body and payload, as restore does, and require the update behind it to find the document as the copy began from it. expectedUpdatedAt must be the copy's updatedAt as the caller read it; with distinctEditor, a person who saved into the copy is refused`,
+      reads: ["params.id", "identity?"],
+      writes: ["body", "payload", "query", "appliedCopy"],
+      query: EXPECTED_QUERY,
+      errors: { 400: "missing id or expectedUpdatedAt", 404: `no working copy of this ${parseStepArgument(arg).target}`, 409: "stale (details.reason \"stale\", with the current copy) or sameActor" },
+      atomicSafe: true,
+    }),
+    dropCopy: (arg: string) => ({
+      effect: "write" as const,
+      summary: `Delete the working copy of one ${parseStepArgument(arg).target} document and locale: the state applyCopy put on the context, else the state expectedUpdatedAt names, else whichever is stored; with absorb a save of content (not of the status alone) drops it`,
+      reads: ["params.id", "payload", "identity?", "appliedCopy?"],
+      writes: [],
+      query: EXPECTED_QUERY,
+      errors: { 400: "missing id", 409: "the copy was saved again since it was read" },
+      atomicSafe: true,
+    }),
+    keepLive: (arg: string) => ({
+      effect: "read" as const,
+      summary: `Refuse a write of ${parseStepArgument(arg).target} to a locale whose stored status is live, unless it sets the status alone to a value that is not live; with origin=import it lets the write pass, and a copy left behind then meets the conflict check when it is applied`,
+      reads: ["params.id", "payload"],
+      writes: [],
+      query: LOCALE_QUERY,
+      errors: { 409: "details.reason \"workingCopy\": the locale is live" },
+      atomicSafe: true,
+    }),
+    markCopies: (arg: string) => ({
+      effect: "read" as const,
+      summary: `Add _workingCopy: true to the items of a ${parseStepArgument(arg).target} list that have a working copy in the locale of the run`,
+      reads: ["result"],
+      writes: ["result"],
+      query: LOCALE_QUERY,
+      extendsOutput: MARK,
+      atomicSafe: true,
+    }),
+    listCopies: (arg: string) => ({
+      effect: "read" as const,
+      summary: `One page of the ${parseStepArgument(arg).target} documents that have a working copy in the locale of the run, most recently saved first, each with _workingCopy: true; the page and total count the copies`,
+      reads: ["identity?"],
+      writes: ["result"],
+      query: { ...LOCALE_QUERY, limit: { type: "integer", minimum: 1, maximum: revisions.config.maxLimit }, offset: { type: "integer", minimum: 0 } },
+      output: PAGE,
+      atomicSafe: true,
+    }),
     record: (arg: string) => ({
       effect: "write" as const,
       summary: `Record the saved ${parseStepArgument(arg).target} document from the result as a revision; its parent is the head, or the revision a restore put on the context${parseStepArgument(arg).raw.author === undefined ? "" : `; a run without identity is recorded with the author "${parseStepArgument(arg).raw.author}"`}`,

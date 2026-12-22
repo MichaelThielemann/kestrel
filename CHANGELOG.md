@@ -460,6 +460,25 @@ section and later are checked against the rule reference.
 
 ### Added
 
+- `revisions-default`: working copies for live pages. With `workingCopies: ["pages"]` in the module config, an edit to a
+  locale whose status is live is stored in the table `revisions_working_copies` instead of changing the page, and a
+  person with the right to publish applies it later. The steps `revisions.saveCopy`, `readCopy`, `applyCopy`,
+  `dropCopy`, `keepLive`, `markCopies` and `listCopies` take the collection as their argument. `saveCopy` and
+  `applyCopy` require the `expectedUpdatedAt` of the copy as the caller read it and answer `409` with
+  `details: { reason: "stale", updatedAt, copy }` otherwise; `applyCopy` then makes the update behind it require the
+  `updatedAt` the copy began from, and with `?distinctEditor=true` refuses, with `details.reason: "sameActor"`, everyone
+  who saved into the copy (`saveCopy?distinctEditor=true` is what remembers them). `keepLive` refuses, with
+  `details.reason: "workingCopy"`, a write to a live locale unless it sets the status alone to a value that is not live;
+  with `?origin=import` it lets the write pass. A booted pipeline that runs `content.update` or `content.set` of a
+  listed collection without `keepLive` in front of it, in the same atomic group, stops the boot unless it applies a copy.
+  A copy names nobody: `readCopy` says only whether the caller saved into it, and the table keeps the id of the last
+  person who saved, for that and for the clean-up when an account is deleted, and the ids of all of them only where
+  `distinctEditor` is in use. `reassignAuthor` moves both. Without `workingCopies` the module creates no table and
+  behaves as before; with copies stored and the option off, boot logs how many there are. A copy over
+  `maxSnapshotBytes` is refused with `details.reason: "tooLarge"` and never stored empty.
+- `transfer-default`: an import pipeline runs `revisions.keepLive` of the save pipeline it mirrors with
+  `origin=import`, as it does `workflow.guard`.
+
 - `content-default`: the step argument `filter=<field,field>` of `content.list`, for example
   `content.list:pages?status=published&filter=category,date`. A request may then filter by those fields with
   `?field=value`, `?field[eq]=value`, `?field[in]=a,b` and, for `number`, `date` and the system timestamps,

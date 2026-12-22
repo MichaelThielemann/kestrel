@@ -105,6 +105,44 @@ failure, through an admin route of its own. That route must run `authn.requireAb
 `authn.verifyUser`: the step rewrites the author of whatever id it is given, so on an existing user
 it would take their revisions away.
 
+**Working copies.** A project that lists a collection under `workingCopies` keeps the edits to a live locale apart
+from the page. The copy lives in `revisions_working_copies`, at most one per collection, document and locale, with
+the snapshot, the `updatedAt` it was last saved at, and the `updatedAt` and revision head of the page it began from,
+which a three-way merge needs as its base. `revisions.saveCopy:<c>` stores the request's fields; `readCopy` answers
+the copy or `null`; `applyCopy` puts the copy into the body as `restore` does and sets the `expectedUpdatedAt` of
+the update behind it to the page's `updatedAt` at the time the copy began, so an update of the page in between
+answers `409`; `dropCopy` deletes it, in the apply pipeline inside the atomic group after the update. The update
+that applies a copy records its revision under the person who applied it, and the copy's editors are not kept
+beyond the copy.
+
+Both `saveCopy` and `applyCopy` take `expectedUpdatedAt`, the copy's `updatedAt` as the caller read it (for a first
+copy, the page's), so a person who approves cannot publish something saved after they looked. A copy names nobody:
+`readCopy` returns `mine`, whether the caller saved into it, and nothing else about who did. The table stores the id
+of the last person who saved, for `mine` and so that `reassignAuthor` can move it when an account is deleted. Only
+where the apply step runs with `distinctEditor` does `saveCopy?distinctEditor=true` also keep the ids of everyone
+who saved, which is what the four-eyes rule reads.
+
+`revisions.keepLive:<c>` goes before every `content.update` and `content.set` of a listed collection and refuses a
+write to a locale whose stored status is live (`409`, `details.reason: "workingCopy"`) unless it sets the status
+field alone to a value that is not live. The boot stops when a pipeline writes a listed collection without it,
+except one that applies a copy; creating a document writes no stored locale and needs none. Each other way to write
+is decided once:
+
+- an import (`origin=import`, which `transfer-default` puts on the derived pipeline) passes: it overwrites the
+  locale, a copy left behind meets the stale check when it is applied;
+- restoring from the trash writes only a locale that is not stored, so there is nothing live to protect, and
+  `keepLive` lets it through; it refuses it when the locale is stored live, like any write;
+- a transition, scheduled or not, changes the status through `workflow-default` and writes no content, so it needs
+  no `keepLive`: taking a page offline leaves its copy, and publishing an offline page publishes what is stored;
+- restoring a revision, with the migration step before it or without, refuses a live locale, so it loads the
+  revision into a copy instead.
+
+`revisions.dropCopy:<c>?absorb=true` after the update of an offline page deletes its copy, unless the update only set
+the status. `revisions.markCopies:<c>` after a list adds `_workingCopy: true` to the items that have one in the
+locale of the request, and `revisions.listCopies:<c>` pages the copies themselves, so a filter for pages with a
+pending copy keeps its paging. Without `workingCopies` there is no table; with copies stored and the option off, the
+boot logs their number, and `remove` still deletes them with the document.
+
 **Steps.** `revisions.record:<collection>` after `content.create`/`content.update`,
 `revisions.restore:<collection>` before the ordinary update chain (it only fills the body, the
 existing steps validate, sanitize, save, index and publish), `revisions.reportRestore` at its end,
@@ -134,9 +172,17 @@ consumer wires those;
 | `statusField` | string | no | `"status"` |
 | `liveStatuses` | array | no | `["published"]` |
 | `maxLimit` | integer | no | `100` |
+| `workingCopies` | array | no | `[]` |
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|
+| `revisions.saveCopy:<arg>` | Store the payload as the working copy of the <arg> document in the locale of the run; the document stays as it is. A stale expectedUpdatedAt, the copy's own or the document's when none exists, answers 409 with the current copy | `params.id`, `payload`, `identity?` | `result` | object ?locale: string, expectedUpdatedAt: integer | { collection: string, documentId: string, locale: string, snapshot: object, bytes: number, updatedAt: number, baseUpdatedAt: number, baseRevisionId: string \| null, mine: boolean, … } | 400 missing id or expectedUpdatedAt, or a copy over maxSnapshotBytes (details.reason "tooLarge"); 404 no such document; 409 stale (details.reason "stale") | – | yes |
+| `revisions.readCopy:<arg>` | The working copy of one <arg> document and locale, or null; says whether the caller saved into it and names no one else | `params.id`, `identity?` | `result` | ?locale: string | object \| null | 400 missing id | – | yes |
+| `revisions.applyCopy:<arg>` | Put the working copy into the body and payload, as restore does, and require the update behind it to find the document as the copy began from it. expectedUpdatedAt must be the copy's updatedAt as the caller read it; with distinctEditor, a person who saved into the copy is refused | `params.id`, `identity?` | `body`, `payload`, `query`, `appliedCopy` | ?locale: string, expectedUpdatedAt: integer | – | 400 missing id or expectedUpdatedAt; 404 no working copy of this <arg>; 409 stale (details.reason "stale", with the current copy) or sameActor | – | yes |
+| `revisions.dropCopy:<arg>` | Delete the working copy of one <arg> document and locale: the state applyCopy put on the context, else the state expectedUpdatedAt names, else whichever is stored; with absorb a save of content (not of the status alone) drops it | `params.id`, `payload`, `identity?`, `appliedCopy?` | – | ?locale: string, expectedUpdatedAt: integer | – | 400 missing id; 409 the copy was saved again since it was read | – | yes |
+| `revisions.keepLive:<arg>` | Refuse a write of <arg> to a locale whose stored status is live, unless it sets the status alone to a value that is not live; with origin=import it lets the write pass, and a copy left behind then meets the conflict check when it is applied | `params.id`, `payload` | – | ?locale: string | – | 409 details.reason "workingCopy": the locale is live | – | yes |
+| `revisions.markCopies:<arg>` | Add _workingCopy: true to the items of a <arg> list that have a working copy in the locale of the run | `result` | `result` | ?locale: string | { items?: object[], … } | – | – | yes |
+| `revisions.listCopies:<arg>` | One page of the <arg> documents that have a working copy in the locale of the run, most recently saved first, each with _workingCopy: true; the page and total count the copies | `identity?` | `result` | ?locale: string, limit: integer, offset: integer | { items: object[], total: number, … } | – | – | yes |
 | `revisions.record:<arg>` | Record the saved <arg> document from the result as a revision; its parent is the head, or the revision a restore put on the context | `result`, `identity?`, `revisionParent?` | – | ?locale: string | – | 503 the revision could not be written | – | yes |
 | `revisions.list:<arg>` | Revisions of one <arg> document and locale, newest first and without snapshots | `params.id` | `result` | ?locale: string, limit: integer, offset: integer | { items: object[], total: number, head: string \| null, … } | 400 missing id | – | yes |
 | `revisions.read:<arg>` | One revision of a <arg> document including its snapshot and, where the content model is known, the dry run of its restore under `restore` | `params.id`, `params.revisionId` | `result` | – | { id: string, collection: string, documentId: string, locale: string, parentId: string \| null, createdAt: number, author: object, kind: "save" \| "restore", label: string \| null, status: string \| null, live: boolean, bytes: number, skipped: boolean, snapshot: object \| null, restore?: object, … } | 400 missing id or revisionId; 404 no such revision | – | yes |

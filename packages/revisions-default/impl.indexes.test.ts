@@ -13,7 +13,7 @@ afterEach(() => probe.stop());
 async function filledHistory(): Promise<RevisionsDefault> {
   probe = probePlans();
   const revisions = await createRevisionsDefault(
-    { keep: 2, maxSnapshotBytes: 1048576, pruneOnWrite: false, statusField: "status", liveStatuses: ["published"], maxLimit: 100 },
+    { keep: 2, maxSnapshotBytes: 1048576, pruneOnWrite: false, statusField: "status", liveStatuses: ["published"], maxLimit: 100, workingCopies: [] },
     { db: probe.db, logger: silentLogger },
   );
   for (const title of ["a", "b", "c", "d"]) {

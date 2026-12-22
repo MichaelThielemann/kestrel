@@ -2905,6 +2905,15 @@
               "type": "integer",
               "exclusiveMinimum": 0,
               "default": 100
+            },
+            "workingCopies": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "default": [],
+              "description": "The collections whose live locales keep edits in a working copy until a person with the right applies it; empty leaves the feature off, and the table is then not created"
             }
           },
           "additionalProperties": false
@@ -2979,10 +2988,28 @@
             "value": 100,
             "redacted": false,
             "default": 100
+          },
+          {
+            "path": "workingCopies",
+            "type": "array",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": [],
+            "redacted": false,
+            "default": []
           }
         ]
       },
       "steps": [
+        "revisions.saveCopy",
+        "revisions.readCopy",
+        "revisions.applyCopy",
+        "revisions.dropCopy",
+        "revisions.keepLive",
+        "revisions.markCopies",
+        "revisions.listCopies",
         "revisions.record",
         "revisions.list",
         "revisions.read",
@@ -16364,6 +16391,343 @@
             "entries"
           ]
         }
+      }
+    },
+    {
+      "name": "revisions.saveCopy",
+      "module": "revisions/default",
+      "factory": true,
+      "description": {
+        "effect": "write",
+        "summary": "Store the payload as the working copy of the <arg> document in the locale of the run; the document stays as it is. A stale expectedUpdatedAt, the copy's own or the document's when none exists, answers 409 with the current copy",
+        "reads": [
+          "params.id",
+          "payload",
+          "identity?"
+        ],
+        "writes": [
+          "result"
+        ],
+        "input": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "query": {
+          "locale": {
+            "type": "string"
+          },
+          "expectedUpdatedAt": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "updatedAt of the working copy as read, or of the document when it has none; a different stored value answers 409"
+          }
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "collection": {
+              "type": "string"
+            },
+            "documentId": {
+              "type": "string"
+            },
+            "locale": {
+              "type": "string"
+            },
+            "snapshot": {
+              "type": "object"
+            },
+            "bytes": {
+              "type": "number"
+            },
+            "updatedAt": {
+              "type": "number"
+            },
+            "baseUpdatedAt": {
+              "type": "number"
+            },
+            "baseRevisionId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "mine": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "collection",
+            "documentId",
+            "locale",
+            "snapshot",
+            "bytes",
+            "updatedAt",
+            "baseUpdatedAt",
+            "baseRevisionId",
+            "mine"
+          ]
+        },
+        "errors": {
+          "400": "missing id or expectedUpdatedAt, or a copy over maxSnapshotBytes (details.reason \"tooLarge\")",
+          "404": "no such document",
+          "409": "stale (details.reason \"stale\")"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "revisions.readCopy",
+      "module": "revisions/default",
+      "factory": true,
+      "description": {
+        "effect": "read",
+        "summary": "The working copy of one <arg> document and locale, or null; says whether the caller saved into it and names no one else",
+        "reads": [
+          "params.id",
+          "identity?"
+        ],
+        "writes": [
+          "result"
+        ],
+        "query": {
+          "locale": {
+            "type": "string"
+          }
+        },
+        "output": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "collection": {
+              "type": "string"
+            },
+            "documentId": {
+              "type": "string"
+            },
+            "locale": {
+              "type": "string"
+            },
+            "snapshot": {
+              "type": "object"
+            },
+            "bytes": {
+              "type": "number"
+            },
+            "updatedAt": {
+              "type": "number"
+            },
+            "baseUpdatedAt": {
+              "type": "number"
+            },
+            "baseRevisionId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "mine": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "collection",
+            "documentId",
+            "locale",
+            "snapshot",
+            "bytes",
+            "updatedAt",
+            "baseUpdatedAt",
+            "baseRevisionId",
+            "mine"
+          ]
+        },
+        "errors": {
+          "400": "missing id"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "revisions.applyCopy",
+      "module": "revisions/default",
+      "factory": true,
+      "description": {
+        "effect": "read",
+        "summary": "Put the working copy into the body and payload, as restore does, and require the update behind it to find the document as the copy began from it. expectedUpdatedAt must be the copy's updatedAt as the caller read it; with distinctEditor, a person who saved into the copy is refused",
+        "reads": [
+          "params.id",
+          "identity?"
+        ],
+        "writes": [
+          "body",
+          "payload",
+          "query",
+          "appliedCopy"
+        ],
+        "query": {
+          "locale": {
+            "type": "string"
+          },
+          "expectedUpdatedAt": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "updatedAt of the working copy as read, or of the document when it has none; a different stored value answers 409"
+          }
+        },
+        "errors": {
+          "400": "missing id or expectedUpdatedAt",
+          "404": "no working copy of this <arg>",
+          "409": "stale (details.reason \"stale\", with the current copy) or sameActor"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "revisions.dropCopy",
+      "module": "revisions/default",
+      "factory": true,
+      "description": {
+        "effect": "write",
+        "summary": "Delete the working copy of one <arg> document and locale: the state applyCopy put on the context, else the state expectedUpdatedAt names, else whichever is stored; with absorb a save of content (not of the status alone) drops it",
+        "reads": [
+          "params.id",
+          "payload",
+          "identity?",
+          "appliedCopy?"
+        ],
+        "writes": [],
+        "query": {
+          "locale": {
+            "type": "string"
+          },
+          "expectedUpdatedAt": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "updatedAt of the working copy as read, or of the document when it has none; a different stored value answers 409"
+          }
+        },
+        "errors": {
+          "400": "missing id",
+          "409": "the copy was saved again since it was read"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "revisions.keepLive",
+      "module": "revisions/default",
+      "factory": true,
+      "description": {
+        "effect": "read",
+        "summary": "Refuse a write of <arg> to a locale whose stored status is live, unless it sets the status alone to a value that is not live; with origin=import it lets the write pass, and a copy left behind then meets the conflict check when it is applied",
+        "reads": [
+          "params.id",
+          "payload"
+        ],
+        "writes": [],
+        "query": {
+          "locale": {
+            "type": "string"
+          }
+        },
+        "errors": {
+          "409": "details.reason \"workingCopy\": the locale is live"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "revisions.markCopies",
+      "module": "revisions/default",
+      "factory": true,
+      "description": {
+        "effect": "read",
+        "summary": "Add _workingCopy: true to the items of a <arg> list that have a working copy in the locale of the run",
+        "reads": [
+          "result"
+        ],
+        "writes": [
+          "result"
+        ],
+        "query": {
+          "locale": {
+            "type": "string"
+          }
+        },
+        "extendsOutput": {
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "_workingCopy": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          },
+          "required": []
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "revisions.listCopies",
+      "module": "revisions/default",
+      "factory": true,
+      "description": {
+        "effect": "read",
+        "summary": "One page of the <arg> documents that have a working copy in the locale of the run, most recently saved first, each with _workingCopy: true; the page and total count the copies",
+        "reads": [
+          "identity?"
+        ],
+        "writes": [
+          "result"
+        ],
+        "query": {
+          "locale": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "_workingCopy": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            },
+            "total": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "items",
+            "total"
+          ]
+        },
+        "atomicSafe": true
       }
     },
     {

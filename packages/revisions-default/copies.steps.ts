@@ -1,0 +1,247 @@
+import { isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
+import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
+import type { ContentDocument, ContentError } from "@michaelthielemann/kestrel-contracts/content";
+import { first, stepFactory, type Step } from "@michaelthielemann/kestrel/context";
+import type { JsonSchema } from "@michaelthielemann/kestrel/defineModule";
+import type { Copies } from "./copies.ts";
+import { snapshotFields } from "./impl.ts";
+import type { Instance } from "./module.ts";
+import { NO_LOCALE } from "./module.ts";
+
+declare global {
+  namespace Kestrel {
+    interface ContextExtensions {
+      /** The working copy `revisions.applyCopy` put on the context, as stored when it did; `revisions.dropCopy` removes exactly that state. */
+      appliedCopy?: { updatedAt: number };
+    }
+  }
+}
+
+export const LOCALE_QUERY: Record<string, JsonSchema> = { locale: { type: "string" } };
+export const EXPECTED_QUERY: Record<string, JsonSchema> = { ...LOCALE_QUERY, expectedUpdatedAt: { type: "integer", minimum: 0, description: "updatedAt of the working copy as read, or of the document when it has none; a different stored value answers 409" } };
+export const COPY_SCHEMA: JsonSchema = {
+  type: "object",
+  properties: {
+    collection: { type: "string" },
+    documentId: { type: "string" },
+    locale: { type: "string" },
+    snapshot: { type: "object" },
+    bytes: { type: "number" },
+    updatedAt: { type: "number" },
+    baseUpdatedAt: { type: "number" },
+    baseRevisionId: { type: ["string", "null"] },
+    mine: { type: "boolean" },
+  },
+  required: ["collection", "documentId", "locale", "snapshot", "bytes", "updatedAt", "baseUpdatedAt", "baseRevisionId", "mine"],
+};
+export const COPY_OR_NULL: JsonSchema = { ...COPY_SCHEMA, type: ["object", "null"] };
+export const MARK: JsonSchema = { type: "object", properties: { items: { type: "array", items: { type: "object", properties: { _workingCopy: { type: "boolean" } } } } }, required: [] };
+export const PAGE: JsonSchema = { type: "object", properties: { items: { type: "array", items: { type: "object", properties: { _workingCopy: { type: "boolean" } } } }, total: { type: "number" } }, required: ["items", "total"] };
+
+function localeFrom(param: string | undefined, payload: unknown, fallback: string): string {
+  return param ?? first(payload) ?? fallback;
+}
+
+function payloadFields(payload: Record<string, unknown>, query: Record<string, unknown>, body: Record<string, unknown>): Record<string, unknown> {
+  const data: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(payload)) {
+    if (key === "locale") continue;
+    const queryOnly = Object.hasOwn(query, key) && !Object.hasOwn(body, key) && query[key] === value;
+    if (!queryOnly) data[key] = value;
+  }
+  return snapshotFields(data);
+}
+
+function expectedFrom(raw: unknown): { value: number | undefined } | "invalid" {
+  if (raw === undefined) return { value: undefined };
+  if (typeof raw === "number" && Number.isInteger(raw) && raw >= 0) return { value: raw };
+  const text = first(raw);
+  return text !== undefined && /^\d+$/.test(text) ? { value: Number(text) } : "invalid";
+}
+
+function pageNumber(raw: unknown): number | undefined {
+  const value = typeof raw === "number" ? raw : Number(first(raw) ?? Number.NaN);
+  return Number.isInteger(value) && value >= 0 ? value : undefined;
+}
+
+function argumentOf(verb: string, arg: string, allowed: readonly string[]): { collection: string; flags: Record<string, string> } {
+  const { target, raw } = parseStepArgument(arg);
+  const unknown = Object.keys(raw).filter((key) => !allowed.includes(key));
+  if (unknown.length > 0) throw new Error(`revisions.${verb}:${arg}: unknown argument ${unknown.map((key) => `"${key}"`).join(", ")}${allowed.length === 0 ? "" : `; the step knows ${allowed.join(", ")}`}`);
+  return { collection: target, flags: raw };
+}
+
+function listed(revisions: Instance, verb: string, arg: string, collection: string): Copies {
+  if (revisions.copies === null || !revisions.config.workingCopies.includes(collection)) throw new Error(`revisions.${verb}:${arg}: "${collection}" has no working copy; list it in workingCopies`);
+  if (revisions.content === undefined) throw new Error(`revisions.${verb}:${arg}: working copies read the document, so a content@1 provider is required`);
+  return revisions.copies;
+}
+
+function statusOnly(revisions: Instance, fields: Record<string, unknown>): boolean {
+  const keys = Object.keys(fields);
+  const { statusField, liveStatuses } = revisions.config;
+  const value = fields[statusField];
+  return keys.length === 1 && keys[0] === statusField && typeof value === "string" && !liveStatuses.includes(value);
+}
+
+async function stored(revisions: Instance, collection: string, id: string, locale: string): Promise<Result<ContentDocument | null, ContentError>> {
+  if (revisions.content === undefined) return ok(null);
+  return revisions.content.get(collection, id, revisions.defaultLocale === NO_LOCALE ? {} : { locale, fallback: false });
+}
+
+function copyStep(revisions: Instance, verb: string, build: (collection: string, copies: Copies, flags: Record<string, string>) => Step, allowed: readonly string[] = []) {
+  return stepFactory((arg: string) => {
+    const { collection, flags } = argumentOf(verb, arg, allowed);
+    if (flags.origin !== undefined && flags.origin !== "import") throw new Error(`revisions.${verb}:${arg}: origin must be "import"`);
+    return build(collection, listed(revisions, verb, arg, collection), flags);
+  });
+}
+
+export function saveCopyStep(revisions: Instance) {
+  return copyStep(
+    revisions,
+    "saveCopy",
+    (collection, copies, flags) => async (ctx) => {
+      const id = ctx.params.id;
+      if (!id) return ctx.fail("VALIDATION", "missing id");
+      const expected = expectedFrom(ctx.query.expectedUpdatedAt);
+      if (expected === "invalid" || expected.value === undefined) return ctx.fail("VALIDATION", "revisions/default: expectedUpdatedAt must be the updatedAt of the working copy or document as read, a non-negative integer");
+      const where = localeFrom(ctx.params.locale, ctx.payload.locale, revisions.defaultLocale);
+      const current = await stored(revisions, collection, id, where);
+      if (isErr(current)) return ctx.fail(current.error);
+      const head = await revisions.head(collection, id, where);
+      if (isErr(head)) return ctx.fail(head.error);
+      const saved = await copies.save({
+        collection,
+        documentId: id,
+        locale: where,
+        fields: payloadFields(ctx.payload, ctx.query, ctx.body),
+        actorId: ctx.identity?.id ?? null,
+        expectedUpdatedAt: expected.value,
+        documentUpdatedAt: current.value === null || typeof current.value.updatedAt !== "number" ? null : current.value.updatedAt,
+        headRevisionId: head.value,
+        trackEditors: flags.distinctEditor === "true",
+      });
+      if (isErr(saved)) return ctx.fail(saved.error);
+      return ok({ ...ctx, result: saved.value });
+    },
+    ["distinctEditor"],
+  );
+}
+
+export function readCopyStep(revisions: Instance) {
+  return copyStep(revisions, "readCopy", (collection, copies) => async (ctx) => {
+    if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
+    const copy = await copies.read(collection, ctx.params.id, localeFrom(ctx.params.locale, ctx.payload.locale, revisions.defaultLocale), ctx.identity?.id ?? null);
+    if (isErr(copy)) return ctx.fail(copy.error);
+    return ok({ ...ctx, result: copy.value });
+  });
+}
+
+export function applyCopyStep(revisions: Instance) {
+  return copyStep(
+    revisions,
+    "applyCopy",
+    (collection, copies, flags) => async (ctx) => {
+      const id = ctx.params.id;
+      if (!id) return ctx.fail("VALIDATION", "missing id");
+      const expected = expectedFrom(ctx.query.expectedUpdatedAt);
+      if (expected === "invalid" || expected.value === undefined) return ctx.fail("VALIDATION", "revisions/default: expectedUpdatedAt must be the updatedAt of the working copy as read, a non-negative integer");
+      const where = localeFrom(ctx.params.locale, ctx.payload.locale, revisions.defaultLocale);
+      const caller = ctx.identity?.id ?? null;
+      const copy = await copies.read(collection, id, where, caller);
+      if (isErr(copy)) return ctx.fail(copy.error);
+      if (copy.value === null) return ctx.fail("NOT_FOUND", `revisions: no working copy of ${collection}/${id} (${where})`);
+      if (copy.value.updatedAt !== expected.value) return ctx.fail("CONFLICT", "revisions/default: the working copy changed since it was read", { reason: "stale", updatedAt: copy.value.updatedAt, copy: copy.value });
+      if (flags.distinctEditor === "true") {
+        const saved = caller === null ? null : await copies.savedBy(collection, id, where, caller);
+        if (saved !== null && isErr(saved)) return ctx.fail(saved.error);
+        if (saved !== null && saved.value) return ctx.fail("CONFLICT", "revisions/default: the person who saved into the working copy cannot apply it", { reason: "sameActor" });
+      }
+      const fields: Record<string, unknown> = { ...copy.value.snapshot, ...(where === NO_LOCALE ? {} : { locale: where }) };
+      return ok({ ...ctx, body: fields, payload: fields, query: { ...ctx.query, expectedUpdatedAt: copy.value.baseUpdatedAt }, appliedCopy: { updatedAt: copy.value.updatedAt } });
+    },
+    ["distinctEditor"],
+  );
+}
+
+export function dropCopyStep(revisions: Instance) {
+  return copyStep(
+    revisions,
+    "dropCopy",
+    (collection, copies, flags) => async (ctx) => {
+      const id = ctx.params.id;
+      if (!id) return ctx.fail("VALIDATION", "missing id");
+      const where = localeFrom(ctx.params.locale, ctx.payload.locale, revisions.defaultLocale);
+      if (flags.absorb === "true") {
+        if (statusOnly(revisions, payloadFields(ctx.payload, ctx.query, ctx.body))) return ok(ctx);
+        const dropped = await copies.drop(collection, id, where);
+        if (isErr(dropped)) return ctx.fail(dropped.error);
+        return ok(ctx);
+      }
+      const expected = expectedFrom(ctx.query.expectedUpdatedAt);
+      if (expected === "invalid") return ctx.fail("VALIDATION", "revisions/default: expectedUpdatedAt must be the updatedAt of the working copy as read, a non-negative integer");
+      const state = ctx.appliedCopy?.updatedAt ?? expected.value;
+      const dropped = await copies.drop(collection, id, where, state);
+      if (isErr(dropped)) return ctx.fail(dropped.error);
+      if (state !== undefined && dropped.value === 0) {
+        const now = await copies.read(collection, id, where, ctx.identity?.id ?? null);
+        if (isErr(now)) return ctx.fail(now.error);
+        if (now.value !== null) return ctx.fail("CONFLICT", "revisions/default: the working copy changed since it was read", { reason: "stale", updatedAt: now.value.updatedAt, copy: now.value });
+      }
+      return ok(ctx);
+    },
+    ["absorb"],
+  );
+}
+
+export function keepLiveStep(revisions: Instance) {
+  return copyStep(
+    revisions,
+    "keepLive",
+    (collection, _copies, flags) => async (ctx) => {
+      if (flags.origin === "import") return ok(ctx);
+      const id = ctx.params.id;
+      if (!id) return ok(ctx);
+      const where = localeFrom(ctx.params.locale, ctx.payload.locale, revisions.defaultLocale);
+      const current = await stored(revisions, collection, id, where);
+      if (isErr(current)) return ctx.fail(current.error);
+      const status = current.value?.[revisions.config.statusField];
+      if (typeof status !== "string" || !revisions.config.liveStatuses.includes(status)) return ok(ctx);
+      if (statusOnly(revisions, payloadFields(ctx.payload, ctx.query, ctx.body))) return ok(ctx);
+      return ctx.fail("CONFLICT", `revisions/default: the ${where} version of ${collection}/${id} is live; its content changes by applying a working copy`, { reason: "workingCopy", status });
+    },
+    ["origin"],
+  );
+}
+
+export function markCopiesStep(revisions: Instance) {
+  return copyStep(revisions, "markCopies", (collection, copies) => async (ctx) => {
+    const result = ctx.result;
+    if (!isRecord(result) || !Array.isArray(result.items)) return ok(ctx);
+    const listed: unknown[] = result.items;
+    const ids = listed.flatMap((item) => (isRecord(item) && typeof item.id === "string" ? [item.id] : []));
+    const pending = await copies.pending(collection, localeFrom(ctx.params.locale, ctx.payload.locale, revisions.defaultLocale), ids);
+    if (isErr(pending)) return ctx.fail(pending.error);
+    const items = listed.map((item) => (isRecord(item) && typeof item.id === "string" && pending.value.has(item.id) ? { ...item, _workingCopy: true } : item));
+    return ok({ ...ctx, result: { ...result, items } });
+  });
+}
+
+export function listCopiesStep(revisions: Instance) {
+  return copyStep(revisions, "listCopies", (collection, copies) => async (ctx) => {
+    const limit = pageNumber(ctx.payload.limit);
+    const offset = pageNumber(ctx.payload.offset);
+    const where = localeFrom(ctx.params.locale, ctx.payload.locale, revisions.defaultLocale);
+    const page = await copies.list(collection, where, ctx.identity?.id ?? null, { limit: Math.min(limit ?? revisions.config.maxLimit, revisions.config.maxLimit), ...(offset === undefined ? {} : { offset }) });
+    if (isErr(page)) return ctx.fail(page.error);
+    const items: Record<string, unknown>[] = [];
+    for (const copy of page.value.items) {
+      const current = await stored(revisions, collection, copy.documentId, where);
+      if (isErr(current)) return ctx.fail(current.error);
+      if (current.value !== null) items.push({ ...current.value, _workingCopy: true });
+    }
+    return ok({ ...ctx, result: { items, total: page.value.total } });
+  });
+}

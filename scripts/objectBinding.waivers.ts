@@ -60,6 +60,11 @@ export const OBJECT_BINDING_REGISTRY: Record<string, ObjectBindingDisposition> =
   [key("revisions/default", "read")]: { kind: "test", file: "revisions-default/module.test.ts", title: "read, restore and label ignore a revision id that belongs to another document or collection" },
   [key("revisions/default", "restore")]: { kind: "test", file: "revisions-default/module.test.ts", title: "read, restore and label ignore a revision id that belongs to another document or collection" },
   [key("revisions/default", "label")]: { kind: "test", file: "revisions-default/module.test.ts", title: "read, restore and label ignore a revision id that belongs to another document or collection" },
+  [key("revisions/default", "saveCopy")]: { kind: "waiver", reason: "a working copy is addressed by collection, params.id and locale only; the payload is the copy's content and names no second object, and a copy of another document is a different key, not a bound id." },
+  [key("revisions/default", "readCopy")]: { kind: "waiver", reason: "a working copy is addressed by collection, params.id and locale only; the query locale is no object id." },
+  [key("revisions/default", "applyCopy")]: { kind: "waiver", reason: "a working copy is addressed by collection, params.id and locale only; expectedUpdatedAt is a version, not an object id." },
+  [key("revisions/default", "dropCopy")]: { kind: "waiver", reason: "a working copy is addressed by collection, params.id and locale only; expectedUpdatedAt is a version, not an object id." },
+  [key("revisions/default", "keepLive")]: { kind: "waiver", reason: "the stored locale is addressed by collection, params.id and locale only; the payload is only inspected for which fields it sets." },
   [key("revisions/default", "removeTranslation")]: { kind: "waiver", reason: "the only request-controlled value beside params.id is the query locale, not an object id." },
   [key("revisions/default", "reassignAuthor")]: {
     kind: "waiver",

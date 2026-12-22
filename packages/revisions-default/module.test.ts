@@ -408,6 +408,13 @@ describe("revisions/default: atomicSafe is pinned", () => {
       label: true,
       reassignAuthor: true,
       prune: true,
+      saveCopy: true,
+      readCopy: true,
+      applyCopy: true,
+      dropCopy: true,
+      keepLive: true,
+      markCopies: true,
+      listCopies: true,
     };
     for (const [name, expect_] of Object.entries(expected)) {
       const description = describeMap[name];

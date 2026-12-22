@@ -5,6 +5,7 @@ import type { NewRevision, PruneReport, PruneScope, RestoreReport, Revision, Rev
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { deepEqual } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import { COPIES, createCopies, type Copies } from "./copies.ts";
 
 export const ENTRIES = "revisions_entries";
 export const HEADS = "revisions_heads";
@@ -18,6 +19,8 @@ export interface RevisionsConfig {
   statusField: string;
   liveStatuses: string[];
   maxLimit: number;
+  /** The collections whose live locales keep edits in a working copy; empty leaves the feature off. */
+  workingCopies: string[];
 }
 
 interface EntryRow extends Document {
@@ -53,6 +56,8 @@ export interface RevisionsDeps {
 
 /** `revisions@1` plus what only this submodule can do: rewrite the author reference of a whole history. */
 export interface RevisionsDefault extends Revisions {
+  /** The working copies of the collections in `config.workingCopies`; `null` while the option is off and no copy is stored. */
+  copies: Copies | null;
   /**
    * Replaces the author of every revision written by `fromId`, `null` anonymises them to
    * `{ id: null, name: null }`. Returns how many revisions changed; a second call with the same
@@ -197,7 +202,19 @@ export async function createRevisionsDefault(config: RevisionsConfig, deps: Revi
     return ok({ inspected: rows.value.length, removed: removed.value });
   };
 
+  let copies: Copies | null = null;
+  if (config.workingCopies.length > 0) {
+    copies = await createCopies(db, config.maxSnapshotBytes, now);
+  } else {
+    const stored = await db.count(COPIES, {}).catch(() => null);
+    if (stored !== null && !isErr(stored) && stored.value > 0) {
+      copies = await createCopies(db, config.maxSnapshotBytes, now);
+      logWarn(logger, `revisions/default: ${stored.value} working ${stored.value === 1 ? "copy is" : "copies are"} stored but workingCopies is off; they stay until the option returns or their document is removed`, { copies: stored.value });
+    }
+  }
+
   return {
+    copies,
     async record(entry: NewRevision): Promise<Result<RevisionSummary, RevisionsError>> {
       const head = await headOf(entry.collection, entry.documentId, entry.locale);
       if (isErr(head)) return head;
@@ -294,6 +311,10 @@ export async function createRevisionsDefault(config: RevisionsConfig, deps: Revi
     async reassignAuthor(fromId: string, to: RevisionAuthor | null): Promise<Result<number, RevisionsError>> {
       const changed = await db.updateMany<EntryRow>(ENTRIES, { authorId: fromId }, { authorId: to === null ? null : to.id, authorName: to === null ? null : to.name });
       if (isErr(changed)) return err(storageError(changed.error));
+      if (copies !== null) {
+        const moved = await copies.reassign(fromId, to);
+        if (isErr(moved)) return err(storageError(moved.error));
+      }
       return ok(changed.value);
     },
 
@@ -303,6 +324,10 @@ export async function createRevisionsDefault(config: RevisionsConfig, deps: Revi
       if (isErr(removed)) return err(storageError(removed.error));
       const heads = await db.deleteMany(HEADS, filter);
       if (isErr(heads)) return err(storageError(heads.error));
+      if (copies !== null) {
+        const dropped = await copies.dropAll(collection, documentId, locale);
+        if (isErr(dropped)) return err(storageError(dropped.error));
+      }
       return ok(removed.value);
     },
   };

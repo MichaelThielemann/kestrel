@@ -9,7 +9,7 @@ import { createRevisionsDefault, documentOf, keptRevisions, restoreReportOf, sna
 const AUTHOR = { id: "u1", name: "alice" };
 
 function config(patch: Partial<RevisionsConfig> = {}): RevisionsConfig {
-  return { keep: 50, maxSnapshotBytes: 1048576, pruneOnWrite: false, statusField: "status", liveStatuses: ["published"], maxLimit: 100, ...patch };
+  return { keep: 50, maxSnapshotBytes: 1048576, pruneOnWrite: false, statusField: "status", liveStatuses: ["published"], maxLimit: 100, workingCopies: [], ...patch };
 }
 
 async function make(patch: Partial<RevisionsConfig> = {}, logger = silentLogger): Promise<RevisionsDefault> {
