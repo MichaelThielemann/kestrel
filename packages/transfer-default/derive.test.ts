@@ -73,6 +73,12 @@ describe("deriveTransferPipelines", () => {
     expect(of("checkSetSettings")).toContain("content.planImport:settings");
   });
 
+  it("runs revisions.keepLive of an import with origin=import, so the import overwrites a live locale and leaves a working copy pending", () => {
+    const save = [definePipeline({ name: "updatePage", steps: ["authn.requireUser", { atomic: ["workflow.guard:pages", "revisions.keepLive:pages", "content.update:pages?expectedUpdatedAt=required"] }] })];
+    const derived = deriveTransferPipelines(save, [{ pipeline: "importUpdatePage", save: "updatePage", kind: "update", collection: "pages" }], { moduleOf }).pipelines;
+    expect(derived.find((pipeline) => pipeline.name === "importUpdatePage")?.steps).toEqual(["transfer.loadEntry:importUpdatePage", "authn.identifyActor", { atomic: ["workflow.guard:pages?origin=import", "revisions.keepLive:pages?origin=import", "content.update:pages"] }]);
+  });
+
   it("refuses a route for a content collection named media or users, which the areas of a transfer file own", () => {
     for (const collection of ["media", "users"]) expect(configSchema.safeParse({ routes: [{ pipeline: "importCreateMedia", save: "createMedia", kind: "create", collection }] }).success).toBe(false);
     expect(configSchema.safeParse({ routes: ROUTES }).success).toBe(true);

@@ -116,7 +116,7 @@ function substitute(spec: string): string | null {
   if (name === "content.create") return `content.createWithId${spec.slice(name.length)}`;
   if (name === "media.upload") return `media.uploadWithId${spec.slice(name.length)}`;
   if (name === "authn.createUser") return `authn.importUser${spec.slice(name.length)}`;
-  if (name === "workflow.guard") return withOriginImport(spec);
+  if (name === "workflow.guard" || name === "revisions.keepLive") return withOriginImport(spec);
   return spec;
 }
 
@@ -181,7 +181,7 @@ function refuseRequestBound(derived: DerivedTransfer, source: string, steps: rea
  * export pipeline per export route, and the event trigger that runs each. An import pipeline is its save pipeline with the entry's origin changed: it starts with
  * `transfer.loadEntry:<pipeline>`, identifies the job's user with `authn.identifyActor` in place of `authn.requireUser`
  * and `authn.identifyUser`, drops `authn.requireRecentAuth`, writes under the fixed id with `content.createWithId`,
- * `media.uploadWithId` and `authn.importUser`, runs `workflow.guard` with `origin=import`, drops the argument
+ * `media.uploadWithId` and `authn.importUser`, runs `workflow.guard` and `revisions.keepLive` with `origin=import`, drops the argument
  * `expectedUpdatedAt=required` of `content.update`, `content.set` and `content.removeTranslation`, since an import run
  * has read no document, and, for content whose save
  * pipeline checks references, rewrites ids with `references.remap`. A check pipeline runs the same prefix, the steps
