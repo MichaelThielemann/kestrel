@@ -861,9 +861,7 @@ function movedTargetSubpath(move: MovedSpecifier, name: string): string {
 }
 
 interface NamedSpecifier {
-  /** The name as the source module declares it — the lookup key against a `MovedSpecifier`. */
   sourceName: string;
-  /** The name this file binds it to (an import) or re-exports it as (an `export … from`). */
   localName: string;
   typeOnly: boolean;
 }
