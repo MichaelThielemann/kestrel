@@ -175,3 +175,15 @@ export function readFilter(payload: Record<string, unknown>, spec: FilterSpec): 
   for (const [name, { condition }] of used) filter[name] = condition;
   return ok({ filter, fields: [...used.keys()].filter((name) => spec.get(name)?.system !== true) });
 }
+
+export function assertSortableFields(model: ContentModel, step: string, type: string, fields: readonly string[]): void {
+  if (fields.length === 0) throw new KestrelBootError("content/default", `${step}: sortable names no field`, "step-argument");
+  const declared = Object.hasOwn(model.types, type) ? model.types[type]?.fields : undefined;
+  if (declared === undefined) return;
+  const unknown = fields.filter((f) => !SYSTEM_FIELDS.has(f) && !Object.hasOwn(declared, f));
+  if (unknown.length > 0) throw new KestrelBootError("content/default", `${step}: sortable names ${unknown.map((f) => `"${f}"`).join(", ")}, which "${type}" does not have`, "step-argument");
+}
+
+export function sortValues(fields: readonly string[]): string[] {
+  return fields.flatMap((f) => [f, `-${f}`]);
+}

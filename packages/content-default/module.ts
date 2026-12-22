@@ -17,7 +17,7 @@ import "@michaelthielemann/kestrel-contracts/searchedFields";
 import { createContentDefault, LOCALE_CODE, SYSTEM_FIELDS, type ContentDefault } from "./impl.ts";
 import { expectStep } from "./expect.step.ts";
 import { indexConfigProblems } from "./indexes.ts";
-import { filterNames, filterQuery, filterSpec, readFilter, type FilterSpec } from "./list-filter.ts";
+import { assertSortableFields, filterNames, filterQuery, filterSpec, readFilter, sortValues, type FilterSpec } from "./list-filter.ts";
 import { checkLiveWhenWiring, liveWhenConfigProblems, type LiveWhenConfig } from "./live-when.ts";
 import { IDS_INPUT, IDS_REFUSAL, ITEM_SCHEMA, PURGED_SCHEMA, SELECTION_SCHEMA, trashStep, trashTranslationStep, listTrashStep, loadTrashStep, requireRestorableStep, dropTrashStep, anonymizeTrashActorStep, selectTrashStep, selectAllTrashStep, selectExpiredTrashStep, purgeTrashStep } from "./trash.steps.ts";
 
@@ -107,18 +107,6 @@ function listArgument(arg: string): ListArgument {
 function listFilterSpec(model: ContentModel, arg: string): FilterSpec | undefined {
   const { type, fixed, filterable } = listArgument(arg);
   return filterable === undefined ? undefined : filterSpec(model, `content.list:${arg}`, type, filterable, Object.keys(fixed));
-}
-
-function assertSortableFields(model: ContentModel, step: string, type: string, fields: readonly string[]): void {
-  if (fields.length === 0) throw new KestrelBootError("content/default", `${step}: sortable names no field`, "step-argument");
-  const declared = Object.hasOwn(model.types, type) ? model.types[type]?.fields : undefined;
-  if (declared === undefined) return;
-  const unknown = fields.filter((f) => !SYSTEM_FIELDS.has(f) && !Object.hasOwn(declared, f));
-  if (unknown.length > 0) throw new KestrelBootError("content/default", `${step}: sortable names ${unknown.map((f) => `"${f}"`).join(", ")}, which "${type}" does not have`, "step-argument");
-}
-
-function sortValues(fields: readonly string[]): string[] {
-  return fields.flatMap((f) => [f, `-${f}`]);
 }
 
 function checked<S>(content: ContentInstance, verb: string, build: (arg: string) => S): (arg: string) => S {
