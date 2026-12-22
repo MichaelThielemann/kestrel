@@ -1,0 +1,258 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { boot, definePipeline, type Kestrel, type PipelineDefinition } from "@michaelthielemann/kestrel";
+import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import type { KestrelConfigInput } from "@michaelthielemann/kestrel/defineConfig";
+import { loadConfig, loadModules, loadPipelines } from "@michaelthielemann/kestrel/load";
+
+const root = dirname(fileURLToPath(import.meta.url));
+
+interface Answer {
+  status: number;
+  json: Record<string, unknown>;
+}
+
+interface Refusal {
+  reason: string;
+  step: string;
+  type: string;
+  id?: string;
+  locale?: string;
+  count?: number;
+  ids?: string[];
+}
+
+interface Single {
+  referrers: unknown[];
+  refusals?: unknown[];
+  translation?: { locale: string; refusals: Refusal[] };
+}
+
+interface Variant {
+  name: string;
+  workflow: boolean;
+  statusPerLocale: boolean;
+}
+
+const variants: Variant[] = [
+  { name: "without a workflow", workflow: false, statusPerLocale: true },
+  { name: "without a workflow and one status for all locales", workflow: false, statusPerLocale: false },
+  { name: "with a workflow per locale", workflow: true, statusPerLocale: true },
+  { name: "with a workflow that is not per locale", workflow: true, statusPerLocale: false },
+];
+
+const WRITE = /^content\.(create|createWithId|update|removeTranslation):pages/;
+
+function askingWorkflow(pipeline: PipelineDefinition): PipelineDefinition {
+  const site = "site.translationRefusals:pages?deletedBy=deletePageTranslation";
+  return definePipeline({ name: pipeline.name, steps: pipeline.steps.flatMap((entry) => (entry === site ? ["workflow.translationRefusals:pages?deletedBy=deletePageTranslation", entry] : [entry])) });
+}
+
+function guardedByWorkflow(pipeline: PipelineDefinition): PipelineDefinition {
+  return definePipeline({
+    name: pipeline.name,
+    steps: pipeline.steps.map((entry) => {
+      if (typeof entry === "string" || !("atomic" in entry)) return entry;
+      return { atomic: entry.atomic.flatMap((spec) => (typeof spec === "string" && WRITE.test(spec) ? [spec.startsWith("content.removeTranslation") ? "workflow.guard:pages?write=removeTranslation" : "workflow.guard:pages", spec] : [spec])) };
+    }),
+  });
+}
+
+async function bootExample(variant: Variant, dataDir: string, changed: PipelineDefinition[] = []): Promise<Kestrel> {
+  const loaded = await loadConfig(join(root, "kestrel.config.ts"));
+  const config: KestrelConfigInput = {
+    ...loaded,
+    http: { ...boundaryCast<Record<string, unknown>>(loaded.http, "host"), port: 0, host: "127.0.0.1" },
+    triggers: [...loaded.triggers, { http: "POST /admin/pages/:id/transitions/publish", pipeline: "transitionPagePublish" }],
+    modules: loaded.modules.map((m) => {
+      const own = boundaryCast<Record<string, unknown>>(m.config, "host");
+      if (m.use === "@michaelthielemann/kestrel-persistence-sqlite") return { ...m, config: { ...own, file: ":memory:" } };
+      if (m.use === "@michaelthielemann/kestrel-replication-sqlite") return { ...m, config: { ...own, file: join(dataDir, "replication.db") } };
+      if (m.use === "@michaelthielemann/kestrel-blobstore-filesystem") return { ...m, config: { ...own, root: join(dataDir, "blobs") } };
+      if (m.use === "@michaelthielemann/kestrel-workflow-default") return { ...m, config: { collections: { news: "default", ...(variant.workflow ? { pages: "default" } : {}) } } };
+      if (m.use === "@michaelthielemann/kestrel-content-default") {
+        const content = boundaryCast<{ types: Record<string, { fields: Record<string, Record<string, unknown>> }> }>(own, "host");
+        const { completeWhen, ...pages } = boundaryCast<{ completeWhen?: unknown; fields: Record<string, Record<string, unknown>> }>(content.types.pages, "host");
+        const status = { ...pages.fields.status, localized: variant.statusPerLocale };
+        return { ...m, config: { ...own, types: { ...content.types, pages: { ...pages, ...(variant.statusPerLocale ? { completeWhen } : {}), fields: { ...pages.fields, status } } } } };
+      }
+      return m;
+    }),
+  };
+  const publish = definePipeline({
+    name: "transitionPagePublish",
+    steps: ["authn.requireUser", "authz.requireRole", "authz.require:pages.publish", { atomic: [variant.workflow ? "workflow.apply:pages?transition=publish" : "content.update:pages", "site.indexPath:pages"] }, "site.announcePaths"],
+  });
+  const replaced = new Map(changed.map((pipeline) => [pipeline.name, pipeline]));
+  const shipped = (await loadPipelines(root, "pipelines")).map((pipeline) => {
+    const own = replaced.get(pipeline.name);
+    if (own !== undefined || !variant.workflow) return own ?? pipeline;
+    return pipeline.name === "pageReferrers" ? askingWorkflow(pipeline) : guardedByWorkflow(pipeline);
+  });
+  return boot({ config, modules: await loadModules(root, config), pipelines: [...shipped, publish], root, validateOutput: true });
+}
+
+describe.each(variants)("examples/minimal: what the referrer answer refuses for one translation, $name", (variant) => {
+  let kestrel: Kestrel | undefined;
+  let dataDir = "";
+  let base = "";
+  let token = "";
+  let slugs = 0;
+
+  const request = async (method: string, path: string, json?: unknown): Promise<Answer> => {
+    const headers: Record<string, string> = { authorization: `Bearer ${token}` };
+    if (json !== undefined) headers["content-type"] = "application/json";
+    const response = await fetch(`${base}${path}`, { method, headers, ...(json === undefined ? {} : { body: JSON.stringify(json) }) });
+    return { status: response.status, json: boundaryCast<Record<string, unknown>>(await response.json(), "json") };
+  };
+  const saved = async (method: string, path: string, json?: unknown): Promise<Record<string, unknown>> => {
+    const answer = await request(method, path, json);
+    expect(answer.status, `${method} ${path}: ${JSON.stringify(answer.json)}`).toBe(200);
+    return answer.json;
+  };
+
+  const page = async (extra: Record<string, unknown> = {}, slug?: string): Promise<string> => {
+    slugs += 1;
+    return String((await saved("POST", "/pages", { slug: slug ?? `page-${slugs}`, title: `Page ${slugs}`, status: "draft", locale: "de", ...extra })).id);
+  };
+  const translate = async (id: string, slug?: string): Promise<void> => {
+    slugs += 1;
+    await saved("PATCH", `/pages/${id}`, { locale: "en", slug: slug ?? `page-en-${slugs}`, title: `Page ${slugs}`, ...(variant.statusPerLocale ? { status: "draft" } : {}) });
+  };
+  const publish = async (id: string): Promise<void> => {
+    for (const locale of variant.statusPerLocale ? ["de", "en"] : ["de"]) {
+      await saved("POST", `/admin/pages/${id}/transitions/publish?locale=${locale}`, variant.workflow ? {} : { status: "published", locale });
+    }
+  };
+  const published = async (extra: Record<string, unknown> = {}, slug?: string): Promise<string> => {
+    const id = await page(extra, slug === undefined ? undefined : `${slug}-de`);
+    await translate(id, slug);
+    await publish(id);
+    return id;
+  };
+
+  const answerFor = async (id: string, query = ""): Promise<Single> => boundaryCast<Single>(await saved("GET", `/admin/references/to/pages/${id}${query}`), "json");
+
+  const verdict = async (id: string, locale: string): Promise<Refusal[]> => {
+    const single = await answerFor(id, `?locale=${locale}`);
+    expect(single.translation?.locale).toBe(locale);
+    const refusals = single.translation?.refusals ?? [];
+    const deletion = await request("DELETE", `/pages/${id}/translations/${locale}`);
+    expect(refusals.length === 0, `refusals ${JSON.stringify(refusals)}, DELETE ${deletion.status}: ${JSON.stringify(deletion.json)}`).toBe(deletion.status === 200);
+    if (deletion.status !== 200) {
+      const details = boundaryCast<{ reason?: string; fields?: Array<{ reason: string }> }>(deletion.json.details, "json");
+      const refused = details.reason ?? details.fields?.[0]?.reason;
+      expect(refusals.map((refusal) => refusal.reason)).toContain(refused);
+    }
+    return refusals;
+  };
+  const reasons = (refusals: Refusal[]): string[] => [...new Set(refusals.map((refusal) => refusal.reason))].sort();
+  const liveRefused = (): string[] => (variant.workflow && variant.statusPerLocale ? ["live"] : []);
+
+  beforeAll(async () => {
+    dataDir = mkdtempSync(join(tmpdir(), "kestrel-minimal-translations-"));
+    kestrel = await bootExample(variant, dataDir);
+    const started = await kestrel.start();
+    base = `http://127.0.0.1:${started.http?.port ?? 0}`;
+    token = String((await saved("POST", "/login", { username: "admin", password: "kestrel-demo" })).token);
+  });
+
+  afterAll(async () => {
+    await kestrel?.stop();
+    rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  it("refuses nothing for a draft translation nothing depends on", async () => {
+    const id = await page();
+    await translate(id);
+    expect(await verdict(id, "en")).toEqual([]);
+  });
+
+  it("names the last translation", async () => {
+    const id = await page();
+    expect(await verdict(id, "de")).toEqual([{ reason: "lastTranslation", step: "content.removeTranslation:pages", type: "pages", id, locale: "de" }]);
+  });
+
+  it("names a live translation only where the workflow keeps its state per locale", async () => {
+    const id = await published();
+    const refusals = await verdict(id, "en");
+    expect(reasons(refusals)).toEqual(liveRefused());
+    for (const refusal of refusals) expect(refusal).toEqual({ reason: "live", step: "workflow.guard:pages?write=removeTranslation", type: "pages", id, locale: "en" });
+  });
+
+  it("counts the published pages below that would lose their address, with the first five in path order", async () => {
+    const parent = await published();
+    const children = new Map<string, string>();
+    for (const slug of ["g", "c", "a", "f", "b", "e", "d"]) {
+      slugs += 1;
+      children.set(slug, await published({ parent }, `child-${slug}-${slugs}`));
+    }
+    const refusals = await verdict(parent, "en");
+    expect(reasons(refusals)).toEqual([...liveRefused(), "publishedBelowLosePath"].sort());
+    expect(refusals.find((refusal) => refusal.reason === "publishedBelowLosePath")).toEqual({ reason: "publishedBelowLosePath", step: "site.indexPath:pages", type: "pages", locale: "en", count: 7, ids: ["a", "b", "c", "d", "e"].map((slug) => children.get(slug)) });
+  });
+
+  it("names a default-locale translation that would stay live without a slug", async () => {
+    const id = await published();
+    const refusals = await verdict(id, "de");
+    expect(reasons(refusals)).toEqual(variant.statusPerLocale ? liveRefused() : ["ownSlugMissing"]);
+    if (!variant.statusPerLocale) expect(refusals).toEqual([{ reason: "ownSlugMissing", step: "site.indexPath:pages", type: "pages", id, locale: "de" }]);
+  });
+
+  it("says nothing about a translation without a locale asked, or one the page does not have", async () => {
+    const id = await page();
+    expect(await answerFor(id)).not.toHaveProperty("translation");
+    expect(await answerFor(id, "?locale=en")).not.toHaveProperty("translation");
+  });
+});
+
+describe("examples/minimal: a translation answer that is not wired completely", () => {
+  let dataDir = "";
+  beforeEach(() => {
+    dataDir = mkdtempSync(join(tmpdir(), "kestrel-minimal-translations-"));
+  });
+  afterEach(() => {
+    rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  const withWorkflow = variants[2]!;
+  const step = (name: string) => `${name}:pages?deletedBy=deletePageTranslation`;
+  const content = step("content.translationRefusals");
+  const workflow = step("workflow.translationRefusals");
+  const site = step("site.translationRefusals");
+  const asks = (...steps: string[]) => definePipeline({ name: "pageReferrers", steps: ["authn.requireUser", "authz.requireRole", "authz.require:pages.manage", "references.referrers:pages?deletedBy=deletePage", "site.refusals:pages?deletedBy=deletePage", ...steps] });
+  const warnings = async (variant: Variant, ...steps: string[]) => {
+    const kestrel = await bootExample(variant, dataDir, [asks(...steps)]);
+    const found = kestrel.warnings.flatMap((warning) => ("check" in warning && String(warning.check).startsWith("translation-refusals") ? [warning.check] : []));
+    await kestrel.stop();
+    return found;
+  };
+
+  it("does not warn when every answering step is there", async () => {
+    expect(await warnings(withWorkflow, content, workflow, site)).toEqual([]);
+  });
+
+  it("warns when the content step is missing", async () => {
+    expect(await warnings(withWorkflow, workflow, site)).toEqual(["translation-refusals-without-content"]);
+  });
+
+  it("warns when the workflow step is missing", async () => {
+    expect(await warnings(withWorkflow, content, site)).toEqual(["translation-refusals-without-workflow"]);
+  });
+
+  it("warns when the site step is missing", async () => {
+    expect(await warnings(withWorkflow, content, workflow)).toEqual(["translation-refusals-without-paths"]);
+  });
+
+  it("asks for no workflow step where the workflow cannot refuse the removal", async () => {
+    expect(await warnings(variants[3]!, content, site)).toEqual([]);
+    expect(await warnings(variants[0]!, content, site)).toEqual([]);
+  });
+
+  it.each(["content.translationRefusals:pages", "site.translationRefusals:pages", "workflow.translationRefusals:pages"])("fails the boot for %s, which names no delete pipeline", async (spec) => {
+    await expect(bootExample(withWorkflow, dataDir, [asks(spec)])).rejects.toThrow(`${spec} needs ?deletedBy=<pipeline>`);
+  });
+});

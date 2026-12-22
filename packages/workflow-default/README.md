@@ -90,7 +90,11 @@ state is `409` with the stored state; a write while the locale is in a locked st
 (`reason: "locked"`). A restore (`revisionParent` on the context) keeps the stored state instead of
 refusing. Before a translation removal the guard runs as `workflow.guard:<collection>?write=removeTranslation`
 and refuses to remove a locale in the live state (`reason: "live"`), so taking a translation offline
-needs the unpublish permission. Import pipelines run it as `?origin=import`: a created document starts in
+needs the unpublish permission. `workflow.translationRefusals:<collection>?deletedBy=<pipeline>` answers the same
+beforehand: after `content.translationRefusals`, it adds `{ reason: "live", step, type, id, locale }` to
+`result.translation.refusals` when `<pipeline>` runs that guard and the locale is live. A status field that is not
+localized refuses no removal. Boot warns (`translation-refusals-without-workflow`) for a started answer that lacks
+this step while the delete pipeline runs the guard of a localized workflow. Import pipelines run it as `?origin=import`: a created document starts in
 `initial` whatever the file says, an updated one keeps its stored state. An import does not pass a lock: the
 update of a document in a locked state is refused with `409` (`reason: "locked"`) like any other write.
 
@@ -182,6 +186,7 @@ and records it under the default locale.
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|
 | `workflow.guard:<arg>` | Before a content write of <arg>: refuse a change of the workflow state, keep the stored state on a restore or an import, start a migrated document in the file's state only where the job's creator may move it there and report every state not kept, put a document or translation back from the trash in its state only where the caller may move it there, and refuse to remove a live translation | `params.id?`, `params.locale?`, `payload`, `revisionParent?` | `payload?` | ?locale: string | – | 409 the write would change the workflow state, the document is in a locked state, or the translation is live | portable | yes |
+| `workflow.translationRefusals:<arg>` | Add "live" to result.translation where the <arg> translation is live, so workflow.guard of the pipeline ?deletedBy names refuses to remove it | `params.id?`, `result.translation?` | `result.translation.refusals?` | – | { … } | – | beside | yes |
 | `workflow.apply:<arg>` | Run the transition named by ?transition= on a <arg> document: check staleness, state and conditions, write the state, record the history entry under _workflow | `params.id`, `identity` | `result` | { comment?: string } ?locale: string, expectedUpdatedAt: integer | { _workflow: object, … } | 400 missing id, unknown locale, a malformed expectedUpdatedAt or a missing required comment; 404 no such document; 409 stale, the state does not allow the transition, or a condition blocks it | portable | yes |
 | `workflow.status:<arg>` | The workflow state of a <arg> document and locale, the transitions it allows for the caller and its schedules | `params.id`, `identity` | `result` | ?locale: string | { collection: string, documentId: string, locale: string, state: string \| null, options: object[], schedules: object[], … } | 400 missing id; 404 no such document or locale | portable | yes |
 | `workflow.history:<arg>` | The transitions of a <arg> document and locale, newest first | `params.id` | `result` | ?locale: string, limit: integer, offset: integer | { items: object[], total: number, … } | 400 missing id | portable | yes |

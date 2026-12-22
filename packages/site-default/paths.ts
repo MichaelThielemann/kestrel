@@ -6,6 +6,7 @@ import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import type { Document, Filter, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { blockedRemoval, blockersIn, type PathBlockers } from "./blockers.ts";
+import { descendants, liveWithoutSlug, lostRows, translationBlockers, type TranslationBlockers } from "./translationRemoval.ts";
 import { defaultLocaleKey, localeKeys, PATHS_MOVED, routesHash, tailOf, type Mounts, type Move, type Route, type RoutesConfig } from "./routes.ts";
 import {
   baseOfRows,
@@ -107,6 +108,8 @@ export interface SitePaths {
   resume(): Promise<Result<{ announced: number; pruned: number }, PathsError>>;
   planRebuild(): Promise<Result<RebuildPlan, PathsError>>;
   applyRebuild(plan: RebuildPlan, runId: string | null): Promise<Result<RebuildReport, PathsError>>;
+  /** What keeps the `locale` translation of `type/id` from being removed, computed without removing it. */
+  translationBlockers(type: string, id: string, locale: string): Promise<Result<TranslationBlockers, PathsError>>;
   /** The blockers of each of `ids`, from one read of the path rows and mounts. */
   blockersOf(type: string, ids: readonly string[]): Promise<Result<Map<string, PathBlockers>, PathsError>>;
   preview(type: string, input: { id?: string; locale?: string; slug: string; parent?: string | null }): Promise<Result<PathPreview, PathsError>>;
@@ -408,26 +411,6 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     return new Abort(failure("VALIDATION", message, { details: { fields: [refusal] } }));
   }
 
-  function descendants(bases: readonly Base[], mounts: Mounts, roots: readonly string[]): Set<string> {
-    const children = new Map<string, Set<string>>();
-    for (const base of bases) {
-      const source = prefixSource(format, base, mounts);
-      if (source === undefined) continue;
-      const key = docKey(base.type, base.docId);
-      children.set(source, (children.get(source) ?? new Set<string>()).add(key));
-    }
-    const out = new Set<string>(roots);
-    const queue = [...roots];
-    while (queue.length > 0) {
-      for (const child of children.get(queue.pop()!) ?? []) {
-        if (out.has(child)) continue;
-        out.add(child);
-        queue.push(child);
-      }
-    }
-    return out;
-  }
-
   function ancestorWithoutSlug(rows: ReadonlyMap<string, DocRow>, row: DocRow, mounts: Mounts): { type: string; id: string } | undefined {
     for (let at: DocRow | undefined = row, guard = 0; at && guard <= config.maxDepth; guard++) {
       const source = prefixSource(format, at, mounts);
@@ -440,13 +423,8 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
   }
 
   function refuseLostPaths(rows: readonly DocRow[], current: readonly DocRow[], mounts: Mounts, moving: ReadonlySet<string>, saved: { key: string; locale: string; field: string } | undefined, field: string): void {
-    const before = new Map(current.map((r) => [r.id, r]));
     const byId = new Map(rows.map((r) => [r.id, r]));
-    const lost = rows.filter((r) => {
-      if (!moving.has(docKey(r.type, r.docId)) || !r.live || r.own === null || r.tail !== null) return false;
-      const own = saved !== undefined && docKey(r.type, r.docId) === saved.key && r.locale === saved.locale;
-      return own || (before.get(r.id)?.tail ?? null) !== null;
-    });
+    const lost = lostRows(rows, current, moving, saved);
     if (lost.length === 0) return;
     const self = saved === undefined ? undefined : lost.find((r) => docKey(r.type, r.docId) === saved.key);
     if (self && saved) {
@@ -516,7 +494,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
 
   async function refuseLiveWithoutSlug(type: string, id: string, fresh: readonly Base[], written: string, route: Route): Promise<void> {
     const base = fresh.find((b) => b.locale === written);
-    if (!base || !base.live || base.own !== null) return;
+    if (!base || !liveWithoutSlug(base)) return;
     if (!(await hasTranslation(type, id, base.locale))) return;
     const where = base.locale === "" ? "" : ` in "${base.locale}"`;
     throw fieldError(route.slugField, `publishing${where} needs a slug of its own${base.locale === "" ? "" : " in that locale"}`, "ownSlugMissing", { locale: base.locale });
@@ -565,7 +543,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     if (fresh && route.requireTranslatedFields) await refuseLiveWithoutTitle(type, id, fresh, written, current, route);
 
     const bases = [...baseOfRows(current.filter((r) => docKey(r.type, r.docId) !== key)), ...(fresh ?? [])];
-    const moving = fresh ? descendants(bases, mounts, [key]) : new Set<string>();
+    const moving = fresh ? descendants(format, bases, mounts, [key]) : new Set<string>();
     const slugChanged = fresh !== null && fresh.some((b) => (current.find((r) => r.id === rowId(type, id, b.locale))?.own ?? null) !== b.own);
     const parentChanged = fresh !== null && before !== undefined && before.parent !== parent;
     const liveField = Object.keys(route.liveWhen)[0];
@@ -745,6 +723,8 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
       }
       return out;
     },
+
+    translationBlockers: (type, id, locale) => guarded(async () => translationBlockers({ content, format, route: routeOf(type), current: await all<DocRow>(DOCS, {}), mounts: await readMounts(), defaultLocale }, { type, id, locale })),
 
     blockersOf: (type, ids) => guarded(async () => blockersIn(type, await all<DocRow>(DOCS, { type, parent: { in: [...ids] } }), await readMounts(), config.mountTarget, ids)),
 

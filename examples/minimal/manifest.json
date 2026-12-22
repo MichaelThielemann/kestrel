@@ -2322,6 +2322,7 @@
         "content.selectExpiredTrash",
         "content.purgeTrash",
         "content.expect",
+        "content.translationRefusals",
         "content.removeTranslation"
       ],
       "eventHook": false,
@@ -2551,6 +2552,7 @@
         "site.resolveLinks",
         "site.indexPath",
         "site.refusals",
+        "site.translationRefusals",
         "site.announcePaths",
         "site.resumePaths",
         "site.planRebuild",
@@ -5057,6 +5059,7 @@
       },
       "steps": [
         "workflow.guard",
+        "workflow.translationRefusals",
         "workflow.apply",
         "workflow.status",
         "workflow.history",
@@ -15193,6 +15196,100 @@
       }
     },
     {
+      "name": "content.translationRefusals",
+      "module": "content/default",
+      "factory": true,
+      "description": {
+        "effect": "read",
+        "summary": "With ?locale=, start result.translation: what the pipeline ?deletedBy names refuses the removal of that <arg> translation for",
+        "reads": [
+          "params.id?",
+          "payload.locale?",
+          "result?"
+        ],
+        "writes": [
+          "result.translation?"
+        ],
+        "query": {
+          "locale": {
+            "type": "string"
+          }
+        },
+        "extendsOutput": {
+          "type": "object",
+          "properties": {
+            "translation": {
+              "type": "object",
+              "properties": {
+                "locale": {
+                  "type": "string"
+                },
+                "refusals": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "reason": {
+                        "type": "string",
+                        "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\" (for a translation), or a reason of another step"
+                      },
+                      "step": {
+                        "type": "string",
+                        "description": "the step of the delete pipeline that refuses"
+                      },
+                      "type": {
+                        "type": "string",
+                        "description": "the type of the blocking document; for a mount, the single type that stores the assignment"
+                      },
+                      "id": {
+                        "type": "string",
+                        "description": "the id of the blocking document; absent for a mount and for \"publishedBelowLosePath\""
+                      },
+                      "locale": {
+                        "type": "string",
+                        "description": "the locale concerned, for the delete of a translation"
+                      },
+                      "count": {
+                        "type": "integer",
+                        "description": "how many documents of this type \"publishedBelowLosePath\" stands for"
+                      },
+                      "ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "maxItems": 5,
+                        "description": "a sample of them, the first in the order of their paths"
+                      },
+                      "collection": {
+                        "type": "string",
+                        "description": "the mounted collection; present for a mount only"
+                      }
+                    },
+                    "required": [
+                      "reason",
+                      "step",
+                      "type"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "locale",
+                "refusals"
+              ],
+              "description": "what the delete of this translation is refused for; absent means unknown"
+            }
+          },
+          "required": []
+        },
+        "errors": {
+          "400": "unknown locale"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
       "name": "content.removeTranslation",
       "module": "content/default",
       "factory": true,
@@ -15420,6 +15517,31 @@
         ],
         "writes": [
           "result.refusals?"
+        ],
+        "extendsOutput": {
+          "type": "object",
+          "properties": {},
+          "required": []
+        },
+        "errors": {
+          "503": "the store is unavailable"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "site.translationRefusals",
+      "module": "site/default",
+      "factory": true,
+      "description": {
+        "effect": "read",
+        "summary": "Add to result.translation what site.indexPath of the pipeline ?deletedBy names refuses once that <arg> translation is gone: published pages below without a path, or a published default locale without a slug",
+        "reads": [
+          "params.id?",
+          "result.translation?"
+        ],
+        "writes": [
+          "result.translation.refusals?"
         ],
         "extendsOutput": {
           "type": "object",
@@ -21147,6 +21269,28 @@
         },
         "errors": {
           "409": "the write would change the workflow state, the document is in a locked state, or the translation is live"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "workflow.translationRefusals",
+      "module": "workflow/default",
+      "factory": true,
+      "description": {
+        "effect": "read",
+        "summary": "Add \"live\" to result.translation where the <arg> translation is live, so workflow.guard of the pipeline ?deletedBy names refuses to remove it",
+        "reads": [
+          "params.id?",
+          "result.translation?"
+        ],
+        "writes": [
+          "result.translation.refusals?"
+        ],
+        "extendsOutput": {
+          "type": "object",
+          "properties": {},
+          "required": []
         },
         "atomicSafe": true
       }
@@ -33743,7 +33887,7 @@
                     "properties": {
                       "reason": {
                         "type": "string",
-                        "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), or a reason of another step"
+                        "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\" (for a translation), or a reason of another step"
                       },
                       "step": {
                         "type": "string",
@@ -33755,7 +33899,23 @@
                       },
                       "id": {
                         "type": "string",
-                        "description": "the id of the blocking document; absent for a mount"
+                        "description": "the id of the blocking document; absent for a mount and for \"publishedBelowLosePath\""
+                      },
+                      "locale": {
+                        "type": "string",
+                        "description": "the locale concerned, for the delete of a translation"
+                      },
+                      "count": {
+                        "type": "integer",
+                        "description": "how many documents of this type \"publishedBelowLosePath\" stands for"
+                      },
+                      "ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "maxItems": 5,
+                        "description": "a sample of them, the first in the order of their paths"
                       },
                       "collection": {
                         "type": "string",
@@ -33909,7 +34069,7 @@
                       "properties": {
                         "reason": {
                           "type": "string",
-                          "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), or a reason of another step"
+                          "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\" (for a translation), or a reason of another step"
                         },
                         "step": {
                           "type": "string",
@@ -33921,7 +34081,23 @@
                         },
                         "id": {
                           "type": "string",
-                          "description": "the id of the blocking document; absent for a mount"
+                          "description": "the id of the blocking document; absent for a mount and for \"publishedBelowLosePath\""
+                        },
+                        "locale": {
+                          "type": "string",
+                          "description": "the locale concerned, for the delete of a translation"
+                        },
+                        "count": {
+                          "type": "integer",
+                          "description": "how many documents of this type \"publishedBelowLosePath\" stands for"
+                        },
+                        "ids": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "maxItems": 5,
+                          "description": "a sample of them, the first in the order of their paths"
                         },
                         "collection": {
                           "type": "string",
@@ -34764,7 +34940,7 @@
                     "properties": {
                       "reason": {
                         "type": "string",
-                        "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), or a reason of another step"
+                        "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\" (for a translation), or a reason of another step"
                       },
                       "step": {
                         "type": "string",
@@ -34776,7 +34952,23 @@
                       },
                       "id": {
                         "type": "string",
-                        "description": "the id of the blocking document; absent for a mount"
+                        "description": "the id of the blocking document; absent for a mount and for \"publishedBelowLosePath\""
+                      },
+                      "locale": {
+                        "type": "string",
+                        "description": "the locale concerned, for the delete of a translation"
+                      },
+                      "count": {
+                        "type": "integer",
+                        "description": "how many documents of this type \"publishedBelowLosePath\" stands for"
+                      },
+                      "ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "maxItems": 5,
+                        "description": "a sample of them, the first in the order of their paths"
                       },
                       "collection": {
                         "type": "string",
@@ -34813,6 +35005,125 @@
             ],
             "writes": [
               "result.refusals?"
+            ],
+            "extendsOutput": {
+              "type": "object",
+              "properties": {},
+              "required": []
+            },
+            "errors": {
+              "503": "the store is unavailable"
+            },
+            "atomicSafe": true
+          }
+        },
+        {
+          "spec": "content.translationRefusals:pages?deletedBy=deletePageTranslation",
+          "name": "content.translationRefusals",
+          "module": "content/default",
+          "description": {
+            "effect": "read",
+            "summary": "With ?locale=, start result.translation: what deletePageTranslation refuses the removal of that pages translation for",
+            "reads": [
+              "params.id?",
+              "payload.locale?",
+              "result?"
+            ],
+            "writes": [
+              "result.translation?"
+            ],
+            "query": {
+              "locale": {
+                "type": "string"
+              }
+            },
+            "extendsOutput": {
+              "type": "object",
+              "properties": {
+                "translation": {
+                  "type": "object",
+                  "properties": {
+                    "locale": {
+                      "type": "string"
+                    },
+                    "refusals": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "reason": {
+                            "type": "string",
+                            "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\" (for a translation), or a reason of another step"
+                          },
+                          "step": {
+                            "type": "string",
+                            "description": "the step of the delete pipeline that refuses"
+                          },
+                          "type": {
+                            "type": "string",
+                            "description": "the type of the blocking document; for a mount, the single type that stores the assignment"
+                          },
+                          "id": {
+                            "type": "string",
+                            "description": "the id of the blocking document; absent for a mount and for \"publishedBelowLosePath\""
+                          },
+                          "locale": {
+                            "type": "string",
+                            "description": "the locale concerned, for the delete of a translation"
+                          },
+                          "count": {
+                            "type": "integer",
+                            "description": "how many documents of this type \"publishedBelowLosePath\" stands for"
+                          },
+                          "ids": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "maxItems": 5,
+                            "description": "a sample of them, the first in the order of their paths"
+                          },
+                          "collection": {
+                            "type": "string",
+                            "description": "the mounted collection; present for a mount only"
+                          }
+                        },
+                        "required": [
+                          "reason",
+                          "step",
+                          "type"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "locale",
+                    "refusals"
+                  ],
+                  "description": "what the delete of this translation is refused for; absent means unknown"
+                }
+              },
+              "required": []
+            },
+            "errors": {
+              "400": "unknown locale"
+            },
+            "atomicSafe": true
+          }
+        },
+        {
+          "spec": "site.translationRefusals:pages?deletedBy=deletePageTranslation",
+          "name": "site.translationRefusals",
+          "module": "site/default",
+          "description": {
+            "effect": "read",
+            "summary": "Add to result.translation what site.indexPath of deletePageTranslation refuses once that pages translation is gone: published pages below without a path, or a published default locale without a slug",
+            "reads": [
+              "params.id?",
+              "result.translation?"
+            ],
+            "writes": [
+              "result.translation.refusals?"
             ],
             "extendsOutput": {
               "type": "object",
@@ -34956,7 +35267,7 @@
                       "properties": {
                         "reason": {
                           "type": "string",
-                          "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), or a reason of another step"
+                          "description": "why the delete is refused: \"reference\" (a document refers to the entry), \"child\" (a page below it), \"mount\" (a collection mounted on it), \"lastTranslation\", \"live\", \"publishedBelowLosePath\", \"ownSlugMissing\" (for a translation), or a reason of another step"
                         },
                         "step": {
                           "type": "string",
@@ -34968,7 +35279,23 @@
                         },
                         "id": {
                           "type": "string",
-                          "description": "the id of the blocking document; absent for a mount"
+                          "description": "the id of the blocking document; absent for a mount and for \"publishedBelowLosePath\""
+                        },
+                        "locale": {
+                          "type": "string",
+                          "description": "the locale concerned, for the delete of a translation"
+                        },
+                        "count": {
+                          "type": "integer",
+                          "description": "how many documents of this type \"publishedBelowLosePath\" stands for"
+                        },
+                        "ids": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "maxItems": 5,
+                          "description": "a sample of them, the first in the order of their paths"
                         },
                         "collection": {
                           "type": "string",

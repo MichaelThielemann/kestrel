@@ -6,13 +6,15 @@ import "@michaelthielemann/kestrel-contracts/verifiedUser";
 import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
 import { EVENTS, type Events } from "@michaelthielemann/kestrel-contracts/events";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
-import { WORKFLOW, type WorkflowActor } from "@michaelthielemann/kestrel-contracts/workflow";
+import { WORKFLOW, type WorkflowActor, type WorkflowError } from "@michaelthielemann/kestrel-contracts/workflow";
+import { ADDS_TO_TRANSLATION, deletePipelineSteps, missingTranslationAnswers, translationOf, type DeletePipelineRuns } from "@michaelthielemann/kestrel-contracts/helpers/deleteRefusals";
+import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { first, stepFactory, type Context, type Step, type StepResult } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { bootProblems } from "./checks.ts";
 import { configSchema, expandWorkflows } from "./definitions.ts";
-import { APPLY_INPUT, APPLY_QUERY, DUE_OUTPUT, ENTRY, EVENT_INPUT, SKIPPED, HISTORY_PAGE, LOCALE_QUERY, REASSIGN, SCHEDULE, SCHEDULE_INPUT, STATUS, guardArgument, historyQuery, plainArgument, transitionArgument, type GuardArgument, type TransitionArgument } from "./describe.ts";
+import { APPLY_INPUT, APPLY_QUERY, DUE_OUTPUT, ENTRY, EVENT_INPUT, SKIPPED, HISTORY_PAGE, LOCALE_QUERY, REASSIGN, SCHEDULE, SCHEDULE_INPUT, STATUS, guardArgument, historyQuery, plainArgument, transitionArgument, translationRefusalsArgument, type GuardArgument, type TransitionArgument } from "./describe.ts";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import { createWorkflowDefault, type Located, type WorkflowDefault } from "./impl.ts";
 
@@ -21,7 +23,7 @@ export const DUE_EVENT = "workflow.due";
 
 type Can = (identity: Identity, permission: string) => Promise<Result<boolean, AuthzError>>;
 
-type Instance = WorkflowDefault & { events: Events | undefined; can: Can | undefined };
+type Instance = WorkflowDefault & { events: Events | undefined; can: Can | undefined; deletePipelineRuns?: DeletePipelineRuns };
 
 export { configSchema } from "./definitions.ts";
 
@@ -52,6 +54,35 @@ function textOf(value: unknown): string {
   return typeof value === "string" ? value : JSON.stringify(value);
 }
 
+const removalGuardSpec = (collection: string): string => `workflow.guard:${collection}?write=removeTranslation`;
+
+async function liveStateOf(workflow: WorkflowDefault, target: Located): Promise<Result<string | null, WorkflowError>> {
+  if (!target.workflow.localized) return ok(null);
+  const stored = await workflow.storedState(target);
+  if (isErr(stored)) return stored;
+  const state = stored.value.state;
+  return ok(state !== null && target.workflow.definition.states[state]?.live === true ? state : null);
+}
+
+function translationRefusalsStep(workflow: Instance, collection: string, deletedBy: string): Step {
+  const step = removalGuardSpec(collection);
+  return async (ctx) => {
+    const translation = translationOf(ctx.result);
+    const id = ctx.params.id;
+    if (translation === undefined || id === undefined) return ok(ctx);
+    const runs = workflow.deletePipelineRuns;
+    if (runs === undefined) throw new Error("workflow/default: deletedBy is read in attach, which has not run");
+    if (!runs(deletedBy, step)) return ok(ctx);
+    const target = workflow.locate({ collection, documentId: id, locale: translation.locale });
+    if (target === null) return ok(ctx);
+    const state = await liveStateOf(workflow, target);
+    if (isErr(state)) return ctx.fail(state.error);
+    if (state.value === null) return ok(ctx);
+    const refusals = [...translation.refusals, { reason: "live", step, type: collection, id, locale: translation.locale }];
+    return ok({ ...ctx, result: { ...boundaryCast<Record<string, unknown>>(ctx.result, "json"), translation: { ...translation, refusals } } });
+  };
+}
+
 function guardStep(workflow: Instance, argument: GuardArgument): Step {
   const definition = workflow.workflows[argument.collection]?.definition;
   if (definition === undefined) throw new Error(`workflow.guard:${argument.collection}: no workflow for "${argument.collection}"`);
@@ -63,11 +94,9 @@ function guardStep(workflow: Instance, argument: GuardArgument): Step {
     const set = (value: string) => ok({ ...ctx, payload: { ...ctx.payload, [field]: value } });
 
     if (argument.write === "removeTranslation") {
-      if (!target.workflow.localized) return ok(ctx);
-      const stored = await workflow.storedState(target);
-      if (isErr(stored)) return ctx.fail(stored.error);
-      const state = stored.value.state;
-      if (state !== null && states[state]?.live === true) return refuse("live", `the ${target.target.locale} translation is live; take it offline before removing it`, state);
+      const live = await liveStateOf(workflow, target);
+      if (isErr(live)) return ctx.fail(live.error);
+      if (live.value !== null) return refuse("live", `the ${target.target.locale} translation is live; take it offline before removing it`, live.value);
       return ok(ctx);
     }
 
@@ -151,10 +180,19 @@ export default defineModule({
   attach(workflow, kestrel) {
     const problems = bootProblems(kestrel.describe(), workflow.workflows, workflow.events !== undefined);
     if (problems.length > 0) throw new Error(problems.join("\n"));
+    const manifest = kestrel.describe();
+    workflow.deletePipelineRuns = deletePipelineSteps(manifest, "workflow/default", ["workflow.translationRefusals"]);
+    const localized = Object.keys(workflow.workflows).filter((collection) => workflow.workflows[collection]?.localized === true);
+    const refusing = (deletedBy: string, removed: readonly string[]) => removed.filter((type) => localized.includes(type) && workflow.deletePipelineRuns?.(deletedBy, removalGuardSpec(type)) === true);
+    for (const warning of missingTranslationAnswers(manifest, "workflow.translationRefusals", refusing, "translation-refusals-without-workflow", "it does not say that a live translation keeps that pipeline from removing it")) kestrel.warn?.(warning);
   },
 
   steps: (workflow) => ({
     guard: stepFactory((arg: string) => guardStep(workflow, guardArgument(arg, workflow.workflows))),
+    translationRefusals: stepFactory((arg: string) => {
+      const { collection, deletedBy } = translationRefusalsArgument(arg, workflow.workflows);
+      return translationRefusalsStep(workflow, collection, deletedBy);
+    }),
     apply: stepFactory((arg: string) => applyStep(workflow, transitionArgument("apply", arg, workflow.workflows))),
 
     status: stepFactory((arg: string) => {
@@ -261,6 +299,14 @@ export default defineModule({
   }),
 
   describe: () => ({
+    translationRefusals: (arg: string) => ({
+      effect: "read" as const,
+      summary: `Add "live" to result.translation where the ${parseStepArgument(arg).target} translation is live, so workflow.guard of ${parseStepArgument(arg).raw.deletedBy ?? "the pipeline ?deletedBy names"} refuses to remove it`,
+      reads: ["params.id?", "result.translation?"],
+      writes: [ADDS_TO_TRANSLATION],
+      extendsOutput: { type: "object", properties: {}, required: [] },
+      atomicSafe: true,
+    }),
     guard: (arg: string) => ({
       effect: "read" as const,
       summary: `Before a content write of ${parseStepArgument(arg).target}: refuse a change of the workflow state, keep the stored state on a restore or an import, start a migrated document in the file's state only where the job's creator may move it there and report every state not kept, put a document or translation back from the trash in its state only where the caller may move it there, and refuse to remove a live translation`,

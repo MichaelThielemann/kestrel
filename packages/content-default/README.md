@@ -189,6 +189,24 @@ is given; with the `=required` argument a run without it is refused. It stores n
 field, such as a per-locale status, does not count as content: workflow transitions write it through `content.update`,
 and it is a heuristic, so a type whose enum carries translated wording is not marked stale by a change of it. Boot refuses these steps for a type without a localized field. The same operations are on the instance as
 `translations` (`TranslationStates` in `@michaelthielemann/kestrel-content-default/impl`).
+**What removing a translation would refuse.** `content.removeTranslation` answers `CONFLICT` with
+`details.reason: "lastTranslation"` for the last translation of a document. `content.translationRefusals:<t>?deletedBy=<pipeline>`
+says so beforehand. It runs in the pipeline that answers referrers, after that step: with `?locale=`, for a
+translation the document has, and when `<pipeline>` runs `content.removeTranslation:<t>`, it starts
+`result.translation` as `{ locale, refusals }`, with `{ reason: "lastTranslation", step, type, id, locale }` or an
+empty list. Otherwise there is no `translation`, which means unknown, not allowed. `workflow.translationRefusals` and
+`site.translationRefusals` add to it and leave a result without it as it is, so they follow this step; boot warns
+(`translation-refusals-without-content`) when one of them would be dropped. Boot fails without `deletedBy` and for a
+pipeline that does not exist. The shapes are in `@michaelthielemann/kestrel-contracts/helpers/deleteRefusals`. The
+answer ignores permissions, recent password checks, rate limits and `expectedUpdatedAt`: the delete itself decides.
+
+```ts
+["references.referrers:pages?deletedBy=deletePage", "site.refusals:pages?deletedBy=deletePage",
+ "content.translationRefusals:pages?deletedBy=deletePageTranslation",
+ "workflow.translationRefusals:pages?deletedBy=deletePageTranslation",
+ "site.translationRefusals:pages?deletedBy=deletePageTranslation"]
+```
+
 **Trash.** `trashRetentionDays` (config, a whole number of days, at least 1, no default) gives the module a trash
 and enables its steps; without it each of them fails the boot. `content.trash:<type>` runs in front of
 `content.remove:<type>` and keeps the stored document, every locale of it: one `document` entry holding the fields
@@ -305,8 +323,9 @@ rewriting (see site-default), versioning.
 | `content.selectExpiredTrash:<arg>` | Select the <arg> trash entries whose trashRetentionDays have run out into result.entries for content.purgeTrash | – | `result` | – | { entries: object[], skipped: object[], … } | – | – | yes |
 | `content.purgeTrash:<arg>` | Delete the <arg> entries a select step put in result.entries for good, and answer their ids in result.ids | `result` | `result` | – | { ids: string[], skipped: object[], … } | 400 no selection before it | – | yes |
 | `content.expect:<arg>` | Refuse the run unless the stored <arg> still has the updatedAt the caller read; writes nothing | `params.id` | – | ?expectedUpdatedAt (required): integer | – | 400 missing id, or missing expectedUpdatedAt; 404 not found; 409 expectedUpdatedAt is stale (details.reason "stale", details.updatedAt) | – | yes |
+| `content.translationRefusals:<arg>` | With ?locale=, start result.translation: what the pipeline ?deletedBy names refuses the removal of that <arg> translation for | `params.id?`, `payload.locale?`, `result?` | `result.translation?` | ?locale: string | { translation?: object, … } | 400 unknown locale | – | yes |
 | `content.removeTranslation:<arg>` | Remove one translation of a <arg> (locale from the route or ?locale=); the document stays in its other locales | `params.id` | `result` | ?locale: "de" \| "en", expectedUpdatedAt: integer | { id: string, createdAt: number, updatedAt: number, _locales?: object, _translations?: object, … } | 400 unknown or missing locale; 404 document or translation not found; 409 last translation – remove the document; or expectedUpdatedAt is stale (details.reason "stale", details.updatedAt) | – | yes |
 
-Used by 20 of 142 pipelines in `examples/minimal`.
+Used by 21 of 142 pipelines in `examples/minimal`.
 
 <!-- kestrel-docs:end -->

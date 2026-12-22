@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { routeWith, routesConfig } from "./routes.ts";
-import { missingPathRefusals } from "./wiring.ts";
+import { missingPathRefusals, translationRefusable } from "./wiring.ts";
 
 const config = routesConfig({
   routes: { pages: routeWith({ parentField: "parent" }), blog: routeWith({ mount: true }) },
@@ -37,5 +37,18 @@ describe("missingPathRefusals", () => {
       deletePage: deletes("pages"),
     });
     expect(missingPathRefusals(pipelines, config)).toEqual([]);
+  });
+});
+
+describe("translationRefusable", () => {
+  const model = (slugLocalized: boolean, statusLocalized: boolean) =>
+    boundaryCast<Parameters<typeof translationRefusable>[1]>({ types: { pages: { fields: { slug: { type: "slug", localized: slugLocalized }, status: { type: "text", localized: statusLocalized } } }, blog: { fields: { slug: { type: "slug", localized: slugLocalized }, status: { type: "text", localized: statusLocalized } } } } }, "json");
+  const routed = routesConfig({ routes: { pages: routeWith({ parentField: "parent", liveWhen: { status: "published" } }), blog: routeWith({ liveWhen: { status: "published" } }) }, prefixPrimary: false, reservedPaths: [], mounts: null });
+
+  it("holds for a type others take their path from, or one that stays published without the translation", () => {
+    expect(translationRefusable(routed, model(true, true))("pages")).toBe(true);
+    expect(translationRefusable(routed, model(true, true))("blog")).toBe(false);
+    expect(translationRefusable(routed, model(true, false))("blog")).toBe(true);
+    expect(translationRefusable(routed, model(false, false))("pages")).toBe(false);
   });
 });

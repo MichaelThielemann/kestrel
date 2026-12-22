@@ -119,10 +119,13 @@ export interface ImportWrites {
   planImport(type: string, id: string | undefined, data: Record<string, unknown>, options?: LocaleOptions): Promise<Result<ImportCheck, ContentError>>;
 }
 
+/** What `removeTranslation` finds before it writes: no such translation, the last one of its document, or one it removes. */
+export type TranslationRemoval = "absent" | "last" | "removable";
+
 export type { LocaleTranslationState, TranslationState, TranslationStates } from "./state.ts";
 
 /** `content@1` plus the {@link GuardedWrites}, {@link ImportWrites} and {@link TranslationStates} the steps of `content/default` use, and the {@link ContentTrash} when `trashRetentionDays` is configured. */
-export type ContentDefault = Content & { guarded: GuardedWrites; imports: ImportWrites; translations: TranslationStates; trash?: ContentTrash; modelFindings: readonly ModelFinding[] };
+export type ContentDefault = Content & { guarded: GuardedWrites; imports: ImportWrites; translations: TranslationStates; translationRemoval(type: string, id: string, locale: string): Promise<Result<TranslationRemoval, ContentError>>; trash?: ContentTrash; modelFindings: readonly ModelFinding[] };
 
 /** Behaviour switches of `createContentDefault` that are not part of the `content@1` model. */
 export interface ContentDefaultOptions extends TrashOptions {
@@ -434,6 +437,12 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     return ok(fromRow(typeName, row.value, locale.value));
   };
 
+  const removalOf = (typeName: string, row: Document | null, locale: string): TranslationRemoval => {
+    const translations = row === null ? {} : (fromRow(typeName, row, defaultLocale)._translations ?? {});
+    if (!translations[locale]) return "absent";
+    return Object.values(translations).filter(Boolean).length === 1 ? "last" : "removable";
+  };
+
   const removeTranslationOf = async (typeName: string, id: string, locale: string, expected: number | undefined): Promise<Result<ContentDocument, ContentError>> => {
     const type = typeOf(typeName);
     if (!locales.includes(locale)) return fieldFailure(typeName, [{ field: "locale", message: `unknown locale "${locale}"` }]);
@@ -441,9 +450,9 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     if (isErr(existing)) return existing;
     if (existing.value === null) return err(failure("NOT_FOUND", `${typeName}/${id} not found`));
     if (expected !== undefined && existing.value.updatedAt !== expected) return stale(typeName, existing.value.id, existing.value.updatedAt);
-    const translations = fromRow(typeName, existing.value, defaultLocale)._translations ?? {};
-    if (!translations[locale]) return err(failure("NOT_FOUND", `${typeName}/${id} has no ${locale} translation`));
-    if (Object.values(translations).filter(Boolean).length === 1) return err(failure("CONFLICT", `${typeName}/${id}: ${locale} is the last translation – remove the document`));
+    const removal = removalOf(typeName, existing.value, locale);
+    if (removal === "absent") return err(failure("NOT_FOUND", `${typeName}/${id} has no ${locale} translation`));
+    if (removal === "last") return err(failure("CONFLICT", `${typeName}/${id}: ${locale} is the last translation – remove the document`, { details: { reason: "lastTranslation" } }));
     const cleared: Record<string, unknown> = {};
     for (const [field, raw] of Object.entries(type.fields)) {
       const def = contentFieldDefinition(raw);
@@ -506,6 +515,13 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
 
   const trash = options.trashRetentionDays === undefined ? undefined : await createContentTrash(model, db, now, options.trashRetentionDays, options.trashRecordsActor === true);
   const api: ContentDefault = {
+    async translationRemoval(typeName, id, locale) {
+      typeOf(typeName);
+      if (!locales.includes(locale)) return fieldFailure(typeName, [{ field: "locale", message: `unknown locale "${locale}"` }]);
+      const row = await db.findOne<Document>(typeName, { id });
+      if (isErr(row)) return row;
+      return ok(removalOf(typeName, row.value, locale));
+    },
     model: () => model,
     validate,
 

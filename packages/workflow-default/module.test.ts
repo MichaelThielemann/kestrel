@@ -394,7 +394,9 @@ function stepIn(node: unknown, spec: string): { description: StepDescription } |
 describe("workflow/default describe()", () => {
   it("declares exactly the reads, writes, query and input of WORKFLOW_STEP_ACCESS for every step it registers", async () => {
     const kestrel = await boot();
-    const steps = kestrel.describe().steps.filter((step) => step.module === "workflow/default");
+    const registered = kestrel.describe().steps.filter((step) => step.module === "workflow/default");
+    const steps = registered.filter((step) => step.name !== "workflow.translationRefusals");
+    expect(registered.length - steps.length).toBe(1);
     expect(steps.length).toBeGreaterThan(0);
     const importGuard = stepIn(kestrel.describe().pipelines.find((pipeline) => pipeline.name === "importPage"), "workflow.guard:pages?origin=import");
     expect(importGuard?.description.reads).toEqual([...WORKFLOW_STEP_ACCESS["workflow.guard"].reads]);

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { CONTENT, type ContentDocument } from "@michaelthielemann/kestrel-contracts/content";
-import { deletePipelineSteps, type DeletePipelineRuns, type DeleteRefusal } from "@michaelthielemann/kestrel-contracts/helpers/deleteRefusals";
+import { ADDS_TO_TRANSLATION, DELETE_REFUSAL_IDS, missingTranslationAnswers, translationOf, deletePipelineSteps, type DeletePipelineRuns, type DeleteRefusal } from "@michaelthielemann/kestrel-contracts/helpers/deleteRefusals";
 import { documentSchema } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
@@ -17,7 +17,8 @@ import { createSitePaths, type PathPreview, type RebuildPlan, type SitePaths } f
 import type { ImportPathCheck } from "@michaelthielemann/kestrel-contracts/transferContext";
 import { PATHS_MOVED, routesConfig, splitTail, type RoutesConfig } from "./routes.ts";
 import { COLLECTIONS, reachablePath } from "./table.ts";
-import { checkPathWiring, checkRoutedModel, missingPathRefusals } from "./wiring.ts";
+import { checkPathWiring, checkRoutedModel, missingPathRefusals, translationRefusable } from "./wiring.ts";
+import type { TranslationBlockers } from "./translationRemoval.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { checkHiddenBlockOrder, hiddenBlockFields, omitHiddenBlocksFromResult } from "./hidden-blocks.ts";
 
@@ -81,6 +82,14 @@ function pathRefusals(type: string, mountsType: string, { children, mounted }: P
   return [...children.map((id) => ({ reason: "child", step, type, id })), ...mounted.map((collection) => ({ reason: "mount", step, type: mountsType, collection }))];
 }
 
+function translationPathRefusals(type: string, id: string, locale: string, { ownSlugMissing, losing }: TranslationBlockers): DeleteRefusal[] {
+  const step = indexSpec(type);
+  return [
+    ...(ownSlugMissing ? [{ reason: "ownSlugMissing", step, type, id, locale }] : []),
+    ...losing.map((group) => ({ reason: "publishedBelowLosePath", step, type: group.type, locale: group.locale, count: group.ids.length, ids: group.ids.slice(0, DELETE_REFUSAL_IDS) })),
+  ];
+}
+
 const PATHS_SCHEMA = { type: "object", additionalProperties: { type: ["string", "null"] }, description: "public path per locale; null where the document is not reachable (site.attachPaths without ?reachable: not valid)" };
 const MOVES_SUMMARY = "patches the in-memory path table from the committed rows and raises site.pathsMoved";
 const CONFLICT_SCHEMA = {
@@ -126,6 +135,18 @@ function describeSite(site: Instance) {
         summary: `Add what site.indexPath of ${raw.deletedBy ?? "the pipeline ?deletedBy names"} refuses over, a child page or a mounted collection, to result.refusals of the ${type} referrers; a result without refusals stays without`,
         reads: ["params.id?", "result.referrers", "result.refusals?"],
         writes: ["result.refusals?"],
+        extendsOutput: { type: "object", properties: {}, required: [] },
+        errors: { 503: "the store is unavailable" },
+        atomicSafe: true,
+      };
+    },
+    translationRefusals: (arg: string) => {
+      const { target: type, raw } = parseStepArgument(arg);
+      return {
+        effect: "read" as const,
+        summary: `Add to result.translation what site.indexPath of ${raw.deletedBy ?? "the pipeline ?deletedBy names"} refuses once that ${type} translation is gone: published pages below without a path, or a published default locale without a slug`,
+        reads: ["params.id?", "result.translation?"],
+        writes: [ADDS_TO_TRANSLATION],
         extendsOutput: { type: "object", properties: {}, required: [] },
         errors: { 503: "the store is unavailable" },
         atomicSafe: true,
@@ -274,10 +295,15 @@ export default defineModule({
 
   attach: (site, kestrel) => {
     const manifest = kestrel.describe();
-    site.deletePipelineRuns = deletePipelineSteps(manifest, "site/default", ["site.refusals"]);
+    site.deletePipelineRuns = deletePipelineSteps(manifest, "site/default", ["site.refusals", "site.translationRefusals"]);
     checkHiddenBlockOrder(manifest);
     if (site.paths) checkPathWiring(manifest, site.paths.config);
-    if (site.paths) for (const warning of missingPathRefusals(manifest, site.paths.config)) kestrel.warn?.(warning);
+    const paths = site.paths;
+    if (!paths) return;
+    for (const warning of missingPathRefusals(manifest, paths.config)) kestrel.warn?.(warning);
+    const refusable = translationRefusable(paths.config, site.model());
+    const refusing = (deletedBy: string, removed: readonly string[]) => removed.filter((type) => refusable(type) && site.deletePipelineRuns?.(deletedBy, indexSpec(type)) === true);
+    for (const warning of missingTranslationAnswers(manifest, "site.translationRefusals", refusing, "translation-refusals-without-paths", "it does not say that published pages below, or a missing slug, keep that pipeline from removing a translation")) kestrel.warn?.(warning);
   },
 
   steps: (site) => ({
@@ -335,6 +361,23 @@ export default defineModule({
         const added = (id: string, existing: unknown): unknown[] => [...(Array.isArray(existing) ? boundaryCast<unknown[]>(existing, "json") : []), ...pathRefusals(type, mountsType, blockers.value.get(id) ?? { children: [], mounted: [] })];
         const merged = single ? added(ids[0] ?? "", refusals) : Object.fromEntries(ids.map((id) => [id, added(id, boundaryCast<Record<string, unknown>>(refusals, "json")[id])]));
         return ok({ ...ctx, result: { ...result, refusals: merged } });
+      };
+    }),
+    translationRefusals: stepFactory((arg: string) => {
+      const { target: type, raw: { deletedBy } } = parseStepArgument(arg);
+      const paths = routedPaths(site, "site.translationRefusals", type);
+      if (deletedBy === undefined) throw new Error(`site/default: site.translationRefusals:${type} needs ?deletedBy=<pipeline>`);
+      return async (ctx: Context) => {
+        const translation = translationOf(ctx.result);
+        const id = ctx.params.id;
+        if (translation === undefined || id === undefined) return ok(ctx);
+        const runs = site.deletePipelineRuns;
+        if (runs === undefined) throw new Error("site/default: deletedBy is read in attach, which has not run");
+        if (!runs(deletedBy, indexSpec(type))) return ok(ctx);
+        const blockers = await paths.translationBlockers(type, id, translation.locale);
+        if (isErr(blockers)) return ctx.fail(blockers.error);
+        const refusals = [...translation.refusals, ...translationPathRefusals(type, id, translation.locale, blockers.value)];
+        return ok({ ...ctx, result: { ...boundaryCast<Record<string, unknown>>(ctx.result, "json"), translation: { ...translation, refusals } } });
       };
     }),
     announcePaths: async (ctx: Context) => {

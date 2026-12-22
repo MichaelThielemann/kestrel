@@ -112,8 +112,9 @@ without refusing it. Boot fails for a pipeline name that does not exist. Without
 answers `refusals: []`. `DeleteRefusal`, its JSON Schema and the manifest lookup are in
 `@michaelthielemann/kestrel-contracts/helpers/deleteRefusals`; `reason` is an open string, and another step may add
 entries with reasons of its own. A guard step of your own is not predicted. The answer is a snapshot that ignores
-permissions, recent password checks and rate limits, and it speaks for the delete of the whole entry, not of one
-translation: the delete itself decides.
+permissions, recent password checks and rate limits, and `refusals` speaks for the delete of the whole entry: the delete itself decides. What
+keeps a single translation is answered separately under `translation`, by `content.translationRefusals` of
+`content/default` and the steps that add to it.
 `references.guardAll:<target>` refuses a whole batch when one of `result.ids` is referenced;
 `references.dropReferenced:<target>` lets the batch go on without them instead: it keeps the
 unreferenced ids in `result.ids` and appends `{ id, reason: "referenced" }` per referenced one to

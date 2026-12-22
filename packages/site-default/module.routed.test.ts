@@ -148,7 +148,7 @@ describe("site/default routed: boot", () => {
     await kestrel.stop();
     const writes = ["content.create", "content.createWithId", "content.update", "content.remove", "content.removeTranslation"];
     const separate = ["content.set"];
-    const reads = ["content.validate", "content.planImport", "content.get", "content.expect", "content.list", "content.describeModel", "content.translationState", "content.translationStates", "content.markTranslationCurrent", "content.trash", "content.trashTranslation", "content.listTrash", "content.loadTrash", "content.requireRestorable", "content.dropTrash", "content.anonymizeTrashActor", "content.selectTrash", "content.selectAllTrash", "content.selectExpiredTrash", "content.purgeTrash"];
+    const reads = ["content.validate", "content.planImport", "content.get", "content.expect", "content.list", "content.describeModel", "content.translationRefusals", "content.translationState", "content.translationStates", "content.markTranslationCurrent", "content.trash", "content.trashTranslation", "content.listTrash", "content.loadTrash", "content.requireRestorable", "content.dropTrash", "content.anonymizeTrashActor", "content.selectTrash", "content.selectAllTrash", "content.selectExpiredTrash", "content.purgeTrash"];
     expect(names).toEqual([...writes, ...separate, ...reads].sort());
     for (const name of writes) expect(WRITE.test(`${name}:pages`), name).toBe(true);
     for (const name of [...separate, ...reads]) expect(WRITE.test(`${name}:pages`), name).toBe(false);

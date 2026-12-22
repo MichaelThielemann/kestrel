@@ -408,7 +408,9 @@ format; the steps-only module `references-default` takes care of the rest with i
 - `references.referrers:<target>` and `referrersMany` list who refers to an entry. With `?deletedBy=<pipeline>`
   they also answer `refusals`, what the delete of that pipeline refuses over, and `site.refusals:<type>` adds the
   child pages and mounted collections `site.indexPath` refuses over. The shape is the helper
-  `helpers/deleteRefusals`, not a contract.
+  `helpers/deleteRefusals`, not a contract. With `?locale=`, `content.translationRefusals`,
+  `workflow.translationRefusals` and `site.translationRefusals` answer under `translation` what the removal of that
+  one translation is refused for.
 - `references.scan` marks broken references via cron.
 - `references.report` lists them.
 - `references.rebuild` reindexes every document in place and drops the entries of documents that no

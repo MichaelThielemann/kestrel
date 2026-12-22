@@ -227,8 +227,10 @@ factory step's argument `target?key=value` into `target`, the converted `fixed` 
 filter on, and the `raw` strings; a key given twice keeps its last entry), `helpers/json-schema` (`resolveSchema`,
 `isSchemaNode`, `jsonTypeOf`, `declaresType`, `typeTag` — JSON Schema resolution shared by the walkers of
 `validate-jsonschema` and `references-default`), `helpers/links` (`collectInternalRefs`),
-`helpers/deleteRefusals` (`DeleteRefusal`, `DELETE_REFUSAL_SCHEMA`, `deletePipelineSteps` — the shape of a referrer
-answer's `refusals` and the lookup of which steps a delete pipeline runs),
+`helpers/deleteRefusals` (`DeleteRefusal`, `DELETE_REFUSAL_SCHEMA`, `DELETE_REFUSAL_IDS`, `TranslationRefusals`,
+`TRANSLATION_REFUSALS_SCHEMA`, `translationOf`, `deletePipelineSteps`, `missingTranslationAnswers`,
+`unstartedTranslationAnswers` — the shape of a referrer answer's `refusals` and `translation`, the lookup of which
+steps a delete pipeline runs and the warnings for an answer that is not wired completely),
 `helpers/paging` (`eachPage` — visits the rows of a collection page by page in `id` order, with an optional
 first `id` and an early end when the visitor answers `"stop"`; a page's error and the visitor's come back unchanged),
 `helpers/mediaType` (`parseMediaType`, `mediaTypeEssence`, `canonicalMediaType`, `publicFormOf`,

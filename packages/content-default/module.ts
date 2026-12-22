@@ -3,6 +3,7 @@ import { CONTENT, type ContentModel } from "@michaelthielemann/kestrel-contracts
 import { narrowListTranslations, publishedLocale } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
+import { deletePipelineSteps, STARTS_TRANSLATION, TRANSLATION_REFUSALS_SCHEMA, unstartedTranslationAnswers, type DeletePipelineRuns } from "@michaelthielemann/kestrel-contracts/helpers/deleteRefusals";
 import { contentFieldDefinition, documentSchema, fieldSchema } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import type { JsonSchema } from "@michaelthielemann/kestrel/defineModule";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
@@ -16,6 +17,8 @@ import "@michaelthielemann/kestrel-contracts/authn";
 import "@michaelthielemann/kestrel-contracts/searchedFields";
 import { createContentDefault, LOCALE_CODE, SYSTEM_FIELDS, type ContentDefault } from "./impl.ts";
 import { expectStep } from "./expect.step.ts";
+import { assertNoFallbackWithFilter, emptyDocument } from "./stepDefaults.ts";
+import { TRANSLATION_REFUSALS_STEP, translationRefusalsArgument, translationRefusalsStep } from "./translationRefusals.ts";
 import { acknowledgementProblems, acknowledgementShape } from "./model.ts";
 import { indexConfigProblems } from "./indexes.ts";
 import { assertSortableFields, filterNames, filterQuery, filterSpec, readFilter, sortValues, type FilterSpec } from "./list-filter.ts";
@@ -53,7 +56,7 @@ export const configSchema = z
     for (const problem of [...liveWhenConfigProblems(model, config), ...indexConfigProblems(model, config.indexes), ...acknowledgementProblems(model, config)]) ctx.addIssue({ code: "custom", path: problem.path, message: problem.message });
   });
 
-type ContentInstance = ContentDefault & { maxLimit: number; defaultLimit: number; rejectNullRequired: boolean; liveWhen: LiveWhenConfig };
+type ContentInstance = ContentDefault & { maxLimit: number; defaultLimit: number; rejectNullRequired: boolean; liveWhen: LiveWhenConfig; deletePipelineRuns?: DeletePipelineRuns };
 
 function argumentProblems(model: ContentModel, type: string, raw: Record<string, string>, verb: string): string[] {
   const definition = Object.hasOwn(model.types, type) ? model.types[type] : undefined;
@@ -195,19 +198,6 @@ function listOptions(ctx: Context, maxLimit: number, defaultLimit: number, sorta
   return ok(options);
 }
 
-function assertNoFallbackWithFilter(fallbackFlag: unknown, filter: Record<string, unknown>, requestFilter?: FilterSpec): void {
-  if (fallbackFlag === true && (Object.keys(filter).length > 0 || requestFilter !== undefined)) {
-    throw new KestrelBootError("content/default", "a fixed filter together with fallback=true is refused; fallback fills a field from any default locale, whatever its status, so a filtered read must not use it — resolve the page through site.resolve instead", "step-argument");
-  }
-}
-
-function emptyDocument(model: ContentModel, type: string, fallback?: boolean): Record<string, unknown> {
-  const doc: Record<string, unknown> = Object.fromEntries(Object.keys(model.types[type]?.fields ?? {}).map((f) => [f, null]));
-  if (fallback) doc._locales = {};
-  if (model.locales && model.locales.length > 0) doc._translations = Object.fromEntries(model.locales.map((l) => [l, false]));
-  return doc;
-}
-
 function describeContent(content: ContentInstance) {
   const model = content.model();
   const docSchema = (type: string): JsonSchema => documentSchema(model, type);
@@ -323,6 +313,7 @@ function describeContent(content: ContentInstance) {
       errors: { 400: `unknown or missing locale${missing("removeTranslation", arg)}`, 404: "document or translation not found", 409: `last translation – remove the document; or ${STALE}` },
       atomicSafe: true,
     }),
+    translationRefusals: (arg: string) => ({ effect: "read" as const, summary: `With ?locale=, start result.translation: what ${parseStepArgument(arg).raw.deletedBy ?? "the pipeline ?deletedBy names"} refuses the removal of that ${typeOf(arg)} translation for`, reads: ["params.id?", "payload.locale?", "result?"], writes: [STARTS_TRANSLATION], query: { locale: { type: "string" } }, extendsOutput: { type: "object", properties: { translation: TRANSLATION_REFUSALS_SCHEMA }, required: [] }, errors: { 400: "unknown locale" }, atomicSafe: true }),
     translationState: (arg: string) => ({
       effect: "read" as const,
       summary: `Where each locale of a ${typeOf(arg)} stands against the default locale: translated, when its content last changed, the default-locale state it was saved on, and whether it is stale`,
@@ -441,6 +432,9 @@ export default defineModule({
 
   attach: (content, kestrel) => {
     checkLiveWhenWiring(kestrel, content.liveWhen);
+    const manifest = kestrel.describe();
+    content.deletePipelineRuns = deletePipelineSteps(manifest, "content/default", [TRANSLATION_REFUSALS_STEP]);
+    for (const warning of unstartedTranslationAnswers(manifest, TRANSLATION_REFUSALS_STEP, "translation-refusals-without-content")) kestrel.warn?.(warning);
     for (const finding of content.modelFindings) kestrel.warn?.({ check: finding.check, message: finding.message, stopsDeploy: true });
   },
 
@@ -582,6 +576,11 @@ export default defineModule({
     selectExpiredTrash: selectExpiredTrashStep(content),
     purgeTrash: purgeTrashStep(content),
     expect: expectStep(content),
+    translationRefusals: stepFactory((arg: string) => {
+      const { type, deletedBy } = translationRefusalsArgument(arg);
+      assertTranslatable(content, `${TRANSLATION_REFUSALS_STEP}:${arg}`, type);
+      return translationRefusalsStep(content, type, deletedBy);
+    }),
     removeTranslation: stepFactory(checked(content, "removeTranslation", (arg: string) => async (ctx: Context) => {
       const { type } = writeArgument("removeTranslation", arg);
       if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");

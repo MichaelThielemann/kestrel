@@ -43,6 +43,13 @@ export function transitionArgument(step: string, arg: string, workflows: Readonl
   return { collection, transition };
 }
 
+/** Validates `<collection>?deletedBy=<pipeline>`; throws at wiring. */
+export function translationRefusalsArgument(arg: string, workflows: Readonly<Record<string, ExpandedWorkflow>>): { collection: string; deletedBy: string } {
+  const { collection, raw } = parsed("translationRefusals", arg, workflows, ["deletedBy"]);
+  if (raw.deletedBy === undefined) throw new Error(`workflow.translationRefusals:${arg} needs ?deletedBy=<pipeline>`);
+  return { collection, deletedBy: raw.deletedBy };
+}
+
 /** Validates `<collection>[?origin=import|trash][&write=removeTranslation]`; throws at wiring. */
 export function guardArgument(arg: string, workflows: Readonly<Record<string, ExpandedWorkflow>>): GuardArgument {
   const { collection, raw } = parsed("guard", arg, workflows, ["origin", "write"]);

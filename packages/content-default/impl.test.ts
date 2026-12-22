@@ -150,6 +150,7 @@ describe("content/default", () => {
       const last = expectErr(await step(ctx({ id: doc.id, locale: "de" })), "CONFLICT");
       expect(last.status).toBe(409);
       expect(last.message).toMatch(/last translation – remove the document/);
+      expect(last.details).toEqual({ reason: "lastTranslation" });
       expect(expectErr(await step(ctx()), "VALIDATION").message).toBe("missing id");
     });
   });

@@ -84,6 +84,30 @@ describe("site/default: what keeps a page from being removed", () => {
   });
 });
 
+describe("site/default: what keeps a translation from being removed", () => {
+  it("lists the documents that would lose their path by type, in the order of their paths, without removing anything", async () => {
+    const s = await site();
+    const blog = await s.create("pages", { slug: "blog" }, { slug: "news" });
+    expectOk(await s.mount(blog));
+    const child = await s.create("pages", { slug: "kind", parent: blog }, { slug: "child" });
+    const late = await s.create("posts", { slug: "z" }, { slug: "z" });
+    const early = await s.create("posts", { slug: "a" }, { slug: "a" });
+    s.emitted.length = 0;
+    const blockers = expectOk(await s.paths.translationBlockers("pages", blog, "en"));
+    expect(blockers.ownSlugMissing).toBe(false);
+    expect(blockers.losing.sort((a, b) => a.type.localeCompare(b.type))).toEqual([{ type: "pages", locale: "en", ids: [child] }, { type: "posts", locale: "en", ids: [early, late] }]);
+    expect(s.paths.pathsOf("posts", early, "reachable").en).toBe("/en/news/a");
+    expect(s.emitted).toEqual([]);
+  });
+
+  it("finds nothing for a page nothing lives below, or a locale it has no path row for", async () => {
+    const s = await site();
+    const page = await s.create("pages", { slug: "solo" }, { slug: "solo-en" });
+    expect(expectOk(await s.paths.translationBlockers("pages", page, "en"))).toEqual({ ownSlugMissing: false, losing: [] });
+    expect(expectOk(await s.paths.translationBlockers("pages", "unknown", "en"))).toEqual({ ownSlugMissing: false, losing: [] });
+  });
+});
+
 describe("site/default mounted collections", () => {
   it("a collection mounted at a page resolves below that page's path in every locale", async () => {
     const s = await site();
