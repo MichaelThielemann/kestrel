@@ -465,6 +465,9 @@ section and later are checked against the rule reference.
   name whole. A fixed filter of the argument cannot be overridden; `filter=` together with `fallback=true` fails to boot.
   Without the argument the step behaves as before.
 
+- `content-default`: `content.list` with `filter=` also reports the fields it filtered on in `searchedFields`, system fields
+  excepted, so `authz.fields` guards them as it does a search; `searchedFields` itself is unchanged.
+
 - `authz-roles`: the 400 of `authz.fields?shape=list` for a sort, search or filter by a field the grant does not name
   whole carries `details.reason` `unreadable-field` and `details.field`.
 

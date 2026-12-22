@@ -510,6 +510,8 @@ naming the step and pointing at `site.resolve` instead.
 
 The step argument `sortable=<field,field>` of `content.list` is no filter: it names the fields a client may sort by (fields
 of the type or the system fields `id`, `createdAt`, `updatedAt`, each only when listed), and any other `sort` is `VALIDATION`. A name that is not a field of the
-type fails the boot with `step-argument`. `content/default` refuses a model with a field named `sortable` or `filter`: `sortable` is a step argument of `content.list` and `filter` is reserved for one, so neither is a fixed filter.
+type fails the boot with `step-argument`. `content/default` refuses a model with a field named `sortable` or `filter`, because both are step arguments of `content.list` and neither is a fixed filter.
+
+The step argument `filter=<field,field>` of `content.list` lets a request filter by the named fields (`?field=value`, `?field[eq]=`, `?field[in]=a,b`, and `[gte]` / `[lte]` for numbers, dates and the system timestamps; one operator per field), next to `sortable`. A fixed filter of the argument cannot be overridden. `content.list` also reports the fields it filtered on, system fields excepted, in `searchedFields` on the context, as a search does, so `authz.fields?shape=list` after it refuses a filter by a field the caller's grant does not name whole.
 
 A type only becomes its own module once it needs *behavior* (media: upload into `blobstore@1`).
