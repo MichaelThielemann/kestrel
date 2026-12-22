@@ -23,10 +23,10 @@ export function createUploads(rt: Runtime) {
     if (rt.rows.claimed(item)) return beingReplaced(item.id);
     const blob = await blobs.get(item.key);
     if (isErr(blob)) return blob;
-    if (blob.value === null) return err(failure("NOT_FOUND", `media/default: the stored bytes of ${item.id} are missing`));
+    if (blob.value === null) return err(failure("NOT_FOUND", `media/default: the stored bytes of ${item.id} are missing`, { details: { reason: "missing" } }));
     const stripped = stripImageMetadata(blob.value);
-    if (stripped.kind === "unsupported") return err(failure("UNSUPPORTED", `media/default: ${item.id} is not a JPEG, PNG, WebP or GIF file, so its metadata cannot be removed`));
-    if (stripped.kind === "malformed") return err(failure("UNSUPPORTED", `media/default: ${item.id} could not be read to its end, so its metadata cannot be removed`));
+    if (stripped.kind === "unsupported") return err(failure("UNSUPPORTED", `media/default: ${item.id} is not a JPEG, PNG, WebP or GIF file, so its metadata cannot be removed`, { details: { reason: "unreadable" } }));
+    if (stripped.kind === "malformed") return err(failure("UNSUPPORTED", `media/default: ${item.id} could not be read to its end, so its metadata cannot be removed`, { details: { reason: "unreadable" } }));
     const current = sha256(blob.value);
     const cleaned = sha256(stripped.data);
     if (current === cleaned && item.checksum === cleaned && item.size === stripped.data.byteLength) {
@@ -109,7 +109,7 @@ export function createUploads(rt: Runtime) {
     if (existing.value !== null) return givenId === undefined ? ok({ item: existing.value, created: false }) : err(rt.locations.locationConflict(location));
     if (stripping && config.unstrippableImages !== "store") {
       const refusal = unstrippableMessage(file.filename, stripped, essence, file.data);
-      if (refusal !== null) return err(failure("UNSUPPORTED", refusal));
+      if (refusal !== null) return err(failure("UNSUPPORTED", refusal.message, { details: refusal.details }));
     }
     const size = essence.startsWith("image/") ? imageSize(data) : null;
     if (givenId === undefined && config.maxPixels !== undefined && size !== null && size.width * size.height > config.maxPixels) {

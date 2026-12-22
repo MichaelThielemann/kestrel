@@ -210,6 +210,7 @@ describe("media.stripStored on the stored originals", () => {
     expect(outcome.failed).toHaveLength(1);
     expect(outcome.failed[0]!.id).toBe(broken.id);
     expect(outcome.failed[0]!.message).toMatch(/could not be read to its end/);
+    expect(outcome.failed[0]!.reason).toBe("unreadable");
     expect(outcome.counts).toEqual({ scanned: 2, changed: 1, unchanged: 0, failed: 1 });
     expect(env.blobs.blobs.get(broken.key)).toBe(brokenBytes);
     expect(containsGps(env.blobs.blobs.get(good.key)!)).toBe(false);
@@ -220,7 +221,7 @@ describe("media.stripStored on the stored originals", () => {
     const lost = await legacyUpload(env, "lost.jpg", "image/jpeg", jpeg());
     env.blobs.blobs.delete(lost.key);
     const outcome = expectOk(await env.media.stripStored());
-    expect(outcome.failed).toEqual([{ id: lost.id, message: expect.stringMatching(/stored bytes of .* are missing/) as unknown }]);
+    expect(outcome.failed).toEqual([{ id: lost.id, message: expect.stringMatching(/stored bytes of .* are missing/) as unknown, reason: "missing" }]);
   });
 
   it("reports an item whose rewrite fails and still strips the others", async () => {
@@ -232,7 +233,7 @@ describe("media.stripStored on the stored originals", () => {
     const outcome = expectOk(await env.media.stripStored());
 
     expect(outcome.ids).toEqual([b.id]);
-    expect(outcome.failed).toEqual([{ id: a.id, message: expect.stringContaining("cannot write") as unknown }]);
+    expect(outcome.failed).toEqual([{ id: a.id, message: expect.stringContaining("cannot write") as unknown, reason: "unknown" }]);
     expect(containsGps(env.blobs.blobs.get(a.key)!)).toBe(true);
     expect(expectOk(await env.media.get(a.id))!.checksum).toBe(sha(jpeg(1, 0x01)));
 
@@ -250,7 +251,7 @@ describe("media.stripStored on the stored originals", () => {
     const outcome = expectOk(await env.media.stripStored());
 
     expect(outcome.ids).toEqual([item.id]);
-    expect(outcome.copyFailed).toEqual([{ id: item.id, message: expect.stringContaining("cannot write") as unknown }]);
+    expect(outcome.copyFailed).toEqual([{ id: item.id, message: expect.stringContaining("cannot write") as unknown, reason: "copy-write" }]);
     expect(containsGps(env.blobs.blobs.get(item.key)!)).toBe(false);
 
     env.blobs.failPut = () => false;

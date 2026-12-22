@@ -28,7 +28,7 @@ export const MEDIA_ITEM_SCHEMA = {
   additionalProperties: false,
 };
 export const RECONCILE_SCHEMA = { type: "object", properties: { blobsWithoutRow: { type: "array", items: { type: "string" } }, rowsWithoutBlob: { type: "array", items: { type: "string" } }, legacyKeys: { type: "array", items: { type: "string" }, description: "blobs in the 5.x key layout that media-default:id-key-layout recorded; never deleted" } }, required: ["blobsWithoutRow", "rowsWithoutBlob", "legacyKeys"] };
-export const FAILURE_LIST = { type: "array", items: { type: "object", properties: { id: { type: "string" }, message: { type: "string" } }, required: ["id", "message"] } };
+export const FAILURE_LIST = { type: "array", items: { type: "object", properties: { id: { type: "string" }, message: { type: "string" }, reason: { type: "string", enum: ["missing", "unreadable", "copy-write", "unknown"], description: "missing: the stored bytes are gone; unreadable: the file cannot be read to its end or is not a cleanable format; copy-write: the public copy could not be written; unknown: a store refused or the item changed meanwhile" } }, required: ["id", "message", "reason"] } };
 export const STRIP_STORED_SCHEMA = {
   type: "object",
   properties: {

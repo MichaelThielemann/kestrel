@@ -159,6 +159,14 @@ export interface MoveFailure {
   message: string;
 }
 
+/** Why `stripStored` could not clean an item or write its public copy: its bytes are `missing`, it cannot be read to its end or is not a cleanable format (`unreadable`), the public copy could not be written (`copy-write`), or a store refused or the item changed meanwhile (`unknown`). */
+export type StripFailureReason = "missing" | "unreadable" | "copy-write" | "unknown";
+
+/** An item `stripStored` could not finish, with the message of the store and a `reason` that does not depend on its wording. */
+export interface StripFailure extends MoveFailure {
+  reason: StripFailureReason;
+}
+
 /** What went wrong for single ids of a trash or restore that moved others; a field is absent when nothing failed in that way. */
 export interface MoveFailures {
   /** Ids in `ids` whose public copy could not be removed (trash) or written (restore); a repeated call finishes the copy. */
@@ -230,9 +238,9 @@ export interface StripStoredOutcome {
   /** The items that carry no metadata that `stripImageMetadata` removes. */
   unchanged: string[];
   /** The items it could not clean, with the reason: the bytes are missing or cannot be read to their end, or a store refused. They stay as they were. */
-  failed: MoveFailure[];
+  failed: StripFailure[];
   /** Items in `ids` whose public copy could not be written; `media.syncPublic` writes it. Absent when none. */
-  copyFailed?: MoveFailure[];
+  copyFailed?: StripFailure[];
   counts: { scanned: number; changed: number; unchanged: number; failed: number };
   /** How many ready originals are still `pending` after this call, rows without a state of a cleanable type included; an original whose bytes are missing stays among them. */
   pending: number;

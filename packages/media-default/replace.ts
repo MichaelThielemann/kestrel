@@ -28,7 +28,7 @@ export function createReplace(rt: Runtime) {
     if ((item.checksum !== null && [checksum, sent].includes(item.checksum)) || item.sourceChecksum === sent) return ok({ item, replaced: false });
     if (stripping && config.unstrippableImages !== "store") {
       const refusal = unstrippableMessage(file.filename, stripped, essence, file.data);
-      if (refusal !== null) return err(failure("UNSUPPORTED", refusal));
+      if (refusal !== null) return err(failure("UNSUPPORTED", refusal.message, { details: refusal.details }));
     }
     const size = essence.startsWith("image/") ? imageSize(data) : null;
     if (config.maxPixels !== undefined && size !== null && size.width * size.height > config.maxPixels) {

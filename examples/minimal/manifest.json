@@ -10011,11 +10011,22 @@
                   },
                   "message": {
                     "type": "string"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "missing",
+                      "unreadable",
+                      "copy-write",
+                      "unknown"
+                    ],
+                    "description": "missing: the stored bytes are gone; unreadable: the file cannot be read to its end or is not a cleanable format; copy-write: the public copy could not be written; unknown: a store refused or the item changed meanwhile"
                   }
                 },
                 "required": [
                   "id",
-                  "message"
+                  "message",
+                  "reason"
                 ]
               },
               "description": "the items it could not clean, with the reason; they stay as they were"
@@ -10030,11 +10041,22 @@
                   },
                   "message": {
                     "type": "string"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "missing",
+                      "unreadable",
+                      "copy-write",
+                      "unknown"
+                    ],
+                    "description": "missing: the stored bytes are gone; unreadable: the file cannot be read to its end or is not a cleanable format; copy-write: the public copy could not be written; unknown: a store refused or the item changed meanwhile"
                   }
                 },
                 "required": [
                   "id",
-                  "message"
+                  "message",
+                  "reason"
                 ]
               },
               "description": "items in ids whose public copy could not be written; media.syncPublic writes it. Absent when none"
@@ -44574,11 +44596,22 @@
                       },
                       "message": {
                         "type": "string"
+                      },
+                      "reason": {
+                        "type": "string",
+                        "enum": [
+                          "missing",
+                          "unreadable",
+                          "copy-write",
+                          "unknown"
+                        ],
+                        "description": "missing: the stored bytes are gone; unreadable: the file cannot be read to its end or is not a cleanable format; copy-write: the public copy could not be written; unknown: a store refused or the item changed meanwhile"
                       }
                     },
                     "required": [
                       "id",
-                      "message"
+                      "message",
+                      "reason"
                     ]
                   },
                   "description": "the items it could not clean, with the reason; they stay as they were"
@@ -44593,11 +44626,22 @@
                       },
                       "message": {
                         "type": "string"
+                      },
+                      "reason": {
+                        "type": "string",
+                        "enum": [
+                          "missing",
+                          "unreadable",
+                          "copy-write",
+                          "unknown"
+                        ],
+                        "description": "missing: the stored bytes are gone; unreadable: the file cannot be read to its end or is not a cleanable format; copy-write: the public copy could not be written; unknown: a store refused or the item changed meanwhile"
                       }
                     },
                     "required": [
                       "id",
-                      "message"
+                      "message",
+                      "reason"
                     ]
                   },
                   "description": "items in ids whose public copy could not be written; media.syncPublic writes it. Absent when none"

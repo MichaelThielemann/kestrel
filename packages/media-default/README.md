@@ -514,7 +514,10 @@ such a file:
 
 - `"reject"` (default): the upload is refused with `UNSUPPORTED` (415) and nothing is stored. The message
   names the file and tells the editor to convert it to JPEG or PNG (or, for a file that cannot be read,
-  to save or export it again), and that the operator can set `unstrippableImages: "store"`. In a request
+  to save or export it again), and that the operator can set `unstrippableImages: "store"`. The refusal
+  carries `details: { reason: "metadata-format", format: <type> }`, the type the bytes sniff as (`image/avif`,
+  `image/heic`, `image/heif`, `image/tiff` or `image/jxl`), or `details: { reason: "metadata-unreadable" }`, so a
+  client words it without reading the message. In a request
   with several files, the refused file is an entry of `errors` and the others are stored. The format
   counts as what the bytes are, whatever type was declared, so an AVIF declared as `image/jpeg` or as
   `application/octet-stream` is refused as well. Images of a format without a metadata container (ICO,
@@ -589,7 +592,7 @@ migration runs and no blob is read. An item stored while `stripImageMetadata` wa
 `stripImageMetadata` is on and ready originals are `pending`, boot reports the boot warning `metadata-pending`
 with their number and this step, and it ends with the first boot after a pass that left none. `kestrel check`
 boots a scratch copy and does not read stored rows, so it does not show it. An original whose bytes are missing
-stays in the count, and `media.stripStored` names it under `failed` (`media.reconcile` lists its key under
+stays in the count, and `media.stripStored` names it under `failed` with `reason: "missing"` (`media.reconcile` lists its key under
 `rowsWithoutBlob`); put its bytes back from a backup or trash the item to end the count. Originals that cannot be cleaned do not count as pending; while
 `unstrippableImages` is `"reject"` the boot reports them apart as `metadata-uncleanable` with their ids and what to
 do: save or convert each file as JPEG or PNG and upload it, point the pages at the new item, then trash and purge

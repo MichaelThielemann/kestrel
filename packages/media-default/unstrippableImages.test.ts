@@ -91,6 +91,13 @@ describe("unstrippableImages", () => {
     expect(brokenError.message).toContain('unstrippableImages to "store"');
   });
 
+  it("names the refusal in details: the sniffed format of an unsupported image, or an unreadable one", async () => {
+    const { media } = await setup();
+    expect(expectErr(await media.upload({ filename: "holiday.avif", contentType: "image/avif", data: avif() }), "UNSUPPORTED").details).toEqual({ reason: "metadata-format", format: "image/avif" });
+    expect(expectErr(await media.upload({ filename: "photo.jpg", contentType: "image/jpeg", data: tiff() }), "UNSUPPORTED").details).toEqual({ reason: "metadata-format", format: "image/tiff" });
+    expect(expectErr(await media.upload({ filename: "broken.jpg", contentType: "image/jpeg", data: brokenJpeg() }), "UNSUPPORTED").details).toEqual({ reason: "metadata-unreadable" });
+  });
+
   it.each([
     ["ICO", "image/x-icon", ico],
     ["BMP", "image/bmp", bmp],
@@ -156,8 +163,8 @@ describe("unstrippableImages", () => {
       { field: "file", filename: "ok.jpg", contentType: "image/jpeg", data: goodJpeg() },
     ];
     const ctx = expectOk(await steps.upload(createContext({ trigger: { kind: "http", name: "t" }, payload: {}, files })));
-    const result = boundaryCast<{ items: Array<{ filename: string }>; errors: Array<{ filename: string; status: number; code: string }> }>(ctx.result, "host");
+    const result = boundaryCast<{ items: Array<{ filename: string }>; errors: Array<{ filename: string; status: number; code: string; details?: unknown }> }>(ctx.result, "host");
     expect(result.items.map((i) => i.filename)).toEqual(["ok.jpg"]);
-    expect(result.errors).toEqual([{ filename: "photo.avif", status: 415, code: "UNSUPPORTED", message: expect.stringContaining("convert it to JPEG or PNG") as unknown }]);
+    expect(result.errors).toEqual([{ filename: "photo.avif", status: 415, code: "UNSUPPORTED", details: { reason: "metadata-format", format: "image/avif" }, message: expect.stringContaining("convert it to JPEG or PNG") as unknown }]);
   });
 });
