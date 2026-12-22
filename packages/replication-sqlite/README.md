@@ -442,22 +442,25 @@ file system: a process elsewhere that replicates to the same prefix is noticed a
 closes any descriptor of that file, SQLite's locks included. The module therefore reads the database file and its
 `-shm` through one descriptor per file that stays open until the file is deleted
 (`openDatabaseFile` of `@michaelthielemann/kestrel-contracts/helpers/database-file`), so another program may open the
-database while the server runs. Releases 6.0.0 to 6.1.0 close such descriptors: there, a program that opens the database
-for writing and closes it again, `sqlite3 <db> ".backup <copy>"` included, deletes the `-wal` under the server. Use
-`sqlite3 -readonly` against those releases. What may be done, and what to do when it happened, is in
-"Opening the database next to a running server" of `docs/operations.md`.
+database while the server runs. Releases 6.0.0 to 6.1.0 close such descriptors: **do not open the database of such a
+server while it runs**, not even read-only. A writing open can delete the `-wal` under it, a read-only one can kill it
+with `SIGBUS`. What to do when it happened is in "Opening the database next to a running server" of
+`docs/operations.md`.
 
 The module checks on every sync and every second in between that the database file, its `-wal` and its `-shm` are
-still the ones it started with, and holds a descriptor of the `-wal`, which carries no SQLite locks. Once one of the
-three was removed or replaced, it logs the error once, holds the database's write lock, and `persistence/sqlite`
-refuses every call on the file at once with `TRANSIENT`. The module then ships what the replica lacks out of the held
-log into the current generation and writes `sealed.json`. Until that succeeded, `health()` is `ok: false` without
-`restartRequired`, in this module and in the others on the file, since a restart would discard those writes; it tries
-again every second. After it, `health()` asks for the restart. `replication.readStatus` carries the note `wal-lost`,
-and `sync` and `snapshot` fail with `TRANSIENT`. Without a snapshot of this process in the replica yet there is nothing
-to ship into, and `health()` stays without `restartRequired`: copy the data out first. A check that fails, such as for a
-missing permission, leaves the note `files-check-failed` and `ok: true`. A database file that is a symlink is not
-watched this way.
+still the ones it started with, following a symlinked `file`, and holds a descriptor of the `-wal`, which carries no
+SQLite locks. Once one of the three was removed or replaced, it logs the error once, holds the database's write lock,
+and `persistence/sqlite` refuses every write on the file at once with `TRANSIENT`, and every read too once the database
+file itself is gone. The module then ships what the replica lacks out of the held log into the current generation,
+writes `sealed.json` and stages that generation as `<file>.restore`, which the next start on this disk puts in place of
+the database. Until that succeeded, `health()` is `ok: false` without `restartRequired`, in this module and in the
+others on the file, since a restart would discard those writes; it tries again every second. With two instances on one
+file, the restart is asked for once each has done so. After it, `health()` asks for the restart.
+`replication.readStatus` carries the notes `wal-lost` and `restore-prepared`, and `sync` and `snapshot` fail with
+`TRANSIENT`. Without a snapshot of this process in the replica yet there is nothing to ship into, and `health()` stays
+without `restartRequired`: copy the data out first. A stop waits for the shipping and has no deadline of its own, so a
+store that hangs holds the process until the platform kills it. A check that fails, such as for a missing permission,
+leaves the note `files-check-failed` and `ok: true`.
 
 **Another writer.** Only one process may replicate a database to a prefix. A sync lists the
 replica when its last successful listing is five minutes old or older, notes another writer and removes

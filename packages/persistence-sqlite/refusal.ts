@@ -8,11 +8,14 @@ export function unusableError(): PersistenceError {
   });
 }
 
-/** Why every call on the store of `file` is refused at once, or null while none is. */
-export function refusalsOf(file: string, unusable: () => boolean): () => PersistenceError | null {
+/**
+ * Why a call on the store of `file` is refused at once, or null while it is not. Once files of the
+ * database are lost, a write is refused, and a read too when the database file itself is.
+ */
+export function refusalsOf(file: string, unusable: () => boolean): (reads?: boolean) => PersistenceError | null {
   const loss = databaseLossState(file);
-  return () => {
-    if (loss.lost !== null) return failure("TRANSIENT", "persistence/sqlite: the database files were removed or replaced under this process, so nothing is read or written until it restarts; see its health report", { details: { reason: "database-lost" } });
+  return (reads = false) => {
+    if (loss.lost !== null && (!reads || loss.replaced)) return failure("TRANSIENT", "persistence/sqlite: the database files were removed or replaced under this process, so this call is refused until it restarts; see its health report", { details: { reason: "database-lost" } });
     return unusable() ? unusableError() : null;
   };
 }

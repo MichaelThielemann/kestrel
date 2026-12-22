@@ -188,9 +188,9 @@ reads the verified copy through the project's own installed `persistence-sqlite`
 layout stays that module's knowledge, and reports stored `events_queue` rows not yet fanned out to a
 pipeline or a dead-letter row with no pipeline assigned, and translations published without a slug of
 their own ([`data/translation-slug`](#data-translation-slug)). Take a consistent snapshot close to
-cutover (a replication snapshot, the file of a stopped server, or `sqlite3 -readonly <db> ".backup <copy>"`; without
-`-readonly`, a running release from 6.0.0 to 6.1.0 can lose writes, see "Opening the database next to a running
-server" in [operations](operations.md)).
+cutover: of a running server a replication snapshot, of a stopped one the files or `sqlite3 <db> ".backup <copy>"`.
+Do not open the database of a running 6.x server, see "Opening the database next to a running server" in
+[operations](operations.md).
 
 The `data` command also runs the detection step of the storage migrations that module packages such as
 `media-default`, `images-default` and `authn-multi` export under `./storage`, as the project has them installed,
@@ -222,7 +222,7 @@ kestrel upgrade migrate --db <copy of the database> --blobs-dir <copy of the blo
 ```
 
 1. Stop the 5.8 instance, so that the database and the blob store no longer change.
-2. Copy both: the database (`sqlite3 -readonly <db> ".backup <copy>"`, or the file of the stopped instance
+2. Copy both: the database (`sqlite3 <db> ".backup <copy>"`, or the file of the stopped instance
    together with its `-wal` and `-shm` files, which hold the last writes until SQLite folds them
    into the file; after a crash or a killed process, take the `.backup`) and the root of the
    filesystem blob store with everything below it. Keep the originals as they are; they are the backup that 5.8 starts on again if the update is abandoned.
@@ -424,9 +424,8 @@ Switching an already-running project's event delivery to `events-queue`, or drai
 later switch back, moves stored events through the queue rather than losing them. The order is:
 stop writes, drain, stop the old process, deploy the new one.
 
-1. Take a consistent snapshot of the database close to the moment of cutover (a replication
-   snapshot, or `sqlite3 -readonly <db> ".backup <copy>"` while the process keeps running; never without
-   `-readonly` next to a running release from 6.0.0 to 6.1.0).
+1. Take a consistent snapshot of the database close to the moment of cutover: a replication snapshot while the process
+   keeps running. Do not open the database of a running 6.x server with anything else.
 2. Run `kestrel upgrade data --db <copy> --root <project>` against it. `data/queue-unfanned` names
    every event name with rows not yet delivered to any pipeline; `data/queue-dead-unassigned` names
    dead-letter rows with no pipeline assigned yet. Neither blocks a deploy — they describe what the

@@ -1,14 +1,16 @@
 import type { ReplicationNote } from "./noteCodes.ts";
 export { readSiteId, siteMarkerKey } from "./siteMarker.ts";
 import { randomBytes } from "node:crypto";
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Worker } from "node:worker_threads";
 import type { Blobstore, BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
+import { isDatabaseSaved } from "@michaelthielemann/kestrel-contracts/helpers/database-file";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { ModuleHealth } from "@michaelthielemann/kestrel/defineModule";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
+import { instanceLockFile } from "@michaelthielemann/kestrel/instanceLock";
 import { logWarn, silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { checksumDocument, checksumKey, signingOf, UNSIGNED_RESTORE, type Signing } from "./checksum.ts";
@@ -279,14 +281,26 @@ export function restoreMarker(file: string): string {
   return `${file}.restore`;
 }
 
+function databasePath(file: string): string {
+  const absolute = resolve(file);
+  return instanceLockFile(absolute)?.slice(0, -".instance-lock".length) ?? absolute;
+}
+
 /** Moves a database rebuilt by `prepareRestore` into place; `beforeSwap` runs before the old file is removed, while the restore can still be applied again. */
 export function applyPendingRestore(file: string, beforeSwap: () => void = () => {}): boolean {
   const restored = restoreMarker(file);
   removeImage(partFile(restored));
   if (!existsSync(restored)) return false;
   beforeSwap();
-  for (const suffix of ["", "-wal", "-shm"]) rmSync(file + suffix, { force: true });
-  renameSync(restored, file);
+  const target = databasePath(file);
+  for (const suffix of ["", "-wal", "-shm"]) rmSync(target + suffix, { force: true });
+  try {
+    renameSync(restored, target);
+  } catch (e) {
+    if (!(e instanceof Error && "code" in e && e.code === "EXDEV")) throw e;
+    copyFileSync(restored, target);
+    rmSync(restored);
+  }
   return true;
 }
 
@@ -644,9 +658,10 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
   const blobs = listing.blobs;
   const copyBackBytes = options.copyBackBytes ?? COPY_BACK_BYTES;
   if (Number.isNaN(copyBackBytes) || copyBackBytes < 0) throw new RangeError(`replication/sqlite: copyBackBytes is ${String(copyBackBytes)}, but has to be 0 or more`);
-  const file = resolve(config.file);
+  mkdirSync(dirname(resolve(config.file)), { recursive: true });
+  const file = databasePath(config.file);
   const walFile = `${file}-wal`;
-  mkdirSync(dirname(file), { recursive: true });
+  const staged = restoreMarker(resolve(config.file));
   const conn = new DatabaseSync(file);
   conn.exec("PRAGMA journal_mode = WAL");
   let holding = false;
@@ -1208,9 +1223,24 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
     return ok(sealedAs);
   };
 
-  const loss = shipAfterLoss(guard, file, logger, async () => {
-    if (!guard.state.saved) sealedAs = null;
-    return sealNow();
+  const stageSealed = async (seal: Seal & { generation: string }): Promise<Result<void, BlobstoreError>> => {
+    const listed = await listReplica(blobs, config.prefix);
+    if (isErr(listed)) return listed;
+    const shown = new Set(listed.value.points.filter((p) => p.generation === seal.generation && p.kind === "wal").map((p) => segmentSeq(p.key)));
+    if (shown.size < seal.segments) return err(failure("TRANSIENT", "replication/sqlite: the listing does not show every segment of the sealed generation yet"));
+    const restored = await restoreFromBlobs(blobs, config.prefix, { generation: seal.generation }, staged, listed.value.points, listed.value.sizes, { signing });
+    if (isErr(restored)) return err(failure("TRANSIENT", `replication/sqlite: could not stage the sealed generation next to the database: ${restored.error.message}`, { cause: restored.error }));
+    restorePrepared = true;
+    return ok();
+  };
+
+  const loss = shipAfterLoss(guard, file, staged, logger, async () => {
+    if (guard.own.saved) return sealNow();
+    sealedAs = null;
+    const sealed = await sealNow();
+    if (isErr(sealed) || sealed.value === null) return sealed;
+    const kept = await stageSealed(sealed.value);
+    return isErr(kept) ? kept : sealed;
   });
 
   let current: { run: { started: boolean }; result: ReturnType<typeof runSync> } | null = null;
@@ -1305,7 +1335,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
       exclusive(async () => {
         const shipped = await shipNewFrames();
         if (isErr(shipped)) return shipped;
-        const out = restoreMarker(file);
+        const out = staged;
         const result = await restoreFromBlobs(blobs, config.prefix, target, out, undefined, undefined, { signing });
         if (!isErr(result) && result.value.unsigned.length > 0) logWarn(logger, UNSIGNED_RESTORE, { generation: result.value.generation, unsigned: result.value.unsigned.length });
         if (isErr(result)) return result;
@@ -1313,12 +1343,12 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
         return ok({ generation: result.value.generation, at: result.value.at, file: out, restartRequired: true as const });
       }),
     async status() {
-      return { generation, lineage, shippedFrames: cursor?.frame ?? 0, lastSyncAt, lastSnapshotAt, lastCheckpointAt, walBytes: walBytes(), segmentsSinceSnapshot: seq, pendingRestore: existsSync(restoreMarker(file)) ? restoreMarker(file) : null };
+      return { generation, lineage, shippedFrames: cursor?.frame ?? 0, lastSyncAt, lastSnapshotAt, lastCheckpointAt, walBytes: walBytes(), segmentsSinceSnapshot: seq, pendingRestore: existsSync(staged) ? staged : null };
     },
     notes,
     health(): ModuleHealth {
       const lost = loss.report();
-      if (lost !== null) return { ok: false, restartRequired: guard.state.saved, reason: lost };
+      if (lost !== null) return { ok: false, restartRequired: isDatabaseSaved(guard.state), reason: lost };
       const list = notes();
       return list.length === 0 ? { ok: true } : { ok: true, note: list.map((note) => note.text).join("; ") };
     },

@@ -210,17 +210,17 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
   };
   const timedOutWaiting = (): PersistenceError => failure("TRANSIENT", "persistence/sqlite: timed out waiting for the connection");
 
-  const routed = <T>(collection: string, fn: () => Result<T, PersistenceError> | Promise<Result<T, PersistenceError>>): Promise<Result<T, PersistenceError>> => {
+  const routed = <T>(collection: string, fn: () => Result<T, PersistenceError> | Promise<Result<T, PersistenceError>>, reads = false): Promise<Result<T, PersistenceError>> => {
     const store = als.getStore();
     if (store?.state === "rolled-back") {
       throw new Error(`persistence/sqlite: the atomic scope was rolled back; this call was not executed (collection "${collection}")`);
     }
     if (store?.state === "open") return Promise.resolve(fn());
-    const refused = refusal();
+    const refused = refusal(reads);
     if (refused !== null) return Promise.resolve(err(refused));
     if (store?.state === "committed") logWarn(logger, "persistence/sqlite: call after the atomic scope committed", { collection });
     return enqueue(() => {
-      const late = refusal();
+      const late = refusal(reads);
       return late === null ? fn() : err(late);
     }, acquireTimeoutMs).catch((cause: unknown) => {
       if (cause instanceof AcquireTimeout) return err(timedOutWaiting());
@@ -453,7 +453,7 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
         const total = whole ? rows.length : boundaryCast<{ n: number }>(prepare(`SELECT COUNT(*) AS n FROM ${table}${w.sql}`).get(...w.params), "host").n;
         return { items, total };
       });
-    });
+    }, true);
   }
 
   return {
@@ -591,7 +591,7 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
         const row = run(() => prepare(`SELECT * FROM ${quote(collection, "collection")}${w.sql} LIMIT 1`).get(...w.params) as Row | undefined);
         if (isErr(row)) return row;
         return ok(row.value ? decode<T>(collection, row.value) : null);
-      });
+      }, true);
     },
 
     findMany,
@@ -600,7 +600,7 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
       return routed(collection, () => {
         const w = where(collection, filter);
         return run(() => boundaryCast<{ n: number }>(prepare(`SELECT COUNT(*) AS n FROM ${quote(collection, "collection")}${w.sql}`).get(...w.params), "host").n);
-      });
+      }, true);
     },
 
     async updateOne<T extends Document>(collection: string, id: string, patch: Partial<Omit<T, "id">>): Promise<Result<T, PersistenceError>> {

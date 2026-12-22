@@ -3,7 +3,7 @@ import { open } from "node:fs/promises";
 import { endianness } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import type { BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
-import { databaseLossState, openDatabaseFile, type DatabaseLossState } from "@michaelthielemann/kestrel-contracts/helpers/database-file";
+import { databaseLossState, isDatabaseSaved, openDatabaseFile, type DatabaseLossState } from "@michaelthielemann/kestrel-contracts/helpers/database-file";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { err, isErr, type Result } from "@michaelthielemann/kestrel/result";
@@ -26,6 +26,8 @@ export interface WalReader {
 export interface DatabaseGuard {
   /** The record this process shares for the database; `lost` is set by the first check that finds a file gone. */
   state: DatabaseLossState;
+  /** Whether what this guard's owner has to save is saved; set by {@link shipAfterLoss}. */
+  own: { saved: boolean };
   /** Checks the three files, and from the first loss on takes the write lock of the database until it has it. */
   lost(): boolean;
   /** True once the write lock is held after a loss, so no write of this process is open or can begin. */
@@ -47,14 +49,15 @@ export interface DatabaseGuard {
  */
 export function guardDatabaseFiles(file: string, logger: Logger): DatabaseGuard {
   const state = databaseLossState(file);
-  state.lost = null;
-  state.saved = false;
+  if (state.savers.size === 0) Object.assign(state, { lost: null, replaced: false, fenced: false });
+  const own = { saved: false };
+  state.savers.add(own);
   const fence = new DatabaseSync(file);
   fence.prepare("SELECT count(*) FROM sqlite_master").get();
   const seen = new Map<string, string>();
   let walFd: number | null = null;
   let failed: string | null = null;
-  let fenced = false;
+  let fencing = false;
   const changed = (): string | null => {
     for (const suffix of SUFFIXES) {
       const path = file + suffix;
@@ -68,6 +71,14 @@ export function guardDatabaseFiles(file: string, logger: Logger): DatabaseGuard 
     }
     return null;
   };
+  const watchReplaced = (): void => {
+    if (state.replaced || !seen.has("")) return;
+    try {
+      state.replaced = identityOf(file) !== seen.get("");
+    } catch (cause) {
+      failed = `replication/sqlite: the database files could not be checked: ${cause instanceof Error ? cause.message : String(cause)}`;
+    }
+  };
   const lost = (): boolean => {
     if (state.lost === null) {
       let found: string | null;
@@ -80,12 +91,13 @@ export function guardDatabaseFiles(file: string, logger: Logger): DatabaseGuard 
       }
       if (found === null) return false;
       state.lost = `replication/sqlite: ${found} while this process had the database open; another program that opened the database, or removed or moved its files, does this`;
-      logger.error(`${state.lost}; reads and writes are refused, and what the replica lacks is shipped from the open log`, { file });
+      logger.error(`${state.lost}; writes are refused, reads too once the database file itself is gone, and what the replica lacks is shipped from the open log`, { file });
     }
-    if (!fenced) {
+    watchReplaced();
+    if (!state.fenced) {
       try {
         fence.exec("BEGIN IMMEDIATE");
-        fenced = true;
+        state.fenced = fencing = true;
       } catch {
         return true;
       }
@@ -103,8 +115,9 @@ export function guardDatabaseFiles(file: string, logger: Logger): DatabaseGuard 
   };
   return {
     state,
+    own,
     lost,
-    drained: () => fenced,
+    drained: () => state.fenced,
     async openWal(walFile) {
       if (!lost()) {
         if (!existsSync(walFile)) return null;
@@ -120,12 +133,15 @@ export function guardDatabaseFiles(file: string, logger: Logger): DatabaseGuard 
     },
     checkFailure: () => failed,
     close() {
-      if (fenced) fence.exec("ROLLBACK");
+      if (fencing) {
+        fence.exec("ROLLBACK");
+        state.fenced = false;
+      }
       fence.close();
       if (walFd !== null) closeSync(walFd);
       walFd = null;
-      state.lost = null;
-      state.saved = false;
+      state.savers.delete(own);
+      if (state.savers.size === 0) Object.assign(state, { lost: null, replaced: false });
     },
   };
 }
@@ -134,12 +150,13 @@ export function guardDatabaseFiles(file: string, logger: Logger): DatabaseGuard 
  * What happens after a loss: `seal` ships what the replica lacks and seals the generation. Only once it
  * succeeded is the record of the database `saved`, which lets the health ask for a restart.
  */
-export function shipAfterLoss<T extends { generation: string }>(guard: DatabaseGuard, file: string, logger: Logger, seal: () => Promise<Result<T | null, BlobstoreError>>) {
+export function shipAfterLoss<T extends { generation: string }>(guard: DatabaseGuard, file: string, staged: string, logger: Logger, seal: () => Promise<Result<T | null, BlobstoreError>>) {
   let failed: string | null = null;
   let retrying = false;
   const report = (): string | null => {
     if (guard.state.lost === null) return null;
-    if (guard.state.saved) return `${guard.state.lost}. Every write of this process is in the replica and the generation is sealed: restart the process, on a disk that outlives it after moving the database, its -wal and its -shm aside`;
+    if (isDatabaseSaved(guard.state)) return `${guard.state.lost}. Every write of this process is in the replica, the generation is sealed and staged as ${staged}, which the next start on this disk puts in place of the database: restart the process. To keep the file at the database path instead, delete ${staged} first`;
+    if (guard.own.saved) return `${guard.state.lost}. Another replication of this database has not saved what its replica lacks yet, so do not restart the process`;
     const why = failed === null ? "" : ` (last attempt: ${failed})`;
     return `${guard.state.lost}. Writes the replica lacks are only in this process, so do not restart it; shipping them is retried${why}. See "Opening the database next to a running server" in the operations guide`;
   };
@@ -155,8 +172,8 @@ export function shipAfterLoss<T extends { generation: string }>(guard: DatabaseG
       failed = sealed.error.message;
       return sealed;
     }
-    if (!guard.state.saved) logger.info("replication/sqlite: shipped and sealed everything this process committed", { file, generation: sealed.value?.generation });
-    guard.state.saved = true;
+    if (!guard.own.saved) logger.info("replication/sqlite: shipped and sealed everything this process committed", { file, generation: sealed.value?.generation });
+    guard.own.saved = true;
     return sealed;
   };
   return {
@@ -165,7 +182,7 @@ export function shipAfterLoss<T extends { generation: string }>(guard: DatabaseG
     error: (): BlobstoreError => failure("TRANSIENT", report() ?? ""),
     /** Saves through `queue` unless that is done or under way. */
     retry(queue: (task: typeof save) => Promise<unknown>): void {
-      if (guard.state.saved || retrying) return;
+      if (guard.own.saved || retrying) return;
       retrying = true;
       void queue(save).finally(() => {
         retrying = false;

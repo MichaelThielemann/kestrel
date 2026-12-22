@@ -968,18 +968,18 @@ section and later are checked against the rule reference.
 
 ### Fixed
 
-- `replication-sqlite`, `backup-blobstore`, `persistence-sqlite`: data loss. The server closed descriptors of its own on the database file and
-  its `-shm`, which drops SQLite's locks, so another program that opened the database for writing and closed it, such as
-  `sqlite3 <db> ".backup <copy>"`, deleted the write-ahead log under the running server. What it wrote from then on was
-  missing from the replica and lost on a hard stop, while health stayed ok. Releases 6.0.0 to 6.1.0 are affected. The
-  descriptors now stay open (`openDatabaseFile` of `contracts`). When the database file, its `-wal` or its `-shm` is
-  removed or replaced under a server, `persistence-sqlite` refuses every call at once, `replication-sqlite` ships the
-  writes the replica lacks out of the log it holds open and seals the generation (note code `wal-lost`), and health asks
-  for a restart only after that succeeded. See
-  "Opening the database next to a running server" in the operations guide. Until the upgrade, open the database of a
-  running affected server only with `sqlite3 -readonly`, never with a plain `sqlite3` or a script that opens it for
-  writing, and do not stop or restart a server whose log is already deleted before the rescue described there.
-
+- `replication-sqlite`, `backup-blobstore`, `persistence-sqlite`: data loss and crash. The server closed descriptors of
+  its own on the database file and its `-shm`, which drops SQLite's locks. On releases 6.0.0 to 6.1.0, another program
+  that opens the database of a running server for writing and closes it, such as `sqlite3 <db> ".backup <copy>"`,
+  deletes the write-ahead log: what the server writes from then on is missing from the replica and lost, while health
+  stays ok. One that opens it read-only, `sqlite3 -readonly` included, can kill the server with `SIGBUS`. **Until the
+  upgrade, do not open the database next to a running server**, and do not stop or restart a server whose log is already
+  deleted before the rescue in the operations guide. The descriptors now stay open (`openDatabaseFile` of `contracts`).
+  When the database file, its `-wal` or its `-shm` is removed or replaced under a server, `persistence-sqlite` refuses
+  writes at once, and reads once the database file itself is gone; `replication-sqlite` ships the writes the replica
+  lacks out of the log it holds open, seals the generation, stages it as `<file>.restore` for the next start (note code
+  `wal-lost`), and health asks for a restart only after that succeeded. A database file that is a symlink is followed.
+  See "Opening the database next to a running server" in the operations guide.
 - `media-default`: the output schema of `media.stripStored` names `pending`, which every answer already carried, so the
   served OpenAPI document and generated clients see the count the start-up warning tells operators to watch.
 - `events-queue`: `events.retryDead:one` refuses a row whose abandoned run is still going in this process, with a 409

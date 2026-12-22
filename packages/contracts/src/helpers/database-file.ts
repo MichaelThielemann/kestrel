@@ -100,8 +100,12 @@ export async function openDatabaseFile(path: string): Promise<DatabaseFileReader
 export interface DatabaseLossState {
   /** What happened, or null while nothing did. A module that writes to the database refuses while it is set. */
   lost: string | null;
-  /** True once everything the process committed is saved elsewhere, so that a restart loses nothing. */
-  saved: boolean;
+  /** True once the database file itself was removed or replaced, so reads answer with data nobody else sees either. */
+  replaced: boolean;
+  /** One entry for each part of the process that saves what was committed elsewhere, `saved` once it did. */
+  savers: Set<{ saved: boolean }>;
+  /** True while one of them holds the write lock of the database. */
+  fenced: boolean;
 }
 
 const LOSS_KEY = Symbol.for("kestrel.databaseLoss");
@@ -123,12 +127,17 @@ export function databaseLossState(file: string): DatabaseLossState {
   const losses = sharedLosses();
   const known = key === undefined ? undefined : losses.get(key);
   if (known !== undefined) return known;
-  const created: DatabaseLossState = { lost: null, saved: false };
+  const created: DatabaseLossState = { lost: null, replaced: false, savers: new Set(), fenced: false };
   if (key !== undefined) losses.set(key, created);
   return created;
 }
 
+/** Whether everything committed to the database is saved, so that a restart loses nothing. */
+export function isDatabaseSaved(state: DatabaseLossState): boolean {
+  return [...state.savers].every((saver) => saver.saved);
+}
+
 /** `health` without `restartRequired` while writes of a lost database are not saved yet: a restart would discard them. */
 export function withoutRestartWhileUnsaved(state: DatabaseLossState, health: ModuleHealth): ModuleHealth {
-  return !health.ok && state.lost !== null && !state.saved ? { ...health, restartRequired: false } : health;
+  return !health.ok && state.lost !== null && !isDatabaseSaved(state) ? { ...health, restartRequired: false } : health;
 }

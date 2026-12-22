@@ -13,7 +13,7 @@ afterEach(() => {
 });
 
 describe("persistence/sqlite once the database files are lost", () => {
-  it("refuses every call at once, without waiting for the write lock", async () => {
+  it("refuses writes at once, without waiting for the write lock, and reads once the database file itself is gone", async () => {
     const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-persistence-lost-"));
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
     const file = join(dir, "live.db");
@@ -27,7 +27,13 @@ describe("persistence/sqlite once the database files are lost", () => {
     loss.lost = "the log was removed";
     cleanups.push(() => {
       loss.lost = null;
+      loss.replaced = false;
     });
+    expect(expectOk(await db.findMany("notes", {})).items).toEqual([]);
+    expectOk(await db.findOne("notes", { id: "a" }));
+    expectOk(await db.count("notes", {}));
+    expectErr(await db.updateOne("notes", "a", { text: "y" }), "TRANSIENT");
+    loss.replaced = true;
 
     const before = performance.now();
     const written = await db.createOne("notes", { id: "a", text: "x" });

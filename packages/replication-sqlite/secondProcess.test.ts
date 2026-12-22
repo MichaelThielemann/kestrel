@@ -51,6 +51,23 @@ if (scenario === "opened-elsewhere") {
   const synced = await repl.sync();
   report.shippedFrames = synced.ok ? synced.value.frames > 0 : synced.error.message;
   report.health = repl.health().ok;
+} else if (scenario === "opened-while-writing") {
+  const { spawn } = await import("node:child_process");
+  let done = false;
+  const reader = spawn(process.execPath, ["--no-warnings", "-e", "const {DatabaseSync,backup}=require('node:sqlite');(async()=>{for(let i=0;i<8;i++){const d=new DatabaseSync(process.argv[1],{readOnly:i%2===0});await backup(d,process.argv[1]+'.copy',{rate:-1});d.close();}})()", file], { stdio: "inherit" });
+  reader.on("exit", (code) => {
+    done = code;
+  });
+  while (done === false) {
+    await add();
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  report.opener = done;
+  report.seenElsewhere = count() === rows;
+  report.written = rows > 6;
+  report.health = repl.health().ok;
+  report.shipped = (await repl.sync()).ok;
+  report.total = rows;
 } else {
   rmSync(file + "-wal");
   await new Promise((resolve) => setTimeout(resolve, 200));
@@ -82,7 +99,7 @@ function rowsIn(file: string): unknown {
   }
 }
 
-function serve(scenario: "opened-elsewhere" | "wal-removed"): { report: unknown; file: string } {
+function serve(scenario: "opened-elsewhere" | "opened-while-writing" | "wal-removed"): { report: unknown; file: string } {
   const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kestrel-repl-second-"));
   dirs.push(dir);
   const file = join(dir, "live.db");
@@ -98,7 +115,13 @@ describe.skipIf(process.platform === "win32")("replication/sqlite beside another
     expect(rowsIn(file)).toBe(9);
   });
 
+  it("goes on writing and loses nothing while another process opens the database read-only and read-write", () => {
+    const { report, file } = serve("opened-while-writing");
+    expect(report).toMatchObject({ opener: 0, seenElsewhere: true, written: true, health: true, shipped: true });
+    expect(report).toHaveProperty("total", rowsIn(file));
+  });
+
   it("asks for a restart, logs and refuses writes once the WAL was removed under it", () => {
-    expect(serve("wal-removed").report).toEqual({ health: { ok: false, restartRequired: true, namesWal: true }, writeAccepted: false, answeredAtOnce: true, syncOk: false, sealOk: true, notes: ["wal-lost"], logged: 1 });
+    expect(serve("wal-removed").report).toEqual({ health: { ok: false, restartRequired: true, namesWal: true }, writeAccepted: false, answeredAtOnce: true, syncOk: false, sealOk: true, notes: ["wal-lost", "restore-prepared"], logged: 1 });
   });
 });

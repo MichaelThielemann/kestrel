@@ -135,6 +135,7 @@ export function createUpdateHarness(options: UpdateHarnessOptions = {}): UpdateH
     async dispose() {
       await target.idle();
       if ((await target.status()).state === "started") await target.stop();
+      await target.idle();
       for (const workspace of workspaces) workspace.dispose();
       rmSync(root, { recursive: true, force: true });
     },

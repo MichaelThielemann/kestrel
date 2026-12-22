@@ -167,37 +167,46 @@ untrusted: a holder of the old key could have signed them.
 
 ## Opening the database next to a running server
 
-The database of a running server may be read from the same machine, for example with `sqlite3` or a script, as long
-as the program uses SQLite to do it.
+**On releases 6.0.0 to 6.1.0, do not open the database of a running server.** Not with `sqlite3`, with or without
+`-readonly`, not with a script or a backup tool. Such a server drops its own locks on the files:
 
-- Allowed: `sqlite3 -readonly <db> ".backup <copy>"` and other read-only connections; `kestrel check --db <db>`, which
-  works on a copy of the files.
-- Refused by the instance lock, unless `allowConcurrentProcesses` is set: a second server on the file and
-  `kestrel user set-password`.
-- Not seen by the lock: `sqlite3`, scripts and backup tools. Do not write to the database, and never delete, move or
-  replace `<db>`, `<db>-wal` or `<db>-shm` while the server runs.
+- A program that opens the database for writing and closes it again, which plain `sqlite3` does even for a `.backup` or
+  a `SELECT`, can delete the `-wal` the server writes to. Health stays ok, syncs succeed and ship nothing until the next
+  snapshot, which fails, and what the server writes is lost without a message.
+- A program that opens it read-only, `sqlite3 -readonly` included, rebuilds the `-shm` the server has mapped, and the
+  server dies with `SIGBUS` while it writes.
 
-**Releases 6.0.0 to 6.1.0.** There, opening the database for writing and closing it again, which plain `sqlite3` does
-even for a `.backup` or a `SELECT`, can delete the `-wal` the server writes to. It takes a server that has read its own
-`-shm` once since it started, which happens after about 8 MiB of writes between two syncs, or a snapshot or a start
-with a `-wal` of 4 MiB or more. Health stays ok, and syncs succeed and ship nothing until the next snapshot, which
-fails. Until the upgrade, use only `sqlite3 -readonly` against such a server, or a replication snapshot.
+It takes a server that has read its own `-shm` once since it started, which happens after about 8 MiB of writes between
+two syncs, or a snapshot or a start with a `-wal` of 4 MiB or more. Back a running server up with a replication
+snapshot (`replication.snapshot`), and copy its files only once it is stopped.
+
+**From 7.0 on** the database of a running server may be read from the same machine, as long as the program uses SQLite
+to do it: `sqlite3 <db> ".backup <copy>"`, also with `-readonly`, or `kestrel check --db <db>`, which works on a copy
+of the files. The instance lock refuses a second server on the file and `kestrel user set-password`, unless
+`allowConcurrentProcesses` is set; it does not see `sqlite3`, scripts or backup tools. Do not write to the database,
+and never delete, move or replace `<db>`, `<db>-wal` or `<db>-shm` while the server runs.
 
 ### From 7.0 on: the server reports `wal-lost`
 
-Reading the database from outside does no harm. A server still reports `wal-lost` when `<db>`, `<db>-wal` or
-`<db>-shm` was removed or replaced under it. It refuses every call on the database at once, ships the writes the
-replica lacks out of the log it holds open, and seals the generation.
+A server reports `wal-lost` when `<db>`, `<db>-wal` or `<db>-shm` was removed or replaced under it. It refuses writes
+at once, and reads too when `<db>` itself is gone. It ships the writes the replica lacks out of the log it holds open,
+seals the generation and stages it as `<db>.restore`.
 
-- **Health asks for a restart** (`restartRequired`): everything the server wrote is in the replica. On a disk that goes
-  with the container, restart. On a disk that outlives the process, move `<db>`, `<db>-wal` and `<db>-shm` aside and
-  restart, so that the start restores from the replica.
+- **Health asks for a restart** (`restartRequired`): everything the server wrote is in the replica and in
+  `<db>.restore`. Restart. On a disk that goes with the container the start restores from the replica; on a disk that
+  outlives the process it puts `<db>.restore` in place of `<db>` and removes `-wal` and `-shm`. The note
+  `restore-prepared` and `pendingRestore` of `replication.readStatus` show the staged file. To keep the file that is at
+  `<db>` now, such as one you put there on purpose, delete `<db>.restore` before the restart.
 - **Health is not ok and asks for no restart:** writes are still only in this process. The reason names the last failed
-  attempt, such as an unreachable store. Do not restart, redeploy or scale; repair the cause and wait, the server tries
-  again every second. When it cannot succeed, or the reason says that this process has no snapshot in the replica yet,
-  copy the data out with the steps under "Rescue a server whose log is deleted" before anything stops the process.
-  The script there finds a deleted `-wal`; after only the database file was replaced, the files to copy are the ones
+  attempt, such as an unreachable store or no space to stage the file, which needs room for one more copy of the
+  database. Do not restart, redeploy, scale or kill the process; repair the cause and wait, the server tries again every
+  second. When it cannot succeed, or the reason says that this process has no snapshot in the replica yet, copy the data
+  out with the steps under "Rescue a server whose log is deleted" before anything stops the process. The script there
+  finds a deleted `-wal`; after only the database file was replaced, the files to copy are the ones
   `ls -l /proc/<pid>/fd` shows as `<db> (deleted)` and `<db>-wal`.
+
+A stop waits for the shipping. It has no deadline of its own, so a store that hangs holds the process until the
+platform kills it, which loses what was not shipped.
 
 A program that wrote to the database after the files were removed wrote into files of its own. Its rows are not in the
 replica, and where the server's copy of the database takes the place of the file, by a clean stop or by the restore,
@@ -219,7 +228,7 @@ replica holds nothing written since.
 
 Do not stop, restart, redeploy or scale the server before you have the copy: where its disk goes with the container,
 a stop loses everything written since the log was deleted, a clean one included. Do not open the database with
-anything. The server still holds both files open, and copying them through `/proc` takes no SQLite lock. These steps are written for 6.0.0 to 6.1.0.
+anything, read-only included. The server still holds both files open, and copying them through `/proc` takes no SQLite lock. These steps are written for 6.0.0 to 6.1.0.
 
 1. Save this as `rescue.sh`. It copies the database first and then the deleted log, and copies both again if SQLite
    started the log over in between.
@@ -240,11 +249,11 @@ anything. The server still holds both files open, and copying them through `/pro
    echo "the log started over during every attempt; run again" >&2; exit 1
    ```
 
-2. Run it with the PID of the `ls -l /proc/<pid>/fd` line that showed the deleted log. The output directory needs
-   room for the database and the log.
+2. Run it with the PID of the `ls -l /proc/<pid>/fd` line that showed the deleted log. The output directory needs free
+   space for the database and the log, on a disk: `/tmp` is often memory.
 
    ```sh
-   sh rescue.sh <pid> /app/data/kestrel.db /tmp/rescue
+   sh rescue.sh <pid> /app/data/kestrel.db /app/data/rescue
    ```
 
 3. Copy `rescue.db` and `rescue.db-wal` off the machine, together, and check them there. The first command has to
@@ -278,7 +287,8 @@ three objects are written, `origin.json` last. Name the generation by the curren
 
 ```sh
 GEN=$(date -u +%Y%m%dT%H%M%SZ)
-printf '{"sha256":"%s","size":%s}' "$(sha256sum rescue.db | cut -d' ' -f1)" "$(stat -c %s rescue.db)" > snapshot.db.sha256
+SUM=$( (sha256sum rescue.db 2>/dev/null || shasum -a 256 rescue.db) | cut -d' ' -f1)
+printf '{"sha256":"%s","size":%s}' "$SUM" "$(wc -c < rescue.db | tr -d ' ')" > snapshot.db.sha256
 printf '{"kind":"restore","source":"rescue","requestedAt":"%s","nonce":"%s"}' \
   "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')" > origin.json
 aws s3 cp rescue.db          "s3://<bucket>/<replica prefix>gen/$GEN/snapshot.db"
@@ -287,6 +297,10 @@ aws s3 cp origin.json        "s3://<bucket>/<replica prefix>gen/$GEN/origin.json
 ```
 
 Then start the app and check the counts again. Any S3 client does; add the endpoint option your store needs.
+
+From 7.0 on, an app with a `signingKey` refuses this generation, since its checksum carries no signature. Set
+`requireSignatures: false` on `replication-sqlite` for that start, call `replication.snapshot`, which writes a signed
+generation, and remove the setting again.
 
 ## Taking the data out
 
