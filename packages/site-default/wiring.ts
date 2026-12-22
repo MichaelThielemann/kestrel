@@ -119,3 +119,28 @@ export function checkPathWiring(manifest: ReturnType<Introspection["describe"]>,
   }
   if (problems.length > 0) throw new Error(`site/default: ${problems.join("; ")}`);
 }
+
+const PATH_REFUSALS = "site.refusals";
+
+/**
+ * Every step naming a delete pipeline as `?deletedBy=` that runs `site.indexPath` for a type, with no
+ * `site.refusals` of that type and pipeline after it; shaped for `kestrel.warn`.
+ */
+export function missingPathRefusals(manifest: ReturnType<Introspection["describe"]>): Array<{ check: string; pipeline: string; message: string }> {
+  const indexed = new Map(manifest.pipelines.map((pipeline) => [pipeline.name, pipeline.steps.flatMap((step) => (step.name === "site.indexPath" ? [argumentOf(step.spec).target] : []))]));
+  const deletedByOf = (spec: string): string | undefined => (spec.includes(":") ? argumentOf(spec).raw.deletedBy : undefined);
+  return manifest.pipelines.flatMap((pipeline) =>
+    pipeline.steps.flatMap((step, i) => {
+      const deletedBy = step.name === PATH_REFUSALS ? undefined : deletedByOf(step.spec);
+      if (deletedBy === undefined) return [];
+      const covered = pipeline.steps.slice(i + 1).flatMap((later) => (later.name === PATH_REFUSALS && deletedByOf(later.spec) === deletedBy ? [argumentOf(later.spec).target] : []));
+      return (indexed.get(deletedBy) ?? [])
+        .filter((type) => !covered.includes(type))
+        .map((type) => ({
+          check: "referrers-without-path-refusals",
+          pipeline: pipeline.name,
+          message: `pipeline "${pipeline.name}" runs ${step.spec} without ${PATH_REFUSALS}:${type}?deletedBy=${deletedBy} after it; its refusals leave out the child pages and mounted collections that keep ${deletedBy} from removing a document`,
+        }));
+    }),
+  );
+}

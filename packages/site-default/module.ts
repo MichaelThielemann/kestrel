@@ -17,7 +17,7 @@ import { createSitePaths, type PathPreview, type RebuildPlan, type SitePaths } f
 import type { ImportPathCheck } from "@michaelthielemann/kestrel-contracts/transferContext";
 import { PATHS_MOVED, routesConfig, splitTail, type RoutesConfig } from "./routes.ts";
 import { COLLECTIONS, reachablePath } from "./table.ts";
-import { checkPathWiring, checkRoutedModel } from "./wiring.ts";
+import { checkPathWiring, checkRoutedModel, missingPathRefusals } from "./wiring.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { checkHiddenBlockOrder, hiddenBlockFields, omitHiddenBlocksFromResult } from "./hidden-blocks.ts";
 
@@ -277,6 +277,7 @@ export default defineModule({
     site.deletePipelineRuns = deletePipelineSteps(manifest, "site/default", ["site.refusals"]);
     checkHiddenBlockOrder(manifest);
     if (site.paths) checkPathWiring(manifest, site.paths.config);
+    for (const warning of missingPathRefusals(manifest)) kestrel.warn?.(warning);
   },
 
   steps: (site) => ({
@@ -317,11 +318,12 @@ export default defineModule({
     refusals: stepFactory((arg: string) => {
       const { target: type, raw: { deletedBy } } = parseStepArgument(arg);
       const paths = routedPaths(site, "site.refusals", type);
+      if (deletedBy === undefined) throw new Error(`site/default: site.refusals:${type} needs ?deletedBy=<pipeline>`);
       return async (ctx: Context) => {
         const result = ctx.result;
         if (!isRecord(result) || !isRecord(result.referrers) && !Array.isArray(result.referrers)) throw new Error(`site/default: site.refusals:${type} ran without a referrer answer in result`);
         const refusals = result.refusals;
-        if (deletedBy === undefined || refusals === undefined) return ok(ctx);
+        if (refusals === undefined) return ok(ctx);
         const runs = site.deletePipelineRuns;
         if (runs === undefined) throw new Error("site/default: deletedBy is read in attach, which has not run");
         if (!runs(deletedBy, indexSpec(type))) return ok(ctx);

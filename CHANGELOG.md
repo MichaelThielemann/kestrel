@@ -494,10 +494,10 @@ section and later are checked against the rule reference.
 - `references-default`: `references.referrers` and `referrersMany` take `?deletedBy=<pipeline>` and then answer
   `refusals`, one per referring document when that delete pipeline runs `references.guard` for the target.
 - `site-default`: the step `site.refusals:<type>?deletedBy=<pipeline>` adds to those `refusals` the child pages and
-  mounted collections `site.indexPath` of that pipeline refuses over.
+  mounted collections `site.indexPath` of that pipeline refuses over. It needs `deletedBy`, and boot warns for a
+  referrer pipeline that leaves it out.
 - `contracts`: the helper `helpers/deleteRefusals` with the shape of a refusal, whose `reason` is an open string
   (`"reference"`, `"child"`, `"mount"`).
-
 - `redirects-default`: the step `redirects.coveredPaths` answers which of `payload.paths`, or else of `result.paths`,
   a stored editor rule redirects.
 - `delivery-static`: the step `delivery.markPaths` marks the `live`, `error` and gone outputs at the paths in
@@ -983,7 +983,6 @@ section and later are checked against the rule reference.
 
 - `references-default`: a document that refers to a target from several fields keeps all of them in its referrer
   entry, not only the first, so a mount page that the navigation also links is still reported as a mount.
-
 - `replication-sqlite`, `backup-blobstore`: a start that applies a prepared restore checks the file first and
   keeps the database it replaces as `<file>.previous-<time>` (the newest three) instead of deleting it. A damaged or
   empty file is set aside as `<file>.restore-rejected-<time>` and the start goes on with the current database, or

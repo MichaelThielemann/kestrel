@@ -199,8 +199,10 @@ mounted collection. `site.refusals:<t>?deletedBy=<pipeline>` answers the same wi
 `{ reason: "child", step: "site.indexPath:<t>", type: <t>, id }` per child and one
 `{ reason: "mount", step: "site.indexPath:<t>", type, collection }` per mounted collection, where `type` is the single
 type that stores the mount assignment. It adds nothing when that pipeline does not run `site.indexPath:<t>`, and
-leaves a result without `refusals` as it is. Boot fails for a pipeline name that does not exist. A referrer
-pipeline of a routed type without this step answers `refusals` that say nothing about children and mounts.
+leaves a result without `refusals` as it is. Boot fails without `deletedBy` and for a pipeline name that does not
+exist. A step naming, as `?deletedBy=`, a pipeline that runs `site.indexPath:<t>` needs `site.refusals:<t>` with the
+same `deletedBy` after it; without it the `refusals` of that answer leave out children and mounts, and boot warns
+(`referrers-without-path-refusals`).
 
 ```ts
 ["references.referrersMany:pages?deletedBy=deletePage", "site.refusals:pages?deletedBy=deletePage"]

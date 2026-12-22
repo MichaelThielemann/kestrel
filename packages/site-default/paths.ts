@@ -746,7 +746,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
       return out;
     },
 
-    blockersOf: (type, ids) => guarded(async () => blockersIn(type, await all<DocRow>(DOCS, { type }), await readMounts(), config.mountTarget, ids)),
+    blockersOf: (type, ids) => guarded(async () => blockersIn(type, await all<DocRow>(DOCS, { type, parent: { in: [...ids] } }), await readMounts(), config.mountTarget, ids)),
 
     index: (type, id, runId, locale) => guarded(() => index(type, id, runId, locale !== undefined && locales.includes(locale) ? locale : defaultLocale)),
 

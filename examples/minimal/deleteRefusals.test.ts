@@ -2,13 +2,18 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { boot, definePipeline, type Kestrel, type PipelineDefinition } from "@michaelthielemann/kestrel";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { KestrelConfigInput } from "@michaelthielemann/kestrel/defineConfig";
 import { loadConfig, loadModules, loadPipelines } from "@michaelthielemann/kestrel/load";
 
 const root = dirname(fileURLToPath(import.meta.url));
+
+const JPEG = Buffer.from(
+  "/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAf/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAAAAX/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCdABmX/9k=",
+  "base64",
+);
 
 interface Answer {
   status: number;
@@ -45,28 +50,15 @@ const variants: Variant[] = [
   { name: "with a delete that keeps the page in the trash", guarded: true, trash: true },
 ];
 
-function deletePipeline(variant: Variant) {
+function changedDelete(shipped: PipelineDefinition, variant: Variant): PipelineDefinition {
+  if (variant.guarded && !variant.trash) return shipped;
   return definePipeline({
-    name: "deletePage",
-    steps: [
-      "authn.requireUser",
-      "authz.requireRole",
-      "authz.require:pages.delete",
-      {
-        atomic: [
-          ...(variant.guarded ? ["references.guard:pages"] : []),
-          ...(variant.trash ? ["content.trash:pages"] : []),
-          "content.remove:pages",
-          "revisions.remove:pages",
-          "references.unindex:pages",
-          "links.unextract:pages",
-          "site.indexPath:pages",
-        ],
-      },
-      "site.announcePaths",
-      "events.emit:page.deleted",
-      "events.relay",
-    ],
+    name: shipped.name,
+    steps: shipped.steps.map((entry) => {
+      if (typeof entry === "string" || !("atomic" in entry)) return entry;
+      const kept = entry.atomic.filter((spec) => variant.guarded || spec !== "references.guard:pages");
+      return { atomic: kept.flatMap((spec) => (variant.trash && spec === "content.remove:pages" ? ["content.trash:pages", spec] : [spec])) };
+    }),
   });
 }
 
@@ -115,17 +107,14 @@ async function bootExample(variant: Variant, dataDir: string, extra: PipelineDef
       return m;
     }),
   };
-  const replaced = new Map(
-    [
-      deletePipeline(variant),
-      definePipeline({
-        name: "setSettings",
-        steps: ["authn.requireUser", "authz.requireRole", "authz.require:settings.write", { atomic: ["content.set:settings", "references.index:settings", "site.indexMounts"] }, "site.announcePaths"],
-      }),
-    ].map((pipeline) => [pipeline.name, pipeline]),
-  );
-  const pipelines = (await loadPipelines(root, "pipelines")).map((pipeline) => replaced.get(pipeline.name) ?? pipeline);
-  return boot({ config, modules: await loadModules(root, config), pipelines: [...pipelines, ...extra], root, validateOutput: true });
+  const settings = definePipeline({
+    name: "setSettings",
+    steps: ["authn.requireUser", "authz.requireRole", "authz.require:settings.write", { atomic: ["content.set:settings", "references.index:settings", "site.indexMounts"] }, "site.announcePaths"],
+  });
+  const replaced = new Map([settings, ...extra].map((pipeline) => [pipeline.name, pipeline]));
+  const shipped = (await loadPipelines(root, "pipelines")).map((pipeline) => (pipeline.name === "deletePage" ? changedDelete(pipeline, variant) : pipeline));
+  const pipelines = [...shipped.filter((pipeline) => !replaced.has(pipeline.name)), ...replaced.values()];
+  return boot({ config, modules: await loadModules(root, config), pipelines, root, validateOutput: true });
 }
 
 describe.each(variants)("examples/minimal: what the referrer answer refuses, $name", (variant) => {
@@ -152,14 +141,22 @@ describe.each(variants)("examples/minimal: what the referrer answer refuses, $na
   };
   const assign = async (menu: string[], blog: string | null): Promise<string> => String((await saved("PUT", "/settings", { title: "Site", locale: "de", menu, mounts: { blog } })).id);
 
-  const verdict = async (id: string): Promise<{ single: Single; refusals: Refusal[]; deletion: Answer }> => {
-    const single = boundaryCast<Single>(await saved("GET", `/admin/references/to/pages/${id}`), "json");
-    const many = boundaryCast<Many>(await saved("GET", `/admin/references/to/pages?ids=${id}`), "json");
+  const upload = async (trailing = 0): Promise<string> => {
+    const form = new FormData();
+    form.append("file", new Blob([new Uint8Array([...JPEG, ...new Array<number>(trailing).fill(0)])], { type: "image/jpeg" }), `upload-${trailing}.jpg`);
+    const response = await fetch(`${base}/media`, { method: "POST", headers: { authorization: `Bearer ${token}` }, body: form });
+    expect(response.status).toBe(200);
+    return String(boundaryCast<{ id: string }>(await response.json(), "json").id);
+  };
+
+  const verdict = async (id: string, kind: "pages" | "media" = "pages"): Promise<{ single: Single; refusals: Refusal[]; deletion: Answer }> => {
+    const single = boundaryCast<Single>(await saved("GET", `/admin/references/to/${kind}/${id}`), "json");
+    const many = boundaryCast<Many>(await saved("GET", `/admin/references/to/${kind}?ids=${id}`), "json");
     expect(many.referrers[id]).toEqual(single.referrers);
     expect(many.refusals?.[id]).toEqual(single.refusals);
     expect(single.refusals).toBeDefined();
     const refusals = single.refusals ?? [];
-    const deletion = await request("DELETE", `/pages/${id}`);
+    const deletion = await request("DELETE", `/${kind}/${id}`);
     expect(refusals.length === 0, `refusals ${JSON.stringify(refusals)}, DELETE ${deletion.status}: ${JSON.stringify(deletion.json)}`).toBe(deletion.status === 200);
     if (deletion.status !== 200) expect(deletion.status).toBe(409);
     return { single, refusals, deletion };
@@ -178,6 +175,50 @@ describe.each(variants)("examples/minimal: what the referrer answer refuses, $na
   afterAll(async () => {
     await kestrel?.stop();
     rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  if (variant.guarded && !variant.trash) {
+    it("runs no refusing step in the shipped delete pipelines that the answer does not cover", () => {
+      const refusing = (name: string) => kestrel?.describe().pipelines.find((pipeline) => pipeline.name === name)?.steps.filter((step) => step.description.errors?.[409] !== undefined).map((step) => step.spec);
+      expect(refusing("deletePage")).toEqual(["references.guard:pages", "site.indexPath:pages"]);
+      expect(refusing("deleteMedia")).toEqual(["references.guard:media"]);
+    });
+  }
+
+  it("names a page that only the menu links", async () => {
+    const target = await page();
+    const settings = await assign([target], null);
+    const { refusals } = await verdict(target);
+    expect(refusals).toEqual(variant.guarded ? [{ reason: "reference", step: "references.guard:pages", type: "settings", id: settings }] : []);
+    await assign([], null);
+  });
+
+  it("names a child saved in two locales once", async () => {
+    const parent = await page();
+    await saved("PATCH", `/pages/${parent}`, { locale: "en", slug: `parent-${slugs}`, title: "Parent", status: "draft" });
+    const child = await page({ parent });
+    await saved("PATCH", `/pages/${child}`, { locale: "en", slug: `child-${slugs}`, title: "Child", status: "draft" });
+    const { refusals } = await verdict(parent);
+    expect(refusals.filter((refusal) => refusal.reason === "child")).toEqual([{ reason: "child", step: "site.indexPath:pages", type: "pages", id: child }]);
+  });
+
+  it("answers for both pages of a cycle of references", async () => {
+    const first = await page();
+    const second = await page({ related: first });
+    await saved("PATCH", `/pages/${first}`, { locale: "de", related: second });
+    expect(reasons((await verdict(first)).refusals)).toEqual(variant.guarded ? ["reference"] : []);
+    expect(reasons((await verdict(second)).refusals)).toEqual(variant.guarded ? ["reference"] : []);
+  });
+
+  it("names the page that holds a file, and nothing for an unused file", async () => {
+    const used = await upload();
+    const holder = await page({ hero: used });
+    expect((await verdict(used, "media")).refusals).toEqual([{ reason: "reference", step: "references.guard:media", type: "pages", id: holder }]);
+    expect((await verdict(await upload(1), "media")).refusals).toEqual([]);
+  });
+
+  it("refuses nothing for an id that no entry has", async () => {
+    expect(await saved("GET", "/admin/references/to/pages/unknown")).toEqual({ referrers: [], refusals: [] });
   });
 
   it("refuses nothing for a page nothing holds on to", async () => {
@@ -226,11 +267,40 @@ describe.each(variants)("examples/minimal: what the referrer answer refuses, $na
   });
 });
 
-describe("examples/minimal: a deletedBy that names no pipeline", () => {
-  it.each(["references.referrers:pages?deletedBy=gone", "site.refusals:pages?deletedBy=gone"])("fails the boot for %s", async (step) => {
-    const dataDir = mkdtempSync(join(tmpdir(), "kestrel-minimal-refusals-"));
-    const asks = definePipeline({ name: "asks", steps: ["references.referrers:pages", step] });
-    await expect(bootExample(variants[0]!, dataDir, [asks])).rejects.toThrow('names the delete pipeline "gone", which does not exist');
+describe("examples/minimal: a referrer pipeline that is not wired to the delete", () => {
+  let dataDir = "";
+  beforeEach(() => {
+    dataDir = mkdtempSync(join(tmpdir(), "kestrel-minimal-refusals-"));
+  });
+  afterEach(() => {
     rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  const referrers = "references.referrers:pages?deletedBy=deletePage";
+  const boots = (...steps: string[]) => bootExample(variants[0]!, dataDir, [definePipeline({ name: "pageReferrers", steps: ["authn.requireUser", "authz.requireRole", "authz.require:pages.manage", ...steps] })]);
+
+  it.each(["references.referrers:pages?deletedBy=gone", "site.refusals:pages?deletedBy=gone"])("fails the boot for %s", async (step) => {
+    await expect(boots("references.referrers:pages", step)).rejects.toThrow('names the delete pipeline "gone", which does not exist');
+  });
+
+  it.each(["site.refusals:pages", "site.refusals:pages?deletedby=deletePage"])("fails the boot for %s, which names no delete pipeline", async (step) => {
+    await expect(boots(referrers, step)).rejects.toThrow("site.refusals:pages needs ?deletedBy=<pipeline>");
+  });
+
+  it.each([
+    ["without site.refusals", []],
+    ["with site.refusals naming another pipeline", ["site.refusals:pages?deletedBy=deletePageTranslation"]],
+  ])("warns at boot %s", async (_name, after) => {
+    const kestrel = await boots(referrers, ...after);
+    expect(kestrel.warnings.filter((warning) => "module" in warning && warning.module === "site/default").map((warning) => warning.message)).toEqual([
+      `pipeline "pageReferrers" runs ${referrers} without site.refusals:pages?deletedBy=deletePage after it; its refusals leave out the child pages and mounted collections that keep deletePage from removing a document`,
+    ]);
+    await kestrel.stop();
+  });
+
+  it("does not warn for the shipped pipelines", async () => {
+    const kestrel = await bootExample(variants[0]!, dataDir);
+    expect(kestrel.warnings.filter((warning) => "module" in warning && warning.module === "site/default")).toEqual([]);
+    await kestrel.stop();
   });
 });

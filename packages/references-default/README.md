@@ -108,7 +108,8 @@ is `[]` when any of its references sits in a field that is not localized, since 
 `{ reason: "reference", step: "references.guard:<target>", type, id }` per referring document when that pipeline
 runs `references.guard:<target>`, and an empty list when it does not, so referrers of an unguarded delete are listed
 without refusing it. Boot fails for a pipeline name that does not exist. Without `deletedBy` there is no
-`refusals`, which means unknown, not allowed. `DeleteRefusal`, its JSON Schema and the manifest lookup are in
+`refusals`, which means unknown, not allowed. An id nothing refers to, such as an unknown or already deleted one,
+answers `refusals: []`. `DeleteRefusal`, its JSON Schema and the manifest lookup are in
 `@michaelthielemann/kestrel-contracts/helpers/deleteRefusals`; `reason` is an open string, and another step may add
 entries with reasons of its own. A guard step of your own is not predicted. The answer is a snapshot that ignores
 permissions, recent password checks and rate limits, and it speaks for the delete of the whole entry, not of one

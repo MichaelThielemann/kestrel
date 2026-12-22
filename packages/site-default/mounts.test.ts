@@ -69,6 +69,7 @@ describe("site/default: what keeps a page from being removed", () => {
     const reads = vi.spyOn(s.db, "findMany");
     const blockers = expectOk(await s.paths.blockersOf("pages", [blog, child, ...Array.from({ length: 198 }, (_, i) => `id-${i}`)]));
     expect(reads).toHaveBeenCalledTimes(1);
+    expect(reads.mock.calls[0]?.[1]).toEqual({ type: "pages", parent: { in: [blog, child, ...Array.from({ length: 198 }, (_, i) => `id-${i}`)] } });
     expect(blockers.size).toBe(200);
     expect(blockers.get(blog)).toEqual({ children: [child], mounted: ["posts"] });
     expect(blockers.get(child)).toEqual({ children: [], mounted: [] });
