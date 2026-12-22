@@ -3,8 +3,7 @@ import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import type { ContentDefault } from "./impl.ts";
 
-function expectedUpdatedAt(ctx: Context): number | undefined {
-  const raw = ctx.query.expectedUpdatedAt;
+function expectedUpdatedAt(raw: Context["query"][string]): number | undefined {
   if (typeof raw === "number") return Number.isInteger(raw) && raw >= 0 ? raw : undefined;
   const text = first(raw);
   return text !== undefined && /^\d+$/.test(text) ? Number(text) : undefined;
@@ -17,7 +16,7 @@ export function expectStep(content: ContentDefault) {
     if (definition === undefined) throw new KestrelBootError("content/default", `content.expect:${type}: the content model has no type "${type}"`, "step-argument");
     if (definition.kind === "single") throw new KestrelBootError("content/default", `content.expect:${type}: "${type}" is a single type, which has no id to compare; expect is for multi types`, "step-argument");
     return async (ctx: Context) => {
-      const expected = expectedUpdatedAt(ctx);
+      const expected = expectedUpdatedAt(ctx.query.expectedUpdatedAt);
       if (!ctx.params.id || expected === undefined) return ctx.fail("VALIDATION", `content/default: expect:${type} needs params.id and expectedUpdatedAt, the updatedAt of the document as read`);
       const stored = await content.get(type, ctx.params.id);
       if (isErr(stored)) return ctx.fail(stored.error);
